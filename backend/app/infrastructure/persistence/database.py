@@ -28,6 +28,7 @@ _WAL_RETRY_COUNT = 20
 _WAL_RETRY_INTERVAL_SECONDS = 0.05
 CORPORATION_WRITE_LOCK_KEY = 1001
 AUTH_WRITE_LOCK_KEY = 1002
+STORE_WRITE_LOCK_KEY = 1003
 _POSTGRES_WRITE_LOCK_TIMEOUT_MS = 5000
 _POSTGRES_LOCK_CONFLICT_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
 
@@ -196,6 +197,63 @@ auth_refresh_sessions_table = Table(
     ),
     Index("idx_auth_refresh_sessions_family_id", "family_id"),
     Index("idx_auth_refresh_sessions_user_id", "user_id"),
+)
+
+stores_table = Table(
+    "stores",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("business_status", Text, nullable=False),
+    Column("system_input_status", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint(
+        "business_status IN ('preparing', 'preparation_cancelled', 'open', 'suspended', 'closed')"
+    ),
+    CheckConstraint("system_input_status IN ('enabled', 'read_only')"),
+)
+Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)  # type: ignore[arg-type]
+
+store_history_table = Table(
+    "store_history",
+    metadata,
+    Column("sequence", Integer, primary_key=True),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date),
+    Column("name", Text, nullable=False),
+    Column("business_status", Text, nullable=False),
+    Column("system_input_status", Text, nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("evidence", Text),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint(
+        "business_status IN ('preparing', 'preparation_cancelled', 'open', 'suspended', 'closed')"
+    ),
+    CheckConstraint("system_input_status IN ('enabled', 'read_only')"),
+    CheckConstraint(
+        "kind IN ('registration', 'name_change', 'status_change', 'system_input_status_change')"
+    ),
+    Index("idx_store_history_records", "store_id", "sequence"),
+)
+
+store_operator_assignments_table = Table(
+    "store_operator_assignments",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("operator_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date),
+    Column("evidence", Text),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index("idx_store_operator_assignments_store", "store_id", "valid_from"),
+    Index("idx_store_operator_assignments_corp", "operator_corporation_id"),
 )
 
 

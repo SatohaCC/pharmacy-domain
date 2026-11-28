@@ -1,0 +1,110 @@
+"""店舗コンテキストの Value Object。"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Self
+
+
+@dataclass(frozen=True, slots=True)
+class StoreBusinessStatusRule:
+    """店舗の営業状態ごとに適用される初期許可・遷移先・更新可否のルール。"""
+
+    allowed_initial: bool
+    allowed_next: frozenset[str]
+    is_terminal: bool
+    allows_name_update: bool
+
+
+class StoreBusinessStatus(StrEnum):
+    """店舗の営業状態。過去店舗取込と閉店後の再開を含む 5 状態を定義する。"""
+
+    _rule: StoreBusinessStatusRule
+
+    def __new__(cls, value: str, rule: StoreBusinessStatusRule | None = None) -> Self:
+        if not isinstance(rule, StoreBusinessStatusRule):
+            raise TypeError("StoreBusinessStatus の定義には StoreBusinessStatusRule が必須です。")
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        obj._rule = rule
+        return obj
+
+    PREPARING = (
+        "preparing",
+        StoreBusinessStatusRule(
+            allowed_initial=True,
+            allowed_next=frozenset({"open", "preparation_cancelled"}),
+            is_terminal=False,
+            allows_name_update=True,
+        ),
+    )
+    PREPARATION_CANCELLED = (
+        "preparation_cancelled",
+        StoreBusinessStatusRule(
+            allowed_initial=False,
+            allowed_next=frozenset(),
+            is_terminal=True,
+            allows_name_update=False,
+        ),
+    )
+    OPEN = (
+        "open",
+        StoreBusinessStatusRule(
+            allowed_initial=True,
+            allowed_next=frozenset({"suspended", "closed"}),
+            is_terminal=False,
+            allows_name_update=True,
+        ),
+    )
+    SUSPENDED = (
+        "suspended",
+        StoreBusinessStatusRule(
+            allowed_initial=False,
+            allowed_next=frozenset({"open", "closed"}),
+            is_terminal=False,
+            allows_name_update=True,
+        ),
+    )
+    CLOSED = (
+        "closed",
+        StoreBusinessStatusRule(
+            allowed_initial=True,
+            allowed_next=frozenset({"open", "preparing"}),
+            is_terminal=False,
+            allows_name_update=True,
+        ),
+    )
+
+    @property
+    def is_allowed_initial(self) -> bool:
+        """新規登録・過去店舗取込の初期状態として許容されるかを返す。"""
+        return self._rule.allowed_initial
+
+    @property
+    def is_terminal(self) -> bool:
+        """終端状態かどうかを返す。"""
+        return self._rule.is_terminal
+
+    @property
+    def allows_name_update(self) -> bool:
+        """通常の名称変更を許可する状態かを返す。"""
+        return self._rule.allows_name_update
+
+    def can_transition_to(self, target: StoreBusinessStatus) -> bool:
+        """指定した営業状態への遷移が許可されているかを返す。"""
+        return target.value in self._rule.allowed_next
+
+
+class StoreSystemInputStatus(StrEnum):
+    """店舗のシステム入力状態。実世界の営業状態とは独立に管理する。"""
+
+    ENABLED = "enabled"
+    READ_ONLY = "read_only"
+
+
+class StoreChangeKind(StrEnum):
+    """店舗履歴に残す業務操作の種別。"""
+
+    REGISTRATION = "registration"
+    NAME_CHANGE = "name_change"
+    STATUS_CHANGE = "status_change"
+    SYSTEM_INPUT_STATUS_CHANGE = "system_input_status_change"

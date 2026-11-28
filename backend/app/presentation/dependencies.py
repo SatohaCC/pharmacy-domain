@@ -25,6 +25,7 @@ from app.application.foundation.errors import (
     ApplicationAuthenticationError,
     ApplicationAuthorizationError,
 )
+from app.application.store.contracts import StoreCommandPort, StoreQueryPort
 
 AUTH_ACCESS_COOKIE_NAME = "auth_access_token"
 AUTH_REFRESH_COOKIE_NAME = "auth_refresh_token"
@@ -66,6 +67,22 @@ def get_corporate_relation_queries(request: Request) -> CorporateRelationQueryPo
     if queries is None:
         raise RuntimeError("CorporateRelationQueryService が初期化されていません。")
     return cast(CorporateRelationQueryPort, queries)
+
+
+def get_store_commands(request: Request) -> StoreCommandPort:
+    """配線済みの店舗更新ポートを取得する。"""
+    commands = getattr(request.app.state, "store_commands", None)
+    if commands is None:
+        raise RuntimeError("StoreCommandService が初期化されていません。")
+    return cast(StoreCommandPort, commands)
+
+
+def get_store_queries(request: Request) -> StoreQueryPort:
+    """配線済みの店舗参照ポートを取得する。"""
+    queries = getattr(request.app.state, "store_queries", None)
+    if queries is None:
+        raise RuntimeError("StoreQueryService が初期化されていません。")
+    return cast(StoreQueryPort, queries)
 
 
 def get_auth_commands(request: Request) -> AuthCommandPort:
