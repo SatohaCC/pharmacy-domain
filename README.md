@@ -56,7 +56,7 @@ pnpm -C backend exec python -B -m alembic upgrade head
 - `frontend/config/stylexVitePlugin.mts`: Storybook / Vitest 共通の StyleX 変換
 - `backend/app/`: FastAPI の `routers` / `schemas` / `services` / `clients` / `core`
 - `.agents/rules/`: 設計・コーディング規約
-- `.agents/skills/`: React の責務分離、Effect の要否判断の Skill
+- `.agents/skills/`: `dev-workflow` を入口とする開発・設計・検証の Skill 群
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
 - `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェックは `pnpm typecheck:scripts`
@@ -67,7 +67,7 @@ FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeSc
 
 ## コマンド
 
-バージョン管理には Git を使用します。コミット手順は [git-commit Skill](.agents/skills/git-commit/SKILL.md) を参照してください。コミット前は Git フック（`pre-commit`）や `pnpm check`・必要なテストで検証します。
+バージョン管理には Git を使用します。コミット手順は [dev-workflow Skill](.agents/skills/dev-workflow/SKILL.md) を参照してください。コミット前は Git フック（`pre-commit`）や `pnpm check`・必要なテストで検証します。
 
 | コマンド | 内容 |
 |---|---|

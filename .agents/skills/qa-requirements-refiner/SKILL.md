@@ -20,4 +20,4 @@ description: QA の観点から機能メモや要求案をレビューし、曖�
 - `## Risk & Scope Boundaries (High Risk vs. Out of Scope)` — 対象と優先すべきリスク、対象外、検証の優先度を下げた項目と理由。
 - `## Acceptance Criteria & Verification Plan` — `ID | Criteria | Quality Attribute | Verification Layer` の表。未合意の期待結果は Criteria に `[Proposal]` を添える。期待結果が未定の項目は未決事項に置く。
 
-テストケースの設計を求められたら、受入条件と未決事項を [qa-test-designer](../qa-test-designer/SKILL.md) に引き継ぐ。Issue の参照や起票が依頼範囲に含まれる場合は [github-issue-workflow](../github-issue-workflow/SKILL.md) の手順を使う。
+出力した受入条件（`AC-*`）・リスク・未決事項は、後続の Issue 作成やテスト設計へそのまま引き継げる粒度・形式で残す。
