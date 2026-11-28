@@ -1,24 +1,72 @@
 ---
 name: dev-workflow
-description: このリポジトリへの変更を伴う開発作業の着手時に使う。機能追加・変更の要求分析から、Issue の起票と必要に応じた分割、実装・検証、作業単位ごとの PR 提出までを進める。
+description: このリポジトリでの開発作業、Issue 参照・起票・分割、要求分析・テスト設計、コードレビュー、コミット、PR 提出・レビュー対応の唯一の入口として使う。依頼内容や工程に応じて各 Skill とプロジェクト固有手順を呼び分ける。
 ---
 
-# 開発ワークフロー
+# 開発ワークフロー（唯一の入口）
 
-## 着手から PR 提出まで
+この Skill は、このリポジトリにおける開発・レビュー・Issue/PR 運用のオーケストレーター兼プロジェクトアダプタである。複数工程や変更を伴う開発ではこの Skill を入口として該当する汎用 Skill とプロジェクト固有手順（`references/`）を呼び分ける。
 
-1. **機能追加・変更の要求を分析する。** [requirements-management](../requirements-management/SKILL.md) を使い、既存仕様や依頼をもとに、目的、対象の利用者と範囲、制約、受入条件、未決事項を整理する。既存の合意を使い、実装範囲や受入条件を左右する未決事項は、影響する作業の着手前に確認する。
-2. **Issue を用意し、作業単位を決める。** [github-issue-workflow](../github-issue-workflow/SKILL.md) の分割基準を着手前に適用する。既存 Issue を含め、各作業単位を個別に検証・レビューできるか確認する。作業が一単位なら Issue 一件を再利用または起票する。複数なら親 Issue に全体の目的と受入条件を記し、各サブ Issue を再利用または起票して親に紐付ける。正本となる仕様があれば参照先を付ける。
-3. **作業単位ごとに調査・実装・検証する。** 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。実装前に [AGENTS.md](../../../AGENTS.md) から変更対象に該当する規約を読み、対象ディレクトリに `AGENTS.md` があれば併せて確認する。担当の完了条件に沿って進める。作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
-4. **コミット前レビューを行う。** [git-commit](../git-commit/SKILL.md) に対象 Issue、担当する受入条件、検証結果と未確認の範囲を渡す。コミットと push にはリポジトリの Git のルールを適用する。
-5. **作業単位ごとに PR を提出する。** 分割した場合はサブ Issue 一件につき PR を一件ずつ提出する。作業が一単位なら Issue 一件と PR 一件で完結させる。同じ作業単位のオープンな PR があれば更新する。
-   - 個別に作業単位（Issue / サブ Issue）の着手を依頼された場合は、各単位の実装・検証・コミットが完了し次第、追加の承認を待たずに作業ブランチを push し、対応する PR を提出または更新する。複数のサブ Issue がある場合も、担当する単位が完了した時点で提出する。
-   - 提出前にベースブランチとの差分を確認し、担当 Issue の成果物と検証だけを含める。他のサブ Issue の差分が混ざっていたら、担当ブランチへ分ける。サブ Issue や Stacked PR に分割する場合でも、各 PR が単独で既定ブランチにマージされた時点で既存ルートや既存機能の契約が壊れない状態を保つ。
-   - PR のベースは原則として既定ブランチとする。本文に担当 Issue、変更内容、受入条件ごとの検証結果と未確認の範囲を記す。既定ブランチ向けの PR は `Closes #番号` で担当 Issue に紐付ける。親 Issue は関連先として記載し、全体の完了は親 Issue で判定する。
-   - 未マージの先行 PR に依存する場合は、そのブランチをベースとする PR を使ってよい。本文に先行 PR と担当 Issue を明記する。先行 PR のマージ後にベースを既定ブランチに切り替え、差分と `Closes #番号` による紐付けを確認する。既存 PR 本文を更新する際、`gh pr edit` が GraphQL エラー（旧 Projects `projectCards` 廃止等）で失敗する場合は REST API（`gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`）で更新し、コマンド成功と本文反映を確認する。
-   - Stacked PR の先行ブランチに修正が入った場合は、force-push を避け、先行ブランチを後続ブランチにマージして同期する。後続 PR のベースに対する差分が担当範囲だけであることを確認し、影響する検証を再実行してから後続ブランチを push する。
-   - PR 作成後に対象 Issue・ベース・差分を確認する。PR 作成後と PR ブランチへの追加 push 後は、そのコミットの CI を `gh pr checks <番号> --watch` などで確認する。失敗または実行待ちのチェックがあれば、対応が必要なものと結果を記録する。
-   - PR 作成後や追加 push 後の確認では、対象 PR に提出済みのレビュー指摘があるかも確認する。対応対象の指摘が見つかった場合や、既存 PR のレビュー対応を依頼された場合は、[github-pr-review-response](../github-pr-review-response/SKILL.md) を読み、各指摘の返信確認まで進める。
+- **並列読込と単発依頼のショートカット**: 依頼内容から対象 Skill が明らかな場合は、このファイルと対象 Skill を同一ターンで並列読込する。プロジェクト固有手順が不要な読み取り・案作成のみの単発依頼は対象 Skill のみ直接読んでよく、固有手順が必要な単発依頼は対象 Skill と該当 `references/*.md` を同一ターンで並列読込してよい。
+- 依頼着手時は、何のためにどの Skill を使うかを進捗メッセージで短く伝える。
+
+## 依頼タイプ別の入口（単発・部分依頼のルーティング）
+
+フルフローではなく特定の作業だけを依頼された場合は、以下の表から必要な Skill とプロジェクト固有リファレンスだけを選んで実行する。
+
+| 依頼内容 | 呼び出す Skill | 併せて参照するプロジェクト固有情報 |
+| --- | --- | --- |
+| Issue の参照・要約・進捗確認 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | — |
+| Issue の下書き・起票・分割 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（テンプレート・ラベル基準） |
+| 要求の聞き取り・仕様化・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
+| QA 観点での要求精査・受入条件（`AC-01` 形式）化 | [qa-requirements-refiner](../qa-requirements-refiner/SKILL.md) | 既存の正本・仕様 |
+| 受入条件からのテスト観点・仕様・ケース設計 | [qa-test-designer](../qa-test-designer/SKILL.md) → [test-design](../test-design/SKILL.md) | 対象の受入条件（`AC-*`）・リスク・未決事項 |
+| 単体・統合・ブラウザテストの設計・レビュー | [test-design](../test-design/SKILL.md) | [検証手順](references/verification.md) |
+| E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | [検証手順](references/verification.md) |
+| 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
+| コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
+| Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |
+| PR レビュー指摘の確認・対応・返信 | [github-pr-review-response](../github-pr-review-response/SKILL.md) | 対象 PR 番号・リポジトリ |
+
+## 着手から PR 提出まで（標準開発フロー）
+
+1. **機能追加・変更の要求を分析する。**
+   - [requirements-management](../requirements-management/SKILL.md) を使い、既存仕様や依頼をもとに、目的、対象の利用者と範囲、制約、受入条件、未決事項を整理する。
+   - 曖昧さの解消や品質リスク・観測可能な受入条件（`AC-01` 形式）への落とし込みが必要な場合は、[qa-requirements-refiner](../qa-requirements-refiner/SKILL.md) を併用する。
+   - 既存の合意を使い、実装範囲や受入条件を左右する未決事項は、影響する作業の着手前に確認する。
+2. **Issue を用意し、作業単位を決める。**
+   - [github-issue-workflow](../github-issue-workflow/SKILL.md) に [プロジェクト固有手順](references/project-context.md) のテンプレート・ラベル基準を組み合わせて適用する。
+   - 既存 Issue を含め、各作業単位を個別に検証・レビューできるか確認する。作業が一単位なら Issue 一件を再利用または起票する。複数なら親 Issue に全体の目的と受入条件を記し、各サブ Issue を再利用または起票して親に紐付ける。正本となる仕様があれば参照先を付ける。
+3. **作業単位ごとに調査・設計・実装する。**
+   - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
+   - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の規約・技術 Skill 選択表」から該当する規約と技術 Skill だけを読み、担当の完了条件に沿って進める。
+   - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
+4. **テストを設計し、作業に合わせて検証する。**
+   - 変更目的に合う検証方針を「作業に合わせた検証」と [検証手順](references/verification.md) から選ぶ。
+   - テストを設計・追加・修正するときは [test-design](../test-design/SKILL.md) を使い、対象 Issue の受入条件から検証ケースを選ぶ（受入条件から網羅的に分解する場合は先に [qa-test-designer](../qa-test-designer/SKILL.md) を使う）。サブ Issue では親 Issue や正本を参照し、担当範囲の条件を使う。
+   - ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) と [検証手順](references/verification.md) を使う。
+5. **コミット前レビュー・リンター化判断・コミットを行う。**
+   - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
+   - [code-review](../code-review/SKILL.md) を起動し、ステージ済み差分（`git diff --cached`）と共に対象 Issue・担当受入条件・検証結果と未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を渡す。
+   - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
+   - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
+6. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
+   - 分割した場合はサブ Issue 一件につき PR を一件ずつ提出する。作業が一単位なら Issue 一件と PR 一件で完結させる。同じ作業単位のオープンな PR があれば更新する。
+   - 具体的な PR 提出・ベースブランチ・Stacked PR 同期・`gh pr edit` フォールバック・CI 確認の手順は [プロジェクト固有手順](references/project-context.md) に従う。
+   - 提出後や追加 push 後にレビュー指摘が見つかった場合や、既存 PR のレビュー対応を依頼された場合は、[github-pr-review-response](../github-pr-review-response/SKILL.md) を使い、各指摘の返信確認まで進める。
+
+## 変更領域別の規約・技術 Skill 選択表（オンデマンド読込）
+
+変更対象に関係する行だけを読む。関係ない領域の Skill は読み込まない。
+
+| 対象領域・論点 | 読む規約（プロジェクト固有） | 呼び出す技術 Skill |
+| --- | --- | --- |
+| 全般（コメント・docstring） | [コーディング規約](../../rules/coding-style.md) | — |
+| `backend/`（設計・層境界・FastAPI・DDD） | [Backend 設計ルール](../../rules/backend-architecture.md) | [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) |
+| `frontend/`（基本ルール・依存方向・App Router） | [Frontend 作業ルール](../../../frontend/AGENTS.md), [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md), [Frontend App Router ルール](../../rules/frontend-app-router.md) | — |
+| `frontend/`（表示とロジックの分離・Hook・Effect） | 上記 `frontend/` 規約 | [react-presentational-container](../react-presentational-container/SKILL.md), [react-hooks-pattern](../react-hooks-pattern/SKILL.md), [react-you-might-not-need-an-effect](../react-you-might-not-need-an-effect/SKILL.md) |
+| `frontend/`（スタイル・M3・UI 部品・Web 標準・A11y） | [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md) | [stylex](../stylex/SKILL.md), [material-design-3](../material-design-3/SKILL.md), [modern-web-guidance](../modern-web-guidance/SKILL.md), [ui-sdk](../ui-sdk/SKILL.md), [web-design-guidelines](../web-design-guidelines/SKILL.md) |
+| `frontend/`（性能・構成・View Transition・Vercel・文書） | — | 依頼内容に応じて [vercel-react-best-practices](../vercel-react-best-practices/SKILL.md), [vercel-composition-patterns](../vercel-composition-patterns/SKILL.md), [vercel-react-view-transitions](../vercel-react-view-transitions/SKILL.md), [vercel-optimize](../vercel-optimize/SKILL.md), [deploy-to-vercel](../deploy-to-vercel/SKILL.md), [vercel-cli-with-tokens](../vercel-cli-with-tokens/SKILL.md), [writing-guidelines](../writing-guidelines/SKILL.md) |
 
 ## 合意済みの要求が変わるとき
 
@@ -36,7 +84,5 @@ description: このリポジトリへの変更を伴う開発作業の着手時�
 | リファクタリング | 維持すべき公開契約を特定し、変更前後で同じ検証を通す。 |
 
 既存の規約と依頼されたレビュー手順に従う。モジュール間の契約を変える場合は、受け渡すデータの型と各モジュールの責務を先に決める。関連箇所から確認範囲を広げ、テスト出力は失敗箇所と結果の要約を読む。既存の検証を優先し、再現や回帰検出に不足があれば補う。UI・API・スクリプトの実行経路に合う検証を選ぶときは [検証手順](references/verification.md) を読む。
-
-テストを設計・追加・修正するときは [test-design](../test-design/SKILL.md) を使い、対象 Issue の受入条件から検証ケースを選ぶ。サブ Issue では親 Issue や正本を参照し、担当範囲の条件を使う。受入条件の検証に、ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) を使う。
 
 結果は受入条件ごとに、実行した操作またはコマンド、観測結果、未確認の範囲とその理由を必要な分だけ示す。作業を引き継ぐ場合は、依頼と制約、確認済みの証拠、次の一手を残す。提出結果には対象 Issue と対応する PR の URL をペアで示す。分割した場合は、親 Issue の URL も添える。
