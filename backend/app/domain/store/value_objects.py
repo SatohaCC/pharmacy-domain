@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Self
 
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.primitives import StoreEvidence
+
 
 @dataclass(frozen=True, slots=True)
 class StoreBusinessStatusRule:
@@ -108,3 +112,13 @@ class StoreChangeKind(StrEnum):
     NAME_CHANGE = "name_change"
     STATUS_CHANGE = "status_change"
     SYSTEM_INPUT_STATUS_CHANGE = "system_input_status_change"
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperatorAssignmentRevision:
+    """開設者関係の適用期間・根拠を、システム記録日時ごとに保持する。"""
+
+    period: EffectiveDateRange
+    evidence: StoreEvidence | None
+    recorded_at: AwareDatetime
+    recorded_by: str | None = None

@@ -8,6 +8,12 @@ from app.domain.store.entities import PharmacyStore
 from app.domain.store.primitives import StoreEvidence
 from app.domain.store.value_objects import StoreChangeKind
 
+_NAME_CHANGE_KINDS = frozenset({StoreChangeKind.REGISTRATION, StoreChangeKind.NAME_CHANGE})
+_STATUS_CHANGE_KINDS = frozenset({StoreChangeKind.REGISTRATION, StoreChangeKind.STATUS_CHANGE})
+_SYSTEM_INPUT_KINDS = frozenset(
+    {StoreChangeKind.REGISTRATION, StoreChangeKind.SYSTEM_INPUT_STATUS_CHANGE}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class StoreHistoryRecord:
@@ -27,7 +33,7 @@ class StoreHistoryRecord:
 
 @dataclass(frozen=True, slots=True)
 class StoreHistory:
-    """追記順の記録から、指定日・記録時点で把握していた店舗情報を復元する。"""
+    """追記順の記録から、指定日・記録時点で把握していた店舗情報を独立フィールド別に復元する。"""
 
     records: tuple[StoreHistoryRecord, ...]
 
@@ -35,37 +41,63 @@ class StoreHistory:
         """既存の記録を保持し、新しい記録を追加した履歴を返す。"""
         return StoreHistory((*self.records, record))
 
+    def latest_status_change_date(self) -> date | None:
+        """記録済みの営業状態変更（または登録）のうち最大の有効開始日を返す。"""
+        dates = [r.period.valid_from for r in self.records if r.kind in _STATUS_CHANGE_KINDS]
+        return max(dates) if dates else None
+
     def at(
         self, day: date, recorded_as_of: AwareDatetime | None = None
     ) -> StoreHistoryRecord | None:
-        """業務上の指定日と記録の締切日時で店舗状態を復元する。"""
+        """業務上の指定日と記録の締切日時で、各独立フィールドを解決して店舗状態を復元する。"""
         cutoff = recorded_as_of.value.astimezone(UTC) if recorded_as_of is not None else None
         recorded = (
             tuple(r for r in self.records if r.recorded_at.value.astimezone(UTC) <= cutoff)
             if cutoff is not None
             else self.records
         )
-        for index in range(len(recorded) - 1, -1, -1):
-            selected = recorded[index]
-            if selected.period.contains(day):
-                return self._project(selected, recorded[index + 1 :], day)
-        return None
+        active = [(idx, r) for idx, r in enumerate(recorded) if r.period.contains(day)]
+        if not active:
+            return None
 
-    @staticmethod
-    def _project(
-        selected: StoreHistoryRecord,
-        later_records: tuple[StoreHistoryRecord, ...],
-        day: date,
-    ) -> StoreHistoryRecord:
-        start = selected.period.valid_from
-        end = selected.period.valid_to
-        for record in later_records:
-            other = record.period
-            if other.valid_from > day:
-                end = other.valid_from if end is None else min(end, other.valid_from)
-            elif other.valid_to is not None and other.valid_to <= day:
-                start = max(start, other.valid_to)
-        return replace(selected, period=EffectiveDateRange(start, end))
+        def _pick(kinds: frozenset[StoreChangeKind]) -> tuple[int, StoreHistoryRecord]:
+            candidates = [(idx, r) for idx, r in active if r.kind in kinds]
+            if not candidates:
+                return active[-1]
+            return max(candidates, key=lambda pair: (pair[1].period.valid_from, pair[0]))
+
+        name_idx, name_rec = _pick(_NAME_CHANGE_KINDS)
+        status_idx, status_rec = _pick(_STATUS_CHANGE_KINDS)
+        input_idx, input_rec = _pick(_SYSTEM_INPUT_KINDS)
+
+        chosen = ((name_idx, name_rec), (status_idx, status_rec), (input_idx, input_rec))
+        _, latest_rec = max(chosen, key=lambda pair: (pair[1].period.valid_from, pair[0]))
+
+        max_updated_at = max(rec.store.updated_at for _, rec in chosen)
+        composed_store = replace(
+            name_rec.store,
+            name=name_rec.store.name,
+            business_status=status_rec.store.business_status,
+            system_input_status=input_rec.store.system_input_status,
+            updated_at=max_updated_at,
+        )
+
+        start = max(rec.period.valid_from for _, rec in chosen)
+        end: date | None = None
+        for _, rec in chosen:
+            if rec.period.valid_to is not None:
+                end = rec.period.valid_to if end is None else min(end, rec.period.valid_to)
+        for rec in recorded:
+            if rec.period.valid_from > day:
+                end = rec.period.valid_from if end is None else min(end, rec.period.valid_from)
+
+        return StoreHistoryRecord(
+            store=composed_store,
+            period=EffectiveDateRange(start, end),
+            kind=latest_rec.kind,
+            evidence=latest_rec.evidence,
+            recorded_by=latest_rec.recorded_by,
+        )
 
     def record_registration(
         self,

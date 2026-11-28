@@ -864,6 +864,11 @@ export interface paths {
             "application/json": components["schemas"]["ErrorResponse"];
           };
         };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
         422: {
           content: {
             "application/json": components["schemas"]["ErrorResponse"];
@@ -941,6 +946,11 @@ export interface paths {
             "application/json": components["schemas"]["ErrorResponse"];
           };
         };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
         422: {
           content: {
             "application/json": components["schemas"]["ErrorResponse"];
@@ -954,6 +964,7 @@ export interface paths {
       parameters: {
         query: {
           as_of?: string | null;
+          recorded_as_of?: string | null;
         };
         path: {
           store_id: string;
@@ -1063,6 +1074,11 @@ export interface paths {
           };
         };
         404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
           content: {
             "application/json": components["schemas"]["ErrorResponse"];
           };

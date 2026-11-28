@@ -5,7 +5,8 @@ from typing import Protocol
 
 from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.history import StoreHistory, StoreHistoryRecord
-from app.domain.store.identifiers import StoreId
+from app.domain.store.identifiers import StoreId, StoreOperatorAssignmentId
+from app.domain.store.value_objects import StoreOperatorAssignmentRevision
 
 
 class StoreRepository(Protocol):
@@ -27,24 +28,24 @@ class StoreRepository(Protocol):
         """更新された店舗と追記履歴を保存する。"""
         ...
 
-    def replace_history(self, store_id: StoreId, history: StoreHistory) -> None:
-        """期間が更新された履歴を同期保存する。"""
-        ...
-
 
 class StoreOperatorAssignmentRepository(Protocol):
-    """店舗と開設者法人の関係履歴を永続化するリポジトリ契約。"""
+    """店舗と開設者法人の関係および改訂履歴を永続化するリポジトリ契約。"""
 
     def add(self, assignment: StoreOperatorAssignment) -> None:
-        """開設者関係を新規保存する。"""
+        """開設者関係と初回改訂を新規保存する。"""
         ...
 
-    def update(self, assignment: StoreOperatorAssignment) -> None:
-        """終了日などが更新された開設者関係を保存する。"""
+    def append_revision(
+        self,
+        assignment_id: StoreOperatorAssignmentId,
+        revision: StoreOperatorAssignmentRevision,
+    ) -> None:
+        """既存の開設者関係に新しい改訂を追記保存する。"""
         ...
 
     def list_by_store(self, store_id: StoreId) -> tuple[StoreOperatorAssignment, ...]:
-        """店舗に紐づく開設者関係の全履歴を開始日・記録日時順で返す。"""
+        """店舗に紐づく開設者関係の全履歴を開始日・最新記録日時順で返す。"""
         ...
 
     def find_active_on(self, store_id: StoreId, as_of: date) -> StoreOperatorAssignment | None:

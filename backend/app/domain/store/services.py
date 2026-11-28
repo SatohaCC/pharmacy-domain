@@ -15,6 +15,7 @@ from app.domain.store.identifiers import (
     StoreOperatorAssignmentId,
 )
 from app.domain.store.primitives import StoreEvidence
+from app.domain.store.value_objects import StoreOperatorAssignmentRevision
 
 
 def validate_operator_assignment(
@@ -50,7 +51,7 @@ def plan_operator_transfer(
     recorded_at: AwareDatetime,
     recorded_by: str | None = None,
 ) -> tuple[StoreOperatorAssignment, StoreOperatorAssignment]:
-    """切替日 D で現在の開設者関係を [valid_from, D) に閉じ、新割当 [D, None) を生成する。"""
+    """切替日 D で現在の開設者関係へ終了改訂を追記し、新割当 [D, None) を生成する。"""
     if new_operator_corporation_id == current.operator_corporation_id:
         raise InvalidStoreUpdateError(
             "現在と同じ開設者法人へは切り替えできません。",
@@ -71,10 +72,14 @@ def plan_operator_transfer(
         id=new_assignment_id,
         store_id=current.store_id,
         operator_corporation_id=new_operator_corporation_id,
-        period=EffectiveDateRange(effective_date, None),
-        evidence=evidence,
-        recorded_at=recorded_at,
-        recorded_by=recorded_by,
+        revisions=(
+            StoreOperatorAssignmentRevision(
+                period=EffectiveDateRange(effective_date, None),
+                evidence=evidence,
+                recorded_at=recorded_at,
+                recorded_by=recorded_by,
+            ),
+        ),
     )
     remaining = [closed_current if item.id == current.id else item for item in existing]
     validate_operator_assignment(remaining, new_assignment)

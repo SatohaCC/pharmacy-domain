@@ -195,3 +195,52 @@ def test_store_history_tracks_bitemporal_snapshots() -> None:
     assert after_change.kind == StoreChangeKind.NAME_CHANGE
     assert as_of_earlier_record is not None
     assert as_of_earlier_record.store.name.value == "旧店舗名"
+
+
+def test_store_history_preserves_independent_effective_dates_on_backdated_rename() -> None:
+    # 1/1 preparing 登録 -> 3/1 open -> 2/1 遡及名称変更でも、2/15 の状態は preparing のまま。
+    initial = PharmacyStore.create(
+        id=StoreId("store-1"),
+        name=StoreName("初期名"),
+        business_status=StoreBusinessStatus.PREPARING,
+        system_input_status=StoreSystemInputStatus.ENABLED,
+        created_at=_ts(9),
+    )
+    history = StoreHistory(()).record_registration(initial, effective_from=date(2026, 1, 1))
+
+    opened = initial.change_business_status(StoreBusinessStatus.OPEN, updated_at=_ts(10))
+    history = history.record_business_status_change(opened, effective_date=date(2026, 3, 1))
+
+    base_for_feb = history.at(date(2026, 2, 1))
+    assert base_for_feb is not None
+    renamed_feb = base_for_feb.store.rename(StoreName("二月改称名"), updated_at=_ts(11))
+    history = history.record_rename(renamed_feb, effective_date=date(2026, 2, 1))
+
+    feb_15 = history.at(date(2026, 2, 15))
+    mar_15 = history.at(date(2026, 3, 15))
+
+    assert feb_15 is not None
+    assert feb_15.store.name.value == "二月改称名"
+    assert feb_15.store.business_status == StoreBusinessStatus.PREPARING
+    assert mar_15 is not None
+    assert mar_15.store.name.value == "二月改称名"
+    assert mar_15.store.business_status == StoreBusinessStatus.OPEN
+
+
+def test_store_history_resolves_multiple_backdated_renames_by_effective_date() -> None:
+    base = PharmacyStore.create(
+        id=StoreId("store-1"),
+        name=StoreName("名称1"),
+        business_status=StoreBusinessStatus.OPEN,
+        system_input_status=StoreSystemInputStatus.ENABLED,
+        created_at=_ts(9),
+    )
+    history = StoreHistory(()).record_registration(base, effective_from=date(2026, 1, 1))
+    name3 = base.rename(StoreName("名称3"), updated_at=_ts(10))
+    history = history.record_rename(name3, effective_date=date(2026, 3, 1))
+    name2 = base.rename(StoreName("名称2"), updated_at=_ts(11))
+    history = history.record_rename(name2, effective_date=date(2026, 2, 1))
+
+    assert history.at(date(2026, 1, 15)).store.name.value == "名称1"  # type: ignore[union-attr]
+    assert history.at(date(2026, 2, 15)).store.name.value == "名称2"  # type: ignore[union-attr]
+    assert history.at(date(2026, 3, 15)).store.name.value == "名称3"  # type: ignore[union-attr]

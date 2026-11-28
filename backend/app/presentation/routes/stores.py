@@ -115,7 +115,11 @@ def get_store(
 @router.patch(
     "/{store_id}/name",
     response_model=StoreResponse,
-    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
 )
 def rename_store(
     store_id: str,
@@ -133,7 +137,11 @@ def rename_store(
 @router.patch(
     "/{store_id}/business-status",
     response_model=StoreResponse,
-    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
 )
 def change_store_business_status(
     store_id: str,
@@ -151,7 +159,11 @@ def change_store_business_status(
 @router.patch(
     "/{store_id}/system-input-status",
     response_model=StoreResponse,
-    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
 )
 def change_store_system_input_status(
     store_id: str,
@@ -188,11 +200,14 @@ def list_store_operators(
     store_id: str,
     queries: Annotated[StoreQueryPort, Depends(get_store_queries)],
     as_of: date | None = None,
+    recorded_as_of: AwareDatetime | None = None,
 ) -> list[StoreOperatorAssignmentResponse]:
-    """店舗の開設者履歴一覧（as_of 指定時はその時点で有効な割当）を取得する。"""
+    """店舗の開設者履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
     return [
         to_operator_assignment_response(item)
-        for item in queries.list_operator_assignments(store_id, as_of=as_of)
+        for item in queries.list_operator_assignments(
+            store_id, as_of=as_of, recorded_as_of=recorded_as_of
+        )
     ]
 
 

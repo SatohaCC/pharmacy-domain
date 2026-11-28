@@ -24,6 +24,7 @@ from app.domain.store.services import plan_operator_transfer, validate_operator_
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreChangeKind,
+    StoreOperatorAssignmentRevision,
     StoreSystemInputStatus,
 )
 
@@ -45,6 +46,7 @@ __all__ = [
     "StoreOperatorAssignment",
     "StoreOperatorAssignmentId",
     "StoreOperatorAssignmentRepository",
+    "StoreOperatorAssignmentRevision",
     "StoreOperatorCorporationNotFoundError",
     "StoreRepository",
     "StoreSystemInputStatus",

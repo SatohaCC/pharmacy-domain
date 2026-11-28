@@ -1,4 +1,4 @@
-"""stores, store_history, store_operator_assignments テーブルを作成する。"""
+"""stores, store_history, store_operator_assignments, revisions テーブルを作成する。"""
 
 import sqlalchemy as sa
 from alembic import op
@@ -10,7 +10,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """店舗コア・履歴・開設者関係テーブルを作成する。"""
+    """店舗コア・履歴・開設者関係および改訂テーブルを作成する。"""
     op.create_table(
         "stores",
         sa.Column("id", sa.Text(), primary_key=True, nullable=False),
@@ -62,17 +62,11 @@ def upgrade() -> None:
             sa.ForeignKey("corporations.id"),
             nullable=False,
         ),
-        sa.Column("valid_from", sa.Date(), nullable=False),
-        sa.Column("valid_to", sa.Date(), nullable=True),
-        sa.Column("evidence", sa.Text(), nullable=True),
-        sa.Column("recorded_at", sa.Text(), nullable=False),
-        sa.Column("recorded_by", sa.Text(), nullable=True),
-        sa.CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     )
     op.create_index(
         "idx_store_operator_assignments_store",
         "store_operator_assignments",
-        ["store_id", "valid_from"],
+        ["store_id"],
     )
     op.create_index(
         "idx_store_operator_assignments_corp",
@@ -80,9 +74,36 @@ def upgrade() -> None:
         ["operator_corporation_id"],
     )
 
+    op.create_table(
+        "store_operator_assignment_revisions",
+        sa.Column(
+            "assignment_id",
+            sa.Text(),
+            sa.ForeignKey("store_operator_assignments.id"),
+            primary_key=True,
+            nullable=False,
+        ),
+        sa.Column("recorded_at", sa.Text(), primary_key=True, nullable=False),
+        sa.Column("valid_from", sa.Date(), nullable=False),
+        sa.Column("valid_to", sa.Date(), nullable=True),
+        sa.Column("evidence", sa.Text(), nullable=True),
+        sa.Column("recorded_by", sa.Text(), nullable=True),
+        sa.CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    )
+    op.create_index(
+        "idx_store_operator_revisions_period",
+        "store_operator_assignment_revisions",
+        ["assignment_id", "valid_from"],
+    )
+
 
 def downgrade() -> None:
     """店舗関連テーブルを削除する。"""
+    op.drop_index(
+        "idx_store_operator_revisions_period",
+        table_name="store_operator_assignment_revisions",
+    )
+    op.drop_table("store_operator_assignment_revisions")
     op.drop_index("idx_store_operator_assignments_corp", table_name="store_operator_assignments")
     op.drop_index("idx_store_operator_assignments_store", table_name="store_operator_assignments")
     op.drop_table("store_operator_assignments")

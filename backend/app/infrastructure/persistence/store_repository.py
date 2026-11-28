@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Connection, RowMapping, delete, insert, select, update
+from sqlalchemy import Connection, RowMapping, insert, select, update
 
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -18,14 +18,20 @@ from app.domain.store.primitives import StoreEvidence, StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreChangeKind,
+    StoreOperatorAssignmentRevision,
     StoreSystemInputStatus,
 )
 from app.infrastructure.persistence.database import (
     corporations_table,
     store_history_table,
+    store_operator_assignment_revisions_table,
     store_operator_assignments_table,
     stores_table,
 )
+
+
+def _stored_time(value: AwareDatetime) -> str:
+    return value.value.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 def _parse_iso_utc(raw: str) -> AwareDatetime:
@@ -66,19 +72,41 @@ def row_to_store_history_record(row: RowMapping) -> StoreHistoryRecord:
     )
 
 
-def row_to_operator_assignment(row: RowMapping) -> StoreOperatorAssignment:
-    """DB 行から StoreOperatorAssignment を復元する。"""
+def _row_to_revision(row: RowMapping) -> StoreOperatorAssignmentRevision:
     evidence = row["evidence"]
     recorded_by = row["recorded_by"]
-    return StoreOperatorAssignment(
-        id=StoreOperatorAssignmentId(str(row["id"])),
-        store_id=StoreId(str(row["store_id"])),
-        operator_corporation_id=OperatorCorporationId(str(row["operator_corporation_id"])),
+    return StoreOperatorAssignmentRevision(
         period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
         evidence=StoreEvidence(str(evidence)) if evidence is not None else None,
         recorded_at=_parse_iso_utc(str(row["recorded_at"])),
         recorded_by=str(recorded_by) if recorded_by is not None else None,
     )
+
+
+def group_rows_to_operator_assignments(
+    rows: list[RowMapping],
+) -> tuple[StoreOperatorAssignment, ...]:
+    """JOIN された開設者関係＋改訂行の列から StoreOperatorAssignment 群を組み立てる。"""
+    headers: dict[str, RowMapping] = {}
+    revisions_by_id: dict[str, list[StoreOperatorAssignmentRevision]] = {}
+    for row in rows:
+        aid = str(row["id"])
+        headers.setdefault(aid, row)
+        revisions_by_id.setdefault(aid, []).append(_row_to_revision(row))
+
+    assignments = [
+        StoreOperatorAssignment(
+            id=StoreOperatorAssignmentId(aid),
+            store_id=StoreId(str(headers[aid]["store_id"])),
+            operator_corporation_id=OperatorCorporationId(
+                str(headers[aid]["operator_corporation_id"])
+            ),
+            revisions=tuple(revs),
+        )
+        for aid, revs in revisions_by_id.items()
+    ]
+    assignments.sort(key=lambda a: (a.period.valid_from, a.recorded_at))
+    return tuple(assignments)
 
 
 class SqlAlchemyStoreRepository:
@@ -97,7 +125,7 @@ class SqlAlchemyStoreRepository:
                 name=state.name.value,
                 business_status=state.business_status.value,
                 system_input_status=state.system_input_status.value,
-                recorded_at=record.recorded_at.value.isoformat(),
+                recorded_at=_stored_time(record.recorded_at),
                 kind=record.kind.value,
                 evidence=record.evidence.value if record.evidence is not None else None,
                 recorded_by=record.recorded_by,
@@ -112,8 +140,8 @@ class SqlAlchemyStoreRepository:
                 name=store.name.value,
                 business_status=store.business_status.value,
                 system_input_status=store.system_input_status.value,
-                created_at=store.created_at.value.isoformat(),
-                updated_at=store.updated_at.value.isoformat(),
+                created_at=_stored_time(store.created_at),
+                updated_at=_stored_time(store.updated_at),
             )
         )
         self._insert_history_record(initial_record)
@@ -148,7 +176,7 @@ class SqlAlchemyStoreRepository:
                 name=store.name.value,
                 business_status=store.business_status.value,
                 system_input_status=store.system_input_status.value,
-                updated_at=store.updated_at.value.isoformat(),
+                updated_at=_stored_time(store.updated_at),
             )
         )
         result = self._connection.execute(stmt)
@@ -156,62 +184,53 @@ class SqlAlchemyStoreRepository:
             raise StoreNotFoundError(store.id.value)
         self._insert_history_record(new_record)
 
-    def replace_history(self, store_id: StoreId, history: StoreHistory) -> None:
-        """期間が更新された履歴を追記順で同期保存する。"""
-        self._connection.execute(
-            delete(store_history_table).where(store_history_table.c.store_id == store_id.value)
-        )
-        for record in history.records:
-            self._insert_history_record(record)
-
 
 class SqlAlchemyStoreOperatorAssignmentRepository:
-    """単一トランザクション接続上で開設者関係を永続化するリポジトリ。"""
+    """単一トランザクション接続上で開設者関係と追記型改訂を永続化するリポジトリ。"""
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
     def add(self, assignment: StoreOperatorAssignment) -> None:
-        """開設者関係を新規挿入する。"""
+        """開設者関係と初期改訂を挿入する。"""
         self._connection.execute(
             insert(store_operator_assignments_table).values(
                 id=assignment.id.value,
                 store_id=assignment.store_id.value,
                 operator_corporation_id=assignment.operator_corporation_id.value,
-                valid_from=assignment.period.valid_from,
-                valid_to=assignment.period.valid_to,
-                evidence=assignment.evidence.value if assignment.evidence is not None else None,
-                recorded_at=assignment.recorded_at.value.isoformat(),
-                recorded_by=assignment.recorded_by,
             )
         )
+        for revision in assignment.revisions:
+            self.append_revision(assignment.id, revision)
 
-    def update(self, assignment: StoreOperatorAssignment) -> None:
-        """終了日・根拠・記録情報を更新する。"""
+    def append_revision(
+        self,
+        assignment_id: StoreOperatorAssignmentId,
+        revision: StoreOperatorAssignmentRevision,
+    ) -> None:
+        """既存の開設者関係に改訂行を追記する。"""
         self._connection.execute(
-            update(store_operator_assignments_table)
-            .where(store_operator_assignments_table.c.id == assignment.id.value)
-            .values(
-                valid_to=assignment.period.valid_to,
-                evidence=assignment.evidence.value if assignment.evidence is not None else None,
-                recorded_at=assignment.recorded_at.value.isoformat(),
-                recorded_by=assignment.recorded_by,
+            insert(store_operator_assignment_revisions_table).values(
+                assignment_id=assignment_id.value,
+                recorded_at=_stored_time(revision.recorded_at),
+                valid_from=revision.period.valid_from,
+                valid_to=revision.period.valid_to,
+                evidence=revision.evidence.value if revision.evidence is not None else None,
+                recorded_by=revision.recorded_by,
             )
         )
 
     def list_by_store(self, store_id: StoreId) -> tuple[StoreOperatorAssignment, ...]:
-        """店舗に紐づく開設者関係の全履歴を開始日・記録日時順で返す。"""
+        """店舗に紐づく開設者関係の全改訂履歴を復元して返す。"""
+        a = store_operator_assignments_table
+        r = store_operator_assignment_revisions_table
         stmt = (
-            select(store_operator_assignments_table)
-            .where(store_operator_assignments_table.c.store_id == store_id.value)
-            .order_by(
-                store_operator_assignments_table.c.valid_from,
-                store_operator_assignments_table.c.recorded_at,
-            )
+            select(a, r.c.recorded_at, r.c.valid_from, r.c.valid_to, r.c.evidence, r.c.recorded_by)
+            .join(r, r.c.assignment_id == a.c.id)
+            .where(a.c.store_id == store_id.value)
+            .order_by(a.c.id, r.c.recorded_at)
         )
-        return tuple(
-            row_to_operator_assignment(row) for row in self._connection.execute(stmt).mappings()
-        )
+        return group_rows_to_operator_assignments(list(self._connection.execute(stmt).mappings()))
 
     def find_active_on(self, store_id: StoreId, as_of: date) -> StoreOperatorAssignment | None:
         """指定日時点で有効な開設者関係を返す。"""

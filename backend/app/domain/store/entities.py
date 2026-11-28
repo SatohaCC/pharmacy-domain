@@ -1,7 +1,7 @@
 """店舗コンテキストのエンティティ。"""
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import UTC, date
 
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
@@ -16,7 +16,11 @@ from app.domain.store.identifiers import (
     StoreOperatorAssignmentId,
 )
 from app.domain.store.primitives import StoreEvidence, StoreName
-from app.domain.store.value_objects import StoreBusinessStatus, StoreSystemInputStatus
+from app.domain.store.value_objects import (
+    StoreBusinessStatus,
+    StoreOperatorAssignmentRevision,
+    StoreSystemInputStatus,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,15 +125,65 @@ class PharmacyStore:
 
 @dataclass(frozen=True, slots=True)
 class StoreOperatorAssignment:
-    """店舗と開設者法人の関係履歴。半開区間 [valid_from, valid_to) で管理する。"""
+    """店舗と開設者法人の関係履歴。追記型の改訂履歴でバイテンポラル管理する。"""
 
     id: StoreOperatorAssignmentId
     store_id: StoreId
     operator_corporation_id: OperatorCorporationId
-    period: EffectiveDateRange
-    evidence: StoreEvidence | None
-    recorded_at: AwareDatetime
-    recorded_by: str | None = None
+    revisions: tuple[StoreOperatorAssignmentRevision, ...]
+
+    def __post_init__(self) -> None:
+        if not self.revisions:
+            raise DomainValidationError("開設者関係には少なくとも1件の記録が必要です。")
+        if any(
+            earlier.recorded_at.value.astimezone(UTC) >= later.recorded_at.value.astimezone(UTC)
+            for earlier, later in zip(self.revisions, self.revisions[1:], strict=False)
+        ):
+            raise DomainValidationError(
+                "記録日時は直前の記録より後の日時である必要があります。",
+                details={"field": "recorded_at"},
+            )
+
+    @property
+    def current(self) -> StoreOperatorAssignmentRevision:
+        """最新の改訂を返す。"""
+        return self.revisions[-1]
+
+    @property
+    def period(self) -> EffectiveDateRange:
+        """最新改訂の有効期間を返す。"""
+        return self.current.period
+
+    @property
+    def evidence(self) -> StoreEvidence | None:
+        """最新改訂の根拠メモを返す。"""
+        return self.current.evidence
+
+    @property
+    def recorded_at(self) -> AwareDatetime:
+        """最新改訂の記録日時を返す。"""
+        return self.current.recorded_at
+
+    @property
+    def recorded_by(self) -> str | None:
+        """最新改訂の記録者 ID を返す。"""
+        return self.current.recorded_by
+
+    def revision_at(
+        self, recorded_as_of: AwareDatetime | None = None
+    ) -> StoreOperatorAssignmentRevision | None:
+        """指定された記録日時までに把握していた改訂を返す。"""
+        if recorded_as_of is None:
+            return self.current
+        cutoff = recorded_as_of.value.astimezone(UTC)
+        return next(
+            (
+                revision
+                for revision in reversed(self.revisions)
+                if revision.recorded_at.value.astimezone(UTC) <= cutoff
+            ),
+            None,
+        )
 
     def close_at(
         self,
@@ -139,12 +193,12 @@ class StoreOperatorAssignment:
         recorded_by: str | None = None,
         evidence: StoreEvidence | None = None,
     ) -> StoreOperatorAssignment:
-        """指定日 end_date（当日を含まない）で現在の開設者関係を終了する。"""
-        closed_period = self.period.close_at(end_date)
-        return replace(
-            self,
+        """指定日 end_date（当日を含まない）で終了する改訂を追記して返す。"""
+        closed_period = self.current.period.close_at(end_date)
+        next_revision = StoreOperatorAssignmentRevision(
             period=closed_period,
-            evidence=evidence if evidence is not None else self.evidence,
+            evidence=evidence if evidence is not None else self.current.evidence,
             recorded_at=recorded_at,
-            recorded_by=recorded_by if recorded_by is not None else self.recorded_by,
+            recorded_by=recorded_by if recorded_by is not None else self.current.recorded_by,
         )
+        return replace(self, revisions=(*self.revisions, next_revision))

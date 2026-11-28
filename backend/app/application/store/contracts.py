@@ -187,7 +187,10 @@ class StoreQueryPort(Protocol):
         ...
 
     def list_operator_assignments(
-        self, store_id: str, as_of: date | None = None
+        self,
+        store_id: str,
+        as_of: date | None = None,
+        recorded_as_of: datetime | None = None,
     ) -> tuple[StoreOperatorAssignmentItem, ...]:
-        """店舗の開設者履歴一覧（as_of 指定時はその時点で有効な割当）を取得する。"""
+        """店舗の開設者履歴一覧（as_of / recorded_as_of 指定時はその時点の有効割当）を取得する。"""
         ...

@@ -213,6 +213,7 @@ stores_table = Table(
     ),
     CheckConstraint("system_input_status IN ('enabled', 'read_only')"),
 )
+# SQLAlchemy の Index 型定義が TextClause を受け入れないため型チェックを抑制する。
 Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)  # type: ignore[arg-type]
 
 store_history_table = Table(
@@ -246,14 +247,27 @@ store_operator_assignments_table = Table(
     Column("id", Text, primary_key=True, nullable=False),
     Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
     Column("operator_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Index("idx_store_operator_assignments_store", "store_id"),
+    Index("idx_store_operator_assignments_corp", "operator_corporation_id"),
+)
+
+store_operator_assignment_revisions_table = Table(
+    "store_operator_assignment_revisions",
+    metadata,
+    Column(
+        "assignment_id",
+        Text,
+        ForeignKey("store_operator_assignments.id"),
+        primary_key=True,
+        nullable=False,
+    ),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
     Column("valid_from", Date, nullable=False),
     Column("valid_to", Date),
     Column("evidence", Text),
-    Column("recorded_at", Text, nullable=False),
     Column("recorded_by", Text, nullable=True),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
-    Index("idx_store_operator_assignments_store", "store_id", "valid_from"),
-    Index("idx_store_operator_assignments_corp", "operator_corporation_id"),
+    Index("idx_store_operator_revisions_period", "assignment_id", "valid_from"),
 )
 
 

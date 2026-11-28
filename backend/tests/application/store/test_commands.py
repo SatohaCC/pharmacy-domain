@@ -1,5 +1,6 @@
 """店舗アプリケーションサービス（StoreCommandService）の単体テスト。"""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from types import TracebackType
 
@@ -11,7 +12,9 @@ from app.application.foundation.errors import (
 )
 from app.application.store.commands import StoreCommandService
 from app.application.store.contracts import (
+    ChangeStoreBusinessStatusInput,
     RegisterStoreInput,
+    RenameStoreInput,
     TransferStoreOperatorInput,
 )
 from app.domain.store import (
@@ -20,6 +23,8 @@ from app.domain.store import (
     StoreHistoryRecord,
     StoreId,
     StoreOperatorAssignment,
+    StoreOperatorAssignmentId,
+    StoreOperatorAssignmentRevision,
 )
 
 
@@ -65,9 +70,6 @@ class _FakeStoreRepo:
         self.stores[store.id.value] = store
         self.histories[store.id.value].append(new_record)
 
-    def replace_history(self, store_id: StoreId, history: StoreHistory) -> None:
-        self.histories[store_id.value] = list(history.records)
-
 
 class _FakeOperatorRepo:
     def __init__(self) -> None:
@@ -76,8 +78,13 @@ class _FakeOperatorRepo:
     def add(self, assignment: StoreOperatorAssignment) -> None:
         self.items[assignment.id.value] = assignment
 
-    def update(self, assignment: StoreOperatorAssignment) -> None:
-        self.items[assignment.id.value] = assignment
+    def append_revision(
+        self,
+        assignment_id: StoreOperatorAssignmentId,
+        revision: StoreOperatorAssignmentRevision,
+    ) -> None:
+        current = self.items[assignment_id.value]
+        self.items[assignment_id.value] = replace(current, revisions=(*current.revisions, revision))
 
     def list_by_store(self, store_id: StoreId) -> tuple[StoreOperatorAssignment, ...]:
         return tuple(
@@ -124,7 +131,7 @@ class _FakeUoW:
 
 def _build_service(
     corp_statuses: dict[str, str],
-) -> tuple[StoreCommandService, _FakeOperatorRepo]:
+) -> tuple[StoreCommandService, _FakeStoreRepo, _FakeOperatorRepo]:
     stores = _FakeStoreRepo()
     operators = _FakeOperatorRepo()
     lookup = _FakeCorpLookup(corp_statuses)
@@ -133,11 +140,11 @@ def _build_service(
         clock=_FakeClock(),
         id_generator=_FakeIdGenerator(),
     )
-    return service, operators
+    return service, stores, operators
 
 
 def test_register_store_checks_corp_status_by_initial_business_status() -> None:
-    service, _ = _build_service({"corp-active": "active", "corp-dissolved": "dissolved"})
+    service, _, _ = _build_service({"corp-active": "active", "corp-dissolved": "dissolved"})
 
     with pytest.raises(ApplicationNotFoundError):
         service.register_store(
@@ -167,7 +174,7 @@ def test_register_store_checks_corp_status_by_initial_business_status() -> None:
 
 
 def test_transfer_operator_requires_active_target_corporation() -> None:
-    service, operators = _build_service(
+    service, _, operators = _build_service(
         {"corp-a": "active", "corp-b": "active", "corp-merged": "merged_out"}
     )
     created = service.register_store(
@@ -202,3 +209,50 @@ def test_transfer_operator_requires_active_target_corporation() -> None:
     all_assignments = operators.list_by_store(StoreId(created.id))
     assert len(all_assignments) == 2
     assert all_assignments[0].period.valid_to == date(2026, 11, 1)
+    assert len(all_assignments[0].revisions) == 2
+
+
+def test_backdated_rename_does_not_overwrite_latest_name_or_allow_before_registration() -> None:
+    service, stores, _ = _build_service({"corp-a": "active"})
+    created = service.register_store(
+        RegisterStoreInput(
+            name="初期名",
+            operator_corporation_id="corp-a",
+            business_status="preparing",
+            effective_from=date(2026, 1, 1),
+        )
+    )
+    service.change_business_status(
+        created.id,
+        ChangeStoreBusinessStatusInput(business_status="open", effective_date=date(2026, 3, 1)),
+    )
+    service.rename_store(
+        created.id,
+        RenameStoreInput(name="三月改称名", effective_date=date(2026, 3, 10)),
+    )
+
+    with pytest.raises(ApplicationValidationError):
+        service.rename_store(
+            created.id,
+            RenameStoreInput(name="登録前変更", effective_date=date(2025, 12, 31)),
+        )
+
+    with pytest.raises(ApplicationValidationError):
+        service.change_business_status(
+            created.id,
+            ChangeStoreBusinessStatusInput(
+                business_status="suspended", effective_date=date(2026, 2, 1)
+            ),
+        )
+
+    current_after_backdated = service.rename_store(
+        created.id,
+        RenameStoreInput(name="二月改称名", effective_date=date(2026, 2, 1)),
+    )
+    assert current_after_backdated.name == "三月改称名"
+    history = stores.get_history(StoreId(created.id))
+    assert history is not None
+    feb_15 = history.at(date(2026, 2, 15))
+    assert feb_15 is not None
+    assert feb_15.store.name.value == "二月改称名"
+    assert feb_15.store.business_status.value == "preparing"

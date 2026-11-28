@@ -5,6 +5,7 @@ from types import TracebackType
 from typing import Protocol
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
+from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreOperatorAssignment
 from app.domain.store.history import StoreHistoryRecord
 from app.domain.store.identifiers import StoreId
@@ -86,7 +87,10 @@ class StoreQueryGateway(Protocol):
         ...
 
     def list_operator_assignments(
-        self, store_id: StoreId, as_of: date | None = None
+        self,
+        store_id: StoreId,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
     ) -> tuple[StoreOperatorAssignment, ...] | None:
-        """店舗が存在すれば開設者関係一覧（as_of 指定時は有効分）、存在しなければ None。"""
+        """店舗が存在すれば開設者関係一覧（as_of / recorded_as_of 指定可）、存在しなければ None。"""
         ...

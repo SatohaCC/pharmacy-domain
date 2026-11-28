@@ -6,18 +6,20 @@ import sqlalchemy as sa
 from sqlalchemy import Engine, RowMapping, func, select, text
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
+from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreOperatorAssignment
 from app.domain.store.history import StoreHistory, StoreHistoryRecord
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
     store_history_table,
+    store_operator_assignment_revisions_table,
     store_operator_assignments_table,
     stores_table,
 )
 from app.infrastructure.persistence.store_repository import (
     SqlAlchemyStoreOperatorAssignmentRepository,
     SqlAlchemyStoreRepository,
-    row_to_operator_assignment,
+    group_rows_to_operator_assignments,
     row_to_store_history_record,
 )
 
@@ -83,23 +85,22 @@ def _current_operators_by_store_id(
 ) -> dict[str, str]:
     if not store_ids:
         return {}
+    a = store_operator_assignments_table
+    r = store_operator_assignment_revisions_table
     stmt = (
-        select(store_operator_assignments_table)
-        .where(store_operator_assignments_table.c.store_id.in_(store_ids))
-        .order_by(
-            store_operator_assignments_table.c.store_id,
-            store_operator_assignments_table.c.valid_from,
-            store_operator_assignments_table.c.recorded_at,
-        )
+        select(a, r.c.recorded_at, r.c.valid_from, r.c.valid_to, r.c.evidence, r.c.recorded_by)
+        .join(r, r.c.assignment_id == a.c.id)
+        .where(a.c.store_id.in_(store_ids))
+        .order_by(a.c.store_id, a.c.id, r.c.recorded_at)
     )
-    grouped: dict[str, list[StoreOperatorAssignment]] = {}
+    grouped_rows: dict[str, list[RowMapping]] = {}
     for row in connection.execute(stmt).mappings():
-        sid = str(row["store_id"])
-        grouped.setdefault(sid, []).append(row_to_operator_assignment(row))
+        grouped_rows.setdefault(str(row["store_id"]), []).append(row)
 
     operators: dict[str, str] = {}
-    for sid, assignments in grouped.items():
-        active = [a for a in assignments if a.period.contains(today)]
+    for sid, rows in grouped_rows.items():
+        assignments = group_rows_to_operator_assignments(rows)
+        active = [item for item in assignments if item.period.contains(today)]
         chosen = active[-1] if active else assignments[-1]
         operators[sid] = chosen.operator_corporation_id.value
     return operators
@@ -181,15 +182,24 @@ class SqlAlchemyStoreQueryGateway:
             return history.records
 
     def list_operator_assignments(
-        self, store_id: StoreId, as_of: date | None = None
+        self,
+        store_id: StoreId,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
     ) -> tuple[StoreOperatorAssignment, ...] | None:
-        """店舗が存在すれば開設者関係一覧（as_of 指定時は有効分）、存在しなければ None。"""
+        """店舗が存在すれば開設者関係一覧（as_of / recorded_as_of 指定可）、存在しなければ None。"""
         with self._engine.connect() as connection:
             if SqlAlchemyStoreRepository(connection).get(store_id) is None:
                 return None
             assignments = SqlAlchemyStoreOperatorAssignmentRepository(connection).list_by_store(
                 store_id
             )
-            if as_of is not None:
-                return tuple(item for item in assignments if item.period.contains(as_of))
-            return assignments
+            filtered: list[StoreOperatorAssignment] = []
+            for item in assignments:
+                rev = item.revision_at(recorded_as_of)
+                if rev is None:
+                    continue
+                if as_of is not None and not rev.period.contains(as_of):
+                    continue
+                filtered.append(item)
+            return tuple(filtered)

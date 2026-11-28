@@ -12,7 +12,11 @@ from app.application.store.contracts import (
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.history import StoreHistoryRecord
-from app.domain.store.value_objects import StoreBusinessStatus, StoreSystemInputStatus
+from app.domain.store.value_objects import (
+    StoreBusinessStatus,
+    StoreOperatorAssignmentRevision,
+    StoreSystemInputStatus,
+)
 
 
 def to_application_error(
@@ -91,15 +95,18 @@ def to_store_history_item(
 
 def to_operator_assignment_item(
     assignment: StoreOperatorAssignment,
+    *,
+    revision: StoreOperatorAssignmentRevision | None = None,
 ) -> StoreOperatorAssignmentItem:
     """StoreOperatorAssignment を StoreOperatorAssignmentItem DTO へ変換する。"""
+    target = revision if revision is not None else assignment.current
     return StoreOperatorAssignmentItem(
         id=assignment.id.value,
         store_id=assignment.store_id.value,
         operator_corporation_id=assignment.operator_corporation_id.value,
-        valid_from=assignment.period.valid_from,
-        valid_to=assignment.period.valid_to,
-        evidence=assignment.evidence.value if assignment.evidence is not None else None,
-        recorded_at=assignment.recorded_at.value.astimezone(UTC),
-        recorded_by=assignment.recorded_by,
+        valid_from=target.period.valid_from,
+        valid_to=target.period.valid_to,
+        evidence=target.evidence.value if target.evidence is not None else None,
+        recorded_at=target.recorded_at.value.astimezone(UTC),
+        recorded_by=target.recorded_by,
     )

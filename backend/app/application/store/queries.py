@@ -70,7 +70,9 @@ class StoreQueryService:
                 code="STORE_HISTORY_NOT_FOUND",
                 details={"store_id": store_id, "as_of": as_of.isoformat()},
             )
-        assignments = self._query_gateway.list_operator_assignments(target_id, as_of=as_of)
+        assignments = self._query_gateway.list_operator_assignments(
+            target_id, as_of=as_of, recorded_as_of=cutoff
+        )
         operator_id = (
             assignments[-1].operator_corporation_id.value
             if assignments is not None and len(assignments) > 0
@@ -94,14 +96,23 @@ class StoreQueryService:
         return tuple(to_store_history_item(record) for record in records)
 
     def list_operator_assignments(
-        self, store_id: str, as_of: date | None = None
+        self,
+        store_id: str,
+        as_of: date | None = None,
+        recorded_as_of: datetime | None = None,
     ) -> tuple[StoreOperatorAssignmentItem, ...]:
-        """店舗の開設者関係一覧（as_of 指定時はその時点で有効な割当）を取得する。"""
+        """店舗の開設者関係一覧（as_of / recorded_as_of 指定可）を取得する。"""
         try:
             target_id = StoreId(store_id)
+            cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        assignments = self._query_gateway.list_operator_assignments(target_id, as_of=as_of)
+        assignments = self._query_gateway.list_operator_assignments(
+            target_id, as_of=as_of, recorded_as_of=cutoff
+        )
         if assignments is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        return tuple(to_operator_assignment_item(item) for item in assignments)
+        return tuple(
+            to_operator_assignment_item(item, revision=item.revision_at(cutoff))
+            for item in assignments
+        )

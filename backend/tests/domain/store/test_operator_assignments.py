@@ -14,24 +14,47 @@ from app.domain.store import (
     StoreId,
     StoreOperatorAssignment,
     StoreOperatorAssignmentId,
+    StoreOperatorAssignmentRevision,
     plan_operator_transfer,
     validate_operator_assignment,
 )
 
 
-def _ts(hour: int) -> AwareDatetime:
-    return AwareDatetime(datetime(2026, 11, 29, hour, 0, tzinfo=UTC))
+def _ts(hour: int, minute: int = 0) -> AwareDatetime:
+    return AwareDatetime(datetime(2026, 11, 29, hour, minute, tzinfo=UTC))
 
 
-def test_plan_operator_transfer_connects_half_open_intervals_without_gap() -> None:
-    current = StoreOperatorAssignment(
-        id=StoreOperatorAssignmentId("op-1"),
+def _assignment(
+    *,
+    aid: str,
+    corp_id: str,
+    valid_from: date,
+    valid_to: date | None = None,
+    recorded_at: AwareDatetime | None = None,
+    evidence: str | None = None,
+) -> StoreOperatorAssignment:
+    return StoreOperatorAssignment(
+        id=StoreOperatorAssignmentId(aid),
         store_id=StoreId("store-1"),
-        operator_corporation_id=OperatorCorporationId("corp-a"),
-        period=EffectiveDateRange(date(2026, 10, 1), None),
-        evidence=StoreEvidence("開設"),
+        operator_corporation_id=OperatorCorporationId(corp_id),
+        revisions=(
+            StoreOperatorAssignmentRevision(
+                period=EffectiveDateRange(valid_from, valid_to),
+                evidence=StoreEvidence(evidence) if evidence is not None else None,
+                recorded_at=recorded_at or _ts(9),
+                recorded_by="vendor-1",
+            ),
+        ),
+    )
+
+
+def test_plan_operator_transfer_appends_revision_and_preserves_bitemporal_cutoff() -> None:
+    current = _assignment(
+        aid="op-1",
+        corp_id="corp-a",
+        valid_from=date(2026, 10, 1),
         recorded_at=_ts(9),
-        recorded_by="vendor-1",
+        evidence="開設",
     )
 
     closed, created = plan_operator_transfer(
@@ -45,6 +68,7 @@ def test_plan_operator_transfer_connects_half_open_intervals_without_gap() -> No
         recorded_by="vendor-1",
     )
 
+    assert len(closed.revisions) == 2
     assert closed.period == EffectiveDateRange(date(2026, 10, 1), date(2026, 11, 1))
     assert created.period == EffectiveDateRange(date(2026, 11, 1), None)
     assert not closed.period.overlaps(created.period)
@@ -52,16 +76,14 @@ def test_plan_operator_transfer_connects_half_open_intervals_without_gap() -> No
     assert not closed.period.contains(date(2026, 11, 1))
     assert created.period.contains(date(2026, 11, 1))
 
+    before_transfer_record = closed.revision_at(_ts(9, 30))
+    assert before_transfer_record is not None
+    assert before_transfer_record.period == EffectiveDateRange(date(2026, 10, 1), None)
+    assert created.revision_at(_ts(9, 30)) is None
+
 
 def test_plan_operator_transfer_rejects_same_corporation_and_non_later_date() -> None:
-    current = StoreOperatorAssignment(
-        id=StoreOperatorAssignmentId("op-1"),
-        store_id=StoreId("store-1"),
-        operator_corporation_id=OperatorCorporationId("corp-a"),
-        period=EffectiveDateRange(date(2026, 11, 1), None),
-        evidence=None,
-        recorded_at=_ts(9),
-    )
+    current = _assignment(aid="op-1", corp_id="corp-a", valid_from=date(2026, 11, 1))
 
     with pytest.raises(InvalidStoreUpdateError):
         plan_operator_transfer(
@@ -87,20 +109,16 @@ def test_plan_operator_transfer_rejects_same_corporation_and_non_later_date() ->
 
 
 def test_validate_operator_assignment_rejects_overlapping_periods_for_same_store() -> None:
-    existing = StoreOperatorAssignment(
-        id=StoreOperatorAssignmentId("op-1"),
-        store_id=StoreId("store-1"),
-        operator_corporation_id=OperatorCorporationId("corp-a"),
-        period=EffectiveDateRange(date(2026, 10, 1), date(2026, 11, 15)),
-        evidence=None,
-        recorded_at=_ts(9),
+    existing = _assignment(
+        aid="op-1",
+        corp_id="corp-a",
+        valid_from=date(2026, 10, 1),
+        valid_to=date(2026, 11, 15),
     )
-    overlapping = StoreOperatorAssignment(
-        id=StoreOperatorAssignmentId("op-2"),
-        store_id=StoreId("store-1"),
-        operator_corporation_id=OperatorCorporationId("corp-b"),
-        period=EffectiveDateRange(date(2026, 11, 1), None),
-        evidence=None,
+    overlapping = _assignment(
+        aid="op-2",
+        corp_id="corp-b",
+        valid_from=date(2026, 11, 1),
         recorded_at=_ts(10),
     )
 
