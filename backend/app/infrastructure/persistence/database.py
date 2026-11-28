@@ -28,6 +28,7 @@ _WAL_RETRY_COUNT = 20
 _WAL_RETRY_INTERVAL_SECONDS = 0.05
 CORPORATION_WRITE_LOCK_KEY = 1001
 AUTH_WRITE_LOCK_KEY = 1002
+STORE_WRITE_LOCK_KEY = 1003
 _POSTGRES_WRITE_LOCK_TIMEOUT_MS = 5000
 _POSTGRES_LOCK_CONFLICT_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
 
@@ -196,6 +197,85 @@ auth_refresh_sessions_table = Table(
     ),
     Index("idx_auth_refresh_sessions_family_id", "family_id"),
     Index("idx_auth_refresh_sessions_user_id", "user_id"),
+)
+
+stores_table = Table(
+    "stores",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("business_status", Text, nullable=False),
+    Column("system_input_status", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint(
+        "business_status IN ('preparing', 'preparation_cancelled', 'open', 'suspended', 'closed')"
+    ),
+    CheckConstraint("system_input_status IN ('enabled', 'read_only')"),
+)
+# SQLAlchemy の Index 型定義が TextClause を受け入れないため型チェックを抑制する。
+Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)  # type: ignore[arg-type]
+
+store_events_table = Table(
+    "store_events",
+    metadata,
+    Column("sequence", Integer, primary_key=True),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("effective_date", Date, nullable=False),
+    Column("name", Text, nullable=True),
+    Column("business_status", Text, nullable=True),
+    Column("system_input_status", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint(
+        "business_status IS NULL OR business_status IN "
+        "('preparing', 'preparation_cancelled', 'open', 'suspended', 'closed')"
+    ),
+    CheckConstraint(
+        "system_input_status IS NULL OR system_input_status IN ('enabled', 'read_only')"
+    ),
+    CheckConstraint(
+        "kind IN ('registration', 'name_change', 'status_change', 'system_input_status_change')"
+    ),
+    CheckConstraint(
+        "(kind = 'registration' AND name IS NOT NULL AND business_status IS NOT NULL "
+        "AND system_input_status IS NOT NULL) "
+        "OR (kind = 'name_change' AND name IS NOT NULL) "
+        "OR (kind = 'status_change' AND business_status IS NOT NULL) "
+        "OR (kind = 'system_input_status_change' AND system_input_status IS NOT NULL)"
+    ),
+    Index("idx_store_events_store_seq", "store_id", "sequence"),
+)
+
+store_operator_assignments_table = Table(
+    "store_operator_assignments",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("operator_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Index("idx_store_operator_assignments_store", "store_id"),
+    Index("idx_store_operator_assignments_corp", "operator_corporation_id"),
+)
+
+store_operator_assignment_revisions_table = Table(
+    "store_operator_assignment_revisions",
+    metadata,
+    Column(
+        "assignment_id",
+        Text,
+        ForeignKey("store_operator_assignments.id"),
+        primary_key=True,
+        nullable=False,
+    ),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date),
+    Column("evidence", Text),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index("idx_store_operator_revisions_period", "assignment_id", "valid_from"),
 )
 
 
