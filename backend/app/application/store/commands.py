@@ -27,12 +27,10 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.exceptions import (
     InvalidOperatorCorporationStatusError,
-    InvalidStoreTransitionError,
     InvalidStoreUpdateError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.history import StoreHistory
 from app.domain.store.identifiers import (
     OperatorCorporationId,
     StoreId,
@@ -87,28 +85,6 @@ def _require_operator_corporation(
         )
 
 
-def _current_snapshot_for_save(
-    updated_history: StoreHistory,
-    *,
-    today: date,
-    recorded_at: AwareDatetime,
-    fallback: PharmacyStore,
-) -> tuple[PharmacyStore, date, date | None]:
-    today_record = updated_history.at(today)
-    if today_record is None:
-        latest = updated_history.records[-1]
-        return (
-            replace(fallback, updated_at=recorded_at),
-            latest.period.valid_from,
-            latest.period.valid_to,
-        )
-    return (
-        replace(today_record.store, updated_at=recorded_at),
-        today_record.period.valid_from,
-        today_record.period.valid_to,
-    )
-
-
 class StoreCommandService:
     """店舗の登録・変更・開設者切替を担う Command サービス。"""
 
@@ -137,16 +113,13 @@ class StoreCommandService:
             system_input_status = parse_system_input_status(data.system_input_status)
             effective_from = _effective_date(data.effective_from, today, field="effective_from")
             evidence = _evidence(data.evidence)
-            store = PharmacyStore.create(
+            store = PharmacyStore.register(
                 id=store_id,
                 name=name,
                 business_status=business_status,
                 system_input_status=system_input_status,
-                created_at=now,
-            )
-            history = StoreHistory(()).record_registration(
-                store,
                 effective_from=effective_from,
+                recorded_at=now,
                 evidence=evidence,
                 recorded_by=data.recorded_by,
             )
@@ -166,20 +139,18 @@ class StoreCommandService:
             require_active = business_status == StoreBusinessStatus.PREPARING
             with self._uow_factory() as uow:
                 _require_operator_corporation(uow, operator_id, require_active=require_active)
-                uow.stores.add(store, history.records[0])
+                uow.stores.add(store, as_of_today=today)
                 uow.operators.add(assignment)
                 uow.commit()
             return to_store_item(
-                store,
+                store.current_snapshot(today),
                 current_operator_corporation_id=operator_id.value,
-                valid_from=effective_from,
-                valid_to=None,
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
     def rename_store(self, store_id: str, data: RenameStoreInput) -> StoreItem:
-        """店舗名を変更し、効力日時点の状態に基づく履歴を追記する。"""
+        """店舗名を変更し、変更イベントを集約へ追記する。"""
         now_raw = self._clock.now()
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
@@ -188,42 +159,25 @@ class StoreCommandService:
             effective_date = _effective_date(data.effective_date, today)
             evidence = _evidence(data.evidence)
             with self._uow_factory() as uow:
-                current = uow.stores.get(target_id)
-                history = uow.stores.get_history(target_id)
-                if current is None or history is None:
+                store = uow.stores.get(target_id)
+                if store is None:
                     raise StoreNotFoundError(store_id)
-                effective_record = history.at(effective_date)
-                if effective_record is None:
-                    raise InvalidStoreUpdateError(
-                        "店舗の登録開始日より前の効力日は指定できません。",
-                        details={"field": "effective_date"},
-                    )
-                recorded_at = _next_recorded_at(AwareDatetime(now_raw), current.updated_at)
-                updated_for_effective = effective_record.store.rename(
-                    new_name, updated_at=recorded_at
-                )
-                updated_history = history.record_rename(
-                    updated_for_effective,
+                recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
+                updated = store.rename(
+                    new_name,
                     effective_date=effective_date,
+                    recorded_at=recorded_at,
                     evidence=evidence,
                     recorded_by=data.recorded_by,
                 )
-                current_snapshot, valid_from, valid_to = _current_snapshot_for_save(
-                    updated_history,
-                    today=today,
-                    recorded_at=recorded_at,
-                    fallback=updated_for_effective,
-                )
-                uow.stores.save(current_snapshot, updated_history.records[-1])
+                uow.stores.save(updated, as_of_today=today)
                 active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                current_snapshot,
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
                 current_operator_corporation_id=(
                     active_op.operator_corporation_id.value if active_op is not None else None
                 ),
-                valid_from=valid_from,
-                valid_to=valid_to,
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -231,7 +185,7 @@ class StoreCommandService:
     def change_business_status(
         self, store_id: str, data: ChangeStoreBusinessStatusInput
     ) -> StoreItem:
-        """店舗の営業状態を変更し、履歴を追記する。"""
+        """店舗の営業状態を変更し、変更イベントを集約へ追記する。"""
         now_raw = self._clock.now()
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
@@ -240,48 +194,25 @@ class StoreCommandService:
             effective_date = _effective_date(data.effective_date, today)
             evidence = _evidence(data.evidence)
             with self._uow_factory() as uow:
-                current = uow.stores.get(target_id)
-                history = uow.stores.get_history(target_id)
-                if current is None or history is None:
+                store = uow.stores.get(target_id)
+                if store is None:
                     raise StoreNotFoundError(store_id)
-                effective_record = history.at(effective_date)
-                if effective_record is None:
-                    raise InvalidStoreUpdateError(
-                        "店舗の登録開始日より前の効力日は指定できません。",
-                        details={"field": "effective_date"},
-                    )
-                latest_status_date = history.latest_status_change_date()
-                if latest_status_date is not None and effective_date < latest_status_date:
-                    raise InvalidStoreTransitionError(
-                        "記録済みの営業状態変更日より前の効力日へ遡及変更はできません。",
-                        details={"field": "effective_date"},
-                    )
-                recorded_at = _next_recorded_at(AwareDatetime(now_raw), current.updated_at)
-                updated_for_effective = effective_record.store.change_business_status(
-                    target_status, updated_at=recorded_at
-                )
-                updated_history = history.record_business_status_change(
-                    updated_for_effective,
+                recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
+                updated = store.change_business_status(
+                    target_status,
                     effective_date=effective_date,
+                    recorded_at=recorded_at,
                     evidence=evidence,
                     recorded_by=data.recorded_by,
                 )
-                current_snapshot, valid_from, valid_to = _current_snapshot_for_save(
-                    updated_history,
-                    today=today,
-                    recorded_at=recorded_at,
-                    fallback=updated_for_effective,
-                )
-                uow.stores.save(current_snapshot, updated_history.records[-1])
+                uow.stores.save(updated, as_of_today=today)
                 active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                current_snapshot,
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
                 current_operator_corporation_id=(
                     active_op.operator_corporation_id.value if active_op is not None else None
                 ),
-                valid_from=valid_from,
-                valid_to=valid_to,
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -289,7 +220,7 @@ class StoreCommandService:
     def change_system_input_status(
         self, store_id: str, data: ChangeStoreSystemInputStatusInput
     ) -> StoreItem:
-        """店舗のシステム入力状態を変更する。"""
+        """店舗のシステム入力状態を変更し、変更イベントを集約へ追記する。"""
         now_raw = self._clock.now()
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
@@ -298,42 +229,25 @@ class StoreCommandService:
             effective_date = _effective_date(data.effective_date, today)
             evidence = _evidence(data.evidence)
             with self._uow_factory() as uow:
-                current = uow.stores.get(target_id)
-                history = uow.stores.get_history(target_id)
-                if current is None or history is None:
+                store = uow.stores.get(target_id)
+                if store is None:
                     raise StoreNotFoundError(store_id)
-                effective_record = history.at(effective_date)
-                if effective_record is None:
-                    raise InvalidStoreUpdateError(
-                        "店舗の登録開始日より前の効力日は指定できません。",
-                        details={"field": "effective_date"},
-                    )
-                recorded_at = _next_recorded_at(AwareDatetime(now_raw), current.updated_at)
-                updated_for_effective = effective_record.store.change_system_input_status(
-                    target_status, updated_at=recorded_at
-                )
-                updated_history = history.record_system_input_status_change(
-                    updated_for_effective,
+                recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
+                updated = store.change_system_input_status(
+                    target_status,
                     effective_date=effective_date,
+                    recorded_at=recorded_at,
                     evidence=evidence,
                     recorded_by=data.recorded_by,
                 )
-                current_snapshot, valid_from, valid_to = _current_snapshot_for_save(
-                    updated_history,
-                    today=today,
-                    recorded_at=recorded_at,
-                    fallback=updated_for_effective,
-                )
-                uow.stores.save(current_snapshot, updated_history.records[-1])
+                uow.stores.save(updated, as_of_today=today)
                 active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                current_snapshot,
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
                 current_operator_corporation_id=(
                     active_op.operator_corporation_id.value if active_op is not None else None
                 ),
-                valid_from=valid_from,
-                valid_to=valid_to,
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc

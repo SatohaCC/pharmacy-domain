@@ -19,8 +19,6 @@ from app.application.store.contracts import (
 )
 from app.domain.store import (
     PharmacyStore,
-    StoreHistory,
-    StoreHistoryRecord,
     StoreId,
     StoreOperatorAssignment,
     StoreOperatorAssignmentId,
@@ -53,22 +51,17 @@ class _FakeCorpLookup:
 class _FakeStoreRepo:
     def __init__(self) -> None:
         self.stores: dict[str, PharmacyStore] = {}
-        self.histories: dict[str, list[StoreHistoryRecord]] = {}
 
-    def add(self, store: PharmacyStore, initial_record: StoreHistoryRecord) -> None:
+    def add(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        _ = as_of_today
         self.stores[store.id.value] = store
-        self.histories[store.id.value] = [initial_record]
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
         return self.stores.get(store_id.value)
 
-    def get_history(self, store_id: StoreId) -> StoreHistory | None:
-        records = self.histories.get(store_id.value)
-        return StoreHistory(tuple(records)) if records is not None else None
-
-    def save(self, store: PharmacyStore, new_record: StoreHistoryRecord) -> None:
+    def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        _ = as_of_today
         self.stores[store.id.value] = store
-        self.histories[store.id.value].append(new_record)
 
 
 class _FakeOperatorRepo:
@@ -250,9 +243,9 @@ def test_backdated_rename_does_not_overwrite_latest_name_or_allow_before_registr
         RenameStoreInput(name="二月改称名", effective_date=date(2026, 2, 1)),
     )
     assert current_after_backdated.name == "三月改称名"
-    history = stores.get_history(StoreId(created.id))
-    assert history is not None
-    feb_15 = history.at(date(2026, 2, 15))
+    aggregate = stores.get(StoreId(created.id))
+    assert aggregate is not None
+    feb_15 = aggregate.snapshot_at(date(2026, 2, 15))
     assert feb_15 is not None
-    assert feb_15.store.name.value == "二月改称名"
-    assert feb_15.store.business_status.value == "preparing"
+    assert feb_15.name.value == "二月改称名"
+    assert feb_15.business_status.value == "preparing"

@@ -1,6 +1,6 @@
 """店舗コンテキストの Domain ⇔ Application Contract 変換とエラーマッピング。"""
 
-from datetime import UTC, date
+from datetime import UTC
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationError, StateImpact
@@ -10,11 +10,11 @@ from app.application.store.contracts import (
     StoreOperatorAssignmentItem,
 )
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
-from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
-from app.domain.store.history import StoreHistoryRecord
+from app.domain.store.entities import StoreOperatorAssignment
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreOperatorAssignmentRevision,
+    StoreSnapshot,
     StoreSystemInputStatus,
 )
 
@@ -51,45 +51,41 @@ def parse_system_input_status(raw: str) -> StoreSystemInputStatus:
 
 
 def to_store_item(
-    store: PharmacyStore,
+    snapshot: StoreSnapshot,
     *,
     current_operator_corporation_id: str | None = None,
-    valid_from: date | None = None,
-    valid_to: date | None = None,
 ) -> StoreItem:
-    """PharmacyStore エンティティを StoreItem DTO へ変換する。"""
+    """StoreSnapshot を StoreItem DTO へ変換する。"""
     return StoreItem(
-        id=store.id.value,
-        name=store.name.value,
-        business_status=store.business_status.value,
-        system_input_status=store.system_input_status.value,
-        created_at=store.created_at.value.astimezone(UTC),
-        updated_at=store.updated_at.value.astimezone(UTC),
+        id=snapshot.store_id.value,
+        name=snapshot.name.value,
+        business_status=snapshot.business_status.value,
+        system_input_status=snapshot.system_input_status.value,
+        created_at=snapshot.created_at.value.astimezone(UTC),
+        updated_at=snapshot.updated_at.value.astimezone(UTC),
         current_operator_corporation_id=current_operator_corporation_id,
-        valid_from=valid_from,
-        valid_to=valid_to,
+        valid_from=snapshot.period.valid_from,
+        valid_to=snapshot.period.valid_to,
     )
 
 
 def to_store_history_item(
-    record: StoreHistoryRecord,
+    snapshot: StoreSnapshot,
     *,
     current_operator_corporation_id: str | None = None,
 ) -> StoreHistoryItem:
-    """StoreHistoryRecord を StoreHistoryItem DTO へ変換する。"""
+    """StoreSnapshot を StoreHistoryItem DTO へ変換する。"""
     return StoreHistoryItem(
         store=to_store_item(
-            record.store,
+            snapshot,
             current_operator_corporation_id=current_operator_corporation_id,
-            valid_from=record.period.valid_from,
-            valid_to=record.period.valid_to,
         ),
-        valid_from=record.period.valid_from,
-        valid_to=record.period.valid_to,
-        recorded_at=record.recorded_at.value.astimezone(UTC),
-        kind=record.kind.value,
-        evidence=record.evidence.value if record.evidence is not None else None,
-        recorded_by=record.recorded_by,
+        valid_from=snapshot.period.valid_from,
+        valid_to=snapshot.period.valid_to,
+        recorded_at=snapshot.updated_at.value.astimezone(UTC),
+        kind=snapshot.kind.value,
+        evidence=snapshot.evidence.value if snapshot.evidence is not None else None,
+        recorded_by=snapshot.recorded_by,
     )
 
 

@@ -19,7 +19,6 @@ from app.application.store.ports import StoreQueryGateway
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import StoreNotFoundError
-from app.domain.store.history import StoreHistory
 from app.domain.store.identifiers import StoreId
 
 
@@ -60,11 +59,11 @@ class StoreQueryService:
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        records = self._query_gateway.get_history(target_id)
-        if records is None:
+        store = self._query_gateway.get_store_aggregate(target_id)
+        if store is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        record = StoreHistory(records).at(as_of, cutoff)
-        if record is None:
+        snapshot = store.snapshot_at(as_of, cutoff)
+        if snapshot is None:
             raise ApplicationNotFoundError(
                 "指定日の店舗履歴が見つかりません。",
                 code="STORE_HISTORY_NOT_FOUND",
@@ -78,7 +77,7 @@ class StoreQueryService:
             if assignments is not None and len(assignments) > 0
             else None
         )
-        return to_store_history_item(record, current_operator_corporation_id=operator_id)
+        return to_store_history_item(snapshot, current_operator_corporation_id=operator_id)
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """検索条件に一致する店舗一覧を取得する。"""
@@ -90,10 +89,10 @@ class StoreQueryService:
             target_id = StoreId(store_id)
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        records = self._query_gateway.get_history(target_id)
-        if records is None:
+        store = self._query_gateway.get_store_aggregate(target_id)
+        if store is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        return tuple(to_store_history_item(record) for record in records)
+        return tuple(to_store_history_item(snap) for snap in store.history_snapshots())
 
     def list_operator_assignments(
         self,

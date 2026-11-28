@@ -295,6 +295,7 @@ def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
         )
         assert before_cutoff_ops.status_code == 200
         assert [o["operator_corporation_id"] for o in before_cutoff_ops.json()] == [corp_a]
+        assert before_cutoff_ops.json()[0]["valid_to"] is None
 
         after_transfer_store = client.get(
             f"/api/stores/{store_id}",

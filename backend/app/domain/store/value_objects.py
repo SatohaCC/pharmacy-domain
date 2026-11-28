@@ -1,12 +1,14 @@
 """店舗コンテキストの Value Object。"""
 
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from typing import Self
 
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.primitives import StoreEvidence
+from app.domain.store.identifiers import StoreId
+from app.domain.store.primitives import StoreEvidence, StoreName
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +114,93 @@ class StoreChangeKind(StrEnum):
     NAME_CHANGE = "name_change"
     STATUS_CHANGE = "status_change"
     SYSTEM_INPUT_STATUS_CHANGE = "system_input_status_change"
+
+
+@dataclass(frozen=True, slots=True)
+class StoreRegistered:
+    """店舗の新規開設・過去店舗取込イベント。"""
+
+    name: StoreName
+    business_status: StoreBusinessStatus
+    system_input_status: StoreSystemInputStatus
+    effective_date: date
+    recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
+
+    @property
+    def kind(self) -> StoreChangeKind:
+        """イベント種別を返す。"""
+        return StoreChangeKind.REGISTRATION
+
+
+@dataclass(frozen=True, slots=True)
+class StoreRenamed:
+    """店舗の名称変更イベント。"""
+
+    name: StoreName
+    effective_date: date
+    recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
+
+    @property
+    def kind(self) -> StoreChangeKind:
+        """イベント種別を返す。"""
+        return StoreChangeKind.NAME_CHANGE
+
+
+@dataclass(frozen=True, slots=True)
+class StoreBusinessStatusChanged:
+    """店舗の営業状態変更イベント。"""
+
+    business_status: StoreBusinessStatus
+    effective_date: date
+    recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
+
+    @property
+    def kind(self) -> StoreChangeKind:
+        """イベント種別を返す。"""
+        return StoreChangeKind.STATUS_CHANGE
+
+
+@dataclass(frozen=True, slots=True)
+class StoreSystemInputStatusChanged:
+    """店舗のシステム入力状態変更イベント。"""
+
+    system_input_status: StoreSystemInputStatus
+    effective_date: date
+    recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
+
+    @property
+    def kind(self) -> StoreChangeKind:
+        """イベント種別を返す。"""
+        return StoreChangeKind.SYSTEM_INPUT_STATUS_CHANGE
+
+
+type StoreChangeEvent = (
+    StoreRegistered | StoreRenamed | StoreBusinessStatusChanged | StoreSystemInputStatusChanged
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StoreSnapshot:
+    """指定日・記録時点で解決された店舗の状態スナップショット。"""
+
+    store_id: StoreId
+    name: StoreName
+    business_status: StoreBusinessStatus
+    system_input_status: StoreSystemInputStatus
+    period: EffectiveDateRange
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    kind: StoreChangeKind
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

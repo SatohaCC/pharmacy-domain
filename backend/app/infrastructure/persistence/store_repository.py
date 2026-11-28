@@ -8,7 +8,6 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.exceptions import StoreNotFoundError
-from app.domain.store.history import StoreHistory, StoreHistoryRecord
 from app.domain.store.identifiers import (
     OperatorCorporationId,
     StoreId,
@@ -17,13 +16,18 @@ from app.domain.store.identifiers import (
 from app.domain.store.primitives import StoreEvidence, StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
+    StoreBusinessStatusChanged,
+    StoreChangeEvent,
     StoreChangeKind,
     StoreOperatorAssignmentRevision,
+    StoreRegistered,
+    StoreRenamed,
     StoreSystemInputStatus,
+    StoreSystemInputStatusChanged,
 )
 from app.infrastructure.persistence.database import (
     corporations_table,
-    store_history_table,
+    store_events_table,
     store_operator_assignment_revisions_table,
     store_operator_assignments_table,
     stores_table,
@@ -41,34 +45,48 @@ def _parse_iso_utc(raw: str) -> AwareDatetime:
     return AwareDatetime(parsed)
 
 
-def _row_to_store(row: RowMapping) -> PharmacyStore:
-    return PharmacyStore(
-        id=StoreId(str(row["id"])),
-        name=StoreName(str(row["name"])),
-        business_status=StoreBusinessStatus(str(row["business_status"])),
-        system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
-        created_at=_parse_iso_utc(str(row["created_at"])),
-        updated_at=_parse_iso_utc(str(row["updated_at"])),
-    )
+def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
+    """DB 行から StoreChangeEvent を復元する。"""
+    kind = StoreChangeKind(str(row["kind"]))
+    effective_date: date = row["effective_date"]
+    recorded_at = _parse_iso_utc(str(row["recorded_at"]))
+    raw_evidence = row["evidence"]
+    evidence = StoreEvidence(str(raw_evidence)) if raw_evidence is not None else None
+    raw_recorded_by = row["recorded_by"]
+    recorded_by = str(raw_recorded_by) if raw_recorded_by is not None else None
 
-
-def row_to_store_history_record(row: RowMapping) -> StoreHistoryRecord:
-    """DB 行から StoreHistoryRecord を復元する。"""
-    evidence = row["evidence"]
-    recorded_by = row["recorded_by"]
-    return StoreHistoryRecord(
-        store=PharmacyStore(
-            id=StoreId(str(row["store_id"])),
+    if kind == StoreChangeKind.REGISTRATION:
+        return StoreRegistered(
             name=StoreName(str(row["name"])),
             business_status=StoreBusinessStatus(str(row["business_status"])),
             system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
-            created_at=_parse_iso_utc(str(row["created_at"])),
-            updated_at=_parse_iso_utc(str(row["recorded_at"])),
-        ),
-        period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
-        kind=StoreChangeKind(str(row["kind"])),
-        evidence=StoreEvidence(str(evidence)) if evidence is not None else None,
-        recorded_by=str(recorded_by) if recorded_by is not None else None,
+            effective_date=effective_date,
+            recorded_at=recorded_at,
+            evidence=evidence,
+            recorded_by=recorded_by,
+        )
+    if kind == StoreChangeKind.NAME_CHANGE:
+        return StoreRenamed(
+            name=StoreName(str(row["name"])),
+            effective_date=effective_date,
+            recorded_at=recorded_at,
+            evidence=evidence,
+            recorded_by=recorded_by,
+        )
+    if kind == StoreChangeKind.STATUS_CHANGE:
+        return StoreBusinessStatusChanged(
+            business_status=StoreBusinessStatus(str(row["business_status"])),
+            effective_date=effective_date,
+            recorded_at=recorded_at,
+            evidence=evidence,
+            recorded_by=recorded_by,
+        )
+    return StoreSystemInputStatusChanged(
+        system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
+        effective_date=effective_date,
+        recorded_at=recorded_at,
+        evidence=evidence,
+        recorded_by=recorded_by,
     )
 
 
@@ -110,79 +128,83 @@ def group_rows_to_operator_assignments(
 
 
 class SqlAlchemyStoreRepository:
-    """単一トランザクション接続上で店舗集約と履歴を永続化するリポジトリ。"""
+    """単一トランザクション接続上で店舗集約と変更イベント列を永続化するリポジトリ。"""
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def _insert_history_record(self, record: StoreHistoryRecord) -> None:
-        state = record.store
+    def _insert_event(self, store_id: StoreId, event: StoreChangeEvent) -> None:
+        name = event.name.value if isinstance(event, StoreRegistered | StoreRenamed) else None
+        business_status = (
+            event.business_status.value
+            if isinstance(event, StoreRegistered | StoreBusinessStatusChanged)
+            else None
+        )
+        system_input_status = (
+            event.system_input_status.value
+            if isinstance(event, StoreRegistered | StoreSystemInputStatusChanged)
+            else None
+        )
         self._connection.execute(
-            insert(store_history_table).values(
-                store_id=state.id.value,
-                valid_from=record.period.valid_from,
-                valid_to=record.period.valid_to,
-                name=state.name.value,
-                business_status=state.business_status.value,
-                system_input_status=state.system_input_status.value,
-                recorded_at=_stored_time(record.recorded_at),
-                kind=record.kind.value,
-                evidence=record.evidence.value if record.evidence is not None else None,
-                recorded_by=record.recorded_by,
+            insert(store_events_table).values(
+                store_id=store_id.value,
+                kind=event.kind.value,
+                effective_date=event.effective_date,
+                name=name,
+                business_status=business_status,
+                system_input_status=system_input_status,
+                evidence=event.evidence.value if event.evidence is not None else None,
+                recorded_at=_stored_time(event.recorded_at),
+                recorded_by=event.recorded_by,
             )
         )
 
-    def add(self, store: PharmacyStore, initial_record: StoreHistoryRecord) -> None:
-        """新規店舗と初回履歴を挿入する。"""
+    def add(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        """新規店舗の現在投影と全イベントを挿入する。"""
+        snap = store.current_snapshot(as_of_today)
         self._connection.execute(
             insert(stores_table).values(
                 id=store.id.value,
-                name=store.name.value,
-                business_status=store.business_status.value,
-                system_input_status=store.system_input_status.value,
+                name=snap.name.value,
+                business_status=snap.business_status.value,
+                system_input_status=snap.system_input_status.value,
                 created_at=_stored_time(store.created_at),
                 updated_at=_stored_time(store.updated_at),
             )
         )
-        self._insert_history_record(initial_record)
+        for event in store.events:
+            self._insert_event(store.id, event)
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
-        """ID に一致する店舗を取得する。"""
-        stmt = select(stores_table).where(stores_table.c.id == store_id.value)
-        row = self._connection.execute(stmt).mappings().first()
-        return _row_to_store(row) if row is not None else None
-
-    def get_history(self, store_id: StoreId) -> StoreHistory | None:
-        """店舗が存在すれば履歴を復元して返す。"""
-        if self.get(store_id) is None:
-            return None
+        """ID に一致する店舗集約をイベント履歴から復元する。"""
         stmt = (
-            select(store_history_table, stores_table.c.created_at)
-            .join(stores_table, store_history_table.c.store_id == stores_table.c.id)
-            .where(store_history_table.c.store_id == store_id.value)
-            .order_by(store_history_table.c.sequence)
+            select(store_events_table)
+            .where(store_events_table.c.store_id == store_id.value)
+            .order_by(store_events_table.c.sequence)
         )
-        records = tuple(
-            row_to_store_history_record(row) for row in self._connection.execute(stmt).mappings()
-        )
-        return StoreHistory(records)
+        rows = list(self._connection.execute(stmt).mappings())
+        if not rows:
+            return None
+        events = tuple(row_to_store_event(row) for row in rows)
+        return PharmacyStore(id=store_id, events=events)
 
-    def save(self, store: PharmacyStore, new_record: StoreHistoryRecord) -> None:
-        """店舗現在状態を更新し、新しい履歴を追記する。"""
+    def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        """現在投影を更新し、末尾に追記された最新イベントを保存する。"""
+        snap = store.current_snapshot(as_of_today)
         stmt = (
             update(stores_table)
             .where(stores_table.c.id == store.id.value)
             .values(
-                name=store.name.value,
-                business_status=store.business_status.value,
-                system_input_status=store.system_input_status.value,
+                name=snap.name.value,
+                business_status=snap.business_status.value,
+                system_input_status=snap.system_input_status.value,
                 updated_at=_stored_time(store.updated_at),
             )
         )
         result = self._connection.execute(stmt)
         if result.rowcount == 0:
             raise StoreNotFoundError(store.id.value)
-        self._insert_history_record(new_record)
+        self._insert_event(store.id, store.latest_event)
 
 
 class SqlAlchemyStoreOperatorAssignmentRepository:

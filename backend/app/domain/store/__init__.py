@@ -9,7 +9,6 @@ from app.domain.store.exceptions import (
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.history import StoreHistory, StoreHistoryRecord
 from app.domain.store.identifiers import (
     OperatorCorporationId,
     StoreId,
@@ -23,9 +22,15 @@ from app.domain.store.repositories import (
 from app.domain.store.services import plan_operator_transfer, validate_operator_assignment
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
+    StoreBusinessStatusChanged,
+    StoreChangeEvent,
     StoreChangeKind,
     StoreOperatorAssignmentRevision,
+    StoreRegistered,
+    StoreRenamed,
+    StoreSnapshot,
     StoreSystemInputStatus,
+    StoreSystemInputStatusChanged,
 )
 
 __all__ = [
@@ -36,10 +41,10 @@ __all__ = [
     "OverlappingStoreOperatorError",
     "PharmacyStore",
     "StoreBusinessStatus",
+    "StoreBusinessStatusChanged",
+    "StoreChangeEvent",
     "StoreChangeKind",
     "StoreEvidence",
-    "StoreHistory",
-    "StoreHistoryRecord",
     "StoreId",
     "StoreName",
     "StoreNotFoundError",
@@ -48,8 +53,12 @@ __all__ = [
     "StoreOperatorAssignmentRepository",
     "StoreOperatorAssignmentRevision",
     "StoreOperatorCorporationNotFoundError",
+    "StoreRegistered",
+    "StoreRenamed",
     "StoreRepository",
+    "StoreSnapshot",
     "StoreSystemInputStatus",
+    "StoreSystemInputStatusChanged",
     "plan_operator_transfer",
     "validate_operator_assignment",
 ]

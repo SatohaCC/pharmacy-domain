@@ -7,11 +7,11 @@ from sqlalchemy import Engine, RowMapping, func, select, text
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import StoreOperatorAssignment
-from app.domain.store.history import StoreHistory, StoreHistoryRecord
+from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import StoreChangeEvent
 from app.infrastructure.persistence.database import (
-    store_history_table,
+    store_events_table,
     store_operator_assignment_revisions_table,
     store_operator_assignments_table,
     stores_table,
@@ -20,7 +20,7 @@ from app.infrastructure.persistence.store_repository import (
     SqlAlchemyStoreOperatorAssignmentRepository,
     SqlAlchemyStoreRepository,
     group_rows_to_operator_assignments,
-    row_to_store_history_record,
+    row_to_store_event,
 )
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -61,20 +61,19 @@ def _current_periods_by_store_id(
     if not store_ids:
         return {}
     stmt = (
-        select(store_history_table, stores_table.c.created_at)
-        .join(stores_table, store_history_table.c.store_id == stores_table.c.id)
-        .where(store_history_table.c.store_id.in_(store_ids))
-        .order_by(store_history_table.c.store_id, store_history_table.c.sequence)
+        select(store_events_table)
+        .where(store_events_table.c.store_id.in_(store_ids))
+        .order_by(store_events_table.c.store_id, store_events_table.c.sequence)
     )
-    grouped: dict[str, list[StoreHistoryRecord]] = {}
+    grouped: dict[str, list[StoreChangeEvent]] = {}
     for row in connection.execute(stmt).mappings():
         sid = str(row["store_id"])
-        grouped.setdefault(sid, []).append(row_to_store_history_record(row))
+        grouped.setdefault(sid, []).append(row_to_store_event(row))
 
     periods: dict[str, tuple[date, date | None]] = {}
-    for sid, records in grouped.items():
-        current = StoreHistory(tuple(records)).at(today) or records[-1]
-        periods[sid] = (current.period.valid_from, current.period.valid_to)
+    for sid, events in grouped.items():
+        snap = PharmacyStore(id=StoreId(sid), events=tuple(events)).current_snapshot(today)
+        periods[sid] = (snap.period.valid_from, snap.period.valid_to)
     return periods
 
 
@@ -173,13 +172,10 @@ class SqlAlchemyStoreQueryGateway:
         items = tuple(items_list)
         return StoreListResult(items=items, total=len(items))
 
-    def get_history(self, store_id: StoreId) -> tuple[StoreHistoryRecord, ...] | None:
-        """店舗が存在すれば変更履歴、存在しなければ None を返す。"""
+    def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
+        """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
         with self._engine.connect() as connection:
-            history = SqlAlchemyStoreRepository(connection).get_history(store_id)
-            if history is None:
-                return None
-            return history.records
+            return SqlAlchemyStoreRepository(connection).get(store_id)
 
     def list_operator_assignments(
         self,

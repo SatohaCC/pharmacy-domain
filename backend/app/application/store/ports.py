@@ -6,8 +6,7 @@ from typing import Protocol
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import StoreOperatorAssignment
-from app.domain.store.history import StoreHistoryRecord
+from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import (
     StoreOperatorAssignmentRepository,
@@ -82,8 +81,8 @@ class StoreQueryGateway(Protocol):
         """条件に一致する店舗投影一覧を返す。"""
         ...
 
-    def get_history(self, store_id: StoreId) -> tuple[StoreHistoryRecord, ...] | None:
-        """店舗が存在すれば変更履歴、存在しなければ None を返す。"""
+    def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
+        """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
         ...
 
     def list_operator_assignments(

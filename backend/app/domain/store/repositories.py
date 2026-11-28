@@ -4,28 +4,23 @@ from datetime import date
 from typing import Protocol
 
 from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
-from app.domain.store.history import StoreHistory, StoreHistoryRecord
 from app.domain.store.identifiers import StoreId, StoreOperatorAssignmentId
 from app.domain.store.value_objects import StoreOperatorAssignmentRevision
 
 
 class StoreRepository(Protocol):
-    """店舗集約と履歴を永続化するリポジトリ契約。"""
+    """店舗集約をイベント履歴ごと永続化するリポジトリ契約。"""
 
-    def add(self, store: PharmacyStore, initial_record: StoreHistoryRecord) -> None:
-        """新規店舗と初回履歴を保存する。"""
+    def add(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        """新規店舗と初回イベントを保存する。"""
         ...
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
-        """ID に一致する現在の店舗を取得する。"""
+        """ID に一致する店舗集約をイベント履歴から復元して返す。"""
         ...
 
-    def get_history(self, store_id: StoreId) -> StoreHistory | None:
-        """ID に一致する店舗の変更履歴を取得する。"""
-        ...
-
-    def save(self, store: PharmacyStore, new_record: StoreHistoryRecord) -> None:
-        """更新された店舗と追記履歴を保存する。"""
+    def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
+        """更新された店舗集約（最新スナップショット投影＋末尾イベント追記）を保存する。"""
         ...
 
 
