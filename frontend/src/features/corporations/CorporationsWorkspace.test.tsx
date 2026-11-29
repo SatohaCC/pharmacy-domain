@@ -60,6 +60,18 @@ describe("CorporationsWorkspace", () => {
       />,
     );
 
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "導入企業（法人・個人開設者）管理",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "登録済み企業一覧（2件）" }),
+    ).toBeVisible();
+    expect(screen.getByText("ログイン中: 運用 太郎（member@vendor.example.com）")).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "ベンダーコンソール" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "店舗管理" })).not.toBeInTheDocument();
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "法人名" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "代表者 / 開設者" })).toBeInTheDocument();

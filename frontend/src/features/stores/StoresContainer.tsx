@@ -35,11 +35,11 @@ const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
 export function StoresContainer({
   title,
   children,
-  activeSection = "stores",
+  activeSection,
 }: {
   title: string;
   children: (user: AuthUser) => ReactNode;
-  activeSection?: "corporations" | "stores";
+  activeSection?: "corporations";
 }) {
   const router = useRouter();
   const session = useCurrentAuthUser();

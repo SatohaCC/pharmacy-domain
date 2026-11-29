@@ -24,7 +24,7 @@ export function formatAuthRoleLabel(role: AuthRole): string {
 
 export interface VendorConsoleHeaderProps {
   title: string;
-  activeSection: "corporations" | "relations" | "stores" | "users";
+  activeSection?: "corporations" | "relations" | "users";
   currentUser: AuthUser;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -77,13 +77,6 @@ export function VendorConsoleHeader({
           {...stylex.props(s.navLink, activeSection === "relations" && s.navLinkActive)}
         >
           法人間関係
-        </Link>
-        <Link
-          href="/vendor/stores"
-          aria-current={activeSection === "stores" ? "page" : undefined}
-          {...stylex.props(s.navLink, activeSection === "stores" && s.navLinkActive)}
-        >
-          店舗管理
         </Link>
         <Link
           href="/vendor/users"
