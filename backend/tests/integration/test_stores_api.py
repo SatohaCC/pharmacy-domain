@@ -7,9 +7,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.database import create_app_engine
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
 
@@ -300,3 +302,151 @@ def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
         )
         assert after_transfer_store.status_code == 200
         assert after_transfer_store.json()["corporation_id"] == corp_b
+
+
+def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "migrate_0012.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    alembic_cfg = Config(str(_ALEMBIC_INI))
+    command.upgrade(alembic_cfg, "0011_create_stores")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            for cid, cname in (("corp-a", "法人A"), ("corp-b", "法人B")):
+                conn.execute(
+                    text(
+                        "INSERT INTO corporations "
+                        "(id, category, name, representative_name, corporate_number, address, "
+                        "status, usage_status, created_at, updated_at) "
+                        "VALUES (:id, 'corporation', :name, '代表', NULL, '東京都', "
+                        "'active', 'active', '2026-01-01T00:00:00+00:00', "
+                        "'2026-01-01T00:00:00+00:00')"
+                    ),
+                    {"id": cid, "name": cname},
+                )
+            conn.execute(
+                text(
+                    "INSERT INTO stores "
+                    "(id, name, business_status, system_input_status, created_at, updated_at) "
+                    "VALUES ('store-1', '旧店舗名', 'open', 'enabled', "
+                    "'2026-01-01T00:00:00+00:00', '2026-03-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO store_events "
+                    "(store_id, kind, effective_date, name, business_status, system_input_status, "
+                    "evidence, recorded_at, recorded_by) VALUES "
+                    "('store-1', 'registration', '2026-01-01', '初期店舗名', 'open', 'enabled', "
+                    "'新規開設', '2026-01-01T00:00:00+00:00', 'vendor-0'), "
+                    "('store-1', 'name_change', '2026-02-01', '旧店舗名', NULL, NULL, "
+                    "'改称', '2026-02-01T00:00:00+00:00', 'vendor-0')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO store_operator_assignments "
+                    "(id, store_id, operator_corporation_id) VALUES "
+                    "('assign-a', 'store-1', 'corp-a'), "
+                    "('assign-b', 'store-1', 'corp-b')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO store_operator_assignment_revisions "
+                    "(assignment_id, recorded_at, valid_from, valid_to, evidence, recorded_by) "
+                    "VALUES "
+                    "('assign-a', '2026-01-01T00:00:00+00:00', '2026-01-01', NULL, "
+                    "'初期開設', 'vendor-0'), "
+                    "('assign-a', '2026-03-01T00:00:00+00:00', '2026-01-01', '2026-03-01', "
+                    "'事業譲渡', 'vendor-1'), "
+                    "('assign-b', '2026-03-01T00:00:00+00:00', '2026-03-01', NULL, "
+                    "'事業譲渡', 'vendor-1')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(alembic_cfg, "head")
+
+    app = create_app(Settings(database_path=str(db_path)))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        current = client.get("/api/stores/store-1")
+        assert current.status_code == 200
+        assert current.json()["corporation_id"] == "corp-b"
+
+        feb = client.get("/api/stores/store-1", params={"as_of": "2026-02-01"})
+        assert feb.status_code == 200
+        assert feb.json()["corporation_id"] == "corp-a"
+
+        apr = client.get("/api/stores/store-1", params={"as_of": "2026-04-01"})
+        assert apr.status_code == 200
+        assert apr.json()["corporation_id"] == "corp-b"
+
+        corps = client.get("/api/stores/store-1/corporations")
+        assert corps.status_code == 200
+        assert [
+            (c["corporation_id"], c["valid_from"], c["valid_to"], c["evidence"], c["recorded_by"])
+            for c in corps.json()
+        ] == [
+            ("corp-a", "2026-01-01", "2026-03-01", "新規開設", "vendor-0"),
+            ("corp-b", "2026-03-01", None, "事業譲渡", "vendor-1"),
+        ]
+
+        # 移行後に別操作を行っても corp-b が維持されること（corp-a へ巻き戻らないこと）。
+        renamed = client.patch(
+            "/api/stores/store-1/name",
+            json={"name": "移行後店舗名", "effective_date": "2026-04-01"},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["corporation_id"] == "corp-b"
+
+    # データが入った状態で 0011 へ downgrade し、割当と改訂履歴が復元されることを確認する。
+    command.downgrade(alembic_cfg, "0011_create_stores")
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.connect() as conn:
+            assignments = (
+                conn.execute(
+                    text(
+                        "SELECT operator_corporation_id FROM store_operator_assignments "
+                        "WHERE store_id = 'store-1' ORDER BY id ASC"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert assignments == ["corp-a", "corp-b"]
+            revisions = conn.execute(
+                text(
+                    "SELECT a.operator_corporation_id, r.valid_from, r.valid_to "
+                    "FROM store_operator_assignment_revisions r "
+                    "JOIN store_operator_assignments a ON a.id = r.assignment_id "
+                    "ORDER BY a.operator_corporation_id ASC, r.recorded_at ASC"
+                )
+            ).all()
+            assert len(revisions) == 3
+            assert revisions[0][0] == "corp-a" and revisions[0][2] is None
+            assert revisions[1][0] == "corp-a" and revisions[1][2] == "2026-03-01"
+            assert revisions[2][0] == "corp-b" and revisions[2][2] is None
+    finally:
+        engine.dispose()
+
+    # 再度 head へ upgrade しても NOT NULL 制約違反なく全履歴が維持されること。
+    command.upgrade(alembic_cfg, "head")
+    app2 = create_app(Settings(database_path=str(db_path)))
+    app2.dependency_overrides[get_current_auth_principal] = _vendor_principal
+    with TestClient(app2, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        restored = client.get("/api/stores/store-1")
+        assert restored.status_code == 200
+        assert restored.json()["corporation_id"] == "corp-b"
+        assert [
+            c["corporation_id"] for c in client.get("/api/stores/store-1/corporations").json()
+        ] == [
+            "corp-a",
+            "corp-b",
+        ]
