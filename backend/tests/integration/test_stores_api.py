@@ -356,8 +356,9 @@ def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
             assert response.json()["details"] == {"field": "recorded_as_of"}
 
 
+@pytest.mark.parametrize("schema", ["initial", "intermediate", "current"])
 def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downgrade(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, schema: str
 ) -> None:
     db_path = tmp_path / "migrate_0012.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
@@ -367,7 +368,7 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
     engine = create_app_engine(str(db_path))
     try:
         with engine.begin() as conn:
-            for cid, cname in (("corp-a", "法人A"), ("corp-b", "法人B")):
+            for cid, cname in (("corp-a", "法人A"), ("corp-b", "法人B"), ("corp-c", "法人C")):
                 conn.execute(
                     text(
                         "INSERT INTO corporations "
@@ -403,7 +404,8 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
                     "INSERT INTO store_operator_assignments "
                     "(id, store_id, operator_corporation_id) VALUES "
                     "('assign-a', 'store-1', 'corp-a'), "
-                    "('assign-b', 'store-1', 'corp-b')"
+                    "('assign-b', 'store-1', 'corp-b'), "
+                    "('assign-c', 'store-1', 'corp-c')"
                 )
             )
             conn.execute(
@@ -416,9 +418,56 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
                     "('assign-a', '2026-03-01T00:00:00+00:00', '2026-01-01', '2026-03-01', "
                     "'事業譲渡', 'vendor-1'), "
                     "('assign-b', '2026-03-01T00:00:00+00:00', '2026-03-01', NULL, "
-                    "'事業譲渡', 'vendor-1')"
+                    "'事業譲渡', 'vendor-1'), "
+                    "('assign-b', '2026-05-01T00:00:00+00:00', '2026-03-01', '2026-05-01', "
+                    "'事業譲渡', 'vendor-2'), "
+                    "('assign-c', '2026-05-01T00:00:00+00:00', '2026-05-01', NULL, "
+                    "NULL, 'vendor-2')"
                 )
             )
+            if schema != "current":
+                conn.exec_driver_sql(
+                    "CREATE TABLE store_history AS "
+                    "SELECT sequence, store_id, effective_date AS valid_from, null AS valid_to, "
+                    "name, COALESCE(business_status, 'open') AS business_status, "
+                    "COALESCE(system_input_status, 'enabled') AS system_input_status, "
+                    "recorded_at, kind, evidence, recorded_by FROM store_events"
+                )
+                conn.exec_driver_sql("DROP TABLE store_events")
+            if schema == "initial":
+                conn.exec_driver_sql(
+                    "UPDATE store_history SET valid_from = '2025-12-31' WHERE kind = 'name_change'"
+                )
+                conn.exec_driver_sql(
+                    "INSERT INTO store_history "
+                    "(sequence, store_id, kind, valid_from, name, business_status, "
+                    "system_input_status, recorded_at) VALUES "
+                    "(3, 'store-1', 'status_change', '2026-02-15', '旧店舗名', 'suspended', "
+                    "'enabled', '2026-02-16T00:00:00+00:00'), "
+                    "(4, 'store-1', 'status_change', '2026-02-10', '旧店舗名', 'open', "
+                    "'enabled', '2026-02-17T00:00:00+00:00')"
+                )
+                conn.exec_driver_sql(
+                    "CREATE TABLE legacy_assignments AS "
+                    "SELECT a.id, a.store_id, a.operator_corporation_id, "
+                    "r.valid_from, r.valid_to, r.evidence, r.recorded_at, r.recorded_by "
+                    "FROM store_operator_assignments a JOIN store_operator_assignment_revisions r "
+                    "ON r.assignment_id = a.id WHERE r.recorded_at = "
+                    "(SELECT MAX(recorded_at) FROM store_operator_assignment_revisions "
+                    "WHERE assignment_id = a.id)"
+                )
+                conn.exec_driver_sql("DROP TABLE store_operator_assignment_revisions")
+                conn.exec_driver_sql("DROP TABLE store_operator_assignments")
+                conn.exec_driver_sql(
+                    "ALTER TABLE legacy_assignments RENAME TO store_operator_assignments"
+                )
+                conn.exec_driver_sql(
+                    "UPDATE store_operator_assignments SET evidence = '新規開設' "
+                    "WHERE id = 'assign-a'"
+                )
+                conn.exec_driver_sql(
+                    "UPDATE store_operator_assignments SET evidence = NULL WHERE id = 'assign-b'"
+                )
     finally:
         engine.dispose()
 
@@ -429,7 +478,7 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
     with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
         current = client.get("/api/stores/store-1")
         assert current.status_code == 200
-        assert current.json()["corporation_id"] == "corp-b"
+        assert current.json()["corporation_id"] == "corp-c"
 
         feb = client.get("/api/stores/store-1", params={"as_of": "2026-02-01"})
         assert feb.status_code == 200
@@ -438,6 +487,32 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
         apr = client.get("/api/stores/store-1", params={"as_of": "2026-04-01"})
         assert apr.status_code == 200
         assert apr.json()["corporation_id"] == "corp-b"
+        assert apr.json()["name"] == "旧店舗名"
+
+        before_transfer = client.get(
+            "/api/stores/store-1",
+            params={"as_of": "2026-04-01", "recorded_as_of": "2026-02-20T00:00:00Z"},
+        )
+        assert before_transfer.status_code == 200
+        assert before_transfer.json()["corporation_id"] == "corp-a"
+
+        if schema == "initial":
+            at_registration = client.get("/api/stores/store-1", params={"as_of": "2026-01-01"})
+            assert at_registration.status_code == 200
+            assert at_registration.json()["name"] == "旧店舗名"
+            before_rename = client.get(
+                "/api/stores/store-1",
+                params={"as_of": "2026-01-01", "recorded_as_of": "2026-01-15T00:00:00Z"},
+            )
+            assert before_rename.status_code == 200
+            assert before_rename.json()["name"] == "初期店舗名"
+            status = client.get(
+                "/api/stores/store-1",
+                params={"as_of": "2026-02-15", "recorded_as_of": "2026-02-16T12:00:00Z"},
+            )
+            assert status.status_code == 200
+            assert status.json()["business_status"] == "suspended"
+            assert before_transfer.json()["business_status"] == "open"
 
         corps = client.get("/api/stores/store-1/corporations")
         assert corps.status_code == 200
@@ -446,16 +521,23 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
             for c in corps.json()
         ] == [
             ("corp-a", "2026-01-01", "2026-03-01", "新規開設", "vendor-0"),
-            ("corp-b", "2026-03-01", None, "事業譲渡", "vendor-1"),
+            (
+                "corp-b",
+                "2026-03-01",
+                "2026-05-01",
+                None if schema == "initial" else "事業譲渡",
+                "vendor-1",
+            ),
+            ("corp-c", "2026-05-01", None, None, "vendor-2"),
         ]
 
-        # 移行後に別操作を行っても corp-b が維持されること（corp-a へ巻き戻らないこと）。
+        # 移行後に別操作を行っても現在の法人が維持されること。
         renamed = client.patch(
             "/api/stores/store-1/name",
             json={"name": "移行後店舗名", "effective_date": "2026-04-01"},
         )
         assert renamed.status_code == 200
-        assert renamed.json()["corporation_id"] == "corp-b"
+        assert renamed.json()["corporation_id"] == "corp-c"
 
     # データが入った状態で 0011 へ downgrade し、割当と改訂履歴が復元されることを確認する。
     command.downgrade(alembic_cfg, "0011_create_stores")
@@ -472,7 +554,7 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
                 .scalars()
                 .all()
             )
-            assert assignments == ["corp-a", "corp-b"]
+            assert assignments == ["corp-a", "corp-b", "corp-c"]
             revisions = conn.execute(
                 text(
                     "SELECT a.operator_corporation_id, r.valid_from, r.valid_to "
@@ -481,10 +563,12 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
                     "ORDER BY a.operator_corporation_id ASC, r.recorded_at ASC"
                 )
             ).all()
-            assert len(revisions) == 3
+            assert len(revisions) == 5
             assert revisions[0][0] == "corp-a" and revisions[0][2] is None
             assert revisions[1][0] == "corp-a" and revisions[1][2] == "2026-03-01"
             assert revisions[2][0] == "corp-b" and revisions[2][2] is None
+            assert revisions[3][0] == "corp-b" and revisions[3][2] == "2026-05-01"
+            assert revisions[4][0] == "corp-c" and revisions[4][2] is None
     finally:
         engine.dispose()
 
@@ -495,10 +579,11 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
     with TestClient(app2, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
         restored = client.get("/api/stores/store-1")
         assert restored.status_code == 200
-        assert restored.json()["corporation_id"] == "corp-b"
+        assert restored.json()["corporation_id"] == "corp-c"
         assert [
             c["corporation_id"] for c in client.get("/api/stores/store-1/corporations").json()
         ] == [
             "corp-a",
             "corp-b",
+            "corp-c",
         ]

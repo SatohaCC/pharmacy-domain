@@ -44,15 +44,25 @@ def _ensure_strictly_increasing(prev_dt: datetime | None, candidate_dt: datetime
 
 def _load_assignments_by_store(
     bind: sa.Connection,
+    *,
+    has_revisions: bool,
 ) -> dict[str, list[dict[str, Any]]]:
+    if has_revisions:
+        source = (
+            "r.recorded_at, r.valid_from, r.valid_to, r.evidence, r.recorded_by "
+            "FROM store_operator_assignments a "
+            "JOIN store_operator_assignment_revisions r ON r.assignment_id = a.id "
+            "ORDER BY a.store_id ASC, a.id ASC, r.recorded_at ASC"
+        )
+    else:
+        source = (
+            "a.recorded_at, a.valid_from, a.valid_to, a.evidence, a.recorded_by "
+            "FROM store_operator_assignments a ORDER BY a.store_id ASC, a.id ASC"
+        )
     rows = (
         bind.execute(
             sa.text(
-                "SELECT a.id AS assignment_id, a.store_id, a.operator_corporation_id, "
-                "r.recorded_at, r.valid_from, r.valid_to, r.evidence, r.recorded_by "
-                "FROM store_operator_assignments a "
-                "JOIN store_operator_assignment_revisions r ON r.assignment_id = a.id "
-                "ORDER BY a.store_id ASC, a.id ASC, r.recorded_at ASC"
+                "SELECT a.id AS assignment_id, a.store_id, a.operator_corporation_id, " + source
             )
         )
         .mappings()
@@ -84,20 +94,41 @@ def _load_assignments_by_store(
 
     for assigns in by_store.values():
         assigns.sort(key=lambda a: (a["valid_from"], a["initial_recorded_at"], a["assignment_id"]))
+        if not has_revisions:
+            # 初期版では終了済みの割当の開始記録を、直前の割当の終了記録で補う。
+            for previous, current, successor in reversed(
+                list(zip(assigns, assigns[1:], assigns[2:], strict=False))
+            ):
+                if current["valid_to"] != successor["valid_from"]:
+                    continue
+                if previous["valid_to"] != current["valid_from"]:
+                    continue
+                current["initial_recorded_at"] = previous["initial_recorded_at"]
+                for field in ("initial_evidence", "initial_recorded_by"):
+                    # 空欄は上書きされないため、次の切替が空欄なら元の値を使える。
+                    # 値が上書きされた場合、直前の終了記録に古い値が残っている可能性がある。
+                    if current[field] is not None and successor[field] is not None:
+                        current[field] = previous[field]
     return by_store
 
 
 def upgrade() -> None:
     """stores.corporation_id と store_events(corporation_change) を追加する。"""
     bind = op.get_bind()
+    tables = set(sa.inspect(bind).get_table_names())
+    has_revisions = "store_operator_assignment_revisions" in tables
 
-    assignments_by_store = _load_assignments_by_store(bind)
+    # 0011 の初期版と中間版は、イベントの代わりに店舗スナップショットを保持する。
+    event_source = "store_events" if "store_events" in tables else "store_history"
+    effective_date = "effective_date" if event_source == "store_events" else "valid_from"
+
+    assignments_by_store = _load_assignments_by_store(bind, has_revisions=has_revisions)
     old_events = (
         bind.execute(
             sa.text(
-                "SELECT sequence, store_id, kind, effective_date, name, "
+                f"SELECT sequence, store_id, kind, {effective_date} AS effective_date, name, "
                 "business_status, system_input_status, evidence, recorded_at, recorded_by "
-                "FROM store_events ORDER BY sequence ASC"
+                f"FROM {event_source} ORDER BY sequence ASC"
             )
         )
         .mappings()
@@ -108,16 +139,10 @@ def upgrade() -> None:
         events_by_store.setdefault(str(row["store_id"]), []).append(dict(row))
 
     # 子テーブルを先に削除してから stores を再構築し、SQLite の FK 制約エラーを防ぐ。
-    op.drop_index(
-        "idx_store_operator_revisions_period",
-        table_name="store_operator_assignment_revisions",
-    )
-    op.drop_table("store_operator_assignment_revisions")
-    op.drop_index("idx_store_operator_assignments_corp", table_name="store_operator_assignments")
-    op.drop_index("idx_store_operator_assignments_store", table_name="store_operator_assignments")
+    if has_revisions:
+        op.drop_table("store_operator_assignment_revisions")
     op.drop_table("store_operator_assignments")
-    op.drop_index("idx_store_events_store_seq", table_name="store_events")
-    op.drop_table("store_events")
+    op.drop_table(event_source)
 
     op.add_column("stores", sa.Column("corporation_id", sa.Text(), nullable=True))
     for store_id, assigns in assignments_by_store.items():
@@ -256,15 +281,24 @@ def upgrade() -> None:
             key=lambda item: (item["recorded_at"], item["_order"]),
         )
         prev_dt: datetime | None = None
+        registration_date = reg_items[0]["effective_date"] if reg_items else None
+        latest_status_date = registration_date
         rows_to_insert: list[dict[str, Any]] = []
         for item in [*reg_items, *merged_tail]:
             ts = _ensure_strictly_increasing(prev_dt, item["recorded_at"])
             prev_dt = ts
+            effective_on = item["effective_date"]
+            if not has_revisions and registration_date is not None:
+                # 初期版で許可された登録前・営業状態の遡及変更を現行の有効期間に収める。
+                effective_on = max(effective_on, registration_date)
+                if item["kind"] == "status_change" and latest_status_date is not None:
+                    effective_on = max(effective_on, latest_status_date)
+                    latest_status_date = effective_on
             rows_to_insert.append(
                 {
                     "store_id": item["store_id"],
                     "kind": item["kind"],
-                    "effective_date": item["effective_date"],
+                    "effective_date": effective_on,
                     "name": item["name"],
                     "corporation_id": item["corporation_id"],
                     "business_status": item["business_status"],
