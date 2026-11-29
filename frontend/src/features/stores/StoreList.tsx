@@ -22,14 +22,9 @@ interface StoreListProps {
 export function StoreList({ stores, total, loading, error, onSearch, onRetry }: StoreListProps) {
   return (
     <section aria-labelledby="store-list-heading" {...stylex.props(layout.panel)}>
-      <div {...stylex.props(s.row)}>
-        <h2 id="store-list-heading" {...stylex.props(layout.panelHeading)}>
-          店舗一覧
-        </h2>
-        <Link href="/vendor/stores/new" {...stylex.props(s.link)}>
-          新規店舗登録
-        </Link>
-      </div>
+      <h2 id="store-list-heading" {...stylex.props(layout.panelHeading)}>
+        店舗一覧
+      </h2>
       <form
         {...stylex.props(s.row)}
         onSubmit={(event) => {

@@ -794,6 +794,12 @@ export function CorporationFormPage({
                   <Badge tone={usageStatusTone(currentUsage)}>
                     利用: {usageStatusLabel(currentUsage)}
                   </Badge>
+                  <Link
+                    href={`/vendor/corporations/${encodeURIComponent(initialCorporation.id)}/stores/new`}
+                    {...stylex.props(s.outlinedLinkButton)}
+                  >
+                    新規店舗登録
+                  </Link>
                 </div>
               ) : (
                 <p id="corporation-form-heading" {...stylex.props(s.sectionDescription)}>

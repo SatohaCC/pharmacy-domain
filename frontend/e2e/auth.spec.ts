@@ -322,6 +322,7 @@ test.describe
     test("店舗を登録・検索し、営業状態、開設者、所在地、屋号の変更を再読み込みして確認する", async ({
       page,
     }) => {
+      test.setTimeout(60_000);
       await page.goto("/login");
       await page.getByLabel(/メールアドレス/).fill(adminEmail);
       await page.locator('input[name="password"]').fill(adminPassword);
@@ -341,7 +342,7 @@ test.describe
         expect(response.status()).toBe(201);
         return (await response.json()).id as string;
       };
-      await registerOperator("店舗の開設者A");
+      const firstOperatorId = await registerOperator("店舗の開設者A");
       const secondOperatorId = await registerOperator("店舗の開設者B");
       const unrelatedStore = await page.request.post("/api/stores", {
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -349,15 +350,24 @@ test.describe
       });
       expect(unrelatedStore.status()).toBe(201);
       await page.getByRole("link", { name: "店舗管理" }).click();
+      await expect(page.getByRole("heading", { name: "店舗一覧" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "新規店舗登録" })).toHaveCount(0);
+      await page.goto("/vendor/stores/new");
+      await page.waitForURL("**/vendor/corporations");
+      await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
       await page.getByRole("link", { name: "新規店舗登録" }).click();
+      await page.waitForURL(`**/vendor/corporations/${firstOperatorId}/stores/new`);
+      await expect(page.getByText("開設者　店舗の開設者A")).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "開設者", exact: true })).toHaveCount(0);
       await page.getByRole("textbox", { name: "店舗名" }).fill("ひかり薬局本店");
-      await page.getByRole("combobox", { name: "開設者", exact: true }).click();
-      await page.getByRole("option", { name: /店舗の開設者A/ }).click();
       await page.getByRole("combobox", { name: "初期の営業状態" }).click();
       await page.getByRole("option", { name: "営業中", exact: true }).click();
-      await page.getByLabel("登録の効力開始日").fill("2025-02-01");
+      await expect(page.getByLabel("登録日", { exact: true })).toBeHidden();
+      await page.getByText("日付を指定（省略時は当日）", { exact: true }).click();
+      await page.getByLabel("登録日", { exact: true }).fill("2025-02-01");
       await page.getByRole("button", { name: "店舗を登録" }).click();
       await page.waitForURL("**/vendor/stores/*/edit");
+      const storeId = new URL(page.url()).pathname.split("/").at(-2);
       await expect(page.getByRole("heading", { name: "ひかり薬局本店" })).toBeVisible();
 
       const editName = page.getByRole("form", { name: "店舗名" });
@@ -377,34 +387,56 @@ test.describe
       await expect(input.getByText(/現在:.*参照のみ/)).toBeVisible();
 
       const operator = page.getByRole("form", { name: "開設者" });
+      await expect(operator.getByText(/現在:.*店舗の開設者A/)).toBeVisible();
       await operator.getByRole("combobox").click();
       await page.getByRole("option", { name: /店舗の開設者B/ }).click();
+      await operator.getByText("日付を指定（省略時は当日）").click();
       await operator.getByLabel("開設者の切替日").fill("2025-03-01");
       await operator.getByRole("button", { name: "開設者を切り替え" }).click();
       await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
-      await expect(operator.getByLabel("開設者の切替日")).toHaveValue("");
+      await expect(operator.getByLabel("開設者の切替日")).toBeHidden();
 
       const location = page.getByRole("form", { name: "所在地" });
       await location.getByRole("textbox", { name: "住所" }).fill("東京都千代田区1-1");
-      await location.getByLabel("利用開始日").fill("2025-02-01");
+      await location.getByText("日付を指定（省略時は当日）").click();
+      await location.getByLabel("所在地の利用開始日").fill("2025-02-01");
       await location.getByRole("button", { name: "所在地を登録" }).click();
       await expect(location.getByText(/現在:.*千代田区1-1/)).toBeVisible();
-      await expect(location.getByLabel("移転日")).toHaveValue("");
+      await expect(location.getByLabel("移転日")).toBeHidden();
       await location.getByRole("textbox", { name: "住所" }).fill("東京都中央区2-2");
+      await location.getByText("日付を指定（省略時は当日）").click();
       await location.getByLabel("移転日").fill("2025-04-01");
       await location.getByRole("button", { name: "移転を登録" }).click();
       await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
 
       const brand = page.getByRole("form", { name: "屋号" });
       await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり本店");
+      await brand.getByText("日付を指定（省略時は当日）").click();
       await brand.getByLabel("屋号の適用開始日").fill("2025-02-01");
       await brand.getByRole("button", { name: "屋号を登録" }).click();
       await expect(brand.getByText(/現在:.*ひかり本店/)).toBeVisible();
-      await expect(brand.getByLabel("屋号の適用開始日")).toHaveValue("");
+      await expect(brand.getByLabel("屋号の切替日")).toBeHidden();
       await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり中央");
-      await brand.getByLabel("屋号の適用開始日").fill("2025-04-01");
+      await brand.getByText("日付を指定（省略時は当日）").click();
+      await brand.getByLabel("屋号の切替日").fill("2025-04-01");
       await brand.getByRole("button", { name: "屋号を変更" }).click();
       await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
+
+      const [storeAtSwitch, locationAtMove, brandAtSwitch] = await Promise.all([
+        page.request.get(`/api/stores/${storeId}?as_of=2025-03-01`),
+        page.request.get(`/api/stores/${storeId}/locations?as_of=2025-04-01`),
+        page.request.get(`/api/stores/${storeId}/brands?as_of=2025-04-01`),
+      ]);
+      for (const record of [storeAtSwitch, locationAtMove, brandAtSwitch]) {
+        expect(record.status()).toBe(200);
+      }
+      expect(await storeAtSwitch.json()).toMatchObject({ corporation_id: secondOperatorId });
+      expect(await locationAtMove.json()).toMatchObject([
+        { address: "東京都中央区2-2", valid_from: "2025-04-01" },
+      ]);
+      expect(await brandAtSwitch.json()).toMatchObject([
+        { brand_name: "ひかり中央", valid_from: "2025-04-01" },
+      ]);
 
       await page.reload();
       await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
@@ -425,6 +457,22 @@ test.describe
       await expect(row).toContainText("休止中");
       await expect(row).toContainText("参照のみ");
       await expect(page.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(0);
+
+      await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
+      await page.getByRole("link", { name: "新規店舗登録" }).click();
+      await expect(page.getByLabel("登録日", { exact: true })).toBeHidden();
+      await page.getByRole("textbox", { name: "店舗名" }).fill("当日登録の薬局");
+      const created = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/stores" &&
+          response.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "店舗を登録" }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON()).not.toHaveProperty("effective_from");
+      expect(await response.json()).toMatchObject({ corporation_id: firstOperatorId });
+      await expect(page.getByRole("heading", { name: "当日登録の薬局" })).toBeVisible();
     });
 
     test("店舗の詳細設定を保存し、証明書確認後の基準日スナップショットを表示する", async ({

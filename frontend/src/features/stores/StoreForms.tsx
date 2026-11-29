@@ -2,8 +2,9 @@
 
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import type { Corporation } from "@/features/corporations/schemas";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
@@ -32,6 +33,15 @@ function effectiveDate(data: FormData): string | undefined {
 
 function statusOptions(statuses: readonly BusinessStatus[]): SelectOption[] {
   return statuses.map((status) => ({ value: status, label: businessStatusLabels[status] }));
+}
+
+function OptionalEffectiveDate({ label }: { label: string }) {
+  return (
+    <details>
+      <summary>日付を指定（省略時は当日）</summary>
+      <TextField name="effective_date" type="date" label={label} />
+    </details>
+  );
 }
 
 export function SettingsForm({
@@ -74,72 +84,55 @@ export function SettingsForm({
 }
 
 export function StoreCreateForm({
-  corporations,
+  corporation,
   pending,
   error,
   onCreate,
 }: {
-  corporations: readonly SelectOption[];
+  corporation: Pick<Corporation, "id" | "name" | "status">;
   pending: boolean;
   error: string | null;
   onCreate: (input: StoreCreateInput) => void;
 }) {
-  const [initialStatus, setInitialStatus] = useState<BusinessStatus>("preparing");
-  const [preferredOperator, setPreferredOperator] = useState<string | null>(null);
-  const operators =
-    initialStatus === "preparing"
-      ? corporations
-      : corporations.map((item) => ({ ...item, disabled: false }));
-  const selectedOperator = operators.some(
-    (operator) => operator.value === preferredOperator && !operator.disabled,
-  )
-    ? preferredOperator
-    : null;
+  const statuses =
+    corporation.status === "active"
+      ? initialBusinessStatuses
+      : initialBusinessStatuses.filter((status) => status !== "preparing");
   return (
     <div {...stylex.props(s.form)}>
-      <Link href="/vendor/stores" {...stylex.props(s.link)}>
-        店舗一覧に戻る
+      <Link
+        href={`/vendor/corporations/${encodeURIComponent(corporation.id)}/edit`}
+        {...stylex.props(s.link)}
+      >
+        法人の管理画面に戻る
       </Link>
       {error && <Alert tone="error">{error}</Alert>}
       <SettingsForm
         title="新規店舗登録"
         button="店舗を登録"
-        disabled={pending || corporations.length === 0}
+        disabled={pending}
         onSubmit={(data) => {
           const status = businessStatusSchema.safeParse(value(data, "business_status"));
-          const corporation_id = value(data, "corporation_id");
-          if (status.success && corporation_id) {
+          if (status.success) {
             onCreate({
               name: value(data, "name"),
-              corporation_id,
+              corporation_id: corporation.id,
               business_status: status.data,
               effective_from: effectiveDate(data),
             });
           }
         }}
       >
+        <p {...stylex.props(s.summary)}>開設者　{corporation.name}</p>
         <TextField name="name" label="店舗名" maxLength={120} required />
-        <Select
-          name="corporation_id"
-          label="開設者"
-          items={operators}
-          value={selectedOperator}
-          onValueChange={setPreferredOperator}
-          required
-        />
         <Select
           name="business_status"
           label="初期の営業状態"
-          items={statusOptions(initialBusinessStatuses)}
-          value={initialStatus}
-          onValueChange={(status) => {
-            const result = businessStatusSchema.safeParse(status);
-            if (result.success) setInitialStatus(result.data);
-          }}
+          items={statusOptions(statuses)}
+          defaultValue={corporation.status === "active" ? "preparing" : undefined}
           required
         />
-        <TextField name="effective_date" type="date" label="登録の効力開始日" />
-        {corporations.length === 0 && <p>店舗を登録するには、開設者を先に登録してください。</p>}
+        <OptionalEffectiveDate label="登録日" />
       </SettingsForm>
     </div>
   );
@@ -261,12 +254,7 @@ export function StoreEditForm({
             items={availableOperators}
             required
           />
-          <TextField
-            key={`date-${store.corporation_id}`}
-            name="effective_date"
-            label="開設者の切替日"
-            type="date"
-          />
+          <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="開設者の切替日" />
         </SettingsForm>
 
         <SettingsForm
@@ -302,11 +290,9 @@ export function StoreEditForm({
             label="建物・区画"
             maxLength={200}
           />
-          <TextField
+          <OptionalEffectiveDate
             key={`date-${location?.id ?? "unregistered"}`}
-            name="effective_date"
-            label={location ? "移転日" : "利用開始日"}
-            type="date"
+            label={location ? "移転日" : "所在地の利用開始日"}
           />
         </SettingsForm>
 
@@ -332,11 +318,9 @@ export function StoreEditForm({
             maxLength={120}
             required
           />
-          <TextField
+          <OptionalEffectiveDate
             key={`date-${brand?.id ?? "unregistered"}`}
-            name="effective_date"
-            label="屋号の適用開始日"
-            type="date"
+            label={brand ? "屋号の切替日" : "屋号の適用開始日"}
           />
         </SettingsForm>
       </div>
