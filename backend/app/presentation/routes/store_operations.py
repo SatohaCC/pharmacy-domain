@@ -21,6 +21,7 @@ from app.presentation.dependencies import (
 )
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.dto.store_operations import (
+    StoreBasicOperationsRequest,
     StoreDayHoursResponse,
     StoreOperationRequest,
     StoreOperationRevisionResponse,
@@ -56,6 +57,33 @@ def get_store_operations(
     """効力日・記録時点を指定して連絡先、営業日時、掲示確認を取得する。"""
     result = queries.get_operations(store_id, as_of=as_of, recorded_as_of=recorded_as_of)
     return StoreOperationsResponse.model_validate(result)
+
+
+@router.post(
+    "/operations/basic",
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"model": ErrorResponse}},
+)
+def record_basic_operations(
+    store_id: str,
+    body: StoreBasicOperationsRequest,
+    commands: _Commands,
+    principal: _Vendor,
+) -> list[StoreOperationRevisionResponse]:
+    """連絡先と営業日時をまとめて保存する。"""
+    data: list[StoreOperationInput] = []
+    if body.contact is not None:
+        data.append(body.contact)
+    if body.schedule is not None:
+        data.append(body.schedule.to_input())
+    revisions = commands.record_operations(
+        store_id,
+        tuple(data),
+        valid_from=body.valid_from,
+        evidence=None,
+        recorded_by=principal.user_id,
+    )
+    return [StoreOperationRevisionResponse.model_validate(item) for item in revisions]
 
 
 def _record[T](

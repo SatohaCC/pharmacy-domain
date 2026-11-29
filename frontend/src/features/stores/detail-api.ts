@@ -198,8 +198,7 @@ export function fetchStoreSnapshot(
 }
 
 export type DetailMutation =
-  | { kind: "contact"; body: Schema["StoreOperationRequest_StoreContactData_"] }
-  | { kind: "schedule"; body: Schema["StoreOperationRequest_StoreScheduleRequestData_"] }
+  | { kind: "basic-operations"; body: Schema["StoreBasicOperationsRequest"] }
   | { kind: "postings"; body: Schema["StoreOperationRequest_StorePostingsRequestData_"] }
   | { kind: "license"; body: Schema["FacilityLicenseRequest"] }
   | { kind: "license-confirmation"; id: string; body: Schema["FacilityLicenseConfirmationRequest"] }
@@ -210,20 +209,12 @@ export type DetailMutation =
 export async function saveStoreDetail(store_id: string, action: DetailMutation): Promise<void> {
   const params = { store_id };
   switch (action.kind) {
-    case "contact":
-      await authApiRequest("/api/stores/{store_id}/operations/contact", {
+    case "basic-operations":
+      await authApiRequest("/api/stores/{store_id}/operations/basic", {
         method: "post",
         params,
         body: action.body,
-        parse: parseRevision,
-      });
-      break;
-    case "schedule":
-      await authApiRequest("/api/stores/{store_id}/operations/schedule", {
-        method: "post",
-        params,
-        body: action.body,
-        parse: parseRevision,
+        parse: (data) => parseZodResponse(z.array(revision), data),
       });
       break;
     case "postings":

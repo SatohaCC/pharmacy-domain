@@ -62,13 +62,13 @@ export function StoreDetailTabs({
   storeId,
   userId,
   storeName,
-  basic,
+  editPanels,
   operator,
 }: {
   storeId: string;
   userId: string;
   storeName: string;
-  basic: ReactNode;
+  editPanels: Record<"settings" | "corporation" | "location" | "brand", ReactNode>;
   operator: { id: string; name: string };
 }) {
   const today = formatBusinessDateInTokyo();
@@ -78,7 +78,7 @@ export function StoreDetailTabs({
   const [predecessorStore, setPredecessorStore] = useState<string | null>(null);
   const effective = day ?? today;
   const baseKey = ["auth", "stores", userId, "details", storeId] as const;
-  const showOperations = tab === "hours" || tab === "postings";
+  const showOperations = tab === "basic" || tab === "postings";
 
   const operations = useAppQuery({
     queryKey: [...baseKey, "operations", effective],
@@ -191,7 +191,7 @@ export function StoreDetailTabs({
               key={effective}
               operations={operations.data}
               pending={mutation.isPending || operations.isFetching || Boolean(operations.error)}
-              onSave={mutation.mutate}
+              onSave={mutation.mutateAsync}
             />
           ) : (
             <StorePostingForm
@@ -210,11 +210,9 @@ export function StoreDetailTabs({
         店舗一覧に戻る
       </Link>
       <h2 {...stylex.props(layout.panelHeading)}>{storeName}</h2>
-      {tab !== "basic" && mutation.errorMessage && (
-        <Alert tone="error">{mutation.errorMessage}</Alert>
-      )}
-      {tab !== "basic" && mutation.isPending && <Spinner label="変更を保存中…" showLabel />}
-      {tab !== "basic" && mutation.data && (
+      {mutation.errorMessage && <Alert tone="error">{mutation.errorMessage}</Alert>}
+      {mutation.isPending && <Spinner label="変更を保存中…" showLabel />}
+      {mutation.data && (
         <Alert tone="success" role="status">
           店舗設定を保存しました。
         </Alert>
@@ -231,8 +229,11 @@ export function StoreDetailTabs({
           }
         }}
         items={[
-          { value: "basic", label: "基本情報", content: basic },
-          { value: "hours", label: "連絡先・営業時間", content: operationPanel("hours") },
+          { value: "basic", label: "基本情報", content: operationPanel("hours") },
+          { value: "settings", label: "店舗設定", content: editPanels.settings },
+          { value: "location", label: "所在地", content: editPanels.location },
+          { value: "brand", label: "屋号", content: editPanels.brand },
+          { value: "corporation", label: "開設者", content: editPanels.corporation },
           { value: "postings", label: "掲示・ウェブ掲載", content: operationPanel("postings") },
           {
             value: "licenses",

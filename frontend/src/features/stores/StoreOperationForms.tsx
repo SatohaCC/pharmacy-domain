@@ -109,15 +109,23 @@ function newDateRow(): DateRow {
   return { id: crypto.randomUUID(), on: "", intervals: [] };
 }
 
-export function ScheduleForm({
-  schedule,
+type OperationFormsProps = {
+  operations: StoreOperations;
+  pending: boolean;
+  onSave: (action: DetailMutation) => void;
+};
+
+export function StoreOperatingHours({
+  operations,
   pending,
   onSave,
-}: {
-  schedule: Schedule | undefined;
-  pending: boolean;
-  onSave: (schedule: Schedule) => void;
+}: Omit<OperationFormsProps, "onSave"> & {
+  onSave: (action: DetailMutation) => Promise<unknown>;
 }) {
+  const [{ contact, schedule }, setBaseline] = useState(() => ({
+    contact: operations.contact?.data,
+    schedule: operations.schedule?.data,
+  }));
   const [weekly, setWeekly] = useState(() =>
     weekdays.map((_, index) =>
       toRows(schedule?.weekly.find((entry) => entry.weekday === index + 1)?.intervals),
@@ -139,11 +147,16 @@ export function ScheduleForm({
   );
   return (
     <SettingsForm
-      title="構造化営業時間"
-      button="営業時間を保存"
+      title="連絡先・営業時間"
+      button="基本情報を保存"
       disabled={pending}
-      onSubmit={() =>
-        onSave({
+      onSubmit={async (form) => {
+        const nextContact = {
+          phone: value(form, "phone") || null,
+          fax: value(form, "fax") || null,
+          email: value(form, "email") || null,
+        };
+        const nextSchedule = {
           weekly: weekly.flatMap((items, index) =>
             items.length ? [{ weekday: index + 1, intervals: toIntervals(items) }] : [],
           ),
@@ -156,9 +169,58 @@ export function ScheduleForm({
             on,
             intervals: toIntervals(intervals),
           })),
-        })
-      }
+        };
+        const previousSchedule = {
+          weekly: (schedule?.weekly ?? [])
+            .filter((day) => day.intervals.length > 0)
+            .toSorted((left, right) => left.weekday - right.weekday),
+          exceptions: (schedule?.exceptions ?? []).map(({ on, kind, intervals }) => ({
+            on,
+            kind,
+            intervals: intervals ?? [],
+          })),
+          rotations: schedule?.rotations ?? [],
+        };
+        const contactChanged =
+          nextContact.phone !== (contact?.phone ?? null) ||
+          nextContact.fax !== (contact?.fax ?? null) ||
+          nextContact.email !== (contact?.email ?? null);
+        const scheduleChanged = JSON.stringify(nextSchedule) !== JSON.stringify(previousSchedule);
+        if (contactChanged || scheduleChanged) {
+          try {
+            await onSave({
+              kind: "basic-operations",
+              body: {
+                valid_from: operations.as_of,
+                ...(contactChanged ? { contact: nextContact } : {}),
+                ...(scheduleChanged ? { schedule: nextSchedule } : {}),
+              },
+            });
+            setBaseline({
+              contact: contactChanged ? nextContact : contact,
+              schedule: scheduleChanged ? nextSchedule : schedule,
+            });
+          } catch {
+            // エラーは変更処理の状態で表示し、入力内容は再試行できるように残す。
+          }
+        }
+      }}
     >
+      <TextField
+        name="phone"
+        type="tel"
+        label="電話番号"
+        defaultValue={contact?.phone ?? ""}
+        autoComplete="tel"
+      />
+      <TextField name="fax" type="tel" label="FAX番号" defaultValue={contact?.fax ?? ""} />
+      <TextField
+        name="email"
+        type="email"
+        label="メールアドレス"
+        defaultValue={contact?.email ?? ""}
+        autoComplete="email"
+      />
       <h3 {...stylex.props(s.heading)}>曜日別の通常営業時間</h3>
       {weekdays.map((day, index) => (
         <fieldset key={day} {...stylex.props(s.fields, s.form)}>
@@ -262,62 +324,6 @@ export function ScheduleForm({
         輪番日を追加
       </Button>
     </SettingsForm>
-  );
-}
-
-type OperationFormsProps = {
-  operations: StoreOperations;
-  pending: boolean;
-  onSave: (action: DetailMutation) => void;
-};
-
-export function StoreOperatingHours({ operations, pending, onSave }: OperationFormsProps) {
-  const contact = operations.contact?.data;
-  const date = operations.as_of;
-  return (
-    <div {...stylex.props(s.settings)}>
-      <SettingsForm
-        title="連絡先"
-        button="連絡先を保存"
-        disabled={pending}
-        key={`contact-${operations.contact?.revision.recorded_at ?? date}`}
-        onSubmit={(form) =>
-          onSave({
-            kind: "contact",
-            body: {
-              valid_from: date,
-              data: {
-                phone: value(form, "phone") || null,
-                fax: value(form, "fax") || null,
-                email: value(form, "email") || null,
-              },
-            },
-          })
-        }
-      >
-        <TextField
-          name="phone"
-          type="tel"
-          label="電話番号"
-          defaultValue={contact?.phone ?? ""}
-          autoComplete="tel"
-        />
-        <TextField name="fax" type="tel" label="FAX番号" defaultValue={contact?.fax ?? ""} />
-        <TextField
-          name="email"
-          type="email"
-          label="メールアドレス"
-          defaultValue={contact?.email ?? ""}
-          autoComplete="email"
-        />
-      </SettingsForm>
-      <ScheduleForm
-        key={`schedule-${operations.schedule?.revision.recorded_at ?? date}`}
-        schedule={operations.schedule?.data}
-        pending={pending}
-        onSave={(data) => onSave({ kind: "schedule", body: { valid_from: date, data } })}
-      />
-    </div>
   );
 }
 

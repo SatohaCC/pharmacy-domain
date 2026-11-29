@@ -38,9 +38,25 @@ class StoreOperationCommandService:
         recorded_by: str,
     ) -> StoreOperationRevisionInfo:
         """対象項目の全体を指定日付から有効にする改訂を記録する。"""
+        return self.record_operations(
+            store_id, (data,), valid_from=valid_from, evidence=evidence, recorded_by=recorded_by
+        )[0]
+
+    def record_operations(
+        self,
+        store_id: str,
+        data: tuple[StoreOperationInput, ...],
+        *,
+        valid_from: date | None,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> tuple[StoreOperationRevisionInfo, ...]:
+        """同じ効力日に適用する複数項目の改訂をまとめて確定する。"""
         try:
             target = StoreId(store_id)
-            values = to_domain_operation(data)
+            values = tuple(to_domain_operation(item) for item in data)
+            if not values:
+                raise InvalidStoreUpdateError("変更する基本情報を指定してください。")
             audit = store_audit_metadata(evidence, recorded_by)
             with self._uow_factory() as uow:
                 now = AwareDatetime(self._clock.now())
@@ -54,13 +70,14 @@ class StoreOperationCommandService:
                         details={"field": "valid_from"},
                     )
                 previous = uow.operations.latest_recorded_at(target) or store.created_at
-                recorded_at = next_recorded_at(now, previous)
-                operation: AuditedStoreOperation = (
-                    StoreOperationRevision(effective, recorded_at, values),
-                    audit,
-                )
-                uow.operations.add(target, operation)
+                operations: list[AuditedStoreOperation] = []
+                for item in values:
+                    recorded_at = next_recorded_at(now, previous)
+                    operation = StoreOperationRevision(effective, recorded_at, item), audit
+                    uow.operations.add(target, operation)
+                    operations.append(operation)
+                    previous = recorded_at
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        return to_revision_info(operation)
+        return tuple(to_revision_info(operation) for operation in operations)

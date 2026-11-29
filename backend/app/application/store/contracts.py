@@ -75,6 +75,16 @@ class TransferStoreCorporationInput:
 
 
 @dataclass(frozen=True, slots=True)
+class UpdateStoreSettingsInput:
+    """店舗名、営業状態、システム入力状態の変更項目。"""
+
+    name: str | None = None
+    business_status: StoreBusinessStatusLiteral | None = None
+    system_input_status: StoreSystemInputStatusLiteral | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ListStoresQuery:
     """店舗一覧取得クエリの検索条件。"""
 
@@ -138,6 +148,8 @@ class StoreCommandPort(Protocol):
     def register_store(self, data: RegisterStoreInput) -> StoreItem:
         """店舗を新規開設または過去店舗として登録する。"""
         ...
+
+    def update_settings(self, store_id: str, data: UpdateStoreSettingsInput) -> StoreItem: ...
 
     def rename_store(self, store_id: str, data: RenameStoreInput) -> StoreItem:
         """店舗名を変更する。"""
@@ -528,6 +540,16 @@ class StoreOperationCommandPort(Protocol):
         evidence: str | None,
         recorded_by: str,
     ) -> StoreOperationRevisionInfo: ...
+
+    def record_operations(
+        self,
+        store_id: str,
+        data: tuple[StoreOperationInput, ...],
+        *,
+        valid_from: date | None,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> tuple[StoreOperationRevisionInfo, ...]: ...
 
 
 class StoreOperationQueryPort(Protocol):

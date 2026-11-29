@@ -38,6 +38,16 @@ class StoreRenameRequest(BaseModel):
     evidence: str | None = None
 
 
+class StoreSettingsRequest(BaseModel):
+    """店舗設定で変更した項目をまとめて受け取る。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    business_status: StoreBusinessStatusDto | None = None
+    system_input_status: StoreSystemInputStatusDto | None = None
+
+
 class StoreBusinessStatusChangeRequest(BaseModel):
     """店舗営業状態変更リクエスト DTO。"""
 

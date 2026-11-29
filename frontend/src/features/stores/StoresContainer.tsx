@@ -179,10 +179,26 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
   if (!query.data || !operators.data) {
     return failure(error ?? "店舗情報を取得できませんでした。");
   }
-  const store = query.data.store;
+  const storeForEdit = query.data;
+  const store = storeForEdit.store;
+  const editPanel = (section: "settings" | "corporation" | "location" | "brand") => (
+    <StoreEditForm
+      {...storeForEdit}
+      section={section}
+      corporations={choices}
+      pending={save.isPending || query.isFetching || Boolean(error)}
+      onSave={(input) => save.mutate(input)}
+    />
+  );
   return (
     <>
       {error && failure(error)}
+      {save.errorMessage && <Alert tone="error">{save.errorMessage}</Alert>}
+      {save.data && !save.isPending && !save.error && (
+        <Alert tone="success" role="status">
+          変更を保存しました。
+        </Alert>
+      )}
       <StoreDetailTabs
         storeId={id}
         userId={userId}
@@ -193,16 +209,12 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
             choices.find((item) => item.value === store.corporation_id)?.label ??
             "開設者名を取得できませんでした",
         }}
-        basic={
-          <StoreEditForm
-            {...query.data}
-            corporations={choices}
-            pending={save.isPending || query.isFetching || Boolean(error)}
-            error={save.errorMessage}
-            saved={save.data === true}
-            onSave={(input) => save.mutate(input)}
-          />
-        }
+        editPanels={{
+          settings: editPanel("settings"),
+          corporation: editPanel("corporation"),
+          location: editPanel("location"),
+          brand: editPanel("brand"),
+        }}
       />
     </>
   );
