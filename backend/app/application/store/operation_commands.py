@@ -17,8 +17,13 @@ from app.application.store.operation_ports import (
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import InvalidStoreUpdateError, StoreNotFoundError
+from app.domain.store.history import (
+    StoreOperationRevision,
+)
 from app.domain.store.identifiers import StoreId
-from app.domain.store.operations import JAPAN_TIME, StoreOperationRevision
+from app.domain.store.value_objects import (
+    JAPAN_TIME,
+)
 
 
 class StoreOperationCommandService:

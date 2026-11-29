@@ -26,15 +26,19 @@ from app.application.store.mappers import (
 from app.domain.foundation.exceptions import DomainConflictError, DomainError, DomainNotFoundError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.exceptions import InvalidStoreUpdateError, StoreNotFoundError
-from app.domain.store.facility_licenses import (
+from app.domain.store.entities import (
     FacilityLicense,
-    FacilityLicenseKind,
+)
+from app.domain.store.exceptions import InvalidStoreUpdateError, StoreNotFoundError
+from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.repositories import StoreRepository
+from app.domain.store.services import (
     narcotics_retail_number,
     validate_license_period,
 )
-from app.domain.store.identifiers import FacilityLicenseId, StoreId
-from app.domain.store.repositories import StoreRepository
+from app.domain.store.value_objects import (
+    FacilityLicenseKind,
+)
 
 
 def to_facility_license_item(license: FacilityLicense, audit: AuditMetadata) -> FacilityLicenseItem:

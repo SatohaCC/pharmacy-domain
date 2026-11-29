@@ -1,0 +1,69 @@
+"""店舗の複数の業務記録を扱うドメインサービス。"""
+
+from collections.abc import Iterable
+from dataclasses import replace
+from datetime import date
+
+from app.domain.foundation.exceptions import DomainConflictError
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.entities import FacilityLicense, InsuranceDesignation
+from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import FacilityLicenseKind
+
+
+def validate_license_period(new: FacilityLicense, existing: Iterable[FacilityLicense]) -> None:
+    """同一店舗の同一種別の有効な世代を一つに保つ。その他の許可は番号ごとに管理する。"""
+    if any(
+        old.store_id == new.store_id
+        and old.kind is new.kind
+        and (new.kind is not FacilityLicenseKind.OTHER or old.number == new.number)
+        and old.active_period.overlaps(new.active_period)
+        for old in existing
+    ):
+        raise DomainConflictError(
+            "同じ種別の許可の有効期間が既存の許可と重複しています。",
+            details={"field": "valid_from"},
+        )
+
+
+def narcotics_retail_number(
+    store_id: StoreId, as_of: date, licenses: Iterable[FacilityLicense]
+) -> str | None:
+    """有効かつ確認済みの麻薬小売業免許番号が一意に決まるときだけ返す。"""
+    eligible = [
+        item.number
+        for item in licenses
+        if item.store_id == store_id
+        and item.kind is FacilityLicenseKind.NARCOTICS_RETAIL
+        and item.confirmed
+        and item.is_valid_on(as_of)
+    ]
+    return eligible[0] if len(eligible) == 1 else None
+
+
+def switch_insurance_designation(
+    target: InsuranceDesignation,
+    existing: Iterable[InsuranceDesignation],
+    recorded_at: AwareDatetime,
+) -> tuple[InsuranceDesignation, InsuranceDesignation | None]:
+    """新指定を適用し、切替前まで適用する旧指定の終了改訂を返す。"""
+    activated = target.activate(recorded_at)
+    overlapping = [
+        item
+        for item in existing
+        if item.id != target.id
+        and item.store_id == target.store_id
+        and item.activated_at is not None
+        and item.period.overlaps(target.period)
+    ]
+    if not overlapping:
+        return activated, None
+    if len(overlapping) != 1:
+        raise DomainConflictError("適用期間が複数の指定と重複しています。")
+    previous = overlapping[0]
+    if previous.period.valid_from >= target.period.valid_from:
+        raise DomainConflictError("保険薬局指定の適用期間が既存の指定と重複しています。")
+    closed = replace(
+        previous, period=previous.period.close_at(target.period.valid_from), recorded_at=recorded_at
+    )
+    return activated, closed

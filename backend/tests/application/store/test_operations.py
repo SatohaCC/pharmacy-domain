@@ -15,11 +15,13 @@ from app.application.store.operation_ports import (
 )
 from app.application.store.operation_queries import StoreOperationQueryService
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.history import (
+    StoreOperationRevision,
+)
 from app.domain.store.identifiers import StoreId
-from app.domain.store.operations import (
+from app.domain.store.value_objects import (
     OpeningInterval,
     StoreContact,
-    StoreOperationRevision,
     StoreSchedule,
     WeeklyOpeningHours,
 )

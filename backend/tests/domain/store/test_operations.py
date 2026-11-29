@@ -6,7 +6,7 @@ from datetime import date, time
 import pytest
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.store.operations import (
+from app.domain.store.value_objects import (
     HolidayRotation,
     OpeningDayException,
     OpeningInterval,

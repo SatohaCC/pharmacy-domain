@@ -8,11 +8,15 @@ from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.store.facility_license_ports import AuditedFacilityLicense
 from app.application.store.ports import StoreUnitOfWork
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import StoreLocation
+from app.domain.store.entities import (
+    InsuranceDesignation,
+    StoreLocation,
+)
 from app.domain.store.identifiers import InsuranceDesignationId, StoreId
-from app.domain.store.insurance_designations import InsuranceDesignation
-from app.domain.store.operations import StoreSchedule
-from app.domain.store.value_objects import StoreSnapshot
+from app.domain.store.value_objects import (
+    StoreSchedule,
+    StoreSnapshot,
+)
 
 type AuditedDesignation = tuple[InsuranceDesignation, AuditMetadata]
 

@@ -9,20 +9,22 @@ from sqlalchemy import Connection, Engine, RowMapping, func, insert, select
 from app.application.foundation.audit import AuditMetadata
 from app.application.store.operation_ports import AuditedStoreOperation
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.history import (
+    StoreOperationData,
+    StoreOperationRevision,
+)
 from app.domain.store.identifiers import StoreId
-from app.domain.store.operations import (
+from app.domain.store.value_objects import (
     HolidayRotation,
     OpeningDayException,
     OpeningInterval,
     PostingConfirmation,
+    StoreChangeKind,
     StoreContact,
-    StoreOperationData,
-    StoreOperationRevision,
     StorePostings,
     StoreSchedule,
     WeeklyOpeningHours,
 )
-from app.domain.store.value_objects import StoreChangeKind
 from app.infrastructure.persistence.database import (
     store_events_table,
     store_operation_revisions_table,
