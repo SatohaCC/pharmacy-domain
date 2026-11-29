@@ -22,7 +22,11 @@ from app.application.store.commands import StoreCommandService
 from app.application.store.queries import StoreQueryService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
-from app.infrastructure.logging import configure_logging, request_id_context
+from app.infrastructure.logging import (
+    configure_logging,
+    contains_database_error,
+    request_id_context,
+)
 from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWorkFactory
 from app.infrastructure.persistence.auth_user_query import SqlAlchemyAuthUserReadGateway
 from app.infrastructure.persistence.corporate_relation_query import (
@@ -153,6 +157,14 @@ def create_app(
     application.state.service_name = resolved_settings.service_name
     application.state.resources = ResourceRegistry()
 
+    register_exception_handlers(
+        application,
+        logger=logger,
+        request_id_context=request_id_context,
+        # FastAPI の 500 応答後に ASGI サーバーが DB 例外を再出力するのを防ぐ。
+        should_handle_unexpected_error=contains_database_error,
+    )
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
@@ -163,12 +175,6 @@ def create_app(
     )
     application.add_middleware(AccessLogMiddleware, logger=logger)
     application.add_middleware(RequestIdMiddleware, request_id_context=request_id_context)
-
-    register_exception_handlers(
-        application,
-        logger=logger,
-        request_id_context=request_id_context,
-    )
 
     application.include_router(health_router)
     application.include_router(corporations_router)

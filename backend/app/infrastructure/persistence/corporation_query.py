@@ -82,7 +82,12 @@ class SqlAlchemyCorporationQueryPort:
     """法人の読み取り投影と検索を担うクエリポート実装。"""
 
     def __init__(self, engine: Engine) -> None:
-        self._engine = engine
+        # 法人の現在行と履歴を別々に取得する間に更新が確定しても、同じ版を参照する。
+        self._engine = (
+            engine.execution_options(isolation_level="REPEATABLE READ")
+            if engine.dialect.name == "postgresql"
+            else engine
+        )
 
     def get_corporation(self, corporation_id: str) -> CorporationItem | None:
         """ID に一致する法人投影を返す。"""

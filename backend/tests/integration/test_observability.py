@@ -3,9 +3,13 @@
 import io
 import json
 import logging
+import traceback
+from pathlib import Path
 
 import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.infrastructure.config import Settings
 from app.infrastructure.logging import JsonLogFormatter, request_id_context
@@ -156,3 +160,87 @@ def test_unhandled_exception_returns_500_error_response_with_request_id_and_json
     assert log_entry["request_id"] == "req-500-trace"
     assert log_entry["message"] == "未処理の例外が発生しました"
     assert "RuntimeError" in log_entry["exception"]
+
+
+def test_database_failure_during_login_keeps_bound_values_out_of_logs(tmp_path: Path) -> None:
+    app = create_app(Settings(database_path=str(tmp_path / "empty.db")))
+    email = "synthetic-login@example.invalid"
+    password = "SyntheticPasswordForTests!"
+    stream = io.StringIO()
+    logger = logging.getLogger("app")
+    stream_handler = logging.StreamHandler(stream)
+    stream_handler.setFormatter(JsonLogFormatter())
+    logger.addHandler(stream_handler)
+
+    try:
+        with TestClient(app) as client:
+            response = client.post("/api/auth/login", json={"email": email, "password": password})
+    finally:
+        logger.removeHandler(stream_handler)
+
+    assert response.status_code == 500
+    assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
+    log_entry = next(
+        entry
+        for entry in map(json.loads, stream.getvalue().splitlines())
+        if entry["level"] == "ERROR"
+    )
+    assert log_entry["request_id"] == response.headers[REQUEST_ID_HEADER]
+    assert "OperationalError" in log_entry["exception"]
+    assert email not in stream.getvalue()
+    assert password not in stream.getvalue()
+
+
+def test_wrapped_database_failure_keeps_driver_message_out_of_logs() -> None:
+    app = create_app(Settings())
+    statement = "SELECT :synthetic_marker"
+    driver_detail = "synthetic-driver-detail"
+
+    @app.get("/api/test-database-error")
+    def raise_wrapped_error() -> None:
+        try:
+            raise OperationalError(statement, {}, ValueError(driver_detail), hide_parameters=True)
+        except OperationalError as exc:
+            raise RuntimeError("問い合わせに失敗しました") from exc
+
+    stream = io.StringIO()
+    logger = logging.getLogger("app")
+    stream_handler = logging.StreamHandler(stream)
+    stream_handler.setFormatter(JsonLogFormatter())
+    logger.addHandler(stream_handler)
+
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/test-database-error")
+    finally:
+        logger.removeHandler(stream_handler)
+
+    assert response.status_code == 500
+    assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
+    log_entry = next(
+        entry
+        for entry in map(json.loads, stream.getvalue().splitlines())
+        if entry["level"] == "ERROR"
+    )
+    assert log_entry["request_id"] == response.headers[REQUEST_ID_HEADER]
+    assert "RuntimeError" in log_entry["exception"]
+    assert statement not in stream.getvalue()
+    assert driver_detail not in stream.getvalue()
+
+
+def test_database_failure_after_response_start_propagates_without_driver_details() -> None:
+    app = create_app(Settings())
+    driver_detail = "synthetic-background-driver-detail"
+
+    def fail_after_response() -> None:
+        raise OperationalError(None, None, ValueError(driver_detail), hide_parameters=True)
+
+    @app.get("/api/test-background-database-error")
+    def add_background_task(tasks: BackgroundTasks) -> dict[str, bool]:
+        tasks.add_task(fail_after_response)
+        return {"ok": True}
+
+    with TestClient(app) as client, pytest.raises(RuntimeError) as caught:
+        client.get("/api/test-background-database-error")
+
+    assert driver_detail not in "".join(traceback.format_exception(caught.value))

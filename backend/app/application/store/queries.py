@@ -16,14 +16,20 @@ from app.application.store.mappers import (
     to_store_history_item,
 )
 from app.application.store.ports import StoreQueryGateway
-from app.domain.foundation.exceptions import DomainError
+from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.identifiers import StoreId
 
 
 def _recorded_cutoff(value: datetime) -> AwareDatetime:
-    return AwareDatetime(value if value.tzinfo is not None else value.replace(tzinfo=UTC))
+    timestamp = AwareDatetime(value if value.tzinfo is not None else value.replace(tzinfo=UTC))
+    try:
+        return AwareDatetime(timestamp.value.astimezone(UTC))
+    except OverflowError as exc:
+        raise DomainValidationError(
+            "記録日時が UTC で扱える範囲を超えています。", details={"field": "recorded_as_of"}
+        ) from exc
 
 
 class StoreQueryService:

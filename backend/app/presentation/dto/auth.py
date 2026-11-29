@@ -1,8 +1,8 @@
 """共通認証 API の Pydantic DTO 定義。"""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, Secret
 
 
 class AuthLoginRequest(BaseModel):
@@ -11,7 +11,7 @@ class AuthLoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=1, max_length=254)
-    password: str = Field(min_length=1, max_length=128)
+    password: Secret[Annotated[str, Field(min_length=1, max_length=128)]]
     scope_type: Literal["vendor", "tenant"] = "vendor"
     tenant_id: str | None = None
 
@@ -31,7 +31,7 @@ class CreateVendorUserV2Request(BaseModel):
         default_factory=_default_vendor_roles,
         min_length=1,
     )
-    password: str = Field(min_length=13, max_length=128)
+    password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
 
 
 class AuthUserResponse(BaseModel):

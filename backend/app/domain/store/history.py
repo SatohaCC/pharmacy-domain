@@ -53,6 +53,7 @@ class StoreHistory:
             )
         reg_date = first.effective_date
         latest_status_date = reg_date
+        latest_status = first.business_status
         latest_corp_date = reg_date
         latest_corp_id = first.corporation_id
         for ev in self.events[1:]:
@@ -67,6 +68,8 @@ class StoreHistory:
                         "記録済みの営業状態変更日より前の効力日へ遡及変更はできません。",
                         details={"field": "effective_date"},
                     )
+                latest_status.validate_transition_to(ev.business_status)
+                latest_status = ev.business_status
                 latest_status_date = ev.effective_date
             elif isinstance(ev, StoreCorporationChanged):
                 if ev.effective_date <= latest_corp_date:

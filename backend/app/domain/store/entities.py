@@ -80,19 +80,7 @@ class PharmacyStore:
                 "記録済みの営業状態変更日より前の効力日へ遡及変更はできません。",
                 details={"field": "effective_date"},
             )
-        if new_status == self.business_status:
-            raise InvalidStoreTransitionError(
-                "現在と同じ営業状態へは変更できません。",
-                details={"business_status": new_status.value},
-            )
-        if not self.business_status.can_transition_to(new_status):
-            raise InvalidStoreTransitionError(
-                "現在の営業状態から指定された状態へは遷移できません。",
-                details={
-                    "current_status": self.business_status.value,
-                    "target_status": new_status.value,
-                },
-            )
+        self.business_status.validate_transition_to(new_status)
         return StoreBusinessStatusChanged(new_status, effective_date, recorded_at)
 
     def change_system_input_status(
