@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from app.domain.foundation.exceptions import (
+    DomainConflictError,
     DomainNotFoundError,
     DomainValidationError,
 )
@@ -51,3 +52,45 @@ class InvalidOperatorCorporationStatusError(DomainValidationError):
 
     def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:
         super().__init__(message, code="INVALID_OPERATOR_CORPORATION_STATUS", details=details)
+
+
+class StoreLocationNotFoundError(DomainNotFoundError):
+    """指定された店舗の物理拠点が存在しない場合に送出する例外。"""
+
+    def __init__(self, location_id: str) -> None:
+        super().__init__(
+            "指定された物理拠点が見つかりません。",
+            code="STORE_LOCATION_NOT_FOUND",
+            details={"location_id": location_id},
+        )
+
+
+class StoreBrandAssignmentNotFoundError(DomainNotFoundError):
+    """指定された店舗の屋号割当が存在しない場合に送出する例外。"""
+
+    def __init__(self, assignment_id: str) -> None:
+        super().__init__(
+            "指定された屋号割当が見つかりません。",
+            code="STORE_BRAND_ASSIGNMENT_NOT_FOUND",
+            details={"assignment_id": assignment_id},
+        )
+
+
+class OverlappingStoreLocationPeriodError(DomainConflictError):
+    """同一店舗内で物理拠点の利用期間が重複する場合に送出する例外。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "物理拠点の利用期間が既存の拠点と重複しています。",
+            code="OVERLAPPING_STORE_LOCATION_PERIOD",
+        )
+
+
+class OverlappingStoreBrandPeriodError(DomainConflictError):
+    """同一店舗内で屋号の適用期間が重複する場合に送出する例外。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "屋号の適用期間が既存の屋号と重複しています。",
+            code="OVERLAPPING_STORE_BRAND_PERIOD",
+        )

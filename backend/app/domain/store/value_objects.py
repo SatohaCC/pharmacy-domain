@@ -6,11 +6,19 @@ from enum import StrEnum
 from typing import Self
 
 from app.domain.corporate.identifiers import CorporationId
+from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.exceptions import InvalidStoreTransitionError
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
+from app.domain.store.primitives import (
+    Latitude,
+    Longitude,
+    StoreAddress,
+    StoreBrandName,
+    StoreBuildingSection,
+    StoreName,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,5 +244,75 @@ class StoreCorporationPeriod:
 
     store_id: StoreId
     corporation_id: CorporationId
+    period: EffectiveDateRange
+    recorded_at: AwareDatetime
+
+
+@dataclass(frozen=True, slots=True)
+class GeoCoordinates:
+    """物理拠点の緯度・経度ペアを表す Value Object。"""
+
+    latitude: Latitude
+    longitude: Longitude
+
+    @classmethod
+    def from_optional(
+        cls, latitude: int | float | None, longitude: int | float | None
+    ) -> GeoCoordinates | None:
+        """緯度・経度の両方指定時は GeoCoordinates を返し、片側のみの指定は拒否する。"""
+        if latitude is None and longitude is None:
+            return None
+        if latitude is None or longitude is None:
+            raise DomainValidationError(
+                "緯度と経度は両方指定するか、両方省略してください。",
+                details={"field": "coordinates"},
+            )
+        return cls(
+            latitude=Latitude.parse(latitude),
+            longitude=Longitude.parse(longitude),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class StoreLocationCompliance:
+    """物理拠点の設備・敷地内禁煙・医療機関独立性の確認状態を表す Value Object。"""
+
+    has_privacy_counter: bool = False
+    is_smoke_free_premises: bool = False
+    is_independent_from_medical_institution: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name, val in (
+            ("has_privacy_counter", self.has_privacy_counter),
+            ("is_smoke_free_premises", self.is_smoke_free_premises),
+            (
+                "is_independent_from_medical_institution",
+                self.is_independent_from_medical_institution,
+            ),
+        ):
+            if not isinstance(val, bool):
+                raise DomainValidationError(
+                    "拠点の確認フラグは真偽値で指定してください。",
+                    details={"field": field_name},
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class StoreLocationRevision:
+    """物理拠点の記録時点ごとの改訂内容を表す Value Object。"""
+
+    address: StoreAddress
+    section: StoreBuildingSection | None
+    coordinates: GeoCoordinates | None
+    compliance: StoreLocationCompliance
+    period: EffectiveDateRange
+    recorded_at: AwareDatetime
+
+
+@dataclass(frozen=True, slots=True)
+class StoreBrandAssignmentRevision:
+    """店舗屋号割当の記録時点ごとの改訂内容を表す Value Object。"""
+
+    brand_name: StoreBrandName
     period: EffectiveDateRange
     recorded_at: AwareDatetime

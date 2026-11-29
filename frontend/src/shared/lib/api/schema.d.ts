@@ -831,6 +831,220 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/brands": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StoreBrandAssignmentResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreBrandCreateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreBrandAssignmentResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/brands/{assignment_id}/end": {
+    post: {
+      parameters: {
+        path: {
+          assignment_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreBrandEndRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreBrandAssignmentResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/brands/{assignment_id}/history": {
+    get: {
+      parameters: {
+        path: {
+          assignment_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StoreBrandAssignmentResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/brands/switch": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreBrandSwitchRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreBrandAssignmentResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/business-status": {
     patch: {
       parameters: {
@@ -987,6 +1201,220 @@ export interface paths {
           };
         };
         404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/locations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StoreLocationResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreLocationCreateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreLocationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/locations/{location_id}": {
+    patch: {
+      parameters: {
+        path: {
+          location_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreLocationUpdateRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreLocationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/locations/{location_id}/history": {
+    get: {
+      parameters: {
+        path: {
+          location_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StoreLocationResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/locations/relocate": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreLocationRelocateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreLocationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
           content: {
             "application/json": components["schemas"]["ErrorResponse"];
           };
@@ -1318,6 +1746,31 @@ export interface components {
     HTTPValidationError: {
       detail?: Array<components["schemas"]["ValidationError"]>;
     };
+    StoreBrandAssignmentResponse: {
+      brand_name: string;
+      evidence?: string | null;
+      id: string;
+      recorded_at: string;
+      recorded_by?: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
+    StoreBrandCreateRequest: {
+      brand_name: string;
+      evidence?: string | null;
+      valid_from?: string | null;
+      valid_to?: string | null;
+    };
+    StoreBrandEndRequest: {
+      evidence?: string | null;
+      valid_to: string;
+    };
+    StoreBrandSwitchRequest: {
+      brand_name: string;
+      effective_date?: string | null;
+      evidence?: string | null;
+    };
     StoreBusinessStatusChangeRequest: {
       business_status: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
       effective_date?: string | null;
@@ -1357,6 +1810,55 @@ export interface components {
     StoreListResponse: {
       items: Array<components["schemas"]["StoreResponse"]>;
       total: number;
+    };
+    StoreLocationCreateRequest: {
+      address: string;
+      evidence?: string | null;
+      has_privacy_counter?: boolean;
+      is_independent_from_medical_institution?: boolean;
+      is_smoke_free_premises?: boolean;
+      latitude?: number | null;
+      longitude?: number | null;
+      section?: string | null;
+      valid_from?: string | null;
+      valid_to?: string | null;
+    };
+    StoreLocationRelocateRequest: {
+      address: string;
+      effective_date?: string | null;
+      evidence?: string | null;
+      has_privacy_counter?: boolean;
+      is_independent_from_medical_institution?: boolean;
+      is_smoke_free_premises?: boolean;
+      latitude?: number | null;
+      longitude?: number | null;
+      section?: string | null;
+    };
+    StoreLocationResponse: {
+      address: string;
+      evidence?: string | null;
+      has_privacy_counter: boolean;
+      id: string;
+      is_independent_from_medical_institution: boolean;
+      is_smoke_free_premises: boolean;
+      latitude?: number | null;
+      longitude?: number | null;
+      recorded_at: string;
+      recorded_by?: string | null;
+      section?: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
+    StoreLocationUpdateRequest: {
+      address?: string | null;
+      evidence?: string | null;
+      has_privacy_counter?: boolean | null;
+      is_independent_from_medical_institution?: boolean | null;
+      is_smoke_free_premises?: boolean | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      section?: string | null;
     };
     StoreRenameRequest: {
       effective_date?: string | null;

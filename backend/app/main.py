@@ -18,7 +18,11 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.store.brand_commands import StoreBrandCommandService
+from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
+from app.application.store.location_commands import StoreLocationCommandService
+from app.application.store.location_queries import StoreLocationQueryService
 from app.application.store.queries import StoreQueryService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
@@ -34,6 +38,8 @@ from app.infrastructure.persistence.corporate_relation_query import (
 )
 from app.infrastructure.persistence.corporation_query import SqlAlchemyCorporationQueryPort
 from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
+from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
 from app.infrastructure.persistence.store_query import SqlAlchemyStoreQueryGateway
 from app.infrastructure.persistence.store_unit_of_work import SqlAlchemyStoreUnitOfWorkFactory
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWorkFactory
@@ -101,13 +107,30 @@ def create_app(
             application.state.corporate_relation_queries = CorporateRelationQueryService(
                 SqlAlchemyCorporateRelationQueryPort(engine),
             )
+            store_uow_factory = SqlAlchemyStoreUnitOfWorkFactory(engine)
             application.state.store_commands = StoreCommandService(
-                uow_factory=SqlAlchemyStoreUnitOfWorkFactory(engine),
+                uow_factory=store_uow_factory,
                 clock=clock,
                 id_generator=id_generator,
             )
             application.state.store_queries = StoreQueryService(
                 query_gateway=SqlAlchemyStoreQueryGateway(engine),
+            )
+            application.state.store_location_commands = StoreLocationCommandService(
+                uow_factory=store_uow_factory,
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.store_location_queries = StoreLocationQueryService(
+                query_gateway=SqlAlchemyStoreLocationQueryGateway(engine),
+            )
+            application.state.store_brand_commands = StoreBrandCommandService(
+                uow_factory=store_uow_factory,
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.store_brand_queries = StoreBrandQueryService(
+                query_gateway=SqlAlchemyStoreBrandQueryGateway(engine),
             )
 
             auth_uow_factory = SqlAlchemyAuthUnitOfWorkFactory(engine)

@@ -1,13 +1,21 @@
 """店舗ユースケースが所有する Outbound Port 定義。"""
 
+from datetime import date
 from types import TracebackType
 from typing import Protocol
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.entities import StoreBrandAssignment, StoreLocation
 from app.domain.store.history import StoreHistory
-from app.domain.store.identifiers import StoreId
-from app.domain.store.repositories import StoreRepository
+from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.repositories import (
+    StoreBrandAssignmentRepository,
+    StoreLocationRepository,
+    StoreRepository,
+)
+from app.domain.store.value_objects import StoreBrandAssignmentRevision, StoreLocationRevision
 
 
 class OperatorCorporationLookup(Protocol):
@@ -78,4 +86,86 @@ class StoreQueryGateway(Protocol):
 
     def get_store_history(self, store_id: StoreId) -> AuditedAggregate[StoreHistory] | None:
         """店舗が存在すれば変更履歴と監査メタデータ、存在しなければ None を返す。"""
+        ...
+
+
+class StoreLocationUnitOfWork(StoreUnitOfWork, Protocol):
+    """店舗と物理拠点の更新を同一トランザクション境界に置く。"""
+
+    @property
+    def locations(self) -> StoreLocationRepository:
+        """同一トランザクション内の物理拠点リポジトリを返す。"""
+        ...
+
+    def __enter__(self) -> StoreLocationUnitOfWork: ...
+
+
+class StoreLocationUnitOfWorkFactory(Protocol):
+    """操作ごとの StoreLocationUnitOfWork を生成するファクトリ。"""
+
+    def __call__(self) -> StoreLocationUnitOfWork: ...
+
+
+class StoreBrandUnitOfWork(StoreUnitOfWork, Protocol):
+    """店舗と屋号割当の更新を同一トランザクション境界に置く。"""
+
+    @property
+    def brands(self) -> StoreBrandAssignmentRepository:
+        """同一トランザクション内の屋号割当リポジトリを返す。"""
+        ...
+
+    def __enter__(self) -> StoreBrandUnitOfWork: ...
+
+
+class StoreBrandUnitOfWorkFactory(Protocol):
+    """操作ごとの StoreBrandUnitOfWork を生成するファクトリ。"""
+
+    def __call__(self) -> StoreBrandUnitOfWork: ...
+
+
+class StoreLocationQueryGateway(Protocol):
+    """物理拠点の参照・時点照会・履歴取得を担うクエリゲートウェイ。"""
+
+    def store_exists(self, store_id: StoreId) -> bool:
+        """対象店舗が存在するかを返す。"""
+        ...
+
+    def list_locations(
+        self,
+        store_id: StoreId,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
+    ) -> tuple[AuditedAggregate[StoreLocation], ...]:
+        """店舗の物理拠点一覧（有効日・記録時点絞り込み可）を返す。"""
+        ...
+
+    def list_revisions(
+        self, store_id: StoreId, location_id: StoreLocationId
+    ) -> tuple[tuple[StoreLocationRevision, AuditMetadata], ...]:
+        """指定物理拠点の改訂履歴と監査メタデータを記録日時昇順で返す。"""
+        ...
+
+
+class StoreBrandQueryGateway(Protocol):
+    """店舗屋号の参照・時点照会・履歴取得を担うクエリゲートウェイ。"""
+
+    def store_exists(self, store_id: StoreId) -> bool:
+        """対象店舗が存在するかを返す。"""
+        ...
+
+    def list_brands(
+        self,
+        store_id: StoreId,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
+    ) -> tuple[AuditedAggregate[StoreBrandAssignment], ...]:
+        """店舗の屋号割当一覧（有効日・記録時点絞り込み可）を返す。"""
+        ...
+
+    def list_revisions(
+        self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
+    ) -> tuple[tuple[StoreBrandAssignmentRevision, AuditMetadata], ...]:
+        """指定屋号割当の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         ...
