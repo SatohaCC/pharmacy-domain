@@ -17,8 +17,8 @@ from app.application.corporate.mappers import (
 )
 from app.application.corporate.ports import CorporationQueryGateway
 from app.application.foundation.errors import ApplicationNotFoundError
+from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import CorporationNotFoundError
-from app.domain.corporate.history import CorporationHistory
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
@@ -59,28 +59,32 @@ class CorporationQueryService:
                     raise DomainValidationError(
                         "記録日時が UTC の表現範囲を超えています。"
                     ) from exc
-            record = self._get_history(corporation_id).at(as_of, recorded)
+            snapshot = self._get_corporation_aggregate(corporation_id).snapshot_at(as_of, recorded)
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        if record is None:
+        if snapshot is None:
             raise ApplicationNotFoundError(
                 "指定時点に確認できる法人情報がありません。", code="CORPORATION_HISTORY_NOT_FOUND"
             )
-        return to_corporation_history_item(record)
+        return to_corporation_history_item(snapshot)
 
     def list_history(self, corporation_id: str) -> tuple[CorporationHistoryItem, ...]:
         """法人の履歴を記録順に取得する。"""
         try:
-            history = self._get_history(corporation_id)
+            corporation = self._get_corporation_aggregate(corporation_id)
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        return tuple(to_corporation_history_item(record) for record in history.records)
+        return tuple(
+            to_corporation_history_item(snapshot) for snapshot in corporation.history_snapshots()
+        )
 
-    def _get_history(self, corporation_id: str) -> CorporationHistory:
-        records = self._query_gateway.get_history(CorporationId.parse(corporation_id))
-        if records is None:
+    def _get_corporation_aggregate(self, corporation_id: str) -> Corporation:
+        corporation = self._query_gateway.get_corporation_aggregate(
+            CorporationId.parse(corporation_id)
+        )
+        if corporation is None:
             raise CorporationNotFoundError()
-        return CorporationHistory(records)
+        return corporation
 
     def list_corporations(self, query: ListCorporationsQuery) -> CorporationListResult:
         """条件に一致する法人一覧を取得する。"""

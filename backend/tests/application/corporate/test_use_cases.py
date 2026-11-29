@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from types import TracebackType
 
 import pytest
@@ -13,6 +13,7 @@ from app.application.corporate.contracts import (
     RegisterCorporationInput,
     UpdateCorporationInput,
 )
+from app.application.corporate.mappers import to_corporation_item
 from app.application.corporate.queries import CorporationQueryService
 from app.application.foundation.errors import (
     ApplicationBadRequestError,
@@ -21,10 +22,14 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.domain.corporate.entities import Corporation
-from app.domain.corporate.history import CorporationChangeKind, CorporationHistoryRecord
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateNumber
-from app.domain.corporate.value_objects import CorporationStatus, CorporationUsageStatus
+from app.domain.corporate.value_objects import (
+    CorporationChangeKind,
+    CorporationSnapshot,
+    CorporationStatus,
+    CorporationUsageStatus,
+)
 
 
 class _FixedClock:
@@ -46,17 +51,12 @@ class _SequentialIdGenerator:
 
 
 class _FakeCorporationRepository:
-    def __init__(
-        self,
-        committed: dict[str, Corporation],
-        history: dict[str, tuple[CorporationHistoryRecord, ...]],
-    ) -> None:
+    def __init__(self, committed: dict[str, Corporation]) -> None:
         self._committed = committed
         self._working: dict[str, Corporation] = dict(committed)
-        self._committed_history = history
-        self._working_history = dict(history)
 
-    def add(self, corporation: Corporation) -> None:
+    def add(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
+        del current_snapshot
         self._working[corporation.id.value] = corporation
 
     def get(self, corporation_id: CorporationId) -> Corporation | None:
@@ -68,27 +68,21 @@ class _FakeCorporationRepository:
         *,
         exclude_id: CorporationId | None = None,
     ) -> bool:
+        today = datetime.now(timezone(timedelta(hours=9))).date()
         for corp in self._working.values():
             if exclude_id is not None and corp.id == exclude_id:
                 continue
-            if corp.corporate_number == corporate_number:
+            if corp.current_snapshot(today).corporate_number == corporate_number:
                 return True
         return False
 
-    def save(self, corporation: Corporation) -> None:
+    def save(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
+        del current_snapshot
         self._working[corporation.id.value] = corporation
-
-    def history(self, corporation_id: CorporationId) -> tuple[CorporationHistoryRecord, ...]:
-        return self._working_history.get(corporation_id.value, ())
-
-    def append_history(self, record: CorporationHistoryRecord) -> None:
-        identifier = record.corporation.id
-        self._working_history[identifier.value] = (*self.history(identifier), record)
 
     def flush_to_committed(self) -> None:
         self._committed.clear()
         self._committed.update(self._working)
-        self._committed_history.update(self._working_history)
 
 
 class _FakeCorporationUnitOfWork:
@@ -96,11 +90,10 @@ class _FakeCorporationUnitOfWork:
         self,
         committed: dict[str, Corporation],
         events: list[str],
-        history: dict[str, tuple[CorporationHistoryRecord, ...]],
     ) -> None:
         self._events = events
         self._is_committed = False
-        self._corporations = _FakeCorporationRepository(committed, history)
+        self._corporations = _FakeCorporationRepository(committed)
 
     @property
     def corporations(self) -> _FakeCorporationRepository:
@@ -130,50 +123,23 @@ class _FakeCorporationUnitOfWork:
 
 
 class _FakeCorporationQueryPort:
-    def __init__(
-        self,
-        committed: dict[str, Corporation],
-        history: dict[str, tuple[CorporationHistoryRecord, ...]],
-    ) -> None:
+    def __init__(self, committed: dict[str, Corporation], fixed_now: datetime) -> None:
         self._committed = committed
-        self._history = history
+        self._today = fixed_now.astimezone(timezone(timedelta(hours=9))).date()
 
-    def get_history(
-        self, corporation_id: CorporationId
-    ) -> tuple[CorporationHistoryRecord, ...] | None:
-        return self._history.get(corporation_id.value)
+    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
+        return self._committed.get(corporation_id.value)
 
     def get_corporation(self, corporation_id: str) -> CorporationItem | None:
         corp = self._committed.get(corporation_id)
         if corp is None:
             return None
-        return CorporationItem(
-            id=corp.id.value,
-            category=corp.category.value,
-            name=corp.name.value,
-            corporate_number=(
-                corp.corporate_number.value if corp.corporate_number is not None else None
-            ),
-            address=corp.address.value,
-            status=corp.status.value,
-            created_at=corp.created_at.value,
-            updated_at=corp.updated_at.value,
-        )
+        return to_corporation_item(corp.current_snapshot(self._today))
 
     def list_corporations(self, query: ListCorporationsQuery) -> CorporationListResult:
+        del query
         items = [
-            CorporationItem(
-                id=corp.id.value,
-                category=corp.category.value,
-                name=corp.name.value,
-                corporate_number=(
-                    corp.corporate_number.value if corp.corporate_number is not None else None
-                ),
-                address=corp.address.value,
-                status=corp.status.value,
-                created_at=corp.created_at.value,
-                updated_at=corp.updated_at.value,
-            )
+            to_corporation_item(corp.current_snapshot(self._today))
             for corp in self._committed.values()
         ]
         return CorporationListResult(items=tuple(items), total=len(items))
@@ -181,16 +147,15 @@ class _FakeCorporationQueryPort:
 
 def test_corporation_use_cases_register_duplicate_check_and_status_transition() -> None:
     store: dict[str, Corporation] = {}
-    history: dict[str, tuple[CorporationHistoryRecord, ...]] = {}
     events: list[str] = []
     fixed_now = datetime(2026, 11, 21, 10, 0, tzinfo=UTC)
 
     commands = CorporationCommandService(
-        uow_factory=lambda: _FakeCorporationUnitOfWork(store, events, history),
+        uow_factory=lambda: _FakeCorporationUnitOfWork(store, events),
         clock=_FixedClock(fixed_now),
         id_generator=_SequentialIdGenerator(),
     )
-    queries = CorporationQueryService(query_gateway=_FakeCorporationQueryPort(store, history))
+    queries = CorporationQueryService(query_gateway=_FakeCorporationQueryPort(store, fixed_now))
 
     created = commands.register_corporation(
         RegisterCorporationInput(
@@ -325,12 +290,11 @@ def test_change_status_persists_domain_transition_and_matching_history(
     expected_kind: CorporationChangeKind,
 ) -> None:
     store: dict[str, Corporation] = {}
-    history: dict[str, tuple[CorporationHistoryRecord, ...]] = {}
     events: list[str] = []
     fixed_now = datetime(2026, 11, 21, 10, 0, tzinfo=UTC)
 
     commands = CorporationCommandService(
-        uow_factory=lambda: _FakeCorporationUnitOfWork(store, events, history),
+        uow_factory=lambda: _FakeCorporationUnitOfWork(store, events),
         clock=_FixedClock(fixed_now),
         id_generator=_SequentialIdGenerator(),
     )
@@ -364,15 +328,15 @@ def test_change_status_persists_domain_transition_and_matching_history(
     )
 
     saved_corp = store[created.id]
-    latest_record = history[created.id][-1]
+    latest_revision = saved_corp.latest_revision
     assert updated.status == target_status
     assert updated.usage_status == "suspended"
     assert saved_corp.status == CorporationStatus(target_status)
     assert saved_corp.usage_status == CorporationUsageStatus.SUSPENDED
-    assert latest_record.kind == expected_kind
-    assert latest_record.corporation.status == saved_corp.status
-    assert latest_record.corporation.usage_status == saved_corp.usage_status
-    assert latest_record.corporation.updated_at == saved_corp.updated_at
+    assert latest_revision.kind == expected_kind
+    assert latest_revision.status == saved_corp.status
+    assert latest_revision.usage_status == saved_corp.usage_status
+    assert latest_revision.recorded_at == saved_corp.updated_at
 
     with pytest.raises(ApplicationBadRequestError):
         commands.change_usage_status(

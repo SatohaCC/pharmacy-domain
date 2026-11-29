@@ -27,7 +27,12 @@ from app.domain.corporate.value_objects import (
     CorporateRelationRevision,
     CorporateRelationType,
     CorporationCategory,
+    CorporationChangeKind,
+    CorporationRevision,
+    CorporationSnapshot,
     CorporationStatus,
+    CorporationUsageStatus,
+    status_change_kind_for,
 )
 
 __all__ = [
@@ -42,12 +47,16 @@ __all__ = [
     "CorporateRelationType",
     "Corporation",
     "CorporationCategory",
+    "CorporationChangeKind",
     "CorporationEvidence",
     "CorporationId",
     "CorporationName",
     "CorporationNotFoundError",
     "CorporationRepository",
+    "CorporationRevision",
+    "CorporationSnapshot",
     "CorporationStatus",
+    "CorporationUsageStatus",
     "DuplicateCorporateNumberError",
     "DuplicateCorporateRelationError",
     "EmptyCorporationUpdateError",
@@ -56,5 +65,6 @@ __all__ = [
     "MultipleCorporateParentsError",
     "RepresentativeName",
     "SelfCorporateRelationError",
+    "status_change_kind_for",
     "validate_corporate_relation",
 ]

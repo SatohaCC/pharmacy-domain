@@ -18,7 +18,6 @@ from app.domain.corporate import (
     CorporationEvidence,
     CorporationId,
     CorporationName,
-    CorporationStatus,
     DuplicateCorporateRelationError,
     MultipleCorporateParentsError,
     SelfCorporateRelationError,
@@ -67,15 +66,14 @@ def test_rejects_a_relation_to_the_same_corporation() -> None:
 
 
 def test_accepts_an_individual_operator() -> None:
-    operator = Corporation(
+    operator = Corporation.register(
         id=CorporationId("operator"),
         category=CorporationCategory.INDIVIDUAL,
         name=CorporationName("個人開設者"),
         corporate_number=None,
         address=CorporateAddress(""),
-        status=CorporationStatus.ACTIVE,
-        created_at=_RECORDED,
-        updated_at=_RECORDED,
+        period=EffectiveDateRange(_START),
+        recorded_at=_RECORDED,
     )
 
     relation = _relation("parent", operator.id.value)
