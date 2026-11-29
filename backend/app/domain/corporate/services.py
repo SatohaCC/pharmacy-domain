@@ -68,7 +68,7 @@ def validate_corporate_relation(
 ) -> None:
     """追加・訂正後の関係を、同一トランザクションで取得した最新の関係と照合する。"""
     rule = validation_rule_for(candidate.relation_type)
-    period = candidate.current.period
+    period = candidate.period
     source = candidate.source_corporation_id
     target = candidate.target_corporation_id
     directed_edges: dict[CorporationId, list[tuple[CorporationId, EffectiveDateRange]]] = (
@@ -78,7 +78,7 @@ def validate_corporate_relation(
     for relation in existing_relations:
         if relation.id == candidate.id or relation.relation_type != candidate.relation_type:
             continue
-        existing_period = relation.current.period
+        existing_period = relation.period
         if not period.overlaps(existing_period):
             continue
         existing_source = relation.source_corporation_id

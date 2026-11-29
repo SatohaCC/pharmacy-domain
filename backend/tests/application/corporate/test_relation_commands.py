@@ -9,7 +9,6 @@ from app.application.foundation.audit import AuditMetadata
 from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationId,
-    CorporateRelationRevision,
     CorporateRelationType,
     CorporationId,
 )
@@ -25,12 +24,8 @@ def test_evidence_correction_gets_a_later_timestamp_even_with_a_fixed_clock() ->
         CorporationId("a"),
         CorporationId("b"),
         CorporateRelationType.AFFILIATE,
-        (
-            CorporateRelationRevision(
-                period,
-                AwareDatetime(now),
-            ),
-        ),
+        period,
+        AwareDatetime(now),
     )
     uow = Mock()
     context = Mock()
@@ -50,6 +45,6 @@ def test_evidence_correction_gets_a_later_timestamp_even_with_a_fixed_clock() ->
     assert result.evidence == "訂正"
     assert result.recorded_at == now + timedelta(microseconds=1)
     saved = uow.relations.save.call_args.args[0]
-    assert saved.revisions[0] == original.current
-    assert saved.current.period == period
+    assert saved.period == period
+    assert saved.recorded_at.value == now + timedelta(microseconds=1)
     uow.commit.assert_called_once()
