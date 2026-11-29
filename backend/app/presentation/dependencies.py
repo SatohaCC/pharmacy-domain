@@ -27,6 +27,7 @@ from app.application.foundation.errors import (
 )
 from app.application.store.contracts import (
     FacilityLicensePort,
+    InsuranceDesignationPort,
     StoreBrandCommandPort,
     StoreBrandQueryPort,
     StoreCommandPort,
@@ -149,6 +150,14 @@ def get_facility_licenses(request: Request) -> FacilityLicensePort:
     if service is None:
         raise RuntimeError("FacilityLicenseService が初期化されていません。")
     return cast(FacilityLicensePort, service)
+
+
+def get_insurance_designations(request: Request) -> InsuranceDesignationPort:
+    """配線済みの保険薬局指定ポートを取得する。"""
+    service = getattr(request.app.state, "insurance_designations", None)
+    if service is None:
+        raise RuntimeError("InsuranceDesignationService が初期化されていません。")
+    return cast(InsuranceDesignationPort, service)
 
 
 def get_auth_commands(request: Request) -> AuthCommandPort:
