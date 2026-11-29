@@ -556,8 +556,13 @@ test.describe
 
         await page.getByRole("tab", { name: "保険薬局指定" }).click();
         const designationForm = page.getByRole("form", { name: "保険薬局指定を登録" });
-        await designationForm.getByRole("combobox", { name: "指定を受けた開設者" }).click();
-        await page.getByRole("option", { name: /詳細設定の開設者/ }).click();
+        await expect(
+          designationForm.getByText(/指定を受けた開設者.*詳細設定の開設者/),
+        ).toBeVisible();
+        await expect(
+          designationForm.getByRole("combobox", { name: "指定を受けた開設者" }),
+        ).toHaveCount(0);
+        await expect(designationForm.getByText(/引き継ぐ旧保険薬局指定/)).toBeVisible();
         for (const [label, fieldValue] of [
           ["都道府県コード（2桁）", "01"],
           ["点数表区分（1桁）", "4"],

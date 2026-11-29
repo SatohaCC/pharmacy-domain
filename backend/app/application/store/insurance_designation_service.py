@@ -26,14 +26,12 @@ from app.application.store.mappers import (
     to_store_item,
 )
 from app.application.store.operation_mappers import to_interval_data
-from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainNotFoundError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreNotFoundError,
-    StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.facility_licenses import narcotics_retail_number
 from app.domain.store.identifiers import InsuranceDesignationId, StoreId
@@ -92,12 +90,11 @@ def _hours(day: date, schedule: StoreSchedule | None) -> StoreDayHoursView | Non
 
 
 def _record_after(
-    now: AwareDatetime, existing: tuple[AuditedDesignation, ...], registered_at: AwareDatetime
+    now: AwareDatetime, existing: tuple[AuditedDesignation, ...], floor: AwareDatetime
 ) -> AwareDatetime:
     previous = max(
-        (item.recorded_at for item, _ in existing),
+        (floor, *(item.recorded_at for item, _ in existing)),
         key=lambda timestamp: timestamp.value.astimezone(UTC),
-        default=registered_at,
     )
     return next_recorded_at(now, previous)
 
@@ -123,7 +120,6 @@ class InsuranceDesignationService:
         """既存の指定を参照する登録を行い、適用開始は保留する。"""
         try:
             target = StoreId(store_id)
-            corporation_id = CorporationId(data.corporation_id)
             predecessor = (
                 InsuranceDesignationId(data.predecessor_id) if data.predecessor_id else None
             )
@@ -138,20 +134,26 @@ class InsuranceDesignationService:
                         "店舗の登録開始日より前の日付は指定できません。",
                         details={"field": "valid_from"},
                     )
-                if uow.corporation_lookup.get_status(corporation_id.value) is None:
-                    raise StoreOperatorCorporationNotFoundError(corporation_id.value)
+                if (
+                    data.corporation_id is not None
+                    and data.corporation_id != store.corporation_id.value
+                ):
+                    raise InvalidStoreUpdateError(
+                        "現在の開設者と異なる法人には保険薬局指定を登録できません。",
+                        details={"field": "corporation_id"},
+                    )
                 if predecessor is not None and uow.designations.get(predecessor) is None:
                     raise DomainNotFoundError("指定された承継元が見つかりません。")
                 # 承継参照は既存の指定に限り、登録後は変えられないため循環しない。
                 recorded_at = _record_after(
                     AwareDatetime(self._clock.now()),
                     uow.designations.list_for_store(target),
-                    store.created_at,
+                    store.updated_at,
                 )
                 item = InsuranceDesignation(
                     id=InsuranceDesignationId(self._ids.new_id()),
                     store_id=target,
-                    corporation_id=corporation_id,
+                    corporation_id=store.corporation_id,
                     code=code,
                     designated_on=data.designated_on,
                     period=EffectiveDateRange(data.valid_from, data.valid_to),

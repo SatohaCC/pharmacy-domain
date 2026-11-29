@@ -11,7 +11,6 @@ import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
-import type { SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
@@ -64,13 +63,13 @@ export function StoreDetailTabs({
   userId,
   storeName,
   basic,
-  operators,
+  operator,
 }: {
   storeId: string;
   userId: string;
   storeName: string;
   basic: ReactNode;
-  operators: readonly SelectOption[];
+  operator: { id: string; name: string };
 }) {
   const today = formatBusinessDateInTokyo();
   const [tab, setTab] = useState("basic");
@@ -266,7 +265,7 @@ export function StoreDetailTabs({
                 {designations.data && (
                   <StoreDesignationForms
                     items={designations.data}
-                    operators={operators}
+                    operator={operator}
                     predecessorStore={predecessorStore}
                     storeChoices={(stores.data?.items ?? []).map((item) => ({
                       value: item.id,

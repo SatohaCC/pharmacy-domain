@@ -2460,7 +2460,7 @@ export interface components {
       valid_to: string | null;
     };
     InsuranceDesignationRequest: {
-      corporation_id: string;
+      corporation_id?: string | null;
       designated_on: string;
       evidence?: string | null;
       fee_schedule: string;
