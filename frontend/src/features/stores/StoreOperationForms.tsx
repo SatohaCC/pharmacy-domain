@@ -55,10 +55,23 @@ function telephoneError(value: string | undefined, label: string): string | unde
   if (!telephonePattern.test(value)) {
     return `${label}をハイフンで区切って入力してください。`;
   }
-  const domestic = value.replace(/^\+81-/, "0").replaceAll("-", "");
-  const expectedLength = /^0[5-9]0/.test(domestic) ? 11 : 10;
-  if (domestic.length !== expectedLength) {
+  const domestic = value.replace(/^\+81-/, "0");
+  const digits = domestic.replaceAll("-", "");
+  const expectedLength = /^0[5-9]0/.test(digits) ? 11 : 10;
+  if (digits.length !== expectedLength) {
     return `${label}は国内表記で${expectedLength}桁です。`;
+  }
+  const groups = digits.startsWith("0800")
+    ? /^0800-(?:[0-9]{7}|[0-9]{3}-[0-9]{4})$/
+    : expectedLength === 11
+      ? /^0[5-9]0-[0-9]{4}-[0-9]{4}$/
+      : /^(0120|0570)/.test(digits)
+        ? /^(0120|0570)-(?:[0-9]{6}|[0-9]{3}-[0-9]{3})$/
+        : /^0[36]/.test(digits)
+          ? /^0[36]-[0-9]{4}-[0-9]{4}$/
+          : /^0[1-9][0-9]{0,3}-[0-9]{1,4}-[0-9]{4}$/;
+  if (!groups.test(domestic)) {
+    return `${label}のハイフンの位置を確認してください。`;
   }
 }
 

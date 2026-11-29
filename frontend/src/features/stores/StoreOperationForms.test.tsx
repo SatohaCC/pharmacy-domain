@@ -85,6 +85,13 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
     ),
   ).toBeVisible();
   expect(save).toBeDisabled();
+  fireEvent.input(phone, { target: { value: "0901-234-5678" } });
+  expect(
+    within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
+      "電話番号のハイフンの位置を確認してください。",
+    ),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
   fireEvent.input(phone, { target: { value: "090-1234-567" } });
   expect(
     within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
@@ -101,6 +108,9 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
   expect(fax).toHaveAttribute("aria-invalid", "true");
   expect(save).toBeDisabled();
   fireEvent.input(fax, { target: { value: "03-1234-567" } });
+  expect(fax).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(fax, { target: { value: "031-234-5678" } });
   expect(fax).toHaveAttribute("aria-invalid", "true");
   expect(save).toBeDisabled();
   fireEvent.input(fax, { target: { value: "" } });
