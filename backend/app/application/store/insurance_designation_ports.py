@@ -12,7 +12,7 @@ from app.domain.store.entities import (
     InsuranceDesignation,
     StoreLocation,
 )
-from app.domain.store.identifiers import InsuranceDesignationId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreSchedule,
     StoreSnapshot,
@@ -24,7 +24,7 @@ type AuditedDesignation = tuple[InsuranceDesignation, AuditMetadata]
 class InsuranceDesignationRepository(Protocol):
     """指定の世代と確認・適用改訂を扱う。"""
 
-    def get(self, designation_id: InsuranceDesignationId) -> AuditedDesignation | None: ...
+    def get(self, designation_id: str) -> AuditedDesignation | None: ...
 
     def list_for_store(
         self, store_id: StoreId, *, recorded_as_of: AwareDatetime | None = None

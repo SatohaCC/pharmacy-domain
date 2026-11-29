@@ -14,7 +14,7 @@ from app.application.store.contracts import (
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreBrandAssignment, StoreLocation
 from app.domain.store.history import StoreHistory
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import (
     StoreBrandAssignmentRepository,
     StoreLocationRepository,
@@ -159,7 +159,7 @@ class StoreLocationQueryGateway(Protocol):
         ...
 
     def list_revisions(
-        self, store_id: StoreId, location_id: StoreLocationId
+        self, store_id: StoreId, location_id: str
     ) -> tuple[tuple[StoreLocationRevision, AuditMetadata], ...]:
         """指定物理拠点の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         ...
@@ -187,7 +187,7 @@ class StoreBrandQueryGateway(Protocol):
         ...
 
     def list_revisions(
-        self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
+        self, store_id: StoreId, assignment_id: str
     ) -> tuple[tuple[StoreBrandAssignmentRevision, AuditMetadata], ...]:
         """指定屋号割当の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         ...

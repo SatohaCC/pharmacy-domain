@@ -15,7 +15,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
     InsuranceDesignation,
 )
-from app.domain.store.identifiers import InsuranceDesignationId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
 )
@@ -42,14 +42,14 @@ def _hydrate(row: RowMapping) -> AuditedDesignation:
     predecessor = row["predecessor_id"]
     return (
         InsuranceDesignation(
-            id=InsuranceDesignationId(row["designation_id"]),
+            id=row["designation_id"],
             store_id=StoreId(row["store_id"]),
             corporation_id=CorporationId(row["corporation_id"]),
             code=InsurancePharmacyCode(row["prefecture"], row["fee_schedule"], row["institution"]),
             period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
             designated_on=row["designated_on"],
             recorded_at=parse_iso_utc(row["recorded_at"]),
-            predecessor_id=InsuranceDesignationId(predecessor) if predecessor is not None else None,
+            predecessor_id=predecessor if predecessor is not None else None,
             electronic_certificate_installed_at=_timestamp(row["certificate_at"]),
             activated_at=_timestamp(row["activated_at"]),
         ),
@@ -63,12 +63,12 @@ class SqlAlchemyInsuranceDesignationRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def get(self, designation_id: InsuranceDesignationId) -> AuditedDesignation | None:
+    def get(self, designation_id: str) -> AuditedDesignation | None:
         """指定 ID の最新改訂を店舗をまたいで取得する。"""
         cols = _revisions.c
         stmt = (
             select(_revisions)
-            .where(cols.designation_id == designation_id.value)
+            .where(cols.designation_id == designation_id)
             .order_by(cols.recorded_at.desc())
             .limit(1)
         )
@@ -102,7 +102,7 @@ class SqlAlchemyInsuranceDesignationRepository:
         activated = item.activated_at
         self._connection.execute(
             insert(_revisions).values(
-                designation_id=item.id.value,
+                designation_id=item.id,
                 store_id=item.store_id.value,
                 corporation_id=item.corporation_id.value,
                 prefecture=item.code.prefecture,
@@ -111,7 +111,7 @@ class SqlAlchemyInsuranceDesignationRepository:
                 designated_on=item.designated_on,
                 valid_from=item.period.valid_from,
                 valid_to=item.period.valid_to,
-                predecessor_id=item.predecessor_id.value if item.predecessor_id else None,
+                predecessor_id=item.predecessor_id if item.predecessor_id else None,
                 certificate_at=stored_time(certificate) if certificate else None,
                 activated_at=stored_time(activated) if activated else None,
                 recorded_at=stored_time(item.recorded_at),

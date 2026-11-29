@@ -11,7 +11,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
     FacilityLicense,
 )
-from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     FacilityLicenseKind,
     StoreChangeKind,
@@ -28,7 +28,7 @@ _revisions = facility_license_revisions_table
 def _hydrate(row: RowMapping) -> AuditedFacilityLicense:
     return (
         FacilityLicense(
-            id=FacilityLicenseId(row["license_id"]),
+            id=row["license_id"],
             store_id=StoreId(row["store_id"]),
             kind=FacilityLicenseKind(row["kind"]),
             holder=row["holder"],
@@ -38,9 +38,7 @@ def _hydrate(row: RowMapping) -> AuditedFacilityLicense:
             expires_on=row["expires_on"],
             confirmed=row["confirmed"],
             recorded_at=parse_iso_utc(row["recorded_at"]),
-            predecessor_id=FacilityLicenseId(row["predecessor_id"])
-            if row["predecessor_id"]
-            else None,
+            predecessor_id=row["predecessor_id"] if row["predecessor_id"] else None,
         ),
         AuditMetadata(evidence=row["evidence"], recorded_by=row["recorded_by"]),
     )
@@ -77,7 +75,7 @@ class SqlAlchemyFacilityLicenseRepository:
         """店舗の書き込みトランザクション内で新しい改訂を保存する。"""
         self._connection.execute(
             insert(_revisions).values(
-                license_id=license.id.value,
+                license_id=license.id,
                 store_id=license.store_id.value,
                 kind=license.kind.value,
                 holder=license.holder,
@@ -87,7 +85,7 @@ class SqlAlchemyFacilityLicenseRepository:
                 valid_to=license.period.valid_to,
                 expires_on=license.expires_on,
                 confirmed=license.confirmed,
-                predecessor_id=license.predecessor_id.value if license.predecessor_id else None,
+                predecessor_id=license.predecessor_id if license.predecessor_id else None,
                 recorded_at=stored_time(license.recorded_at),
                 evidence=audit.evidence,
                 recorded_by=audit.recorded_by,

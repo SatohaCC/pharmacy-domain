@@ -11,7 +11,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
     FacilityLicense,
 )
-from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.services import (
     narcotics_retail_number,
     validate_license_period,
@@ -28,7 +28,7 @@ _RECORDED = AwareDatetime(datetime(2026, 1, 1, tzinfo=UTC))
 
 def _license() -> FacilityLicense:
     return FacilityLicense(
-        FacilityLicenseId("license-1"),
+        "license-1",
         _STORE,
         FacilityLicenseKind.NARCOTICS_RETAIL,
         "株式会社ひかり",
@@ -59,7 +59,7 @@ def test_supersession_ends_old_period_and_disallows_overlapping_generations() ->
     switch = date(2026, 7, 1)
     successor = replace(
         old,
-        id=FacilityLicenseId("license-2"),
+        id="license-2",
         period=EffectiveDateRange(switch),
         predecessor_id=old.id,
         number="許可456",
@@ -80,7 +80,7 @@ def test_new_generation_closes_the_application_period_even_after_document_expiry
     switch = date(2027, 2, 1)
     successor = replace(
         old,
-        id=FacilityLicenseId("license-2"),
+        id="license-2",
         period=EffectiveDateRange(switch),
         expires_on=date(2027, 12, 31),
         predecessor_id=old.id,

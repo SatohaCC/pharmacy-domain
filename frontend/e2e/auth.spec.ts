@@ -496,7 +496,8 @@ test.describe
       await newLocation.getByRole("textbox", { name: "住所" }).fill("東京都台東区3-1");
       const locationSaved = page.waitForResponse(
         (item) =>
-          new URL(item.url()).pathname.endsWith("/locations") && item.request().method() === "POST",
+          new URL(item.url()).pathname.endsWith("/history/updates") &&
+          item.request().method() === "POST",
       );
       await newLocation.getByRole("button", { name: "所在地を登録" }).click();
       expect(await (await locationSaved).json()).toMatchObject({
@@ -656,12 +657,9 @@ test.describe
         await page.getByRole("option", { name: "0140123455" }).click();
         await page.getByRole("button", { name: "指定を登録" }).click();
         await expect(page.getByText("承継元: 0140123455")).toBeVisible();
-        const activate = page.getByRole("button", { name: "このコードを適用" });
-        await expect(activate).toBeDisabled();
+        await expect(page.getByText("未適用", { exact: true })).toBeVisible();
         await page.getByLabel("インストール日時（日本時間）").fill("2026-04-01T09:00");
-        await page.getByRole("button", { name: "インストール日時を記録" }).click();
-        await expect(activate).toBeEnabled();
-        await activate.click();
+        await page.getByRole("button", { name: "店舗履歴に切替を記録" }).click();
         await expect(page.getByText("適用済み", { exact: true })).toBeVisible();
         await designationForm.getByLabel("機関コード（7桁）").fill("0123457");
         await designationForm.getByLabel("コードの適用開始日").fill("2027-05-01");

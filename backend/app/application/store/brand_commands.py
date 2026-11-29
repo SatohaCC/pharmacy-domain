@@ -23,7 +23,7 @@ from app.application.store.ports import (
     StoreUnitOfWork,
 )
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.foundation.exceptions import DomainError
+from app.domain.foundation.exceptions import DomainConflictError, DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import StoreBrandAssignment, validate_store_brand_no_overlap
@@ -33,7 +33,7 @@ from app.domain.store.exceptions import (
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreBrandName
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -124,7 +124,7 @@ class StoreBrandCommandService:
                     uow, target_store_id, valid_from, field="valid_from"
                 )
                 assignment = StoreBrandAssignment(
-                    id=StoreBrandAssignmentId(self._id_generator.new_id()),
+                    id=self._id_generator.new_id(),
                     store_id=target_store_id,
                     brand_name=_assignment_brand_name(
                         uow, corporation_id, data.brand_id, data.brand_name
@@ -138,7 +138,7 @@ class StoreBrandCommandService:
                 uow.set_audit(audit)
                 uow.brands.add(assignment)
                 if data.brand_id is not None:
-                    uow.brand_catalog.link(assignment.id.value, data.brand_id)
+                    uow.brand_catalog.link(assignment.id, data.brand_id)
                 uow.commit()
             return to_store_brand_item(assignment, audit=audit)
         except DomainError as exc:
@@ -170,7 +170,7 @@ class StoreBrandCommandService:
                         details={"field": "effective_date"},
                     )
                 same_brand = (
-                    data.brand_id == uow.brand_catalog.linked_brand_id(current.id.value)
+                    data.brand_id == uow.brand_catalog.linked_brand_id(current.id)
                     if data.brand_id is not None
                     else new_brand_name == current.brand_name
                 )
@@ -182,7 +182,7 @@ class StoreBrandCommandService:
                 recorded_at = next_recorded_at(AwareDatetime(now_raw), current.recorded_at)
                 closed_old = current.end(end_date=eff_date, recorded_at=recorded_at)
                 new_assignment = StoreBrandAssignment(
-                    id=StoreBrandAssignmentId(self._id_generator.new_id()),
+                    id=self._id_generator.new_id(),
                     store_id=target_store_id,
                     brand_name=new_brand_name,
                     period=EffectiveDateRange(eff_date, None),
@@ -195,27 +195,36 @@ class StoreBrandCommandService:
                 uow.brands.save(closed_old)
                 uow.brands.add(new_assignment)
                 if data.brand_id is not None:
-                    uow.brand_catalog.link(new_assignment.id.value, data.brand_id)
+                    uow.brand_catalog.link(new_assignment.id, data.brand_id)
                 uow.commit()
             return to_store_brand_item(new_assignment, audit=audit)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
     def end_brand(
-        self, store_id: str, assignment_id: str, data: EndStoreBrandInput
+        self, store_id: str, assignment_id: str | date, data: EndStoreBrandInput
     ) -> StoreBrandAssignmentItem:
         """指定日で屋号の適用期間を終了する。"""
         now_raw = self._clock.now()
         try:
             target_store_id = StoreId(store_id)
-            target_assignment_id = StoreBrandAssignmentId(assignment_id)
             audit = store_audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 if uow.stores.get(target_store_id) is None:
                     raise StoreNotFoundError(store_id)
-                current = uow.brands.get(target_store_id, target_assignment_id)
+                if isinstance(assignment_id, date):
+                    matches = [
+                        item
+                        for item in uow.brands.list_by_store(target_store_id)
+                        if item.period.valid_from == assignment_id
+                    ]
+                    if len(matches) > 1:
+                        raise DomainConflictError("適用開始日から更新対象を一意に特定できません。")
+                    current = matches[0] if matches else None
+                else:
+                    current = uow.brands.get(target_store_id, assignment_id)
                 if current is None:
-                    raise StoreBrandAssignmentNotFoundError(assignment_id)
+                    raise StoreBrandAssignmentNotFoundError(str(assignment_id))
                 recorded_at = next_recorded_at(AwareDatetime(now_raw), current.recorded_at)
                 ended = current.end(end_date=data.valid_to, recorded_at=recorded_at)
                 uow.set_audit(audit)

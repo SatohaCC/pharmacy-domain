@@ -61,6 +61,7 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         root = f"/api/stores/{store.json()['id']}"
         snapshot_url = f"{root}/snapshot"
         path = f"{root}/insurance-designations"
+        history_updates = f"{root}/history/updates"
         location_response = client.post(
             f"{root}/locations",
             json={
@@ -110,8 +111,17 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         assert old.json()["corporation_id"] == corporation_id
         old_path = f"{path}/{old.json()['id']}"
         assert client.patch(f"{old_path}/certificate", json=installed).status_code == 200
-        old_active = client.post(f"{old_path}/activate", json={})
-        assert old_active.status_code == 200, old_active.text
+        old_active = client.post(
+            history_updates,
+            json={
+                "kind": "insurance_designation_ready",
+                "code": "0140123456",
+                "designated_on": "2025-03-01",
+                "valid_from": "2025-04-01",
+                **installed,
+            },
+        )
+        assert old_active.status_code == 201, old_active.text
         missing_predecessor = client.post(
             path,
             json={
@@ -142,7 +152,14 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
             json={"corporation_id": successor_id, "effective_date": "2026-05-20"},
         )
         assert transfer.status_code == 200, transfer.text
-        new = client.post(path, json={**successor_designation, "corporation_id": successor_id})
+        new = client.post(
+            history_updates,
+            json={
+                "kind": "insurance_designation_pending",
+                **successor_designation,
+                "corporation_id": successor_id,
+            },
+        )
         assert new.status_code == 201, new.text
         assert new.json()["corporation_id"] == successor_id
         new_path = f"{path}/{new.json()['id']}"
@@ -153,13 +170,26 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
             client.get(snapshot_url, params=params).json()["insurance_designation"]["code"]
             == "0140123456"
         )
-        confirmed = client.patch(
-            f"{new_path}/certificate",
-            json={"electronic_certificate_installed_at": "2026-06-10T09:00:00+09:00"},
+        ready = {
+            "kind": "insurance_designation_ready",
+            "code": "0140123457",
+            "designated_on": "2026-05-10",
+            "valid_from": "2026-06-01",
+        }
+        rejected = client.post(
+            history_updates,
+            json={**ready, "electronic_certificate_installed_at": "2999-06-10T09:00:00+09:00"},
         )
-        assert confirmed.status_code == 200, confirmed.text
-        applied = client.post(f"{new_path}/activate", json={})
-        assert applied.status_code == 200, applied.text
+        assert rejected.status_code == 422, rejected.text
+        assert (
+            client.get(snapshot_url, params=params).json()["insurance_designation"]["code"]
+            == "0140123456"
+        )
+        applied = client.post(
+            history_updates,
+            json={**ready, "electronic_certificate_installed_at": "2026-06-10T09:00:00+09:00"},
+        )
+        assert applied.status_code == 201, applied.text
 
         current = client.get(snapshot_url, params=params)
         historical = client.get(

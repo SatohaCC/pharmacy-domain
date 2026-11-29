@@ -26,7 +26,7 @@ from app.application.store.ports import CorporationStoreBrandRepository
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
@@ -87,10 +87,10 @@ class _FakeLocationRepo:
         self._items = items
 
     def add(self, location: StoreLocation) -> None:
-        self._items[location.id.value] = location
+        self._items[location.id] = location
 
-    def get(self, store_id: StoreId, location_id: StoreLocationId) -> StoreLocation | None:
-        loc = self._items.get(location_id.value)
+    def get(self, store_id: StoreId, location_id: str) -> StoreLocation | None:
+        loc = self._items.get(location_id)
         if loc is None or loc.store_id != store_id:
             return None
         return loc
@@ -99,7 +99,7 @@ class _FakeLocationRepo:
         return tuple(loc for loc in self._items.values() if loc.store_id == store_id)
 
     def save(self, location: StoreLocation) -> None:
-        self._items[location.id.value] = location
+        self._items[location.id] = location
 
 
 class _FakeBrandRepo:
@@ -107,12 +107,10 @@ class _FakeBrandRepo:
         self._items = items
 
     def add(self, assignment: StoreBrandAssignment) -> None:
-        self._items[assignment.id.value] = assignment
+        self._items[assignment.id] = assignment
 
-    def get(
-        self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
-    ) -> StoreBrandAssignment | None:
-        item = self._items.get(assignment_id.value)
+    def get(self, store_id: StoreId, assignment_id: str) -> StoreBrandAssignment | None:
+        item = self._items.get(assignment_id)
         if item is None or item.store_id != store_id:
             return None
         return item
@@ -121,7 +119,7 @@ class _FakeBrandRepo:
         return tuple(item for item in self._items.values() if item.store_id == store_id)
 
     def save(self, assignment: StoreBrandAssignment) -> None:
-        self._items[assignment.id.value] = assignment
+        self._items[assignment.id] = assignment
 
 
 class _FakeCorporationLookup:

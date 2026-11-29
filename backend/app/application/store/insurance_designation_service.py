@@ -26,7 +26,7 @@ from app.application.store.mappers import (
     to_store_item,
 )
 from app.application.store.operation_mappers import to_interval_data
-from app.domain.foundation.exceptions import DomainError, DomainNotFoundError
+from app.domain.foundation.exceptions import DomainConflictError, DomainError, DomainNotFoundError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
@@ -36,7 +36,7 @@ from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreNotFoundError,
 )
-from app.domain.store.identifiers import InsuranceDesignationId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
 )
@@ -60,7 +60,7 @@ def _item(audited: AuditedDesignation) -> InsuranceDesignationItem:
     certificate = item.electronic_certificate_installed_at
     activated = item.activated_at
     return InsuranceDesignationItem(
-        id=item.id.value,
+        id=item.id,
         store_id=item.store_id.value,
         corporation_id=item.corporation_id.value,
         prefecture=item.code.prefecture,
@@ -70,7 +70,7 @@ def _item(audited: AuditedDesignation) -> InsuranceDesignationItem:
         designated_on=item.designated_on,
         valid_from=item.period.valid_from,
         valid_to=item.period.valid_to,
-        predecessor_id=predecessor.value if predecessor else None,
+        predecessor_id=predecessor if predecessor else None,
         electronic_certificate_installed_at=certificate.value.astimezone(UTC)
         if certificate
         else None,
@@ -126,9 +126,7 @@ class InsuranceDesignationService:
         """既存の指定を参照する登録を行い、適用開始は保留する。"""
         try:
             target = StoreId(store_id)
-            predecessor = (
-                InsuranceDesignationId(data.predecessor_id) if data.predecessor_id else None
-            )
+            predecessor = data.predecessor_id if data.predecessor_id else None
             code = InsurancePharmacyCode(data.prefecture, data.fee_schedule, data.institution)
             audit = store_audit_metadata(data.evidence, data.recorded_by)
             with self._uow() as uow:
@@ -157,7 +155,7 @@ class InsuranceDesignationService:
                     store.updated_at,
                 )
                 item = InsuranceDesignation(
-                    id=InsuranceDesignationId(self._ids.new_id()),
+                    id=self._ids.new_id(),
                     store_id=target,
                     corporation_id=store.corporation_id,
                     code=code,
@@ -171,6 +169,42 @@ class InsuranceDesignationService:
         except DomainError as exc:
             raise to_application_error(exc) from exc
         return _item((item, audit))
+
+    def complete_pending_designation(
+        self,
+        store_id: str,
+        *,
+        code: str,
+        designated_on: date,
+        valid_from: date,
+        installed_at: datetime,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> InsuranceDesignationItem:
+        """準備中の指定を業務項目で特定し、証明書の確認と切替を一度に記録する。"""
+
+        def complete(
+            target: InsuranceDesignation,
+            others: tuple[InsuranceDesignation, ...],
+            now: AwareDatetime,
+            recorded_at: AwareDatetime,
+        ) -> tuple[InsuranceDesignation, InsuranceDesignation | None]:
+            installed = parse_recorded_cutoff(installed_at)
+            confirmed = target.confirm_certificate(installed, now=now, recorded_at=recorded_at)
+            return switch_insurance_designation(confirmed, others, recorded_at)
+
+        return self._change(
+            store_id,
+            evidence,
+            recorded_by,
+            complete,
+            matches=lambda item: (
+                item.activated_at is None
+                and item.code.value == code
+                and item.designated_on == designated_on
+                and item.period.valid_from == valid_from
+            ),
+        )
 
     def confirm_electronic_certificate(
         self,
@@ -192,7 +226,9 @@ class InsuranceDesignationService:
             installed = parse_recorded_cutoff(installed_at)
             return target.confirm_certificate(installed, now=now, recorded_at=recorded_at), None
 
-        return self._change(store_id, designation_id, evidence, recorded_by, confirm)
+        return self._change(
+            store_id, evidence, recorded_by, confirm, matches=lambda item: item.id == designation_id
+        )
 
     def activate_insurance_designation(
         self,
@@ -212,33 +248,41 @@ class InsuranceDesignationService:
         ) -> tuple[InsuranceDesignation, InsuranceDesignation | None]:
             return switch_insurance_designation(target, others, recorded_at)
 
-        return self._change(store_id, designation_id, evidence, recorded_by, activate)
+        return self._change(
+            store_id,
+            evidence,
+            recorded_by,
+            activate,
+            matches=lambda item: item.id == designation_id,
+        )
 
     def _change(
         self,
         store_id: str,
-        designation_id: str,
         evidence: str | None,
         recorded_by: str,
         change: _DesignationChange,
+        *,
+        matches: Callable[[InsuranceDesignation], bool],
     ) -> InsuranceDesignationItem:
         try:
             target_id = StoreId(store_id)
-            designation = InsuranceDesignationId(designation_id)
             audit = store_audit_metadata(evidence, recorded_by)
             with self._uow() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
                     raise StoreNotFoundError(store_id)
                 existing = uow.designations.list_for_store(target_id)
-                items = {item.id: item for item, _ in existing}
-                target = items.get(designation)
-                if target is None:
+                items = tuple(item for item, _ in existing)
+                targets = tuple(item for item in items if matches(item))
+                if not targets:
                     raise DomainNotFoundError("指定された保険薬局指定が見つかりません。")
+                if len(targets) != 1:
+                    raise DomainConflictError("更新対象の保険薬局指定を一意に特定できません。")
                 now = AwareDatetime(self._clock.now())
                 updated, closed = change(
-                    target,
-                    tuple(items.values()),
+                    targets[0],
+                    items,
                     now,
                     _record_after(now, existing, store.created_at),
                 )

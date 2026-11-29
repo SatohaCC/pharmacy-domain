@@ -18,7 +18,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
     InsuranceDesignation,
 )
-from app.domain.store.identifiers import InsuranceDesignationId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
 )
@@ -33,7 +33,7 @@ class _Clock:
 
 def test_failed_activation_leaves_all_designation_revisions_intact() -> None:
     target = InsuranceDesignation(
-        id=InsuranceDesignationId("new"),
+        id="new",
         store_id=StoreId("store-1"),
         corporation_id=CorporationId("corporation-1"),
         code=InsurancePharmacyCode("01", "4", "0123456"),

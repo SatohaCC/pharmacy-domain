@@ -88,17 +88,20 @@ def test_store_locations_and_brands_api_end_to_end(
 
         # 1. 物理拠点登録・属性更新・移転・バイテンポラル復元・履歴確認
         loc1 = client.post(
-            f"/api/stores/{s1}/locations",
+            f"/api/stores/{s1}/history/updates",
             json={
-                "address": "東京都千代田区1-1",
-                "section": "ビル1F",
-                "latitude": 35.6812,
-                "longitude": 139.7671,
-                "has_privacy_counter": True,
-                "is_smoke_free_premises": False,
-                "is_independent_from_medical_institution": True,
-                "valid_from": "2026-02-01",
-                "evidence": "開設時登録",
+                "kind": "location_record",
+                "data": {
+                    "address": "東京都千代田区1-1",
+                    "section": "ビル1F",
+                    "latitude": 35.6812,
+                    "longitude": 139.7671,
+                    "has_privacy_counter": True,
+                    "is_smoke_free_premises": False,
+                    "is_independent_from_medical_institution": True,
+                    "valid_from": "2026-02-01",
+                    "evidence": "開設時登録",
+                },
             },
         )
         assert loc1.status_code == 201
@@ -106,37 +109,47 @@ def test_store_locations_and_brands_api_end_to_end(
 
         # 重複期間の拠点登録は 409
         dup_loc = client.post(
-            f"/api/stores/{s1}/locations",
-            json={"address": "重複住所", "valid_from": "2026-03-01"},
+            f"/api/stores/{s1}/history/updates",
+            json={
+                "kind": "location_record",
+                "data": {"address": "重複住所", "valid_from": "2026-03-01"},
+            },
         )
         assert dup_loc.status_code == 409
 
         # 属性更新（section 解除・敷地内禁煙追加）
-        updated_loc = client.patch(
-            f"/api/stores/{s1}/locations/{loc1_id}",
+        updated_loc = client.post(
+            f"/api/stores/{s1}/history/updates",
             json={
-                "section": None,
-                "is_smoke_free_premises": True,
-                "evidence": "禁煙対応完了",
+                "kind": "location_correct",
+                "valid_from": loc1.json()["valid_from"],
+                "data": {
+                    "section": None,
+                    "is_smoke_free_premises": True,
+                    "evidence": "禁煙対応完了",
+                },
             },
         )
-        assert updated_loc.status_code == 200
+        assert updated_loc.status_code == 201
         assert updated_loc.json()["section"] is None
         assert updated_loc.json()["is_smoke_free_premises"] is True
         before_relocate_ts = datetime.fromisoformat(updated_loc.json()["recorded_at"])
 
         # 切替日 2026-05-01 で移転
         relocated = client.post(
-            f"/api/stores/{s1}/locations/relocate",
+            f"/api/stores/{s1}/history/updates",
             json={
-                "address": "東京都渋谷区2-2",
-                "latitude": 35.6580,
-                "longitude": 139.7016,
-                "has_privacy_counter": True,
-                "is_smoke_free_premises": True,
-                "is_independent_from_medical_institution": True,
-                "effective_date": "2026-05-01",
-                "evidence": "店舗移転",
+                "kind": "location_relocate",
+                "data": {
+                    "address": "東京都渋谷区2-2",
+                    "latitude": 35.6580,
+                    "longitude": 139.7016,
+                    "has_privacy_counter": True,
+                    "is_smoke_free_premises": True,
+                    "is_independent_from_medical_institution": True,
+                    "effective_date": "2026-05-01",
+                    "evidence": "店舗移転",
+                },
             },
         )
         assert relocated.status_code == 201
@@ -170,33 +183,54 @@ def test_store_locations_and_brands_api_end_to_end(
 
         # 2. 屋号管理（同一法人の別店舗に異なる屋号を設定・切替・終了）
         b1_s1 = client.post(
-            f"/api/stores/{s1}/brands",
-            json={"brand_name": "さくら薬局", "valid_from": "2026-02-01", "evidence": "屋号設定"},
+            f"/api/stores/{s1}/history/updates",
+            json={
+                "kind": "brand_record",
+                "data": {
+                    "brand_name": "さくら薬局",
+                    "valid_from": "2026-02-01",
+                    "evidence": "屋号設定",
+                },
+            },
         )
         b1_s2 = client.post(
-            f"/api/stores/{s2}/brands",
-            json={"brand_name": "たんぽぽ薬局", "valid_from": "2026-02-01", "evidence": "屋号設定"},
+            f"/api/stores/{s2}/history/updates",
+            json={
+                "kind": "brand_record",
+                "data": {
+                    "brand_name": "たんぽぽ薬局",
+                    "valid_from": "2026-02-01",
+                    "evidence": "屋号設定",
+                },
+            },
         )
         assert b1_s1.status_code == 201
         assert b1_s2.status_code == 201
         b1_id = b1_s1.json()["id"]
 
         switched_brand = client.post(
-            f"/api/stores/{s1}/brands/switch",
+            f"/api/stores/{s1}/history/updates",
             json={
-                "brand_name": "あおば薬局",
-                "effective_date": "2026-04-01",
-                "evidence": "リブランド",
+                "kind": "brand_switch",
+                "data": {
+                    "brand_name": "あおば薬局",
+                    "effective_date": "2026-04-01",
+                    "evidence": "リブランド",
+                },
             },
         )
         assert switched_brand.status_code == 201
-        b2_id = switched_brand.json()["id"]
+        switched_brand.json()["id"]
 
         ended_brand = client.post(
-            f"/api/stores/{s1}/brands/{b2_id}/end",
-            json={"valid_to": "2026-06-01", "evidence": "屋号利用終了"},
+            f"/api/stores/{s1}/history/updates",
+            json={
+                "kind": "brand_end",
+                "valid_from": switched_brand.json()["valid_from"],
+                "data": {"valid_to": "2026-06-01", "evidence": "屋号利用終了"},
+            },
         )
-        assert ended_brand.status_code == 200
+        assert ended_brand.status_code == 201
         assert ended_brand.json()["valid_to"] == "2026-06-01"
 
         mar_brands = client.get(f"/api/stores/{s1}/brands", params={"as_of": "2026-03-15"})
@@ -214,8 +248,8 @@ def test_store_locations_and_brands_api_end_to_end(
         assert client.get(f"/api/stores/{s1}/locations/missing/history").status_code == 404
         assert client.get(f"/api/stores/{s1}/brands/missing/history").status_code == 404
         bad_coords = client.post(
-            f"/api/stores/{s1}/locations",
-            json={"address": "東京都", "latitude": 35.0},
+            f"/api/stores/{s1}/history/updates",
+            json={"kind": "location_record", "data": {"address": "東京都", "latitude": 35.0}},
         )
         assert bad_coords.status_code == 422
 

@@ -13,7 +13,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     StoreAddress,
     StoreBrandName,
@@ -83,7 +83,7 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
 
             loc_repo = SqlAlchemyStoreLocationRepository(conn, audit_ctx)
             loc1 = StoreLocation(
-                id=StoreLocationId("loc-1"),
+                id="loc-1",
                 store_id=store_id,
                 address=StoreAddress("東京都千代田区1-1"),
                 section=StoreBuildingSection("1F"),
@@ -112,7 +112,7 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
             audit_ctx.current = AuditMetadata(evidence="移転", recorded_by="user-3")
             loc1_closed = loc1_updated.close_at(date(2026, 4, 1), recorded_at=t2)
             loc2 = StoreLocation(
-                id=StoreLocationId("loc-2"),
+                id="loc-2",
                 store_id=store_id,
                 address=StoreAddress("東京都渋谷区2-2"),
                 section=None,
@@ -126,7 +126,7 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
 
             brand_repo = SqlAlchemyStoreBrandAssignmentRepository(conn, audit_ctx)
             brand1 = StoreBrandAssignment(
-                id=StoreBrandAssignmentId("brand-1"),
+                id="brand-1",
                 store_id=store_id,
                 brand_name=StoreBrandName("さくら薬局"),
                 period=EffectiveDateRange(date(2026, 1, 1)),
@@ -137,7 +137,7 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
             audit_ctx.current = AuditMetadata(evidence="屋号切替", recorded_by="user-2")
             brand1_closed = brand1.end(end_date=date(2026, 4, 1), recorded_at=t1)
             brand2 = StoreBrandAssignment(
-                id=StoreBrandAssignmentId("brand-2"),
+                id="brand-2",
                 store_id=store_id,
                 brand_name=StoreBrandName("ひまわり薬局"),
                 period=EffectiveDateRange(date(2026, 4, 1)),
@@ -149,19 +149,19 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
         loc_query = SqlAlchemyStoreLocationQueryGateway(engine)
         # 基準日 2026-03-15 では loc-1 が有効
         march_locs = loc_query.list_locations(store_id, as_of=date(2026, 3, 15))
-        assert [item.aggregate.id.value for item in march_locs] == ["loc-1"]
+        assert [item.aggregate.id for item in march_locs] == ["loc-1"]
         assert march_locs[0].aggregate.period.valid_to == date(2026, 4, 1)
 
         # 記録時点 t1（移転前）では loc-1 は valid_to=None、loc-2 は存在しない
         before_relocate = loc_query.list_locations(
             store_id, as_of=date(2026, 4, 15), recorded_as_of=t1
         )
-        assert [item.aggregate.id.value for item in before_relocate] == ["loc-1"]
+        assert [item.aggregate.id for item in before_relocate] == ["loc-1"]
         assert before_relocate[0].aggregate.period.valid_to is None
         assert before_relocate[0].aggregate.section == StoreBuildingSection("1F-B")
 
         # loc-1 の改訂履歴は 3 件すべて append-only で保持されている
-        revisions = loc_query.list_revisions(store_id, StoreLocationId("loc-1"))
+        revisions = loc_query.list_revisions(store_id, "loc-1")
         assert len(revisions) == 3
         assert revisions[0][0].section == StoreBuildingSection("1F")
         assert revisions[0][1] == AuditMetadata(evidence="初回拠点", recorded_by="user-1")
@@ -176,6 +176,6 @@ def test_locations_and_brands_preserve_append_only_revisions_and_bitemporal_quer
             store_id, as_of=date(2026, 4, 15), recorded_as_of=t0
         )
         assert [item.aggregate.brand_name.value for item in before_switch_brands] == ["さくら薬局"]
-        assert len(brand_query.list_revisions(store_id, StoreBrandAssignmentId("brand-1"))) == 2
+        assert len(brand_query.list_revisions(store_id, "brand-1")) == 2
     finally:
         engine.dispose()
