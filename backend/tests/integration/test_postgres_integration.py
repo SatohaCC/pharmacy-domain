@@ -351,7 +351,12 @@ def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeo
                 name = f"更新前 {view}"
                 registered = client.post(
                     "/api/corporations",
-                    json={"category": "corporation", "name": name, "representative_name": "代表"},
+                    json={
+                        "category": "corporation",
+                        "name": name,
+                        "representative_name": "代表",
+                        "valid_from": "2020-01-01",
+                    },
                 )
                 assert registered.status_code == 201
                 path = f"/api/corporations/{registered.json()['id']}"
@@ -367,11 +372,15 @@ def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeo
                 result = response.json()
                 if view == "detail":
                     assert result["name"] == name
+                    assert result["valid_from"] == "2020-01-01"
                 elif view == "history":
                     assert [item["corporation"]["name"] for item in result] == [name]
                 else:
                     assert [item["name"] for item in result["items"]] == [name]
-                assert client.get(path).json()["name"] == "変更後"
+                    assert result["items"][0]["valid_from"] == "2020-01-01"
+                latest = client.get(path).json()
+                assert latest["name"] == "変更後"
+                assert latest["valid_from"] > "2020-01-01"
 
             # 1. 解散と同時実行された基本情報 PATCH は解散後の状態を見て 400 で拒否される。
             created = client.post(
