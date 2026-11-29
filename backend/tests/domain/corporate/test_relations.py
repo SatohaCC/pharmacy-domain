@@ -65,7 +65,6 @@ def test_accepts_an_individual_operator() -> None:
         name=CorporationName("個人開設者"),
         corporate_number=None,
         address=CorporateAddress(""),
-        period=EffectiveDateRange(_START),
         recorded_at=_RECORDED,
     )
 

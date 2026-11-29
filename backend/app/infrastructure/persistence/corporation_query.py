@@ -12,13 +12,14 @@ from app.application.corporate.contracts import (
     ListCorporationsQuery,
 )
 from app.application.foundation.audit import AuditedAggregate
-from app.domain.corporate.entities import Corporation
+from app.domain.corporate.history import CorporationHistory, project_current_corporation
 from app.domain.corporate.identifiers import CorporationId
 from app.infrastructure.persistence.corporation_repository import (
     SqlAlchemyCorporationRepository,
     _build_corporation,
+    load_corporation_projection_records,
 )
-from app.infrastructure.persistence.database import corporation_history_table, corporations_table
+from app.infrastructure.persistence.database import corporations_table
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -58,22 +59,12 @@ def _current_periods_by_corporation_id(
     corp_rows: Sequence[RowMapping],
     today: date,
 ) -> dict[str, tuple[date, date | None]]:
-    if not corp_rows:
-        return {}
     corp_by_id = {str(row["id"]): row for row in corp_rows}
-    stmt = (
-        select(corporation_history_table)
-        .where(corporation_history_table.c.corporation_id.in_(list(corp_by_id)))
-        .order_by(corporation_history_table.c.corporation_id, corporation_history_table.c.sequence)
-    )
-    grouped: dict[str, list[RowMapping]] = {}
-    for row in connection.execute(stmt).mappings():
-        grouped.setdefault(str(row["corporation_id"]), []).append(row)
-
+    records = load_corporation_projection_records(connection, list(corp_by_id), today)
     periods: dict[str, tuple[date, date | None]] = {}
-    for corp_id, history_rows in grouped.items():
-        corporation = _build_corporation(corp_by_id[corp_id], history_rows)
-        period = corporation.current_snapshot(today).period
+    for corp_id, revisions in records.items():
+        corporation = _build_corporation(corp_by_id[corp_id])
+        period = project_current_corporation(corporation, revisions, today).period
         periods[corp_id] = (period.valid_from, period.valid_to)
     return periods
 
@@ -152,9 +143,9 @@ class SqlAlchemyCorporationQueryPort:
         )
         return CorporationListResult(items=items, total=len(items))
 
-    def get_corporation_aggregate(
+    def get_corporation_history(
         self, corporation_id: CorporationId
-    ) -> AuditedAggregate[Corporation] | None:
+    ) -> AuditedAggregate[CorporationHistory] | None:
         """法人の存在と履歴を集約と監査メタデータとして同じ読み取りトランザクションで取得する。"""
         with self._engine.connect() as connection:
             return SqlAlchemyCorporationRepository(connection).get_with_audit(corporation_id)

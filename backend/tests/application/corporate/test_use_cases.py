@@ -1,4 +1,5 @@
-from datetime import UTC, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import TracebackType
 
 import pytest
@@ -23,10 +24,17 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.domain.corporate.entities import Corporation
+from app.domain.corporate.exceptions import DuplicateCorporateNumberError
+from app.domain.corporate.history import (
+    CorporationHistory,
+    project_current_corporation,
+    snapshot_for_revision,
+)
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateNumber
 from app.domain.corporate.value_objects import (
     CorporationChangeKind,
+    CorporationRevision,
     CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
@@ -52,34 +60,55 @@ class _SequentialIdGenerator:
 
 
 class _FakeCorporationRepository:
-    def __init__(self, committed: dict[str, Corporation]) -> None:
+    def __init__(self, committed: dict[str, CorporationHistory]) -> None:
         self._committed = committed
-        self._working: dict[str, Corporation] = dict(committed)
+        self._working: dict[str, CorporationHistory] = dict(committed)
 
-    def add(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
-        del current_snapshot
-        self._working[corporation.id.value] = corporation
+    def add(self, corporation: Corporation, revision: CorporationRevision) -> CorporationSnapshot:
+        self._working[corporation.id.value] = CorporationHistory(corporation, (revision,))
+        return snapshot_for_revision(corporation, revision)
 
     def get(self, corporation_id: CorporationId) -> Corporation | None:
-        return self._working.get(corporation_id.value)
+        history = self._working.get(corporation_id.value)
+        return history.corporation if history is not None else None
+
+    def get_at(self, corporation: Corporation, as_of: date) -> CorporationSnapshot | None:
+        return self._working[corporation.id.value].snapshot_at(as_of)
 
     def exists_by_corporate_number(
-        self,
-        corporate_number: CorporateNumber,
-        *,
-        exclude_id: CorporationId | None = None,
+        self, corporate_number: CorporateNumber, *, exclude_id: CorporationId | None = None
     ) -> bool:
-        today = datetime.now(timezone(timedelta(hours=9))).date()
-        for corp in self._working.values():
-            if exclude_id is not None and corp.id == exclude_id:
-                continue
-            if corp.current_snapshot(today).corporate_number == corporate_number:
-                return True
-        return False
+        return any(
+            history.corporation.id != exclude_id
+            and history.corporation.corporate_number == corporate_number
+            for history in self._working.values()
+        )
 
-    def save(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
-        del current_snapshot
-        self._working[corporation.id.value] = corporation
+    def save(
+        self,
+        corporation: Corporation,
+        *,
+        as_of_today: date,
+        revision: CorporationRevision | None = None,
+    ) -> CorporationSnapshot:
+        records = self._working[corporation.id.value].revisions
+        if revision is not None:
+            corporation = corporation.after_recording(revision)
+            records = (*records, revision)
+        snapshot = project_current_corporation(corporation, records, as_of_today)
+        if snapshot.corporate_number is not None and self.exists_by_corporate_number(
+            snapshot.corporate_number, exclude_id=corporation.id
+        ):
+            raise DuplicateCorporateNumberError()
+        saved = replace(
+            corporation,
+            name=snapshot.name,
+            representative_name=snapshot.representative_name,
+            address=snapshot.address,
+            corporate_number=snapshot.corporate_number,
+        )
+        self._working[corporation.id.value] = CorporationHistory(saved, records)
+        return snapshot
 
     def flush_to_committed(self) -> None:
         self._committed.clear()
@@ -89,7 +118,7 @@ class _FakeCorporationRepository:
 class _FakeCorporationUnitOfWork:
     def __init__(
         self,
-        committed: dict[str, Corporation],
+        committed: dict[str, CorporationHistory],
         events: list[str],
     ) -> None:
         self._events = events
@@ -128,13 +157,13 @@ class _FakeCorporationUnitOfWork:
 
 
 class _FakeCorporationQueryPort:
-    def __init__(self, committed: dict[str, Corporation], fixed_now: datetime) -> None:
+    def __init__(self, committed: dict[str, CorporationHistory], fixed_now: datetime) -> None:
         self._committed = committed
         self._today = fixed_now.astimezone(timezone(timedelta(hours=9))).date()
 
-    def get_corporation_aggregate(
+    def get_corporation_history(
         self, corporation_id: CorporationId
-    ) -> AuditedAggregate[Corporation] | None:
+    ) -> AuditedAggregate[CorporationHistory] | None:
         corp = self._committed.get(corporation_id.value)
         return AuditedAggregate(aggregate=corp) if corp is not None else None
 
@@ -142,19 +171,23 @@ class _FakeCorporationQueryPort:
         corp = self._committed.get(corporation_id)
         if corp is None:
             return None
-        return to_corporation_item(corp.current_snapshot(self._today))
+        return to_corporation_item(
+            project_current_corporation(corp.corporation, corp.revisions, self._today)
+        )
 
     def list_corporations(self, query: ListCorporationsQuery) -> CorporationListResult:
         del query
         items = [
-            to_corporation_item(corp.current_snapshot(self._today))
+            to_corporation_item(
+                project_current_corporation(corp.corporation, corp.revisions, self._today)
+            )
             for corp in self._committed.values()
         ]
         return CorporationListResult(items=tuple(items), total=len(items))
 
 
 def test_corporation_use_cases_register_duplicate_check_and_status_transition() -> None:
-    store: dict[str, Corporation] = {}
+    store: dict[str, CorporationHistory] = {}
     events: list[str] = []
     fixed_now = datetime(2026, 11, 21, 10, 0, tzinfo=UTC)
 
@@ -297,7 +330,7 @@ def test_change_status_persists_domain_transition_and_matching_history(
     target_status: str,
     expected_kind: CorporationChangeKind,
 ) -> None:
-    store: dict[str, Corporation] = {}
+    store: dict[str, CorporationHistory] = {}
     events: list[str] = []
     fixed_now = datetime(2026, 11, 21, 10, 0, tzinfo=UTC)
 
@@ -335,8 +368,9 @@ def test_change_status_persists_domain_transition_and_matching_history(
         ),
     )
 
-    saved_corp = store[created.id]
-    latest_revision = saved_corp.latest_revision
+    history = store[created.id]
+    saved_corp = history.corporation
+    latest_revision = history.revisions[-1]
     assert updated.status == target_status
     assert updated.usage_status == "suspended"
     assert saved_corp.status == CorporationStatus(target_status)

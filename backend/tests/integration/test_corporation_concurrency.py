@@ -198,12 +198,13 @@ def test_memory_database_preserves_pending_write_during_concurrent_update(
             current = repository.get(CorporationId(corporation_id))
             assert current is not None
             today = datetime.now(timezone(timedelta(hours=9))).date()
-            updated = current.update_profile(
+            revision = current.update_profile(
+                baseline=repository.get_at(current, today),
                 effective_date=today,
                 recorded_at=AwareDatetime(current.updated_at.value + timedelta(seconds=1)),
                 name=CorporationName("変更後の法人"),
             )
-            repository.save(updated, current_snapshot=updated.current_snapshot(today))
+            repository.save(current, as_of_today=today, revision=revision)
             competing = worker.submit(client.patch, corporation_path, json={"address": "東京都"})
             assert request_entered.wait(timeout=5)
             with pytest.raises(TimeoutError):

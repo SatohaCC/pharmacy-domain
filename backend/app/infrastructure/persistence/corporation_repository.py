@@ -1,9 +1,9 @@
 """SQLAlchemy を用いた CorporationRepository 実装。"""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import Connection, RowMapping, func, insert, select, update
+from sqlalchemy import Connection, RowMapping, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
@@ -11,6 +11,12 @@ from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
+)
+from app.domain.corporate.history import (
+    CorporationHistory,
+    project_corporation_at,
+    project_current_corporation,
+    snapshot_for_revision,
 )
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
@@ -71,55 +77,118 @@ def _row_to_audit(row: RowMapping) -> tuple[datetime, AuditMetadata]:
     )
 
 
-def _build_corporation(corp_row: RowMapping, history_rows: Sequence[RowMapping]) -> Corporation:
-    """DB の法人行と履歴行から法人集約ルートを再構築する。"""
+def _build_corporation(row: RowMapping) -> Corporation:
+    """現在投影の法人行を復元する。"""
+    representative = str(row["representative_name"])
+    number = row["corporate_number"]
     return Corporation(
-        id=CorporationId(str(corp_row["id"])),
-        category=CorporationCategory(str(corp_row["category"])),
-        created_at=_parse_iso_utc(str(corp_row["created_at"])),
-        usage_status=CorporationUsageStatus(str(corp_row["usage_status"])),
-        updated_at=_parse_iso_utc(str(corp_row["updated_at"])),
-        revisions=tuple(_row_to_revision(row) for row in history_rows),
+        id=CorporationId(str(row["id"])),
+        category=CorporationCategory(str(row["category"])),
+        name=CorporationName(str(row["name"])),
+        representative_name=RepresentativeName(representative) if representative else None,
+        corporate_number=CorporateNumber(str(number)) if number is not None else None,
+        address=CorporateAddress(str(row["address"])),
+        status=CorporationStatus(str(row["status"])),
+        created_at=_parse_iso_utc(str(row["created_at"])),
+        usage_status=CorporationUsageStatus(str(row["usage_status"])),
+        updated_at=_parse_iso_utc(str(row["updated_at"])),
     )
 
 
-def _insert_revisions(
+def load_corporation_projection_records(
+    connection: Connection, ids: Sequence[str], as_of: date
+) -> dict[str, tuple[CorporationRevision, ...]]:
+    """指定日を投影するために必要な改訂を法人ごとに取得する。"""
+    if not ids:
+        return {}
+    history = corporation_history_table.c
+    ids_in_history = (
+        select(history.sequence)
+        .where(history.corporation_id == corporations_table.c.id)
+        .correlate(corporations_table)
+    )
+    status_kinds = [kind.value for kind in CorporationChangeKind if kind.is_status_change]
+    profiles = ids_in_history.where(history.kind.not_in(status_kinds))
+    selected = (
+        profiles.where(
+            history.valid_from <= as_of,
+            or_(history.valid_to.is_(None), history.valid_to > as_of),
+        )
+        .order_by(history.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    later_profiles = profiles.where(history.sequence > selected)
+    # 新しい訂正によって、表示する区間の開始・終了が短くなることがある。
+    closest_start = (
+        later_profiles.where(history.valid_to <= as_of)
+        .order_by(history.valid_to.desc(), history.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    closest_end = (
+        later_profiles.where(history.valid_from > as_of)
+        .order_by(history.valid_from, history.sequence)
+        .limit(1)
+        .scalar_subquery()
+    )
+    latest_status = (
+        ids_in_history.where(history.kind.in_(status_kinds))
+        .order_by(history.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    fallback = ids_in_history.order_by(history.sequence.desc()).limit(1).scalar_subquery()
+    stmt = (
+        select(corporation_history_table)
+        .select_from(
+            corporations_table.join(
+                corporation_history_table,
+                history.sequence.in_(
+                    [selected, closest_start, closest_end, latest_status, fallback]
+                ),
+            )
+        )
+        .where(corporations_table.c.id.in_(ids))
+        .order_by(history.sequence)
+    )
+    grouped: dict[str, list[CorporationRevision]] = {}
+    for row in connection.execute(stmt).mappings():
+        grouped.setdefault(str(row["corporation_id"]), []).append(_row_to_revision(row))
+    return {corporation_id: tuple(records) for corporation_id, records in grouped.items()}
+
+
+def _insert_revision(
     connection: Connection,
     corporation_id: CorporationId,
-    revisions: Sequence[CorporationRevision],
+    revision: CorporationRevision,
     *,
     audit: AuditMetadata,
 ) -> None:
-    if not revisions:
-        return
-    rows = [
-        {
-            "corporation_id": corporation_id.value,
-            "valid_from": rev.period.valid_from,
-            "valid_to": rev.period.valid_to,
-            "name": rev.name.value,
-            "representative_name": (
-                rev.representative_name.value if rev.representative_name is not None else ""
+    connection.execute(
+        insert(corporation_history_table).values(
+            corporation_id=corporation_id.value,
+            valid_from=revision.period.valid_from,
+            valid_to=revision.period.valid_to,
+            name=revision.name.value,
+            representative_name=(
+                revision.representative_name.value if revision.representative_name else ""
             ),
-            "corporate_number": (
-                rev.corporate_number.value if rev.corporate_number is not None else None
-            ),
-            "address": rev.address.value,
-            "status": rev.status.value,
-            "usage_status": rev.usage_status.value,
-            "recorded_at": rev.recorded_at.value.isoformat(),
-            "kind": rev.kind.value,
-            "evidence": audit.evidence,
-            "surviving_corporation_id": (
-                rev.surviving_corporation_id.value
-                if rev.surviving_corporation_id is not None
+            corporate_number=revision.corporate_number.value if revision.corporate_number else None,
+            address=revision.address.value,
+            status=revision.status.value,
+            usage_status=revision.usage_status.value,
+            recorded_at=revision.recorded_at.value.isoformat(),
+            kind=revision.kind.value,
+            evidence=audit.evidence,
+            surviving_corporation_id=(
+                revision.surviving_corporation_id.value
+                if revision.surviving_corporation_id
                 else None
             ),
-            "recorded_by": audit.recorded_by,
-        }
-        for rev in revisions
-    ]
-    connection.execute(insert(corporation_history_table), rows)
+            recorded_by=audit.recorded_by,
+        )
+    )
 
 
 class SqlAlchemyCorporationRepository:
@@ -133,8 +202,9 @@ class SqlAlchemyCorporationRepository:
         self._connection = connection
         self._audit_context = audit_context or AuditContext()
 
-    def add(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
+    def add(self, corporation: Corporation, revision: CorporationRevision) -> CorporationSnapshot:
         """新規法人集約と履歴を挿入する。一意制約違反時はドメイン競合例外を送出する。"""
+        current_snapshot = snapshot_for_revision(corporation, revision)
         stmt = insert(corporations_table).values(
             id=corporation.id.value,
             category=corporation.category.value,
@@ -165,24 +235,35 @@ class SqlAlchemyCorporationRepository:
                 code="CORPORATION_CONFLICT",
                 details={"resource": "corporation"},
             ) from exc
-        _insert_revisions(
+        _insert_revision(
             self._connection,
             corporation.id,
-            corporation.revisions,
+            revision,
             audit=self._audit_context.current,
         )
+        return current_snapshot
 
     def get(self, corporation_id: CorporationId) -> Corporation | None:
-        """ID に一致する法人集約と履歴を取得し、ドメイン不変条件を検証して復元する。"""
-        audited = self.get_with_audit(corporation_id)
-        return audited.aggregate if audited is not None else None
+        """法人の現在投影を取得する。"""
+        row = self._get_row(corporation_id)
+        return _build_corporation(row) if row is not None else None
 
-    def get_with_audit(self, corporation_id: CorporationId) -> AuditedAggregate[Corporation] | None:
-        """ID に一致する法人集約と監査メタデータを取得し、ドメイン不変条件を検証して復元する。"""
-        corp_stmt = select(corporations_table).where(
-            corporations_table.c.id == corporation_id.value
+    def _get_row(self, corporation_id: CorporationId) -> RowMapping | None:
+        stmt = select(corporations_table).where(corporations_table.c.id == corporation_id.value)
+        return self._connection.execute(stmt).mappings().first()
+
+    def get_at(self, corporation: Corporation, as_of: date) -> CorporationSnapshot | None:
+        """変更判断に必要な効力日時点の状態を取得する。"""
+        records = load_corporation_projection_records(
+            self._connection, [corporation.id.value], as_of
         )
-        corp_row = self._connection.execute(corp_stmt).mappings().first()
+        return project_corporation_at(corporation, records.get(corporation.id.value, ()), as_of)
+
+    def get_with_audit(
+        self, corporation_id: CorporationId
+    ) -> AuditedAggregate[CorporationHistory] | None:
+        """時点照会用に改訂履歴と監査メタデータを取得する。"""
+        corp_row = self._get_row(corporation_id)
         if corp_row is None:
             return None
         history_stmt = (
@@ -190,13 +271,11 @@ class SqlAlchemyCorporationRepository:
             .where(corporation_history_table.c.corporation_id == corporation_id.value)
             .order_by(corporation_history_table.c.sequence)
         )
-        history_rows = self._connection.execute(history_stmt).mappings().all()
-        corporation = _build_corporation(corp_row, history_rows)
-        audit_by_recorded_at = dict(_row_to_audit(row) for row in history_rows)
-        return AuditedAggregate(
-            aggregate=corporation,
-            audit_by_recorded_at=audit_by_recorded_at,
+        rows = self._connection.execute(history_stmt).mappings().all()
+        history = CorporationHistory(
+            _build_corporation(corp_row), tuple(_row_to_revision(row) for row in rows)
         )
+        return AuditedAggregate(history, dict(_row_to_audit(row) for row in rows))
 
     def exists_by_corporate_number(
         self,
@@ -212,8 +291,39 @@ class SqlAlchemyCorporationRepository:
             stmt = stmt.where(corporations_table.c.id != exclude_id.value)
         return self._connection.execute(stmt).first() is not None
 
-    def save(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
-        """既存法人の現在状態と追記された履歴を保存する。"""
+    def save(
+        self,
+        corporation: Corporation,
+        *,
+        as_of_today: date,
+        revision: CorporationRevision | None = None,
+    ) -> CorporationSnapshot:
+        """変更を追記し、現在投影と同じトランザクションで確定する。"""
+        records = load_corporation_projection_records(
+            self._connection, [corporation.id.value], as_of_today
+        ).get(corporation.id.value)
+        if not records:
+            raise CorporationNotFoundError()
+        if revision is not None:
+            latest = records[-1]
+            if revision == latest:
+                saved = self.get(corporation.id)
+                if saved is None:
+                    raise CorporationNotFoundError()
+                return project_current_corporation(saved, records, as_of_today)
+            latest_time = latest.recorded_at.value.astimezone(UTC)
+            if (
+                revision.recorded_at.value.astimezone(UTC) <= latest_time
+                or corporation.updated_at.value.astimezone(UTC) < latest_time
+            ):
+                raise DomainConflictError(
+                    "法人履歴の整合性が一致しません。",
+                    code="CORPORATION_CONFLICT",
+                    details={"resource": "corporation"},
+                )
+            corporation = corporation.after_recording(revision)
+            records = (*records, revision)
+        current_snapshot = project_current_corporation(corporation, records, as_of_today)
         stmt = (
             update(corporations_table)
             .where(corporations_table.c.id == corporation.id.value)
@@ -247,21 +357,8 @@ class SqlAlchemyCorporationRepository:
             ) from exc
         if result.rowcount == 0:
             raise CorporationNotFoundError()
-
-        existing_count = self._connection.execute(
-            select(func.count())
-            .select_from(corporation_history_table)
-            .where(corporation_history_table.c.corporation_id == corporation.id.value)
-        ).scalar_one()
-        if existing_count > len(corporation.revisions):
-            raise DomainConflictError(
-                "法人履歴の整合性が一致しません。",
-                code="CORPORATION_CONFLICT",
-                details={"resource": "corporation"},
+        if revision is not None:
+            _insert_revision(
+                self._connection, corporation.id, revision, audit=self._audit_context.current
             )
-        _insert_revisions(
-            self._connection,
-            corporation.id,
-            corporation.revisions[existing_count:],
-            audit=self._audit_context.current,
-        )
+        return current_snapshot
