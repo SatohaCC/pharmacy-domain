@@ -2,11 +2,11 @@
 
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import (
-    InvalidOperatorCorporationStatusError,
+    InvalidStoreCorporationStatusError,
     InvalidStoreTransitionError,
     InvalidStoreUpdateError,
+    StoreCorporationNotFoundError,
     StoreNotFoundError,
-    StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
@@ -26,7 +26,7 @@ from app.domain.store.value_objects import (
 )
 
 __all__ = [
-    "InvalidOperatorCorporationStatusError",
+    "InvalidStoreCorporationStatusError",
     "InvalidStoreTransitionError",
     "InvalidStoreUpdateError",
     "PharmacyStore",
@@ -39,7 +39,7 @@ __all__ = [
     "StoreId",
     "StoreName",
     "StoreNotFoundError",
-    "StoreOperatorCorporationNotFoundError",
+    "StoreCorporationNotFoundError",
     "StoreRegistered",
     "StoreRenamed",
     "StoreRepository",

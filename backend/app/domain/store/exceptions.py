@@ -22,7 +22,7 @@ class StoreNotFoundError(DomainNotFoundError):
         )
 
 
-class StoreOperatorCorporationNotFoundError(DomainNotFoundError):
+class StoreCorporationNotFoundError(DomainNotFoundError):
     """指定された所属法人が存在しない場合に送出する例外。"""
 
     def __init__(self, corporation_id: str) -> None:
@@ -47,7 +47,7 @@ class InvalidStoreUpdateError(DomainValidationError):
         super().__init__(message, code="INVALID_STORE_UPDATE", details=details)
 
 
-class InvalidOperatorCorporationStatusError(DomainValidationError):
+class InvalidStoreCorporationStatusError(DomainValidationError):
     """所属法人の存続状態が操作要件を満たさない場合に送出する例外。"""
 
     def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:

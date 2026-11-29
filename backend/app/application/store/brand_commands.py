@@ -29,8 +29,8 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreBrandAssignmentNotFoundError,
+    StoreCorporationNotFoundError,
     StoreNotFoundError,
-    StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
@@ -102,7 +102,7 @@ class StoreBrandCommandService:
             )
             with self._uow_factory() as uow:
                 if uow.corporation_lookup.get_status(target.value) is None:
-                    raise StoreOperatorCorporationNotFoundError(target.value)
+                    raise StoreCorporationNotFoundError(target.value)
                 uow.brand_catalog.add(brand)
                 uow.commit()
             return brand
