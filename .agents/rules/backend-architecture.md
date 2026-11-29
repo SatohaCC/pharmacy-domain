@@ -19,7 +19,15 @@
 - Engine 等の共有資源は起動時に `app.state.resources`（`ResourceRegistry`）へ登録し、終了時の `lifespan` で `aclose_all()` により逆順で解放する。
 - DB 接続・トランザクション（`UnitOfWork`）は操作単位で生成し、並行操作間で共有しない。
 
-## 3. テスト配置
+## 3. 集約・履歴・コンテキスト境界の規約
+
+- **履歴・バイテンポラル集約の統一構成**: 履歴またはバイテンポラル管理を持つ集約（`Corporation`・`CorporateRelation`・`PharmacyStore`・`StoreOperatorAssignment` 等）は別 `history.py` に分離せず、集約ルートが追記型のイベント列または改訂列（`events` / `revisions`）を単一の真実源として所有し、`snapshot_at` / `current_snapshot` で投影する。
+- **追記専用（append-only）の徹底**: 履歴・改訂テーブルの過去行（`valid_to`・`recorded_at` 等）を上書き更新しない。期間終了や訂正も新規行の追記で表現する。
+- **集約単位の永続化**: `Repository` は集約単位の `add` / `get` / `save` で契約し、現在投影テーブルの更新と未保存履歴の差分追記を同一 `UnitOfWork` トランザクション内で行う。
+- **コンテキスト間参照**: 他コンテキストの `domain` エンティティ・リポジトリへ直接依存せず、公開 ID または自コンテキスト固有の参照用 ID 型と Application 層 Port を介して連携する。
+- **時刻・ID 生成**: `app/domain/**`・`app/application/**` では `datetime.now` / `date.today` / `uuid.uuid4` を直接呼ばず、`Clock` / `IdGenerator` Port または明示引数を使う（Ruff `TID251` 準拠）。
+
+## 4. テスト配置
 
 `backend/tests/` 配下は `backend/app/` の層・コンテキスト構造をミラーし、層をまたぐ結合検証用に `integration/` を設ける。
 
@@ -31,7 +39,7 @@
 
 `tests/` 配下の各サブディレクトリには `__init__.py` を配置し、`pytest` / `mypy` のモジュール名衝突を防ぐ。
 
-## 4. 検証
+## 5. 検証
 
 変更後は以下を実行して通過を確認する。
 
