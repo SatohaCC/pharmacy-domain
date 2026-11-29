@@ -7,6 +7,8 @@ description: バックエンドのDDD・オニオンアーキテクチャを設�
 
 業務上の不変条件を、その責務を所有するモデルと整合性境界で守る。依存グラフだけでなく、生成・復元・状態遷移、資源寿命、確定点を対象の契約に照らして確認する。
 
+セキュアバイデザインの一環として、制約のある単一値を不変な Domain Primitive として保持し、境界変換と機密値の公開範囲を確認する。
+
 ## 依頼と適用契約を先に決める
 
 - 設計、実装・修正、レビュー、説明のどれを求められたか確認する。レビュー・提案だけならソースを変更しない。実装を依頼されたら提案だけで終えない。
@@ -25,7 +27,7 @@ description: バックエンドのDDD・オニオンアーキテクチャを設�
 
 | 今回の論点 | 参照 |
 |---|---|
-| Primitive/VO/Entity/Aggregate、生成・復元、公開ID、原文と派生モデル | [Domain](references/domain-layer.md) |
+| Primitive/VO/Entity/Aggregate、生成・復元、機密値、公開ID、原文と派生モデル | [Domain](references/domain-layer.md) |
 | ユースケース、認可と業務ポリシー、Query/Port、公開結果・例外 | [Application](references/application-layer.md) |
 | DTO/Pydantic、HTTP/WS、境界変換、公開エラー | [Presentation](references/presentation-layer.md) |
 | 永続化・SDK・シリアライズ、アダプター間の独立性 | [Infrastructure](references/infrastructure-layer.md) |
