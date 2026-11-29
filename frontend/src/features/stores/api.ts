@@ -108,31 +108,31 @@ export function saveStoreEdit(store_id: string, action: StoreEditAction) {
         parse: parseStore,
       });
     case "register-location":
-      return authApiRequest("/api/stores/{store_id}/locations", {
+      return authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { kind: "location_record", data: action.body },
         parse: parseLocation,
       });
     case "relocate":
-      return authApiRequest("/api/stores/{store_id}/locations/relocate", {
+      return authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { kind: "location_relocate", data: action.body },
         parse: parseLocation,
       });
     case "register-brand":
-      return authApiRequest("/api/stores/{store_id}/brands", {
+      return authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { kind: "brand_record", data: action.body },
         parse: parseBrand,
       });
     case "switch-brand":
-      return authApiRequest("/api/stores/{store_id}/brands/switch", {
+      return authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { kind: "brand_switch", data: action.body },
         parse: parseBrand,
       });
   }

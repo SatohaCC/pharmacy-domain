@@ -9,7 +9,7 @@ from app.application.store.contracts import CorporationStoreBrandItem
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreBrandAssignment
 from app.domain.store.exceptions import StoreOperatorCorporationNotFoundError
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreBrandAssignmentRevision
 from app.infrastructure.persistence.database import (
     corporation_store_brands_table as brands,
@@ -130,7 +130,7 @@ class SqlAlchemyStoreBrandQueryGateway:
         return tuple(results)
 
     def list_revisions(
-        self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
+        self, store_id: StoreId, assignment_id: str
     ) -> tuple[tuple[StoreBrandAssignmentRevision, AuditMetadata], ...]:
         """指定屋号割当の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         stmt = (
@@ -140,7 +140,7 @@ class SqlAlchemyStoreBrandQueryGateway:
                     links, links.c.assignment_id == assigns.c.id
                 )
             )
-            .where(assigns.c.store_id == store_id.value, assigns.c.id == assignment_id.value)
+            .where(assigns.c.store_id == store_id.value, assigns.c.id == assignment_id)
             .order_by(revs.c.recorded_at.asc())
         )
         with self._engine.connect() as connection:

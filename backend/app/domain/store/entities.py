@@ -14,13 +14,7 @@ from app.domain.store.exceptions import (
     OverlappingStoreBrandPeriodError,
     OverlappingStoreLocationPeriodError,
 )
-from app.domain.store.identifiers import (
-    FacilityLicenseId,
-    InsuranceDesignationId,
-    StoreBrandAssignmentId,
-    StoreId,
-    StoreLocationId,
-)
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
     StoreAddress,
@@ -150,9 +144,9 @@ def _ensure_recorded_after(previous: AwareDatetime, current: AwareDatetime) -> N
 
 @dataclass(frozen=True, slots=True)
 class StoreLocation:
-    """店舗の物理拠点（移転履歴・設備・禁煙・独立性確認）を表す独立集約。"""
+    """店舗の所在地・設備・確認事項を適用期間付きで記録する。"""
 
-    id: StoreLocationId
+    id: str
     store_id: StoreId
     address: StoreAddress
     section: StoreBuildingSection | None
@@ -193,9 +187,9 @@ class StoreLocation:
 
 @dataclass(frozen=True, slots=True)
 class StoreBrandAssignment:
-    """店舗への屋号・ブランド適用期間を表す独立集約。"""
+    """店舗で使う屋号と適用期間を記録する。"""
 
-    id: StoreBrandAssignmentId
+    id: str
     store_id: StoreId
     brand_name: StoreBrandName
     period: EffectiveDateRange
@@ -238,7 +232,7 @@ def validate_store_brand_no_overlap(
 class FacilityLicense:
     """一つの店舗に紐づく許可世代の指定記録時点での状態。"""
 
-    id: FacilityLicenseId
+    id: str
     store_id: StoreId
     kind: FacilityLicenseKind
     holder: str
@@ -248,7 +242,7 @@ class FacilityLicense:
     expires_on: date | None
     confirmed: bool
     recorded_at: AwareDatetime
-    predecessor_id: FacilityLicenseId | None = None
+    predecessor_id: str | None = None
 
     def __post_init__(self) -> None:
         for name, raw, max_length in (
@@ -321,14 +315,14 @@ class FacilityLicense:
 class InsuranceDesignation:
     """店舗に対する保険薬局指定の改訂を表す。"""
 
-    id: InsuranceDesignationId
+    id: str
     store_id: StoreId
     corporation_id: CorporationId
     code: InsurancePharmacyCode
     designated_on: date
     period: EffectiveDateRange
     recorded_at: AwareDatetime
-    predecessor_id: InsuranceDesignationId | None = None
+    predecessor_id: str | None = None
     electronic_certificate_installed_at: AwareDatetime | None = None
     activated_at: AwareDatetime | None = None
 

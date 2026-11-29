@@ -32,7 +32,7 @@ from app.domain.store.exceptions import (
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreBrandName, StoreName
 from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind, StoreUpdateEvent
 
@@ -145,7 +145,7 @@ class StoreCommandService:
                 snapshot = uow.stores.add(store.id, event)
                 if brand is not None:
                     assignment = StoreBrandAssignment(
-                        StoreBrandAssignmentId(self._id_generator.new_id()),
+                        self._id_generator.new_id(),
                         store.id,
                         StoreBrandName(brand.name),
                         EffectiveDateRange(effective_from),
@@ -153,7 +153,7 @@ class StoreCommandService:
                         catalog_brand_id=brand.id,
                     )
                     uow.brands.add(assignment)
-                    uow.brand_catalog.link(assignment.id.value, brand.id)
+                    uow.brand_catalog.link(assignment.id, brand.id)
                 uow.commit()
             return to_store_item(snapshot)
         except DomainError as exc:

@@ -4,7 +4,7 @@ from datetime import date
 from typing import Protocol
 
 from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreChangeKind,
     StoreRegistered,
@@ -46,7 +46,7 @@ class StoreLocationRepository(Protocol):
         """物理拠点と初回改訂を永続化する。"""
         ...
 
-    def get(self, store_id: StoreId, location_id: StoreLocationId) -> StoreLocation | None:
+    def get(self, store_id: StoreId, location_id: str) -> StoreLocation | None:
         """店舗と拠点 ID に一致する最新の物理拠点状態を取得する。"""
         ...
 
@@ -66,9 +66,7 @@ class StoreBrandAssignmentRepository(Protocol):
         """屋号割当と初回改訂を永続化する。"""
         ...
 
-    def get(
-        self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
-    ) -> StoreBrandAssignment | None:
+    def get(self, store_id: StoreId, assignment_id: str) -> StoreBrandAssignment | None:
         """店舗と割当 ID に一致する最新の屋号割当状態を取得する。"""
         ...
 

@@ -17,7 +17,7 @@ from app.domain.store.exceptions import (
     OverlappingStoreBrandPeriodError,
     OverlappingStoreLocationPeriodError,
 )
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     Latitude,
     Longitude,
@@ -68,7 +68,7 @@ def test_geo_coordinates_and_compliance_validate_pairs_and_booleans() -> None:
 
 def test_store_location_close_at_update_and_no_overlap() -> None:
     loc1 = StoreLocation(
-        id=StoreLocationId("loc-1"),
+        id="loc-1",
         store_id=StoreId("store-1"),
         address=StoreAddress("東京都千代田区1-1"),
         section=StoreBuildingSection("1F"),
@@ -85,7 +85,7 @@ def test_store_location_close_at_update_and_no_overlap() -> None:
 
     # 境界隣接 [2026-01-01, 2026-04-01) と [2026-04-01, None) は重複しない。
     loc2 = StoreLocation(
-        id=StoreLocationId("loc-2"),
+        id="loc-2",
         store_id=StoreId("store-1"),
         address=StoreAddress("東京都中央区2-2"),
         section=None,
@@ -97,7 +97,7 @@ def test_store_location_close_at_update_and_no_overlap() -> None:
     validate_store_location_no_overlap(loc2, (closed,))
 
     overlapping = StoreLocation(
-        id=StoreLocationId("loc-3"),
+        id="loc-3",
         store_id=StoreId("store-1"),
         address=StoreAddress("東京都港区3-3"),
         section=None,
@@ -112,7 +112,7 @@ def test_store_location_close_at_update_and_no_overlap() -> None:
 
 def test_store_brand_assignment_end_and_no_overlap() -> None:
     brand1 = StoreBrandAssignment(
-        id=StoreBrandAssignmentId("brand-1"),
+        id="brand-1",
         store_id=StoreId("store-1"),
         brand_name=StoreBrandName("さくら薬局"),
         period=EffectiveDateRange(date(2026, 1, 1)),
@@ -122,7 +122,7 @@ def test_store_brand_assignment_end_and_no_overlap() -> None:
     assert ended.period == EffectiveDateRange(date(2026, 1, 1), date(2026, 5, 1))
 
     brand2 = StoreBrandAssignment(
-        id=StoreBrandAssignmentId("brand-2"),
+        id="brand-2",
         store_id=StoreId("store-1"),
         brand_name=StoreBrandName("ひまわり薬局"),
         period=EffectiveDateRange(date(2026, 5, 1)),
@@ -131,7 +131,7 @@ def test_store_brand_assignment_end_and_no_overlap() -> None:
     validate_store_brand_no_overlap(brand2, (ended,))
 
     overlapping = StoreBrandAssignment(
-        id=StoreBrandAssignmentId("brand-3"),
+        id="brand-3",
         store_id=StoreId("store-1"),
         brand_name=StoreBrandName("重複薬局"),
         period=EffectiveDateRange(date(2026, 4, 1)),

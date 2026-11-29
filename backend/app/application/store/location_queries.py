@@ -11,7 +11,7 @@ from app.application.store.mappers import parse_recorded_cutoff, to_application_
 from app.application.store.ports import StoreLocationQueryGateway
 from app.domain.foundation.exceptions import DomainError
 from app.domain.store.exceptions import StoreLocationNotFoundError, StoreNotFoundError
-from app.domain.store.identifiers import StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 
 
 class StoreLocationQueryService:
@@ -54,7 +54,7 @@ class StoreLocationQueryService:
         """指定物理拠点の改訂履歴を記録日時昇順で取得する。"""
         try:
             target_store_id = StoreId(store_id)
-            target_location_id = StoreLocationId(location_id)
+            target_location_id = location_id
             if not self._query_gateway.store_exists(target_store_id):
                 raise StoreNotFoundError(store_id)
             revisions = self._query_gateway.list_revisions(target_store_id, target_location_id)

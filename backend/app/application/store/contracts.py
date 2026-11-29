@@ -292,7 +292,7 @@ class StoreLocationCommandPort(Protocol):
         ...
 
     def update_location(
-        self, store_id: str, location_id: str, data: UpdateStoreLocationInput
+        self, store_id: str, location_id: str | date, data: UpdateStoreLocationInput
     ) -> StoreLocationItem:
         """指定拠点の住所詳細・設備・確認状態を更新する。"""
         ...
@@ -392,7 +392,7 @@ class StoreBrandCommandPort(Protocol):
         ...
 
     def end_brand(
-        self, store_id: str, assignment_id: str, data: EndStoreBrandInput
+        self, store_id: str, assignment_id: str | date, data: EndStoreBrandInput
     ) -> StoreBrandAssignmentItem:
         """指定日で屋号の適用期間を終了する。"""
         ...
@@ -650,7 +650,7 @@ class FacilityLicensePort(Protocol):
     def confirm_facility_license(
         self,
         store_id: str,
-        license_id: str,
+        license_id: str | tuple[FacilityLicenseKindValue, str, date],
         *,
         confirmed: bool,
         evidence: str | None,
@@ -723,6 +723,18 @@ class InsuranceDesignationPort(Protocol):
 
     def register_insurance_designation(
         self, store_id: str, data: RegisterInsuranceDesignationInput
+    ) -> InsuranceDesignationItem: ...
+
+    def complete_pending_designation(
+        self,
+        store_id: str,
+        *,
+        code: str,
+        designated_on: date,
+        valid_from: date,
+        installed_at: datetime,
+        evidence: str | None,
+        recorded_by: str,
     ) -> InsuranceDesignationItem: ...
 
     def confirm_electronic_certificate(

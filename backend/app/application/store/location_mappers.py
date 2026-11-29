@@ -5,7 +5,7 @@ from datetime import UTC
 from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
 from app.application.store.contracts import StoreLocationItem
 from app.domain.store.entities import StoreLocation
-from app.domain.store.identifiers import StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreLocationRevision
 
 
@@ -16,7 +16,7 @@ def to_store_location_item(
 ) -> StoreLocationItem:
     """StoreLocation 集約を StoreLocationItem DTO へ変換する。"""
     return StoreLocationItem(
-        id=location.id.value,
+        id=location.id,
         store_id=location.store_id.value,
         address=location.address.value,
         section=location.section.value if location.section is not None else None,
@@ -41,14 +41,14 @@ def to_store_location_item(
 
 def revision_to_store_location_item(
     store_id: StoreId,
-    location_id: StoreLocationId,
+    location_id: str,
     revision: StoreLocationRevision,
     *,
     audit: AuditMetadata = EMPTY_AUDIT,
 ) -> StoreLocationItem:
     """StoreLocationRevision を履歴表示用の StoreLocationItem DTO へ変換する。"""
     return StoreLocationItem(
-        id=location_id.value,
+        id=location_id,
         store_id=store_id.value,
         address=revision.address.value,
         section=revision.section.value if revision.section is not None else None,

@@ -30,7 +30,7 @@ from app.domain.store.entities import (
     FacilityLicense,
 )
 from app.domain.store.exceptions import InvalidStoreUpdateError, StoreNotFoundError
-from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import StoreRepository
 from app.domain.store.services import (
     narcotics_retail_number,
@@ -44,7 +44,7 @@ from app.domain.store.value_objects import (
 def to_facility_license_item(license: FacilityLicense, audit: AuditMetadata) -> FacilityLicenseItem:
     """行政許可の状態と監査情報を公開契約に変換する。"""
     return FacilityLicenseItem(
-        id=license.id.value,
+        id=license.id,
         store_id=license.store_id.value,
         kind=cast(FacilityLicenseKindValue, license.kind.value),
         holder=license.holder,
@@ -54,7 +54,7 @@ def to_facility_license_item(license: FacilityLicense, audit: AuditMetadata) -> 
         valid_to=license.period.valid_to,
         expires_on=license.expires_on,
         confirmed=license.confirmed,
-        predecessor_id=license.predecessor_id.value if license.predecessor_id else None,
+        predecessor_id=license.predecessor_id if license.predecessor_id else None,
         recorded_at=license.recorded_at.value.astimezone(UTC),
         evidence=audit.evidence,
         recorded_by=audit.recorded_by,
@@ -68,13 +68,11 @@ def _require_store(stores: StoreRepository, store_id: StoreId) -> AwareDatetime:
     return store.created_at
 
 
-def _find_license(
-    items: dict[FacilityLicenseId, FacilityLicense], target: FacilityLicenseId
-) -> FacilityLicense:
+def _find_license(items: dict[str, FacilityLicense], target: str) -> FacilityLicense:
     license = items.get(target)
     if license is None:
         raise DomainNotFoundError(
-            "指定された行政許可が見つかりません。", details={"license_id": target.value}
+            "指定された行政許可が見つかりません。", details={"license_id": target}
         )
     return license
 
@@ -120,11 +118,9 @@ class FacilityLicenseService:
                     )
                 existing = uow.licenses.list_current(target)
                 licenses = {item.id: item for item, _ in existing}
-                predecessor_id = (
-                    FacilityLicenseId(data.predecessor_id) if data.predecessor_id else None
-                )
+                predecessor_id = data.predecessor_id if data.predecessor_id else None
                 new = FacilityLicense(
-                    id=FacilityLicenseId(self._ids.new_id()),
+                    id=self._ids.new_id(),
                     store_id=target,
                     kind=FacilityLicenseKind(data.kind),
                     holder=data.holder,
@@ -156,7 +152,7 @@ class FacilityLicenseService:
     def confirm_facility_license(
         self,
         store_id: str,
-        license_id: str,
+        license_id: str | tuple[FacilityLicenseKindValue, str, date],
         *,
         confirmed: bool,
         evidence: str | None,
@@ -165,12 +161,23 @@ class FacilityLicenseService:
         """指定の許可世代の確認状態を追記改訂する。"""
         try:
             target = StoreId(store_id)
-            target_license = FacilityLicenseId(license_id)
             audit = store_audit_metadata(evidence, recorded_by)
             with self._uow() as uow:
                 registered_at = _require_store(uow.stores, target)
                 existing = uow.licenses.list_current(target)
-                license = _find_license({item.id: item for item, _ in existing}, target_license)
+                if isinstance(license_id, str):
+                    license = _find_license({item.id: item for item, _ in existing}, license_id)
+                else:
+                    matches = [
+                        item
+                        for item, _ in existing
+                        if (item.kind.value, item.number, item.period.valid_from) == license_id
+                    ]
+                    if len(matches) != 1:
+                        if not matches:
+                            raise DomainNotFoundError("指定された行政許可が見つかりません。")
+                        raise DomainConflictError("更新する行政許可を一意に特定できません。")
+                    license = matches[0]
                 updated = replace(
                     license,
                     confirmed=confirmed,

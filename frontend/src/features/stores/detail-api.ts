@@ -201,10 +201,9 @@ export type DetailMutation =
   | { kind: "basic-operations"; body: Schema["StoreBasicOperationsRequest"] }
   | { kind: "postings"; body: Schema["StoreOperationRequest_StorePostingsRequestData_"] }
   | { kind: "license"; body: Schema["FacilityLicenseRequest"] }
-  | { kind: "license-confirmation"; id: string; body: Schema["FacilityLicenseConfirmationRequest"] }
+  | { kind: "license-confirmation"; body: Omit<Schema["ConfirmFacilityLicense"], "kind"> }
   | { kind: "designation"; body: Schema["InsuranceDesignationRequest"] }
-  | { kind: "certificate"; id: string; body: Schema["ConfirmCertificateRequest"] }
-  | { kind: "activate"; id: string };
+  | { kind: "designation-ready"; body: Omit<Schema["CompletePendingDesignation"], "kind"> };
 
 export async function saveStoreDetail(store_id: string, action: DetailMutation): Promise<void> {
   const params = { store_id };
@@ -226,50 +225,36 @@ export async function saveStoreDetail(store_id: string, action: DetailMutation):
       });
       break;
     case "license":
-      await authApiRequest("/api/stores/{store_id}/licenses", {
+      await authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { kind: "license_record", data: action.body },
         parse: parseLicense,
       });
       break;
     case "license-confirmation":
-      await authApiRequest("/api/stores/{store_id}/licenses/{license_id}/confirmation", {
-        method: "patch",
-        params: { store_id, license_id: action.id },
-        body: action.body,
+      await authApiRequest("/api/stores/{store_id}/history/updates", {
+        method: "post",
+        params,
+        body: { ...action.body, kind: "license_confirm" },
         parse: parseLicense,
       });
       break;
     case "designation":
-      await authApiRequest("/api/stores/{store_id}/insurance-designations", {
+      await authApiRequest("/api/stores/{store_id}/history/updates", {
         method: "post",
         params,
-        body: action.body,
+        body: { ...action.body, kind: "insurance_designation_pending" },
         parse: parseDesignation,
       });
       break;
-    case "certificate":
-      await authApiRequest(
-        "/api/stores/{store_id}/insurance-designations/{designation_id}/certificate",
-        {
-          method: "patch",
-          params: { store_id, designation_id: action.id },
-          body: action.body,
-          parse: parseDesignation,
-        },
-      );
-      break;
-    case "activate":
-      await authApiRequest(
-        "/api/stores/{store_id}/insurance-designations/{designation_id}/activate",
-        {
-          method: "post",
-          params: { store_id, designation_id: action.id },
-          body: {},
-          parse: parseDesignation,
-        },
-      );
+    case "designation-ready":
+      await authApiRequest("/api/stores/{store_id}/history/updates", {
+        method: "post",
+        params,
+        body: { ...action.body, kind: "insurance_designation_ready" },
+        parse: parseDesignation,
+      });
       break;
   }
 }

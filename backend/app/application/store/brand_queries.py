@@ -11,7 +11,7 @@ from app.application.store.mappers import parse_recorded_cutoff, to_application_
 from app.application.store.ports import StoreBrandQueryGateway
 from app.domain.foundation.exceptions import DomainError
 from app.domain.store.exceptions import StoreBrandAssignmentNotFoundError, StoreNotFoundError
-from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
+from app.domain.store.identifiers import StoreId
 
 
 class StoreBrandQueryService:
@@ -61,7 +61,7 @@ class StoreBrandQueryService:
         """指定屋号割当の改訂履歴を記録日時昇順で取得する。"""
         try:
             target_store_id = StoreId(store_id)
-            target_assignment_id = StoreBrandAssignmentId(assignment_id)
+            target_assignment_id = assignment_id
             if not self._query_gateway.store_exists(target_store_id):
                 raise StoreNotFoundError(store_id)
             revisions = self._query_gateway.list_revisions(target_store_id, target_assignment_id)

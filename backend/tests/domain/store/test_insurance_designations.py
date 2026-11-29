@@ -12,7 +12,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import (
     InsuranceDesignation,
 )
-from app.domain.store.identifiers import InsuranceDesignationId, StoreId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
 )
@@ -33,7 +33,7 @@ def test_pharmacy_code_rejects_invalid_digit_groups(
 
 def test_designation_requires_recorded_certificate_before_activation() -> None:
     designation = InsuranceDesignation(
-        id=InsuranceDesignationId("id-1"),
+        id="id-1",
         store_id=StoreId("store-1"),
         corporation_id=CorporationId("corporation-1"),
         code=InsurancePharmacyCode("01", "4", "0123456"),

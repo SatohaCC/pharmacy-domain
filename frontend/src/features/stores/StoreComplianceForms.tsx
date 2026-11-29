@@ -150,8 +150,12 @@ export function StoreLicenseForms({
               onClick={() =>
                 onSave({
                   kind: "license-confirmation",
-                  id: item.id,
-                  body: { confirmed: !item.confirmed },
+                  body: {
+                    license_kind: item.kind,
+                    number: item.number,
+                    valid_from: item.valid_from,
+                    data: { confirmed: !item.confirmed },
+                  },
                 })
               }
             >
@@ -295,36 +299,36 @@ export function StoreDesignationForms({
               </p>
             )}
             {!item.activated_at && (
-              <>
-                <SettingsForm
-                  title="電子証明書の確認"
-                  button="インストール日時を記録"
-                  disabled={pending}
-                  onSubmit={(form) => {
-                    const installed = toTokyoDatetime(value(form, "installed_at"));
-                    if (installed)
-                      onSave({
-                        kind: "certificate",
-                        id: item.id,
-                        body: { electronic_certificate_installed_at: installed },
-                      });
-                  }}
-                >
+              <SettingsForm
+                title="電子証明書の確認とコードの切替"
+                button="店舗履歴に切替を記録"
+                disabled={pending}
+                onSubmit={(form) => {
+                  const installed =
+                    item.electronic_certificate_installed_at ??
+                    toTokyoDatetime(value(form, "installed_at"));
+                  if (installed) {
+                    onSave({
+                      kind: "designation-ready",
+                      body: {
+                        code: item.code,
+                        designated_on: item.designated_on,
+                        valid_from: item.valid_from,
+                        electronic_certificate_installed_at: installed,
+                      },
+                    });
+                  }
+                }}
+              >
+                {!item.electronic_certificate_installed_at && (
                   <TextField
                     label="インストール日時（日本時間）"
                     name="installed_at"
                     type="datetime-local"
                     required
                   />
-                </SettingsForm>
-                <Button
-                  disabled={pending || !item.electronic_certificate_installed_at}
-                  style={s.button}
-                  onClick={() => onSave({ kind: "activate", id: item.id })}
-                >
-                  このコードを適用
-                </Button>
-              </>
+                )}
+              </SettingsForm>
             )}
           </article>
         ))}

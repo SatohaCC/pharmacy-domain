@@ -68,23 +68,34 @@ def test_license_generation_and_confirmation_are_bitemporal(
         old = first.json()
         assert client.get(guard, params=day).json()["license_number"] is None
 
-        confirmed = client.patch(
-            f"{path}/{old['id']}/confirmation", json={"confirmed": True, "evidence": "原本確認"}
+        history_updates = f"{path.removesuffix('/licenses')}/history/updates"
+        confirmed = client.post(
+            history_updates,
+            json={
+                "kind": "license_confirm",
+                "license_kind": old["kind"],
+                "number": old["number"],
+                "valid_from": old["valid_from"],
+                "data": {"confirmed": True, "evidence": "原本確認"},
+            },
         )
-        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.status_code == 201, confirmed.text
         assert client.get(guard, params=day).json()["license_number"] == "免許1"
         assert client.get(guard, params={"as_of": "2027-01-01"}).json()["license_number"] is None
 
         renewal = client.post(
-            path,
+            history_updates,
             json={
-                **common,
-                "kind": "narcotics_retail",
-                "number": "免許2",
-                "expires_on": "2027-12-31",
-                "valid_from": "2026-07-01",
-                "predecessor_id": old["id"],
-                "confirmed": True,
+                "kind": "license_record",
+                "data": {
+                    **common,
+                    "kind": "narcotics_retail",
+                    "number": "免許2",
+                    "expires_on": "2027-12-31",
+                    "valid_from": "2026-07-01",
+                    "predecessor_id": old["id"],
+                    "confirmed": True,
+                },
             },
         )
         assert renewal.status_code == 201, renewal.text

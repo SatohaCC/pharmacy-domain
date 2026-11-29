@@ -17,7 +17,7 @@ from app.application.store.mappers import (
     to_application_error,
 )
 from app.application.store.ports import StoreLocationUnitOfWork, StoreLocationUnitOfWorkFactory
-from app.domain.foundation.exceptions import DomainError, DomainValidationError
+from app.domain.foundation.exceptions import DomainConflictError, DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import StoreLocation, validate_store_location_no_overlap
@@ -26,7 +26,7 @@ from app.domain.store.exceptions import (
     StoreLocationNotFoundError,
     StoreNotFoundError,
 )
-from app.domain.store.identifiers import StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreAddress, StoreBuildingSection
 from app.domain.store.value_objects import GeoCoordinates, StoreLocationCompliance
 
@@ -55,7 +55,7 @@ def _require_store_active_at(
 
 def _build_location(
     *,
-    location_id: StoreLocationId,
+    location_id: str,
     store_id: StoreId,
     address_raw: str,
     section_raw: str | None,
@@ -113,7 +113,7 @@ class StoreLocationCommandService:
             period = EffectiveDateRange(valid_from, data.valid_to)
             audit = store_audit_metadata(data.evidence, data.recorded_by)
             new_location = _build_location(
-                location_id=StoreLocationId(self._id_generator.new_id()),
+                location_id=self._id_generator.new_id(),
                 store_id=target_store_id,
                 address_raw=data.address,
                 section_raw=data.section,
@@ -163,7 +163,7 @@ class StoreLocationCommandService:
                 recorded_at = next_recorded_at(AwareDatetime(now_raw), current.recorded_at)
                 closed_old = current.close_at(eff_date, recorded_at=recorded_at)
                 new_location = _build_location(
-                    location_id=StoreLocationId(self._id_generator.new_id()),
+                    location_id=self._id_generator.new_id(),
                     store_id=target_store_id,
                     address_raw=data.address,
                     section_raw=data.section,
@@ -188,13 +188,12 @@ class StoreLocationCommandService:
             raise to_application_error(exc) from exc
 
     def update_location(
-        self, store_id: str, location_id: str, data: UpdateStoreLocationInput
+        self, store_id: str, location_id: str | date, data: UpdateStoreLocationInput
     ) -> StoreLocationItem:
         """物理拠点の所在地詳細・設備・禁煙・独立性確認フラグを更新する。"""
         now_raw = self._clock.now()
         try:
             target_store_id = StoreId(store_id)
-            target_location_id = StoreLocationId(location_id)
             values: dict[str, object] = {
                 "address": data.address,
                 "section": data.section,
@@ -224,9 +223,19 @@ class StoreLocationCommandService:
             with self._uow_factory() as uow:
                 if uow.stores.get(target_store_id) is None:
                     raise StoreNotFoundError(store_id)
-                current = uow.locations.get(target_store_id, target_location_id)
+                if isinstance(location_id, date):
+                    matches = [
+                        item
+                        for item in uow.locations.list_by_store(target_store_id)
+                        if item.period.valid_from == location_id
+                    ]
+                    if len(matches) > 1:
+                        raise DomainConflictError("適用開始日から更新対象を一意に特定できません。")
+                    current = matches[0] if matches else None
+                else:
+                    current = uow.locations.get(target_store_id, location_id)
                 if current is None:
-                    raise StoreLocationNotFoundError(location_id)
+                    raise StoreLocationNotFoundError(str(location_id))
 
                 next_address = (
                     StoreAddress.parse(data.address)

@@ -7,7 +7,7 @@ from sqlalchemy import Connection, Engine, func, or_, select
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreLocation
-from app.domain.store.identifiers import StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreLocationRevision
 from app.infrastructure.persistence.database import (
     store_location_revisions_table as revs,
@@ -114,13 +114,13 @@ class SqlAlchemyStoreLocationQueryGateway:
             )
 
     def list_revisions(
-        self, store_id: StoreId, location_id: StoreLocationId
+        self, store_id: StoreId, location_id: str
     ) -> tuple[tuple[StoreLocationRevision, AuditMetadata], ...]:
         """指定物理拠点の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         stmt = (
             select(revs)
             .select_from(locs.join(revs, revs.c.location_id == locs.c.id))
-            .where(locs.c.store_id == store_id.value, locs.c.id == location_id.value)
+            .where(locs.c.store_id == store_id.value, locs.c.id == location_id)
             .order_by(revs.c.recorded_at.asc())
         )
         with self._engine.connect() as connection:

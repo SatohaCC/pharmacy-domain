@@ -1288,6 +1288,52 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/history/updates": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RecordPendingDesignation"] | components["schemas"]["CompletePendingDesignation"] | components["schemas"]["RecordStoreLocation"] | components["schemas"]["RelocateStoreLocation"] | components["schemas"]["RecordStoreBrand"] | components["schemas"]["SwitchStoreBrand"] | components["schemas"]["RecordFacilityLicense"] | components["schemas"]["CorrectStoreLocation"] | components["schemas"]["EndStoreBrand"] | components["schemas"]["ConfirmFacilityLicense"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["InsuranceDesignationItem"] | components["schemas"]["StoreLocationResponse"] | components["schemas"]["StoreBrandAssignmentResponse"] | components["schemas"]["FacilityLicenseItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/insurance-designations": {
     get: {
       parameters: {
@@ -2417,9 +2463,24 @@ export interface components {
       tenant_id: string | null;
       updated_at: string;
     };
+    CompletePendingDesignation: {
+      code: string;
+      designated_on: string;
+      electronic_certificate_installed_at: string;
+      evidence?: string | null;
+      kind: "insurance_designation_ready";
+      valid_from: string;
+    };
     ConfirmCertificateRequest: {
       electronic_certificate_installed_at: string;
       evidence?: string | null;
+    };
+    ConfirmFacilityLicense: {
+      data: components["schemas"]["FacilityLicenseConfirmationRequest"];
+      kind: "license_confirm";
+      license_kind: components["schemas"]["FacilityLicenseKindValue"];
+      number: string;
+      valid_from: string;
     };
     CorporateRelationCorrectionRequest: {
       evidence?: string;
@@ -2538,6 +2599,11 @@ export interface components {
     CorporationUsageStatusChangeRequest: {
       usage_status: "not_started" | "active" | "suspended";
     };
+    CorrectStoreLocation: {
+      data: components["schemas"]["StoreLocationUpdateRequest"];
+      kind: "location_correct";
+      valid_from: string;
+    };
     CreateVendorUserV2Request: {
       display_name: string;
       email: string;
@@ -2547,6 +2613,11 @@ export interface components {
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
     DesignationAuditRequest: {
       evidence?: string | null;
+    };
+    EndStoreBrand: {
+      data: components["schemas"]["StoreBrandEndRequest"];
+      kind: "brand_end";
+      valid_from: string;
     };
     ErrorAction: {
       action_type: components["schemas"]["ErrorActionType"];
@@ -2680,6 +2751,34 @@ export interface components {
       website_confirmed: boolean;
     };
     PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
+    RecordFacilityLicense: {
+      data: components["schemas"]["FacilityLicenseRequest"];
+      kind: "license_record";
+    };
+    RecordPendingDesignation: {
+      corporation_id?: string | null;
+      designated_on: string;
+      evidence?: string | null;
+      fee_schedule: string;
+      institution: string;
+      kind: "insurance_designation_pending";
+      predecessor_id?: string | null;
+      prefecture: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
+    RecordStoreBrand: {
+      data: components["schemas"]["StoreBrandCreateRequest"];
+      kind: "brand_record";
+    };
+    RecordStoreLocation: {
+      data: components["schemas"]["StoreLocationCreateRequest"];
+      kind: "location_record";
+    };
+    RelocateStoreLocation: {
+      data: components["schemas"]["StoreLocationRelocateRequest"];
+      kind: "location_relocate";
+    };
     StoreBasicOperationsRequest: {
       contact?: components["schemas"]["StoreContactData-Input"] | null;
       schedule?: components["schemas"]["StoreScheduleRequestData"] | null;
@@ -2952,6 +3051,10 @@ export interface components {
       effective_date?: string | null;
       evidence?: string | null;
       system_input_status: "enabled" | "read_only";
+    };
+    SwitchStoreBrand: {
+      data: components["schemas"]["StoreBrandSwitchRequest"];
+      kind: "brand_switch";
     };
     ValidationError: {
       ctx?: Record<string, unknown>;

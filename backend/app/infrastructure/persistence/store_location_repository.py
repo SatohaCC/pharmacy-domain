@@ -10,7 +10,7 @@ from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import StoreLocation
-from app.domain.store.identifiers import StoreId, StoreLocationId
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreAddress, StoreBuildingSection
 from app.domain.store.value_objects import (
     GeoCoordinates,
@@ -43,7 +43,7 @@ def row_to_store_location(row: RowMapping, *, id_column: str = "id") -> StoreLoc
     raw_lat = row["latitude"]
     raw_lon = row["longitude"]
     return StoreLocation(
-        id=StoreLocationId(str(row[id_column])),
+        id=str(row[id_column]),
         store_id=StoreId(str(row["store_id"])),
         address=StoreAddress(str(row["address"])),
         section=StoreBuildingSection(str(raw_section)) if raw_section is not None else None,
@@ -109,7 +109,7 @@ class SqlAlchemyStoreLocationRepository:
         audit = self._audit_context.current
         self._connection.execute(
             insert(store_location_revisions_table).values(
-                location_id=location.id.value,
+                location_id=location.id,
                 recorded_at=stored_time(location.recorded_at),
                 address=location.address.value,
                 section=location.section.value if location.section is not None else None,
@@ -140,7 +140,7 @@ class SqlAlchemyStoreLocationRepository:
         try:
             self._connection.execute(
                 insert(store_locations_table).values(
-                    id=location.id.value,
+                    id=location.id,
                     store_id=location.store_id.value,
                     address=location.address.value,
                     section=location.section.value if location.section is not None else None,
@@ -171,10 +171,10 @@ class SqlAlchemyStoreLocationRepository:
                 code="STORE_LOCATION_CONFLICT",
             ) from exc
 
-    def get(self, store_id: StoreId, location_id: StoreLocationId) -> StoreLocation | None:
+    def get(self, store_id: StoreId, location_id: str) -> StoreLocation | None:
         """現在投影から物理拠点を取得する。"""
         stmt = select(store_locations_table).where(
-            store_locations_table.c.id == location_id.value,
+            store_locations_table.c.id == location_id,
             store_locations_table.c.store_id == store_id.value,
         )
         row = self._connection.execute(stmt).mappings().first()
@@ -200,7 +200,7 @@ class SqlAlchemyStoreLocationRepository:
             self._connection.execute(
                 update(store_locations_table)
                 .where(
-                    store_locations_table.c.id == location.id.value,
+                    store_locations_table.c.id == location.id,
                     store_locations_table.c.store_id == location.store_id.value,
                 )
                 .values(
