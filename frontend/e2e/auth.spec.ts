@@ -175,10 +175,16 @@ test.describe
       await page.getByRole("button", { name: "ログイン" }).click();
 
       await page.waitForURL("**/vendor/corporations");
-      const corporationsHeading = page.getByRole("heading", { name: /登録済み企業一覧/ });
+      const corporationsHeading = page.getByRole("heading", {
+        name: "登録済み企業一覧（0件）",
+      });
+      await expect(
+        page.getByRole("heading", { name: "導入企業（法人・個人開設者）管理" }),
+      ).toBeVisible();
       await expect(corporationsHeading).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "ベンダーコンソール" })).toHaveCount(0);
-      await expect(page.getByText(`初期システム管理者（${adminEmail}）`)).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "ベンダーコンソール" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "店舗管理" })).toHaveCount(0);
+      await expect(page.getByText(`初期システム管理者（${adminEmail}）`)).toBeVisible();
 
       // リロードしても Cookie 認証状態が維持される。
       await page.reload();
@@ -214,9 +220,8 @@ test.describe
       await expect(page.getByText("企業の基本情報を更新しました")).toBeVisible();
       await expect(page.getByText("東京都渋谷区4-5-6")).toBeVisible();
 
-      // 3. ベンダーメニューからベンダー社員管理（/vendor/users）へ移動し、一般社員を発行する。
-      await page.getByRole("button", { name: "ベンダーメニュー" }).click();
-      await page.getByRole("menuitem", { name: "ベンダー社員管理" }).click();
+      // 3. ベンダーコンソールのナビゲーションからベンダー社員管理へ移動し、一般社員を発行する。
+      await page.getByRole("link", { name: "ベンダー社員管理" }).click();
       await page.waitForURL("**/vendor/users");
       await expect(page.getByRole("heading", { name: "ベンダーアカウント管理" })).toBeVisible();
 
@@ -249,8 +254,7 @@ test.describe
 
       // 4. ログアウトし、未認証で /vendor/corporations や /vendor/users にアクセスできないことを確認。
       await page.getByRole("link", { name: "法人管理", exact: true }).click();
-      await page.getByRole("button", { name: "ベンダーメニュー" }).click();
-      await page.getByRole("menuitem", { name: "ログアウト" }).click();
+      await page.getByRole("button", { name: "ログアウト" }).click();
       await page.waitForURL("**/login");
 
       await page.goto("/vendor/corporations");
@@ -262,8 +266,10 @@ test.describe
       await page.getByRole("button", { name: "ログイン" }).click();
 
       await page.waitForURL("**/vendor/corporations");
-      await expect(corporationsHeading).toBeVisible();
-      await expect(page.getByText(`${staffName}（${staffEmail}）`)).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "導入企業（法人・個人開設者）管理" }),
+      ).toBeVisible();
+      await expect(page.getByText(`${staffName}（${staffEmail}）`)).toBeVisible();
       await expect(page.getByText("株式会社さくら薬局").first()).toBeVisible();
 
       await page.getByRole("link", { name: "新規企業を登録" }).click();
@@ -276,8 +282,7 @@ test.describe
       await expect(page.getByText("株式会社あおぞら薬局").first()).toBeVisible();
 
       // 一般社員が /vendor/users へ移動すると社員発行フォームは非表示で案内が表示される。
-      await page.getByRole("button", { name: "ベンダーメニュー" }).click();
-      await page.getByRole("menuitem", { name: "ベンダー社員管理" }).click();
+      await page.getByRole("link", { name: "ベンダー社員管理" }).click();
       await page.waitForURL("**/vendor/users");
       await expect(page.getByText("一般社員アカウントでログインしています")).toBeVisible();
       await expect(
@@ -309,13 +314,14 @@ test.describe
       await passwordField.press("Enter");
 
       await page.waitForURL("**/vendor/corporations");
-      await expect(page.getByRole("heading", { name: /登録済み企業一覧/ })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "導入企業（法人・個人開設者）管理" }),
+      ).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true);
 
-      await page.getByRole("button", { name: "ベンダーメニュー" }).click();
-      await page.getByRole("menuitem", { name: "ベンダー社員管理" }).click();
+      await page.getByRole("link", { name: "ベンダー社員管理" }).click();
       const createHeading = page.getByRole("heading", { name: "ベンダー社員アカウントの発行" });
       const listHeading = page.getByRole("heading", { name: "登録済みベンダーアカウント一覧" });
       await expectStacked(createHeading, listHeading);
@@ -359,8 +365,8 @@ test.describe
         data: { name: "みどり薬局", corporation_id: secondOperatorId },
       });
       expect(unrelatedStore.status()).toBe(201);
-      await page.getByRole("button", { name: "ベンダーメニュー" }).click();
-      await page.getByRole("menuitem", { name: "店舗管理" }).click();
+      await expect(page.getByRole("link", { name: "店舗管理" })).toHaveCount(0);
+      await page.goto("/vendor/stores");
       await expect(page.getByRole("heading", { name: "店舗一覧" })).toBeVisible();
       await expect(page.getByRole("link", { name: "新規店舗登録" })).toHaveCount(0);
       await page.goto("/vendor/stores/new");

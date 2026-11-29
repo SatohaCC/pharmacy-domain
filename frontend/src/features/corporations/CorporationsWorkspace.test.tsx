@@ -1,8 +1,21 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { AuthUser } from "@/features/auth/schemas";
 import { CorporationsWorkspace } from "./CorporationsWorkspace";
 import type { Corporation } from "./schemas";
+
+const vendorMember: AuthUser = {
+  id: "member-1",
+  email: "member@vendor.example.com",
+  display_name: "運用 太郎",
+  affiliation_type: "vendor",
+  tenant_id: null,
+  roles: ["vendor_member"],
+  status: "active",
+  created_at: "2026-11-26T00:00:00Z",
+  updated_at: "2026-11-26T00:00:00Z",
+};
 
 const activeCorporation: Corporation = {
   id: "corp-1",
@@ -29,10 +42,10 @@ describe("CorporationsWorkspace", () => {
   it("一覧から登録画面・編集管理画面への遷移リンクと完了通知を表示し、状態操作を置かない", async () => {
     const user = userEvent.setup();
     const onDismissNotice = vi.fn();
-    const onNavigate = vi.fn();
 
     render(
       <CorporationsWorkspace
+        currentUser={vendorMember}
         corporations={[activeCorporation, dissolvedCorporation]}
         totalCount={2}
         filter={{}}
@@ -43,17 +56,22 @@ describe("CorporationsWorkspace", () => {
         notice="created"
         onDismissNotice={onDismissNotice}
         isLoggingOut={false}
-        onNavigate={onNavigate}
         onLogout={vi.fn()}
       />,
     );
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "登録済み企業一覧（2件）" }),
+      screen.getByRole("heading", {
+        level: 1,
+        name: "導入企業（法人・個人開設者）管理",
+      }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("navigation", { name: "ベンダーコンソール" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { level: 2, name: "登録済み企業一覧（2件）" }),
+    ).toBeVisible();
+    expect(screen.getByText("運用 太郎（member@vendor.example.com）")).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "ベンダーコンソール" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "店舗管理" })).not.toBeInTheDocument();
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "法人名" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "代表者 / 開設者" })).toBeInTheDocument();
@@ -81,9 +99,6 @@ describe("CorporationsWorkspace", () => {
 
     await user.click(screen.getByRole("button", { name: "登録完了メッセージを閉じる" }));
     expect(onDismissNotice).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "ベンダーメニュー" }));
-    await user.click(screen.getByRole("menuitem", { name: "法人間関係" }));
-    expect(onNavigate).toHaveBeenCalledWith("/vendor/corporations/relations");
   });
 
   it("システム利用状態フィルタで絞り込み条件を更新できる", async () => {
@@ -92,6 +107,7 @@ describe("CorporationsWorkspace", () => {
 
     render(
       <CorporationsWorkspace
+        currentUser={vendorMember}
         corporations={[activeCorporation]}
         totalCount={1}
         filter={{}}
@@ -100,7 +116,6 @@ describe("CorporationsWorkspace", () => {
         isFetchingCorporations={false}
         corporationsErrorMessage={null}
         isLoggingOut={false}
-        onNavigate={vi.fn()}
         onLogout={vi.fn()}
       />,
     );

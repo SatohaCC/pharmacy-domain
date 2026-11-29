@@ -58,6 +58,7 @@ export function CorporationsContainer() {
 
   return (
     <CorporationsWorkspace
+      currentUser={currentUserQuery.data}
       corporations={corporationsQuery.data?.items ?? []}
       totalCount={corporationsQuery.data?.total ?? 0}
       filter={filter}
@@ -68,7 +69,6 @@ export function CorporationsContainer() {
       notice={notice}
       onDismissNotice={() => router.replace("/vendor/corporations", { scroll: false })}
       isLoggingOut={logoutMutation.isPending}
-      onNavigate={(href) => router.push(href)}
       onLogout={() => {
         logoutMutation.mutate();
       }}
