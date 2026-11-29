@@ -254,5 +254,5 @@ def test_backdated_rename_does_not_overwrite_latest_name_or_allow_before_registr
     assert current_after_backdated.business_status == "open"
     feb_15 = stores.history(StoreId(created.id)).snapshot_at(date(2026, 2, 15))
     assert feb_15 is not None
-    assert feb_15.name == "二月改称名"
+    assert feb_15.name.value == "二月改称名"
     assert feb_15.business_status.value == "preparing"

@@ -30,7 +30,7 @@ from app.domain.store.exceptions import (
     StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import normalize_store_name
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -111,7 +111,7 @@ class StoreCommandService:
         try:
             now = AwareDatetime(now_raw)
             store_id = StoreId(self._id_generator.new_id())
-            name = normalize_store_name(data.name)
+            name = StoreName.parse(data.name)
             corporation_id = CorporationId.parse(data.corporation_id)
             business_status = parse_business_status(data.business_status)
             system_input_status = parse_system_input_status(data.system_input_status)
@@ -146,7 +146,7 @@ class StoreCommandService:
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             target_id = StoreId(store_id)
-            new_name = normalize_store_name(data.name)
+            new_name = StoreName.parse(data.name)
             effective_date = _effective_date(data.effective_date, today)
             audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:

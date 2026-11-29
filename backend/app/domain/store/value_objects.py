@@ -9,7 +9,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import validate_store_name
+from app.domain.store.primitives import StoreName
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,15 +122,12 @@ class StoreChangeKind(StrEnum):
 class StoreRegistered:
     """店舗の新規開設・過去店舗取込イベント。"""
 
-    name: str
+    name: StoreName
     corporation_id: CorporationId
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     effective_date: date
     recorded_at: AwareDatetime
-
-    def __post_init__(self) -> None:
-        validate_store_name(self.name)
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -142,12 +139,9 @@ class StoreRegistered:
 class StoreRenamed:
     """店舗の名称変更イベント。"""
 
-    name: str
+    name: StoreName
     effective_date: date
     recorded_at: AwareDatetime
-
-    def __post_init__(self) -> None:
-        validate_store_name(self.name)
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -212,7 +206,7 @@ class StoreSnapshot:
 
     store_id: StoreId
     corporation_id: CorporationId
-    name: str
+    name: StoreName
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     period: EffectiveDateRange

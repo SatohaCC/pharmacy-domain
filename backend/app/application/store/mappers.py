@@ -55,7 +55,7 @@ def to_store_item(snapshot: StoreSnapshot) -> StoreItem:
     return StoreItem(
         id=snapshot.store_id.value,
         corporation_id=snapshot.corporation_id.value,
-        name=snapshot.name,
+        name=snapshot.name.value,
         business_status=snapshot.business_status.value,
         system_input_status=snapshot.system_input_status.value,
         created_at=snapshot.created_at.value.astimezone(UTC),

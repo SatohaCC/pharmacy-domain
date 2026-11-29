@@ -13,6 +13,7 @@ from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.history import StoreHistory, project_store_snapshot
 from app.domain.store.identifiers import StoreId
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
@@ -53,7 +54,7 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
 
     if kind == StoreChangeKind.REGISTRATION:
         return StoreRegistered(
-            name=str(row["name"]),
+            name=StoreName(str(row["name"])),
             corporation_id=CorporationId(str(row["corporation_id"])),
             business_status=StoreBusinessStatus(str(row["business_status"])),
             system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
@@ -62,7 +63,7 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
         )
     if kind == StoreChangeKind.NAME_CHANGE:
         return StoreRenamed(
-            name=str(row["name"]),
+            name=StoreName(str(row["name"])),
             effective_date=effective_date,
             recorded_at=recorded_at,
         )
@@ -107,7 +108,7 @@ class SqlAlchemyStoreRepository:
         self._audit_context = audit_context or AuditContext()
 
     def _insert_event(self, store_id: StoreId, event: StoreChangeEvent) -> None:
-        name = event.name if isinstance(event, StoreRegistered | StoreRenamed) else None
+        name = event.name.value if isinstance(event, StoreRegistered | StoreRenamed) else None
         corporation_id = (
             event.corporation_id.value
             if isinstance(event, StoreRegistered | StoreCorporationChanged)
@@ -145,7 +146,7 @@ class SqlAlchemyStoreRepository:
             insert(stores_table).values(
                 id=store_id.value,
                 corporation_id=event.corporation_id.value,
-                name=event.name,
+                name=event.name.value,
                 business_status=event.business_status.value,
                 system_input_status=event.system_input_status.value,
                 created_at=_stored_time(event.recorded_at),
@@ -174,7 +175,7 @@ class SqlAlchemyStoreRepository:
             return None
         return PharmacyStore(
             id=store_id,
-            name=str(row["name"]),
+            name=StoreName(str(row["name"])),
             corporation_id=CorporationId(str(row["corporation_id"])),
             business_status=StoreBusinessStatus(str(row["business_status"])),
             system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
@@ -250,7 +251,7 @@ class SqlAlchemyStoreRepository:
             .where(stores_table.c.id == store_id.value)
             .values(
                 corporation_id=snapshot.corporation_id.value,
-                name=snapshot.name,
+                name=snapshot.name.value,
                 business_status=snapshot.business_status.value,
                 system_input_status=snapshot.system_input_status.value,
                 updated_at=_stored_time(event.recorded_at),

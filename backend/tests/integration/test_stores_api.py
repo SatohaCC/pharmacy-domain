@@ -86,7 +86,7 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         created = client.post(
             "/api/stores",
             json={
-                "name": "さくら薬局 本店",
+                "name": "  さくら薬局 本店  ",
                 "corporation_id": corp_a_id,
                 "business_status": "preparing",
                 "system_input_status": "enabled",
@@ -97,6 +97,7 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert created.status_code == 201
         store_id = created.json()["id"]
         assert created.json()["corporation_id"] == corp_a_id
+        assert created.json()["name"] == "さくら薬局 本店"
 
         opened = client.patch(
             f"/api/stores/{store_id}/business-status",
@@ -109,10 +110,16 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert opened.status_code == 200
         assert opened.json()["business_status"] == "open"
 
+        invalid_name = client.patch(
+            f"/api/stores/{store_id}/name",
+            json={"name": "薬局\n本店"},
+        )
+        assert invalid_name.status_code == 422
+
         renamed = client.patch(
             f"/api/stores/{store_id}/name",
             json={
-                "name": "さくら薬局 東京本店",
+                "name": "  さくら薬局 東京本店  ",
                 "effective_date": "2026-04-01",
                 "evidence": "名称変更",
             },

@@ -22,7 +22,7 @@ from app.domain.store import (
     StoreSystemInputStatus,
 )
 from app.domain.store.history import StoreHistory
-from app.domain.store.primitives import validate_store_name
+from app.domain.store.primitives import StoreName
 
 _CORP_A = CorporationId("corp-a")
 _CORP_B = CorporationId("corp-b")
@@ -33,15 +33,15 @@ def _ts(hour: int, minute: int = 0) -> AwareDatetime:
 
 
 def test_store_primitives_and_corporation_id_validate_invariants() -> None:
-    validate_store_name("さくら薬局 本店")
+    assert StoreName.parse("  さくら薬局 本店  ") == StoreName("さくら薬局 本店")
     assert CorporationId.parse("  corp-1  ") == CorporationId("corp-1")
 
     with pytest.raises(DomainValidationError):
-        validate_store_name("   ")
+        StoreName.parse("   ")
     with pytest.raises(DomainValidationError):
-        validate_store_name("薬局\n本店")
+        StoreName("薬局\n本店")
     with pytest.raises(DomainValidationError):
-        validate_store_name("あ" * 121)
+        StoreName("あ" * 121)
     with pytest.raises(DomainValidationError):
         CorporationId.parse("a" * 129)
 
@@ -52,7 +52,7 @@ def _store(
 ) -> PharmacyStore:
     return PharmacyStore(
         id=StoreId("store-1"),
-        name="さくら薬局",
+        name=StoreName("さくら薬局"),
         corporation_id=_CORP_A,
         business_status=status,
         system_input_status=system_status,
@@ -166,7 +166,7 @@ def test_store_history_tracks_bitemporal_snapshots_corporation_transfer_and_rena
         latest_status_date=registered.effective_date,
     )
     renamed = initial.rename(
-        "二月改称名",
+        StoreName("二月改称名"),
         effective_date=date(2026, 2, 1),
         recorded_at=_ts(11),
     )
@@ -187,12 +187,12 @@ def test_store_history_tracks_bitemporal_snapshots_corporation_transfer_and_rena
 
     assert jan_15 is not None and jan_15.name == initial.name
     assert feb_15 is not None
-    assert feb_15.name == "二月改称名"
+    assert feb_15.name == StoreName("二月改称名")
     assert feb_15.business_status == StoreBusinessStatus.PREPARING
     assert feb_15.corporation_id == _CORP_A
     assert feb_15.kind == StoreChangeKind.NAME_CHANGE
     assert mar_15 is not None
-    assert mar_15.name == "二月改称名"
+    assert mar_15.name == StoreName("二月改称名")
     assert mar_15.business_status == StoreBusinessStatus.OPEN
     assert mar_15.corporation_id == _CORP_A
     assert apr_15 is not None
@@ -227,12 +227,14 @@ def test_store_history_enforces_event_sequence_invariants() -> None:
         StoreHistory(
             id=StoreId("store-1"),
             events=(
-                StoreRenamed(name="不正先頭", effective_date=date(2026, 1, 1), recorded_at=_ts(9)),
+                StoreRenamed(
+                    name=StoreName("不正先頭"), effective_date=date(2026, 1, 1), recorded_at=_ts(9)
+                ),
             ),
         )
 
     reg = StoreRegistered(
-        name="初期名",
+        name=StoreName("初期名"),
         corporation_id=_CORP_A,
         business_status=StoreBusinessStatus.OPEN,
         system_input_status=StoreSystemInputStatus.ENABLED,
@@ -245,7 +247,7 @@ def test_store_history_enforces_event_sequence_invariants() -> None:
             events=(
                 reg,
                 StoreRenamed(
-                    name="時刻逆転",
+                    name=StoreName("時刻逆転"),
                     effective_date=date(2026, 2, 2),
                     recorded_at=_ts(9),
                 ),
@@ -258,7 +260,7 @@ def test_store_history_enforces_event_sequence_invariants() -> None:
             events=(
                 reg,
                 StoreRenamed(
-                    name="登録前",
+                    name=StoreName("登録前"),
                     effective_date=date(2026, 1, 31),
                     recorded_at=_ts(10),
                 ),
@@ -271,7 +273,7 @@ def test_store_history_enforces_event_sequence_invariants() -> None:
             events=(
                 reg,
                 StoreRegistered(
-                    name="重複登録",
+                    name=StoreName("重複登録"),
                     corporation_id=_CORP_A,
                     business_status=StoreBusinessStatus.OPEN,
                     system_input_status=StoreSystemInputStatus.ENABLED,

@@ -10,7 +10,7 @@ from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import validate_store_name
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
@@ -27,15 +27,12 @@ class PharmacyStore:
     """基準日時点の店舗。更新操作は検証済みの変更イベントを返す。"""
 
     id: StoreId
-    name: str
+    name: StoreName
     corporation_id: CorporationId
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     created_at: AwareDatetime
     updated_at: AwareDatetime
-
-    def __post_init__(self) -> None:
-        validate_store_name(self.name)
 
     def register(self, *, effective_from: date) -> StoreRegistered:
         """初期状態を検証し、登録イベントを生成する。"""
@@ -54,10 +51,9 @@ class PharmacyStore:
         )
 
     def rename(
-        self, name: str, *, effective_date: date, recorded_at: AwareDatetime
+        self, name: StoreName, *, effective_date: date, recorded_at: AwareDatetime
     ) -> StoreRenamed:
         """効力日時点の営業状態と店舗名を確認して改称する。"""
-        event = StoreRenamed(name, effective_date, recorded_at)
         if not self.business_status.allows_name_update:
             raise InvalidStoreUpdateError(
                 "準備中止の店舗の名称は変更できません。",
@@ -68,7 +64,7 @@ class PharmacyStore:
                 "変更後の店舗名が現在と同じです。",
                 details={"field": "name"},
             )
-        return event
+        return StoreRenamed(name, effective_date, recorded_at)
 
     def change_business_status(
         self,
