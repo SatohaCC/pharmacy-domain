@@ -35,11 +35,11 @@ const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
 export function StoresContainer({
   title,
   children,
-  activeSection = "stores",
+  activeSection,
 }: {
   title: string;
   children: (user: AuthUser) => ReactNode;
-  activeSection?: "corporations" | "stores";
+  activeSection?: "corporations";
 }) {
   const router = useRouter();
   const session = useCurrentAuthUser();
@@ -84,11 +84,11 @@ export function StoresListContent({
   corporationId,
 }: {
   userId: string;
-  corporationId?: string;
+  corporationId: string;
 }) {
   const [q, setQuery] = useState("");
   const query = useAppQuery({
-    queryKey: [...storeQueryKey(userId), "list", corporationId ?? null, q],
+    queryKey: [...storeQueryKey(userId), "list", corporationId, q],
     queryFn: ({ signal }) => fetchStores(q, signal, corporationId),
     retainPreviousData: true,
     retry: false,
@@ -97,7 +97,7 @@ export function StoresListContent({
   if (expired) return null;
   return (
     <StoreList
-      embedded={Boolean(corporationId)}
+      embedded
       stores={query.data?.items ?? []}
       total={query.data?.total ?? 0}
       loading={query.isFetching}
@@ -277,14 +277,6 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
         }}
       />
     </>
-  );
-}
-
-export function VendorStoresList() {
-  return (
-    <StoresContainer title="店舗管理">
-      {(user) => <StoresListContent userId={user.id} />}
-    </StoresContainer>
   );
 }
 

@@ -785,7 +785,6 @@ export function CorporationFormPage({
           title={pageTitle}
           activeSection="corporations"
           currentUser={currentUser}
-          showStoresLink={!isEdit}
           isLoggingOut={isLoggingOut}
           onLogout={onLogout}
         />

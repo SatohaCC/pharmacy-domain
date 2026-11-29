@@ -131,7 +131,6 @@ export function CorporationsWorkspace({
           isLoggingOut={isLoggingOut}
           onLogout={onLogout}
         />
-
         <section aria-labelledby="corporation-list-heading" {...stylex.props(layout.panel)}>
           <div {...stylex.props(s.listHeaderRow)}>
             <div {...stylex.props(s.sectionHeader)}>

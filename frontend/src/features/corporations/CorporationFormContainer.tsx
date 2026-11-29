@@ -121,7 +121,6 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
             <VendorConsoleHeader
               title="導入企業（法人・個人開設者）の編集・管理"
               activeSection="corporations"
-              showStoresLink={false}
               currentUser={currentUserQuery.data}
               isLoggingOut={logoutMutation.isPending}
               onLogout={() => logoutMutation.mutate()}
