@@ -12,6 +12,7 @@ import { ApiError } from "@/shared/lib/api/apiClient";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { CorporationFormPage } from "./CorporationFormPage";
+import { CorporationStoreBrands } from "./CorporationStoreBrands";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
 import {
   useChangeCorporationStatus,
@@ -147,6 +148,13 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
         mode="edit"
         currentUser={currentUserQuery.data}
         initialCorporation={corporationQuery.data}
+        brandManagement={
+          <CorporationStoreBrands
+            key={corporationQuery.data.id}
+            corporationId={corporationQuery.data.id}
+            userId={currentUserQuery.data.id}
+          />
+        }
         isSubmitting={updateMutation.isPending}
         submitErrorMessage={updateMutation.errorMessage}
         submitUserFacingError={updateUserFacingError}

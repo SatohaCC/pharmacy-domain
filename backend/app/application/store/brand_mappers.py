@@ -24,6 +24,7 @@ def to_store_brand_item(
         evidence=audit.evidence,
         recorded_at=assignment.recorded_at.value.astimezone(UTC),
         recorded_by=audit.recorded_by,
+        catalog_brand_id=assignment.catalog_brand_id,
     )
 
 
@@ -44,4 +45,5 @@ def revision_to_store_brand_item(
         evidence=audit.evidence,
         recorded_at=revision.recorded_at.value.astimezone(UTC),
         recorded_by=audit.recorded_by,
+        catalog_brand_id=revision.catalog_brand_id,
     )

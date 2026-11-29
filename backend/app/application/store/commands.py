@@ -4,6 +4,7 @@ from datetime import UTC, date, timedelta, timezone
 
 from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.ports import Clock, IdGenerator
+from app.application.store.brand_commands import require_corporation_brand
 from app.application.store.contracts import (
     ChangeStoreBusinessStatusInput,
     ChangeStoreSystemInputStatusInput,
@@ -23,15 +24,16 @@ from app.application.store.ports import StoreUnitOfWork, StoreUnitOfWorkFactory
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import PharmacyStore
+from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import PharmacyStore, StoreBrandAssignment
 from app.domain.store.exceptions import (
     InvalidOperatorCorporationStatusError,
     InvalidStoreUpdateError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
+from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
+from app.domain.store.primitives import StoreBrandName, StoreName
 from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind, StoreUpdateEvent
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -134,8 +136,24 @@ class StoreCommandService:
                     corporation_id,
                     require_active=(business_status == StoreBusinessStatus.PREPARING),
                 )
+                brand = (
+                    require_corporation_brand(uow, data.brand_id, corporation_id)
+                    if data.brand_id is not None
+                    else None
+                )
                 uow.set_audit(audit)
                 snapshot = uow.stores.add(store.id, event)
+                if brand is not None:
+                    assignment = StoreBrandAssignment(
+                        StoreBrandAssignmentId(self._id_generator.new_id()),
+                        store.id,
+                        StoreBrandName(brand.name),
+                        EffectiveDateRange(effective_from),
+                        now,
+                        catalog_brand_id=brand.id,
+                    )
+                    uow.brands.add(assignment)
+                    uow.brand_catalog.link(assignment.id.value, brand.id)
                 uow.commit()
             return to_store_item(snapshot)
         except DomainError as exc:

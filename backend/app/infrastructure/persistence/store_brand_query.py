@@ -5,10 +5,19 @@ from datetime import UTC, date
 from sqlalchemy import Engine, func, or_, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
+from app.application.store.contracts import CorporationStoreBrandItem
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreBrandAssignment
+from app.domain.store.exceptions import StoreOperatorCorporationNotFoundError
 from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
 from app.domain.store.value_objects import StoreBrandAssignmentRevision
+from app.infrastructure.persistence.database import (
+    corporation_store_brands_table as brands,
+)
+from app.infrastructure.persistence.database import (
+    corporations_table,
+    stores_table,
+)
 from app.infrastructure.persistence.database import (
     store_brand_assignment_revisions_table as revs,
 )
@@ -16,7 +25,7 @@ from app.infrastructure.persistence.database import (
     store_brand_assignments_table as assigns,
 )
 from app.infrastructure.persistence.database import (
-    stores_table,
+    store_brand_catalog_links_table as links,
 )
 from app.infrastructure.persistence.store_brand_repository import (
     row_to_brand_revision,
@@ -30,6 +39,26 @@ class SqlAlchemyStoreBrandQueryGateway:
 
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
+
+    def list_corporation_brands(self, corporation_id: str) -> tuple[CorporationStoreBrandItem, ...]:
+        """法人が登録した屋号を名前順に返す。"""
+        with self._engine.connect() as connection:
+            if (
+                connection.scalar(
+                    select(corporations_table.c.id).where(corporations_table.c.id == corporation_id)
+                )
+                is None
+            ):
+                raise StoreOperatorCorporationNotFoundError(corporation_id)
+            rows = connection.execute(
+                select(brands)
+                .where(brands.c.corporation_id == corporation_id)
+                .order_by(brands.c.name)
+            ).mappings()
+            return tuple(
+                CorporationStoreBrandItem(str(row["id"]), corporation_id, str(row["name"]))
+                for row in rows
+            )
 
     def store_exists(self, store_id: StoreId) -> bool:
         """対象店舗が存在するかを返す。"""
@@ -63,8 +92,13 @@ class SqlAlchemyStoreBrandQueryGateway:
                 revs.c.recorded_at,
                 revs.c.evidence,
                 revs.c.recorded_by,
+                links.c.catalog_brand_id,
             )
-            .select_from(assigns.join(revs, revs.c.assignment_id == assigns.c.id))
+            .select_from(
+                assigns.join(revs, revs.c.assignment_id == assigns.c.id).outerjoin(
+                    links, links.c.assignment_id == assigns.c.id
+                )
+            )
             .join(
                 ranked,
                 (ranked.c.assignment_id == revs.c.assignment_id)
@@ -100,8 +134,12 @@ class SqlAlchemyStoreBrandQueryGateway:
     ) -> tuple[tuple[StoreBrandAssignmentRevision, AuditMetadata], ...]:
         """指定屋号割当の改訂履歴と監査メタデータを記録日時昇順で返す。"""
         stmt = (
-            select(revs)
-            .select_from(assigns.join(revs, revs.c.assignment_id == assigns.c.id))
+            select(revs, links.c.catalog_brand_id)
+            .select_from(
+                assigns.join(revs, revs.c.assignment_id == assigns.c.id).outerjoin(
+                    links, links.c.assignment_id == assigns.c.id
+                )
+            )
             .where(assigns.c.store_id == store_id.value, assigns.c.id == assignment_id.value)
             .order_by(revs.c.recorded_at.asc())
         )

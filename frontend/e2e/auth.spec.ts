@@ -86,9 +86,10 @@ function resetAuthAndCorporationTables(): void {
         "with engine.begin() as conn:",
         "    existing = set(inspect(conn).get_table_names())",
         "    store_tables = ('insurance_designation_revisions', 'facility_license_revisions',",
-        "                    'store_operation_revisions', 'store_brand_assignment_revisions',",
+        "                    'store_operation_revisions', 'store_brand_catalog_links',",
+        "                    'store_brand_assignment_revisions',",
         "                    'store_brand_assignments', 'store_location_revisions', 'store_locations',",
-        "                    'store_events', 'stores')",
+        "                    'store_events', 'stores', 'corporation_store_brands')",
         "    auth_tables = ('auth_refresh_sessions', 'auth_role_assignments', 'auth_users')",
         "    corp_tables = ('corporate_relation_revisions', 'corporate_relations',",
         "                   'corporation_history', 'corporations')",
@@ -344,6 +345,11 @@ test.describe
       };
       const firstOperatorId = await registerOperator("店舗の開設者A");
       const secondOperatorId = await registerOperator("店舗の開設者B");
+      const secondBrand = await page.request.post(
+        `/api/corporations/${secondOperatorId}/store-brands`,
+        { headers: { "X-Requested-With": "XMLHttpRequest" }, data: { name: "ひかり中央" } },
+      );
+      expect(secondBrand.status()).toBe(201);
       const unrelatedStore = await page.request.post("/api/stores", {
         headers: { "X-Requested-With": "XMLHttpRequest" },
         data: { name: "みどり薬局", corporation_id: secondOperatorId },
@@ -355,10 +361,17 @@ test.describe
       await page.goto("/vendor/stores/new");
       await page.waitForURL("**/vendor/corporations");
       await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
+      await page.getByRole("tab", { name: "屋号" }).click();
+      await page.getByRole("textbox", { name: "屋号", exact: true }).fill("ひかり本店");
+      await page.getByRole("button", { name: "屋号を登録" }).click();
+      await expect(page.getByRole("list", { name: "登録済みの屋号" })).toContainText("ひかり本店");
       await page.getByRole("link", { name: "新規店舗登録" }).click();
       await page.waitForURL(`**/vendor/corporations/${firstOperatorId}/stores/new`);
       await expect(page.getByText("開設者　店舗の開設者A")).toBeVisible();
       await expect(page.getByRole("combobox", { name: "開設者", exact: true })).toHaveCount(0);
+      await page.getByRole("combobox", { name: "屋号", exact: true }).click();
+      await expect(page.getByRole("option", { name: "ひかり中央" })).toHaveCount(0);
+      await page.getByRole("option", { name: "ひかり本店" }).click();
       await page.getByRole("textbox", { name: "店舗名" }).fill("ひかり薬局本店");
       await page.getByRole("radio", { name: "営業中", exact: true }).click();
       await expect(page.getByLabel("登録日", { exact: true })).toBeHidden();
@@ -407,15 +420,12 @@ test.describe
 
       await page.getByRole("tab", { name: "屋号" }).click();
       const brand = page.getByRole("form", { name: "屋号" });
-      await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり本店");
-      await brand.getByText("日付を指定（省略時は当日）").click();
-      await brand.getByLabel("屋号の適用開始日").fill("2025-02-01");
-      await brand.getByRole("button", { name: "屋号を登録" }).click();
       await expect(brand.getByText(/現在:.*ひかり本店/)).toBeVisible();
       await expect(brand.getByLabel("屋号の切替日")).toBeHidden();
-      await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり中央");
       await brand.getByText("日付を指定（省略時は当日）").click();
       await brand.getByLabel("屋号の切替日").fill("2025-04-01");
+      await brand.getByRole("combobox", { name: "新しい屋号" }).click();
+      await page.getByRole("option", { name: "ひかり中央" }).click();
       await brand.getByRole("button", { name: "屋号を変更" }).click();
       await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
 
@@ -466,6 +476,8 @@ test.describe
       await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
       await page.getByRole("link", { name: "新規店舗登録" }).click();
       await expect(page.getByLabel("登録日", { exact: true })).toBeHidden();
+      await page.getByRole("combobox", { name: "屋号", exact: true }).click();
+      await page.getByRole("option", { name: "ひかり本店" }).click();
       await page.getByRole("textbox", { name: "店舗名" }).fill("当日登録の薬局");
       const created = page.waitForResponse(
         (response) =>

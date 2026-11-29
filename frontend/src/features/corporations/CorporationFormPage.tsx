@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
@@ -117,6 +117,7 @@ export interface CorporationFormPageProps {
   mode: "create" | "edit";
   currentUser: AuthUser;
   initialCorporation?: Corporation;
+  brandManagement?: ReactNode;
   isSubmitting: boolean;
   submitErrorMessage: string | null;
   submitUserFacingError: ApiUserFacingError | null;
@@ -179,6 +180,7 @@ export function CorporationFormPage({
   mode,
   currentUser,
   initialCorporation,
+  brandManagement,
   isSubmitting,
   submitErrorMessage,
   submitUserFacingError,
@@ -626,6 +628,9 @@ export function CorporationFormPage({
             label: "基本情報",
             content: basicFormContent,
           },
+          ...(brandManagement
+            ? [{ value: "brands", label: "屋号", content: brandManagement }]
+            : []),
           {
             value: "history",
             label: "変更履歴",

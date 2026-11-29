@@ -5,7 +5,12 @@ from types import TracebackType
 from typing import Protocol
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
-from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
+from app.application.store.contracts import (
+    CorporationStoreBrandItem,
+    ListStoresQuery,
+    StoreItem,
+    StoreListResult,
+)
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import StoreBrandAssignment, StoreLocation
 from app.domain.store.history import StoreHistory
@@ -26,6 +31,18 @@ class OperatorCorporationLookup(Protocol):
         ...
 
 
+class CorporationStoreBrandRepository(Protocol):
+    """法人別の屋号とその店舗割当を操作する。"""
+
+    def get(self, brand_id: str) -> CorporationStoreBrandItem | None: ...
+
+    def add(self, brand: CorporationStoreBrandItem) -> None: ...
+
+    def link(self, assignment_id: str, brand_id: str) -> None: ...
+
+    def linked_brand_id(self, assignment_id: str) -> str | None: ...
+
+
 class StoreUnitOfWork(Protocol):
     """店舗更新の原子性境界を表す Unit of Work 契約。"""
 
@@ -33,6 +50,12 @@ class StoreUnitOfWork(Protocol):
     def stores(self) -> StoreRepository:
         """同一トランザクション内の店舗リポジトリを返す。"""
         ...
+
+    @property
+    def brands(self) -> StoreBrandAssignmentRepository: ...
+
+    @property
+    def brand_catalog(self) -> CorporationStoreBrandRepository: ...
 
     @property
     def corporation_lookup(self) -> OperatorCorporationLookup:
@@ -109,11 +132,6 @@ class StoreLocationUnitOfWorkFactory(Protocol):
 class StoreBrandUnitOfWork(StoreUnitOfWork, Protocol):
     """店舗と屋号割当の更新を同一トランザクション境界に置く。"""
 
-    @property
-    def brands(self) -> StoreBrandAssignmentRepository:
-        """同一トランザクション内の屋号割当リポジトリを返す。"""
-        ...
-
     def __enter__(self) -> StoreBrandUnitOfWork: ...
 
 
@@ -149,6 +167,10 @@ class StoreLocationQueryGateway(Protocol):
 
 class StoreBrandQueryGateway(Protocol):
     """店舗屋号の参照・時点照会・履歴取得を担うクエリゲートウェイ。"""
+
+    def list_corporation_brands(
+        self, corporation_id: str
+    ) -> tuple[CorporationStoreBrandItem, ...]: ...
 
     def store_exists(self, store_id: StoreId) -> bool:
         """対象店舗が存在するかを返す。"""

@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.corporate.contracts import (
@@ -12,9 +12,16 @@ from app.application.corporate.contracts import (
     CorporationQueryPort,
 )
 from app.application.foundation.errors import ApplicationValidationError
+from app.application.store.contracts import (
+    CorporationStoreBrandItem,
+    StoreBrandCommandPort,
+    StoreBrandQueryPort,
+)
 from app.presentation.dependencies import (
     get_corporation_commands,
     get_corporation_queries,
+    get_store_brand_commands,
+    get_store_brand_queries,
     require_vendor_user,
     verify_csrf_origin,
 )
@@ -52,6 +59,36 @@ router = APIRouter(
         403: {"model": ErrorResponse},
     },
 )
+
+
+class CorporationStoreBrandRequest(BaseModel):
+    """法人に登録する屋号。"""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.get("/{corporation_id}/store-brands")
+def list_corporation_store_brands(
+    corporation_id: str,
+    queries: Annotated[StoreBrandQueryPort, Depends(get_store_brand_queries)],
+) -> tuple[CorporationStoreBrandItem, ...]:
+    """店舗登録に使う法人の屋号を返す。"""
+    return queries.list_corporation_brands(corporation_id)
+
+
+@router.post(
+    "/{corporation_id}/store-brands",
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+def register_corporation_store_brand(
+    corporation_id: str,
+    body: CorporationStoreBrandRequest,
+    commands: Annotated[StoreBrandCommandPort, Depends(get_store_brand_commands)],
+) -> CorporationStoreBrandItem:
+    """法人に店舗用の屋号を登録する。"""
+    return commands.register_corporation_brand(corporation_id, body.name)
 
 
 @router.get("", response_model=CorporationListResponse)

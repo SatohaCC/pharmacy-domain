@@ -9,13 +9,21 @@ import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { fetchCorporationAt, fetchCorporations } from "@/features/corporations/api";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
+import { useCorporationStoreBrands } from "@/features/corporations/useCorporationStoreBrands";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { createStore, fetchStoreForEdit, fetchStores, saveStoreEdit } from "./api";
+import {
+  createStore,
+  fetchStore,
+  fetchStoreBrandAt,
+  fetchStoreForEdit,
+  fetchStores,
+  saveStoreEdit,
+} from "./api";
 import { StoreDetailTabs } from "./StoreDetailTabs";
 import { StoreCreateForm, StoreEditForm } from "./StoreForms";
 import { StoreList } from "./StoreList";
@@ -119,19 +127,34 @@ function StoreCreateContent({ corporationId, userId }: { corporationId: string; 
     invalidateKeys: [storeQueryKey(userId)],
     onSuccess: (store) => router.push(`/vendor/stores/${encodeURIComponent(store.id)}/edit`),
   });
-  const expired = useRedirectOnSessionExpiry(query.error, create.error);
+  const brands = useCorporationStoreBrands(userId, corporationId);
+  const expired = useRedirectOnSessionExpiry(query.error, brands.error, create.error);
   if (expired) return null;
-  if (query.isLoading) return <Spinner label="開設者を読み込み中…" showLabel />;
-  if (query.errorMessage || !query.data) {
+  if (query.isLoading || brands.isLoading)
+    return <Spinner label="店舗登録情報を読み込み中…" showLabel />;
+  if (query.errorMessage || !query.data || brands.errorMessage || !brands.data) {
     return (
-      <Alert tone="error" action={<Button onClick={() => void query.refetch()}>再試行</Button>}>
-        {query.errorMessage ?? "開設者を取得できませんでした。"}
+      <Alert
+        tone="error"
+        action={
+          <Button
+            onClick={() => {
+              query.refetch();
+              brands.refetch();
+            }}
+          >
+            再試行
+          </Button>
+        }
+      >
+        {query.errorMessage ?? brands.errorMessage ?? "店舗登録情報を取得できませんでした。"}
       </Alert>
     );
   }
   return (
     <StoreCreateForm
       corporation={query.data}
+      brands={brands.data.map((brand) => ({ value: brand.id, label: brand.name }))}
       pending={create.isPending}
       error={create.errorMessage}
       onCreate={(input) => create.mutate(input)}
@@ -141,20 +164,44 @@ function StoreCreateContent({ corporationId, userId }: { corporationId: string; 
 
 function StoreEditContent({ id, userId }: { id: string; userId: string }) {
   const day = formatBusinessDateInTokyo();
+  const [brandDate, setBrandDate] = useState("");
   const { query: operators, choices } = useStoreOperators(userId);
   const query = useAppQuery({
     queryKey: [...storeQueryKey(userId), "detail", id, day],
     queryFn: ({ signal }) => fetchStoreForEdit(id, day, signal),
     retry: false,
   });
+  const historicalBrand = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "brand-date", id, brandDate],
+    queryFn: async ({ signal }) => {
+      const [store, brand] = await Promise.all([
+        fetchStore(id, signal, brandDate),
+        fetchStoreBrandAt(id, brandDate, signal),
+      ]);
+      return { store, brand };
+    },
+    enabled: Boolean(brandDate),
+    retry: false,
+  });
+  const brandContext = brandDate ? historicalBrand.data : query.data;
+  const brandCatalog = useCorporationStoreBrands(userId, brandContext?.store.corporation_id ?? "");
   const save = useAppMutation({
     mutationFn: async (input: StoreEditAction) => {
       await saveStoreEdit(id, input);
       return true;
     },
     invalidateKeys: [storeQueryKey(userId)],
+    onSuccess: (_, action) => {
+      if (action.kind === "register-brand" || action.kind === "switch-brand") setBrandDate("");
+    },
   });
-  const expired = useRedirectOnSessionExpiry(query.error, operators.error, save.error);
+  const expired = useRedirectOnSessionExpiry(
+    query.error,
+    operators.error,
+    historicalBrand.error,
+    brandCatalog.error,
+    save.error,
+  );
   if (expired) return null;
   if (query.isLoading || operators.isLoading)
     return <Spinner label="店舗情報を読み込み中…" showLabel />;
@@ -186,6 +233,12 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
       {...storeForEdit}
       section={section}
       corporations={choices}
+      brand={section === "brand" ? (brandContext?.brand ?? null) : storeForEdit.brand}
+      brandOptions={brandCatalog.data?.map((brand) => ({ value: brand.id, label: brand.name }))}
+      brandDate={brandDate}
+      onBrandDateChange={setBrandDate}
+      brandCatalogLoading={historicalBrand.isFetching || brandCatalog.isFetching}
+      brandCatalogError={historicalBrand.errorMessage ?? brandCatalog.errorMessage}
       pending={save.isPending || query.isFetching || Boolean(error)}
       onSave={(input) => save.mutate(input)}
     />

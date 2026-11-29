@@ -59,6 +59,7 @@ def to_register_store_input(
         effective_from=dto.effective_from,
         evidence=dto.evidence,
         recorded_by=recorded_by,
+        brand_id=dto.brand_id,
     )
 
 
@@ -257,6 +258,7 @@ def to_register_store_brand_input(
     """店舗屋号登録 DTO をアプリケーション入力へ変換する。"""
     return RegisterStoreBrandInput(
         brand_name=dto.brand_name,
+        brand_id=dto.brand_id,
         valid_from=dto.valid_from,
         valid_to=dto.valid_to,
         evidence=dto.evidence,
@@ -270,6 +272,7 @@ def to_switch_store_brand_input(
     """店舗屋号切替 DTO をアプリケーション入力へ変換する。"""
     return SwitchStoreBrandInput(
         brand_name=dto.brand_name,
+        brand_id=dto.brand_id,
         effective_date=dto.effective_date,
         evidence=dto.evidence,
         recorded_by=recorded_by,
@@ -293,6 +296,7 @@ def to_store_brand_response(item: StoreBrandAssignmentItem) -> StoreBrandAssignm
         id=item.id,
         store_id=item.store_id,
         brand_name=item.brand_name,
+        catalog_brand_id=item.catalog_brand_id,
         valid_from=item.valid_from,
         valid_to=item.valid_to,
         evidence=item.evidence,
