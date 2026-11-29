@@ -35,7 +35,7 @@ const exceptionOptions = [
 ] as const;
 const weekdays = ["月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"];
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const telephonePattern = /^\+?[0-9]+(?:-[0-9]+)+$/;
+const telephonePattern = /^(?:0[0-9]*|\+81-[1-9][0-9]*)(?:-[0-9]+)+$/;
 const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 type Interval = Schedule["weekly"][number]["intervals"][number];
 type IntervalRow = Interval & { id: string };
@@ -49,6 +49,18 @@ type ScheduleDraft = {
   rotations: DateRow[];
 };
 type Acknowledged<T> = { previousRevision: string | undefined; data: T };
+
+function telephoneError(value: string | undefined, label: string): string | undefined {
+  if (!value) return undefined;
+  if (!telephonePattern.test(value)) {
+    return `${label}をハイフンで区切って入力してください。`;
+  }
+  const domestic = value.replace(/^\+81-/, "0").replaceAll("-", "");
+  const expectedLength = /^0[5-9]0/.test(domestic) ? 11 : 10;
+  if (domestic.length !== expectedLength) {
+    return `${label}は国内表記で${expectedLength}桁です。`;
+  }
+}
 
 function toRows(intervals: Interval[] = []): IntervalRow[] {
   return intervals.map((item, index) => ({ ...item, id: String(index) }));
@@ -232,15 +244,8 @@ export function StoreOperatingHours({
       : operations.schedule?.data;
   const sourceRows = scheduleRows(schedule);
   const { weekly, exceptions, rotations } = scheduleDraft ?? sourceRows;
-  const phoneError =
-    contactDraft.phone &&
-    (contactDraft.phone.length < 4 || !telephonePattern.test(contactDraft.phone))
-      ? "電話番号をハイフンで区切って入力してください。"
-      : undefined;
-  const faxError =
-    contactDraft.fax && (contactDraft.fax.length < 4 || !telephonePattern.test(contactDraft.fax))
-      ? "FAX番号をハイフンで区切って入力してください。"
-      : undefined;
+  const phoneError = telephoneError(contactDraft.phone, "電話番号");
+  const faxError = telephoneError(contactDraft.fax, "FAX番号");
   const emailError =
     contactDraft.email && !emailPattern.test(contactDraft.email)
       ? "メールアドレスの形式を確認してください。"

@@ -85,12 +85,22 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
     ),
   ).toBeVisible();
   expect(save).toBeDisabled();
+  fireEvent.input(phone, { target: { value: "090-1234-567" } });
+  expect(
+    within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
+      "電話番号は国内表記で11桁です。",
+    ),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
   await user.clear(phone);
   await user.type(phone, "03-1234-5678");
   expect(phone).not.toHaveAttribute("aria-invalid", "true");
   expect(save).toBeEnabled();
   const fax = screen.getByLabelText("FAX番号");
   fireEvent.input(fax, { target: { value: "03 1234 5678" } });
+  expect(fax).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(fax, { target: { value: "03-1234-567" } });
   expect(fax).toHaveAttribute("aria-invalid", "true");
   expect(save).toBeDisabled();
   fireEvent.input(fax, { target: { value: "" } });
