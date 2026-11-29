@@ -75,7 +75,7 @@ def to_store_history_item(
         store=to_store_item(snapshot),
         valid_from=snapshot.period.valid_from,
         valid_to=snapshot.period.valid_to,
-        recorded_at=snapshot.updated_at.value.astimezone(UTC),
+        recorded_at=snapshot.event_recorded_at.value.astimezone(UTC),
         kind=snapshot.kind.value,
         evidence=audit.evidence,
         recorded_by=audit.recorded_by,

@@ -1,5 +1,6 @@
 """店舗アプリケーションサービス（StoreCommandService）の単体テスト。"""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from types import TracebackType
 
@@ -18,6 +19,14 @@ from app.application.store.contracts import (
     TransferStoreCorporationInput,
 )
 from app.domain.store import PharmacyStore, StoreId
+from app.domain.store.history import StoreHistory
+from app.domain.store.value_objects import (
+    StoreChangeEvent,
+    StoreChangeKind,
+    StoreRegistered,
+    StoreSnapshot,
+    StoreUpdateEvent,
+)
 
 
 class _FakeClock:
@@ -44,18 +53,54 @@ class _FakeCorpLookup:
 
 class _FakeStoreRepo:
     def __init__(self) -> None:
-        self.stores: dict[str, PharmacyStore] = {}
+        self.events: dict[StoreId, tuple[StoreChangeEvent, ...]] = {}
+        self.stores: dict[StoreId, PharmacyStore] = {}
 
-    def add(self, store: PharmacyStore, *, as_of_today: date) -> None:
-        _ = as_of_today
-        self.stores[store.id.value] = store
+    def add(self, store_id: StoreId, event: StoreRegistered) -> StoreSnapshot:
+        self.events[store_id] = (event,)
+        snapshot = self.history(store_id).snapshot_at(event.effective_date)
+        assert snapshot is not None
+        self.stores[store_id] = self._to_store(snapshot)
+        return snapshot
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
-        return self.stores.get(store_id.value)
+        return self.stores.get(store_id)
 
-    def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
-        _ = as_of_today
-        self.stores[store.id.value] = store
+    def get_at(self, store_id: StoreId, as_of: date) -> PharmacyStore | None:
+        snapshot = self.history(store_id).snapshot_at(as_of)
+        return self._to_store(snapshot) if snapshot else None
+
+    def latest_effective_date(self, store_id: StoreId, kind: StoreChangeKind) -> date:
+        return max(
+            event.effective_date
+            for event in self.events[store_id]
+            if event.kind in (StoreChangeKind.REGISTRATION, kind)
+        )
+
+    def save(
+        self, store_id: StoreId, event: StoreUpdateEvent, *, as_of_today: date
+    ) -> StoreSnapshot:
+        self.events[store_id] = (*self.events[store_id], event)
+        snapshot = self.history(store_id).snapshot_at(as_of_today)
+        assert snapshot is not None
+        snapshot = replace(snapshot, updated_at=event.recorded_at)
+        self.stores[store_id] = self._to_store(snapshot)
+        return snapshot
+
+    def history(self, store_id: StoreId) -> StoreHistory:
+        return StoreHistory(id=store_id, events=self.events[store_id])
+
+    @staticmethod
+    def _to_store(snapshot: StoreSnapshot) -> PharmacyStore:
+        return PharmacyStore(
+            id=snapshot.store_id,
+            name=snapshot.name,
+            corporation_id=snapshot.corporation_id,
+            business_status=snapshot.business_status,
+            system_input_status=snapshot.system_input_status,
+            created_at=snapshot.created_at,
+            updated_at=snapshot.updated_at,
+        )
 
 
 class _FakeUoW:
@@ -162,9 +207,7 @@ def test_transfer_corporation_requires_active_target_corporation() -> None:
         ),
     )
     assert transferred.corporation_id == "corp-b"
-    aggregate = stores.get(StoreId(created.id))
-    assert aggregate is not None
-    periods = aggregate.corporation_periods()
+    periods = stores.history(StoreId(created.id)).corporation_periods()
     assert len(periods) == 2
     assert periods[0].period.valid_to == date(2026, 11, 1)
     assert periods[1].corporation_id.value == "corp-b"
@@ -208,9 +251,8 @@ def test_backdated_rename_does_not_overwrite_latest_name_or_allow_before_registr
         RenameStoreInput(name="二月改称名", effective_date=date(2026, 2, 1)),
     )
     assert current_after_backdated.name == "三月改称名"
-    aggregate = stores.get(StoreId(created.id))
-    assert aggregate is not None
-    feb_15 = aggregate.snapshot_at(date(2026, 2, 15))
+    assert current_after_backdated.business_status == "open"
+    feb_15 = stores.history(StoreId(created.id)).snapshot_at(date(2026, 2, 15))
     assert feb_15 is not None
     assert feb_15.name.value == "二月改称名"
     assert feb_15.business_status.value == "preparing"

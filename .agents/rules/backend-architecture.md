@@ -21,9 +21,9 @@
 
 ## 3. 集約・履歴・コンテキスト境界の規約
 
-- **履歴・バイテンポラル集約の統一構成**: 履歴またはバイテンポラル管理を持つ集約（`Corporation`・`CorporateRelation`・`PharmacyStore` 等）は別 `history.py` に分離せず、集約ルートが追記型のイベント列または改訂列（`events` / `revisions`）を単一の真実源として所有し、`snapshot_at` / `current_snapshot` で投影する。
+- **履歴を持つ集約**: 集約は変更の可否と状態遷移を所有する。履歴を正本とし、集約が履歴列を持つ方式と、必要な時点の状態や直近の変更日を取得して判断する方式を選べる。後者では通常取得に現在投影を使う。バイテンポラル管理では効力日と記録日時を指定して時点照会できるようにする。
 - **追記専用（append-only）の徹底**: 履歴・改訂テーブルの過去行（`valid_to`・`recorded_at` 等）を上書き更新しない。期間終了や訂正も新規行の追記で表現する。
-- **集約単位の永続化**: `Repository` は集約単位の `add` / `get` / `save` で契約し、現在投影テーブルの更新と未保存履歴の差分追記を同一 `UnitOfWork` トランザクション内で行う。
+- **集約単位の永続化**: Repository は集約単位で操作し、現在投影の更新と未保存履歴の追記を同じ UnitOfWork トランザクションで行う。競合時にはロックまたは更新前の版の照合により、変更判断と保存を通じて整合性を守る。
 - **コンテキスト間参照**: 他コンテキストの `domain` からは所有元の公開 ID（`identifiers.py`、例: `store` → `app.domain.corporate.identifiers.CorporationId`）のみ直接参照可とし、エンティティ・リポジトリ・VO 等への直接依存は禁止する。別概念として切り離す場合（例: `auth` の `TenantId`）のみ自コンテキスト固有の ID 型を定義し、データ照会・連携は Application 層 Port を介して行う。
 - **時刻・ID 生成**: `app/domain/**`・`app/application/**` では `datetime.now` / `date.today` / `uuid.uuid4` を直接呼ばず、`Clock` / `IdGenerator` Port または明示引数を使う（Ruff `TID251` 準拠）。
 

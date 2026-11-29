@@ -7,7 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import Engine, event, text
 
 from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
@@ -86,7 +86,7 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         created = client.post(
             "/api/stores",
             json={
-                "name": "さくら薬局 本店",
+                "name": "  さくら薬局 本店  ",
                 "corporation_id": corp_a_id,
                 "business_status": "preparing",
                 "system_input_status": "enabled",
@@ -97,6 +97,7 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert created.status_code == 201
         store_id = created.json()["id"]
         assert created.json()["corporation_id"] == corp_a_id
+        assert created.json()["name"] == "さくら薬局 本店"
 
         opened = client.patch(
             f"/api/stores/{store_id}/business-status",
@@ -109,10 +110,16 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert opened.status_code == 200
         assert opened.json()["business_status"] == "open"
 
+        invalid_name = client.patch(
+            f"/api/stores/{store_id}/name",
+            json={"name": "薬局\n本店"},
+        )
+        assert invalid_name.status_code == 422
+
         renamed = client.patch(
             f"/api/stores/{store_id}/name",
             json={
-                "name": "さくら薬局 東京本店",
+                "name": "  さくら薬局 東京本店  ",
                 "effective_date": "2026-04-01",
                 "evidence": "名称変更",
             },
@@ -163,10 +170,47 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert corps_before.status_code == 200
         assert [c["corporation_id"] for c in corps_before.json()] == [corp_a_id]
 
-        listed = client.get("/api/stores", params={"corporation_id": corp_b_id, "q": "東京"})
+        selected_history_columns: list[str] = []
+
+        def record_event_selects(
+            _conn: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            if "store_events.kind" in statement:
+                selected_history_columns.append(statement)
+
+        event.listen(Engine, "before_cursor_execute", record_event_selects)
+        try:
+            current = client.get(f"/api/stores/{store_id}")
+            listed = client.get("/api/stores", params={"corporation_id": corp_b_id, "q": "東京"})
+        finally:
+            event.remove(Engine, "before_cursor_execute", record_event_selects)
+
+        assert current.status_code == 200
+        assert current.json()["valid_from"] == "2026-05-01"
+        assert current.json()["valid_to"] is None
         assert listed.status_code == 200
         assert listed.json()["total"] == 1
         assert listed.json()["items"][0]["id"] == store_id
+        assert listed.json()["items"][0]["valid_from"] == "2026-05-01"
+        assert selected_history_columns == []
+
+        returned_to_a = client.patch(
+            f"/api/stores/{store_id}/corporation",
+            json={"corporation_id": corp_a_id, "effective_date": "2026-06-01"},
+        )
+        periods_after_return = client.get(f"/api/stores/{store_id}/corporations")
+
+        assert returned_to_a.status_code == 200
+        assert returned_to_a.json()["corporation_id"] == corp_a_id
+        assert periods_after_return.status_code == 200
+        assert [
+            (period["corporation_id"], period["valid_to"]) for period in periods_after_return.json()
+        ] == [(corp_a_id, "2026-05-01"), (corp_b_id, "2026-06-01"), (corp_a_id, None)]
 
 
 def test_stores_api_requires_vendor_auth_and_csrf(

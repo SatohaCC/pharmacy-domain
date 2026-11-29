@@ -191,13 +191,13 @@ class StoreCorporationChanged:
         return StoreChangeKind.CORPORATION_CHANGE
 
 
-type StoreChangeEvent = (
-    StoreRegistered
-    | StoreRenamed
+type StoreUpdateEvent = (
+    StoreRenamed
     | StoreBusinessStatusChanged
     | StoreSystemInputStatusChanged
     | StoreCorporationChanged
 )
+type StoreChangeEvent = StoreRegistered | StoreUpdateEvent
 
 
 @dataclass(frozen=True, slots=True)
