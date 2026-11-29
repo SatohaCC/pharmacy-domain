@@ -8,9 +8,14 @@ from app.application.foundation.audit import AuditMetadata
 from app.application.store.facility_license_ports import AuditedFacilityLicense
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.facility_licenses import FacilityLicense, FacilityLicenseKind
+from app.domain.store.entities import (
+    FacilityLicense,
+)
 from app.domain.store.identifiers import FacilityLicenseId, StoreId
-from app.domain.store.value_objects import StoreChangeKind
+from app.domain.store.value_objects import (
+    FacilityLicenseKind,
+    StoreChangeKind,
+)
 from app.infrastructure.persistence.database import (
     facility_license_revisions_table,
     store_events_table,

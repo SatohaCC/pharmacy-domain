@@ -1,5 +1,6 @@
 """店舗コンテキストの Domain Primitive。"""
 
+import re
 from dataclasses import dataclass
 
 from app.domain.foundation.exceptions import DomainValidationError
@@ -112,3 +113,29 @@ class StoreBrandName(NonEmptyString):
             field="brand_name",
             label="屋号・ブランド名",
         )
+
+
+@dataclass(frozen=True, slots=True)
+class InsurancePharmacyCode:
+    """先頭ゼロを保持する都道府県・点数表区分・機関コード。"""
+
+    prefecture: str
+    fee_schedule: str
+    institution: str
+
+    def __post_init__(self) -> None:
+        for name, value, length in (
+            ("prefecture", self.prefecture, 2),
+            ("fee_schedule", self.fee_schedule, 1),
+            ("institution", self.institution, 7),
+        ):
+            if re.fullmatch(rf"[0-9]{{{length}}}", value) is None:
+                raise DomainValidationError(
+                    "保険薬局コードの各区分を所定の桁数の数字で指定してください。",
+                    details={"field": name, "length": length},
+                )
+
+    @property
+    def value(self) -> str:
+        """レセプト等に渡す10桁コードを返す。"""
+        return self.prefecture + self.fee_schedule + self.institution

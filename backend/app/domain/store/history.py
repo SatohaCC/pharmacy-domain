@@ -1,6 +1,6 @@
 """店舗の追記履歴から指定時点の状態を復元する。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date
 
 from app.domain.foundation.exceptions import DomainValidationError
@@ -14,10 +14,13 @@ from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreBusinessStatusChanged,
     StoreChangeEvent,
+    StoreContact,
     StoreCorporationChanged,
     StoreCorporationPeriod,
+    StorePostings,
     StoreRegistered,
     StoreRenamed,
+    StoreSchedule,
     StoreSnapshot,
     StoreSystemInputStatusChanged,
 )
@@ -194,3 +197,15 @@ def _recorded_events(
         return events
     cutoff = recorded_as_of.value.astimezone(UTC)
     return tuple(event for event in events if event.recorded_at.value.astimezone(UTC) <= cutoff)
+
+
+type StoreOperationData = StoreContact | StoreSchedule | StorePostings
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperationRevision[T: StoreOperationData]:
+    """連絡先・営業日時・掲示のいずれか一つの、効力日付き追記改訂。"""
+
+    valid_from: date
+    recorded_at: AwareDatetime
+    data: T = field(repr=False)

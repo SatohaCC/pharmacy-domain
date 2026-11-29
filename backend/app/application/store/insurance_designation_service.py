@@ -29,18 +29,24 @@ from app.application.store.operation_mappers import to_interval_data
 from app.domain.foundation.exceptions import DomainError, DomainNotFoundError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import (
+    InsuranceDesignation,
+)
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreNotFoundError,
 )
-from app.domain.store.facility_licenses import narcotics_retail_number
 from app.domain.store.identifiers import InsuranceDesignationId, StoreId
-from app.domain.store.insurance_designations import (
-    InsuranceDesignation,
+from app.domain.store.primitives import (
     InsurancePharmacyCode,
+)
+from app.domain.store.services import (
+    narcotics_retail_number,
     switch_insurance_designation,
 )
-from app.domain.store.operations import StoreSchedule
+from app.domain.store.value_objects import (
+    StoreSchedule,
+)
 
 type _DesignationChange = Callable[
     [InsuranceDesignation, tuple[InsuranceDesignation, ...], AwareDatetime, AwareDatetime],

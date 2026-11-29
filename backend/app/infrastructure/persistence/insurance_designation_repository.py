@@ -12,9 +12,16 @@ from app.application.store.insurance_designation_ports import (
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import (
+    InsuranceDesignation,
+)
 from app.domain.store.identifiers import InsuranceDesignationId, StoreId
-from app.domain.store.insurance_designations import InsuranceDesignation, InsurancePharmacyCode
-from app.domain.store.operations import StoreSchedule
+from app.domain.store.primitives import (
+    InsurancePharmacyCode,
+)
+from app.domain.store.value_objects import (
+    StoreSchedule,
+)
 from app.infrastructure.persistence.database import insurance_designation_revisions_table
 from app.infrastructure.persistence.facility_license_repository import (
     SqlAlchemyFacilityLicenseRepository,

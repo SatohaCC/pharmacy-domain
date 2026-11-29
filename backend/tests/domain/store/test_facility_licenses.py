@@ -8,13 +8,17 @@ import pytest
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.facility_licenses import (
+from app.domain.store.entities import (
     FacilityLicense,
-    FacilityLicenseKind,
+)
+from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.services import (
     narcotics_retail_number,
     validate_license_period,
 )
-from app.domain.store.identifiers import FacilityLicenseId, StoreId
+from app.domain.store.value_objects import (
+    FacilityLicenseKind,
+)
 
 _STORE = StoreId("store-1")
 _START = date(2026, 1, 1)

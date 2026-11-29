@@ -24,7 +24,12 @@ from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.identifiers import StoreId
-from app.domain.store.operations import JAPAN_TIME, StoreContact, StorePostings, StoreSchedule
+from app.domain.store.value_objects import (
+    JAPAN_TIME,
+    StoreContact,
+    StorePostings,
+    StoreSchedule,
+)
 
 
 class StoreOperationQueryService:

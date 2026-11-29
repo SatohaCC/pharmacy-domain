@@ -15,8 +15,13 @@ from app.application.store.insurance_designation_service import InsuranceDesigna
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import (
+    InsuranceDesignation,
+)
 from app.domain.store.identifiers import InsuranceDesignationId, StoreId
-from app.domain.store.insurance_designations import InsuranceDesignation, InsurancePharmacyCode
+from app.domain.store.primitives import (
+    InsurancePharmacyCode,
+)
 
 _NOW = datetime(2026, 2, 10, tzinfo=UTC)
 
