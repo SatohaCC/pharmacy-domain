@@ -1,0 +1,193 @@
+"""店舗の追記履歴から指定時点の状態を復元する。"""
+
+from dataclasses import dataclass
+from datetime import UTC, date
+
+from app.domain.foundation.exceptions import DomainValidationError
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.exceptions import (
+    InvalidStoreTransitionError,
+    InvalidStoreUpdateError,
+)
+from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import (
+    StoreBusinessStatusChanged,
+    StoreChangeEvent,
+    StoreCorporationChanged,
+    StoreCorporationPeriod,
+    StoreRegistered,
+    StoreRenamed,
+    StoreSnapshot,
+    StoreSystemInputStatusChanged,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StoreHistory:
+    """店舗の時点照会と履歴参照に使う追記済みイベント列。"""
+
+    id: StoreId
+    events: tuple[StoreChangeEvent, ...]
+
+    def __post_init__(self) -> None:
+        if not self.events:
+            raise DomainValidationError("店舗には少なくとも1件の登録イベントが必要です。")
+        first = self.events[0]
+        if not isinstance(first, StoreRegistered):
+            raise DomainValidationError("店舗イベント列の先頭は登録イベントである必要があります。")
+        if any(isinstance(ev, StoreRegistered) for ev in self.events[1:]):
+            raise DomainValidationError("登録イベントは先頭以外の位置に含められません。")
+        if not first.business_status.is_allowed_initial:
+            raise InvalidStoreTransitionError(
+                "この営業状態では店舗を新規登録・取込できません。",
+                details={"business_status": first.business_status.value},
+            )
+        if any(
+            earlier.recorded_at.value.astimezone(UTC) >= later.recorded_at.value.astimezone(UTC)
+            for earlier, later in zip(self.events, self.events[1:], strict=False)
+        ):
+            raise DomainValidationError(
+                "記録日時は直前のイベントより後の日時である必要があります。",
+                details={"field": "recorded_at"},
+            )
+        reg_date = first.effective_date
+        latest_status_date = reg_date
+        latest_corp_date = reg_date
+        latest_corp_id = first.corporation_id
+        for ev in self.events[1:]:
+            if ev.effective_date < reg_date:
+                raise InvalidStoreUpdateError(
+                    "店舗の登録開始日より前の効力日は指定できません。",
+                    details={"field": "effective_date"},
+                )
+            if isinstance(ev, StoreBusinessStatusChanged):
+                if ev.effective_date < latest_status_date:
+                    raise InvalidStoreTransitionError(
+                        "記録済みの営業状態変更日より前の効力日へ遡及変更はできません。",
+                        details={"field": "effective_date"},
+                    )
+                latest_status_date = ev.effective_date
+            elif isinstance(ev, StoreCorporationChanged):
+                if ev.effective_date <= latest_corp_date:
+                    raise InvalidStoreUpdateError(
+                        "所属法人切替日は現在の所属法人開始日より後の日付を指定してください。",
+                        details={"field": "effective_date"},
+                    )
+                if ev.corporation_id == latest_corp_id:
+                    raise InvalidStoreUpdateError(
+                        "現在と同じ法人へは切り替えできません。",
+                        details={"corporation_id": ev.corporation_id.value},
+                    )
+                latest_corp_date = ev.effective_date
+                latest_corp_id = ev.corporation_id
+
+    def snapshot_at(
+        self, as_of: date, recorded_as_of: AwareDatetime | None = None
+    ) -> StoreSnapshot | None:
+        """指定日・指定記録時点の店舗状態を返す。"""
+        return project_store_snapshot(self.id, self.events, as_of, recorded_as_of)
+
+    def history_snapshots(self) -> tuple[StoreSnapshot, ...]:
+        """各イベント記録時点の追記順スナップショット列を返す。"""
+        result: list[StoreSnapshot] = []
+        for ev in self.events:
+            snap = self.snapshot_at(ev.effective_date, recorded_as_of=ev.recorded_at)
+            assert snap is not None
+            result.append(snap)
+        return tuple(result)
+
+    def corporation_periods(
+        self,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
+    ) -> tuple[StoreCorporationPeriod, ...]:
+        """店舗の所属法人（開設者）の有効期間履歴を半開区間で投影して返す。"""
+        recorded = _recorded_events(self.events, recorded_as_of)
+        corp_events = [
+            ev for ev in recorded if isinstance(ev, (StoreRegistered, StoreCorporationChanged))
+        ]
+        if not corp_events:
+            return ()
+        periods: list[StoreCorporationPeriod] = []
+        for idx, ev in enumerate(corp_events):
+            next_ev = corp_events[idx + 1] if idx + 1 < len(corp_events) else None
+            period = EffectiveDateRange(
+                ev.effective_date,
+                next_ev.effective_date if next_ev is not None else None,
+            )
+            if as_of is not None and not period.contains(as_of):
+                continue
+            periods.append(
+                StoreCorporationPeriod(
+                    store_id=self.id,
+                    corporation_id=ev.corporation_id,
+                    period=period,
+                    recorded_at=ev.recorded_at,
+                )
+            )
+        return tuple(periods)
+
+
+def project_store_snapshot(
+    store_id: StoreId,
+    events: tuple[StoreChangeEvent, ...],
+    as_of: date,
+    recorded_as_of: AwareDatetime | None = None,
+) -> StoreSnapshot | None:
+    """登録・項目ごとの候補・次の効力日から指定日の状態を投影する。"""
+    recorded = _recorded_events(events, recorded_as_of)
+    if not recorded or as_of < recorded[0].effective_date:
+        return None
+
+    active = [(idx, ev) for idx, ev in enumerate(recorded) if ev.effective_date <= as_of]
+
+    def _latest_for(
+        event_types: tuple[type[StoreChangeEvent], ...],
+    ) -> tuple[int, StoreChangeEvent]:
+        candidates = [(idx, ev) for idx, ev in active if isinstance(ev, event_types)]
+        return max(candidates, key=lambda pair: (pair[1].effective_date, pair[0]))
+
+    name_idx, name_ev = _latest_for((StoreRegistered, StoreRenamed))
+    corp_idx, corp_ev = _latest_for((StoreRegistered, StoreCorporationChanged))
+    status_idx, status_ev = _latest_for((StoreRegistered, StoreBusinessStatusChanged))
+    input_idx, input_ev = _latest_for((StoreRegistered, StoreSystemInputStatusChanged))
+
+    assert isinstance(name_ev, StoreRegistered | StoreRenamed)
+    assert isinstance(corp_ev, StoreRegistered | StoreCorporationChanged)
+    assert isinstance(status_ev, StoreRegistered | StoreBusinessStatusChanged)
+    assert isinstance(input_ev, StoreRegistered | StoreSystemInputStatusChanged)
+
+    chosen = (
+        (name_idx, name_ev),
+        (corp_idx, corp_ev),
+        (status_idx, status_ev),
+        (input_idx, input_ev),
+    )
+    _, latest_ev = max(chosen, key=lambda pair: (pair[1].effective_date, pair[0]))
+    start = max(ev.effective_date for _, ev in chosen)
+    later_dates = [ev.effective_date for ev in recorded if ev.effective_date > as_of]
+    end = min(later_dates) if later_dates else None
+
+    return StoreSnapshot(
+        store_id=store_id,
+        corporation_id=corp_ev.corporation_id,
+        name=name_ev.name,
+        business_status=status_ev.business_status,
+        system_input_status=input_ev.system_input_status,
+        period=EffectiveDateRange(start, end),
+        created_at=recorded[0].recorded_at,
+        updated_at=max(chosen, key=lambda pair: pair[0])[1].recorded_at,
+        event_recorded_at=latest_ev.recorded_at,
+        kind=latest_ev.kind,
+    )
+
+
+def _recorded_events(
+    events: tuple[StoreChangeEvent, ...], recorded_as_of: AwareDatetime | None
+) -> tuple[StoreChangeEvent, ...]:
+    if recorded_as_of is None:
+        return events
+    cutoff = recorded_as_of.value.astimezone(UTC)
+    return tuple(event for event in events if event.recorded_at.value.astimezone(UTC) <= cutoff)

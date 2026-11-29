@@ -17,11 +17,12 @@ from app.domain.store import (
     StoreChangeKind,
     StoreCorporationChanged,
     StoreId,
-    StoreName,
     StoreRegistered,
     StoreRenamed,
     StoreSystemInputStatus,
 )
+from app.domain.store.history import StoreHistory
+from app.domain.store.primitives import validate_store_name
 
 _CORP_A = CorporationId("corp-a")
 _CORP_B = CorporationId("corp-b")
@@ -32,18 +33,32 @@ def _ts(hour: int, minute: int = 0) -> AwareDatetime:
 
 
 def test_store_primitives_and_corporation_id_validate_invariants() -> None:
-    name = StoreName.parse("  さくら薬局 本店  ")
-    assert name.value == "さくら薬局 本店"
+    validate_store_name("さくら薬局 本店")
     assert CorporationId.parse("  corp-1  ") == CorporationId("corp-1")
 
     with pytest.raises(DomainValidationError):
-        StoreName.parse("   ")
+        validate_store_name("   ")
     with pytest.raises(DomainValidationError):
-        StoreName("薬局\n本店")
+        validate_store_name("薬局\n本店")
     with pytest.raises(DomainValidationError):
-        StoreName("あ" * 121)
+        validate_store_name("あ" * 121)
     with pytest.raises(DomainValidationError):
         CorporationId.parse("a" * 129)
+
+
+def _store(
+    status: StoreBusinessStatus,
+    system_status: StoreSystemInputStatus = StoreSystemInputStatus.ENABLED,
+) -> PharmacyStore:
+    return PharmacyStore(
+        id=StoreId("store-1"),
+        name="さくら薬局",
+        corporation_id=_CORP_A,
+        business_status=status,
+        system_input_status=system_status,
+        created_at=_ts(9),
+        updated_at=_ts(9),
+    )
 
 
 @pytest.mark.parametrize(
@@ -59,30 +74,15 @@ def test_store_primitives_and_corporation_id_validate_invariants() -> None:
 def test_store_register_allows_only_initial_statuses(
     initial_status: StoreBusinessStatus, allowed: bool
 ) -> None:
+    store = _store(initial_status)
     if allowed:
-        store = PharmacyStore.register(
-            id=StoreId("store-1"),
-            name=StoreName("さくら薬局"),
-            corporation_id=_CORP_A,
-            business_status=initial_status,
-            system_input_status=StoreSystemInputStatus.ENABLED,
-            effective_from=date(2026, 11, 1),
-            recorded_at=_ts(9),
-        )
-        snap = store.current_snapshot(date(2026, 11, 1))
-        assert snap.business_status == initial_status
-        assert snap.corporation_id == _CORP_A
+        event = store.register(effective_from=date(2026, 11, 1))
+        assert event.business_status == initial_status
+        assert event.corporation_id == _CORP_A
+        assert event.name == store.name
     else:
         with pytest.raises(InvalidStoreTransitionError):
-            PharmacyStore.register(
-                id=StoreId("store-1"),
-                name=StoreName("さくら薬局"),
-                corporation_id=_CORP_A,
-                business_status=initial_status,
-                system_input_status=StoreSystemInputStatus.ENABLED,
-                effective_from=date(2026, 11, 1),
-                recorded_at=_ts(9),
-            )
+            store.register(effective_from=date(2026, 11, 1))
 
 
 @pytest.mark.parametrize(
@@ -101,32 +101,17 @@ def test_store_register_allows_only_initial_statuses(
 def test_store_business_status_allows_all_eight_valid_transitions(
     from_status: StoreBusinessStatus, to_status: StoreBusinessStatus
 ) -> None:
-    initial = (
-        StoreBusinessStatus.OPEN if from_status == StoreBusinessStatus.SUSPENDED else from_status
-    )
-    store = PharmacyStore.register(
-        id=StoreId("store-1"),
-        name=StoreName("さくら薬局"),
-        corporation_id=_CORP_A,
-        business_status=initial,
-        system_input_status=StoreSystemInputStatus.ENABLED,
-        effective_from=date(2026, 11, 1),
-        recorded_at=_ts(9),
-    )
-    if from_status == StoreBusinessStatus.SUSPENDED:
-        store = store.change_business_status(
-            StoreBusinessStatus.SUSPENDED,
-            effective_date=date(2026, 11, 2),
-            recorded_at=_ts(9, 10),
-        )
+    store = _store(from_status)
 
-    updated = store.change_business_status(
-        to_status, effective_date=date(2026, 11, 3), recorded_at=_ts(10)
+    event = store.change_business_status(
+        to_status,
+        effective_date=date(2026, 11, 3),
+        recorded_at=_ts(10),
+        latest_status_date=date(2026, 11, 1),
     )
-    snap = updated.current_snapshot(date(2026, 11, 3))
 
-    assert snap.business_status == to_status
-    assert snap.system_input_status == StoreSystemInputStatus.ENABLED
+    assert event.business_status == to_status
+    assert event.effective_date == date(2026, 11, 3)
 
 
 @pytest.mark.parametrize(
@@ -141,77 +126,57 @@ def test_store_business_status_allows_all_eight_valid_transitions(
 def test_store_business_status_rejects_invalid_transitions(
     from_status: StoreBusinessStatus, to_status: StoreBusinessStatus
 ) -> None:
-    store = PharmacyStore.register(
-        id=StoreId("store-1"),
-        name=StoreName("さくら薬局"),
-        corporation_id=_CORP_A,
-        business_status=from_status,
-        system_input_status=StoreSystemInputStatus.ENABLED,
-        effective_from=date(2026, 11, 1),
-        recorded_at=_ts(9),
-    )
+    store = _store(from_status)
 
     with pytest.raises(InvalidStoreTransitionError):
         store.change_business_status(
-            to_status, effective_date=date(2026, 11, 2), recorded_at=_ts(10)
+            to_status,
+            effective_date=date(2026, 11, 2),
+            recorded_at=_ts(10),
+            latest_status_date=date(2026, 11, 1),
         )
 
 
 def test_store_system_input_status_is_independent_of_business_status() -> None:
-    store = PharmacyStore.register(
-        id=StoreId("store-1"),
-        name=StoreName("さくら薬局"),
-        corporation_id=_CORP_A,
-        business_status=StoreBusinessStatus.CLOSED,
-        system_input_status=StoreSystemInputStatus.READ_ONLY,
-        effective_from=date(2026, 11, 1),
-        recorded_at=_ts(9),
-    )
+    store = _store(StoreBusinessStatus.CLOSED, StoreSystemInputStatus.READ_ONLY)
 
-    enabled = store.change_system_input_status(
+    event = store.change_system_input_status(
         StoreSystemInputStatus.ENABLED,
         effective_date=date(2026, 11, 2),
         recorded_at=_ts(10),
     )
-    snap = enabled.current_snapshot(date(2026, 11, 2))
 
-    assert snap.business_status == StoreBusinessStatus.CLOSED
-    assert snap.system_input_status == StoreSystemInputStatus.ENABLED
+    assert event.system_input_status == StoreSystemInputStatus.ENABLED
+    assert store.business_status == StoreBusinessStatus.CLOSED
     with pytest.raises(InvalidStoreTransitionError):
-        enabled.change_system_input_status(
-            StoreSystemInputStatus.ENABLED,
+        store.change_system_input_status(
+            StoreSystemInputStatus.READ_ONLY,
             effective_date=date(2026, 11, 3),
             recorded_at=_ts(11),
         )
 
 
-def test_store_aggregate_tracks_bitemporal_snapshots_corporation_transfer_and_renames() -> None:
-    store = (
-        PharmacyStore.register(
-            id=StoreId("store-1"),
-            name=StoreName("初期名"),
-            corporation_id=_CORP_A,
-            business_status=StoreBusinessStatus.PREPARING,
-            system_input_status=StoreSystemInputStatus.ENABLED,
-            effective_from=date(2026, 1, 1),
-            recorded_at=_ts(9),
-        )
-        .change_business_status(
-            StoreBusinessStatus.OPEN,
-            effective_date=date(2026, 3, 1),
-            recorded_at=_ts(10),
-        )
-        .rename(
-            StoreName("二月改称名"),
-            effective_date=date(2026, 2, 1),
-            recorded_at=_ts(11),
-        )
-        .transfer_corporation(
-            _CORP_B,
-            effective_date=date(2026, 4, 1),
-            recorded_at=_ts(12),
-        )
+def test_store_history_tracks_bitemporal_snapshots_corporation_transfer_and_renames() -> None:
+    initial = _store(StoreBusinessStatus.PREPARING)
+    registered = initial.register(effective_from=date(2026, 1, 1))
+    opened = initial.change_business_status(
+        StoreBusinessStatus.OPEN,
+        effective_date=date(2026, 3, 1),
+        recorded_at=_ts(10),
+        latest_status_date=registered.effective_date,
     )
+    renamed = initial.rename(
+        "二月改称名",
+        effective_date=date(2026, 2, 1),
+        recorded_at=_ts(11),
+    )
+    transferred = initial.transfer_corporation(
+        _CORP_B,
+        effective_date=date(2026, 4, 1),
+        recorded_at=_ts(12),
+        latest_transfer_date=registered.effective_date,
+    )
+    store = StoreHistory(id=initial.id, events=(registered, opened, renamed, transferred))
 
     jan_15 = store.snapshot_at(date(2026, 1, 15))
     feb_15 = store.snapshot_at(date(2026, 2, 15))
@@ -220,21 +185,21 @@ def test_store_aggregate_tracks_bitemporal_snapshots_corporation_transfer_and_re
     mar_15_before_feb_rename = store.snapshot_at(date(2026, 3, 15), recorded_as_of=_ts(10, 30))
     apr_15_before_transfer = store.snapshot_at(date(2026, 4, 15), recorded_as_of=_ts(11, 30))
 
-    assert jan_15 is not None and jan_15.name.value == "初期名"
+    assert jan_15 is not None and jan_15.name == initial.name
     assert feb_15 is not None
-    assert feb_15.name.value == "二月改称名"
+    assert feb_15.name == "二月改称名"
     assert feb_15.business_status == StoreBusinessStatus.PREPARING
     assert feb_15.corporation_id == _CORP_A
     assert feb_15.kind == StoreChangeKind.NAME_CHANGE
     assert mar_15 is not None
-    assert mar_15.name.value == "二月改称名"
+    assert mar_15.name == "二月改称名"
     assert mar_15.business_status == StoreBusinessStatus.OPEN
     assert mar_15.corporation_id == _CORP_A
     assert apr_15 is not None
     assert apr_15.corporation_id == _CORP_B
     assert apr_15.kind == StoreChangeKind.CORPORATION_CHANGE
     assert mar_15_before_feb_rename is not None
-    assert mar_15_before_feb_rename.name.value == "初期名"
+    assert mar_15_before_feb_rename.name == initial.name
     assert apr_15_before_transfer is not None
     assert apr_15_before_transfer.corporation_id == _CORP_A
     assert len(store.history_snapshots()) == 4
@@ -254,22 +219,20 @@ def test_store_aggregate_tracks_bitemporal_snapshots_corporation_transfer_and_re
     assert before_transfer_periods[0].period == EffectiveDateRange(date(2026, 1, 1), None)
 
 
-def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
+def test_store_history_enforces_event_sequence_invariants() -> None:
     with pytest.raises(DomainValidationError):
-        PharmacyStore(id=StoreId("store-1"), events=())
+        StoreHistory(id=StoreId("store-1"), events=())
 
     with pytest.raises(DomainValidationError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
-                StoreRenamed(
-                    name=StoreName("不正先頭"), effective_date=date(2026, 1, 1), recorded_at=_ts(9)
-                ),
+                StoreRenamed(name="不正先頭", effective_date=date(2026, 1, 1), recorded_at=_ts(9)),
             ),
         )
 
     reg = StoreRegistered(
-        name=StoreName("初期名"),
+        name="初期名",
         corporation_id=_CORP_A,
         business_status=StoreBusinessStatus.OPEN,
         system_input_status=StoreSystemInputStatus.ENABLED,
@@ -277,12 +240,12 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
         recorded_at=_ts(9),
     )
     with pytest.raises(DomainValidationError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,
                 StoreRenamed(
-                    name=StoreName("時刻逆転"),
+                    name="時刻逆転",
                     effective_date=date(2026, 2, 2),
                     recorded_at=_ts(9),
                 ),
@@ -290,12 +253,12 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
         )
 
     with pytest.raises(InvalidStoreUpdateError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,
                 StoreRenamed(
-                    name=StoreName("登録前"),
+                    name="登録前",
                     effective_date=date(2026, 1, 31),
                     recorded_at=_ts(10),
                 ),
@@ -303,12 +266,12 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
         )
 
     with pytest.raises(DomainValidationError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,
                 StoreRegistered(
-                    name=StoreName("重複登録"),
+                    name="重複登録",
                     corporation_id=_CORP_A,
                     business_status=StoreBusinessStatus.OPEN,
                     system_input_status=StoreSystemInputStatus.ENABLED,
@@ -319,7 +282,7 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
         )
 
     with pytest.raises(InvalidStoreTransitionError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,
@@ -338,7 +301,7 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
 
     # 同一法人への切替および切替日逆行を拒否する。
     with pytest.raises(InvalidStoreUpdateError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,
@@ -351,7 +314,7 @@ def test_store_aggregate_post_init_enforces_event_sequence_invariants() -> None:
         )
 
     with pytest.raises(InvalidStoreUpdateError):
-        PharmacyStore(
+        StoreHistory(
             id=StoreId("store-1"),
             events=(
                 reg,

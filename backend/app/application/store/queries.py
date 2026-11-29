@@ -59,7 +59,7 @@ class StoreQueryService:
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        audited = self._query_gateway.get_store_aggregate(target_id)
+        audited = self._query_gateway.get_store_history(target_id)
         if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
         snapshot = audited.aggregate.snapshot_at(as_of, cutoff)
@@ -81,7 +81,7 @@ class StoreQueryService:
             target_id = StoreId(store_id)
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        audited = self._query_gateway.get_store_aggregate(target_id)
+        audited = self._query_gateway.get_store_history(target_id)
         if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
         return tuple(
@@ -101,7 +101,7 @@ class StoreQueryService:
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        audited = self._query_gateway.get_store_aggregate(target_id)
+        audited = self._query_gateway.get_store_history(target_id)
         if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
         periods = audited.aggregate.corporation_periods(as_of=as_of, recorded_as_of=cutoff)

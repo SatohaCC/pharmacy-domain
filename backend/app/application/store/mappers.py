@@ -55,7 +55,7 @@ def to_store_item(snapshot: StoreSnapshot) -> StoreItem:
     return StoreItem(
         id=snapshot.store_id.value,
         corporation_id=snapshot.corporation_id.value,
-        name=snapshot.name.value,
+        name=snapshot.name,
         business_status=snapshot.business_status.value,
         system_input_status=snapshot.system_input_status.value,
         created_at=snapshot.created_at.value.astimezone(UTC),
@@ -75,7 +75,7 @@ def to_store_history_item(
         store=to_store_item(snapshot),
         valid_from=snapshot.period.valid_from,
         valid_to=snapshot.period.valid_to,
-        recorded_at=snapshot.updated_at.value.astimezone(UTC),
+        recorded_at=snapshot.event_recorded_at.value.astimezone(UTC),
         kind=snapshot.kind.value,
         evidence=audit.evidence,
         recorded_by=audit.recorded_by,

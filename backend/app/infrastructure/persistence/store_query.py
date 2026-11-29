@@ -3,21 +3,17 @@
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import sqlalchemy as sa
-from sqlalchemy import Engine, RowMapping, func, select, text
+from sqlalchemy import Engine, RowMapping, case, func, select, text
 
 from app.application.foundation.audit import AuditedAggregate
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
-from app.domain.store.entities import PharmacyStore
+from app.domain.store.history import StoreHistory
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import StoreChangeEvent
 from app.infrastructure.persistence.database import (
     store_events_table,
     stores_table,
 )
-from app.infrastructure.persistence.store_repository import (
-    SqlAlchemyStoreRepository,
-    row_to_store_event,
-)
+from app.infrastructure.persistence.store_repository import load_store_history
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -55,21 +51,26 @@ def _current_periods_by_store_id(
 ) -> dict[str, tuple[date, date | None]]:
     if not store_ids:
         return {}
-    stmt = (
-        select(store_events_table)
-        .where(store_events_table.c.store_id.in_(store_ids))
-        .order_by(store_events_table.c.store_id, store_events_table.c.sequence)
+    events = store_events_table.c
+    starts = (
+        select(
+            events.store_id,
+            func.coalesce(
+                func.max(case((events.effective_date <= today, events.effective_date))),
+                func.min(events.effective_date),
+            ).label("valid_from"),
+        )
+        .where(events.store_id.in_(store_ids))
+        .group_by(events.store_id)
+        .subquery()
     )
-    grouped: dict[str, list[StoreChangeEvent]] = {}
-    for row in connection.execute(stmt).mappings():
-        sid = str(row["store_id"])
-        grouped.setdefault(sid, []).append(row_to_store_event(row))
-
-    periods: dict[str, tuple[date, date | None]] = {}
-    for sid, events in grouped.items():
-        snap = PharmacyStore(id=StoreId(sid), events=tuple(events)).current_snapshot(today)
-        periods[sid] = (snap.period.valid_from, snap.period.valid_to)
-    return periods
+    end = (
+        select(func.min(events.effective_date))
+        .where(events.store_id == starts.c.store_id, events.effective_date > starts.c.valid_from)
+        .scalar_subquery()
+    )
+    rows = connection.execute(select(starts.c.store_id, starts.c.valid_from, end))
+    return {store_id: (valid_from, valid_to) for store_id, valid_from, valid_to in rows}
 
 
 class SqlAlchemyStoreQueryGateway:
@@ -126,7 +127,7 @@ class SqlAlchemyStoreQueryGateway:
         )
         return StoreListResult(items=items, total=len(items))
 
-    def get_store_aggregate(self, store_id: StoreId) -> AuditedAggregate[PharmacyStore] | None:
-        """店舗が存在すれば集約と監査メタデータ、存在しなければ None を返す。"""
+    def get_store_history(self, store_id: StoreId) -> AuditedAggregate[StoreHistory] | None:
+        """店舗の履歴と監査メタデータを返す。"""
         with self._engine.connect() as connection:
-            return SqlAlchemyStoreRepository(connection).get_with_audit(store_id)
+            return load_store_history(connection, store_id)

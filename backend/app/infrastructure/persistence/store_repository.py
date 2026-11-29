@@ -1,17 +1,18 @@
 """SQLAlchemy を用いた StoreRepository / OperatorCorporationLookup 実装。"""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 from sqlalchemy import Connection, RowMapping, func, insert, select, update
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import StoreNotFoundError
+from app.domain.store.history import StoreHistory, project_store_snapshot
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
@@ -20,8 +21,10 @@ from app.domain.store.value_objects import (
     StoreCorporationChanged,
     StoreRegistered,
     StoreRenamed,
+    StoreSnapshot,
     StoreSystemInputStatus,
     StoreSystemInputStatusChanged,
+    StoreUpdateEvent,
 )
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
@@ -50,7 +53,7 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
 
     if kind == StoreChangeKind.REGISTRATION:
         return StoreRegistered(
-            name=StoreName(str(row["name"])),
+            name=str(row["name"]),
             corporation_id=CorporationId(str(row["corporation_id"])),
             business_status=StoreBusinessStatus(str(row["business_status"])),
             system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
@@ -59,7 +62,7 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
         )
     if kind == StoreChangeKind.NAME_CHANGE:
         return StoreRenamed(
-            name=StoreName(str(row["name"])),
+            name=str(row["name"]),
             effective_date=effective_date,
             recorded_at=recorded_at,
         )
@@ -93,7 +96,7 @@ def _row_to_audit(row: RowMapping) -> tuple[datetime, AuditMetadata]:
 
 
 class SqlAlchemyStoreRepository:
-    """単一トランザクション接続上で店舗集約をイベント履歴ごと永続化するリポジトリ。"""
+    """単一トランザクション上で店舗の現在投影と履歴を保存する。"""
 
     def __init__(
         self,
@@ -104,7 +107,7 @@ class SqlAlchemyStoreRepository:
         self._audit_context = audit_context or AuditContext()
 
     def _insert_event(self, store_id: StoreId, event: StoreChangeEvent) -> None:
-        name = event.name.value if isinstance(event, StoreRegistered | StoreRenamed) else None
+        name = event.name if isinstance(event, StoreRegistered | StoreRenamed) else None
         corporation_id = (
             event.corporation_id.value
             if isinstance(event, StoreRegistered | StoreCorporationChanged)
@@ -136,75 +139,143 @@ class SqlAlchemyStoreRepository:
             )
         )
 
-    def add(self, store: PharmacyStore, *, as_of_today: date) -> None:
-        """新規店舗の現在投影と全イベントを保存する。"""
-        snap = store.current_snapshot(as_of_today)
+    def add(self, store_id: StoreId, event: StoreRegistered) -> StoreSnapshot:
+        """店舗の現在投影と初回イベントを保存する。"""
         self._connection.execute(
             insert(stores_table).values(
-                id=store.id.value,
-                corporation_id=snap.corporation_id.value,
-                name=snap.name.value,
-                business_status=snap.business_status.value,
-                system_input_status=snap.system_input_status.value,
-                created_at=_stored_time(store.created_at),
-                updated_at=_stored_time(store.updated_at),
+                id=store_id.value,
+                corporation_id=event.corporation_id.value,
+                name=event.name,
+                business_status=event.business_status.value,
+                system_input_status=event.system_input_status.value,
+                created_at=_stored_time(event.recorded_at),
+                updated_at=_stored_time(event.recorded_at),
             )
         )
-        for event in store.events:
-            self._insert_event(store.id, event)
+        self._insert_event(store_id, event)
+        return StoreSnapshot(
+            store_id=store_id,
+            corporation_id=event.corporation_id,
+            name=event.name,
+            business_status=event.business_status,
+            system_input_status=event.system_input_status,
+            period=EffectiveDateRange(event.effective_date),
+            created_at=event.recorded_at,
+            updated_at=event.recorded_at,
+            event_recorded_at=event.recorded_at,
+            kind=event.kind,
+        )
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
-        """ID に一致する店舗集約をイベント履歴から復元する。"""
-        audited = self.get_with_audit(store_id)
-        return audited.aggregate if audited is not None else None
+        """現在投影の一行から店舗を復元する。"""
+        stmt = select(stores_table).where(stores_table.c.id == store_id.value)
+        row = self._connection.execute(stmt).mappings().first()
+        if row is None:
+            return None
+        return PharmacyStore(
+            id=store_id,
+            name=str(row["name"]),
+            corporation_id=CorporationId(str(row["corporation_id"])),
+            business_status=StoreBusinessStatus(str(row["business_status"])),
+            system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
+            created_at=_parse_iso_utc(str(row["created_at"])),
+            updated_at=_parse_iso_utc(str(row["updated_at"])),
+        )
 
-    def get_with_audit(self, store_id: StoreId) -> AuditedAggregate[PharmacyStore] | None:
-        """ID に一致する店舗集約と監査メタデータをイベント履歴から復元する。"""
+    def _snapshot_at(self, store_id: StoreId, as_of: date) -> StoreSnapshot | None:
+        events = store_events_table.c
+        event_for_store = events.store_id == store_id.value
+        active = select(events.sequence).where(event_for_store, events.effective_date <= as_of)
+        # 効力日が同じ場合は最後に記録された変更が有効になる。
+        latest_per_kind = [
+            active.where(events.kind == kind.value)
+            .order_by(events.effective_date.desc(), events.sequence.desc())
+            .limit(1)
+            .scalar_subquery()
+            for kind in StoreChangeKind
+        ]
+        next_event = (
+            select(events.sequence)
+            .where(event_for_store, events.effective_date > as_of)
+            .order_by(events.effective_date, events.sequence)
+            .limit(1)
+            .scalar_subquery()
+        )
         stmt = (
             select(store_events_table)
-            .where(store_events_table.c.store_id == store_id.value)
-            .order_by(store_events_table.c.sequence)
+            .where(events.sequence.in_([*latest_per_kind, next_event]))
+            .order_by(events.sequence)
         )
-        rows = list(self._connection.execute(stmt).mappings())
-        if not rows:
+        rows = self._connection.execute(stmt).mappings()
+        selected = tuple(row_to_store_event(row) for row in rows)
+        return project_store_snapshot(store_id, selected, as_of)
+
+    def get_at(self, store_id: StoreId, as_of: date) -> PharmacyStore | None:
+        """効力日時点の店舗を必要なイベントから復元する。"""
+        snapshot = self._snapshot_at(store_id, as_of)
+        if snapshot is None:
             return None
-        events = tuple(row_to_store_event(row) for row in rows)
-        audit_by_recorded_at = dict(_row_to_audit(row) for row in rows)
-        return AuditedAggregate(
-            aggregate=PharmacyStore(id=store_id, events=events),
-            audit_by_recorded_at=audit_by_recorded_at,
+        return PharmacyStore(
+            id=store_id,
+            name=snapshot.name,
+            corporation_id=snapshot.corporation_id,
+            business_status=snapshot.business_status,
+            system_input_status=snapshot.system_input_status,
+            created_at=snapshot.created_at,
+            updated_at=snapshot.updated_at,
         )
 
-    def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
-        """現在投影を更新し、未保存の追記イベントを保存する。"""
-        snap = store.current_snapshot(as_of_today)
-        stmt = (
+    def latest_effective_date(self, store_id: StoreId, kind: StoreChangeKind) -> date:
+        """登録または指定した変更種別の最新効力日を返す。"""
+        events = store_events_table.c
+        stmt = select(func.max(events.effective_date, type_=events.effective_date.type)).where(
+            events.store_id == store_id.value,
+            events.kind.in_((StoreChangeKind.REGISTRATION.value, kind.value)),
+        )
+        latest: date | None = self._connection.execute(stmt).scalar_one()
+        if latest is None:
+            raise StoreNotFoundError(store_id.value)
+        return latest
+
+    def save(
+        self, store_id: StoreId, event: StoreUpdateEvent, *, as_of_today: date
+    ) -> StoreSnapshot:
+        """ロック済みの同一トランザクションで変更を追記して現在投影を更新する。"""
+        self._insert_event(store_id, event)
+        snapshot = self._snapshot_at(store_id, as_of_today)
+        if snapshot is None:
+            raise StoreNotFoundError(store_id.value)
+        self._connection.execute(
             update(stores_table)
-            .where(stores_table.c.id == store.id.value)
+            .where(stores_table.c.id == store_id.value)
             .values(
-                corporation_id=snap.corporation_id.value,
-                name=snap.name.value,
-                business_status=snap.business_status.value,
-                system_input_status=snap.system_input_status.value,
-                updated_at=_stored_time(store.updated_at),
+                corporation_id=snapshot.corporation_id.value,
+                name=snapshot.name,
+                business_status=snapshot.business_status.value,
+                system_input_status=snapshot.system_input_status.value,
+                updated_at=_stored_time(event.recorded_at),
             )
         )
-        result = self._connection.execute(stmt)
-        if result.rowcount == 0:
-            raise StoreNotFoundError(store.id.value)
-        existing_count = self._connection.execute(
-            select(func.count())
-            .select_from(store_events_table)
-            .where(store_events_table.c.store_id == store.id.value)
-        ).scalar_one()
-        if existing_count > len(store.events):
-            raise DomainConflictError(
-                "店舗履歴の整合性が一致しません。",
-                code="STORE_CONFLICT",
-                details={"store_id": store.id.value},
-            )
-        for event in store.events[existing_count:]:
-            self._insert_event(store.id, event)
+        return replace(snapshot, updated_at=event.recorded_at)
+
+
+def load_store_history(
+    connection: Connection, store_id: StoreId
+) -> AuditedAggregate[StoreHistory] | None:
+    """履歴照会用に店舗イベント列と監査メタデータを読み込む。"""
+    stmt = (
+        select(store_events_table)
+        .where(store_events_table.c.store_id == store_id.value)
+        .order_by(store_events_table.c.sequence)
+    )
+    rows = connection.execute(stmt).mappings().all()
+    if not rows:
+        return None
+    events = tuple(row_to_store_event(row) for row in rows)
+    return AuditedAggregate(
+        aggregate=StoreHistory(id=store_id, events=events),
+        audit_by_recorded_at=dict(_row_to_audit(row) for row in rows),
+    )
 
 
 class SqlAlchemyOperatorCorporationLookup:

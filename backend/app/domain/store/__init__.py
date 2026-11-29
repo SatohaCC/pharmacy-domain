@@ -9,7 +9,6 @@ from app.domain.store.exceptions import (
     StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
 from app.domain.store.repositories import StoreRepository
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
@@ -37,7 +36,6 @@ __all__ = [
     "StoreCorporationChanged",
     "StoreCorporationPeriod",
     "StoreId",
-    "StoreName",
     "StoreNotFoundError",
     "StoreOperatorCorporationNotFoundError",
     "StoreRegistered",
