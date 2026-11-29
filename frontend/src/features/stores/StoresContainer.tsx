@@ -1,0 +1,220 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect, useState } from "react";
+import { isAuthenticationError } from "@/features/auth/api";
+import type { AuthUser } from "@/features/auth/schemas";
+import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
+import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { fetchCorporations } from "@/features/corporations/api";
+import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
+import { useAppMutation } from "@/shared/lib/query/useAppMutation";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Button } from "@/shared/ui/button/Button";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { createStore, fetchStoreForEdit, fetchStores, saveStoreEdit } from "./api";
+import { StoreCreateForm, StoreEditForm } from "./StoreForms";
+import { StoreList } from "./StoreList";
+import type { StoreEditAction } from "./store-model";
+
+const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
+
+function useRedirectOnSessionExpiry(error: unknown) {
+  const router = useRouter();
+  const clearAuth = useClearAuthCache();
+  const expired = isAuthenticationError(error);
+  useEffect(() => {
+    if (expired) {
+      clearAuth();
+      router.replace("/login");
+    }
+  }, [clearAuth, expired, router]);
+  return expired;
+}
+
+export function StoresContainer({
+  title,
+  children,
+}: {
+  title: string;
+  children: (user: AuthUser) => ReactNode;
+}) {
+  const router = useRouter();
+  const session = useCurrentAuthUser();
+  const logout = useAuthLogout(() => router.replace("/login"));
+  const expired = useRedirectOnSessionExpiry(session.error);
+  return (
+    <div data-vendor-console {...stylex.props(layout.page)}>
+      <div {...stylex.props(layout.container)}>
+        {session.isLoading || expired ? (
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        ) : session.error || !session.data ? (
+          <Alert
+            tone="error"
+            action={<Button onClick={() => void session.refetch()}>再試行</Button>}
+          >
+            {session.errorMessage ?? "認証情報を取得できませんでした。"}
+          </Alert>
+        ) : (
+          <>
+            <VendorConsoleHeader
+              title={title}
+              activeSection="stores"
+              currentUser={session.data}
+              isLoggingOut={logout.isPending}
+              onLogout={() => logout.mutate()}
+            />
+            {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+            {session.data.affiliation_type === "vendor" ? (
+              <div key={session.data.id}>{children(session.data)}</div>
+            ) : (
+              <Alert tone="error">このアカウントには店舗管理の権限がありません。</Alert>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StoresListContent({ userId }: { userId: string }) {
+  const [q, setQuery] = useState("");
+  const query = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "list", q],
+    queryFn: ({ signal }) => fetchStores(q, signal),
+    retainPreviousData: true,
+    retry: false,
+  });
+  const expired = useRedirectOnSessionExpiry(query.error);
+  if (expired) return null;
+  return (
+    <StoreList
+      stores={query.data?.items ?? []}
+      total={query.data?.total ?? 0}
+      loading={query.isFetching}
+      error={query.errorMessage}
+      onSearch={setQuery}
+      onRetry={() => void query.refetch()}
+    />
+  );
+}
+
+function useStoreOperators(userId: string) {
+  const query = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "operators"],
+    queryFn: ({ signal }) => fetchCorporations({}, signal),
+    retry: false,
+  });
+  const choices = (query.data?.items ?? []).map((item) => ({
+    value: item.id,
+    label: formatCorporationOptionLabel(item),
+    disabled: item.status !== "active",
+  }));
+  return { query, choices };
+}
+
+function StoreCreateContent({ userId }: { userId: string }) {
+  const router = useRouter();
+  const { query, choices } = useStoreOperators(userId);
+  const create = useAppMutation({
+    mutationFn: createStore,
+    invalidateKeys: [storeQueryKey(userId)],
+    onSuccess: (store) => router.push(`/vendor/stores/${encodeURIComponent(store.id)}/edit`),
+  });
+  const expired = useRedirectOnSessionExpiry(query.error ?? create.error);
+  if (expired) return null;
+  if (query.isLoading) return <Spinner label="開設者を読み込み中…" showLabel />;
+  if (query.errorMessage) {
+    return (
+      <Alert tone="error" action={<Button onClick={() => void query.refetch()}>再試行</Button>}>
+        {query.errorMessage}
+      </Alert>
+    );
+  }
+  return (
+    <StoreCreateForm
+      corporations={choices}
+      pending={create.isPending}
+      error={create.errorMessage}
+      onCreate={(input) => create.mutate(input)}
+    />
+  );
+}
+
+function StoreEditContent({ id, userId }: { id: string; userId: string }) {
+  const day = formatBusinessDateInTokyo();
+  const { query: operators, choices } = useStoreOperators(userId);
+  const query = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "detail", id, day],
+    queryFn: ({ signal }) => fetchStoreForEdit(id, day, signal),
+    retry: false,
+  });
+  const save = useAppMutation({
+    mutationFn: async (input: StoreEditAction) => {
+      await saveStoreEdit(id, input);
+      return true;
+    },
+    invalidateKeys: [storeQueryKey(userId)],
+  });
+  const expired = useRedirectOnSessionExpiry(query.error ?? operators.error ?? save.error);
+  if (expired) return null;
+  if (query.isLoading || operators.isLoading)
+    return <Spinner label="店舗情報を読み込み中…" showLabel />;
+  if (query.errorMessage || operators.errorMessage || !query.data) {
+    return (
+      <Alert
+        tone="error"
+        action={
+          <Button
+            onClick={() => {
+              void query.refetch();
+              void operators.refetch();
+            }}
+          >
+            再試行
+          </Button>
+        }
+      >
+        {query.errorMessage ?? operators.errorMessage ?? "店舗情報を取得できませんでした。"}
+      </Alert>
+    );
+  }
+  return (
+    <StoreEditForm
+      {...query.data}
+      corporations={choices}
+      pending={save.isPending || query.isFetching}
+      error={save.errorMessage}
+      saved={save.data === true}
+      onSave={(input) => save.mutate(input)}
+    />
+  );
+}
+
+export function VendorStoresList() {
+  return (
+    <StoresContainer title="店舗管理">
+      {(user) => <StoresListContent userId={user.id} />}
+    </StoresContainer>
+  );
+}
+
+export function VendorStoreCreate() {
+  return (
+    <StoresContainer title="店舗管理">
+      {(user) => <StoreCreateContent userId={user.id} />}
+    </StoresContainer>
+  );
+}
+
+export function VendorStoreEdit({ id }: { id: string }) {
+  return (
+    <StoresContainer title="店舗管理">
+      {(user) => <StoreEditContent key={id} id={id} userId={user.id} />}
+    </StoresContainer>
+  );
+}

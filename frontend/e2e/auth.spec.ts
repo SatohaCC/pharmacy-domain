@@ -79,13 +79,22 @@ function resetAuthAndCorporationTables(): void {
       "-B",
       "-c",
       [
-        "from sqlalchemy import text",
+        "from sqlalchemy import inspect, text",
         "from app.infrastructure.config import load_settings",
         "from app.infrastructure.persistence.database import create_app_engine",
         "engine = create_app_engine(load_settings().effective_database_target)",
         "with engine.begin() as conn:",
-        "    for tbl in ('auth_refresh_sessions', 'auth_role_assignments', 'auth_users', 'corporate_relation_revisions', 'corporate_relations', 'corporation_history', 'corporations'):",
-        "        conn.execute(text(f'DELETE FROM {tbl}'))",
+        "    existing = set(inspect(conn).get_table_names())",
+        "    store_tables = ('insurance_designation_revisions', 'facility_license_revisions',",
+        "                    'store_operation_revisions', 'store_brand_assignment_revisions',",
+        "                    'store_brand_assignments', 'store_location_revisions', 'store_locations',",
+        "                    'store_events', 'stores')",
+        "    auth_tables = ('auth_refresh_sessions', 'auth_role_assignments', 'auth_users')",
+        "    corp_tables = ('corporate_relation_revisions', 'corporate_relations',",
+        "                   'corporation_history', 'corporations')",
+        "    for tbl in (*store_tables, *auth_tables, *corp_tables):",
+        "        if tbl in existing:",
+        "            conn.execute(text(f'DELETE FROM {tbl}'))",
         "engine.dispose()",
       ].join("\n"),
     ],
@@ -308,5 +317,113 @@ test.describe
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true);
+    });
+
+    test("店舗を登録・検索し、営業状態、開設者、所在地、屋号の変更を再読み込みして確認する", async ({
+      page,
+    }) => {
+      await page.goto("/login");
+      await page.getByLabel(/メールアドレス/).fill(adminEmail);
+      await page.locator('input[name="password"]').fill(adminPassword);
+      await page.getByRole("button", { name: "ログイン" }).click();
+      await page.waitForURL("**/vendor/corporations");
+
+      const registerOperator = async (name: string) => {
+        const response = await page.request.post("/api/corporations", {
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+          data: {
+            category: "individual",
+            name,
+            representative_name: name,
+            valid_from: "2025-01-01",
+          },
+        });
+        expect(response.status()).toBe(201);
+        return (await response.json()).id as string;
+      };
+      await registerOperator("店舗の開設者A");
+      const secondOperatorId = await registerOperator("店舗の開設者B");
+      const unrelatedStore = await page.request.post("/api/stores", {
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+        data: { name: "みどり薬局", corporation_id: secondOperatorId },
+      });
+      expect(unrelatedStore.status()).toBe(201);
+      await page.getByRole("link", { name: "店舗管理" }).click();
+      await page.getByRole("link", { name: "新規店舗登録" }).click();
+      await page.getByRole("textbox", { name: "店舗名" }).fill("ひかり薬局本店");
+      await page.getByRole("combobox", { name: "開設者", exact: true }).click();
+      await page.getByRole("option", { name: /店舗の開設者A/ }).click();
+      await page.getByRole("combobox", { name: "初期の営業状態" }).click();
+      await page.getByRole("option", { name: "営業中", exact: true }).click();
+      await page.getByLabel("登録の効力開始日").fill("2025-02-01");
+      await page.getByRole("button", { name: "店舗を登録" }).click();
+      await page.waitForURL("**/vendor/stores/*/edit");
+      await expect(page.getByRole("heading", { name: "ひかり薬局本店" })).toBeVisible();
+
+      const editName = page.getByRole("form", { name: "店舗名" });
+      await editName.getByRole("textbox", { name: "店舗名" }).fill("ひかり薬局中央店");
+      await editName.getByRole("button", { name: "店舗名を保存" }).click();
+      await expect(page.getByRole("heading", { name: "ひかり薬局中央店" })).toBeVisible();
+
+      const status = page.getByRole("form", { name: "営業状態" });
+      await status.getByRole("combobox").click();
+      await expect(page.getByRole("option", { name: "開設準備" })).toHaveCount(0);
+      await page.getByRole("option", { name: "休止中" }).click();
+      await status.getByRole("button", { name: "営業状態を変更" }).click();
+      await expect(status.getByText(/現在:.*休止中/)).toBeVisible();
+
+      const input = page.getByRole("form", { name: "システム入力状態" });
+      await input.getByRole("button", { name: "入力状態を切り替え" }).click();
+      await expect(input.getByText(/現在:.*参照のみ/)).toBeVisible();
+
+      const operator = page.getByRole("form", { name: "開設者" });
+      await operator.getByRole("combobox").click();
+      await page.getByRole("option", { name: /店舗の開設者B/ }).click();
+      await operator.getByLabel("開設者の切替日").fill("2025-03-01");
+      await operator.getByRole("button", { name: "開設者を切り替え" }).click();
+      await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
+      await expect(operator.getByLabel("開設者の切替日")).toHaveValue("");
+
+      const location = page.getByRole("form", { name: "所在地" });
+      await location.getByRole("textbox", { name: "住所" }).fill("東京都千代田区1-1");
+      await location.getByLabel("利用開始日").fill("2025-02-01");
+      await location.getByRole("button", { name: "所在地を登録" }).click();
+      await expect(location.getByText(/現在:.*千代田区1-1/)).toBeVisible();
+      await expect(location.getByLabel("移転日")).toHaveValue("");
+      await location.getByRole("textbox", { name: "住所" }).fill("東京都中央区2-2");
+      await location.getByLabel("移転日").fill("2025-04-01");
+      await location.getByRole("button", { name: "移転を登録" }).click();
+      await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
+
+      const brand = page.getByRole("form", { name: "屋号" });
+      await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり本店");
+      await brand.getByLabel("屋号の適用開始日").fill("2025-02-01");
+      await brand.getByRole("button", { name: "屋号を登録" }).click();
+      await expect(brand.getByText(/現在:.*ひかり本店/)).toBeVisible();
+      await expect(brand.getByLabel("屋号の適用開始日")).toHaveValue("");
+      await brand.getByRole("textbox", { name: "新しい屋号" }).fill("ひかり中央");
+      await brand.getByLabel("屋号の適用開始日").fill("2025-04-01");
+      await brand.getByRole("button", { name: "屋号を変更" }).click();
+      await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
+
+      await page.reload();
+      await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
+      await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
+      await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
+      await page.getByRole("link", { name: "店舗一覧に戻る" }).click();
+      await expect(page.getByRole("rowheader", { name: "みどり薬局" })).toBeVisible();
+      await page.getByRole("searchbox", { name: "店舗名で検索" }).fill("中央店");
+      const filtered = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/stores" &&
+          new URL(response.url()).searchParams.get("q") === "中央店" &&
+          response.request().method() === "GET",
+      );
+      await page.getByRole("button", { name: "検索" }).click();
+      expect((await filtered).status()).toBe(200);
+      const row = page.getByRole("row").filter({ hasText: "ひかり薬局中央店" });
+      await expect(row).toContainText("休止中");
+      await expect(row).toContainText("参照のみ");
+      await expect(page.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(0);
     });
   });
