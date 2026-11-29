@@ -46,7 +46,9 @@ _RELATION_VALIDATION_RULES: dict[CorporateRelationType, CorporateRelationValidat
 def _validate_relation_rules(
     rules: Mapping[CorporateRelationType, CorporateRelationValidationRule],
 ) -> None:
-    missing = set(CorporateRelationType) - set(rules)
+    missing = [
+        relation_type for relation_type in CorporateRelationType if relation_type not in rules
+    ]
     if missing:
         names = ", ".join(sorted(relation_type.value for relation_type in missing))
         raise ValueError(f"CorporateRelationType に対応する検証ルールが未定義です: {names}")
