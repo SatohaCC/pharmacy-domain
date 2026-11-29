@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { Select } from "@/shared/ui/select/Select";
@@ -33,6 +34,9 @@ const exceptionOptions = [
   { value: "holiday", label: "祝日例外" },
 ] as const;
 const weekdays = ["月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"];
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const telephonePattern = /^(?:0[0-9]*|\+81-[1-9][0-9]*)(?:-[0-9]+)+$/;
+const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 type Interval = Schedule["weekly"][number]["intervals"][number];
 type IntervalRow = Interval & { id: string };
 type DateRow = { id: string; on: string; intervals: IntervalRow[] };
@@ -46,12 +50,67 @@ type ScheduleDraft = {
 };
 type Acknowledged<T> = { previousRevision: string | undefined; data: T };
 
+function telephoneError(value: string | undefined, label: string): string | undefined {
+  if (!value) return undefined;
+  if (!telephonePattern.test(value)) {
+    return `${label}をハイフンで区切って入力してください。`;
+  }
+  const domestic = value.replace(/^\+81-/, "0");
+  const digits = domestic.replaceAll("-", "");
+  const expectedLength = /^0[5-9]0/.test(digits) ? 11 : 10;
+  if (digits.length !== expectedLength) {
+    return `${label}は国内表記で${expectedLength}桁です。`;
+  }
+  const groups = digits.startsWith("0800")
+    ? /^0800-(?:[0-9]{7}|[0-9]{3}-[0-9]{4})$/
+    : expectedLength === 11
+      ? /^0[5-9]0-[0-9]{4}-[0-9]{4}$/
+      : /^(0120|0570)/.test(digits)
+        ? /^(0120|0570)-(?:[0-9]{6}|[0-9]{3}-[0-9]{3})$/
+        : /^0[36]/.test(digits)
+          ? /^0[36]-[0-9]{4}-[0-9]{4}$/
+          : /^0[1-9][0-9]{0,3}-[0-9]{1,4}-[0-9]{4}$/;
+  if (!groups.test(domestic)) {
+    return `${label}のハイフンの位置を確認してください。`;
+  }
+}
+
 function toRows(intervals: Interval[] = []): IntervalRow[] {
   return intervals.map((item, index) => ({ ...item, id: String(index) }));
 }
 
 function toIntervals(rows: IntervalRow[]): Interval[] {
   return rows.map(({ start, end }) => ({ start, end }));
+}
+
+function validEnd(end: string): boolean {
+  return end === "24:00" || timePattern.test(end);
+}
+
+function startTimeError(start: string): string | undefined {
+  if (!start) return "開始時刻を入力してください。";
+  if (!timePattern.test(start)) return "開始時刻は 00:00〜23:59 で入力してください。";
+}
+
+function endTimeError({ start, end }: Interval): string | undefined {
+  if (!end) return "終了時刻を入力してください。";
+  if (!validEnd(end)) return "終了時刻は 00:00〜24:00 で入力してください。";
+  if (timePattern.test(start) && start >= end) {
+    return "終了時刻は開始時刻より後にしてください。";
+  }
+}
+
+function intervalsOverlap(intervals: IntervalRow[]): boolean {
+  const ordered = intervals
+    .filter(({ start, end }) => timePattern.test(start) && validEnd(end) && start < end)
+    .toSorted((left, right) => left.start.localeCompare(right.start));
+  return ordered.some((row, index) => index > 0 && (ordered[index - 1]?.end ?? "") > row.start);
+}
+
+function invalidIntervals(rows: IntervalRow[]): boolean {
+  return (
+    rows.some((row) => startTimeError(row.start) || endTimeError(row)) || intervalsOverlap(rows)
+  );
 }
 
 function IntervalEditor({
@@ -64,27 +123,43 @@ function IntervalEditor({
   return (
     <div {...stylex.props(s.form)}>
       {intervals.map((item) => (
-        <div key={item.id} {...stylex.props(s.row)}>
+        <div key={item.id} {...stylex.props(s.intervalRow)}>
           <TextField
             label="開始時刻"
-            description="HH:MM"
+            type="time"
             value={item.start}
-            maxLength={5}
+            errorMessage={startTimeError(item.start)}
             required
             onValueChange={(start) =>
               onChange(intervals.map((row) => (row.id === item.id ? { ...row, start } : row)))
             }
           />
-          <TextField
-            label="終了時刻"
-            description="HH:MM（24:00 まで）"
-            value={item.end}
-            maxLength={5}
-            required
-            onValueChange={(end) =>
-              onChange(intervals.map((row) => (row.id === item.id ? { ...row, end } : row)))
-            }
-          />
+          <div {...stylex.props(s.timeField)}>
+            <TextField
+              label="終了時刻"
+              type={item.end === "24:00" ? "text" : "time"}
+              value={item.end}
+              readOnly={item.end === "24:00"}
+              required
+              errorMessage={endTimeError(item)}
+              onValueChange={(end) =>
+                onChange(intervals.map((row) => (row.id === item.id ? { ...row, end } : row)))
+              }
+            />
+            <Button
+              variant="text"
+              aria-pressed={item.end === "24:00"}
+              onClick={() =>
+                onChange(
+                  intervals.map((row) =>
+                    row.id === item.id ? { ...row, end: row.end === "24:00" ? "" : "24:00" } : row,
+                  ),
+                )
+              }
+            >
+              終了を24:00にする
+            </Button>
+          </div>
           <Button
             variant="text"
             onClick={() => onChange(intervals.filter((row) => row.id !== item.id))}
@@ -93,6 +168,7 @@ function IntervalEditor({
           </Button>
         </div>
       ))}
+      {intervalsOverlap(intervals) && <Alert tone="error">時間帯が重複しています。</Alert>}
       <Button
         variant="outlined"
         style={s.button}
@@ -181,6 +257,18 @@ export function StoreOperatingHours({
       : operations.schedule?.data;
   const sourceRows = scheduleRows(schedule);
   const { weekly, exceptions, rotations } = scheduleDraft ?? sourceRows;
+  const phoneError = telephoneError(contactDraft.phone, "電話番号");
+  const faxError = telephoneError(contactDraft.fax, "FAX番号");
+  const emailError =
+    contactDraft.email && !emailPattern.test(contactDraft.email)
+      ? "メールアドレスの形式を確認してください。"
+      : undefined;
+  const invalidSchedule =
+    weekly.some(invalidIntervals) ||
+    exceptions.some(
+      ({ kind, intervals }) => kind !== "temporary_closure" && invalidIntervals(intervals),
+    ) ||
+    rotations.some(({ intervals }) => invalidIntervals(intervals));
   const editContact = (field: ContactField, next: string) => {
     setContactDraft((current) => {
       const changed = { ...current };
@@ -206,6 +294,7 @@ export function StoreOperatingHours({
       title="連絡先・営業時間"
       button="基本情報を保存"
       disabled={pending}
+      submitDisabled={Boolean(phoneError || faxError || emailError || invalidSchedule)}
       onSubmit={async (form) => {
         const nextContact = {
           phone: value(form, "phone") || null,
@@ -247,6 +336,11 @@ export function StoreOperatingHours({
         name="phone"
         type="tel"
         label="電話番号"
+        style={s.contactNumberField}
+        description="半角数字をハイフンで区切って入力してください。"
+        placeholder="03-1234-5678"
+        maxLength={32}
+        errorMessage={phoneError}
         value={contactDraft.phone ?? contact?.phone ?? ""}
         onValueChange={(next) => editContact("phone", next)}
         autoComplete="tel"
@@ -255,6 +349,11 @@ export function StoreOperatingHours({
         name="fax"
         type="tel"
         label="FAX番号"
+        style={s.contactNumberField}
+        description="半角数字をハイフンで区切って入力してください。"
+        placeholder="03-1234-5678"
+        maxLength={32}
+        errorMessage={faxError}
         value={contactDraft.fax ?? contact?.fax ?? ""}
         onValueChange={(next) => editContact("fax", next)}
       />
@@ -262,14 +361,19 @@ export function StoreOperatingHours({
         name="email"
         type="email"
         label="メールアドレス"
+        style={s.contactEmailField}
+        description="例: pharmacy@example.jp"
+        placeholder="pharmacy@example.jp"
+        maxLength={254}
+        errorMessage={emailError}
         value={contactDraft.email ?? contact?.email ?? ""}
         onValueChange={(next) => editContact("email", next)}
         autoComplete="email"
       />
       <h3 {...stylex.props(s.heading)}>曜日別の通常営業時間</h3>
       {weekdays.map((day, index) => (
-        <fieldset key={day} {...stylex.props(s.fields, s.form)}>
-          <legend>{day}</legend>
+        <fieldset key={day} aria-label={day} {...stylex.props(s.fields, s.weekdayRow)}>
+          <span>{day}</span>
           <IntervalEditor
             intervals={weekly[index] ?? []}
             onChange={(values) =>

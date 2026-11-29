@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { StoreOperations } from "./detail-api";
@@ -31,7 +31,7 @@ test("連絡先と、通常と輪番の時間帯を一度に保存する", async
     />,
   );
   const monday = within(screen.getByRole("group", { name: "月曜" }));
-  const end = monday.getByRole("textbox", { name: "終了時刻" });
+  const end = monday.getByLabelText(/終了時刻/);
   const phone = screen.getByRole("textbox", { name: "電話番号" });
   const save = screen.getByRole("button", { name: "基本情報を保存" });
   await user.type(phone, "03-1234-5678");
@@ -46,8 +46,7 @@ test("連絡先と、通常と輪番の時間帯を一度に保存する", async
   await user.click(save);
   expect(onSave).toHaveBeenCalledTimes(1);
 
-  await user.clear(end);
-  await user.type(end, "18:00");
+  fireEvent.input(end, { target: { value: "18:00" } });
   await user.clear(phone);
   await user.type(phone, "03-7777-8888");
   await user.click(save);
@@ -61,6 +60,92 @@ test("連絡先と、通常と輪番の時間帯を一度に保存する", async
         weekly: [{ weekday: 1, intervals: [{ start: "09:00", end: "18:00" }] }],
         exceptions: [],
         rotations: [{ on: "2026-06-01", intervals: [{ start: "10:00", end: "12:00" }] }],
+      },
+    },
+  });
+});
+
+test("営業時間と連絡先の入力エラーを止め、24:00 の終了時刻を保存できる", async () => {
+  const user = userEvent.setup();
+  const onSave = vi.fn().mockResolvedValue(true);
+  render(
+    <StoreOperatingHours
+      operations={{ as_of: "2026-06-01", contact: null, schedule: null, postings: null }}
+      pending={false}
+      onSave={onSave}
+    />,
+  );
+  const monday = within(screen.getByRole("group", { name: "月曜" }));
+  const save = screen.getByRole("button", { name: "基本情報を保存" });
+  const phone = screen.getByLabelText("電話番号");
+  await user.type(phone, "0312345678");
+  expect(
+    within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
+      "電話番号をハイフンで区切って入力してください。",
+    ),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
+  fireEvent.input(phone, { target: { value: "0901-234-5678" } });
+  expect(
+    within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
+      "電話番号のハイフンの位置を確認してください。",
+    ),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
+  fireEvent.input(phone, { target: { value: "090-1234-567" } });
+  expect(
+    within(screen.getByRole("form", { name: "連絡先・営業時間" })).getByText(
+      "電話番号は国内表記で11桁です。",
+    ),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
+  await user.clear(phone);
+  await user.type(phone, "03-1234-5678");
+  expect(phone).not.toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeEnabled();
+  const fax = screen.getByLabelText("FAX番号");
+  fireEvent.input(fax, { target: { value: "03 1234 5678" } });
+  expect(fax).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(fax, { target: { value: "03-1234-567" } });
+  expect(fax).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(fax, { target: { value: "031-234-5678" } });
+  expect(fax).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(fax, { target: { value: "" } });
+  const email = screen.getByLabelText("メールアドレス");
+  fireEvent.input(email, { target: { value: "pharmacy@example" } });
+  expect(email).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeDisabled();
+  fireEvent.input(email, { target: { value: "" } });
+
+  await user.click(monday.getByRole("button", { name: "時間帯を追加" }));
+  expect(monday.getByText("開始時刻を入力してください。")).toBeVisible();
+  expect(monday.getByText("終了時刻を入力してください。")).toBeVisible();
+  fireEvent.input(monday.getByLabelText(/開始時刻/), { target: { value: "09:00" } });
+  fireEvent.input(monday.getByLabelText(/終了時刻/), { target: { value: "08:00" } });
+  expect(monday.getByText("終了時刻は開始時刻より後にしてください。")).toBeVisible();
+  expect(save).toBeDisabled();
+
+  await user.click(monday.getByRole("button", { name: "終了を24:00にする" }));
+  await user.click(monday.getByRole("button", { name: "時間帯を追加" }));
+  fireEvent.input(monday.getAllByLabelText(/開始時刻/)[1], { target: { value: "10:00" } });
+  fireEvent.input(monday.getAllByLabelText(/終了時刻/)[1], { target: { value: "11:00" } });
+  expect(monday.getByText("時間帯が重複しています。")).toBeVisible();
+  expect(save).toBeDisabled();
+  await user.click(monday.getAllByRole("button", { name: "時間帯を削除" })[1]);
+
+  await user.click(save);
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({
+    kind: "basic-operations",
+    body: {
+      valid_from: "2026-06-01",
+      contact: { phone: "03-1234-5678", fax: null, email: null },
+      schedule: {
+        weekly: [{ weekday: 1, intervals: [{ start: "09:00", end: "24:00" }] }],
+        exceptions: [],
+        rotations: [],
       },
     },
   });
@@ -121,11 +206,9 @@ test("再取得時に編集中のFAX番号を保持し、未編集の電話番�
     />,
   );
   const fax = screen.getByRole("textbox", { name: "FAX番号" });
-  const end = screen.getByRole("textbox", { name: "終了時刻" });
-  await user.clear(end);
-  await user.type(end, "16:00");
-  await user.clear(end);
-  await user.type(end, "17:00");
+  const end = screen.getByLabelText(/終了時刻/);
+  fireEvent.input(end, { target: { value: "16:00" } });
+  fireEvent.input(end, { target: { value: "17:00" } });
   await user.clear(fax);
   await user.type(fax, "03-3333-3333");
   rerender(
@@ -137,7 +220,7 @@ test("再取得時に編集中のFAX番号を保持し、未編集の電話番�
   );
   expect(fax).toHaveValue("03-3333-3333");
   expect(screen.getByRole("textbox", { name: "電話番号" })).toHaveValue("03-2222-2222");
-  expect(screen.getByRole("textbox", { name: "終了時刻" })).toHaveValue("18:00");
+  expect(screen.getByLabelText(/終了時刻/)).toHaveValue("18:00");
   await user.click(screen.getByRole("button", { name: "基本情報を保存" }));
   expect(onSave).toHaveBeenCalledWith({
     kind: "basic-operations",
