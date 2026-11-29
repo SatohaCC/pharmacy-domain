@@ -63,9 +63,14 @@ def test_store_locations_and_brands_api_end_to_end(
         assert corp.status_code == 201
         corp_id = corp.json()["id"]
 
+        brand = client.post(
+            f"/api/corporations/{corp_id}/store-brands", json={"name": "ひかり薬局"}
+        )
+        assert brand.status_code == 201, brand.text
         store1 = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "本店",
                 "corporation_id": corp_id,
                 "business_status": "open",
@@ -75,6 +80,7 @@ def test_store_locations_and_brands_api_end_to_end(
         store2 = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "支店",
                 "corporation_id": corp_id,
                 "business_status": "open",
@@ -181,14 +187,14 @@ def test_store_locations_and_brands_api_end_to_end(
         assert loc_history.status_code == 200
         assert len(loc_history.json()) == 3
 
-        # 2. 屋号管理（同一法人の別店舗に異なる屋号を設定・切替・終了）
+        # 2. 屋号管理（同一法人の別店舗を異なる屋号に変更・切替・終了）
         b1_s1 = client.post(
             f"/api/stores/{s1}/history/updates",
             json={
-                "kind": "brand_record",
+                "kind": "brand_switch",
                 "data": {
                     "brand_name": "さくら薬局",
-                    "valid_from": "2026-02-01",
+                    "effective_date": "2026-02-01",
                     "evidence": "屋号設定",
                 },
             },
@@ -196,10 +202,10 @@ def test_store_locations_and_brands_api_end_to_end(
         b1_s2 = client.post(
             f"/api/stores/{s2}/history/updates",
             json={
-                "kind": "brand_record",
+                "kind": "brand_switch",
                 "data": {
                     "brand_name": "たんぽぽ薬局",
-                    "valid_from": "2026-02-01",
+                    "effective_date": "2026-02-01",
                     "evidence": "屋号設定",
                 },
             },
@@ -241,7 +247,8 @@ def test_store_locations_and_brands_api_end_to_end(
         assert jun_brands.json() == []
 
         assert len(client.get(f"/api/stores/{s1}/brands/{b1_id}/history").json()) == 2
-        assert client.get(f"/api/stores/{s2}/brands").json()[0]["brand_name"] == "たんぽぽ薬局"
+        other_brands = client.get(f"/api/stores/{s2}/brands", params={"as_of": "2026-05-15"})
+        assert [b["brand_name"] for b in other_brands.json()] == ["たんぽぽ薬局"]
 
         # 3. 404・422 エラー検証
         assert client.get("/api/stores/missing/locations").status_code == 404

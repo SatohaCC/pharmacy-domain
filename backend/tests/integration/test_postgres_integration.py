@@ -198,10 +198,17 @@ def test_postgres_migrations_and_api_end_to_end(monkeypatch: pytest.MonkeyPatch)
 
             # 店舗の JSON 改訂を永続化し、PostgreSQL の時点照会から復元する。
             write_headers = {"X-Requested-With": "XMLHttpRequest"}
+            brand = client.post(
+                f"/api/corporations/{corp_id}/store-brands",
+                json={"name": "ひかり薬局"},
+                headers=write_headers,
+            )
+            assert brand.status_code == 201, brand.text
             store_res = client.post(
                 "/api/stores",
                 headers=write_headers,
                 json={
+                    "brand_id": brand.json()["id"],
                     "name": "Sakura薬局本店",
                     "corporation_id": corp_id,
                     "business_status": "open",

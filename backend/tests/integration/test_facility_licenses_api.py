@@ -36,9 +36,14 @@ def test_license_generation_and_confirmation_are_bitemporal(
             },
         )
         assert corp.status_code == 201, corp.text
+        brand = client.post(
+            f"/api/corporations/{corp.json()['id']}/store-brands", json={"name": "ひかり薬局"}
+        )
+        assert brand.status_code == 201, brand.text
         store = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "ひかり薬局",
                 "corporation_id": corp.json()["id"],
                 "business_status": "open",

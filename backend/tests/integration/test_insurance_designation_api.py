@@ -48,9 +48,14 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         )
         assert successor_corp.status_code == 201, successor_corp.text
         successor_id = successor_corp.json()["id"]
+        brand = client.post(
+            f"/api/corporations/{corporation_id}/store-brands", json={"name": "ひかり薬局"}
+        )
+        assert brand.status_code == 201, brand.text
         store = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "ひかり薬局",
                 "corporation_id": corporation_id,
                 "business_status": "open",
