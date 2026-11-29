@@ -336,6 +336,7 @@ export function StoreOperatingHours({
         name="phone"
         type="tel"
         label="電話番号"
+        style={s.contactNumberField}
         description="半角数字をハイフンで区切って入力してください。"
         placeholder="03-1234-5678"
         maxLength={32}
@@ -348,6 +349,7 @@ export function StoreOperatingHours({
         name="fax"
         type="tel"
         label="FAX番号"
+        style={s.contactNumberField}
         description="半角数字をハイフンで区切って入力してください。"
         placeholder="03-1234-5678"
         maxLength={32}
@@ -359,6 +361,7 @@ export function StoreOperatingHours({
         name="email"
         type="email"
         label="メールアドレス"
+        style={s.contactEmailField}
         description="例: pharmacy@example.jp"
         placeholder="pharmacy@example.jp"
         maxLength={254}

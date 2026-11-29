@@ -27,13 +27,15 @@ export const storesStyles = stylex.create({
   intervalRow: {
     display: "grid",
     gridTemplateColumns: {
-      default: "minmax(0, 9rem) minmax(0, 9rem) auto",
-      "@media (max-width: 36rem)": "repeat(2, minmax(0, 1fr))",
+      default: "minmax(0, 9rem) minmax(0, 9rem) max-content",
+      "@media (max-width: 36rem)": "repeat(2, minmax(0, 9rem))",
     },
     gap: "0.5rem",
     alignItems: "start",
   },
   timeField: { minWidth: 0, gap: "0.25rem", display: "grid" },
+  contactNumberField: { width: "min(100%, 16rem)", justifySelf: "start" },
+  contactEmailField: { width: "min(100%, 26rem)", justifySelf: "start" },
   settings: {
     display: "grid",
     gap: "1rem",
