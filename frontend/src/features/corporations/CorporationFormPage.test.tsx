@@ -423,6 +423,10 @@ describe("CorporationFormPage", () => {
 
     expect(screen.getByText("基本情報は編集できません")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "基本情報を保存" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "新規店舗登録" })).toHaveAttribute(
+      "href",
+      "/vendor/corporations/corp-1/stores/new",
+    );
     await user.click(screen.getByRole("tab", { name: "変更履歴" }));
     expect(screen.getByText("変更履歴タイムライン")).toBeInTheDocument();
   });

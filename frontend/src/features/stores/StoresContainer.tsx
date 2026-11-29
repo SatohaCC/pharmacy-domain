@@ -7,7 +7,7 @@ import type { AuthUser } from "@/features/auth/schemas";
 import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
-import { fetchCorporations } from "@/features/corporations/api";
+import { fetchCorporationAt, fetchCorporations } from "@/features/corporations/api";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
@@ -27,9 +27,11 @@ const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
 export function StoresContainer({
   title,
   children,
+  activeSection = "stores",
 }: {
   title: string;
   children: (user: AuthUser) => ReactNode;
+  activeSection?: "corporations" | "stores";
 }) {
   const router = useRouter();
   const session = useCurrentAuthUser();
@@ -51,7 +53,7 @@ export function StoresContainer({
           <>
             <VendorConsoleHeader
               title={title}
-              activeSection="stores"
+              activeSection={activeSection}
               currentUser={session.data}
               isLoggingOut={logout.isPending}
               onLogout={() => logout.mutate()}
@@ -105,9 +107,13 @@ function useStoreOperators(userId: string) {
   return { query, choices };
 }
 
-function StoreCreateContent({ userId }: { userId: string }) {
+function StoreCreateContent({ corporationId, userId }: { corporationId: string; userId: string }) {
   const router = useRouter();
-  const { query, choices } = useStoreOperators(userId);
+  const query = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "registration", corporationId],
+    queryFn: ({ signal }) => fetchCorporationAt(corporationId, {}, signal),
+    retry: false,
+  });
   const create = useAppMutation({
     mutationFn: createStore,
     invalidateKeys: [storeQueryKey(userId)],
@@ -116,16 +122,16 @@ function StoreCreateContent({ userId }: { userId: string }) {
   const expired = useRedirectOnSessionExpiry(query.error, create.error);
   if (expired) return null;
   if (query.isLoading) return <Spinner label="開設者を読み込み中…" showLabel />;
-  if (query.errorMessage) {
+  if (query.errorMessage || !query.data) {
     return (
       <Alert tone="error" action={<Button onClick={() => void query.refetch()}>再試行</Button>}>
-        {query.errorMessage}
+        {query.errorMessage ?? "開設者を取得できませんでした。"}
       </Alert>
     );
   }
   return (
     <StoreCreateForm
-      corporations={choices}
+      corporation={query.data}
       pending={create.isPending}
       error={create.errorMessage}
       onCreate={(input) => create.mutate(input)}
@@ -204,10 +210,10 @@ export function VendorStoresList() {
   );
 }
 
-export function VendorStoreCreate() {
+export function VendorStoreCreate({ corporationId }: { corporationId: string }) {
   return (
-    <StoresContainer title="店舗管理">
-      {(user) => <StoreCreateContent userId={user.id} />}
+    <StoresContainer title="店舗登録" activeSection="corporations">
+      {(user) => <StoreCreateContent corporationId={corporationId} userId={user.id} />}
     </StoresContainer>
   );
 }
