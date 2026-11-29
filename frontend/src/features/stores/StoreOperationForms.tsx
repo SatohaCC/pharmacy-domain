@@ -62,6 +62,19 @@ function validEnd(end: string): boolean {
   return end === "24:00" || timePattern.test(end);
 }
 
+function startTimeError(start: string): string | undefined {
+  if (!start) return "開始時刻を入力してください。";
+  if (!timePattern.test(start)) return "開始時刻は 00:00〜23:59 で入力してください。";
+}
+
+function endTimeError({ start, end }: Interval): string | undefined {
+  if (!end) return "終了時刻を入力してください。";
+  if (!validEnd(end)) return "終了時刻は 00:00〜24:00 で入力してください。";
+  if (timePattern.test(start) && start >= end) {
+    return "終了時刻は開始時刻より後にしてください。";
+  }
+}
+
 function intervalsOverlap(intervals: IntervalRow[]): boolean {
   const ordered = intervals
     .filter(({ start, end }) => timePattern.test(start) && validEnd(end) && start < end)
@@ -71,8 +84,7 @@ function intervalsOverlap(intervals: IntervalRow[]): boolean {
 
 function invalidIntervals(rows: IntervalRow[]): boolean {
   return (
-    rows.some(({ start, end }) => !timePattern.test(start) || !validEnd(end) || start >= end) ||
-    intervalsOverlap(rows)
+    rows.some((row) => startTimeError(row.start) || endTimeError(row)) || intervalsOverlap(rows)
   );
 }
 
@@ -91,6 +103,7 @@ function IntervalEditor({
             label="開始時刻"
             type="time"
             value={item.start}
+            errorMessage={startTimeError(item.start)}
             required
             onValueChange={(start) =>
               onChange(intervals.map((row) => (row.id === item.id ? { ...row, start } : row)))
@@ -103,11 +116,7 @@ function IntervalEditor({
               value={item.end}
               readOnly={item.end === "24:00"}
               required
-              errorMessage={
-                item.start && item.end && item.start >= item.end
-                  ? "終了時刻は開始時刻より後にしてください。"
-                  : undefined
-              }
+              errorMessage={endTimeError(item)}
               onValueChange={(end) =>
                 onChange(intervals.map((row) => (row.id === item.id ? { ...row, end } : row)))
               }
@@ -309,6 +318,7 @@ export function StoreOperatingHours({
         name="phone"
         type="tel"
         label="電話番号"
+        description="半角数字をハイフンで区切って入力してください。"
         placeholder="03-1234-5678"
         maxLength={32}
         errorMessage={phoneError}
@@ -320,6 +330,7 @@ export function StoreOperatingHours({
         name="fax"
         type="tel"
         label="FAX番号"
+        description="半角数字をハイフンで区切って入力してください。"
         placeholder="03-1234-5678"
         maxLength={32}
         errorMessage={faxError}
@@ -330,6 +341,7 @@ export function StoreOperatingHours({
         name="email"
         type="email"
         label="メールアドレス"
+        description="例: pharmacy@example.jp"
         placeholder="pharmacy@example.jp"
         maxLength={254}
         errorMessage={emailError}

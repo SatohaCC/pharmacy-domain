@@ -87,6 +87,8 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
   expect(save).toBeDisabled();
   await user.clear(phone);
   await user.type(phone, "03-1234-5678");
+  expect(phone).not.toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeEnabled();
   const fax = screen.getByLabelText("FAX番号");
   fireEvent.input(fax, { target: { value: "03 1234 5678" } });
   expect(fax).toHaveAttribute("aria-invalid", "true");
@@ -99,6 +101,8 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
   fireEvent.input(email, { target: { value: "" } });
 
   await user.click(monday.getByRole("button", { name: "時間帯を追加" }));
+  expect(monday.getByText("開始時刻を入力してください。")).toBeVisible();
+  expect(monday.getByText("終了時刻を入力してください。")).toBeVisible();
   fireEvent.input(monday.getByLabelText(/開始時刻/), { target: { value: "09:00" } });
   fireEvent.input(monday.getByLabelText(/終了時刻/), { target: { value: "08:00" } });
   expect(monday.getByText("終了時刻は開始時刻より後にしてください。")).toBeVisible();
