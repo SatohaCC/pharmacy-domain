@@ -9,8 +9,7 @@ from app.application.corporate.contracts import (
     CorporationListResult,
     ListCorporationsQuery,
 )
-from app.domain.corporate.entities import CorporateRelation
-from app.domain.corporate.history import CorporationHistoryRecord
+from app.domain.corporate.entities import CorporateRelation, Corporation
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
 from app.domain.corporate.value_objects import CorporateRelationType
@@ -66,10 +65,8 @@ class CorporationQueryGateway(Protocol):
         """条件に一致する法人投影一覧を返す。"""
         ...
 
-    def get_history(
-        self, corporation_id: CorporationId
-    ) -> tuple[CorporationHistoryRecord, ...] | None:
-        """法人が存在すれば変更履歴、存在しなければ None を返す。"""
+    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
+        """法人が存在すれば履歴を含む集約ルート、存在しなければ None を返す。"""
         ...
 
 

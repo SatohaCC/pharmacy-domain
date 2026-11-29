@@ -1,10 +1,18 @@
 """法人コンテキストの Value Object。"""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Self
 
-from app.domain.corporate.primitives import CorporationEvidence
+from app.domain.corporate.identifiers import CorporationId
+from app.domain.corporate.primitives import (
+    CorporateAddress,
+    CorporateNumber,
+    CorporationEvidence,
+    CorporationName,
+    RepresentativeName,
+)
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 
@@ -94,6 +102,104 @@ class CorporationUsageStatus(StrEnum):
     NOT_STARTED = "not_started"
     ACTIVE = "active"
     SUSPENDED = "suspended"
+
+
+class CorporationChangeKind(StrEnum):
+    """法人履歴に残す業務操作。"""
+
+    _is_status_change: bool
+
+    def __new__(cls, value: str, is_status_change: bool | None = None) -> Self:
+        if not isinstance(is_status_change, bool):
+            raise TypeError("CorporationChangeKind の定義には is_status_change の指定が必須です。")
+        obj = str.__new__(cls, value)
+        obj._value_ = value
+        obj._is_status_change = is_status_change
+        return obj
+
+    LEGACY = ("legacy", False)
+    REGISTRATION = ("registration", False)
+    PROFILE = ("profile", False)
+    CORRECTION = ("correction", False)
+    DISSOLUTION = ("dissolution", True)
+    MERGER = ("merger", True)
+
+    @property
+    def is_status_change(self) -> bool:
+        """存続状態の変更を表す操作種別かどうかを返す。"""
+        return self._is_status_change
+
+
+_STATUS_CHANGE_KINDS: dict[CorporationStatus, CorporationChangeKind | None] = {
+    CorporationStatus.ACTIVE: None,
+    CorporationStatus.DISSOLVED: CorporationChangeKind.DISSOLUTION,
+    CorporationStatus.MERGED_OUT: CorporationChangeKind.MERGER,
+}
+
+
+def _validate_status_change_kinds(
+    mapping: Mapping[CorporationStatus, CorporationChangeKind | None],
+) -> None:
+    missing = set(CorporationStatus) - set(mapping)
+    if missing:
+        names = ", ".join(sorted(status.value for status in missing))
+        raise ValueError(f"CorporationStatus に対応する履歴種別が未定義です: {names}")
+    for status, kind in mapping.items():
+        if kind is not None and not kind.is_status_change:
+            raise ValueError(
+                f"状態遷移先 {status.value} に状態変更ではない履歴種別 "
+                f"{kind.value} は指定できません。"
+            )
+
+
+_validate_status_change_kinds(_STATUS_CHANGE_KINDS)
+
+
+def status_change_kind_for(status: CorporationStatus) -> CorporationChangeKind | None:
+    """存続状態に対応する履歴操作種別を返す。未定義状態は ValueError。"""
+    if status not in _STATUS_CHANGE_KINDS:
+        raise ValueError(f"未定義の存続状態です: {status}")
+    return _STATUS_CHANGE_KINDS[status]
+
+
+@dataclass(frozen=True, slots=True)
+class CorporationRevision:
+    """法人の登録・移行・基本情報変更・訂正・状態遷移の追記レコード。"""
+
+    name: CorporationName
+    corporate_number: CorporateNumber | None
+    address: CorporateAddress
+    status: CorporationStatus
+    usage_status: CorporationUsageStatus
+    period: EffectiveDateRange
+    recorded_at: AwareDatetime
+    kind: CorporationChangeKind
+    representative_name: RepresentativeName | None = None
+    evidence: CorporationEvidence | None = None
+    surviving_corporation_id: CorporationId | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CorporationSnapshot:
+    """指定日・指定記録時点または現在時点における法人の投影スナップショット。"""
+
+    corporation_id: CorporationId
+    category: CorporationCategory
+    name: CorporationName
+    representative_name: RepresentativeName | None
+    corporate_number: CorporateNumber | None
+    address: CorporateAddress
+    status: CorporationStatus
+    usage_status: CorporationUsageStatus
+    period: EffectiveDateRange
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    recorded_at: AwareDatetime
+    kind: CorporationChangeKind
+    evidence: CorporationEvidence | None = None
+    surviving_corporation_id: CorporationId | None = None
+    recorded_by: str | None = None
 
 
 class CorporateRelationType(StrEnum):

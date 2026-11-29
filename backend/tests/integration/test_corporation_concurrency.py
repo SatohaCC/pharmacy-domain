@@ -2,6 +2,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event
 
@@ -11,7 +12,10 @@ from httpx import Response
 from sqlalchemy import Connection, Engine, event, update
 
 from app.application.auth.contracts import AuthPrincipal
+from app.domain.corporate import CorporationId, CorporationName
+from app.domain.foundation import AwareDatetime
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.corporation_repository import SqlAlchemyCorporationRepository
 from app.infrastructure.persistence.database import corporations_table, metadata
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWork
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
@@ -190,11 +194,16 @@ def test_memory_database_preserves_pending_write_during_concurrent_update(
         monkeypatch.setattr(SqlAlchemyCorporationUnitOfWork, "__enter__", observe_competing_command)
 
         with ThreadPoolExecutor(max_workers=1) as worker, engine.begin() as connection:
-            connection.execute(
-                update(corporations_table)
-                .where(corporations_table.c.id == corporation_id)
-                .values(name="変更後の法人")
+            repository = SqlAlchemyCorporationRepository(connection)
+            current = repository.get(CorporationId(corporation_id))
+            assert current is not None
+            today = datetime.now(timezone(timedelta(hours=9))).date()
+            updated = current.update_profile(
+                effective_date=today,
+                recorded_at=AwareDatetime(current.updated_at.value + timedelta(seconds=1)),
+                name=CorporationName("変更後の法人"),
             )
+            repository.save(updated, current_snapshot=updated.current_snapshot(today))
             competing = worker.submit(client.patch, corporation_path, json={"address": "東京都"})
             assert request_entered.wait(timeout=5)
             with pytest.raises(TimeoutError):

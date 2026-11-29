@@ -1,18 +1,15 @@
 """SQLAlchemy を用いた CorporationRepository 実装。"""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy import Connection, RowMapping, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
-)
-from app.domain.corporate.history import (
-    CorporationChangeKind,
-    CorporationHistoryRecord,
 )
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
@@ -24,6 +21,9 @@ from app.domain.corporate.primitives import (
 )
 from app.domain.corporate.value_objects import (
     CorporationCategory,
+    CorporationChangeKind,
+    CorporationRevision,
+    CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
 )
@@ -40,52 +40,77 @@ def _parse_iso_utc(raw: str) -> AwareDatetime:
     return AwareDatetime(parsed)
 
 
-def _row_to_corporation(row: RowMapping) -> Corporation:
-    raw_number = row["corporate_number"]
-    raw_representative_name = str(row["representative_name"])
-    return Corporation(
-        id=CorporationId(str(row["id"])),
-        category=CorporationCategory(str(row["category"])),
-        name=CorporationName(str(row["name"])),
-        representative_name=(
-            RepresentativeName(raw_representative_name) if raw_representative_name else None
-        ),
-        corporate_number=CorporateNumber(str(raw_number)) if raw_number is not None else None,
-        address=CorporateAddress(str(row["address"])),
-        status=CorporationStatus(str(row["status"])),
-        created_at=_parse_iso_utc(str(row["created_at"])),
-        updated_at=_parse_iso_utc(str(row["updated_at"])),
-        usage_status=CorporationUsageStatus(str(row["usage_status"])),
-    )
-
-
-def _row_to_history_record(row: RowMapping) -> CorporationHistoryRecord:
+def _row_to_revision(row: RowMapping) -> CorporationRevision:
     value = row["corporate_number"]
     raw_representative_name = str(row["representative_name"])
     evidence = row["evidence"]
     survivor = row["surviving_corporation_id"]
     recorded_by = row["recorded_by"]
-    return CorporationHistoryRecord(
-        corporation=Corporation(
-            id=CorporationId(row["corporation_id"]),
-            category=CorporationCategory(row["category"]),
-            name=CorporationName(row["name"]),
-            representative_name=(
-                RepresentativeName(raw_representative_name) if raw_representative_name else None
-            ),
-            corporate_number=CorporateNumber(value) if value is not None else None,
-            address=CorporateAddress(row["address"]),
-            status=CorporationStatus(row["status"]),
-            created_at=_parse_iso_utc(row["created_at"]),
-            updated_at=_parse_iso_utc(row["recorded_at"]),
-            usage_status=CorporationUsageStatus(str(row["usage_status"])),
+    return CorporationRevision(
+        name=CorporationName(str(row["name"])),
+        representative_name=(
+            RepresentativeName(raw_representative_name) if raw_representative_name else None
         ),
+        corporate_number=CorporateNumber(str(value)) if value is not None else None,
+        address=CorporateAddress(str(row["address"])),
+        status=CorporationStatus(str(row["status"])),
+        usage_status=CorporationUsageStatus(str(row["usage_status"])),
         period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
-        kind=CorporationChangeKind(row["kind"]),
-        evidence=CorporationEvidence(evidence) if evidence is not None else None,
-        surviving_corporation_id=CorporationId(survivor) if survivor is not None else None,
+        recorded_at=_parse_iso_utc(str(row["recorded_at"])),
+        kind=CorporationChangeKind(str(row["kind"])),
+        evidence=CorporationEvidence(str(evidence)) if evidence is not None else None,
+        surviving_corporation_id=CorporationId(str(survivor)) if survivor is not None else None,
         recorded_by=str(recorded_by) if recorded_by is not None else None,
     )
+
+
+def _build_corporation(corp_row: RowMapping, history_rows: Sequence[RowMapping]) -> Corporation:
+    """DB の法人行と履歴行から法人集約ルートを再構築する。"""
+    return Corporation(
+        id=CorporationId(str(corp_row["id"])),
+        category=CorporationCategory(str(corp_row["category"])),
+        created_at=_parse_iso_utc(str(corp_row["created_at"])),
+        usage_status=CorporationUsageStatus(str(corp_row["usage_status"])),
+        updated_at=_parse_iso_utc(str(corp_row["updated_at"])),
+        revisions=tuple(_row_to_revision(row) for row in history_rows),
+    )
+
+
+def _insert_revisions(
+    connection: Connection,
+    corporation_id: CorporationId,
+    revisions: Sequence[CorporationRevision],
+) -> None:
+    if not revisions:
+        return
+    rows = [
+        {
+            "corporation_id": corporation_id.value,
+            "valid_from": rev.period.valid_from,
+            "valid_to": rev.period.valid_to,
+            "name": rev.name.value,
+            "representative_name": (
+                rev.representative_name.value if rev.representative_name is not None else ""
+            ),
+            "corporate_number": (
+                rev.corporate_number.value if rev.corporate_number is not None else None
+            ),
+            "address": rev.address.value,
+            "status": rev.status.value,
+            "usage_status": rev.usage_status.value,
+            "recorded_at": rev.recorded_at.value.isoformat(),
+            "kind": rev.kind.value,
+            "evidence": rev.evidence.value if rev.evidence is not None else None,
+            "surviving_corporation_id": (
+                rev.surviving_corporation_id.value
+                if rev.surviving_corporation_id is not None
+                else None
+            ),
+            "recorded_by": rev.recorded_by,
+        }
+        for rev in revisions
+    ]
+    connection.execute(insert(corporation_history_table), rows)
 
 
 class SqlAlchemyCorporationRepository:
@@ -94,23 +119,23 @@ class SqlAlchemyCorporationRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def add(self, corporation: Corporation) -> None:
-        """新規法人を挿入する。一意制約違反時はドメイン競合例外を送出する。"""
+    def add(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
+        """新規法人集約と履歴を挿入する。一意制約違反時はドメイン競合例外を送出する。"""
         stmt = insert(corporations_table).values(
             id=corporation.id.value,
             category=corporation.category.value,
-            name=corporation.name.value,
+            name=current_snapshot.name.value,
             representative_name=(
-                corporation.representative_name.value
-                if corporation.representative_name is not None
+                current_snapshot.representative_name.value
+                if current_snapshot.representative_name is not None
                 else ""
             ),
             corporate_number=(
-                corporation.corporate_number.value
-                if corporation.corporate_number is not None
+                current_snapshot.corporate_number.value
+                if current_snapshot.corporate_number is not None
                 else None
             ),
-            address=corporation.address.value,
+            address=current_snapshot.address.value,
             status=corporation.status.value,
             usage_status=corporation.usage_status.value,
             created_at=corporation.created_at.value.isoformat(),
@@ -119,21 +144,30 @@ class SqlAlchemyCorporationRepository:
         try:
             self._connection.execute(stmt)
         except IntegrityError as exc:
-            if corporation.corporate_number is not None and "corporate_number" in str(exc):
+            if current_snapshot.corporate_number is not None and "corporate_number" in str(exc):
                 raise DuplicateCorporateNumberError() from exc
             raise DomainConflictError(
                 "法人データの登録が競合しました。",
                 code="CORPORATION_CONFLICT",
                 details={"resource": "corporation"},
             ) from exc
+        _insert_revisions(self._connection, corporation.id, corporation.revisions)
 
     def get(self, corporation_id: CorporationId) -> Corporation | None:
-        """ID に一致する法人を取得し、ドメイン不変条件を検証して復元する。"""
-        stmt = select(corporations_table).where(corporations_table.c.id == corporation_id.value)
-        row = self._connection.execute(stmt).mappings().first()
-        if row is None:
+        """ID に一致する法人集約と履歴を取得し、ドメイン不変条件を検証して復元する。"""
+        corp_stmt = select(corporations_table).where(
+            corporations_table.c.id == corporation_id.value
+        )
+        corp_row = self._connection.execute(corp_stmt).mappings().first()
+        if corp_row is None:
             return None
-        return _row_to_corporation(row)
+        history_stmt = (
+            select(corporation_history_table)
+            .where(corporation_history_table.c.corporation_id == corporation_id.value)
+            .order_by(corporation_history_table.c.sequence)
+        )
+        history_rows = self._connection.execute(history_stmt).mappings().all()
+        return _build_corporation(corp_row, history_rows)
 
     def exists_by_corporate_number(
         self,
@@ -149,24 +183,24 @@ class SqlAlchemyCorporationRepository:
             stmt = stmt.where(corporations_table.c.id != exclude_id.value)
         return self._connection.execute(stmt).first() is not None
 
-    def save(self, corporation: Corporation) -> None:
-        """既存法人の現在状態を更新する。"""
+    def save(self, corporation: Corporation, *, current_snapshot: CorporationSnapshot) -> None:
+        """既存法人の現在状態と追記された履歴を保存する。"""
         stmt = (
             update(corporations_table)
             .where(corporations_table.c.id == corporation.id.value)
             .values(
-                name=corporation.name.value,
+                name=current_snapshot.name.value,
                 representative_name=(
-                    corporation.representative_name.value
-                    if corporation.representative_name is not None
+                    current_snapshot.representative_name.value
+                    if current_snapshot.representative_name is not None
                     else ""
                 ),
                 corporate_number=(
-                    corporation.corporate_number.value
-                    if corporation.corporate_number is not None
+                    current_snapshot.corporate_number.value
+                    if current_snapshot.corporate_number is not None
                     else None
                 ),
-                address=corporation.address.value,
+                address=current_snapshot.address.value,
                 status=corporation.status.value,
                 usage_status=corporation.usage_status.value,
                 updated_at=corporation.updated_at.value.isoformat(),
@@ -175,7 +209,7 @@ class SqlAlchemyCorporationRepository:
         try:
             result = self._connection.execute(stmt)
         except IntegrityError as exc:
-            if corporation.corporate_number is not None and "corporate_number" in str(exc):
+            if current_snapshot.corporate_number is not None and "corporate_number" in str(exc):
                 raise DuplicateCorporateNumberError() from exc
             raise DomainConflictError(
                 "法人データの更新が競合しました。",
@@ -185,40 +219,15 @@ class SqlAlchemyCorporationRepository:
         if result.rowcount == 0:
             raise CorporationNotFoundError()
 
-    def history(self, corporation_id: CorporationId) -> tuple[CorporationHistoryRecord, ...]:
-        """法人履歴を同じ接続から追記順に復元する。"""
-        records = corporation_history_table
-        stmt = (
-            select(records, corporations_table.c.category, corporations_table.c.created_at)
-            .join(corporations_table, records.c.corporation_id == corporations_table.c.id)
-            .where(records.c.corporation_id == corporation_id.value)
-            .order_by(records.c.sequence)
-        )
-        return tuple(
-            _row_to_history_record(row) for row in self._connection.execute(stmt).mappings()
-        )
-
-    def append_history(self, record: CorporationHistoryRecord) -> None:
-        """現在行と同じ接続に有効期間と記録時点を持つ変更を追加する。"""
-        state = record.corporation
-        number, survivor = state.corporate_number, record.surviving_corporation_id
-        self._connection.execute(
-            insert(corporation_history_table).values(
-                corporation_id=state.id.value,
-                valid_from=record.period.valid_from,
-                valid_to=record.period.valid_to,
-                name=state.name.value,
-                representative_name=(
-                    state.representative_name.value if state.representative_name is not None else ""
-                ),
-                corporate_number=number.value if number is not None else None,
-                address=state.address.value,
-                status=state.status.value,
-                usage_status=state.usage_status.value,
-                recorded_at=record.recorded_at.value.isoformat(),
-                kind=record.kind.value,
-                evidence=record.evidence.value if record.evidence is not None else None,
-                surviving_corporation_id=survivor.value if survivor is not None else None,
-                recorded_by=record.recorded_by,
+        existing_count = self._connection.execute(
+            select(func.count())
+            .select_from(corporation_history_table)
+            .where(corporation_history_table.c.corporation_id == corporation.id.value)
+        ).scalar_one()
+        if existing_count > len(corporation.revisions):
+            raise DomainConflictError(
+                "法人履歴の整合性が一致しません。",
+                code="CORPORATION_CONFLICT",
+                details={"resource": "corporation"},
             )
-        )
+        _insert_revisions(self._connection, corporation.id, corporation.revisions[existing_count:])

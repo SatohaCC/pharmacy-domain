@@ -1,5 +1,6 @@
 """SQLAlchemy を用いた CorporationQueryPort 実装。"""
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import sqlalchemy as sa
@@ -10,11 +11,11 @@ from app.application.corporate.contracts import (
     CorporationListResult,
     ListCorporationsQuery,
 )
-from app.domain.corporate.history import CorporationHistory, CorporationHistoryRecord
+from app.domain.corporate.entities import Corporation
 from app.domain.corporate.identifiers import CorporationId
 from app.infrastructure.persistence.corporation_repository import (
     SqlAlchemyCorporationRepository,
-    _row_to_history_record,
+    _build_corporation,
 )
 from app.infrastructure.persistence.database import corporation_history_table, corporations_table
 
@@ -53,34 +54,26 @@ def _row_to_item(
 
 def _current_periods_by_corporation_id(
     connection: sa.Connection,
-    corporation_ids: list[str],
+    corp_rows: Sequence[RowMapping],
     today: date,
 ) -> dict[str, tuple[date, date | None]]:
-    if not corporation_ids:
+    if not corp_rows:
         return {}
+    corp_by_id = {str(row["id"]): row for row in corp_rows}
     stmt = (
-        select(
-            corporation_history_table,
-            corporations_table.c.category,
-            corporations_table.c.created_at,
-        )
-        .join(
-            corporations_table,
-            corporation_history_table.c.corporation_id == corporations_table.c.id,
-        )
-        .where(corporation_history_table.c.corporation_id.in_(corporation_ids))
+        select(corporation_history_table)
+        .where(corporation_history_table.c.corporation_id.in_(list(corp_by_id)))
         .order_by(corporation_history_table.c.corporation_id, corporation_history_table.c.sequence)
     )
-    grouped: dict[str, list[CorporationHistoryRecord]] = {}
+    grouped: dict[str, list[RowMapping]] = {}
     for row in connection.execute(stmt).mappings():
-        corp_id = str(row["corporation_id"])
-        grouped.setdefault(corp_id, []).append(_row_to_history_record(row))
+        grouped.setdefault(str(row["corporation_id"]), []).append(row)
 
     periods: dict[str, tuple[date, date | None]] = {}
-    for corp_id, records in grouped.items():
-        history = CorporationHistory(tuple(records))
-        current = history.at(today) or records[-1]
-        periods[corp_id] = (current.period.valid_from, current.period.valid_to)
+    for corp_id, history_rows in grouped.items():
+        corporation = _build_corporation(corp_by_id[corp_id], history_rows)
+        period = corporation.current_snapshot(today).period
+        periods[corp_id] = (period.valid_from, period.valid_to)
     return periods
 
 
@@ -98,7 +91,7 @@ class SqlAlchemyCorporationQueryPort:
             row = connection.execute(stmt).mappings().first()
             if row is None:
                 return None
-            periods = _current_periods_by_corporation_id(connection, [corporation_id], today)
+            periods = _current_periods_by_corporation_id(connection, [row], today)
         valid_from, valid_to = periods.get(corporation_id, (None, None))
         return _row_to_item(row, valid_from=valid_from, valid_to=valid_to)
 
@@ -146,9 +139,7 @@ class SqlAlchemyCorporationQueryPort:
         today = datetime.now(_JAPAN_TIME).date()
         with self._engine.connect() as connection:
             rows = connection.execute(stmt).mappings().all()
-            periods = _current_periods_by_corporation_id(
-                connection, [str(row["id"]) for row in rows], today
-            )
+            periods = _current_periods_by_corporation_id(connection, rows, today)
 
         items = tuple(
             _row_to_item(
@@ -160,12 +151,7 @@ class SqlAlchemyCorporationQueryPort:
         )
         return CorporationListResult(items=items, total=len(items))
 
-    def get_history(
-        self, corporation_id: CorporationId
-    ) -> tuple[CorporationHistoryRecord, ...] | None:
-        """法人の存在と履歴を同じ読み取りトランザクションで取得する。"""
+    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
+        """法人の存在と履歴を集約ルートとして同じ読み取りトランザクションで取得する。"""
         with self._engine.connect() as connection:
-            repository = SqlAlchemyCorporationRepository(connection)
-            if repository.get(corporation_id) is None:
-                return None
-            return repository.history(corporation_id)
+            return SqlAlchemyCorporationRepository(connection).get(corporation_id)

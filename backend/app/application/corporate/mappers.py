@@ -7,20 +7,18 @@ from app.application.foundation.errors import (
     ApplicationError,
     ApplicationValidationError,
 )
-from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
     EmptyCorporationUpdateError,
     InvalidCorporationTransitionError,
     InvalidCorporationUpdateError,
 )
-from app.domain.corporate.history import CorporationHistoryRecord
 from app.domain.corporate.value_objects import (
     CorporationCategory,
+    CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
 )
 from app.domain.foundation.exceptions import DomainError
-from app.domain.foundation.value_objects import EffectiveDateRange
 
 
 def to_application_error(exc: DomainError) -> ApplicationError:
@@ -42,48 +40,46 @@ def to_application_error(exc: DomainError) -> ApplicationError:
 
 
 def to_corporation_item(
-    corporation: Corporation,
+    snapshot: CorporationSnapshot,
     *,
-    period: EffectiveDateRange | None = None,
+    include_period: bool = True,
 ) -> CorporationItem:
-    """法人集約を公開用読み取り結果へ変換する。"""
+    """法人スナップショットを公開用読み取り結果へ変換する。"""
     return CorporationItem(
-        id=corporation.id.value,
-        category=corporation.category.value,
-        name=corporation.name.value,
+        id=snapshot.corporation_id.value,
+        category=snapshot.category.value,
+        name=snapshot.name.value,
         corporate_number=(
-            corporation.corporate_number.value if corporation.corporate_number is not None else None
+            snapshot.corporate_number.value if snapshot.corporate_number is not None else None
         ),
-        address=corporation.address.value,
-        status=corporation.status.value,
-        created_at=corporation.created_at.value,
-        updated_at=corporation.updated_at.value,
-        valid_from=period.valid_from if period is not None else None,
-        valid_to=period.valid_to if period is not None else None,
-        usage_status=corporation.usage_status.value,
+        address=snapshot.address.value,
+        status=snapshot.status.value,
+        created_at=snapshot.created_at.value,
+        updated_at=snapshot.updated_at.value,
+        valid_from=snapshot.period.valid_from if include_period else None,
+        valid_to=snapshot.period.valid_to if include_period else None,
+        usage_status=snapshot.usage_status.value,
         representative_name=(
-            corporation.representative_name.value
-            if corporation.representative_name is not None
-            else ""
+            snapshot.representative_name.value if snapshot.representative_name is not None else ""
         ),
     )
 
 
-def to_corporation_history_item(record: CorporationHistoryRecord) -> CorporationHistoryItem:
-    """有効期間つきの法人記録を公開契約に変換する。"""
+def to_corporation_history_item(snapshot: CorporationSnapshot) -> CorporationHistoryItem:
+    """有効期間つきの法人スナップショットを公開契約に変換する。"""
     return CorporationHistoryItem(
-        corporation=to_corporation_item(record.corporation, period=record.period),
-        valid_from=record.period.valid_from,
-        valid_to=record.period.valid_to,
-        recorded_at=record.recorded_at.value,
-        kind=record.kind.value,
-        evidence=record.evidence.value if record.evidence is not None else None,
+        corporation=to_corporation_item(snapshot, include_period=True),
+        valid_from=snapshot.period.valid_from,
+        valid_to=snapshot.period.valid_to,
+        recorded_at=snapshot.recorded_at.value,
+        kind=snapshot.kind.value,
+        evidence=snapshot.evidence.value if snapshot.evidence is not None else None,
         surviving_corporation_id=(
-            record.surviving_corporation_id.value
-            if record.surviving_corporation_id is not None
+            snapshot.surviving_corporation_id.value
+            if snapshot.surviving_corporation_id is not None
             else None
         ),
-        recorded_by=record.recorded_by,
+        recorded_by=snapshot.recorded_by,
     )
 
 

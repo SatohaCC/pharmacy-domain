@@ -1,6 +1,5 @@
 """法人更新系（Command）のユースケース実装。"""
 
-from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 
 from app.application.corporate.contracts import (
@@ -28,11 +27,6 @@ from app.domain.corporate.exceptions import (
     DuplicateCorporateNumberError,
     InvalidCorporationTransitionError,
 )
-from app.domain.corporate.history import (
-    CorporationChangeKind,
-    CorporationHistory,
-    CorporationHistoryRecord,
-)
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
@@ -41,13 +35,12 @@ from app.domain.corporate.primitives import (
     CorporationName,
     RepresentativeName,
 )
-from app.domain.corporate.value_objects import CorporationStatus
+from app.domain.corporate.value_objects import CorporationSnapshot, CorporationStatus
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
-_PROFILE_FIELDS = frozenset({"name", "representative_name", "address", "corporate_number"})
 _UPDATE_FIELDS = frozenset(
     {"name", "representative_name", "address", "corporate_number", "valid_to"}
 )
@@ -107,42 +100,33 @@ class CorporationCommandService:
                 else None
             )
             resolved_timestamp = AwareDatetime(resolved_now)
-            effective_date = _effective_date(
-                data.valid_from, resolved_now.astimezone(_JAPAN_TIME).date()
-            )
-            corporation = Corporation(
+            today = resolved_now.astimezone(_JAPAN_TIME).date()
+            effective_date = _effective_date(data.valid_from, today)
+            corporation = Corporation.register(
                 id=CorporationId.parse(resolved_id),
                 category=category,
                 name=CorporationName.parse(data.name),
                 representative_name=RepresentativeName.parse(data.representative_name),
                 corporate_number=corporate_number,
                 address=CorporateAddress.parse(data.address),
-                status=CorporationStatus.ACTIVE,
-                created_at=resolved_timestamp,
-                updated_at=resolved_timestamp,
+                period=EffectiveDateRange(effective_date, data.valid_to),
+                recorded_at=resolved_timestamp,
                 usage_status=usage_status,
+                evidence=_evidence(data.evidence),
+                recorded_by=data.recorded_by,
             )
+            current_snapshot = corporation.current_snapshot(today)
             with self._uow_factory() as uow:
                 if corporate_number is not None and uow.corporations.exists_by_corporate_number(
                     corporate_number
                 ):
                     raise DuplicateCorporateNumberError()
-                period = EffectiveDateRange(effective_date, data.valid_to)
-                uow.corporations.add(corporation)
-                uow.corporations.append_history(
-                    CorporationHistoryRecord(
-                        corporation,
-                        period,
-                        CorporationChangeKind.REGISTRATION,
-                        _evidence(data.evidence),
-                        recorded_by=data.recorded_by,
-                    )
-                )
+                uow.corporations.add(corporation, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return to_corporation_item(corporation, period=period)
+        return to_corporation_item(current_snapshot)
 
     def update_corporation(
         self,
@@ -152,19 +136,19 @@ class CorporationCommandService:
         now: datetime | None = None,
     ) -> CorporationItem:
         """既存法人の名称・所在地・法人番号・有効終了日を更新する。"""
-        updated, _record, latest = self._record_profile_change(
+        current_snapshot, _latest_record = self._record_profile_change(
             corporation_id, data.valid_from, data, correction=False, now=now
         )
-        return to_corporation_item(updated, period=latest.period)
+        return to_corporation_item(current_snapshot)
 
     def correct_history(
         self, corporation_id: str, as_of: date, data: UpdateCorporationInput
     ) -> CorporationHistoryItem:
         """対象期間の基本情報を訂正し、それ以前の記録を保持する。"""
-        _current, record, _latest = self._record_profile_change(
+        _current_snapshot, history_snapshot = self._record_profile_change(
             corporation_id, as_of, data, correction=True, now=None
         )
-        return to_corporation_history_item(record)
+        return to_corporation_history_item(history_snapshot)
 
     def _record_profile_change(
         self,
@@ -174,7 +158,7 @@ class CorporationCommandService:
         *,
         correction: bool,
         now: datetime | None,
-    ) -> tuple[Corporation, CorporationHistoryRecord, CorporationHistoryRecord]:
+    ) -> tuple[CorporationSnapshot, CorporationSnapshot]:
         allowed_fields = _UPDATE_FIELDS | {"valid_from"} if correction else _UPDATE_FIELDS
         provided = (
             data.provided_fields & allowed_fields if data.provided_fields is not None else None
@@ -216,6 +200,9 @@ class CorporationCommandService:
                 if data.corporate_number is not None
                 else None
             )
+            valid_to_provided = (
+                "valid_to" in provided if provided is not None else data.valid_to is not None
+            )
 
             with self._uow_factory() as uow:
                 current = uow.corporations.get(parsed_id)
@@ -225,80 +212,52 @@ class CorporationCommandService:
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 effective = _effective_date(effective_date, today)
-                if not correction:
-                    current.ensure_profile_updatable()
-                history = CorporationHistory(uow.corporations.history(parsed_id))
-                old = history.at(effective)
-                if old is None:
-                    raise DomainValidationError("効力日が確認済みの法人情報より前です。")
-                # 当日の通常更新は、トランザクション内で確定済みの現在行を基にする。
-                baseline = current if effective == today and not correction else old.corporation
-                has_profile_change = (
-                    next_name is not None
-                    or next_representative_name is not None
-                    or next_address is not None
-                    or next_corporate_number is not None
-                    or clear_corporate_number
-                )
-                if has_profile_change:
-                    change_profile = (
-                        baseline.correct_profile if correction else baseline.update_profile
-                    )
-                    revised = change_profile(
+                if correction:
+                    assert evidence is not None
+                    updated = current.correct_history(
+                        as_of=effective,
+                        recorded_at=resolved_now,
+                        evidence=evidence,
                         name=next_name,
                         representative_name=next_representative_name,
                         address=next_address,
                         corporate_number=next_corporate_number,
                         clear_corporate_number=clear_corporate_number,
-                        updated_at=resolved_now,
+                        valid_from=data.valid_from,
+                        valid_to=data.valid_to,
+                        update_valid_to=valid_to_provided,
+                        recorded_by=data.recorded_by,
                     )
                 else:
-                    revised = replace(baseline, updated_at=resolved_now)
-                valid_to_provided = (
-                    "valid_to" in provided if provided is not None else data.valid_to is not None
-                )
-                next_valid_to = data.valid_to if valid_to_provided else old.period.valid_to
-                next_period = (
-                    EffectiveDateRange(
-                        data.valid_from
-                        if correction and data.valid_from is not None
-                        else old.period.valid_from,
-                        next_valid_to,
+                    updated = current.update_profile(
+                        effective_date=effective,
+                        recorded_at=resolved_now,
+                        name=next_name,
+                        representative_name=next_representative_name,
+                        address=next_address,
+                        corporate_number=next_corporate_number,
+                        clear_corporate_number=clear_corporate_number,
+                        valid_to=data.valid_to,
+                        update_valid_to=valid_to_provided,
+                        evidence=evidence,
+                        recorded_by=data.recorded_by,
+                        use_current_usage_status=(effective == today),
                     )
-                    if correction
-                    else EffectiveDateRange(effective, next_valid_to)
-                )
-                record = CorporationHistoryRecord(
-                    revised,
-                    next_period,
-                    CorporationChangeKind.CORRECTION
-                    if correction
-                    else CorporationChangeKind.PROFILE,
-                    evidence,
-                    recorded_by=data.recorded_by,
-                )
-                appended = history.append(record)
-                latest = appended.at(today) or appended.records[-1]
-                updated = replace(
-                    latest.corporation,
-                    usage_status=current.usage_status,
-                    updated_at=resolved_now,
-                )
+                current_snapshot = updated.current_snapshot(today)
                 if (
-                    updated.corporate_number is not None
+                    current_snapshot.corporate_number is not None
                     and uow.corporations.exists_by_corporate_number(
-                        updated.corporate_number,
+                        current_snapshot.corporate_number,
                         exclude_id=parsed_id,
                     )
                 ):
                     raise DuplicateCorporateNumberError()
-                uow.corporations.save(updated)
-                uow.corporations.append_history(record)
+                uow.corporations.save(updated, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return updated, record, latest
+        return current_snapshot, updated.history_snapshots()[-1]
 
     def change_status(
         self,
@@ -325,9 +284,7 @@ class CorporationCommandService:
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 effective_date = _effective_date(data.effective_date, today)
-                history = CorporationHistory(uow.corporations.history(parsed_id))
-                transition = history.record_status(
-                    current,
+                updated = current.change_status(
                     next_status,
                     effective_date=effective_date,
                     recorded_at=resolved_now,
@@ -339,23 +296,22 @@ class CorporationCommandService:
                     surviving = uow.corporations.get(surviving_id)
                     if surviving is None:
                         raise CorporationNotFoundError()
-                    surviving_history = CorporationHistory(uow.corporations.history(surviving_id))
-                    surviving_snapshot = surviving_history.at(effective_date)
+                    surviving_snapshot = surviving.snapshot_at(effective_date)
                     if surviving.status != CorporationStatus.ACTIVE or (
                         surviving_snapshot is not None
-                        and surviving_snapshot.corporation.status != CorporationStatus.ACTIVE
+                        and surviving_snapshot.status != CorporationStatus.ACTIVE
                     ):
                         raise InvalidCorporationTransitionError(
                             "合併先の存続法人は存続（active）状態である必要があります。",
                             details={"surviving_corporation_id": surviving_id.value},
                         )
-                uow.corporations.save(transition.corporation)
-                uow.corporations.append_history(transition.record)
+                current_snapshot = updated.current_snapshot(today)
+                uow.corporations.save(updated, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return to_corporation_item(transition.corporation)
+        return to_corporation_item(current_snapshot, include_period=False)
 
     def change_usage_status(
         self,
@@ -374,11 +330,13 @@ class CorporationCommandService:
                 if current is None:
                     raise CorporationNotFoundError()
                 clock_time = AwareDatetime(now or self._clock.now())
+                today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 updated = current.change_usage_status(next_usage_status, updated_at=resolved_now)
-                uow.corporations.save(updated)
+                current_snapshot = updated.current_snapshot(today)
+                uow.corporations.save(updated, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return to_corporation_item(updated)
+        return to_corporation_item(current_snapshot, include_period=False)
