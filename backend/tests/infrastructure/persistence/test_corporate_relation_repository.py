@@ -1,16 +1,14 @@
 """法人間関係の有効日時と記録時点を SQLite から復元する。"""
 
-from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import insert
 
-from app.application.foundation.audit import AuditMetadata
+from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
 from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationId,
-    CorporateRelationRevision,
     CorporateRelationType,
     CorporationId,
 )
@@ -35,12 +33,8 @@ def test_revisions_are_read_from_a_new_engine_after_commit(tmp_path: Path) -> No
         CorporationId("a"),
         CorporationId("b"),
         CorporateRelationType.FC_VC,
-        (
-            CorporateRelationRevision(
-                EffectiveDateRange(start),
-                AwareDatetime(timestamp),
-            ),
-        ),
+        EffectiveDateRange(start),
+        AwareDatetime(timestamp),
     )
     ended = original.end(end_date=end, recorded_at=AwareDatetime(timestamp + timedelta(seconds=1)))
     engine = create_app_engine(database_path)
@@ -73,6 +67,8 @@ def test_revisions_are_read_from_a_new_engine_after_commit(tmp_path: Path) -> No
     try:
         queries = SqlAlchemyCorporateRelationQueryPort(reader)
         saved = queries.get(original.id)
+        before = queries.get(original.id, AwareDatetime(timestamp))
+        history = queries.list_revisions(original.id)
         old_view = queries.list_relations(CorporationId("b"), end, AwareDatetime(timestamp))
         new_view = queries.list_relations(CorporationId("b"), end, None)
     finally:
@@ -80,15 +76,22 @@ def test_revisions_are_read_from_a_new_engine_after_commit(tmp_path: Path) -> No
 
     assert saved is not None
     assert saved.aggregate == ended
-    assert saved.audit_for(original.current.recorded_at) == AuditMetadata(
+    assert saved.audit_for(original.recorded_at) == EMPTY_AUDIT
+    assert before is not None
+    assert before.aggregate == original
+    assert [revision.recorded_at for revision, _ in history] == [
+        original.recorded_at,
+        ended.recorded_at,
+    ]
+    assert before.audit_for(original.recorded_at) == AuditMetadata(
         evidence="契約書", recorded_by="user-1"
     )
-    assert saved.audit_for(ended.current.recorded_at) == AuditMetadata(
+    assert saved.audit_for(ended.recorded_at) == AuditMetadata(
         evidence="契約書", recorded_by="user-2"
     )
     assert len(old_view) == 1
-    assert old_view[0].aggregate == replace(ended, revisions=original.revisions)
-    assert old_view[0].audit_for(original.current.recorded_at) == AuditMetadata(
+    assert old_view[0].aggregate == original
+    assert old_view[0].audit_for(original.recorded_at) == AuditMetadata(
         evidence="契約書", recorded_by="user-1"
     )
     assert new_view == ()

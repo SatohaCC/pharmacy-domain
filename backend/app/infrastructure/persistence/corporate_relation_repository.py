@@ -42,16 +42,28 @@ def _row_to_audit(row: RowMapping) -> tuple[datetime, AuditMetadata]:
     )
 
 
-def _relation(
-    first: RowMapping, records: tuple[CorporateRelationRevision, ...]
-) -> CorporateRelation:
+def _relation(row: RowMapping) -> CorporateRelation:
     return CorporateRelation(
-        CorporateRelationId(first["id"]),
-        CorporationId(first["source_corporation_id"]),
-        CorporationId(first["target_corporation_id"]),
-        CorporateRelationType(first["relation_type"]),
-        records,
+        CorporateRelationId(row["id"]),
+        CorporationId(row["source_corporation_id"]),
+        CorporationId(row["target_corporation_id"]),
+        CorporateRelationType(row["relation_type"]),
+        EffectiveDateRange(row["valid_from"], row["valid_to"]),
+        AwareDatetime.parse(row["recorded_at"]),
     )
+
+
+def _get_statement(
+    relation_id: CorporateRelationId, cutoff: AwareDatetime | None = None
+) -> Select[Any]:
+    statement = (
+        select(relations, revisions)
+        .join(revisions, revisions.c.relation_id == relations.c.id)
+        .where(relations.c.id == relation_id.value)
+    )
+    if cutoff is not None:
+        statement = statement.where(revisions.c.recorded_at <= _stored_time(cutoff))
+    return statement.order_by(revisions.c.recorded_at.desc()).limit(1)
 
 
 def _latest_revisions(cutoff: AwareDatetime | None = None) -> Select[Any]:
@@ -94,37 +106,38 @@ class SqlAlchemyCorporateRelationRepository:
                     relation_type=relation.relation_type.value,
                 )
             )
-            for revision in relation.revisions:
-                self._append(relation.id, revision)
+            self._append(relation)
         except IntegrityError as exc:
             raise DomainConflictError(
                 "法人間関係の登録が競合しました。", code="CORPORATE_RELATION_CONFLICT"
             ) from exc
 
     def get(self, relation_id: CorporateRelationId) -> CorporateRelation | None:
-        """識別子で、記録時刻で整列した関係の全履歴を取得する。"""
-        audited = self.get_with_audit(relation_id)
-        return audited.aggregate if audited is not None else None
+        """最新の改訂から関係を取得する。"""
+        row = self._connection.execute(_get_statement(relation_id)).mappings().first()
+        return _relation(row) if row is not None else None
 
     def get_with_audit(
-        self, relation_id: CorporateRelationId
+        self, relation_id: CorporateRelationId, cutoff: AwareDatetime | None = None
     ) -> AuditedAggregate[CorporateRelation] | None:
-        """識別子で、記録時刻で整列した関係の全履歴と監査メタデータを取得する。"""
+        """指定の記録時点での最新状態と監査メタデータを取得する。"""
+        row = self._connection.execute(_get_statement(relation_id, cutoff)).mappings().first()
+        if row is None:
+            return None
+        recorded_at, audit = _row_to_audit(row)
+        return AuditedAggregate(_relation(row), {recorded_at: audit})
+
+    def list_revisions(
+        self, relation_id: CorporateRelationId
+    ) -> tuple[tuple[CorporateRelationRevision, AuditMetadata], ...]:
+        """全改訂と監査メタデータを記録日時順に取得する。"""
         statement = (
-            select(relations, revisions)
-            .join(revisions, revisions.c.relation_id == relations.c.id)
-            .where(relations.c.id == relation_id.value)
+            select(revisions)
+            .where(revisions.c.relation_id == relation_id.value)
             .order_by(revisions.c.recorded_at)
         )
-        rows = self._connection.execute(statement).mappings().all()
-        if not rows:
-            return None
-        relation = _relation(rows[0], tuple(_revision(row) for row in rows))
-        audit_by_recorded_at = dict(_row_to_audit(row) for row in rows)
-        return AuditedAggregate(
-            aggregate=relation,
-            audit_by_recorded_at=audit_by_recorded_at,
-        )
+        rows = self._connection.execute(statement).mappings()
+        return tuple((_revision(row), _row_to_audit(row)[1]) for row in rows)
 
     def latest_audit(self, relation_id: CorporateRelationId) -> AuditMetadata | None:
         """関係の最新改訂に紐づく監査メタデータを返す。"""
@@ -179,7 +192,7 @@ class SqlAlchemyCorporateRelationRepository:
         rows = self._connection.execute(statement.order_by(relations.c.id)).mappings()
         return tuple(
             AuditedAggregate(
-                aggregate=_relation(row, (_revision(row),)),
+                aggregate=_relation(row),
                 audit_by_recorded_at=dict([_row_to_audit(row)]),
             )
             for row in rows
@@ -212,22 +225,20 @@ class SqlAlchemyCorporateRelationRepository:
     def save(self, relation: CorporateRelation) -> None:
         """最新の訂正・終了記録を追加する。"""
         try:
-            self._append(relation.id, relation.current)
+            self._append(relation)
         except IntegrityError as exc:
             raise DomainConflictError(
                 "法人間関係の更新が競合しました。", code="CORPORATE_RELATION_CONFLICT"
             ) from exc
 
-    def _append(
-        self, relation_id: CorporateRelationId, revision: CorporateRelationRevision
-    ) -> None:
+    def _append(self, relation: CorporateRelation) -> None:
         audit = self._audit_context.current
         self._connection.execute(
             insert(revisions).values(
-                relation_id=relation_id.value,
-                recorded_at=_stored_time(revision.recorded_at),
-                valid_from=revision.period.valid_from,
-                valid_to=revision.period.valid_to,
+                relation_id=relation.id.value,
+                recorded_at=_stored_time(relation.recorded_at),
+                valid_from=relation.period.valid_from,
+                valid_to=relation.period.valid_to,
                 evidence=audit.evidence or "",
                 recorded_by=audit.recorded_by,
             )
@@ -235,4 +246,4 @@ class SqlAlchemyCorporateRelationRepository:
 
     def _list(self, statement: Select[Any]) -> tuple[CorporateRelation, ...]:
         rows = self._connection.execute(statement.order_by(relations.c.id)).mappings()
-        return tuple(_relation(row, (_revision(row),)) for row in rows)
+        return tuple(_relation(row) for row in rows)

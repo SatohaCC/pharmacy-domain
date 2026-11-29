@@ -4,10 +4,11 @@ from datetime import date
 
 from sqlalchemy import Engine
 
-from app.application.foundation.audit import AuditedAggregate
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationId,
+    CorporateRelationRevision,
     CorporateRelationType,
     CorporationId,
 )
@@ -23,10 +24,21 @@ class SqlAlchemyCorporateRelationQueryPort:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def get(self, relation_id: CorporateRelationId) -> AuditedAggregate[CorporateRelation] | None:
-        """法人間関係の全履歴と監査メタデータを取得する。"""
+    def get(
+        self, relation_id: CorporateRelationId, cutoff: AwareDatetime | None = None
+    ) -> AuditedAggregate[CorporateRelation] | None:
+        """記録時点での最新状態と監査メタデータを取得する。"""
         with self._engine.connect() as connection:
-            return SqlAlchemyCorporateRelationRepository(connection).get_with_audit(relation_id)
+            return SqlAlchemyCorporateRelationRepository(connection).get_with_audit(
+                relation_id, cutoff
+            )
+
+    def list_revisions(
+        self, relation_id: CorporateRelationId
+    ) -> tuple[tuple[CorporateRelationRevision, AuditMetadata], ...]:
+        """改訂履歴と監査メタデータを取得する。"""
+        with self._engine.connect() as connection:
+            return SqlAlchemyCorporateRelationRepository(connection).list_revisions(relation_id)
 
     def list_relations(
         self,
