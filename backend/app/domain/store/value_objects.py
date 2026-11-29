@@ -9,7 +9,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
+from app.domain.store.primitives import validate_store_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,12 +122,15 @@ class StoreChangeKind(StrEnum):
 class StoreRegistered:
     """店舗の新規開設・過去店舗取込イベント。"""
 
-    name: StoreName
+    name: str
     corporation_id: CorporationId
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     effective_date: date
     recorded_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        validate_store_name(self.name)
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -139,9 +142,12 @@ class StoreRegistered:
 class StoreRenamed:
     """店舗の名称変更イベント。"""
 
-    name: StoreName
+    name: str
     effective_date: date
     recorded_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        validate_store_name(self.name)
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -191,13 +197,13 @@ class StoreCorporationChanged:
         return StoreChangeKind.CORPORATION_CHANGE
 
 
-type StoreChangeEvent = (
-    StoreRegistered
-    | StoreRenamed
+type StoreUpdateEvent = (
+    StoreRenamed
     | StoreBusinessStatusChanged
     | StoreSystemInputStatusChanged
     | StoreCorporationChanged
 )
+type StoreChangeEvent = StoreRegistered | StoreUpdateEvent
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +212,7 @@ class StoreSnapshot:
 
     store_id: StoreId
     corporation_id: CorporationId
-    name: StoreName
+    name: str
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     period: EffectiveDateRange

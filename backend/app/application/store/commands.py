@@ -1,6 +1,5 @@
 """店舗更新系（Command）のユースケース実装。"""
 
-from dataclasses import replace
 from datetime import UTC, date, timedelta, timezone
 
 from app.application.foundation.audit import AuditMetadata, normalize_evidence
@@ -26,12 +25,13 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import (
     InvalidOperatorCorporationStatusError,
+    InvalidStoreUpdateError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
-from app.domain.store.value_objects import StoreBusinessStatus
+from app.domain.store.primitives import normalize_store_name
+from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -78,6 +78,18 @@ def _require_operator_corporation(
         )
 
 
+def _require_store_at(
+    uow: StoreUnitOfWork, store_id: StoreId, effective_date: date
+) -> PharmacyStore:
+    store = uow.stores.get_at(store_id, effective_date)
+    if store is None:
+        raise InvalidStoreUpdateError(
+            "店舗の登録開始日より前の効力日は指定できません。",
+            details={"field": "effective_date"},
+        )
+    return store
+
+
 class StoreCommandService:
     """店舗の登録・変更・所属法人切替を担う Command サービス。"""
 
@@ -99,21 +111,22 @@ class StoreCommandService:
         try:
             now = AwareDatetime(now_raw)
             store_id = StoreId(self._id_generator.new_id())
-            name = StoreName.parse(data.name)
+            name = normalize_store_name(data.name)
             corporation_id = CorporationId.parse(data.corporation_id)
             business_status = parse_business_status(data.business_status)
             system_input_status = parse_system_input_status(data.system_input_status)
             effective_from = _effective_date(data.effective_from, today, field="effective_from")
             audit = _audit_metadata(data.evidence, data.recorded_by)
-            store = PharmacyStore.register(
+            store = PharmacyStore(
                 id=store_id,
                 name=name,
                 corporation_id=corporation_id,
                 business_status=business_status,
                 system_input_status=system_input_status,
-                effective_from=effective_from,
-                recorded_at=now,
+                created_at=now,
+                updated_at=now,
             )
+            event = store.register(effective_from=effective_from)
             with self._uow_factory() as uow:
                 _require_operator_corporation(
                     uow,
@@ -121,9 +134,9 @@ class StoreCommandService:
                     require_active=(business_status == StoreBusinessStatus.PREPARING),
                 )
                 uow.set_audit(audit)
-                uow.stores.add(store, as_of_today=today)
+                snapshot = uow.stores.add(store.id, event)
                 uow.commit()
-            return to_store_item(store.current_snapshot(today))
+            return to_store_item(snapshot)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -133,7 +146,7 @@ class StoreCommandService:
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             target_id = StoreId(store_id)
-            new_name = StoreName.parse(data.name)
+            new_name = normalize_store_name(data.name)
             effective_date = _effective_date(data.effective_date, today)
             audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
@@ -141,17 +154,16 @@ class StoreCommandService:
                 if store is None:
                     raise StoreNotFoundError(store_id)
                 recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
-                updated = store.rename(
+                effective_store = _require_store_at(uow, target_id, effective_date)
+                event = effective_store.rename(
                     new_name,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
                 )
                 uow.set_audit(audit)
-                uow.stores.save(updated, as_of_today=today)
+                snapshot = uow.stores.save(target_id, event, as_of_today=today)
                 uow.commit()
-            return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
-            )
+            return to_store_item(snapshot)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -171,17 +183,19 @@ class StoreCommandService:
                 if store is None:
                     raise StoreNotFoundError(store_id)
                 recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
-                updated = store.change_business_status(
+                effective_store = _require_store_at(uow, target_id, effective_date)
+                event = effective_store.change_business_status(
                     target_status,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
+                    latest_status_date=uow.stores.latest_effective_date(
+                        target_id, StoreChangeKind.STATUS_CHANGE
+                    ),
                 )
                 uow.set_audit(audit)
-                uow.stores.save(updated, as_of_today=today)
+                snapshot = uow.stores.save(target_id, event, as_of_today=today)
                 uow.commit()
-            return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
-            )
+            return to_store_item(snapshot)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -201,17 +215,16 @@ class StoreCommandService:
                 if store is None:
                     raise StoreNotFoundError(store_id)
                 recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
-                updated = store.change_system_input_status(
+                effective_store = _require_store_at(uow, target_id, effective_date)
+                event = effective_store.change_system_input_status(
                     target_status,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
                 )
                 uow.set_audit(audit)
-                uow.stores.save(updated, as_of_today=today)
+                snapshot = uow.stores.save(target_id, event, as_of_today=today)
                 uow.commit()
-            return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
-            )
+            return to_store_item(snapshot)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -230,16 +243,18 @@ class StoreCommandService:
                     raise StoreNotFoundError(store_id)
                 _require_operator_corporation(uow, new_corporation_id, require_active=True)
                 recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
-                updated = store.transfer_corporation(
+                effective_store = _require_store_at(uow, target_id, effective_date)
+                event = effective_store.transfer_corporation(
                     new_corporation_id,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
+                    latest_transfer_date=uow.stores.latest_effective_date(
+                        target_id, StoreChangeKind.CORPORATION_CHANGE
+                    ),
                 )
                 uow.set_audit(audit)
-                uow.stores.save(updated, as_of_today=today)
+                snapshot = uow.stores.save(target_id, event, as_of_today=today)
                 uow.commit()
-            return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
-            )
+            return to_store_item(snapshot)
         except DomainError as exc:
             raise to_application_error(exc) from exc
