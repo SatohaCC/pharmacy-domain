@@ -128,6 +128,27 @@ class SqlAlchemyStoreOperationRepository:
         )
 
 
+def load_effective_operations(
+    connection: Connection, store_id: StoreId, *, as_of: date, recorded_as_of: AwareDatetime | None
+) -> tuple[AuditedStoreOperation, ...]:
+    """既存の読み取りトランザクションで店舗運用情報の有効な改訂を返す。"""
+    revisions = _revisions.c
+    candidates = select(
+        _revisions,
+        func.row_number()
+        .over(
+            partition_by=revisions.kind,
+            order_by=(revisions.valid_from.desc(), revisions.recorded_at.desc()),
+        )
+        .label("rank"),
+    ).where(revisions.store_id == store_id.value, revisions.valid_from <= as_of)
+    if recorded_as_of is not None:
+        candidates = candidates.where(revisions.recorded_at <= stored_time(recorded_as_of))
+    ranked = candidates.subquery()
+    rows = connection.execute(select(ranked).where(ranked.c.rank == 1)).mappings()
+    return tuple(_to_operation(row) for row in rows)
+
+
 class SqlAlchemyStoreOperationQueryGateway:
     """店舗運用情報を種別ごとに指定時点の一件へ絞る。"""
 
@@ -145,23 +166,12 @@ class SqlAlchemyStoreOperationQueryGateway:
             events.kind == StoreChangeKind.REGISTRATION.value,
             events.effective_date <= as_of,
         )
-        revisions = _revisions.c
-        candidates = select(
-            _revisions,
-            func.row_number()
-            .over(
-                partition_by=revisions.kind,
-                order_by=(revisions.valid_from.desc(), revisions.recorded_at.desc()),
-            )
-            .label("rank"),
-        ).where(revisions.store_id == store_id.value, revisions.valid_from <= as_of)
         if recorded_cutoff is not None:
             registration = registration.where(events.recorded_at <= recorded_cutoff)
-            candidates = candidates.where(revisions.recorded_at <= recorded_cutoff)
 
-        ranked = candidates.subquery()
         with self._engine.connect() as connection:
             if connection.execute(registration).scalar_one_or_none() is None:
                 return None
-            rows = connection.execute(select(ranked).where(ranked.c.rank == 1)).mappings()
-            return tuple(_to_operation(row) for row in rows)
+            return load_effective_operations(
+                connection, store_id, as_of=as_of, recorded_as_of=recorded_as_of
+            )

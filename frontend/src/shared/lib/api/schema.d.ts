@@ -1213,6 +1213,183 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/insurance-designations": {
+    get: {
+      parameters: {
+        query: {
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["InsuranceDesignationItem"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["InsuranceDesignationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["InsuranceDesignationItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/insurance-designations/{designation_id}/activate": {
+    post: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DesignationAuditRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["InsuranceDesignationItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/insurance-designations/{designation_id}/certificate": {
+    patch: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ConfirmCertificateRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["InsuranceDesignationItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/licenses": {
     get: {
       parameters: {
@@ -1902,6 +2079,46 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/snapshot": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreOperationalSnapshot"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/system-input-status": {
     patch: {
       parameters: {
@@ -2033,6 +2250,10 @@ export interface components {
       tenant_id: string | null;
       updated_at: string;
     };
+    ConfirmCertificateRequest: {
+      electronic_certificate_installed_at: string;
+      evidence?: string | null;
+    };
     CorporateRelationCorrectionRequest: {
       evidence?: string;
       valid_from?: string;
@@ -2149,6 +2370,9 @@ export interface components {
       roles?: Array<"vendor_admin" | "vendor_member">;
     };
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
+    DesignationAuditRequest: {
+      evidence?: string | null;
+    };
     ErrorAction: {
       action_type: components["schemas"]["ErrorActionType"];
       label: string;
@@ -2216,6 +2440,35 @@ export interface components {
     };
     HTTPValidationError: {
       detail?: Array<components["schemas"]["ValidationError"]>;
+    };
+    InsuranceDesignationItem: {
+      activated_at: string | null;
+      code: string;
+      corporation_id: string;
+      designated_on: string;
+      electronic_certificate_installed_at: string | null;
+      evidence: string | null;
+      fee_schedule: string;
+      id: string;
+      institution: string;
+      predecessor_id: string | null;
+      prefecture: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    };
+    InsuranceDesignationRequest: {
+      corporation_id: string;
+      designated_on: string;
+      evidence?: string | null;
+      fee_schedule: string;
+      institution: string;
+      predecessor_id?: string | null;
+      prefecture: string;
+      valid_from: string;
+      valid_to?: string | null;
     };
     NarcoticsRetailLicenseCheck: {
       allowed: boolean;
@@ -2322,6 +2575,14 @@ export interface components {
       rotation_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
       status: components["schemas"]["OpeningStatusValue"] | null;
     };
+    StoreDayHoursView: {
+      exception_kind: components["schemas"]["DayExceptionKindValue"] | null;
+      on: string;
+      opening_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      regular_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      rotation_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      status: components["schemas"]["OpeningStatusValue"] | null;
+    };
     StoreHistoryResponse: {
       evidence?: string | null;
       kind: string;
@@ -2330,6 +2591,17 @@ export interface components {
       store: components["schemas"]["StoreResponse"];
       valid_from: string;
       valid_to: string | null;
+    };
+    StoreItem: {
+      business_status: string;
+      corporation_id: string;
+      created_at: string;
+      id: string;
+      name: string;
+      system_input_status: string;
+      updated_at: string;
+      valid_from?: string | null;
+      valid_to?: string | null;
     };
     StoreListResponse: {
       items: Array<components["schemas"]["StoreResponse"]>;
@@ -2346,6 +2618,22 @@ export interface components {
       section?: string | null;
       valid_from?: string | null;
       valid_to?: string | null;
+    };
+    StoreLocationItem: {
+      address: string;
+      evidence: string | null;
+      has_privacy_counter: boolean;
+      id: string;
+      is_independent_from_medical_institution: boolean;
+      is_smoke_free_premises: boolean;
+      latitude: number | null;
+      longitude: number | null;
+      recorded_at: string;
+      recorded_by?: string | null;
+      section: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to: string | null;
     };
     StoreLocationRelocateRequest: {
       address: string;
@@ -2383,6 +2671,16 @@ export interface components {
       latitude?: number | null;
       longitude?: number | null;
       section?: string | null;
+    };
+    StoreOperationalSnapshot: {
+      as_of: string;
+      facility_licenses: Array<components["schemas"]["FacilityLicenseItem"]>;
+      insurance_designation: components["schemas"]["InsuranceDesignationItem"] | null;
+      location: components["schemas"]["StoreLocationItem"] | null;
+      narcotics_retail_license: components["schemas"]["NarcoticsRetailLicenseCheck"];
+      opening_hours: components["schemas"]["StoreDayHoursView"] | null;
+      recorded_as_of: string | null;
+      store: components["schemas"]["StoreItem"];
     };
     StoreOperationRequest_StoreContactData_: {
       data: components["schemas"]["StoreContactData-Input"];
