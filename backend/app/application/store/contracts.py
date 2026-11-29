@@ -387,3 +387,160 @@ class StoreBrandQueryPort(Protocol):
     ) -> tuple[StoreBrandAssignmentItem, ...]:
         """指定された屋号割当の改訂履歴を記録日時昇順で取得する。"""
         ...
+
+
+type DayExceptionKindValue = Literal["special_opening", "temporary_closure", "holiday"]
+type OpeningStatusValue = Literal[
+    "within_business_hours", "outside_hours", "temporary_closure", "holiday_rotation"
+]
+type PostingTopicValue = Literal[
+    "opening_hours",
+    "night_holiday_surcharge_hours",
+    "dispensing_fee_schedule",
+    "notified_facility_standards",
+    "free_itemized_statement_including_zero_payment",
+    "itemized_statement_opt_out",
+    "online_eligibility_verification",
+    "selected_medical_care",
+    "combined_insurance_medical_expenses",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class StoreContactData:
+    """店舗の電話・FAX・メール。"""
+
+    phone: str | None = None
+    fax: str | None = None
+    email: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningIntervalData:
+    """日本時間の開始・終了時刻（HH:MM）。"""
+
+    start: str
+    end: str
+
+
+@dataclass(frozen=True, slots=True)
+class WeeklyOpeningHoursData:
+    """ISO 曜日（月曜 1 から日曜 7）の通常営業時間。"""
+
+    weekday: int
+    intervals: tuple[OpeningIntervalData, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningDayExceptionData:
+    """特別営業・臨時休業・祝日例外の指定日と時間帯。"""
+
+    on: date
+    kind: DayExceptionKindValue
+    intervals: tuple[OpeningIntervalData, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class HolidayRotationData:
+    """休日輪番の指定日と時間帯。"""
+
+    on: date
+    intervals: tuple[OpeningIntervalData, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class StoreScheduleData:
+    """店舗の構造化営業日時。"""
+
+    weekly: tuple[WeeklyOpeningHoursData, ...]
+    exceptions: tuple[OpeningDayExceptionData, ...] = ()
+    rotations: tuple[HolidayRotationData, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PostingConfirmationData:
+    """掲示項目ごとの薬局内外掲示・自局サイト掲載の確認結果。"""
+
+    topic: PostingTopicValue
+    premises_confirmed: bool
+    website_confirmed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StorePostingsData:
+    """店舗の掲示・掲載確認項目。"""
+
+    confirmations: tuple[PostingConfirmationData, ...]
+
+
+type StoreOperationInput = StoreContactData | StoreScheduleData | StorePostingsData
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperationRevisionInfo:
+    """店舗運用情報の効力開始日と記録日時・監査情報。"""
+
+    valid_from: date
+    recorded_at: datetime
+    evidence: str | None
+    recorded_by: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperationView[T: StoreOperationInput]:
+    """指定日時点で有効な運用情報と改訂の記録。"""
+
+    revision: StoreOperationRevisionInfo
+    data: T
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperationsView:
+    """店舗の指定日時点の運用情報。未登録の項目は None。"""
+
+    as_of: date
+    contact: StoreOperationView[StoreContactData] | None
+    schedule: StoreOperationView[StoreScheduleData] | None
+    postings: StoreOperationView[StorePostingsData] | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreDayHoursView:
+    """指定日の営業時間と、日時指定があればその日時の判定。"""
+
+    on: date
+    regular_intervals: tuple[OpeningIntervalData, ...]
+    opening_intervals: tuple[OpeningIntervalData, ...]
+    rotation_intervals: tuple[OpeningIntervalData, ...]
+    exception_kind: DayExceptionKindValue | None
+    status: OpeningStatusValue | None
+
+
+class StoreOperationCommandPort(Protocol):
+    """店舗運用情報の改訂を記録する公開契約。"""
+
+    def record_operation(
+        self,
+        store_id: str,
+        data: StoreOperationInput,
+        *,
+        valid_from: date | None,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> StoreOperationRevisionInfo: ...
+
+
+class StoreOperationQueryPort(Protocol):
+    """店舗運用情報と指定日の営業日時を参照する公開契約。"""
+
+    def get_operations(
+        self, store_id: str, *, as_of: date | None, recorded_as_of: datetime | None
+    ) -> StoreOperationsView: ...
+
+    def get_hours_on(
+        self, store_id: str, *, on: date, recorded_as_of: datetime | None
+    ) -> StoreDayHoursView | None: ...
+
+    def classify_hours_at(
+        self, store_id: str, *, at: datetime, recorded_as_of: datetime | None
+    ) -> StoreDayHoursView | None: ...

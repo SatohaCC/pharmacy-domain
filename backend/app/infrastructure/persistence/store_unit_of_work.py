@@ -18,6 +18,9 @@ from app.infrastructure.persistence.store_brand_repository import (
 from app.infrastructure.persistence.store_location_repository import (
     SqlAlchemyStoreLocationRepository,
 )
+from app.infrastructure.persistence.store_operation_repository import (
+    SqlAlchemyStoreOperationRepository,
+)
 from app.infrastructure.persistence.store_repository import (
     SqlAlchemyOperatorCorporationLookup,
     SqlAlchemyStoreRepository,
@@ -37,6 +40,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
         self._locations: SqlAlchemyStoreLocationRepository
         self._brands: SqlAlchemyStoreBrandAssignmentRepository
+        self._operations: SqlAlchemyStoreOperationRepository
 
     @property
     def stores(self) -> SqlAlchemyStoreRepository:
@@ -58,6 +62,11 @@ class SqlAlchemyStoreUnitOfWork:
         """同一トランザクション内の屋号割当リポジトリを返す。"""
         return self._brands
 
+    @property
+    def operations(self) -> SqlAlchemyStoreOperationRepository:
+        """同一トランザクション内の店舗運用情報リポジトリを返す。"""
+        return self._operations
+
     def __enter__(self) -> SqlAlchemyStoreUnitOfWork:
         connection = self._engine.connect()
         try:
@@ -78,6 +87,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
         self._locations = SqlAlchemyStoreLocationRepository(connection, self._audit_context)
         self._brands = SqlAlchemyStoreBrandAssignmentRepository(connection, self._audit_context)
+        self._operations = SqlAlchemyStoreOperationRepository(connection)
         return self
 
     def __exit__(

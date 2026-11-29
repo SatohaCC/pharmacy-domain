@@ -340,6 +340,22 @@ store_brand_assignment_revisions_table = Table(
     Index("idx_store_brand_revisions_assign_rec", "assignment_id", "recorded_at"),
 )
 
+store_operation_revisions_table = Table(
+    "store_operation_revisions",
+    metadata,
+    Column("store_id", Text, ForeignKey("stores.id"), primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("payload", sa.JSON, nullable=False),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("kind IN ('contact', 'schedule', 'postings')"),
+    Index(
+        "idx_store_operation_revisions_effective", "store_id", "kind", "valid_from", "recorded_at"
+    ),
+)
+
 
 def database_url(database_target: str) -> str:
     """接続先（SQLite パスまたは PostgreSQL URL）から SQLAlchemy 接続 URL を組み立てる。"""

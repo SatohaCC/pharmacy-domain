@@ -31,6 +31,8 @@ from app.application.store.contracts import (
     StoreCommandPort,
     StoreLocationCommandPort,
     StoreLocationQueryPort,
+    StoreOperationCommandPort,
+    StoreOperationQueryPort,
     StoreQueryPort,
 )
 
@@ -122,6 +124,22 @@ def get_store_brand_queries(request: Request) -> StoreBrandQueryPort:
     if queries is None:
         raise RuntimeError("StoreBrandQueryService が初期化されていません。")
     return cast(StoreBrandQueryPort, queries)
+
+
+def get_store_operation_commands(request: Request) -> StoreOperationCommandPort:
+    """配線済みの店舗運用情報更新ポートを取得する。"""
+    commands = getattr(request.app.state, "store_operation_commands", None)
+    if commands is None:
+        raise RuntimeError("StoreOperationCommandService が初期化されていません。")
+    return cast(StoreOperationCommandPort, commands)
+
+
+def get_store_operation_queries(request: Request) -> StoreOperationQueryPort:
+    """配線済みの店舗運用情報参照ポートを取得する。"""
+    queries = getattr(request.app.state, "store_operation_queries", None)
+    if queries is None:
+        raise RuntimeError("StoreOperationQueryService が初期化されていません。")
+    return cast(StoreOperationQueryPort, queries)
 
 
 def get_auth_commands(request: Request) -> AuthCommandPort:

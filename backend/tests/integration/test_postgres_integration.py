@@ -196,6 +196,44 @@ def test_postgres_migrations_and_api_end_to_end(monkeypatch: pytest.MonkeyPatch)
             assert corp_res.status_code == 201
             corp_id = corp_res.json()["id"]
 
+            # 店舗の JSON 改訂を永続化し、PostgreSQL の時点照会から復元する。
+            write_headers = {"X-Requested-With": "XMLHttpRequest"}
+            store_res = client.post(
+                "/api/stores",
+                headers=write_headers,
+                json={
+                    "name": "Sakura薬局本店",
+                    "corporation_id": corp_id,
+                    "business_status": "open",
+                },
+            )
+            assert store_res.status_code == 201, store_res.text
+            store_path = f"/api/stores/{store_res.json()['id']}"
+            operating_day = store_res.json()["valid_from"]
+            rotation = [{"on": operating_day, "intervals": [{"start": "09:00", "end": "12:00"}]}]
+            initial_schedule = client.post(
+                f"{store_path}/operations/schedule",
+                headers=write_headers,
+                json={"valid_from": operating_day, "data": {"weekly": [], "rotations": rotation}},
+            )
+            assert initial_schedule.status_code == 201, initial_schedule.text
+            corrected_schedule = client.post(
+                f"{store_path}/operations/schedule",
+                headers=write_headers,
+                json={"valid_from": operating_day, "data": {"weekly": []}},
+            )
+            assert corrected_schedule.status_code == 201, corrected_schedule.text
+
+            at = f"{operating_day}T09:00:00+09:00"
+            current_result = client.get(f"{store_path}/opening-hours/status", params={"at": at})
+            historical_result = client.get(
+                f"{store_path}/opening-hours/status",
+                params={"at": at, "recorded_as_of": initial_schedule.json()["recorded_at"]},
+            )
+            assert current_result.status_code == historical_result.status_code == 200
+            assert current_result.json()["status"] == "outside_hours"
+            assert historical_result.json()["status"] == "holiday_rotation"
+
             dup_corp = client.post(
                 "/api/corporations",
                 headers={"X-Requested-With": "XMLHttpRequest"},
