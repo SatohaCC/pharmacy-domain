@@ -1,6 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -76,6 +77,7 @@ export function CorporateRelationActionPanels({
           ) : null}
           <div {...stylex.props(s.formGrid)}>
             <TextField
+              style={formFieldWidths.date}
               label="訂正後の有効開始日"
               name={`edit_valid_from_${relation.id}`}
               type="date"
@@ -84,6 +86,7 @@ export function CorporateRelationActionPanels({
               disabled={isCorrecting}
             />
             <TextField
+              style={formFieldWidths.date}
               label="訂正後の有効終了日"
               name={`edit_valid_to_${relation.id}`}
               type="date"
@@ -92,6 +95,7 @@ export function CorporateRelationActionPanels({
               disabled={isCorrecting}
             />
             <TextField
+              style={formFieldWidths.longText}
               label="根拠・契約メモ"
               name={`edit_evidence_${relation.id}`}
               value={editEvidence}
@@ -120,6 +124,7 @@ export function CorporateRelationActionPanels({
             </Alert>
           ) : null}
           <TextField
+            style={formFieldWidths.date}
             label="終了日"
             name={`end_valid_to_${relation.id}`}
             type="date"

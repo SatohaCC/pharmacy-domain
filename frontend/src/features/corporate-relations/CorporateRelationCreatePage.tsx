@@ -8,6 +8,7 @@ import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import type { Corporation } from "@/features/corporations/schemas";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
@@ -130,6 +131,7 @@ export function CorporateRelationCreatePage({
               <legend {...stylex.props(s.legend)}>法人間関係の情報</legend>
               <div {...stylex.props(s.formGrid)}>
                 <Select
+                  style={formFieldWidths.name}
                   label="関係元法人（親・本部等）"
                   name="source_corporation_id"
                   items={corpOptions}
@@ -138,6 +140,7 @@ export function CorporateRelationCreatePage({
                   disabled={isRegistering}
                 />
                 <Select
+                  style={formFieldWidths.name}
                   label="関係先法人（子・加盟店等）"
                   name="target_corporation_id"
                   items={corpOptions}
@@ -146,6 +149,7 @@ export function CorporateRelationCreatePage({
                   disabled={isRegistering}
                 />
                 <Select
+                  style={formFieldWidths.compactSelect}
                   label="関係種別"
                   name="relation_type"
                   items={RELATION_TYPE_OPTIONS}
@@ -158,6 +162,7 @@ export function CorporateRelationCreatePage({
                   disabled={isRegistering}
                 />
                 <TextField
+                  style={formFieldWidths.date}
                   label="有効開始日"
                   name="valid_from"
                   type="date"
@@ -167,6 +172,7 @@ export function CorporateRelationCreatePage({
                   disabled={isRegistering}
                 />
                 <TextField
+                  style={formFieldWidths.date}
                   label="有効終了日（任意）"
                   name="valid_to"
                   type="date"
@@ -177,6 +183,7 @@ export function CorporateRelationCreatePage({
               </div>
 
               <TextField
+                style={formFieldWidths.longText}
                 label="根拠・契約メモ"
                 name="evidence"
                 value={evidence}

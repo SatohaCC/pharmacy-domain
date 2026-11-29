@@ -7,6 +7,7 @@ import type { AuthUser } from "@/features/auth/schemas";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
@@ -456,6 +457,7 @@ export function CorporationFormPage({
 
             <div {...stylex.props(s.formGrid)}>
               <TextField
+                style={formFieldWidths.name}
                 label="法人名（個人の場合は氏名・屋号）"
                 name="name"
                 placeholder="株式会社さくら薬局"
@@ -471,6 +473,7 @@ export function CorporationFormPage({
               />
 
               <TextField
+                style={formFieldWidths.name}
                 label={category === "individual" ? "開設者氏名" : "代表者名"}
                 name="representative_name"
                 placeholder="山田 太郎"
@@ -486,6 +489,7 @@ export function CorporationFormPage({
               />
 
               <TextField
+                style={formFieldWidths.referenceCode}
                 label="法人番号（13桁）"
                 name="corporate_number"
                 inputMode="numeric"
@@ -510,6 +514,7 @@ export function CorporationFormPage({
               />
 
               <TextField
+                style={formFieldWidths.longText}
                 label="本店または主たる事務所の所在地"
                 name="address"
                 autoComplete="street-address"
@@ -537,6 +542,7 @@ export function CorporationFormPage({
             <div {...stylex.props(s.detailsBody)}>
               <div {...stylex.props(s.formGrid)}>
                 <TextField
+                  style={formFieldWidths.date}
                   label={isEdit ? "変更の有効開始日（任意）" : "有効開始日（任意）"}
                   name="valid_from"
                   type="date"
@@ -550,6 +556,7 @@ export function CorporationFormPage({
                 />
 
                 <TextField
+                  style={formFieldWidths.date}
                   label={isEdit ? "変更後の有効終了日（任意）" : "有効終了日（任意）"}
                   name="valid_to"
                   type="date"
@@ -569,6 +576,7 @@ export function CorporationFormPage({
                 />
 
                 <TextField
+                  style={formFieldWidths.longText}
                   label={isEdit ? "変更の確認根拠（任意）" : "確認根拠（任意）"}
                   name="evidence"
                   placeholder={isEdit ? "変更登記簿を確認" : "履歴事項全部証明書・開設許可証を確認"}
@@ -579,6 +587,7 @@ export function CorporationFormPage({
 
                 {!isEdit ? (
                   <Select
+                    style={formFieldWidths.compactSelect}
                     label="初期システム利用状態"
                     name="usage_status"
                     items={USAGE_STATUS_OPTIONS}

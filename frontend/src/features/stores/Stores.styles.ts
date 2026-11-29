@@ -3,7 +3,6 @@ import { tokens } from "../../shared/styles/tokens.stylex";
 
 export const storesStyles = stylex.create({
   row: { display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "end" },
-  field: { flexGrow: 1, minWidth: "min(100%, 16rem)" },
   tableRegion: { overflowX: "auto" },
   table: { width: "100%", borderCollapse: "collapse", textAlign: "start" },
   cell: {
@@ -34,7 +33,7 @@ export const storesStyles = stylex.create({
     alignItems: "start",
   },
   timeField: { minWidth: 0, gap: "0.25rem", display: "grid" },
-  contactNumberField: { width: "min(100%, 16rem)", justifySelf: "start" },
+  contactNumberField: { width: "min(100%, calc(15ch + 2.125rem))", justifySelf: "start" },
   contactEmailField: { width: "min(100%, 26rem)", justifySelf: "start" },
   settings: {
     display: "grid",
