@@ -10,7 +10,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
+from app.application.store.operation_ports import AuditedStoreOperation
+from app.domain.foundation.exceptions import DomainValidationError
+from app.domain.store.identifiers import StoreId
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.store_operation_repository import (
+    SqlAlchemyStoreOperationRepository,
+)
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
 
@@ -84,6 +90,87 @@ def registered_store(
             f"/api/stores/{stores[1]['id']}",
             stores[0]["created_at"],
         )
+
+
+def test_basic_operations_save_is_atomic(
+    registered_store: tuple[FastAPI, TestClient, str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, client, path, _, _ = registered_store
+    valid_from = "2026-06-01"
+    body = {
+        "valid_from": valid_from,
+        "contact": {"phone": "03-1234-5678"},
+        "schedule": {"weekly": [{"weekday": 1, "intervals": [{"start": "17:00", "end": "09:00"}]}]},
+    }
+    rejected = client.post(f"{path}/operations/basic", json=body)
+    assert rejected.status_code == 422, rejected.text
+    snapshot = client.get(f"{path}/operations", params={"as_of": valid_from}).json()
+    assert snapshot["contact"] is None
+    assert snapshot["schedule"] is None
+
+    weekly = [{"weekday": 1, "intervals": [{"start": "09:00", "end": "17:00"}]}]
+    body["schedule"] = {"weekly": weekly}
+    original_add = SqlAlchemyStoreOperationRepository.add
+    writes = 0
+
+    def fail_on_second_write(
+        repo: SqlAlchemyStoreOperationRepository,
+        store_id: StoreId,
+        operation: AuditedStoreOperation,
+    ) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise DomainValidationError("営業時間を書き込めませんでした。")
+        original_add(repo, store_id, operation)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlAlchemyStoreOperationRepository, "add", fail_on_second_write)
+        failed = client.post(f"{path}/operations/basic", json=body)
+        assert failed.status_code == 422, failed.text
+        assert writes == 2
+    snapshot = client.get(f"{path}/operations", params={"as_of": valid_from}).json()
+    assert snapshot["contact"] is None
+    assert snapshot["schedule"] is None
+
+    saved = client.post(f"{path}/operations/basic", json=body)
+    assert saved.status_code == 201, saved.text
+    snapshot = client.get(f"{path}/operations", params={"as_of": valid_from}).json()
+    assert snapshot["contact"]["data"]["phone"] == "03-1234-5678"
+    assert snapshot["schedule"]["data"]["weekly"] == weekly
+    schedule_before = snapshot["schedule"]
+    contact_only = client.post(
+        f"{path}/operations/basic",
+        json={"valid_from": "2026-07-01", "contact": {"phone": "03-7777-8888"}},
+    )
+    assert contact_only.status_code == 201, contact_only.text
+    snapshot = client.get(f"{path}/operations", params={"as_of": "2026-07-01"}).json()
+    assert snapshot["contact"]["data"]["phone"] == "03-7777-8888"
+    assert snapshot["schedule"] == schedule_before
+
+
+def test_settings_save_is_atomic(
+    registered_store: tuple[FastAPI, TestClient, str, str, str],
+) -> None:
+    _, client, path, _, _ = registered_store
+    rejected = client.patch(
+        f"{path}/settings", json={"name": "改称後", "business_status": "preparing"}
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert client.get(path).json()["name"] == "ひかり薬局本店"
+
+    saved = client.patch(
+        f"{path}/settings",
+        json={"name": "改称後", "business_status": "suspended", "system_input_status": "read_only"},
+    )
+    assert saved.status_code == 200, saved.text
+    store = client.get(path).json()
+    assert (store["name"], store["business_status"], store["system_input_status"]) == (
+        "改称後",
+        "suspended",
+        "read_only",
+    )
 
 
 def test_api_round_trip_and_bitemporal_snapshots(

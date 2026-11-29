@@ -21,24 +21,20 @@ test("営業中の編集では許可された遷移だけを送信する", async
       brand={null}
       corporations={[{ value: "operator-1", label: "ひかり薬局開設者" }]}
       pending={false}
-      error={null}
-      saved={false}
       onSave={save}
     />,
   );
-  const form = screen.getByRole("form", { name: "営業状態" });
-
-  await user.click(within(form).getByRole("combobox", { name: "変更後の営業状態" }));
-  expect(screen.getAllByRole("option").map((option) => option.textContent?.trim())).toEqual([
-    "休止中",
-    "閉店",
-  ]);
-  await user.click(screen.getByRole("option", { name: "休止中" }));
-  await user.click(within(form).getByRole("button", { name: "営業状態を変更" }));
+  const form = screen.getByRole("form", { name: "店舗設定" });
+  const status = within(form).getByRole("radiogroup", { name: "営業状態" });
+  expect(within(status).getAllByRole("radio")).toHaveLength(3);
+  expect(within(status).getByRole("radio", { name: "営業中" })).toBeChecked();
+  await user.click(within(status).getByRole("radio", { name: "休止中" }));
+  await user.click(within(form).getByRole("radio", { name: "参照のみ" }));
+  await user.click(within(form).getByRole("button", { name: "店舗設定を保存" }));
 
   expect(save).toHaveBeenCalledWith({
-    kind: "business-status",
-    body: { business_status: "suspended" },
+    kind: "settings",
+    body: { business_status: "suspended", system_input_status: "read_only" },
   });
 });
 
@@ -55,9 +51,8 @@ test("解散済み法人では当時の営業状態と登録日を指定して�
   );
 
   await user.type(screen.getByRole("textbox", { name: "店舗名" }), "さくら薬局 駅前店");
-  await user.click(screen.getByRole("combobox", { name: "初期の営業状態" }));
-  expect(screen.queryByRole("option", { name: "開設準備" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("option", { name: "閉店" }));
+  expect(screen.queryByRole("radio", { name: "開設準備" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "閉店" }));
   const registrationDate = screen.getByLabelText("登録日");
   expect(registrationDate).not.toBeVisible();
   await user.click(screen.getByText("日付を指定（省略時は当日）"));

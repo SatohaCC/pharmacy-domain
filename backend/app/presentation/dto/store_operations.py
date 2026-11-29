@@ -59,6 +59,16 @@ class StoreScheduleRequestData(BaseModel):
         )
 
 
+class StoreBasicOperationsRequest(BaseModel):
+    """連絡先と営業日時を同じ効力日に保存する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    valid_from: date | None = None
+    contact: StoreContactData | None = None
+    schedule: StoreScheduleRequestData | None = None
+
+
 class PostingConfirmationRequest(BaseModel):
     """確認フラグは JSON の真偽値で入力する。"""
 

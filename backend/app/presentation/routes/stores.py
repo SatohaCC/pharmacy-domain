@@ -15,6 +15,7 @@ from app.application.store.contracts import (
     StoreLocationCommandPort,
     StoreLocationQueryPort,
     StoreQueryPort,
+    UpdateStoreSettingsInput,
 )
 from app.presentation.dependencies import (
     get_store_brand_commands,
@@ -45,6 +46,7 @@ from app.presentation.dto.stores import (
     StoreLocationUpdateRequest,
     StoreRenameRequest,
     StoreResponse,
+    StoreSettingsRequest,
     StoreSystemInputStatusChangeRequest,
 )
 from app.presentation.mappers.stores import (
@@ -137,6 +139,34 @@ def get_store(
     if recorded_as_of is not None:
         raise ApplicationValidationError("記録日時の指定には as_of も必要です。")
     return to_store_response(queries.get_store(store_id))
+
+
+@router.patch(
+    "/{store_id}/settings",
+    response_model=StoreResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def update_store_settings(
+    store_id: str,
+    payload: StoreSettingsRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreCommandPort, Depends(get_store_commands)],
+) -> StoreResponse:
+    """店舗名と状態の変更をまとめて保存する。"""
+    updated = commands.update_settings(
+        store_id,
+        UpdateStoreSettingsInput(
+            name=payload.name,
+            business_status=payload.business_status,
+            system_input_status=payload.system_input_status,
+            recorded_by=principal.user_id,
+        ),
+    )
+    return to_store_response(updated)
 
 
 @router.patch(

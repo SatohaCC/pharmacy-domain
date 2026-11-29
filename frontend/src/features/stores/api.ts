@@ -80,22 +80,8 @@ export async function fetchStoreForEdit(store_id: string, as_of: string, signal:
 export function saveStoreEdit(store_id: string, action: StoreEditAction) {
   const params = { store_id };
   switch (action.kind) {
-    case "name":
-      return authApiRequest("/api/stores/{store_id}/name", {
-        method: "patch",
-        params,
-        body: action.body,
-        parse: parseStore,
-      });
-    case "business-status":
-      return authApiRequest("/api/stores/{store_id}/business-status", {
-        method: "patch",
-        params,
-        body: action.body,
-        parse: parseStore,
-      });
-    case "system-input-status":
-      return authApiRequest("/api/stores/{store_id}/system-input-status", {
+    case "settings":
+      return authApiRequest("/api/stores/{store_id}/settings", {
         method: "patch",
         params,
         body: action.body,

@@ -7,6 +7,7 @@ import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConso
 import type { Corporation } from "@/features/corporations/schemas";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { RadioGroup } from "@/shared/ui/radio-group/RadioGroup";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { storesStyles as s } from "./Stores.styles";
@@ -125,7 +126,7 @@ export function StoreCreateForm({
       >
         <p {...stylex.props(s.summary)}>開設者　{corporation.name}</p>
         <TextField name="name" label="店舗名" maxLength={120} required />
-        <Select
+        <RadioGroup
           name="business_status"
           label="初期の営業状態"
           items={statusOptions(statuses)}
@@ -142,10 +143,9 @@ interface StoreEditFormProps {
   store: Store;
   location: StoreLocation | null;
   brand: StoreBrand | null;
+  section?: "settings" | "corporation" | "location" | "brand";
   corporations: readonly SelectOption[];
   pending: boolean;
-  error: string | null;
-  saved: boolean;
   onSave: (input: StoreEditAction) => void;
 }
 
@@ -153,10 +153,9 @@ export function StoreEditForm({
   store,
   location,
   brand,
+  section = "settings",
   corporations,
   pending,
-  error,
-  saved,
   onSave,
 }: StoreEditFormProps) {
   const transitions = permittedStatusChanges[store.business_status];
@@ -166,163 +165,156 @@ export function StoreEditForm({
   );
   return (
     <div {...stylex.props(s.form)}>
-      {error && <Alert tone="error">{error}</Alert>}
-      {saved && !pending && !error && (
-        <Alert tone="success" role="status">
-          変更を保存しました。
-        </Alert>
-      )}
       <div {...stylex.props(s.settings)}>
-        <SettingsForm
-          title="店舗名"
-          button="店舗名を保存"
-          disabled={pending || store.business_status === "preparation_cancelled"}
-          onSubmit={(data) => onSave({ kind: "name", body: { name: value(data, "name") } })}
-        >
-          <TextField
-            key={store.name}
-            name="name"
-            label="店舗名"
-            defaultValue={store.name}
-            maxLength={120}
-            required
-          />
-        </SettingsForm>
-
-        <SettingsForm
-          title="営業状態"
-          button="営業状態を変更"
-          disabled={pending || transitions.length === 0}
-          onSubmit={(data) => {
-            const status = businessStatusSchema.safeParse(value(data, "business_status"));
-            if (status.success && transitions.includes(status.data)) {
-              onSave({ kind: "business-status", body: { business_status: status.data } });
-            }
-          }}
-        >
-          <p {...stylex.props(s.summary)}>現在: {businessStatusLabels[store.business_status]}</p>
-          {transitions.length > 0 ? (
-            <Select
-              key={store.business_status}
-              name="business_status"
-              label="変更後の営業状態"
-              items={statusOptions(transitions)}
+        {section === "settings" && (
+          <SettingsForm
+            title="店舗設定"
+            button="店舗設定を保存"
+            disabled={pending}
+            onSubmit={(data) => {
+              const name = value(data, "name");
+              const status = businessStatusSchema.safeParse(value(data, "business_status"));
+              const input = value(data, "system_input_status");
+              const body: Extract<StoreEditAction, { kind: "settings" }>["body"] = {};
+              if (name && name !== store.name) body.name = name;
+              if (
+                status.success &&
+                status.data !== store.business_status &&
+                transitions.includes(status.data)
+              ) {
+                body.business_status = status.data;
+              }
+              if (
+                (input === "enabled" || input === "read_only") &&
+                input !== store.system_input_status
+              ) {
+                body.system_input_status = input;
+              }
+              if (Object.keys(body).length > 0) onSave({ kind: "settings", body });
+            }}
+          >
+            <TextField
+              key={store.name}
+              name="name"
+              label="店舗名"
+              defaultValue={store.name}
+              maxLength={120}
+              disabled={store.business_status === "preparation_cancelled"}
               required
             />
-          ) : (
-            <p>この状態から変更できる営業状態はありません。</p>
-          )}
-        </SettingsForm>
+            <RadioGroup
+              key={store.business_status}
+              name="business_status"
+              label="営業状態"
+              items={statusOptions([store.business_status, ...transitions])}
+              defaultValue={store.business_status}
+              required
+            />
+            <RadioGroup
+              key={store.system_input_status}
+              name="system_input_status"
+              label="システム入力状態"
+              items={[
+                { value: "enabled", label: "入力可" },
+                { value: "read_only", label: "参照のみ" },
+              ]}
+              defaultValue={store.system_input_status}
+              required
+            />
+          </SettingsForm>
+        )}
 
-        <SettingsForm
-          title="システム入力状態"
-          button="入力状態を切り替え"
-          disabled={pending}
-          onSubmit={() =>
-            onSave({
-              kind: "system-input-status",
-              body: {
-                system_input_status:
-                  store.system_input_status === "enabled" ? "read_only" : "enabled",
-              },
-            })
-          }
-        >
-          <p {...stylex.props(s.summary)}>
-            現在: {store.system_input_status === "enabled" ? "入力可" : "参照のみ"}
-          </p>
-        </SettingsForm>
+        {section === "corporation" && (
+          <SettingsForm
+            title="開設者"
+            button="開設者を切り替え"
+            disabled={pending || availableOperators.length === 0}
+            onSubmit={(data) => {
+              const corporation_id = value(data, "corporation_id");
+              if (corporation_id)
+                onSave({
+                  kind: "corporation",
+                  body: { corporation_id, effective_date: effectiveDate(data) },
+                });
+            }}
+          >
+            <p {...stylex.props(s.summary)}>現在: {operator?.label ?? "取得できませんでした"}</p>
+            <Select
+              key={store.corporation_id}
+              name="corporation_id"
+              label="新しい開設者"
+              items={availableOperators}
+              required
+            />
+            <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="開設者の切替日" />
+          </SettingsForm>
+        )}
 
-        <SettingsForm
-          title="開設者"
-          button="開設者を切り替え"
-          disabled={pending || availableOperators.length === 0}
-          onSubmit={(data) => {
-            const corporation_id = value(data, "corporation_id");
-            if (corporation_id)
-              onSave({
-                kind: "corporation",
-                body: { corporation_id, effective_date: effectiveDate(data) },
-              });
-          }}
-        >
-          <p {...stylex.props(s.summary)}>現在: {operator?.label ?? "取得できませんでした"}</p>
-          <Select
-            key={store.corporation_id}
-            name="corporation_id"
-            label="新しい開設者"
-            items={availableOperators}
-            required
-          />
-          <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="開設者の切替日" />
-        </SettingsForm>
+        {section === "location" && (
+          <SettingsForm
+            title="所在地"
+            button={location ? "移転を登録" : "所在地を登録"}
+            disabled={pending}
+            onSubmit={(data) => {
+              const address = value(data, "address");
+              const section = value(data, "section") || null;
+              onSave(
+                location
+                  ? { kind: "relocate", body: { address, section } }
+                  : { kind: "register-location", body: { address, section } },
+              );
+            }}
+          >
+            <p {...stylex.props(s.summary)}>
+              現在:{" "}
+              {location ? [location.address, location.section].filter(Boolean).join(" ") : "未登録"}
+            </p>
+            <TextField
+              key={location?.id ?? "unregistered"}
+              name="address"
+              label="住所"
+              autoComplete="street-address"
+              maxLength={500}
+              required
+            />
+            <TextField
+              key={`section-${location?.id ?? "unregistered"}`}
+              name="section"
+              label="建物・区画"
+              maxLength={200}
+            />
+          </SettingsForm>
+        )}
 
-        <SettingsForm
-          title="所在地"
-          button={location ? "移転を登録" : "所在地を登録"}
-          disabled={pending}
-          onSubmit={(data) => {
-            const address = value(data, "address");
-            const section = value(data, "section") || null;
-            const date = effectiveDate(data);
-            onSave(
-              location
-                ? { kind: "relocate", body: { address, section, effective_date: date } }
-                : { kind: "register-location", body: { address, section, valid_from: date } },
-            );
-          }}
-        >
-          <p {...stylex.props(s.summary)}>
-            現在:{" "}
-            {location ? [location.address, location.section].filter(Boolean).join(" ") : "未登録"}
-          </p>
-          <TextField
-            key={location?.id ?? "unregistered"}
-            name="address"
-            label="住所"
-            autoComplete="street-address"
-            maxLength={500}
-            required
-          />
-          <TextField
-            key={`section-${location?.id ?? "unregistered"}`}
-            name="section"
-            label="建物・区画"
-            maxLength={200}
-          />
-          <OptionalEffectiveDate
-            key={`date-${location?.id ?? "unregistered"}`}
-            label={location ? "移転日" : "所在地の利用開始日"}
-          />
-        </SettingsForm>
-
-        <SettingsForm
-          title="屋号"
-          button={brand ? "屋号を変更" : "屋号を登録"}
-          disabled={pending}
-          onSubmit={(data) => {
-            const brand_name = value(data, "brand_name");
-            const date = effectiveDate(data);
-            onSave(
-              brand
-                ? { kind: "switch-brand", body: { brand_name, effective_date: date } }
-                : { kind: "register-brand", body: { brand_name, valid_from: date } },
-            );
-          }}
-        >
-          <p {...stylex.props(s.summary)}>現在: {brand?.brand_name ?? "未登録"}</p>
-          <TextField
-            key={brand?.id ?? "unregistered"}
-            name="brand_name"
-            label="新しい屋号"
-            maxLength={120}
-            required
-          />
-          <OptionalEffectiveDate
-            key={`date-${brand?.id ?? "unregistered"}`}
-            label={brand ? "屋号の切替日" : "屋号の適用開始日"}
-          />
-        </SettingsForm>
+        {section === "brand" && (
+          <SettingsForm
+            title="屋号"
+            button={brand ? "屋号を変更" : "屋号を登録"}
+            disabled={pending}
+            onSubmit={(data) => {
+              const brand_name = value(data, "brand_name");
+              const date = effectiveDate(data);
+              onSave(
+                brand
+                  ? { kind: "switch-brand", body: { brand_name, effective_date: date } }
+                  : { kind: "register-brand", body: { brand_name, valid_from: date } },
+              );
+            }}
+          >
+            <p {...stylex.props(s.summary)}>現在: {brand?.brand_name ?? "未登録"}</p>
+            <TextField
+              key={brand?.id ?? "unregistered"}
+              name="brand_name"
+              label="新しい屋号"
+              maxLength={120}
+              required
+            />
+            <OptionalEffectiveDate
+              key={`date-${brand?.id ?? "unregistered"}`}
+              label={brand ? "屋号の切替日" : "屋号の適用開始日"}
+            />
+          </SettingsForm>
+        )}
       </div>
     </div>
   );

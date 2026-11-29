@@ -37,6 +37,14 @@ type Interval = Schedule["weekly"][number]["intervals"][number];
 type IntervalRow = Interval & { id: string };
 type DateRow = { id: string; on: string; intervals: IntervalRow[] };
 type ExceptionRow = DateRow & { kind: ExceptionKind };
+type Contact = NonNullable<StoreOperations["contact"]>["data"];
+type ContactField = "phone" | "fax" | "email";
+type ScheduleDraft = {
+  weekly: IntervalRow[][];
+  exceptions: ExceptionRow[];
+  rotations: DateRow[];
+};
+type Acknowledged<T> = { previousRevision: string | undefined; data: T };
 
 function toRows(intervals: Interval[] = []): IntervalRow[] {
   return intervals.map((item, index) => ({ ...item, id: String(index) }));
@@ -109,56 +117,155 @@ function newDateRow(): DateRow {
   return { id: crypto.randomUUID(), on: "", intervals: [] };
 }
 
-export function ScheduleForm({
-  schedule,
-  pending,
-  onSave,
-}: {
-  schedule: Schedule | undefined;
-  pending: boolean;
-  onSave: (schedule: Schedule) => void;
-}) {
-  const [weekly, setWeekly] = useState(() =>
-    weekdays.map((_, index) =>
+function scheduleRows(schedule: Schedule | undefined): ScheduleDraft {
+  return {
+    weekly: weekdays.map((_, index) =>
       toRows(schedule?.weekly.find((entry) => entry.weekday === index + 1)?.intervals),
     ),
-  );
-  const [exceptions, setExceptions] = useState<ExceptionRow[]>(() =>
-    (schedule?.exceptions ?? []).map((item, index) => ({
+    exceptions: (schedule?.exceptions ?? []).map((item, index) => ({
       ...item,
       id: String(index),
       intervals: toRows(item.intervals),
     })),
-  );
-  const [rotations, setRotations] = useState<DateRow[]>(() =>
-    (schedule?.rotations ?? []).map((item, index) => ({
+    rotations: (schedule?.rotations ?? []).map((item, index) => ({
       ...item,
       id: String(index),
       intervals: toRows(item.intervals),
     })),
-  );
+  };
+}
+
+function scheduleData({ weekly, exceptions, rotations }: ScheduleDraft): Schedule {
+  return {
+    weekly: weekly.flatMap((items, index) =>
+      items.length ? [{ weekday: index + 1, intervals: toIntervals(items) }] : [],
+    ),
+    exceptions: exceptions.map(({ on, kind, intervals }) => ({
+      on,
+      kind,
+      intervals: kind === "temporary_closure" ? [] : toIntervals(intervals),
+    })),
+    rotations: rotations.map(({ on, intervals }) => ({
+      on,
+      intervals: toIntervals(intervals),
+    })),
+  };
+}
+
+type OperationFormsProps = {
+  operations: StoreOperations;
+  pending: boolean;
+  onSave: (action: DetailMutation) => void;
+};
+
+export function StoreOperatingHours({
+  operations,
+  pending,
+  onSave,
+}: Omit<OperationFormsProps, "onSave"> & {
+  onSave: (action: DetailMutation) => Promise<unknown>;
+}) {
+  const [contactDraft, setContactDraft] = useState<Partial<Record<ContactField, string>>>({});
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft | null>(null);
+  const [savedContact, setSavedContact] = useState<Acknowledged<Contact> | null>(null);
+  const [savedSchedule, setSavedSchedule] = useState<Acknowledged<Schedule> | null>(null);
+  const contactRevision = operations.contact?.revision.recorded_at;
+  const scheduleRevision = operations.schedule?.revision.recorded_at;
+  const contact =
+    savedContact && savedContact.previousRevision === contactRevision
+      ? savedContact.data
+      : operations.contact?.data;
+  const schedule =
+    savedSchedule && savedSchedule.previousRevision === scheduleRevision
+      ? savedSchedule.data
+      : operations.schedule?.data;
+  const sourceRows = scheduleRows(schedule);
+  const { weekly, exceptions, rotations } = scheduleDraft ?? sourceRows;
+  const editContact = (field: ContactField, next: string) => {
+    setContactDraft((current) => {
+      const changed = { ...current };
+      if (next === (contact?.[field] ?? "")) delete changed[field];
+      else changed[field] = next;
+      return changed;
+    });
+  };
+  const editRows = <K extends keyof ScheduleDraft>(
+    field: K,
+    change: (rows: ScheduleDraft[K]) => ScheduleDraft[K],
+  ) => {
+    setScheduleDraft((current) => {
+      const rows = current ?? sourceRows;
+      const next = { ...rows, [field]: change(rows[field]) };
+      return JSON.stringify(scheduleData(next)) === JSON.stringify(scheduleData(sourceRows))
+        ? null
+        : next;
+    });
+  };
   return (
     <SettingsForm
-      title="構造化営業時間"
-      button="営業時間を保存"
+      title="連絡先・営業時間"
+      button="基本情報を保存"
       disabled={pending}
-      onSubmit={() =>
-        onSave({
-          weekly: weekly.flatMap((items, index) =>
-            items.length ? [{ weekday: index + 1, intervals: toIntervals(items) }] : [],
-          ),
-          exceptions: exceptions.map(({ on, kind, intervals }) => ({
-            on,
-            kind,
-            intervals: kind === "temporary_closure" ? [] : toIntervals(intervals),
-          })),
-          rotations: rotations.map(({ on, intervals }) => ({
-            on,
-            intervals: toIntervals(intervals),
-          })),
-        })
-      }
+      onSubmit={async (form) => {
+        const nextContact = {
+          phone: value(form, "phone") || null,
+          fax: value(form, "fax") || null,
+          email: value(form, "email") || null,
+        };
+        const nextSchedule = scheduleData({ weekly, exceptions, rotations });
+        const previousSchedule = scheduleData(sourceRows);
+        const contactChanged =
+          nextContact.phone !== (contact?.phone ?? null) ||
+          nextContact.fax !== (contact?.fax ?? null) ||
+          nextContact.email !== (contact?.email ?? null);
+        const scheduleChanged = JSON.stringify(nextSchedule) !== JSON.stringify(previousSchedule);
+        if (contactChanged || scheduleChanged) {
+          try {
+            await onSave({
+              kind: "basic-operations",
+              body: {
+                valid_from: operations.as_of,
+                ...(contactChanged ? { contact: nextContact } : {}),
+                ...(scheduleChanged ? { schedule: nextSchedule } : {}),
+              },
+            });
+            if (contactChanged) {
+              setSavedContact({ previousRevision: contactRevision, data: nextContact });
+              setContactDraft({});
+            }
+            if (scheduleChanged) {
+              setSavedSchedule({ previousRevision: scheduleRevision, data: nextSchedule });
+              setScheduleDraft(null);
+            }
+          } catch {
+            // エラーは変更処理の状態で表示し、入力内容は再試行できるように残す。
+          }
+        }
+      }}
     >
+      <TextField
+        name="phone"
+        type="tel"
+        label="電話番号"
+        value={contactDraft.phone ?? contact?.phone ?? ""}
+        onValueChange={(next) => editContact("phone", next)}
+        autoComplete="tel"
+      />
+      <TextField
+        name="fax"
+        type="tel"
+        label="FAX番号"
+        value={contactDraft.fax ?? contact?.fax ?? ""}
+        onValueChange={(next) => editContact("fax", next)}
+      />
+      <TextField
+        name="email"
+        type="email"
+        label="メールアドレス"
+        value={contactDraft.email ?? contact?.email ?? ""}
+        onValueChange={(next) => editContact("email", next)}
+        autoComplete="email"
+      />
       <h3 {...stylex.props(s.heading)}>曜日別の通常営業時間</h3>
       {weekdays.map((day, index) => (
         <fieldset key={day} {...stylex.props(s.fields, s.form)}>
@@ -166,7 +273,7 @@ export function ScheduleForm({
           <IntervalEditor
             intervals={weekly[index] ?? []}
             onChange={(values) =>
-              setWeekly((days) => days.map((items, i) => (i === index ? values : items)))
+              editRows("weekly", (days) => days.map((items, i) => (i === index ? values : items)))
             }
           />
         </fieldset>
@@ -175,7 +282,7 @@ export function ScheduleForm({
       <h3 {...stylex.props(s.heading)}>日別例外</h3>
       {exceptions.map((entry) => {
         const update = (partial: Partial<ExceptionRow>) =>
-          setExceptions((items) =>
+          editRows("exceptions", (items) =>
             items.map((item) => (item.id === entry.id ? { ...item, ...partial } : item)),
           );
         return (
@@ -207,7 +314,9 @@ export function ScheduleForm({
             <Button
               variant="text"
               style={s.button}
-              onClick={() => setExceptions((items) => items.filter((item) => item.id !== entry.id))}
+              onClick={() =>
+                editRows("exceptions", (items) => items.filter((item) => item.id !== entry.id))
+              }
             >
               例外日を削除
             </Button>
@@ -218,7 +327,10 @@ export function ScheduleForm({
         variant="outlined"
         style={s.button}
         onClick={() =>
-          setExceptions((items) => [...items, { ...newDateRow(), kind: "special_opening" }])
+          editRows("exceptions", (items) => [
+            ...items,
+            { ...newDateRow(), kind: "special_opening" },
+          ])
         }
       >
         例外日を追加
@@ -227,7 +339,7 @@ export function ScheduleForm({
       <h3 {...stylex.props(s.heading)}>休日輪番</h3>
       {rotations.map((entry) => {
         const update = (partial: Partial<DateRow>) =>
-          setRotations((items) =>
+          editRows("rotations", (items) =>
             items.map((item) => (item.id === entry.id ? { ...item, ...partial } : item)),
           );
         return (
@@ -247,7 +359,9 @@ export function ScheduleForm({
             <Button
               variant="text"
               style={s.button}
-              onClick={() => setRotations((items) => items.filter((item) => item.id !== entry.id))}
+              onClick={() =>
+                editRows("rotations", (items) => items.filter((item) => item.id !== entry.id))
+              }
             >
               輪番日を削除
             </Button>
@@ -257,67 +371,11 @@ export function ScheduleForm({
       <Button
         variant="outlined"
         style={s.button}
-        onClick={() => setRotations((items) => [...items, newDateRow()])}
+        onClick={() => editRows("rotations", (items) => [...items, newDateRow()])}
       >
         輪番日を追加
       </Button>
     </SettingsForm>
-  );
-}
-
-type OperationFormsProps = {
-  operations: StoreOperations;
-  pending: boolean;
-  onSave: (action: DetailMutation) => void;
-};
-
-export function StoreOperatingHours({ operations, pending, onSave }: OperationFormsProps) {
-  const contact = operations.contact?.data;
-  const date = operations.as_of;
-  return (
-    <div {...stylex.props(s.settings)}>
-      <SettingsForm
-        title="連絡先"
-        button="連絡先を保存"
-        disabled={pending}
-        key={`contact-${operations.contact?.revision.recorded_at ?? date}`}
-        onSubmit={(form) =>
-          onSave({
-            kind: "contact",
-            body: {
-              valid_from: date,
-              data: {
-                phone: value(form, "phone") || null,
-                fax: value(form, "fax") || null,
-                email: value(form, "email") || null,
-              },
-            },
-          })
-        }
-      >
-        <TextField
-          name="phone"
-          type="tel"
-          label="電話番号"
-          defaultValue={contact?.phone ?? ""}
-          autoComplete="tel"
-        />
-        <TextField name="fax" type="tel" label="FAX番号" defaultValue={contact?.fax ?? ""} />
-        <TextField
-          name="email"
-          type="email"
-          label="メールアドレス"
-          defaultValue={contact?.email ?? ""}
-          autoComplete="email"
-        />
-      </SettingsForm>
-      <ScheduleForm
-        key={`schedule-${operations.schedule?.revision.recorded_at ?? date}`}
-        schedule={operations.schedule?.data}
-        pending={pending}
-        onSave={(data) => onSave({ kind: "schedule", body: { valid_from: date, data } })}
-      />
-    </div>
   );
 }
 

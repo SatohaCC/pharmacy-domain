@@ -45,12 +45,7 @@ export type StoreLocation = components["schemas"]["StoreLocationResponse"];
 export type StoreBrand = components["schemas"]["StoreBrandAssignmentResponse"];
 export type StoreCreateInput = components["schemas"]["StoreCreateRequest"];
 export type StoreEditAction =
-  | { kind: "name"; body: components["schemas"]["StoreRenameRequest"] }
-  | { kind: "business-status"; body: components["schemas"]["StoreBusinessStatusChangeRequest"] }
-  | {
-      kind: "system-input-status";
-      body: components["schemas"]["StoreSystemInputStatusChangeRequest"];
-    }
+  | { kind: "settings"; body: components["schemas"]["StoreSettingsRequest"] }
   | { kind: "corporation"; body: components["schemas"]["StoreCorporationTransferRequest"] }
   | { kind: "register-location"; body: components["schemas"]["StoreLocationCreateRequest"] }
   | { kind: "relocate"; body: components["schemas"]["StoreLocationRelocateRequest"] }

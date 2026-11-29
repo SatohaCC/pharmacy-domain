@@ -11,6 +11,7 @@ from app.application.store.contracts import (
     RenameStoreInput,
     StoreItem,
     TransferStoreCorporationInput,
+    UpdateStoreSettingsInput,
 )
 from app.application.store.mappers import (
     parse_business_status,
@@ -31,7 +32,7 @@ from app.domain.store.exceptions import (
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
-from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind
+from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind, StoreUpdateEvent
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -162,6 +163,57 @@ class StoreCommandService:
                 )
                 uow.set_audit(audit)
                 snapshot = uow.stores.save(target_id, event, as_of_today=today)
+                uow.commit()
+            return to_store_item(snapshot)
+        except DomainError as exc:
+            raise to_application_error(exc) from exc
+
+    def update_settings(self, store_id: str, data: UpdateStoreSettingsInput) -> StoreItem:
+        """店舗名と状態の変更を同じ取引で確定する。"""
+        now = AwareDatetime(self._clock.now())
+        today = now.value.astimezone(_JAPAN_TIME).date()
+        try:
+            target = StoreId(store_id)
+            with self._uow_factory() as uow:
+                store = uow.stores.get(target)
+                if store is None:
+                    raise StoreNotFoundError(store_id)
+                effective_store = _require_store_at(uow, target, today)
+                recorded = _next_recorded_at(now, store.updated_at)
+                events: list[StoreUpdateEvent] = []
+                if data.name is not None:
+                    events.append(
+                        effective_store.rename(
+                            StoreName.parse(data.name), effective_date=today, recorded_at=recorded
+                        )
+                    )
+                    recorded = _next_recorded_at(now, recorded)
+                if data.business_status is not None:
+                    events.append(
+                        effective_store.change_business_status(
+                            parse_business_status(data.business_status),
+                            effective_date=today,
+                            recorded_at=recorded,
+                            latest_status_date=uow.stores.latest_effective_date(
+                                target, StoreChangeKind.STATUS_CHANGE
+                            ),
+                        )
+                    )
+                    recorded = _next_recorded_at(now, recorded)
+                if data.system_input_status is not None:
+                    events.append(
+                        effective_store.change_system_input_status(
+                            parse_system_input_status(data.system_input_status),
+                            effective_date=today,
+                            recorded_at=recorded,
+                        )
+                    )
+                if not events:
+                    raise InvalidStoreUpdateError("変更する店舗設定を指定してください。")
+                uow.set_audit(_audit_metadata(None, data.recorded_by))
+                snapshot = uow.stores.save(target, events[0], as_of_today=today)
+                for event in events[1:]:
+                    snapshot = uow.stores.save(target, event, as_of_today=today)
                 uow.commit()
             return to_store_item(snapshot)
         except DomainError as exc:
