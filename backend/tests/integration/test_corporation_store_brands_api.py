@@ -1,5 +1,6 @@
 """法人別屋号の選択と既存店舗の移行を API から検証する。"""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
+from app.application.store.contracts import RegisterStoreInput
 from app.infrastructure.config import Settings
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
@@ -36,12 +38,10 @@ def test_legacy_brand_and_new_registration_stay_with_the_original_corporation(
             assert company.status_code == 201, company.text
             operators.append(company.json()["id"])
         first, second = operators
-        original = client.post(
-            "/api/stores",
-            json={"corporation_id": first, "name": "旧店舗", "effective_from": "2025-01-01"},
+        original = app.state.store_commands.register_store(
+            RegisterStoreInput(name="旧店舗", corporation_id=first, effective_from=date(2025, 1, 1))
         )
-        assert original.status_code == 201, original.text
-        old_path = f"/api/stores/{original.json()['id']}"
+        old_path = f"/api/stores/{original.id}"
         assignment = client.post(
             f"{old_path}/brands", json={"brand_name": "さくら薬局", "valid_from": "2025-01-01"}
         )
@@ -67,6 +67,8 @@ def test_legacy_brand_and_new_registration_stay_with_the_original_corporation(
         assert other.status_code == 201, other.text
 
         body = {"corporation_id": first, "name": "鎌倉店", "effective_from": "2025-03-01"}
+        missing_brand = client.post("/api/stores", json=body)
+        assert missing_brand.status_code == 422, missing_brand.text
         rejected = client.post("/api/stores", json={**body, "brand_id": other.json()["id"]})
         assert rejected.status_code == 422, rejected.text
         assert client.get("/api/stores", params={"q": "鎌倉店"}).json()["items"] == []

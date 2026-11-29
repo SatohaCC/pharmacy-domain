@@ -26,7 +26,7 @@ class StoreCreateRequest(BaseModel):
     system_input_status: StoreSystemInputStatusDto = "enabled"
     effective_from: date | None = None
     evidence: str | None = None
-    brand_id: str | None = Field(default=None, min_length=1)
+    brand_id: str = Field(min_length=1)
 
 
 class StoreRenameRequest(BaseModel):

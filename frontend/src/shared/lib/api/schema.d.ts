@@ -2842,7 +2842,7 @@ export interface components {
       evidence?: string | null;
     };
     StoreCreateRequest: {
-      brand_id?: string | null;
+      brand_id: string;
       business_status?: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
       corporation_id: string;
       effective_from?: string | null;

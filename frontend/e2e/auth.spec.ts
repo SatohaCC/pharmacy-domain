@@ -360,9 +360,18 @@ test.describe
         { headers: { "X-Requested-With": "XMLHttpRequest" }, data: { name: "ひかり中央" } },
       );
       expect(secondBrand.status()).toBe(201);
+      const unrelatedBrand = await page.request.post(
+        `/api/corporations/${secondOperatorId}/store-brands`,
+        { headers: { "X-Requested-With": "XMLHttpRequest" }, data: { name: "みどり薬局" } },
+      );
+      expect(unrelatedBrand.status()).toBe(201);
       const unrelatedStore = await page.request.post("/api/stores", {
         headers: { "X-Requested-With": "XMLHttpRequest" },
-        data: { name: "みどり薬局", corporation_id: secondOperatorId },
+        data: {
+          name: "みどり薬局",
+          corporation_id: secondOperatorId,
+          brand_id: (await unrelatedBrand.json()).id,
+        },
       });
       expect(unrelatedStore.status()).toBe(201);
       await expect(page.getByRole("link", { name: "店舗管理" })).toHaveCount(0);
@@ -577,11 +586,19 @@ test.describe
         },
       });
       expect(operator.status()).toBe(201);
+      const operatorId = (await operator.json()).id as string;
+      const brand = await page.request.post(`/api/corporations/${operatorId}/store-brands`, {
+        headers,
+        data: { name: "詳細設定薬局" },
+      });
+      expect(brand.status()).toBe(201);
+      const brandId = (await brand.json()).id as string;
       const store = await page.request.post("/api/stores", {
         headers,
         data: {
           name: "詳細設定薬局",
-          corporation_id: (await operator.json()).id,
+          corporation_id: operatorId,
+          brand_id: brandId,
           business_status: "open",
           effective_from: "2025-01-01",
         },
@@ -592,7 +609,8 @@ test.describe
         headers,
         data: {
           name: "承継元店舗",
-          corporation_id: (await operator.json()).id,
+          corporation_id: operatorId,
+          brand_id: brandId,
           business_status: "open",
           effective_from: "2025-01-01",
         },
@@ -603,7 +621,7 @@ test.describe
         {
           headers,
           data: {
-            corporation_id: (await operator.json()).id,
+            corporation_id: operatorId,
             prefecture: "01",
             fee_schedule: "4",
             institution: "0123455",

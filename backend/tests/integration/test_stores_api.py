@@ -83,9 +83,14 @@ def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
         assert corp_b.status_code == 201
         corp_b_id = corp_b.json()["id"]
 
+        brand = client.post(
+            f"/api/corporations/{corp_a_id}/store-brands", json={"name": "ひかり薬局"}
+        )
+        assert brand.status_code == 201, brand.text
         created = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "  さくら薬局 本店  ",
                 "corporation_id": corp_a_id,
                 "business_status": "preparing",
@@ -270,9 +275,12 @@ def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
             },
         ).json()["id"]
 
+        brand = client.post(f"/api/corporations/{corp_a}/store-brands", json={"name": "ひかり薬局"})
+        assert brand.status_code == 201, brand.text
         created = client.post(
             "/api/stores",
             json={
+                "brand_id": brand.json()["id"],
                 "name": "初期店舗",
                 "corporation_id": corp_a,
                 "business_status": "preparing",

@@ -1,6 +1,7 @@
 """店舗運用情報を実際の API と SQLite マイグレーション経由で検証する。"""
 
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
+from app.application.store.contracts import RegisterStoreInput
 from app.application.store.operation_ports import AuditedStoreOperation
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.store.identifiers import StoreId
@@ -70,25 +72,23 @@ def registered_store(
 
         stores = []
         for name in ("ひかり薬局本店", "ひかり薬局支店"):
-            store = client.post(
-                "/api/stores",
-                json={
-                    "name": name,
-                    "corporation_id": corporation.json()["id"],
-                    "business_status": "open",
-                    "effective_from": "2025-01-01",
-                },
+            store = app.state.store_commands.register_store(
+                RegisterStoreInput(
+                    name=name,
+                    corporation_id=corporation.json()["id"],
+                    business_status="open",
+                    effective_from=date(2025, 1, 1),
+                )
             )
-            assert store.status_code == 201, store.text
-            stores.append(store.json())
+            stores.append(store)
     command.upgrade(alembic, "head")
     with TestClient(app, headers=_CSRF_HEADERS) as client:
         yield (
             app,
             client,
-            f"/api/stores/{stores[0]['id']}",
-            f"/api/stores/{stores[1]['id']}",
-            stores[0]["created_at"],
+            f"/api/stores/{stores[0].id}",
+            f"/api/stores/{stores[1].id}",
+            stores[0].created_at.isoformat(),
         )
 
 
