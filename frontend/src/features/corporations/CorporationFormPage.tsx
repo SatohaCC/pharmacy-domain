@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -414,20 +415,18 @@ export function CorporationFormPage({
         ) : null}
 
         {submitErrorMessage ? (
-          <Alert
-            tone="error"
-            title={
-              submitUserFacingError?.title ??
-              (isEdit ? "基本情報を更新できませんでした" : "企業を登録できませんでした")
-            }
-            role="alert"
-          >
-            <p>{submitUserFacingError?.reason ?? submitErrorMessage}</p>
-            {submitUserFacingError?.how_to_fix ? <p>{submitUserFacingError.how_to_fix}</p> : null}
-          </Alert>
+          <FormErrorAlert
+            message={submitErrorMessage}
+            fallbackTitle={isEdit ? "基本情報を更新できませんでした" : "企業を登録できませんでした"}
+            error={submitUserFacingError}
+            formId="corporation-profile-form"
+            backHref="/vendor/corporations"
+            isPending={isSubmitting}
+          />
         ) : null}
 
         <form
+          id="corporation-profile-form"
           aria-label={isEdit ? "基本情報の編集フォーム" : "新規企業登録フォーム"}
           onSubmit={(e) => void handleSubmit(e)}
           noValidate

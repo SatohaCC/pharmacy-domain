@@ -429,6 +429,7 @@ class VendorUserCommandService:
                     raise DuplicateUserEmailError(
                         "このメールアドレスのベンダーユーザーは既に登録されています。",
                         code="DUPLICATE_VENDOR_EMAIL",
+                        details={"field": "email"},
                     )
 
                 new_user = User.create_vendor_user(

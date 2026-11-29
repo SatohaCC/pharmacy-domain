@@ -56,8 +56,11 @@ describe("LoginForm", () => {
           reason: "メールアドレスまたはパスワードが正しくありません。",
           how_to_fix: "メールアドレスとパスワードをご確認のうえ、もう一度お試しください。",
           way_out: "サポートへお問い合わせください。",
-          actions: [],
-          details: null,
+          actions: [
+            { action_type: "retry", label: "再試行" },
+            { action_type: "fix_input", label: "入力を修正する" },
+          ],
+          details: { field: "password" },
         }}
         onSubmit={onSubmit}
       />,
@@ -67,5 +70,14 @@ describe("LoginForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "メールアドレスまたはパスワードが正しくありません。",
     );
+    expect(screen.getByRole("alert")).toHaveTextContent("既存のデータは変更されていません。");
+    expect(screen.getByRole("alert")).toHaveTextContent("サポートへお問い合わせください。");
+
+    await user.click(screen.getByRole("button", { name: "入力を修正する" }));
+    expect(screen.getByLabelText(/パスワード/, { selector: "input" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "再試行" }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 });

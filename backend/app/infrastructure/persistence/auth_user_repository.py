@@ -96,6 +96,7 @@ class SqlAlchemyAuthUserRepository:
                 code="DUPLICATE_VENDOR_EMAIL"
                 if user.affiliation.scope_type == AffiliationType.VENDOR
                 else "DUPLICATE_USER_EMAIL",
+                details={"field": "email"},
             ) from exc
 
     def save(self, user: User) -> None:

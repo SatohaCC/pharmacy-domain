@@ -2,9 +2,9 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
-import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { loginFormStyles as s } from "./LoginForm.styles";
@@ -60,19 +60,17 @@ export function LoginForm({
 
         <div {...stylex.props(s.content)}>
           {errorMessage ? (
-            <Alert
-              tone="error"
-              title={userFacingError?.title ?? "ログインできませんでした"}
-              role="alert"
-            >
-              <p {...stylex.props(s.errorDetails)}>{userFacingError?.reason ?? errorMessage}</p>
-              {userFacingError?.how_to_fix ? (
-                <p {...stylex.props(s.errorHint)}>{userFacingError.how_to_fix}</p>
-              ) : null}
-            </Alert>
+            <FormErrorAlert
+              message={errorMessage}
+              fallbackTitle={"ログインできませんでした"}
+              error={userFacingError}
+              formId="vendor-login-form"
+              backHref="/"
+              isPending={isSubmitting}
+            />
           ) : null}
 
-          <form onSubmit={handleSubmit} noValidate {...stylex.props(s.form)}>
+          <form id="vendor-login-form" onSubmit={handleSubmit} noValidate {...stylex.props(s.form)}>
             <TextField
               style={formFieldWidths.email}
               label="メールアドレス"
