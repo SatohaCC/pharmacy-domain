@@ -10,38 +10,27 @@ from app.application.store.contracts import (
     RegisterStoreInput,
     RenameStoreInput,
     StoreItem,
-    StoreOperatorAssignmentItem,
-    TransferStoreOperatorInput,
+    TransferStoreCorporationInput,
 )
 from app.application.store.mappers import (
     parse_business_status,
     parse_system_input_status,
     to_application_error,
-    to_operator_assignment_item,
     to_store_item,
 )
 from app.application.store.ports import StoreUnitOfWork, StoreUnitOfWorkFactory
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
+from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import (
     InvalidOperatorCorporationStatusError,
-    InvalidStoreUpdateError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
-from app.domain.store.identifiers import (
-    OperatorCorporationId,
-    StoreId,
-    StoreOperatorAssignmentId,
-)
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreEvidence, StoreName
-from app.domain.store.services import plan_operator_transfer
-from app.domain.store.value_objects import (
-    StoreBusinessStatus,
-    StoreOperatorAssignmentRevision,
-)
+from app.domain.store.value_objects import StoreBusinessStatus
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -71,7 +60,7 @@ def _next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> Awa
 
 def _require_operator_corporation(
     uow: StoreUnitOfWork,
-    corporation_id: OperatorCorporationId,
+    corporation_id: CorporationId,
     *,
     require_active: bool,
 ) -> None:
@@ -80,13 +69,13 @@ def _require_operator_corporation(
         raise StoreOperatorCorporationNotFoundError(corporation_id.value)
     if require_active and status != "active":
         raise InvalidOperatorCorporationStatusError(
-            "新規開設または開設者切替先の法人は存続状態（active）である必要があります。",
+            "新規開設または切替先の所属法人は存続状態（active）である必要があります。",
             details={"corporation_id": corporation_id.value, "status": status},
         )
 
 
 class StoreCommandService:
-    """店舗の登録・変更・開設者切替を担う Command サービス。"""
+    """店舗の登録・変更・所属法人切替を担う Command サービス。"""
 
     def __init__(
         self,
@@ -100,15 +89,14 @@ class StoreCommandService:
         self._id_generator = id_generator
 
     def register_store(self, data: RegisterStoreInput) -> StoreItem:
-        """店舗を新規開設または過去店舗として登録し、初期開設者関係を記録する。"""
+        """店舗を新規開設または過去店舗として登録し、初期所属法人を記録する。"""
         now_raw = self._clock.now()
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             now = AwareDatetime(now_raw)
             store_id = StoreId(self._id_generator.new_id())
-            assignment_id = StoreOperatorAssignmentId(self._id_generator.new_id())
             name = StoreName.parse(data.name)
-            operator_id = OperatorCorporationId(data.operator_corporation_id)
+            corporation_id = CorporationId.parse(data.corporation_id)
             business_status = parse_business_status(data.business_status)
             system_input_status = parse_system_input_status(data.system_input_status)
             effective_from = _effective_date(data.effective_from, today, field="effective_from")
@@ -116,6 +104,7 @@ class StoreCommandService:
             store = PharmacyStore.register(
                 id=store_id,
                 name=name,
+                corporation_id=corporation_id,
                 business_status=business_status,
                 system_input_status=system_input_status,
                 effective_from=effective_from,
@@ -123,29 +112,15 @@ class StoreCommandService:
                 evidence=evidence,
                 recorded_by=data.recorded_by,
             )
-            assignment = StoreOperatorAssignment(
-                id=assignment_id,
-                store_id=store_id,
-                operator_corporation_id=operator_id,
-                revisions=(
-                    StoreOperatorAssignmentRevision(
-                        period=EffectiveDateRange(effective_from, None),
-                        evidence=evidence,
-                        recorded_at=now,
-                        recorded_by=data.recorded_by,
-                    ),
-                ),
-            )
-            require_active = business_status == StoreBusinessStatus.PREPARING
             with self._uow_factory() as uow:
-                _require_operator_corporation(uow, operator_id, require_active=require_active)
+                _require_operator_corporation(
+                    uow,
+                    corporation_id,
+                    require_active=(business_status == StoreBusinessStatus.PREPARING),
+                )
                 uow.stores.add(store, as_of_today=today)
-                uow.operators.add(assignment)
                 uow.commit()
-            return to_store_item(
-                store.current_snapshot(today),
-                current_operator_corporation_id=operator_id.value,
-            )
+            return to_store_item(store.current_snapshot(today))
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -171,13 +146,9 @@ class StoreCommandService:
                     recorded_by=data.recorded_by,
                 )
                 uow.stores.save(updated, as_of_today=today)
-                active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
-                current_operator_corporation_id=(
-                    active_op.operator_corporation_id.value if active_op is not None else None
-                ),
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -206,13 +177,9 @@ class StoreCommandService:
                     recorded_by=data.recorded_by,
                 )
                 uow.stores.save(updated, as_of_today=today)
-                active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
-                current_operator_corporation_id=(
-                    active_op.operator_corporation_id.value if active_op is not None else None
-                ),
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -241,57 +208,39 @@ class StoreCommandService:
                     recorded_by=data.recorded_by,
                 )
                 uow.stores.save(updated, as_of_today=today)
-                active_op = uow.operators.find_active_on(target_id, today)
                 uow.commit()
             return to_store_item(
-                replace(updated.current_snapshot(today), updated_at=updated.updated_at),
-                current_operator_corporation_id=(
-                    active_op.operator_corporation_id.value if active_op is not None else None
-                ),
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
             )
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-    def transfer_operator(
-        self, store_id: str, data: TransferStoreOperatorInput
-    ) -> StoreOperatorAssignmentItem:
-        """切替日 D で現在の開設者関係へ終了改訂を追記し、新しい開設者法人を開始する。"""
+    def transfer_corporation(self, store_id: str, data: TransferStoreCorporationInput) -> StoreItem:
+        """切替日 D で所属法人（開設者）を切り替えるイベントを集約へ追記する。"""
         now_raw = self._clock.now()
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             target_id = StoreId(store_id)
-            new_operator_id = OperatorCorporationId(data.operator_corporation_id)
+            new_corporation_id = CorporationId.parse(data.corporation_id)
             effective_date = _effective_date(data.effective_date, today)
             evidence = _evidence(data.evidence)
-            new_assignment_id = StoreOperatorAssignmentId(self._id_generator.new_id())
             with self._uow_factory() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
                     raise StoreNotFoundError(store_id)
-                _require_operator_corporation(uow, new_operator_id, require_active=True)
-                existing = uow.operators.list_by_store(target_id)
-                current_assignment = uow.operators.find_active_on(target_id, effective_date)
-                if current_assignment is None:
-                    raise InvalidStoreUpdateError(
-                        "指定された切替日に有効な開設者関係が存在しません。",
-                        details={"effective_date": effective_date.isoformat()},
-                    )
-                recorded_at = _next_recorded_at(
-                    AwareDatetime(now_raw), current_assignment.recorded_at
-                )
-                closed_current, new_assignment = plan_operator_transfer(
-                    existing=existing,
-                    current=current_assignment,
-                    new_assignment_id=new_assignment_id,
-                    new_operator_corporation_id=new_operator_id,
+                _require_operator_corporation(uow, new_corporation_id, require_active=True)
+                recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
+                updated = store.transfer_corporation(
+                    new_corporation_id,
                     effective_date=effective_date,
-                    evidence=evidence,
                     recorded_at=recorded_at,
+                    evidence=evidence,
                     recorded_by=data.recorded_by,
                 )
-                uow.operators.append_revision(closed_current.id, closed_current.current)
-                uow.operators.add(new_assignment)
+                uow.stores.save(updated, as_of_today=today)
                 uow.commit()
-            return to_operator_assignment_item(new_assignment)
+            return to_store_item(
+                replace(updated.current_snapshot(today), updated_at=updated.updated_at)
+            )
         except DomainError as exc:
             raise to_application_error(exc) from exc

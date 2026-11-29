@@ -21,7 +21,7 @@ class StoreCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    operator_corporation_id: str
+    corporation_id: str
     business_status: StoreBusinessStatusDto = "preparing"
     system_input_status: StoreSystemInputStatusDto = "enabled"
     effective_from: date | None = None
@@ -58,12 +58,12 @@ class StoreSystemInputStatusChangeRequest(BaseModel):
     evidence: str | None = None
 
 
-class StoreOperatorTransferRequest(BaseModel):
-    """店舗の開設者法人切替リクエスト DTO。"""
+class StoreCorporationTransferRequest(BaseModel):
+    """店舗の所属法人（開設者）切替リクエスト DTO。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    operator_corporation_id: str
+    corporation_id: str
     effective_date: date | None = None
     evidence: str | None = None
 
@@ -72,12 +72,12 @@ class StoreResponse(BaseModel):
     """店舗レスポンス DTO。"""
 
     id: str
+    corporation_id: str
     name: str
     business_status: StoreBusinessStatusDto
     system_input_status: StoreSystemInputStatusDto
     created_at: datetime
     updated_at: datetime
-    current_operator_corporation_id: str | None = None
     valid_from: date | None = None
     valid_to: date | None = None
 
@@ -101,12 +101,11 @@ class StoreHistoryResponse(BaseModel):
     recorded_by: str | None = None
 
 
-class StoreOperatorAssignmentResponse(BaseModel):
-    """店舗と開設者法人の関係履歴レスポンス DTO。"""
+class StoreCorporationPeriodResponse(BaseModel):
+    """店舗の所属法人（開設者）有効期間履歴レスポンス DTO。"""
 
-    id: str
     store_id: str
-    operator_corporation_id: str
+    corporation_id: str
     valid_from: date
     valid_to: date | None
     evidence: str | None = None

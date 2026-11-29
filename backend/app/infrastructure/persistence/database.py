@@ -203,6 +203,7 @@ stores_table = Table(
     "stores",
     metadata,
     Column("id", Text, primary_key=True, nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
     Column("name", Text, nullable=False),
     Column("business_status", Text, nullable=False),
     Column("system_input_status", Text, nullable=False),
@@ -212,6 +213,7 @@ stores_table = Table(
         "business_status IN ('preparing', 'preparation_cancelled', 'open', 'suspended', 'closed')"
     ),
     CheckConstraint("system_input_status IN ('enabled', 'read_only')"),
+    Index("idx_stores_corporation_id", "corporation_id"),
 )
 # SQLAlchemy の Index 型定義が TextClause を受け入れないため型チェックを抑制する。
 Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)  # type: ignore[arg-type]
@@ -224,6 +226,7 @@ store_events_table = Table(
     Column("kind", Text, nullable=False),
     Column("effective_date", Date, nullable=False),
     Column("name", Text, nullable=True),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=True),
     Column("business_status", Text, nullable=True),
     Column("system_input_status", Text, nullable=True),
     Column("evidence", Text, nullable=True),
@@ -237,45 +240,18 @@ store_events_table = Table(
         "system_input_status IS NULL OR system_input_status IN ('enabled', 'read_only')"
     ),
     CheckConstraint(
-        "kind IN ('registration', 'name_change', 'status_change', 'system_input_status_change')"
+        "kind IN ('registration', 'name_change', 'status_change', "
+        "'system_input_status_change', 'corporation_change')"
     ),
     CheckConstraint(
-        "(kind = 'registration' AND name IS NOT NULL AND business_status IS NOT NULL "
-        "AND system_input_status IS NOT NULL) "
+        "(kind = 'registration' AND name IS NOT NULL AND corporation_id IS NOT NULL "
+        "AND business_status IS NOT NULL AND system_input_status IS NOT NULL) "
         "OR (kind = 'name_change' AND name IS NOT NULL) "
         "OR (kind = 'status_change' AND business_status IS NOT NULL) "
-        "OR (kind = 'system_input_status_change' AND system_input_status IS NOT NULL)"
+        "OR (kind = 'system_input_status_change' AND system_input_status IS NOT NULL) "
+        "OR (kind = 'corporation_change' AND corporation_id IS NOT NULL)"
     ),
     Index("idx_store_events_store_seq", "store_id", "sequence"),
-)
-
-store_operator_assignments_table = Table(
-    "store_operator_assignments",
-    metadata,
-    Column("id", Text, primary_key=True, nullable=False),
-    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
-    Column("operator_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
-    Index("idx_store_operator_assignments_store", "store_id"),
-    Index("idx_store_operator_assignments_corp", "operator_corporation_id"),
-)
-
-store_operator_assignment_revisions_table = Table(
-    "store_operator_assignment_revisions",
-    metadata,
-    Column(
-        "assignment_id",
-        Text,
-        ForeignKey("store_operator_assignments.id"),
-        primary_key=True,
-        nullable=False,
-    ),
-    Column("recorded_at", Text, primary_key=True, nullable=False),
-    Column("valid_from", Date, nullable=False),
-    Column("valid_to", Date),
-    Column("evidence", Text),
-    Column("recorded_by", Text, nullable=True),
-    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
-    Index("idx_store_operator_revisions_period", "assignment_id", "valid_from"),
 )
 
 

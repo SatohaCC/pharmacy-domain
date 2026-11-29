@@ -19,11 +19,11 @@ from app.presentation.dto.error import ErrorResponse
 from app.presentation.dto.stores import (
     StoreBusinessStatusChangeRequest,
     StoreBusinessStatusDto,
+    StoreCorporationPeriodResponse,
+    StoreCorporationTransferRequest,
     StoreCreateRequest,
     StoreHistoryResponse,
     StoreListResponse,
-    StoreOperatorAssignmentResponse,
-    StoreOperatorTransferRequest,
     StoreRenameRequest,
     StoreResponse,
     StoreSystemInputStatusChangeRequest,
@@ -32,13 +32,13 @@ from app.presentation.mappers.stores import (
     to_change_business_status_input,
     to_change_system_input_status_input,
     to_list_stores_query,
-    to_operator_assignment_response,
     to_register_store_input,
     to_rename_store_input,
+    to_store_corporation_period_response,
     to_store_history_response,
     to_store_list_response,
     to_store_response,
-    to_transfer_operator_input,
+    to_transfer_corporation_input,
 )
 
 router = APIRouter(
@@ -55,14 +55,14 @@ router = APIRouter(
 @router.get("", response_model=StoreListResponse)
 def list_stores(
     queries: Annotated[StoreQueryPort, Depends(get_store_queries)],
-    operator_corporation_id: str | None = None,
+    corporation_id: str | None = None,
     business_status: StoreBusinessStatusDto | None = None,
     q: str | None = None,
 ) -> StoreListResponse:
     """条件に一致する店舗一覧を返す。"""
     result = queries.list_stores(
         to_list_stores_query(
-            operator_corporation_id=operator_corporation_id,
+            corporation_id=corporation_id,
             business_status=business_status,
             q=q,
         )
@@ -178,6 +178,28 @@ def change_store_system_input_status(
     return to_store_response(updated)
 
 
+@router.patch(
+    "/{store_id}/corporation",
+    response_model=StoreResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def transfer_store_corporation(
+    store_id: str,
+    payload: StoreCorporationTransferRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreCommandPort, Depends(get_store_commands)],
+) -> StoreResponse:
+    """店舗の所属法人（開設者）を切替日 D で切り替える。"""
+    updated = commands.transfer_corporation(
+        store_id, to_transfer_corporation_input(payload, recorded_by=principal.user_id)
+    )
+    return to_store_response(updated)
+
+
 @router.get(
     "/{store_id}/history",
     response_model=list[StoreHistoryResponse],
@@ -192,42 +214,20 @@ def list_store_history(
 
 
 @router.get(
-    "/{store_id}/operators",
-    response_model=list[StoreOperatorAssignmentResponse],
+    "/{store_id}/corporations",
+    response_model=list[StoreCorporationPeriodResponse],
     responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-def list_store_operators(
+def list_store_corporations(
     store_id: str,
     queries: Annotated[StoreQueryPort, Depends(get_store_queries)],
     as_of: date | None = None,
     recorded_as_of: AwareDatetime | None = None,
-) -> list[StoreOperatorAssignmentResponse]:
-    """店舗の開設者履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
+) -> list[StoreCorporationPeriodResponse]:
+    """店舗の所属法人（開設者）履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
     return [
-        to_operator_assignment_response(item)
-        for item in queries.list_operator_assignments(
+        to_store_corporation_period_response(item)
+        for item in queries.list_corporation_periods(
             store_id, as_of=as_of, recorded_as_of=recorded_as_of
         )
     ]
-
-
-@router.post(
-    "/{store_id}/operators/transfer",
-    response_model=StoreOperatorAssignmentResponse,
-    responses={
-        404: {"model": ErrorResponse},
-        409: {"model": ErrorResponse},
-        422: {"model": ErrorResponse},
-    },
-)
-def transfer_store_operator(
-    store_id: str,
-    payload: StoreOperatorTransferRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
-    commands: Annotated[StoreCommandPort, Depends(get_store_commands)],
-) -> StoreOperatorAssignmentResponse:
-    """店舗の開設者法人を切替日 D で切り替える。"""
-    created = commands.transfer_operator(
-        store_id, to_transfer_operator_input(payload, recorded_by=principal.user_id)
-    )
-    return to_operator_assignment_response(created)

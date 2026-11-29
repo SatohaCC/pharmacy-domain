@@ -1,21 +1,16 @@
 """店舗ユースケースが所有する Outbound Port 定義。"""
 
-from datetime import date
 from types import TracebackType
 from typing import Protocol
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
-from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
+from app.domain.store.entities import PharmacyStore
 from app.domain.store.identifiers import StoreId
-from app.domain.store.repositories import (
-    StoreOperatorAssignmentRepository,
-    StoreRepository,
-)
+from app.domain.store.repositories import StoreRepository
 
 
 class OperatorCorporationLookup(Protocol):
-    """開設者法人の存在と存続状態を照会する読み取り専用ポート。"""
+    """所属法人の存在と存続状態を照会する読み取り専用ポート。"""
 
     def get_status(self, corporation_id: str) -> str | None:
         """法人が存在すれば存続状態文字列（active/dissolved/merged_out）、なければ None。"""
@@ -31,13 +26,8 @@ class StoreUnitOfWork(Protocol):
         ...
 
     @property
-    def operators(self) -> StoreOperatorAssignmentRepository:
-        """同一トランザクション内の開設者関係リポジトリを返す。"""
-        ...
-
-    @property
     def corporation_lookup(self) -> OperatorCorporationLookup:
-        """同一トランザクション内の開設者法人照会ポートを返す。"""
+        """同一トランザクション内の所属法人照会ポートを返す。"""
         ...
 
     def __enter__(self) -> StoreUnitOfWork:
@@ -83,13 +73,4 @@ class StoreQueryGateway(Protocol):
 
     def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
         """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
-        ...
-
-    def list_operator_assignments(
-        self,
-        store_id: StoreId,
-        as_of: date | None = None,
-        recorded_as_of: AwareDatetime | None = None,
-    ) -> tuple[StoreOperatorAssignment, ...] | None:
-        """店舗が存在すれば開設者関係一覧（as_of / recorded_as_of 指定可）、存在しなければ None。"""
         ...

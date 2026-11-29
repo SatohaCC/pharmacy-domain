@@ -1,4 +1,4 @@
-"""店舗 API の CRUD・状態遷移・バイテンポラル履歴・開設者切替・認可/CSRF 統合テスト。"""
+"""店舗 API の CRUD・状態遷移・バイテンポラル履歴・所属法人切替・認可/CSRF 統合テスト。"""
 
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -38,14 +38,14 @@ def _tenant_principal() -> AuthPrincipal:
     )
 
 
-def test_stores_api_lifecycle_bitemporal_and_operator_transfer(
+def test_stores_api_lifecycle_bitemporal_and_corporation_transfer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = tmp_path / "stores.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     alembic_cfg = Config(str(_ALEMBIC_INI))
     command.upgrade(alembic_cfg, "head")
-    # 0011 マイグレーションの downgrade -> upgrade 往復互換を確認する。
+    # 0011/0012 マイグレーションの downgrade -> upgrade 往復互換を確認する。
     command.downgrade(alembic_cfg, "0010_corp_representative_name")
     command.upgrade(alembic_cfg, "head")
 
@@ -85,7 +85,7 @@ def test_stores_api_lifecycle_bitemporal_and_operator_transfer(
             "/api/stores",
             json={
                 "name": "さくら薬局 本店",
-                "operator_corporation_id": corp_a_id,
+                "corporation_id": corp_a_id,
                 "business_status": "preparing",
                 "system_input_status": "enabled",
                 "effective_from": "2026-02-01",
@@ -94,7 +94,7 @@ def test_stores_api_lifecycle_bitemporal_and_operator_transfer(
         )
         assert created.status_code == 201
         store_id = created.json()["id"]
-        assert created.json()["current_operator_corporation_id"] == corp_a_id
+        assert created.json()["corporation_id"] == corp_a_id
 
         opened = client.patch(
             f"/api/stores/{store_id}/business-status",
@@ -130,50 +130,47 @@ def test_stores_api_lifecycle_bitemporal_and_operator_transfer(
         assert read_only.json()["business_status"] == "open"
         assert read_only.json()["system_input_status"] == "read_only"
 
-        transferred = client.post(
-            f"/api/stores/{store_id}/operators/transfer",
+        transferred = client.patch(
+            f"/api/stores/{store_id}/corporation",
             json={
-                "operator_corporation_id": corp_b_id,
+                "corporation_id": corp_b_id,
                 "effective_date": "2026-05-01",
-                "evidence": "事業譲渡",
+                "evidence": "事業譲渡契約",
             },
         )
         assert transferred.status_code == 200
-        assert transferred.json()["operator_corporation_id"] == corp_b_id
-        assert transferred.json()["valid_from"] == "2026-05-01"
+        assert transferred.json()["corporation_id"] == corp_b_id
 
         as_of_march = client.get(f"/api/stores/{store_id}", params={"as_of": "2026-03-15"})
         assert as_of_march.status_code == 200
         assert as_of_march.json()["name"] == "さくら薬局 本店"
         assert as_of_march.json()["business_status"] == "open"
-        assert as_of_march.json()["current_operator_corporation_id"] == corp_a_id
+        assert as_of_march.json()["corporation_id"] == corp_a_id
 
         as_of_may = client.get(f"/api/stores/{store_id}", params={"as_of": "2026-05-15"})
         assert as_of_may.status_code == 200
-        assert as_of_may.json()["name"] == "さくら薬局 東京本店"
-        assert as_of_may.json()["current_operator_corporation_id"] == corp_b_id
+        assert as_of_may.json()["corporation_id"] == corp_b_id
 
         history = client.get(f"/api/stores/{store_id}/history")
         assert history.status_code == 200
-        assert len(history.json()) == 4
+        assert len(history.json()) == 5
 
-        operators_before = client.get(
-            f"/api/stores/{store_id}/operators", params={"as_of": "2026-04-30"}
+        corps_before = client.get(
+            f"/api/stores/{store_id}/corporations", params={"as_of": "2026-04-30"}
         )
-        assert operators_before.status_code == 200
-        assert [o["operator_corporation_id"] for o in operators_before.json()] == [corp_a_id]
+        assert corps_before.status_code == 200
+        assert [c["corporation_id"] for c in corps_before.json()] == [corp_a_id]
 
-        filtered = client.get(
-            "/api/stores", params={"operator_corporation_id": corp_b_id, "q": "東京"}
-        )
-        assert filtered.status_code == 200
-        assert filtered.json()["total"] == 1
+        listed = client.get("/api/stores", params={"corporation_id": corp_b_id, "q": "東京"})
+        assert listed.status_code == 200
+        assert listed.json()["total"] == 1
+        assert listed.json()["items"][0]["id"] == store_id
 
 
-def test_stores_api_requires_vendor_role_and_csrf(
+def test_stores_api_requires_vendor_auth_and_csrf(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db_path = tmp_path / "authz.db"
+    db_path = tmp_path / "auth.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     command.upgrade(Config(str(_ALEMBIC_INI)), "head")
     app = create_app(Settings(database_path=str(db_path)))
@@ -191,12 +188,12 @@ def test_stores_api_requires_vendor_role_and_csrf(
     with TestClient(app) as client:
         no_csrf = client.post(
             "/api/stores",
-            json={"name": "テスト", "operator_corporation_id": "corp-1"},
+            json={"name": "テスト", "corporation_id": "corp-1"},
         )
         assert no_csrf.status_code == 403
 
 
-def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
+def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = tmp_path / "bitemporal.db"
@@ -231,7 +228,7 @@ def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
             "/api/stores",
             json={
                 "name": "初期店舗",
-                "operator_corporation_id": corp_a,
+                "corporation_id": corp_a,
                 "business_status": "preparing",
                 "effective_from": "2026-01-01",
             },
@@ -239,8 +236,8 @@ def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
         assert created.status_code == 201
         store_id = created.json()["id"]
 
-        initial_ops = client.get(f"/api/stores/{store_id}/operators").json()
-        initial_recorded_at = datetime.fromisoformat(initial_ops[0]["recorded_at"])
+        initial_corps = client.get(f"/api/stores/{store_id}/corporations").json()
+        initial_recorded_at = datetime.fromisoformat(initial_corps[0]["recorded_at"])
 
         assert (
             client.patch(
@@ -257,19 +254,19 @@ def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
             == 200
         )
 
-        # 指摘 #1: 2/15 時点では二月改称名かつ preparing のままであること。
+        # 2/15 時点では二月改称名かつ preparing のままであること。
         feb_15 = client.get(f"/api/stores/{store_id}", params={"as_of": "2026-02-15"})
         assert feb_15.status_code == 200
         assert feb_15.json()["name"] == "二月改称店舗"
         assert feb_15.json()["business_status"] == "preparing"
 
-        # 3/1 譲渡を実行し、譲渡記録前の recorded_as_of では旧開設者 A が返ること（指摘 #2）。
-        transfer = client.post(
-            f"/api/stores/{store_id}/operators/transfer",
-            json={"operator_corporation_id": corp_b, "effective_date": "2026-03-01"},
+        # 3/1 譲渡を実行し、譲渡記録前の recorded_as_of では旧法人 A が返ること。
+        transfer = client.patch(
+            f"/api/stores/{store_id}/corporation",
+            json={"corporation_id": corp_b, "effective_date": "2026-03-01"},
         )
         assert transfer.status_code == 200
-        transfer_recorded_at = datetime.fromisoformat(transfer.json()["recorded_at"])
+        transfer_recorded_at = datetime.fromisoformat(transfer.json()["updated_at"])
         cutoff_before_transfer = (
             initial_recorded_at + (transfer_recorded_at - initial_recorded_at) / 2
         )
@@ -284,22 +281,22 @@ def test_stores_api_bitemporal_backdated_rename_and_operator_cutoff(
             },
         )
         assert before_cutoff_store.status_code == 200
-        assert before_cutoff_store.json()["current_operator_corporation_id"] == corp_a
+        assert before_cutoff_store.json()["corporation_id"] == corp_a
 
-        before_cutoff_ops = client.get(
-            f"/api/stores/{store_id}/operators",
+        before_cutoff_corps = client.get(
+            f"/api/stores/{store_id}/corporations",
             params={
                 "as_of": "2026-03-15",
                 "recorded_as_of": cutoff_before_transfer.isoformat(),
             },
         )
-        assert before_cutoff_ops.status_code == 200
-        assert [o["operator_corporation_id"] for o in before_cutoff_ops.json()] == [corp_a]
-        assert before_cutoff_ops.json()[0]["valid_to"] is None
+        assert before_cutoff_corps.status_code == 200
+        assert [c["corporation_id"] for c in before_cutoff_corps.json()] == [corp_a]
+        assert before_cutoff_corps.json()[0]["valid_to"] is None
 
         after_transfer_store = client.get(
             f"/api/stores/{store_id}",
             params={"as_of": "2026-03-15"},
         )
         assert after_transfer_store.status_code == 200
-        assert after_transfer_store.json()["current_operator_corporation_id"] == corp_b
+        assert after_transfer_store.json()["corporation_id"] == corp_b

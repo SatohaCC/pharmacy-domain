@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 
 from app.domain.foundation.exceptions import (
-    DomainConflictError,
     DomainNotFoundError,
     DomainValidationError,
 )
@@ -23,11 +22,11 @@ class StoreNotFoundError(DomainNotFoundError):
 
 
 class StoreOperatorCorporationNotFoundError(DomainNotFoundError):
-    """指定された開設者法人が存在しない場合に送出する例外。"""
+    """指定された所属法人が存在しない場合に送出する例外。"""
 
     def __init__(self, corporation_id: str) -> None:
         super().__init__(
-            "指定された開設者法人が見つかりません。",
+            "指定された所属法人が見つかりません。",
             code="OPERATOR_CORPORATION_NOT_FOUND",
             details={"corporation_id": corporation_id},
         )
@@ -48,14 +47,7 @@ class InvalidStoreUpdateError(DomainValidationError):
 
 
 class InvalidOperatorCorporationStatusError(DomainValidationError):
-    """開設者法人の存続状態が操作要件を満たさない場合に送出する例外。"""
+    """所属法人の存続状態が操作要件を満たさない場合に送出する例外。"""
 
     def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:
         super().__init__(message, code="INVALID_OPERATOR_CORPORATION_STATUS", details=details)
-
-
-class OverlappingStoreOperatorError(DomainConflictError):
-    """同一店舗の開設者関係期間が重複する場合に送出する例外。"""
-
-    def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:
-        super().__init__(message, code="OVERLAPPING_STORE_OPERATOR", details=details)

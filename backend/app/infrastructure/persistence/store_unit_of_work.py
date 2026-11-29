@@ -12,7 +12,6 @@ from app.infrastructure.persistence.database import (
 )
 from app.infrastructure.persistence.store_repository import (
     SqlAlchemyOperatorCorporationLookup,
-    SqlAlchemyStoreOperatorAssignmentRepository,
     SqlAlchemyStoreRepository,
 )
 
@@ -26,7 +25,6 @@ class SqlAlchemyStoreUnitOfWork:
         self._transaction: RootTransaction | None = None
         self._committed = False
         self._stores: SqlAlchemyStoreRepository
-        self._operators: SqlAlchemyStoreOperatorAssignmentRepository
         self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
 
     @property
@@ -35,13 +33,8 @@ class SqlAlchemyStoreUnitOfWork:
         return self._stores
 
     @property
-    def operators(self) -> SqlAlchemyStoreOperatorAssignmentRepository:
-        """同一トランザクション内の開設者関係リポジトリを返す。"""
-        return self._operators
-
-    @property
     def corporation_lookup(self) -> SqlAlchemyOperatorCorporationLookup:
-        """同一トランザクション内の開設者法人照会ポートを返す。"""
+        """同一トランザクション内の所属法人照会ポートを返す。"""
         return self._corporation_lookup
 
     def __enter__(self) -> SqlAlchemyStoreUnitOfWork:
@@ -60,7 +53,6 @@ class SqlAlchemyStoreUnitOfWork:
         self._transaction = transaction
         self._committed = False
         self._stores = SqlAlchemyStoreRepository(connection)
-        self._operators = SqlAlchemyStoreOperatorAssignmentRepository(connection)
         self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
         return self
 

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from datetime import UTC, date
 
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -10,17 +11,14 @@ from app.domain.store.exceptions import (
     InvalidStoreTransitionError,
     InvalidStoreUpdateError,
 )
-from app.domain.store.identifiers import (
-    OperatorCorporationId,
-    StoreId,
-    StoreOperatorAssignmentId,
-)
+from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreEvidence, StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
     StoreChangeEvent,
-    StoreOperatorAssignmentRevision,
+    StoreCorporationChanged,
+    StoreCorporationPeriod,
     StoreRegistered,
     StoreRenamed,
     StoreSnapshot,
@@ -31,7 +29,7 @@ from app.domain.store.value_objects import (
 
 @dataclass(frozen=True, slots=True)
 class PharmacyStore:
-    """薬局店舗の集約ルート。変更イベント列と不変条件を単一境界で所有する。"""
+    """薬局店舗の集約ルート。変更イベント列と所属法人履歴・不変条件を単一境界で所有する。"""
 
     id: StoreId
     events: tuple[StoreChangeEvent, ...]
@@ -59,6 +57,8 @@ class PharmacyStore:
             )
         reg_date = first.effective_date
         latest_status_date = reg_date
+        latest_corp_date = reg_date
+        latest_corp_id = first.corporation_id
         for ev in self.events[1:]:
             if ev.effective_date < reg_date:
                 raise InvalidStoreUpdateError(
@@ -72,6 +72,19 @@ class PharmacyStore:
                         details={"field": "effective_date"},
                     )
                 latest_status_date = ev.effective_date
+            elif isinstance(ev, StoreCorporationChanged):
+                if ev.effective_date <= latest_corp_date:
+                    raise InvalidStoreUpdateError(
+                        "所属法人切替日は現在の所属法人開始日より後の日付を指定してください。",
+                        details={"field": "effective_date"},
+                    )
+                if ev.corporation_id == latest_corp_id:
+                    raise InvalidStoreUpdateError(
+                        "現在と同じ法人へは切り替えできません。",
+                        details={"corporation_id": ev.corporation_id.value},
+                    )
+                latest_corp_date = ev.effective_date
+                latest_corp_id = ev.corporation_id
 
     @property
     def created_at(self) -> AwareDatetime:
@@ -99,6 +112,7 @@ class PharmacyStore:
         *,
         id: StoreId,
         name: StoreName,
+        corporation_id: CorporationId,
         business_status: StoreBusinessStatus,
         system_input_status: StoreSystemInputStatus,
         effective_from: date,
@@ -112,6 +126,7 @@ class PharmacyStore:
             events=(
                 StoreRegistered(
                     name=name,
+                    corporation_id=corporation_id,
                     business_status=business_status,
                     system_input_status=system_input_status,
                     effective_date=effective_from,
@@ -146,14 +161,21 @@ class PharmacyStore:
             return max(candidates, key=lambda pair: (pair[1].effective_date, pair[0]))
 
         name_idx, name_ev = _latest_for((StoreRegistered, StoreRenamed))
+        corp_idx, corp_ev = _latest_for((StoreRegistered, StoreCorporationChanged))
         status_idx, status_ev = _latest_for((StoreRegistered, StoreBusinessStatusChanged))
         input_idx, input_ev = _latest_for((StoreRegistered, StoreSystemInputStatusChanged))
 
         assert isinstance(name_ev, StoreRegistered | StoreRenamed)
+        assert isinstance(corp_ev, StoreRegistered | StoreCorporationChanged)
         assert isinstance(status_ev, StoreRegistered | StoreBusinessStatusChanged)
         assert isinstance(input_ev, StoreRegistered | StoreSystemInputStatusChanged)
 
-        chosen = ((name_idx, name_ev), (status_idx, status_ev), (input_idx, input_ev))
+        chosen = (
+            (name_idx, name_ev),
+            (corp_idx, corp_ev),
+            (status_idx, status_ev),
+            (input_idx, input_ev),
+        )
         _, latest_ev = max(chosen, key=lambda pair: (pair[1].effective_date, pair[0]))
         start = max(ev.effective_date for _, ev in chosen)
         later_dates = [ev.effective_date for ev in recorded if ev.effective_date > as_of]
@@ -161,6 +183,7 @@ class PharmacyStore:
 
         return StoreSnapshot(
             store_id=self.id,
+            corporation_id=corp_ev.corporation_id,
             name=name_ev.name,
             business_status=status_ev.business_status,
             system_input_status=input_ev.system_input_status,
@@ -186,6 +209,45 @@ class PharmacyStore:
             assert snap is not None
             result.append(snap)
         return tuple(result)
+
+    def corporation_periods(
+        self,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: AwareDatetime | None = None,
+    ) -> tuple[StoreCorporationPeriod, ...]:
+        """店舗の所属法人（開設者）の有効期間履歴を半開区間で投影して返す。"""
+        cutoff = recorded_as_of.value.astimezone(UTC) if recorded_as_of is not None else None
+        recorded = (
+            tuple(ev for ev in self.events if ev.recorded_at.value.astimezone(UTC) <= cutoff)
+            if cutoff is not None
+            else self.events
+        )
+        corp_events = [
+            ev for ev in recorded if isinstance(ev, (StoreRegistered, StoreCorporationChanged))
+        ]
+        if not corp_events:
+            return ()
+        periods: list[StoreCorporationPeriod] = []
+        for idx, ev in enumerate(corp_events):
+            next_ev = corp_events[idx + 1] if idx + 1 < len(corp_events) else None
+            period = EffectiveDateRange(
+                ev.effective_date,
+                next_ev.effective_date if next_ev is not None else None,
+            )
+            if as_of is not None and not period.contains(as_of):
+                continue
+            periods.append(
+                StoreCorporationPeriod(
+                    store_id=self.id,
+                    corporation_id=ev.corporation_id,
+                    period=period,
+                    recorded_at=ev.recorded_at,
+                    evidence=ev.evidence,
+                    recorded_by=ev.recorded_by,
+                )
+            )
+        return tuple(periods)
 
     def _require_snapshot_on(self, effective_date: date) -> StoreSnapshot:
         base = self.snapshot_at(effective_date)
@@ -297,83 +359,40 @@ class PharmacyStore:
         )
         return replace(self, events=(*self.events, event))
 
-
-@dataclass(frozen=True, slots=True)
-class StoreOperatorAssignment:
-    """店舗と開設者法人の関係履歴。追記型の改訂履歴でバイテンポラル管理する。"""
-
-    id: StoreOperatorAssignmentId
-    store_id: StoreId
-    operator_corporation_id: OperatorCorporationId
-    revisions: tuple[StoreOperatorAssignmentRevision, ...]
-
-    def __post_init__(self) -> None:
-        if not self.revisions:
-            raise DomainValidationError("開設者関係には少なくとも1件の記録が必要です。")
-        if any(
-            earlier.recorded_at.value.astimezone(UTC) >= later.recorded_at.value.astimezone(UTC)
-            for earlier, later in zip(self.revisions, self.revisions[1:], strict=False)
-        ):
-            raise DomainValidationError(
-                "記録日時は直前の記録より後の日時である必要があります。",
-                details={"field": "recorded_at"},
-            )
-
-    @property
-    def current(self) -> StoreOperatorAssignmentRevision:
-        """最新の改訂を返す。"""
-        return self.revisions[-1]
-
-    @property
-    def period(self) -> EffectiveDateRange:
-        """最新改訂の有効期間を返す。"""
-        return self.current.period
-
-    @property
-    def evidence(self) -> StoreEvidence | None:
-        """最新改訂の根拠メモを返す。"""
-        return self.current.evidence
-
-    @property
-    def recorded_at(self) -> AwareDatetime:
-        """最新改訂の記録日時を返す。"""
-        return self.current.recorded_at
-
-    @property
-    def recorded_by(self) -> str | None:
-        """最新改訂の記録者 ID を返す。"""
-        return self.current.recorded_by
-
-    def revision_at(
-        self, recorded_as_of: AwareDatetime | None = None
-    ) -> StoreOperatorAssignmentRevision | None:
-        """指定された記録日時までに把握していた改訂を返す。"""
-        if recorded_as_of is None:
-            return self.current
-        cutoff = recorded_as_of.value.astimezone(UTC)
-        return next(
-            (
-                revision
-                for revision in reversed(self.revisions)
-                if revision.recorded_at.value.astimezone(UTC) <= cutoff
-            ),
-            None,
-        )
-
-    def close_at(
+    def transfer_corporation(
         self,
-        end_date: date,
+        new_corporation_id: CorporationId,
         *,
+        effective_date: date,
         recorded_at: AwareDatetime,
-        recorded_by: str | None = None,
         evidence: StoreEvidence | None = None,
-    ) -> StoreOperatorAssignment:
-        """指定日 end_date（当日を含まない）で終了する改訂を追記して返す。"""
-        closed_period = self.current.period.close_at(end_date)
-        next_revision = StoreOperatorAssignmentRevision(
-            period=closed_period,
-            evidence=evidence if evidence is not None else self.current.evidence,
+        recorded_by: str | None = None,
+    ) -> PharmacyStore:
+        """切替日 effective_date で所属法人（開設者）を切り替えるイベントを追記する。"""
+        if effective_date < self.registration_date:
+            raise InvalidStoreUpdateError(
+                "店舗の登録開始日より前の効力日は指定できません。",
+                details={"field": "effective_date"},
+            )
+        corp_events = [
+            ev for ev in self.events if isinstance(ev, (StoreRegistered, StoreCorporationChanged))
+        ]
+        latest_corp_ev = corp_events[-1]
+        if effective_date <= latest_corp_ev.effective_date:
+            raise InvalidStoreUpdateError(
+                "所属法人切替日は現在の所属法人開始日より後の日付を指定してください。",
+                details={"field": "effective_date"},
+            )
+        if new_corporation_id == latest_corp_ev.corporation_id:
+            raise InvalidStoreUpdateError(
+                "現在と同じ法人へは切り替えできません。",
+                details={"corporation_id": new_corporation_id.value},
+            )
+        event = StoreCorporationChanged(
+            corporation_id=new_corporation_id,
+            effective_date=effective_date,
             recorded_at=recorded_at,
-            recorded_by=recorded_by if recorded_by is not None else self.current.recorded_by,
+            evidence=evidence,
+            recorded_by=recorded_by,
         )
-        return replace(self, revisions=(*self.revisions, next_revision))
+        return replace(self, events=(*self.events, event))

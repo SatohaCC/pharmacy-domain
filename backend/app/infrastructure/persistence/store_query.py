@@ -6,20 +6,15 @@ import sqlalchemy as sa
 from sqlalchemy import Engine, RowMapping, func, select, text
 
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
-from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import PharmacyStore, StoreOperatorAssignment
+from app.domain.store.entities import PharmacyStore
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreChangeEvent
 from app.infrastructure.persistence.database import (
     store_events_table,
-    store_operator_assignment_revisions_table,
-    store_operator_assignments_table,
     stores_table,
 )
 from app.infrastructure.persistence.store_repository import (
-    SqlAlchemyStoreOperatorAssignmentRepository,
     SqlAlchemyStoreRepository,
-    group_rows_to_operator_assignments,
     row_to_store_event,
 )
 
@@ -36,18 +31,17 @@ def _parse_iso_utc(raw: str) -> datetime:
 def _row_to_item(
     row: RowMapping,
     *,
-    current_operator_corporation_id: str | None = None,
     valid_from: date | None = None,
     valid_to: date | None = None,
 ) -> StoreItem:
     return StoreItem(
         id=str(row["id"]),
+        corporation_id=str(row["corporation_id"]),
         name=str(row["name"]),
         business_status=str(row["business_status"]),
         system_input_status=str(row["system_input_status"]),
         created_at=_parse_iso_utc(str(row["created_at"])),
         updated_at=_parse_iso_utc(str(row["updated_at"])),
-        current_operator_corporation_id=current_operator_corporation_id,
         valid_from=valid_from,
         valid_to=valid_to,
     )
@@ -77,34 +71,6 @@ def _current_periods_by_store_id(
     return periods
 
 
-def _current_operators_by_store_id(
-    connection: sa.Connection,
-    store_ids: list[str],
-    today: date,
-) -> dict[str, str]:
-    if not store_ids:
-        return {}
-    a = store_operator_assignments_table
-    r = store_operator_assignment_revisions_table
-    stmt = (
-        select(a, r.c.recorded_at, r.c.valid_from, r.c.valid_to, r.c.evidence, r.c.recorded_by)
-        .join(r, r.c.assignment_id == a.c.id)
-        .where(a.c.store_id.in_(store_ids))
-        .order_by(a.c.store_id, a.c.id, r.c.recorded_at)
-    )
-    grouped_rows: dict[str, list[RowMapping]] = {}
-    for row in connection.execute(stmt).mappings():
-        grouped_rows.setdefault(str(row["store_id"]), []).append(row)
-
-    operators: dict[str, str] = {}
-    for sid, rows in grouped_rows.items():
-        assignments = group_rows_to_operator_assignments(rows)
-        active = [item for item in assignments if item.period.contains(today)]
-        chosen = active[-1] if active else assignments[-1]
-        operators[sid] = chosen.operator_corporation_id.value
-    return operators
-
-
 class SqlAlchemyStoreQueryGateway:
     """店舗の読み取り投影と検索を担うクエリゲートウェイ実装。"""
 
@@ -120,19 +86,15 @@ class SqlAlchemyStoreQueryGateway:
             if row is None:
                 return None
             periods = _current_periods_by_store_id(connection, [store_id], today)
-            operators = _current_operators_by_store_id(connection, [store_id], today)
         valid_from, valid_to = periods.get(store_id, (None, None))
-        return _row_to_item(
-            row,
-            current_operator_corporation_id=operators.get(store_id),
-            valid_from=valid_from,
-            valid_to=valid_to,
-        )
+        return _row_to_item(row, valid_from=valid_from, valid_to=valid_to)
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """検索条件に一致する店舗投影一覧を作成日時降順で返す。"""
         is_sqlite = self._engine.dialect.name == "sqlite"
         stmt = select(stores_table)
+        if query.corporation_id is not None:
+            stmt = stmt.where(stores_table.c.corporation_id == query.corporation_id)
         if query.business_status is not None:
             stmt = stmt.where(stores_table.c.business_status == query.business_status)
         if query.query is not None:
@@ -152,50 +114,18 @@ class SqlAlchemyStoreQueryGateway:
             rows = connection.execute(stmt).mappings().all()
             store_ids = [str(row["id"]) for row in rows]
             periods = _current_periods_by_store_id(connection, store_ids, today)
-            operators = _current_operators_by_store_id(connection, store_ids, today)
 
-        items_list: list[StoreItem] = []
-        for row in rows:
-            sid = str(row["id"])
-            op_id = operators.get(sid)
-            if query.operator_corporation_id is not None and op_id != query.operator_corporation_id:
-                continue
-            valid_from, valid_to = periods.get(sid, (None, None))
-            items_list.append(
-                _row_to_item(
-                    row,
-                    current_operator_corporation_id=op_id,
-                    valid_from=valid_from,
-                    valid_to=valid_to,
-                )
+        items = tuple(
+            _row_to_item(
+                row,
+                valid_from=periods.get(str(row["id"]), (None, None))[0],
+                valid_to=periods.get(str(row["id"]), (None, None))[1],
             )
-        items = tuple(items_list)
+            for row in rows
+        )
         return StoreListResult(items=items, total=len(items))
 
     def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
         """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
         with self._engine.connect() as connection:
             return SqlAlchemyStoreRepository(connection).get(store_id)
-
-    def list_operator_assignments(
-        self,
-        store_id: StoreId,
-        as_of: date | None = None,
-        recorded_as_of: AwareDatetime | None = None,
-    ) -> tuple[StoreOperatorAssignment, ...] | None:
-        """店舗が存在すれば開設者関係一覧（as_of / recorded_as_of 指定可）、存在しなければ None。"""
-        with self._engine.connect() as connection:
-            if SqlAlchemyStoreRepository(connection).get(store_id) is None:
-                return None
-            assignments = SqlAlchemyStoreOperatorAssignmentRepository(connection).list_by_store(
-                store_id
-            )
-            filtered: list[StoreOperatorAssignment] = []
-            for item in assignments:
-                rev = item.revision_at(recorded_as_of)
-                if rev is None:
-                    continue
-                if as_of is not None and not rev.period.contains(as_of):
-                    continue
-                filtered.append(item)
-            return tuple(filtered)

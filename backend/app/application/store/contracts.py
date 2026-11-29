@@ -17,6 +17,7 @@ StoreChangeKindLiteral = Literal[
     "name_change",
     "status_change",
     "system_input_status_change",
+    "corporation_change",
 ]
 
 
@@ -25,7 +26,7 @@ class RegisterStoreInput:
     """店舗登録（新規開設・過去店舗取込）コマンドの入力。"""
 
     name: str
-    operator_corporation_id: str
+    corporation_id: str
     business_status: StoreBusinessStatusLiteral = "preparing"
     system_input_status: StoreSystemInputStatusLiteral = "enabled"
     effective_from: date | None = None
@@ -64,10 +65,10 @@ class ChangeStoreSystemInputStatusInput:
 
 
 @dataclass(frozen=True, slots=True)
-class TransferStoreOperatorInput:
-    """店舗の開設者法人切替コマンドの入力。"""
+class TransferStoreCorporationInput:
+    """店舗の所属法人（開設者）切替コマンドの入力。"""
 
-    operator_corporation_id: str
+    corporation_id: str
     effective_date: date | None = None
     evidence: str | None = None
     recorded_by: str | None = None
@@ -77,18 +78,17 @@ class TransferStoreOperatorInput:
 class ListStoresQuery:
     """店舗一覧取得クエリの検索条件。"""
 
-    operator_corporation_id: str | None = None
+    corporation_id: str | None = None
     business_status: StoreBusinessStatusLiteral | None = None
     query: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class StoreOperatorAssignmentItem:
-    """店舗と開設者法人の関係履歴の公開用読み取り結果。"""
+class StoreCorporationPeriodItem:
+    """店舗の所属法人（開設者）有効期間履歴の公開用読み取り結果。"""
 
-    id: str
     store_id: str
-    operator_corporation_id: str
+    corporation_id: str
     valid_from: date
     valid_to: date | None
     evidence: str | None
@@ -101,12 +101,12 @@ class StoreItem:
     """店舗の公開用読み取り結果。"""
 
     id: str
+    corporation_id: str
     name: str
     business_status: str
     system_input_status: str
     created_at: datetime
     updated_at: datetime
-    current_operator_corporation_id: str | None = None
     valid_from: date | None = None
     valid_to: date | None = None
 
@@ -133,7 +133,7 @@ class StoreHistoryItem:
 
 
 class StoreCommandPort(Protocol):
-    """店舗の登録・変更・開設者切替を実行する Inbound Port。"""
+    """店舗の登録・変更・所属法人切替を実行する Inbound Port。"""
 
     def register_store(self, data: RegisterStoreInput) -> StoreItem:
         """店舗を新規開設または過去店舗として登録する。"""
@@ -155,10 +155,8 @@ class StoreCommandPort(Protocol):
         """店舗のシステム入力状態を変更する。"""
         ...
 
-    def transfer_operator(
-        self, store_id: str, data: TransferStoreOperatorInput
-    ) -> StoreOperatorAssignmentItem:
-        """店舗の開設者法人を切替日 D で切り替える。"""
+    def transfer_corporation(self, store_id: str, data: TransferStoreCorporationInput) -> StoreItem:
+        """店舗の所属法人（開設者）を切替日 D で切り替える。"""
         ...
 
 
@@ -186,11 +184,11 @@ class StoreQueryPort(Protocol):
         """店舗の変更履歴を追記順で取得する。"""
         ...
 
-    def list_operator_assignments(
+    def list_corporation_periods(
         self,
         store_id: str,
         as_of: date | None = None,
         recorded_as_of: datetime | None = None,
-    ) -> tuple[StoreOperatorAssignmentItem, ...]:
-        """店舗の開設者履歴一覧（as_of / recorded_as_of 指定時はその時点の有効割当）を取得する。"""
+    ) -> tuple[StoreCorporationPeriodItem, ...]:
+        """店舗の所属法人履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
         ...
