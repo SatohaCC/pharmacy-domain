@@ -627,7 +627,7 @@ class FacilityLicensePort(Protocol):
 class RegisterInsuranceDesignationInput:
     """指定日と適用開始日を独立して記録するための入力。"""
 
-    corporation_id: str
+    corporation_id: str | None
     prefecture: str
     fee_schedule: str
     institution: str

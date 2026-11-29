@@ -38,6 +38,7 @@ def test_failed_activation_leaves_all_designation_revisions_intact() -> None:
     )
     uow = MagicMock(spec=InsuranceDesignationUnitOfWork)
     uow.__enter__.return_value = uow
+    uow.stores.get.return_value.created_at = AwareDatetime(_NOW)
     uow.designations.list_for_store.return_value = ((target, AuditMetadata()),)
     service = InsuranceDesignationService(
         lambda: uow, Mock(spec=InsuranceDesignationQueryGateway), _Clock(), Mock()

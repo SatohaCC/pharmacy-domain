@@ -166,7 +166,7 @@ export function StoreLicenseForms({
 
 export function StoreDesignationForms({
   items,
-  operators,
+  operator,
   predecessorStore,
   storeChoices,
   predecessors,
@@ -178,7 +178,7 @@ export function StoreDesignationForms({
   onSave,
 }: SaveProps & {
   items: InsuranceDesignation[];
-  operators: readonly SelectOption[];
+  operator: { id: string; name: string };
   predecessorStore: string | null;
   storeChoices: readonly SelectOption[];
   predecessors: InsuranceDesignation[];
@@ -203,7 +203,7 @@ export function StoreDesignationForms({
           onSave({
             kind: "designation",
             body: {
-              corporation_id: value(form, "corporation_id"),
+              corporation_id: operator.id,
               prefecture: value(form, "prefecture"),
               fee_schedule: value(form, "fee_schedule"),
               institution: value(form, "institution"),
@@ -215,7 +215,7 @@ export function StoreDesignationForms({
           });
         }}
       >
-        <Select name="corporation_id" label="指定を受けた開設者" items={operators} required />
+        <p {...stylex.props(s.summary)}>指定を受けた開設者　{operator.name}</p>
         <TextField
           name="prefecture"
           label="都道府県コード（2桁）"
@@ -242,6 +242,7 @@ export function StoreDesignationForms({
         <TextField name="valid_to" type="date" label="コードの適用終了日" />
         <Select
           label="承継元の店舗"
+          description="引き継ぐ旧保険薬局指定が登録されている店舗です。新規指定は「承継元なし」を選びます。"
           value={predecessorStore ?? NO_PREDECESSOR}
           items={[{ value: NO_PREDECESSOR, label: "承継元なし" }, ...storeChoices]}
           onValueChange={(value) => {

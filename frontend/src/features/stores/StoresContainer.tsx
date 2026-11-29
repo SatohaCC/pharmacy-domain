@@ -179,14 +179,20 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
   if (!query.data || !operators.data) {
     return failure(error ?? "店舗情報を取得できませんでした。");
   }
+  const store = query.data.store;
   return (
     <>
       {error && failure(error)}
       <StoreDetailTabs
         storeId={id}
         userId={userId}
-        storeName={query.data.store.name}
-        operators={choices.map((item) => ({ ...item, disabled: false }))}
+        storeName={store.name}
+        operator={{
+          id: store.corporation_id,
+          name:
+            choices.find((item) => item.value === store.corporation_id)?.label ??
+            "開設者名を取得できませんでした",
+        }}
         basic={
           <StoreEditForm
             {...query.data}

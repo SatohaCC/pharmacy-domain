@@ -95,7 +95,7 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         )
         assert license_response.status_code == 201, license_response.text
 
-        base = {"corporation_id": corporation_id, "prefecture": "01", "fee_schedule": "4"}
+        base = {"prefecture": "01", "fee_schedule": "4"}
         installed = {"electronic_certificate_installed_at": "2025-04-01T09:00:00+09:00"}
         old = client.post(
             path,
@@ -107,6 +107,7 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
             },
         )
         assert old.status_code == 201, old.text
+        assert old.json()["corporation_id"] == corporation_id
         old_path = f"{path}/{old.json()['id']}"
         assert client.patch(f"{old_path}/certificate", json=installed).status_code == 200
         old_active = client.post(f"{old_path}/activate", json={})
@@ -123,18 +124,27 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         )
         assert missing_predecessor.status_code == 404, missing_predecessor.text
         assert len(client.get(path).json()) == 1
-        new = client.post(
+        successor_designation = {
+            **base,
+            "institution": "0123457",
+            "designated_on": "2026-05-10",
+            "valid_from": "2026-06-01",
+            "predecessor_id": old.json()["id"],
+        }
+        mismatch = client.post(
             path,
-            json={
-                **base,
-                "corporation_id": successor_id,
-                "institution": "0123457",
-                "designated_on": "2026-05-10",
-                "valid_from": "2026-06-01",
-                "predecessor_id": old.json()["id"],
-            },
+            json={**successor_designation, "corporation_id": successor_id},
         )
+        assert mismatch.status_code == 422, mismatch.text
+        assert len(client.get(path).json()) == 1
+        transfer = client.patch(
+            f"{root}/corporation",
+            json={"corporation_id": successor_id, "effective_date": "2026-05-20"},
+        )
+        assert transfer.status_code == 200, transfer.text
+        new = client.post(path, json={**successor_designation, "corporation_id": successor_id})
         assert new.status_code == 201, new.text
+        assert new.json()["corporation_id"] == successor_id
         new_path = f"{path}/{new.json()['id']}"
         blocked = client.post(f"{new_path}/activate", json={})
         assert blocked.status_code == 422, blocked.text
@@ -143,11 +153,6 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
             client.get(snapshot_url, params=params).json()["insurance_designation"]["code"]
             == "0140123456"
         )
-        transfer = client.patch(
-            f"{root}/corporation",
-            json={"corporation_id": successor_id, "effective_date": "2026-05-20"},
-        )
-        assert transfer.status_code == 200, transfer.text
         confirmed = client.patch(
             f"{new_path}/certificate",
             json={"electronic_certificate_installed_at": "2026-06-10T09:00:00+09:00"},
@@ -158,7 +163,7 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
 
         current = client.get(snapshot_url, params=params)
         historical = client.get(
-            snapshot_url, params={**params, "recorded_as_of": new.json()["recorded_at"]}
+            snapshot_url, params={**params, "recorded_as_of": old_active.json()["recorded_at"]}
         )
         assert current.status_code == historical.status_code == 200
         snapshot = current.json()
@@ -179,3 +184,14 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
         assert snapshot["insurance_designation"]["valid_from"] == "2026-06-01"
         assert snapshot["insurance_designation"]["predecessor_id"] == old.json()["id"]
         assert historical.json()["insurance_designation"]["code"] == "0140123456"
+
+        backdated = client.post(
+            path,
+            json={
+                **successor_designation,
+                "institution": "0123458",
+                "valid_from": "2026-05-10",
+            },
+        )
+        assert backdated.status_code == 201, backdated.text
+        assert backdated.json()["corporation_id"] == successor_id

@@ -26,7 +26,9 @@ class InsuranceDesignationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    corporation_id: str
+    corporation_id: str | None = Field(
+        default=None, description="指定した場合は店舗の現在の開設者との一致を確認する。"
+    )
     prefecture: str = Field(pattern=r"^[0-9]{2}$")
     fee_schedule: str = Field(pattern=r"^[0-9]$")
     institution: str = Field(pattern=r"^[0-9]{7}$")
