@@ -9,6 +9,7 @@ import { formatCorporationOptionLabel } from "@/features/corporations/formatCorp
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -166,6 +167,7 @@ export function StoreDetailTabs({
       }}
     >
       <TextField
+        style={formFieldWidths.date}
         name="effective_on"
         type="date"
         label="運用設定の基準日"

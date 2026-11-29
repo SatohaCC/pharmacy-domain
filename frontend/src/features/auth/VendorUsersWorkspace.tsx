@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
@@ -186,6 +187,7 @@ export function VendorUsersWorkspace({
               <form onSubmit={handleSubmit} noValidate {...stylex.props(s.passwordRow)}>
                 <div {...stylex.props(s.formGrid)}>
                   <TextField
+                    style={formFieldWidths.name}
                     label="氏名（表示名）"
                     name="display_name"
                     placeholder="運用 太郎"
@@ -199,6 +201,7 @@ export function VendorUsersWorkspace({
                     disabled={isCreatingUser}
                   />
                   <TextField
+                    style={formFieldWidths.email}
                     label="メールアドレス"
                     name="email"
                     type="email"
@@ -230,6 +233,7 @@ export function VendorUsersWorkspace({
 
                 <div {...stylex.props(s.passwordRow)}>
                   <TextField
+                    style={formFieldWidths.name}
                     label="初期パスワード"
                     name="password"
                     type={showPassword ? "text" : "password"}

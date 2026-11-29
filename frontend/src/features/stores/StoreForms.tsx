@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import type { Corporation } from "@/features/corporations/schemas";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { RadioGroup } from "@/shared/ui/radio-group/RadioGroup";
@@ -49,6 +50,7 @@ function OptionalEffectiveDate({
     <details>
       <summary>日付を指定（省略時は当日）</summary>
       <TextField
+        style={formFieldWidths.date}
         name="effective_date"
         type="date"
         label={label}
@@ -144,8 +146,14 @@ export function StoreCreateForm({
       >
         <p {...stylex.props(s.summary)}>所属法人　{corporation.name}</p>
         {brands.length === 0 && <p>法人の「屋号」タブで屋号を登録してください。</p>}
-        <Select name="brand_id" label="屋号" items={brands} required />
-        <TextField name="name" label="店舗名" maxLength={120} required />
+        <Select style={formFieldWidths.name} name="brand_id" label="屋号" items={brands} required />
+        <TextField
+          style={formFieldWidths.name}
+          name="name"
+          label="店舗名"
+          maxLength={120}
+          required
+        />
         <RadioGroup
           name="business_status"
           label="初期の営業状態"
@@ -229,6 +237,7 @@ export function StoreEditForm({
               <p>現在の薬局名: {brand ? `${brand.brand_name} ${store.name}` : store.name}</p>
             </div>
             <TextField
+              style={formFieldWidths.name}
               key={store.name}
               name="name"
               label="店舗名"
@@ -275,6 +284,7 @@ export function StoreEditForm({
           >
             <p {...stylex.props(s.summary)}>現在: {operator?.label ?? "取得できませんでした"}</p>
             <Select
+              style={formFieldWidths.name}
               key={store.corporation_id}
               name="corporation_id"
               label="変更先の法人"
@@ -305,6 +315,7 @@ export function StoreEditForm({
               {location ? [location.address, location.section].filter(Boolean).join(" ") : "未登録"}
             </p>
             <TextField
+              style={formFieldWidths.longText}
               key={location?.id ?? "unregistered"}
               name="address"
               label="住所"
@@ -313,6 +324,7 @@ export function StoreEditForm({
               required
             />
             <TextField
+              style={formFieldWidths.name}
               key={`section-${location?.id ?? "unregistered"}`}
               name="section"
               label="建物・区画"
@@ -353,6 +365,7 @@ export function StoreEditForm({
               <p>選べる屋号はありません。法人の「屋号」タブで登録できます。</p>
             )}
             <Select
+              style={formFieldWidths.name}
               key={`${brand?.id ?? "unregistered"}:${brandDate}`}
               name="brand_id"
               label="新しい屋号"

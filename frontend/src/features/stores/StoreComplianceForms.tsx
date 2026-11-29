@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
@@ -64,6 +65,7 @@ function LicenseCreateForm({ items, pending, onSave }: SaveProps & { items: Faci
       }
     >
       <Select
+        style={formFieldWidths.compactSelect}
         label="許可の種別"
         items={labels}
         value={kind}
@@ -73,24 +75,56 @@ function LicenseCreateForm({ items, pending, onSave }: SaveProps & { items: Faci
           if (result.success) setKind(result.data);
         }}
       />
-      <TextField label="名義人" name="holder" maxLength={200} required />
-      <TextField label="許可権者" name="issuer" maxLength={200} required />
-      <TextField label="許可番号" name="number" maxLength={100} required />
-      <TextField label="許可の適用開始日" name="valid_from" type="date" required />
       <TextField
+        style={formFieldWidths.name}
+        label="名義人"
+        name="holder"
+        maxLength={200}
+        required
+      />
+      <TextField
+        style={formFieldWidths.name}
+        label="許可権者"
+        name="issuer"
+        maxLength={200}
+        required
+      />
+      <TextField
+        style={formFieldWidths.referenceCode}
+        label="許可番号"
+        name="number"
+        maxLength={100}
+        required
+      />
+      <TextField
+        style={formFieldWidths.date}
+        label="許可の適用開始日"
+        name="valid_from"
+        type="date"
+        required
+      />
+      <TextField
+        style={formFieldWidths.date}
         label="許可の適用終了日"
         name="valid_to"
         type="date"
         description="指定した日は適用期間に含まれません。"
       />
       <TextField
+        style={formFieldWidths.date}
         label="許可証の有効期限日"
         name="expires_on"
         type="date"
         required={kind === "narcotics_retail"}
       />
       {predecessors.length > 0 && (
-        <Select key={kind} name="predecessor_id" label="更新元の許可" items={predecessors} />
+        <Select
+          style={formFieldWidths.name}
+          key={kind}
+          name="predecessor_id"
+          label="更新元の許可"
+          items={predecessors}
+        />
       )}
       <Checkbox name="confirmed" label="許可証を確認済み" />
     </SettingsForm>
@@ -220,31 +254,57 @@ export function StoreDesignationForms({
         }}
       >
         <p {...stylex.props(s.summary)}>指定を受けた開設者　{operator.name}</p>
+        <div {...stylex.props(s.row)}>
+          <TextField
+            style={formFieldWidths.inlineCode}
+            controlStyle={formFieldWidths.twoDigits}
+            name="prefecture"
+            label="都道府県コード（2桁）"
+            inputMode="numeric"
+            maxLength={2}
+            required
+          />
+          <TextField
+            style={formFieldWidths.inlineCode}
+            controlStyle={formFieldWidths.oneDigit}
+            name="fee_schedule"
+            label="点数表区分（1桁）"
+            inputMode="numeric"
+            maxLength={1}
+            required
+          />
+          <TextField
+            style={formFieldWidths.inlineCode}
+            controlStyle={formFieldWidths.sevenDigits}
+            name="institution"
+            label="機関コード（7桁）"
+            inputMode="numeric"
+            maxLength={7}
+            required
+          />
+        </div>
         <TextField
-          name="prefecture"
-          label="都道府県コード（2桁）"
-          inputMode="numeric"
-          maxLength={2}
+          style={formFieldWidths.date}
+          name="designated_on"
+          type="date"
+          label="指定日"
           required
         />
         <TextField
-          name="fee_schedule"
-          label="点数表区分（1桁）"
-          inputMode="numeric"
-          maxLength={1}
+          style={formFieldWidths.date}
+          name="valid_from"
+          type="date"
+          label="コードの適用開始日"
           required
         />
         <TextField
-          name="institution"
-          label="機関コード（7桁）"
-          inputMode="numeric"
-          maxLength={7}
-          required
+          style={formFieldWidths.date}
+          name="valid_to"
+          type="date"
+          label="コードの適用終了日"
         />
-        <TextField name="designated_on" type="date" label="指定日" required />
-        <TextField name="valid_from" type="date" label="コードの適用開始日" required />
-        <TextField name="valid_to" type="date" label="コードの適用終了日" />
         <Select
+          style={formFieldWidths.name}
           label="承継元の店舗"
           description="引き継ぐ旧保険薬局指定が登録されている店舗です。新規指定は「承継元なし」を選びます。"
           value={predecessorStore ?? NO_PREDECESSOR}
@@ -255,6 +315,7 @@ export function StoreDesignationForms({
         />
         {predecessorStore !== null && (
           <Select
+            style={formFieldWidths.name}
             key={predecessorStore}
             name="predecessor_id"
             label="承継元の指定"
@@ -322,6 +383,7 @@ export function StoreDesignationForms({
               >
                 {!item.electronic_certificate_installed_at && (
                   <TextField
+                    style={formFieldWidths.dateTime}
                     label="インストール日時（日本時間）"
                     name="installed_at"
                     type="datetime-local"
@@ -377,8 +439,20 @@ export function StoreSnapshotView({
           })
         }
       >
-        <TextField name="as_of" type="date" label="基準日" defaultValue={day} required />
-        <TextField name="recorded_as_of" type="datetime-local" label="記録時点（日本時間）" />
+        <TextField
+          style={formFieldWidths.date}
+          name="as_of"
+          type="date"
+          label="基準日"
+          defaultValue={day}
+          required
+        />
+        <TextField
+          style={formFieldWidths.dateTime}
+          name="recorded_as_of"
+          type="datetime-local"
+          label="記録時点（日本時間）"
+        />
       </SettingsForm>
       {error && <Alert tone="error">{error}</Alert>}
       {snapshot && !pending && (

@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
@@ -393,6 +394,7 @@ export function StoreOperatingHours({
           <fieldset key={entry.id} {...stylex.props(s.fields, s.form)}>
             <legend>例外日</legend>
             <TextField
+              style={formFieldWidths.date}
               label="例外の日付"
               type="date"
               value={entry.on}
@@ -400,6 +402,7 @@ export function StoreOperatingHours({
               onValueChange={(on) => update({ on })}
             />
             <Select
+              style={formFieldWidths.compactSelect}
               label="例外の種類"
               items={exceptionOptions}
               value={entry.kind}
@@ -450,6 +453,7 @@ export function StoreOperatingHours({
           <fieldset key={entry.id} {...stylex.props(s.fields, s.form)}>
             <legend>休日輪番日</legend>
             <TextField
+              style={formFieldWidths.date}
               label="輪番の日付"
               type="date"
               value={entry.on}

@@ -36,6 +36,7 @@ export interface TextFieldProps {
   autoCorrect?: "on" | "off";
   spellCheck?: ComponentProps<"input">["spellCheck"];
   style?: stylex.StyleXStyles;
+  controlStyle?: stylex.StyleXStyles;
 }
 
 /** Material Design 3 準拠の単一行テキスト入力フィールド。 */
@@ -66,6 +67,7 @@ export function TextField({
   autoCorrect,
   spellCheck,
   style,
+  controlStyle,
 }: TextFieldProps) {
   const isInvalid = invalid ?? (errorMessage ? true : undefined);
 
@@ -90,6 +92,7 @@ export function TextField({
           variant === "outlined" ? s.outlined : s.filled,
           isInvalid && (variant === "outlined" ? s.outlinedInvalid : s.filledInvalid),
           disabled && (variant === "outlined" ? s.outlinedDisabled : s.filledDisabled),
+          controlStyle,
         )}
       >
         {hasRenderableNode(leading) ? (

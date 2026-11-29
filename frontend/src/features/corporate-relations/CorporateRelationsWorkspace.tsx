@@ -9,6 +9,7 @@ import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConso
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import type { Corporation } from "@/features/corporations/schemas";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
@@ -413,6 +414,7 @@ export function CorporateRelationsWorkspace({
 
           <search aria-label="法人間関係の絞り込み" {...stylex.props(s.formGrid)}>
             <Select
+              style={formFieldWidths.name}
               label="対象法人"
               name="filter_corporation_id"
               items={corpFilterOptions}
@@ -425,6 +427,7 @@ export function CorporateRelationsWorkspace({
               }
             />
             <TextField
+              style={formFieldWidths.date}
               label="有効基準日"
               name="filter_as_of"
               type="date"
@@ -437,6 +440,7 @@ export function CorporateRelationsWorkspace({
               }
             />
             <Select
+              style={formFieldWidths.compactSelect}
               label="関係種別"
               name="filter_relation_type"
               items={RELATION_TYPE_FILTER_OPTIONS}

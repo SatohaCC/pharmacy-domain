@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { TextField } from "@/shared/ui/text-field/TextField";
@@ -73,6 +74,7 @@ export function LoginForm({
 
           <form onSubmit={handleSubmit} noValidate {...stylex.props(s.form)}>
             <TextField
+              style={formFieldWidths.email}
               label="メールアドレス"
               name="email"
               type="email"
@@ -89,6 +91,7 @@ export function LoginForm({
             />
 
             <TextField
+              style={formFieldWidths.name}
               label="パスワード"
               name="password"
               type={showPassword ? "text" : "password"}

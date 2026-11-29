@@ -1,6 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -56,6 +57,7 @@ export function CorporationStoreBrands({
         }}
       >
         <TextField
+          style={formFieldWidths.name}
           name="name"
           label="屋号"
           maxLength={120}

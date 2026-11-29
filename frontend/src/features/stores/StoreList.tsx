@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useId } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -44,7 +45,7 @@ export function StoreList({
           onSearch(String(new FormData(event.currentTarget).get("q") ?? "").trim());
         }}
       >
-        <TextField name="q" label="店舗名で検索" type="search" style={s.field} />
+        <TextField name="q" label="店舗名で検索" type="search" style={formFieldWidths.name} />
         <Button type="submit" variant="outlined">
           検索
         </Button>

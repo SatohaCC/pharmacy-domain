@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { AuthUser } from "@/features/auth/schemas";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
@@ -173,6 +174,7 @@ export function CorporationsWorkspace({
 
           <search aria-label="登録済み企業の検索と絞り込み" {...stylex.props(s.searchGrid)}>
             <TextField
+              style={formFieldWidths.referenceCode}
               label="キーワード検索"
               name="search_q"
               type="search"
@@ -186,6 +188,7 @@ export function CorporationsWorkspace({
             />
 
             <Select
+              style={formFieldWidths.compactSelect}
               label="区分フィルタ"
               name="filter_category"
               items={CATEGORY_FILTER_OPTIONS}
@@ -199,6 +202,7 @@ export function CorporationsWorkspace({
             />
 
             <Select
+              style={formFieldWidths.compactSelect}
               label="存続状態フィルタ"
               name="filter_status"
               items={STATUS_FILTER_OPTIONS}
@@ -215,6 +219,7 @@ export function CorporationsWorkspace({
             />
 
             <Select
+              style={formFieldWidths.compactSelect}
               label="システム利用状態"
               name="filter_usage_status"
               items={USAGE_STATUS_FILTER_OPTIONS}

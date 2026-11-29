@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
@@ -170,6 +171,7 @@ export function CorporationHistoryPanel({
           ) : null}
           <div {...stylex.props(s.formGrid)}>
             <Select
+              style={formFieldWidths.compactSelect}
               label="変更後の状態"
               name={`status_next_${corporation.id}`}
               items={STATUS_TRANSITION_OPTIONS}
@@ -181,6 +183,7 @@ export function CorporationHistoryPanel({
               disabled={isChangingStatus}
             />
             <TextField
+              style={formFieldWidths.date}
               label="効力日"
               name={`status_effective_${corporation.id}`}
               type="date"
@@ -190,6 +193,7 @@ export function CorporationHistoryPanel({
             />
             {nextStatus === "merged_out" ? (
               <Select
+                style={formFieldWidths.name}
                 label="合併先の存続法人"
                 name={`status_surviving_${corporation.id}`}
                 items={survivingOptions}
@@ -202,6 +206,7 @@ export function CorporationHistoryPanel({
               />
             ) : null}
             <TextField
+              style={formFieldWidths.longText}
               label="根拠・メモ"
               name={`status_evidence_${corporation.id}`}
               value={statusEvidence}
@@ -276,6 +281,7 @@ export function CorporationHistoryPanel({
             <form onSubmit={handleLookupSubmit} noValidate {...stylex.props(s.detailsBody)}>
               <div {...stylex.props(s.formGrid)}>
                 <TextField
+                  style={formFieldWidths.date}
                   label="基準日"
                   name={`lookup_as_of_${corporation.id}`}
                   type="date"
@@ -283,6 +289,7 @@ export function CorporationHistoryPanel({
                   onValueChange={setLookupAsOf}
                 />
                 <TextField
+                  style={formFieldWidths.dateTime}
                   label="記録日時（任意）"
                   name={`lookup_recorded_${corporation.id}`}
                   type="datetime-local"
