@@ -62,17 +62,6 @@ export const loginFormStyles = stylex.create({
     display: "grid",
     gap: "16px",
   },
-  errorDetails: {
-    margin: 0,
-    fontSize: "0.875rem",
-    lineHeight: 1.5,
-  },
-  errorHint: {
-    marginTop: "6px",
-    marginBottom: 0,
-    fontSize: "0.8125rem",
-    lineHeight: 1.5,
-  },
   actions: {
     display: "flex",
     flexWrap: "wrap",

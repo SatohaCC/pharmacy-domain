@@ -88,6 +88,38 @@ describe("CorporationFormPage", () => {
     });
   });
 
+  it("入力修正で閉じた詳細設定を開き確認根拠にフォーカスする", async () => {
+    const user = userEvent.setup();
+    render(
+      <CorporationFormPage
+        mode="create"
+        currentUser={vendorMember}
+        isSubmitting={false}
+        submitErrorMessage="確認根拠が長すぎます。"
+        submitUserFacingError={{
+          title: "企業を登録できませんでした",
+          reassurance: "既存のデータは変更されていません。",
+          reason: "確認根拠が長すぎます。",
+          how_to_fix: "確認根拠を短くしてください。",
+          way_out: "必要に応じてサポートへお問い合わせください。",
+          actions: [{ action_type: "fix_input", label: "入力を修正する" }],
+          details: { field: "evidence" },
+        }}
+        onCreateCorporation={vi.fn()}
+        isLoggingOut={false}
+        onLogout={vi.fn()}
+      />,
+    );
+    const evidence = screen.getByLabelText("確認根拠（任意）");
+    const details = evidence.closest("details");
+    expect(details).not.toHaveAttribute("open");
+
+    await user.click(screen.getByRole("button", { name: "入力を修正する" }));
+
+    expect(details).toHaveAttribute("open");
+    expect(evidence).toHaveFocus();
+  });
+
   it("登録モードで個人開設者を選ぶと法人番号が無効になり、開設者氏名ラベルに切り替わる", async () => {
     const user = userEvent.setup();
     render(

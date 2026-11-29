@@ -367,6 +367,7 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         )
         assert duplicate.status_code == 409
         assert duplicate.json()["code"] == "DUPLICATE_VENDOR_EMAIL"
+        assert duplicate.json()["details"] == {"field": "email"}
 
         # 一覧取得は 200 (2件)
         listed = client.get("/api/vendor/users")

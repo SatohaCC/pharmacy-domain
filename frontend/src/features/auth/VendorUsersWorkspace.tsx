@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -172,19 +173,22 @@ export function VendorUsersWorkspace({
               ) : null}
 
               {createErrorMessage ? (
-                <Alert
-                  tone="error"
-                  title={createUserFacingError?.title ?? "アカウントを発行できませんでした"}
-                  role="alert"
-                >
-                  <p>{createUserFacingError?.reason ?? createErrorMessage}</p>
-                  {createUserFacingError?.how_to_fix ? (
-                    <p>{createUserFacingError.how_to_fix}</p>
-                  ) : null}
-                </Alert>
+                <FormErrorAlert
+                  message={createErrorMessage}
+                  fallbackTitle={"アカウントを発行できませんでした"}
+                  error={createUserFacingError}
+                  formId="vendor-user-create-form"
+                  backHref="/vendor/corporations"
+                  isPending={isCreatingUser}
+                />
               ) : null}
 
-              <form onSubmit={handleSubmit} noValidate {...stylex.props(s.passwordRow)}>
+              <form
+                id="vendor-user-create-form"
+                onSubmit={handleSubmit}
+                noValidate
+                {...stylex.props(s.passwordRow)}
+              >
                 <div {...stylex.props(s.formGrid)}>
                   <TextField
                     style={formFieldWidths.name}
