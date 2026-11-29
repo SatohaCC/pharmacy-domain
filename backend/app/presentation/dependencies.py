@@ -25,7 +25,14 @@ from app.application.foundation.errors import (
     ApplicationAuthenticationError,
     ApplicationAuthorizationError,
 )
-from app.application.store.contracts import StoreCommandPort, StoreQueryPort
+from app.application.store.contracts import (
+    StoreBrandCommandPort,
+    StoreBrandQueryPort,
+    StoreCommandPort,
+    StoreLocationCommandPort,
+    StoreLocationQueryPort,
+    StoreQueryPort,
+)
 
 AUTH_ACCESS_COOKIE_NAME = "auth_access_token"
 AUTH_REFRESH_COOKIE_NAME = "auth_refresh_token"
@@ -83,6 +90,38 @@ def get_store_queries(request: Request) -> StoreQueryPort:
     if queries is None:
         raise RuntimeError("StoreQueryService が初期化されていません。")
     return cast(StoreQueryPort, queries)
+
+
+def get_store_location_commands(request: Request) -> StoreLocationCommandPort:
+    """配線済みの物理拠点更新ポートを取得する。"""
+    commands = getattr(request.app.state, "store_location_commands", None)
+    if commands is None:
+        raise RuntimeError("StoreLocationCommandService が初期化されていません。")
+    return cast(StoreLocationCommandPort, commands)
+
+
+def get_store_location_queries(request: Request) -> StoreLocationQueryPort:
+    """配線済みの物理拠点参照ポートを取得する。"""
+    queries = getattr(request.app.state, "store_location_queries", None)
+    if queries is None:
+        raise RuntimeError("StoreLocationQueryService が初期化されていません。")
+    return cast(StoreLocationQueryPort, queries)
+
+
+def get_store_brand_commands(request: Request) -> StoreBrandCommandPort:
+    """配線済みの店舗屋号更新ポートを取得する。"""
+    commands = getattr(request.app.state, "store_brand_commands", None)
+    if commands is None:
+        raise RuntimeError("StoreBrandCommandService が初期化されていません。")
+    return cast(StoreBrandCommandPort, commands)
+
+
+def get_store_brand_queries(request: Request) -> StoreBrandQueryPort:
+    """配線済みの店舗屋号参照ポートを取得する。"""
+    queries = getattr(request.app.state, "store_brand_queries", None)
+    if queries is None:
+        raise RuntimeError("StoreBrandQueryService が初期化されていません。")
+    return cast(StoreBrandQueryPort, queries)
 
 
 def get_auth_commands(request: Request) -> AuthCommandPort:

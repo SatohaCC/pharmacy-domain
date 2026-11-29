@@ -1,20 +1,32 @@
 """薬局店舗の現在状態と変更ルール。"""
 
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import UTC, date
 
 from app.domain.corporate.identifiers import CorporationId
+from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.exceptions import (
     InvalidStoreTransitionError,
     InvalidStoreUpdateError,
+    OverlappingStoreBrandPeriodError,
+    OverlappingStoreLocationPeriodError,
 )
-from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreName
+from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId, StoreLocationId
+from app.domain.store.primitives import (
+    StoreAddress,
+    StoreBrandName,
+    StoreBuildingSection,
+    StoreName,
+)
 from app.domain.store.value_objects import (
+    GeoCoordinates,
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
     StoreCorporationChanged,
+    StoreLocationCompliance,
     StoreRegistered,
     StoreRenamed,
     StoreSystemInputStatus,
@@ -118,3 +130,96 @@ class PharmacyStore:
                 details={"corporation_id": new_corporation_id.value},
             )
         return StoreCorporationChanged(new_corporation_id, effective_date, recorded_at)
+
+
+def _ensure_recorded_after(previous: AwareDatetime, current: AwareDatetime) -> None:
+    if current.value.astimezone(UTC) <= previous.value.astimezone(UTC):
+        raise DomainValidationError(
+            "記録日時は直前の記録より後の日時である必要があります。",
+            details={"field": "recorded_at"},
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class StoreLocation:
+    """店舗の物理拠点（移転履歴・設備・禁煙・独立性確認）を表す独立集約。"""
+
+    id: StoreLocationId
+    store_id: StoreId
+    address: StoreAddress
+    section: StoreBuildingSection | None
+    coordinates: GeoCoordinates | None
+    compliance: StoreLocationCompliance
+    period: EffectiveDateRange
+    recorded_at: AwareDatetime
+
+    def close_at(self, end_date: date, *, recorded_at: AwareDatetime) -> StoreLocation:
+        """指定日で物理拠点の利用期間を終了した状態を返す。"""
+        _ensure_recorded_after(self.recorded_at, recorded_at)
+        return replace(
+            self,
+            period=self.period.close_at(end_date),
+            recorded_at=recorded_at,
+        )
+
+    def update(
+        self,
+        *,
+        address: StoreAddress,
+        section: StoreBuildingSection | None,
+        coordinates: GeoCoordinates | None,
+        compliance: StoreLocationCompliance,
+        recorded_at: AwareDatetime,
+    ) -> StoreLocation:
+        """物理拠点の所在地詳細・設備・確認状態を更新した状態を返す。"""
+        _ensure_recorded_after(self.recorded_at, recorded_at)
+        return replace(
+            self,
+            address=address,
+            section=section,
+            coordinates=coordinates,
+            compliance=compliance,
+            recorded_at=recorded_at,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class StoreBrandAssignment:
+    """店舗への屋号・ブランド適用期間を表す独立集約。"""
+
+    id: StoreBrandAssignmentId
+    store_id: StoreId
+    brand_name: StoreBrandName
+    period: EffectiveDateRange
+    recorded_at: AwareDatetime
+
+    def end(self, *, end_date: date, recorded_at: AwareDatetime) -> StoreBrandAssignment:
+        """指定日で屋号の適用期間を終了した状態を返す。"""
+        _ensure_recorded_after(self.recorded_at, recorded_at)
+        return replace(
+            self,
+            period=self.period.close_at(end_date),
+            recorded_at=recorded_at,
+        )
+
+
+def validate_store_location_no_overlap(
+    candidate: StoreLocation, existing: Iterable[StoreLocation]
+) -> None:
+    """同一店舗内で物理拠点の利用期間が重複しないことを検証する。"""
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if candidate.period.overlaps(other.period):
+            raise OverlappingStoreLocationPeriodError()
+
+
+def validate_store_brand_no_overlap(
+    candidate: StoreBrandAssignment, existing: Iterable[StoreBrandAssignment]
+) -> None:
+    """同一店舗内で屋号の適用期間が重複しないことを検証する。"""
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if candidate.period.overlaps(other.period):
+            raise OverlappingStoreBrandPeriodError()

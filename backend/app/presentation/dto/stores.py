@@ -111,3 +111,113 @@ class StoreCorporationPeriodResponse(BaseModel):
     evidence: str | None = None
     recorded_at: datetime
     recorded_by: str | None = None
+
+
+class StoreLocationCreateRequest(BaseModel):
+    """物理拠点新規登録リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: str
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool = False
+    is_smoke_free_premises: bool = False
+    is_independent_from_medical_institution: bool = False
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence: str | None = None
+
+
+class StoreLocationRelocateRequest(BaseModel):
+    """物理拠点移転リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: str
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool = False
+    is_smoke_free_premises: bool = False
+    is_independent_from_medical_institution: bool = False
+    effective_date: date | None = None
+    evidence: str | None = None
+
+
+class StoreLocationUpdateRequest(BaseModel):
+    """物理拠点の所在地詳細・設備・確認状態更新リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: str | None = None
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool | None = None
+    is_smoke_free_premises: bool | None = None
+    is_independent_from_medical_institution: bool | None = None
+    evidence: str | None = None
+
+
+class StoreLocationResponse(BaseModel):
+    """物理拠点レスポンス DTO。"""
+
+    id: str
+    store_id: str
+    address: str
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool
+    is_smoke_free_premises: bool
+    is_independent_from_medical_institution: bool
+    valid_from: date
+    valid_to: date | None = None
+    evidence: str | None = None
+    recorded_at: datetime
+    recorded_by: str | None = None
+
+
+class StoreBrandCreateRequest(BaseModel):
+    """店舗屋号新規登録リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand_name: str
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence: str | None = None
+
+
+class StoreBrandSwitchRequest(BaseModel):
+    """店舗屋号切替リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand_name: str
+    effective_date: date | None = None
+    evidence: str | None = None
+
+
+class StoreBrandEndRequest(BaseModel):
+    """店舗屋号終了リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    valid_to: date
+    evidence: str | None = None
+
+
+class StoreBrandAssignmentResponse(BaseModel):
+    """店舗屋号割当レスポンス DTO。"""
+
+    id: str
+    store_id: str
+    brand_name: str
+    valid_from: date
+    valid_to: date | None = None
+    evidence: str | None = None
+    recorded_at: datetime
+    recorded_by: str | None = None

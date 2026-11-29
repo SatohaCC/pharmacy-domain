@@ -1,8 +1,8 @@
 """店舗コンテキストの Domain ⇔ Application Contract 変換とエラーマッピング。"""
 
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta
 
-from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
+from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationError, StateImpact
 from app.application.store.contracts import (
@@ -11,6 +11,7 @@ from app.application.store.contracts import (
     StoreItem,
 )
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
+from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreCorporationPeriod,
@@ -97,3 +98,46 @@ def to_store_corporation_period_item(
         recorded_at=period.recorded_at.value.astimezone(UTC),
         recorded_by=audit.recorded_by,
     )
+
+
+def effective_date_not_future(
+    requested: date | None, today: date, *, field: str = "effective_date"
+) -> date:
+    """効力日が未来日でないことを検証して日付を返す。未指定時は today を返す。"""
+    if requested is None:
+        return today
+    if requested > today:
+        raise DomainValidationError(
+            "将来の効力日は指定できません。",
+            details={"field": field},
+        )
+    return requested
+
+
+def store_audit_metadata(evidence: str | None, recorded_by: str | None) -> AuditMetadata:
+    """店舗操作用の監査メタデータを正規化して生成する。"""
+    return AuditMetadata(
+        evidence=normalize_evidence(evidence, max_length=500, allow_multiline=False),
+        recorded_by=recorded_by,
+    )
+
+
+def next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
+    """直前の記録日時より必ず後になる記録日時（UTC）を返す。"""
+    prev_utc = previous.value.astimezone(UTC)
+    actual_utc = clock_time.value.astimezone(UTC)
+    return AwareDatetime(
+        actual_utc if actual_utc > prev_utc else prev_utc + timedelta(microseconds=1)
+    )
+
+
+def parse_recorded_cutoff(value: datetime) -> AwareDatetime:
+    """記録時点パラメータを UTC AwareDatetime へ変換し、範囲外を拒否する。"""
+    timestamp = AwareDatetime(value if value.tzinfo is not None else value.replace(tzinfo=UTC))
+    try:
+        return AwareDatetime(timestamp.value.astimezone(UTC))
+    except OverflowError as exc:
+        raise DomainValidationError(
+            "記録日時が UTC で扱える範囲を超えています。",
+            details={"field": "recorded_as_of"},
+        ) from exc

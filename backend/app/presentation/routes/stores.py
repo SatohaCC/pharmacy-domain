@@ -8,15 +8,30 @@ from pydantic import AwareDatetime
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.foundation.errors import ApplicationValidationError
-from app.application.store.contracts import StoreCommandPort, StoreQueryPort
+from app.application.store.contracts import (
+    StoreBrandCommandPort,
+    StoreBrandQueryPort,
+    StoreCommandPort,
+    StoreLocationCommandPort,
+    StoreLocationQueryPort,
+    StoreQueryPort,
+)
 from app.presentation.dependencies import (
+    get_store_brand_commands,
+    get_store_brand_queries,
     get_store_commands,
+    get_store_location_commands,
+    get_store_location_queries,
     get_store_queries,
     require_vendor_user,
     verify_csrf_origin,
 )
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.dto.stores import (
+    StoreBrandAssignmentResponse,
+    StoreBrandCreateRequest,
+    StoreBrandEndRequest,
+    StoreBrandSwitchRequest,
     StoreBusinessStatusChangeRequest,
     StoreBusinessStatusDto,
     StoreCorporationPeriodResponse,
@@ -24,6 +39,10 @@ from app.presentation.dto.stores import (
     StoreCreateRequest,
     StoreHistoryResponse,
     StoreListResponse,
+    StoreLocationCreateRequest,
+    StoreLocationRelocateRequest,
+    StoreLocationResponse,
+    StoreLocationUpdateRequest,
     StoreRenameRequest,
     StoreResponse,
     StoreSystemInputStatusChangeRequest,
@@ -31,14 +50,22 @@ from app.presentation.dto.stores import (
 from app.presentation.mappers.stores import (
     to_change_business_status_input,
     to_change_system_input_status_input,
+    to_end_store_brand_input,
     to_list_stores_query,
+    to_register_store_brand_input,
     to_register_store_input,
+    to_register_store_location_input,
+    to_relocate_store_location_input,
     to_rename_store_input,
+    to_store_brand_response,
     to_store_corporation_period_response,
     to_store_history_response,
     to_store_list_response,
+    to_store_location_response,
     to_store_response,
+    to_switch_store_brand_input,
     to_transfer_corporation_input,
+    to_update_store_location_input,
 )
 
 router = APIRouter(
@@ -230,4 +257,220 @@ def list_store_corporations(
         for item in queries.list_corporation_periods(
             store_id, as_of=as_of, recorded_as_of=recorded_as_of
         )
+    ]
+
+
+@router.get(
+    "/{store_id}/locations",
+    response_model=list[StoreLocationResponse],
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def list_store_locations(
+    store_id: str,
+    queries: Annotated[StoreLocationQueryPort, Depends(get_store_location_queries)],
+    as_of: date | None = None,
+    recorded_as_of: AwareDatetime | None = None,
+) -> list[StoreLocationResponse]:
+    """店舗の物理拠点一覧（有効日・記録時点絞り込み可）を取得する。"""
+    return [
+        to_store_location_response(item)
+        for item in queries.list_locations(store_id, as_of=as_of, recorded_as_of=recorded_as_of)
+    ]
+
+
+@router.post(
+    "/{store_id}/locations",
+    response_model=StoreLocationResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def register_store_location(
+    store_id: str,
+    payload: StoreLocationCreateRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreLocationCommandPort, Depends(get_store_location_commands)],
+) -> StoreLocationResponse:
+    """店舗の物理拠点を登録する。"""
+    created = commands.register_location(
+        store_id,
+        to_register_store_location_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_location_response(created)
+
+
+@router.post(
+    "/{store_id}/locations/relocate",
+    response_model=StoreLocationResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def relocate_store_location(
+    store_id: str,
+    payload: StoreLocationRelocateRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreLocationCommandPort, Depends(get_store_location_commands)],
+) -> StoreLocationResponse:
+    """切替日 D で旧拠点を終了し、新しい物理拠点を開始する。"""
+    relocated = commands.relocate_location(
+        store_id,
+        to_relocate_store_location_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_location_response(relocated)
+
+
+@router.patch(
+    "/{store_id}/locations/{location_id}",
+    response_model=StoreLocationResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def update_store_location(
+    store_id: str,
+    location_id: str,
+    payload: StoreLocationUpdateRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreLocationCommandPort, Depends(get_store_location_commands)],
+) -> StoreLocationResponse:
+    """物理拠点の所在地詳細・設備・禁煙・独立性確認状態を更新する。"""
+    updated = commands.update_location(
+        store_id,
+        location_id,
+        to_update_store_location_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_location_response(updated)
+
+
+@router.get(
+    "/{store_id}/locations/{location_id}/history",
+    response_model=list[StoreLocationResponse],
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def list_store_location_history(
+    store_id: str,
+    location_id: str,
+    queries: Annotated[StoreLocationQueryPort, Depends(get_store_location_queries)],
+) -> list[StoreLocationResponse]:
+    """指定物理拠点の改訂履歴を記録日時昇順で取得する。"""
+    return [
+        to_store_location_response(item)
+        for item in queries.list_location_history(store_id, location_id)
+    ]
+
+
+@router.get(
+    "/{store_id}/brands",
+    response_model=list[StoreBrandAssignmentResponse],
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def list_store_brands(
+    store_id: str,
+    queries: Annotated[StoreBrandQueryPort, Depends(get_store_brand_queries)],
+    as_of: date | None = None,
+    recorded_as_of: AwareDatetime | None = None,
+) -> list[StoreBrandAssignmentResponse]:
+    """店舗の屋号適用期間一覧（有効日・記録時点絞り込み可）を取得する。"""
+    return [
+        to_store_brand_response(item)
+        for item in queries.list_brands(store_id, as_of=as_of, recorded_as_of=recorded_as_of)
+    ]
+
+
+@router.post(
+    "/{store_id}/brands",
+    response_model=StoreBrandAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def register_store_brand(
+    store_id: str,
+    payload: StoreBrandCreateRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreBrandCommandPort, Depends(get_store_brand_commands)],
+) -> StoreBrandAssignmentResponse:
+    """店舗に屋号適用期間を登録する。"""
+    created = commands.register_brand(
+        store_id,
+        to_register_store_brand_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_brand_response(created)
+
+
+@router.post(
+    "/{store_id}/brands/switch",
+    response_model=StoreBrandAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def switch_store_brand(
+    store_id: str,
+    payload: StoreBrandSwitchRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreBrandCommandPort, Depends(get_store_brand_commands)],
+) -> StoreBrandAssignmentResponse:
+    """切替日 D で旧屋号を終了し、新しい屋号を開始する。"""
+    switched = commands.switch_brand(
+        store_id,
+        to_switch_store_brand_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_brand_response(switched)
+
+
+@router.post(
+    "/{store_id}/brands/{assignment_id}/end",
+    response_model=StoreBrandAssignmentResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+)
+def end_store_brand(
+    store_id: str,
+    assignment_id: str,
+    payload: StoreBrandEndRequest,
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    commands: Annotated[StoreBrandCommandPort, Depends(get_store_brand_commands)],
+) -> StoreBrandAssignmentResponse:
+    """指定日で屋号の適用期間を終了する。"""
+    ended = commands.end_brand(
+        store_id,
+        assignment_id,
+        to_end_store_brand_input(payload, recorded_by=principal.user_id),
+    )
+    return to_store_brand_response(ended)
+
+
+@router.get(
+    "/{store_id}/brands/{assignment_id}/history",
+    response_model=list[StoreBrandAssignmentResponse],
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def list_store_brand_history(
+    store_id: str,
+    assignment_id: str,
+    queries: Annotated[StoreBrandQueryPort, Depends(get_store_brand_queries)],
+) -> list[StoreBrandAssignmentResponse]:
+    """指定屋号割当の改訂履歴を記録日時昇順で取得する。"""
+    return [
+        to_store_brand_response(item)
+        for item in queries.list_brand_history(store_id, assignment_id)
     ]

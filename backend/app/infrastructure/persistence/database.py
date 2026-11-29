@@ -8,9 +8,11 @@ from time import sleep
 
 import sqlalchemy as sa
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     Date,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -252,6 +254,90 @@ store_events_table = Table(
         "OR (kind = 'corporation_change' AND corporation_id IS NOT NULL)"
     ),
     Index("idx_store_events_store_seq", "store_id", "sequence"),
+)
+
+store_locations_table = Table(
+    "store_locations",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("address", Text, nullable=False),
+    Column("section", Text, nullable=True),
+    Column("latitude", Float, nullable=True),
+    Column("longitude", Float, nullable=True),
+    Column("has_privacy_counter", Boolean, nullable=False),
+    Column("is_smoke_free_premises", Boolean, nullable=False),
+    Column("is_independent_from_medical_institution", Boolean, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("recorded_at", Text, nullable=False),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint(
+        "(latitude IS NULL AND longitude IS NULL) OR "
+        "(latitude IS NOT NULL AND longitude IS NOT NULL)"
+    ),
+    CheckConstraint("latitude IS NULL OR (latitude >= -90.0 AND latitude <= 90.0)"),
+    CheckConstraint("longitude IS NULL OR (longitude >= -180.0 AND longitude <= 180.0)"),
+    Index("idx_store_locations_store_id", "store_id"),
+)
+
+store_location_revisions_table = Table(
+    "store_location_revisions",
+    metadata,
+    Column("location_id", Text, ForeignKey("store_locations.id"), primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("address", Text, nullable=False),
+    Column("section", Text, nullable=True),
+    Column("latitude", Float, nullable=True),
+    Column("longitude", Float, nullable=True),
+    Column("has_privacy_counter", Boolean, nullable=False),
+    Column("is_smoke_free_premises", Boolean, nullable=False),
+    Column("is_independent_from_medical_institution", Boolean, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint(
+        "(latitude IS NULL AND longitude IS NULL) OR "
+        "(latitude IS NOT NULL AND longitude IS NOT NULL)"
+    ),
+    CheckConstraint("latitude IS NULL OR (latitude >= -90.0 AND latitude <= 90.0)"),
+    CheckConstraint("longitude IS NULL OR (longitude >= -180.0 AND longitude <= 180.0)"),
+    Index("idx_store_location_revisions_loc_rec", "location_id", "recorded_at"),
+)
+
+store_brand_assignments_table = Table(
+    "store_brand_assignments",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("brand_name", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("recorded_at", Text, nullable=False),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index("idx_store_brand_assignments_store_id", "store_id"),
+)
+
+store_brand_assignment_revisions_table = Table(
+    "store_brand_assignment_revisions",
+    metadata,
+    Column(
+        "assignment_id",
+        Text,
+        ForeignKey("store_brand_assignments.id"),
+        primary_key=True,
+        nullable=False,
+    ),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("brand_name", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index("idx_store_brand_revisions_assign_rec", "assignment_id", "recorded_at"),
 )
 
 

@@ -192,3 +192,198 @@ class StoreQueryPort(Protocol):
     ) -> tuple[StoreCorporationPeriodItem, ...]:
         """店舗の所属法人履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterStoreLocationInput:
+    """店舗の物理拠点登録コマンドの入力。"""
+
+    address: str
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool = False
+    is_smoke_free_premises: bool = False
+    is_independent_from_medical_institution: bool = False
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RelocateStoreLocationInput:
+    """店舗の物理拠点移転コマンドの入力。"""
+
+    address: str
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool = False
+    is_smoke_free_premises: bool = False
+    is_independent_from_medical_institution: bool = False
+    effective_date: date | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateStoreLocationInput:
+    """物理拠点の所在地詳細・設備・確認状態更新コマンドの入力。"""
+
+    address: str | None = None
+    section: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    has_privacy_counter: bool | None = None
+    is_smoke_free_premises: bool | None = None
+    is_independent_from_medical_institution: bool | None = None
+    provided_fields: frozenset[str] | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreLocationItem:
+    """店舗の物理拠点の公開用読み取り結果。"""
+
+    id: str
+    store_id: str
+    address: str
+    section: str | None
+    latitude: float | None
+    longitude: float | None
+    has_privacy_counter: bool
+    is_smoke_free_premises: bool
+    is_independent_from_medical_institution: bool
+    valid_from: date
+    valid_to: date | None
+    evidence: str | None
+    recorded_at: datetime
+    recorded_by: str | None = None
+
+
+class StoreLocationCommandPort(Protocol):
+    """店舗の物理拠点登録・移転・属性更新を実行する Inbound Port。"""
+
+    def register_location(
+        self, store_id: str, data: RegisterStoreLocationInput
+    ) -> StoreLocationItem:
+        """店舗に物理拠点を登録する。"""
+        ...
+
+    def relocate_location(
+        self, store_id: str, data: RelocateStoreLocationInput
+    ) -> StoreLocationItem:
+        """切替日 D で旧拠点を終了し、新拠点を開始する。"""
+        ...
+
+    def update_location(
+        self, store_id: str, location_id: str, data: UpdateStoreLocationInput
+    ) -> StoreLocationItem:
+        """指定拠点の住所詳細・設備・確認状態を更新する。"""
+        ...
+
+
+class StoreLocationQueryPort(Protocol):
+    """店舗の物理拠点一覧・履歴照会を担う Inbound Port。"""
+
+    def list_locations(
+        self,
+        store_id: str,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[StoreLocationItem, ...]:
+        """店舗の物理拠点一覧（as_of / recorded_as_of 指定可）を取得する。"""
+        ...
+
+    def list_location_history(
+        self, store_id: str, location_id: str
+    ) -> tuple[StoreLocationItem, ...]:
+        """指定された物理拠点の改訂履歴を記録日時昇順で取得する。"""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterStoreBrandInput:
+    """店舗屋号登録コマンドの入力。"""
+
+    brand_name: str
+    valid_from: date | None = None
+    valid_to: date | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SwitchStoreBrandInput:
+    """店舗屋号切替コマンドの入力。"""
+
+    brand_name: str
+    effective_date: date | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EndStoreBrandInput:
+    """店舗屋号終了コマンドの入力。"""
+
+    valid_to: date
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreBrandAssignmentItem:
+    """店舗屋号割当の公開用読み取り結果。"""
+
+    id: str
+    store_id: str
+    brand_name: str
+    valid_from: date
+    valid_to: date | None
+    evidence: str | None
+    recorded_at: datetime
+    recorded_by: str | None = None
+
+
+class StoreBrandCommandPort(Protocol):
+    """店舗屋号の登録・切替・終了を実行する Inbound Port。"""
+
+    def register_brand(
+        self, store_id: str, data: RegisterStoreBrandInput
+    ) -> StoreBrandAssignmentItem:
+        """店舗に屋号適用期間を登録する。"""
+        ...
+
+    def switch_brand(self, store_id: str, data: SwitchStoreBrandInput) -> StoreBrandAssignmentItem:
+        """切替日 D で旧屋号を終了し、新屋号を開始する。"""
+        ...
+
+    def end_brand(
+        self, store_id: str, assignment_id: str, data: EndStoreBrandInput
+    ) -> StoreBrandAssignmentItem:
+        """指定日で屋号の適用期間を終了する。"""
+        ...
+
+
+class StoreBrandQueryPort(Protocol):
+    """店舗屋号の一覧・履歴照会を担う Inbound Port。"""
+
+    def list_brands(
+        self,
+        store_id: str,
+        *,
+        as_of: date | None = None,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[StoreBrandAssignmentItem, ...]:
+        """店舗の屋号適用期間一覧（as_of / recorded_as_of 指定可）を取得する。"""
+        ...
+
+    def list_brand_history(
+        self, store_id: str, assignment_id: str
+    ) -> tuple[StoreBrandAssignmentItem, ...]:
+        """指定された屋号割当の改訂履歴を記録日時昇順で取得する。"""
+        ...

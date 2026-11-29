@@ -12,6 +12,12 @@ from app.infrastructure.persistence.database import (
     begin_write_transaction,
     is_write_lock_conflict,
 )
+from app.infrastructure.persistence.store_brand_repository import (
+    SqlAlchemyStoreBrandAssignmentRepository,
+)
+from app.infrastructure.persistence.store_location_repository import (
+    SqlAlchemyStoreLocationRepository,
+)
 from app.infrastructure.persistence.store_repository import (
     SqlAlchemyOperatorCorporationLookup,
     SqlAlchemyStoreRepository,
@@ -29,6 +35,8 @@ class SqlAlchemyStoreUnitOfWork:
         self._audit_context = AuditContext()
         self._stores: SqlAlchemyStoreRepository
         self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
+        self._locations: SqlAlchemyStoreLocationRepository
+        self._brands: SqlAlchemyStoreBrandAssignmentRepository
 
     @property
     def stores(self) -> SqlAlchemyStoreRepository:
@@ -39,6 +47,16 @@ class SqlAlchemyStoreUnitOfWork:
     def corporation_lookup(self) -> SqlAlchemyOperatorCorporationLookup:
         """同一トランザクション内の所属法人照会ポートを返す。"""
         return self._corporation_lookup
+
+    @property
+    def locations(self) -> SqlAlchemyStoreLocationRepository:
+        """同一トランザクション内の物理拠点リポジトリを返す。"""
+        return self._locations
+
+    @property
+    def brands(self) -> SqlAlchemyStoreBrandAssignmentRepository:
+        """同一トランザクション内の屋号割当リポジトリを返す。"""
+        return self._brands
 
     def __enter__(self) -> SqlAlchemyStoreUnitOfWork:
         connection = self._engine.connect()
@@ -58,6 +76,8 @@ class SqlAlchemyStoreUnitOfWork:
         self._audit_context = AuditContext()
         self._stores = SqlAlchemyStoreRepository(connection, self._audit_context)
         self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
+        self._locations = SqlAlchemyStoreLocationRepository(connection, self._audit_context)
+        self._brands = SqlAlchemyStoreBrandAssignmentRepository(connection, self._audit_context)
         return self
 
     def __exit__(

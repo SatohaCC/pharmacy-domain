@@ -5,18 +5,30 @@ from typing import cast
 from app.application.store.contracts import (
     ChangeStoreBusinessStatusInput,
     ChangeStoreSystemInputStatusInput,
+    EndStoreBrandInput,
     ListStoresQuery,
+    RegisterStoreBrandInput,
     RegisterStoreInput,
+    RegisterStoreLocationInput,
+    RelocateStoreLocationInput,
     RenameStoreInput,
+    StoreBrandAssignmentItem,
     StoreBusinessStatusLiteral,
     StoreCorporationPeriodItem,
     StoreHistoryItem,
     StoreItem,
     StoreListResult,
+    StoreLocationItem,
     StoreSystemInputStatusLiteral,
+    SwitchStoreBrandInput,
     TransferStoreCorporationInput,
+    UpdateStoreLocationInput,
 )
 from app.presentation.dto.stores import (
+    StoreBrandAssignmentResponse,
+    StoreBrandCreateRequest,
+    StoreBrandEndRequest,
+    StoreBrandSwitchRequest,
     StoreBusinessStatusChangeRequest,
     StoreBusinessStatusDto,
     StoreCorporationPeriodResponse,
@@ -24,6 +36,10 @@ from app.presentation.dto.stores import (
     StoreCreateRequest,
     StoreHistoryResponse,
     StoreListResponse,
+    StoreLocationCreateRequest,
+    StoreLocationRelocateRequest,
+    StoreLocationResponse,
+    StoreLocationUpdateRequest,
     StoreRenameRequest,
     StoreResponse,
     StoreSystemInputStatusChangeRequest,
@@ -160,16 +176,149 @@ def to_store_corporation_period_response(
     )
 
 
+def to_register_store_location_input(
+    dto: StoreLocationCreateRequest, *, recorded_by: str | None = None
+) -> RegisterStoreLocationInput:
+    """物理拠点登録 DTO をアプリケーション入力へ変換する。"""
+    return RegisterStoreLocationInput(
+        address=dto.address,
+        section=dto.section,
+        latitude=dto.latitude,
+        longitude=dto.longitude,
+        has_privacy_counter=dto.has_privacy_counter,
+        is_smoke_free_premises=dto.is_smoke_free_premises,
+        is_independent_from_medical_institution=dto.is_independent_from_medical_institution,
+        valid_from=dto.valid_from,
+        valid_to=dto.valid_to,
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_relocate_store_location_input(
+    dto: StoreLocationRelocateRequest, *, recorded_by: str | None = None
+) -> RelocateStoreLocationInput:
+    """物理拠点移転 DTO をアプリケーション入力へ変換する。"""
+    return RelocateStoreLocationInput(
+        address=dto.address,
+        section=dto.section,
+        latitude=dto.latitude,
+        longitude=dto.longitude,
+        has_privacy_counter=dto.has_privacy_counter,
+        is_smoke_free_premises=dto.is_smoke_free_premises,
+        is_independent_from_medical_institution=dto.is_independent_from_medical_institution,
+        effective_date=dto.effective_date,
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_update_store_location_input(
+    dto: StoreLocationUpdateRequest, *, recorded_by: str | None = None
+) -> UpdateStoreLocationInput:
+    """物理拠点更新 DTO をアプリケーション入力へ変換する。"""
+    return UpdateStoreLocationInput(
+        address=dto.address,
+        section=dto.section,
+        latitude=dto.latitude,
+        longitude=dto.longitude,
+        has_privacy_counter=dto.has_privacy_counter,
+        is_smoke_free_premises=dto.is_smoke_free_premises,
+        is_independent_from_medical_institution=dto.is_independent_from_medical_institution,
+        provided_fields=frozenset(dto.model_fields_set),
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_store_location_response(item: StoreLocationItem) -> StoreLocationResponse:
+    """StoreLocationItem を公開レスポンス DTO へ変換する。"""
+    return StoreLocationResponse(
+        id=item.id,
+        store_id=item.store_id,
+        address=item.address,
+        section=item.section,
+        latitude=item.latitude,
+        longitude=item.longitude,
+        has_privacy_counter=item.has_privacy_counter,
+        is_smoke_free_premises=item.is_smoke_free_premises,
+        is_independent_from_medical_institution=item.is_independent_from_medical_institution,
+        valid_from=item.valid_from,
+        valid_to=item.valid_to,
+        evidence=item.evidence,
+        recorded_at=item.recorded_at,
+        recorded_by=item.recorded_by,
+    )
+
+
+def to_register_store_brand_input(
+    dto: StoreBrandCreateRequest, *, recorded_by: str | None = None
+) -> RegisterStoreBrandInput:
+    """店舗屋号登録 DTO をアプリケーション入力へ変換する。"""
+    return RegisterStoreBrandInput(
+        brand_name=dto.brand_name,
+        valid_from=dto.valid_from,
+        valid_to=dto.valid_to,
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_switch_store_brand_input(
+    dto: StoreBrandSwitchRequest, *, recorded_by: str | None = None
+) -> SwitchStoreBrandInput:
+    """店舗屋号切替 DTO をアプリケーション入力へ変換する。"""
+    return SwitchStoreBrandInput(
+        brand_name=dto.brand_name,
+        effective_date=dto.effective_date,
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_end_store_brand_input(
+    dto: StoreBrandEndRequest, *, recorded_by: str | None = None
+) -> EndStoreBrandInput:
+    """店舗屋号終了 DTO をアプリケーション入力へ変換する。"""
+    return EndStoreBrandInput(
+        valid_to=dto.valid_to,
+        evidence=dto.evidence,
+        recorded_by=recorded_by,
+    )
+
+
+def to_store_brand_response(item: StoreBrandAssignmentItem) -> StoreBrandAssignmentResponse:
+    """StoreBrandAssignmentItem を公開レスポンス DTO へ変換する。"""
+    return StoreBrandAssignmentResponse(
+        id=item.id,
+        store_id=item.store_id,
+        brand_name=item.brand_name,
+        valid_from=item.valid_from,
+        valid_to=item.valid_to,
+        evidence=item.evidence,
+        recorded_at=item.recorded_at,
+        recorded_by=item.recorded_by,
+    )
+
+
 __all__ = [
     "StoreSystemInputStatusLiteral",
     "to_change_business_status_input",
     "to_change_system_input_status_input",
+    "to_end_store_brand_input",
     "to_list_stores_query",
+    "to_register_store_brand_input",
     "to_register_store_input",
+    "to_register_store_location_input",
+    "to_relocate_store_location_input",
     "to_rename_store_input",
+    "to_store_brand_response",
     "to_store_corporation_period_response",
     "to_store_history_response",
     "to_store_list_response",
+    "to_store_location_response",
     "to_store_response",
+    "to_switch_store_brand_input",
     "to_transfer_corporation_input",
+    "to_update_store_location_input",
 ]
