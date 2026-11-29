@@ -20,6 +20,9 @@
             "source.organizeImports.ruff": "explicit"
         }
     },
+    "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv",
+    "mypy-type-checker.cwd": "${workspaceFolder}/backend",
+    "mypy-type-checker.path": ["${interpreter}", "-m", "mypy"],
     "mypy-type-checker.args": [
         "--config-file=${workspaceFolder}/backend/pyproject.toml",
         "--cache-dir=${workspaceFolder}/.cache/mypy"
