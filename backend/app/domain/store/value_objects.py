@@ -5,6 +5,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Self
 
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
@@ -114,6 +115,7 @@ class StoreChangeKind(StrEnum):
     NAME_CHANGE = "name_change"
     STATUS_CHANGE = "status_change"
     SYSTEM_INPUT_STATUS_CHANGE = "system_input_status_change"
+    CORPORATION_CHANGE = "corporation_change"
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +123,7 @@ class StoreRegistered:
     """店舗の新規開設・過去店舗取込イベント。"""
 
     name: StoreName
+    corporation_id: CorporationId
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
     effective_date: date
@@ -182,8 +185,28 @@ class StoreSystemInputStatusChanged:
         return StoreChangeKind.SYSTEM_INPUT_STATUS_CHANGE
 
 
+@dataclass(frozen=True, slots=True)
+class StoreCorporationChanged:
+    """店舗の所属法人（開設者）変更イベント。"""
+
+    corporation_id: CorporationId
+    effective_date: date
+    recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
+    recorded_by: str | None = None
+
+    @property
+    def kind(self) -> StoreChangeKind:
+        """イベント種別を返す。"""
+        return StoreChangeKind.CORPORATION_CHANGE
+
+
 type StoreChangeEvent = (
-    StoreRegistered | StoreRenamed | StoreBusinessStatusChanged | StoreSystemInputStatusChanged
+    StoreRegistered
+    | StoreRenamed
+    | StoreBusinessStatusChanged
+    | StoreSystemInputStatusChanged
+    | StoreCorporationChanged
 )
 
 
@@ -192,6 +215,7 @@ class StoreSnapshot:
     """指定日・記録時点で解決された店舗の状態スナップショット。"""
 
     store_id: StoreId
+    corporation_id: CorporationId
     name: StoreName
     business_status: StoreBusinessStatus
     system_input_status: StoreSystemInputStatus
@@ -204,10 +228,12 @@ class StoreSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
-class StoreOperatorAssignmentRevision:
-    """開設者関係の適用期間・根拠を、システム記録日時ごとに保持する。"""
+class StoreCorporationPeriod:
+    """店舗の所属法人（開設者）の有効期間投影 Value Object。"""
 
+    store_id: StoreId
+    corporation_id: CorporationId
     period: EffectiveDateRange
-    evidence: StoreEvidence | None
     recorded_at: AwareDatetime
+    evidence: StoreEvidence | None = None
     recorded_by: str | None = None

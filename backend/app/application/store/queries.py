@@ -5,14 +5,14 @@ from datetime import UTC, date, datetime
 from app.application.foundation.errors import ApplicationNotFoundError
 from app.application.store.contracts import (
     ListStoresQuery,
+    StoreCorporationPeriodItem,
     StoreHistoryItem,
     StoreItem,
     StoreListResult,
-    StoreOperatorAssignmentItem,
 )
 from app.application.store.mappers import (
     to_application_error,
-    to_operator_assignment_item,
+    to_store_corporation_period_item,
     to_store_history_item,
 )
 from app.application.store.ports import StoreQueryGateway
@@ -27,7 +27,7 @@ def _recorded_cutoff(value: datetime) -> AwareDatetime:
 
 
 class StoreQueryService:
-    """店舗の一覧・詳細・時点復元・開設者履歴参照を担う Query サービス。"""
+    """店舗の一覧・詳細・時点復元・所属法人履歴参照を担う Query サービス。"""
 
     def __init__(self, query_gateway: StoreQueryGateway) -> None:
         self._query_gateway = query_gateway
@@ -69,15 +69,7 @@ class StoreQueryService:
                 code="STORE_HISTORY_NOT_FOUND",
                 details={"store_id": store_id, "as_of": as_of.isoformat()},
             )
-        assignments = self._query_gateway.list_operator_assignments(
-            target_id, as_of=as_of, recorded_as_of=cutoff
-        )
-        operator_id = (
-            assignments[-1].operator_corporation_id.value
-            if assignments is not None and len(assignments) > 0
-            else None
-        )
-        return to_store_history_item(snapshot, current_operator_corporation_id=operator_id)
+        return to_store_history_item(snapshot)
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """検索条件に一致する店舗一覧を取得する。"""
@@ -94,24 +86,20 @@ class StoreQueryService:
             raise to_application_error(StoreNotFoundError(store_id))
         return tuple(to_store_history_item(snap) for snap in store.history_snapshots())
 
-    def list_operator_assignments(
+    def list_corporation_periods(
         self,
         store_id: str,
         as_of: date | None = None,
         recorded_as_of: datetime | None = None,
-    ) -> tuple[StoreOperatorAssignmentItem, ...]:
-        """店舗の開設者関係一覧（as_of / recorded_as_of 指定可）を取得する。"""
+    ) -> tuple[StoreCorporationPeriodItem, ...]:
+        """店舗の所属法人（開設者）履歴一覧（as_of / recorded_as_of 指定可）を取得する。"""
         try:
             target_id = StoreId(store_id)
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        assignments = self._query_gateway.list_operator_assignments(
-            target_id, as_of=as_of, recorded_as_of=cutoff
-        )
-        if assignments is None:
+        store = self._query_gateway.get_store_aggregate(target_id)
+        if store is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        return tuple(
-            to_operator_assignment_item(item, revision=item.revision_at(cutoff))
-            for item in assignments
-        )
+        periods = store.corporation_periods(as_of=as_of, recorded_as_of=cutoff)
+        return tuple(to_store_corporation_period_item(item) for item in periods)

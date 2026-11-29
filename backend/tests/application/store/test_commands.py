@@ -1,6 +1,5 @@
 """店舗アプリケーションサービス（StoreCommandService）の単体テスト。"""
 
-from dataclasses import replace
 from datetime import UTC, date, datetime
 from types import TracebackType
 
@@ -15,15 +14,9 @@ from app.application.store.contracts import (
     ChangeStoreBusinessStatusInput,
     RegisterStoreInput,
     RenameStoreInput,
-    TransferStoreOperatorInput,
+    TransferStoreCorporationInput,
 )
-from app.domain.store import (
-    PharmacyStore,
-    StoreId,
-    StoreOperatorAssignment,
-    StoreOperatorAssignmentId,
-    StoreOperatorAssignmentRevision,
-)
+from app.domain.store import PharmacyStore, StoreId
 
 
 class _FakeClock:
@@ -64,43 +57,13 @@ class _FakeStoreRepo:
         self.stores[store.id.value] = store
 
 
-class _FakeOperatorRepo:
-    def __init__(self) -> None:
-        self.items: dict[str, StoreOperatorAssignment] = {}
-
-    def add(self, assignment: StoreOperatorAssignment) -> None:
-        self.items[assignment.id.value] = assignment
-
-    def append_revision(
-        self,
-        assignment_id: StoreOperatorAssignmentId,
-        revision: StoreOperatorAssignmentRevision,
-    ) -> None:
-        current = self.items[assignment_id.value]
-        self.items[assignment_id.value] = replace(current, revisions=(*current.revisions, revision))
-
-    def list_by_store(self, store_id: StoreId) -> tuple[StoreOperatorAssignment, ...]:
-        return tuple(
-            sorted(
-                (i for i in self.items.values() if i.store_id == store_id),
-                key=lambda x: (x.period.valid_from, x.recorded_at),
-            )
-        )
-
-    def find_active_on(self, store_id: StoreId, as_of: date) -> StoreOperatorAssignment | None:
-        matching = [i for i in self.list_by_store(store_id) if i.period.contains(as_of)]
-        return matching[-1] if matching else None
-
-
 class _FakeUoW:
     def __init__(
         self,
         stores: _FakeStoreRepo,
-        operators: _FakeOperatorRepo,
         corp_lookup: _FakeCorpLookup,
     ) -> None:
         self.stores = stores
-        self.operators = operators
         self.corporation_lookup = corp_lookup
         self.committed = False
 
@@ -124,31 +87,28 @@ class _FakeUoW:
 
 def _build_service(
     corp_statuses: dict[str, str],
-) -> tuple[StoreCommandService, _FakeStoreRepo, _FakeOperatorRepo]:
+) -> tuple[StoreCommandService, _FakeStoreRepo]:
     stores = _FakeStoreRepo()
-    operators = _FakeOperatorRepo()
     lookup = _FakeCorpLookup(corp_statuses)
     service = StoreCommandService(
-        uow_factory=lambda: _FakeUoW(stores, operators, lookup),
+        uow_factory=lambda: _FakeUoW(stores, lookup),
         clock=_FakeClock(),
         id_generator=_FakeIdGenerator(),
     )
-    return service, stores, operators
+    return service, stores
 
 
 def test_register_store_checks_corp_status_by_initial_business_status() -> None:
-    service, _, _ = _build_service({"corp-active": "active", "corp-dissolved": "dissolved"})
+    service, _ = _build_service({"corp-active": "active", "corp-dissolved": "dissolved"})
 
     with pytest.raises(ApplicationNotFoundError):
-        service.register_store(
-            RegisterStoreInput(name="未登録法人店舗", operator_corporation_id="missing")
-        )
+        service.register_store(RegisterStoreInput(name="未登録法人店舗", corporation_id="missing"))
 
     with pytest.raises(ApplicationValidationError):
         service.register_store(
             RegisterStoreInput(
                 name="解散法人の新規店舗",
-                operator_corporation_id="corp-dissolved",
+                corporation_id="corp-dissolved",
                 business_status="preparing",
             )
         )
@@ -156,61 +116,62 @@ def test_register_store_checks_corp_status_by_initial_business_status() -> None:
     imported = service.register_store(
         RegisterStoreInput(
             name="過去取込閉店店舗",
-            operator_corporation_id="corp-dissolved",
+            corporation_id="corp-dissolved",
             business_status="closed",
             system_input_status="read_only",
             effective_from=date(2025, 4, 1),
         )
     )
     assert imported.business_status == "closed"
-    assert imported.current_operator_corporation_id == "corp-dissolved"
+    assert imported.corporation_id == "corp-dissolved"
 
 
-def test_transfer_operator_requires_active_target_corporation() -> None:
-    service, _, operators = _build_service(
+def test_transfer_corporation_requires_active_target_corporation() -> None:
+    service, stores = _build_service(
         {"corp-a": "active", "corp-b": "active", "corp-merged": "merged_out"}
     )
     created = service.register_store(
         RegisterStoreInput(
             name="さくら薬局",
-            operator_corporation_id="corp-a",
+            corporation_id="corp-a",
             business_status="open",
             effective_from=date(2026, 10, 1),
         )
     )
 
     with pytest.raises(ApplicationValidationError):
-        service.transfer_operator(
+        service.transfer_corporation(
             created.id,
-            TransferStoreOperatorInput(
-                operator_corporation_id="corp-merged",
+            TransferStoreCorporationInput(
+                corporation_id="corp-merged",
                 effective_date=date(2026, 11, 1),
             ),
         )
 
-    transferred = service.transfer_operator(
+    transferred = service.transfer_corporation(
         created.id,
-        TransferStoreOperatorInput(
-            operator_corporation_id="corp-b",
+        TransferStoreCorporationInput(
+            corporation_id="corp-b",
             effective_date=date(2026, 11, 1),
             evidence="事業譲渡",
             recorded_by="vendor-1",
         ),
     )
-    assert transferred.operator_corporation_id == "corp-b"
-    assert transferred.valid_from == date(2026, 11, 1)
-    all_assignments = operators.list_by_store(StoreId(created.id))
-    assert len(all_assignments) == 2
-    assert all_assignments[0].period.valid_to == date(2026, 11, 1)
-    assert len(all_assignments[0].revisions) == 2
+    assert transferred.corporation_id == "corp-b"
+    aggregate = stores.get(StoreId(created.id))
+    assert aggregate is not None
+    periods = aggregate.corporation_periods()
+    assert len(periods) == 2
+    assert periods[0].period.valid_to == date(2026, 11, 1)
+    assert periods[1].corporation_id.value == "corp-b"
 
 
 def test_backdated_rename_does_not_overwrite_latest_name_or_allow_before_registration() -> None:
-    service, stores, _ = _build_service({"corp-a": "active"})
+    service, stores = _build_service({"corp-a": "active"})
     created = service.register_store(
         RegisterStoreInput(
             name="初期名",
-            operator_corporation_id="corp-a",
+            corporation_id="corp-a",
             business_status="preparing",
             effective_from=date(2026, 1, 1),
         )

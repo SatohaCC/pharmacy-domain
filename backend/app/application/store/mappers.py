@@ -5,15 +5,14 @@ from datetime import UTC
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationError, StateImpact
 from app.application.store.contracts import (
+    StoreCorporationPeriodItem,
     StoreHistoryItem,
     StoreItem,
-    StoreOperatorAssignmentItem,
 )
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
-from app.domain.store.entities import StoreOperatorAssignment
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
-    StoreOperatorAssignmentRevision,
+    StoreCorporationPeriod,
     StoreSnapshot,
     StoreSystemInputStatus,
 )
@@ -50,36 +49,25 @@ def parse_system_input_status(raw: str) -> StoreSystemInputStatus:
         ) from exc
 
 
-def to_store_item(
-    snapshot: StoreSnapshot,
-    *,
-    current_operator_corporation_id: str | None = None,
-) -> StoreItem:
+def to_store_item(snapshot: StoreSnapshot) -> StoreItem:
     """StoreSnapshot を StoreItem DTO へ変換する。"""
     return StoreItem(
         id=snapshot.store_id.value,
+        corporation_id=snapshot.corporation_id.value,
         name=snapshot.name.value,
         business_status=snapshot.business_status.value,
         system_input_status=snapshot.system_input_status.value,
         created_at=snapshot.created_at.value.astimezone(UTC),
         updated_at=snapshot.updated_at.value.astimezone(UTC),
-        current_operator_corporation_id=current_operator_corporation_id,
         valid_from=snapshot.period.valid_from,
         valid_to=snapshot.period.valid_to,
     )
 
 
-def to_store_history_item(
-    snapshot: StoreSnapshot,
-    *,
-    current_operator_corporation_id: str | None = None,
-) -> StoreHistoryItem:
+def to_store_history_item(snapshot: StoreSnapshot) -> StoreHistoryItem:
     """StoreSnapshot を StoreHistoryItem DTO へ変換する。"""
     return StoreHistoryItem(
-        store=to_store_item(
-            snapshot,
-            current_operator_corporation_id=current_operator_corporation_id,
-        ),
+        store=to_store_item(snapshot),
         valid_from=snapshot.period.valid_from,
         valid_to=snapshot.period.valid_to,
         recorded_at=snapshot.updated_at.value.astimezone(UTC),
@@ -89,20 +77,16 @@ def to_store_history_item(
     )
 
 
-def to_operator_assignment_item(
-    assignment: StoreOperatorAssignment,
-    *,
-    revision: StoreOperatorAssignmentRevision | None = None,
-) -> StoreOperatorAssignmentItem:
-    """StoreOperatorAssignment を StoreOperatorAssignmentItem DTO へ変換する。"""
-    target = revision if revision is not None else assignment.current
-    return StoreOperatorAssignmentItem(
-        id=assignment.id.value,
-        store_id=assignment.store_id.value,
-        operator_corporation_id=assignment.operator_corporation_id.value,
-        valid_from=target.period.valid_from,
-        valid_to=target.period.valid_to,
-        evidence=target.evidence.value if target.evidence is not None else None,
-        recorded_at=target.recorded_at.value.astimezone(UTC),
-        recorded_by=target.recorded_by,
+def to_store_corporation_period_item(
+    period: StoreCorporationPeriod,
+) -> StoreCorporationPeriodItem:
+    """StoreCorporationPeriod を StoreCorporationPeriodItem DTO へ変換する。"""
+    return StoreCorporationPeriodItem(
+        store_id=period.store_id.value,
+        corporation_id=period.corporation_id.value,
+        valid_from=period.period.valid_from,
+        valid_to=period.period.valid_to,
+        evidence=period.evidence.value if period.evidence is not None else None,
+        recorded_at=period.recorded_at.value.astimezone(UTC),
+        recorded_by=period.recorded_by,
     )

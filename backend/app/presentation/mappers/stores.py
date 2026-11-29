@@ -9,21 +9,21 @@ from app.application.store.contracts import (
     RegisterStoreInput,
     RenameStoreInput,
     StoreBusinessStatusLiteral,
+    StoreCorporationPeriodItem,
     StoreHistoryItem,
     StoreItem,
     StoreListResult,
-    StoreOperatorAssignmentItem,
     StoreSystemInputStatusLiteral,
-    TransferStoreOperatorInput,
+    TransferStoreCorporationInput,
 )
 from app.presentation.dto.stores import (
     StoreBusinessStatusChangeRequest,
     StoreBusinessStatusDto,
+    StoreCorporationPeriodResponse,
+    StoreCorporationTransferRequest,
     StoreCreateRequest,
     StoreHistoryResponse,
     StoreListResponse,
-    StoreOperatorAssignmentResponse,
-    StoreOperatorTransferRequest,
     StoreRenameRequest,
     StoreResponse,
     StoreSystemInputStatusChangeRequest,
@@ -37,7 +37,7 @@ def to_register_store_input(
     """店舗登録リクエスト DTO をアプリケーション入力へ変換する。"""
     return RegisterStoreInput(
         name=dto.name,
-        operator_corporation_id=dto.operator_corporation_id,
+        corporation_id=dto.corporation_id,
         business_status=dto.business_status,
         system_input_status=dto.system_input_status,
         effective_from=dto.effective_from,
@@ -82,12 +82,12 @@ def to_change_system_input_status_input(
     )
 
 
-def to_transfer_operator_input(
-    dto: StoreOperatorTransferRequest, *, recorded_by: str | None = None
-) -> TransferStoreOperatorInput:
-    """開設者切替リクエスト DTO をアプリケーション入力へ変換する。"""
-    return TransferStoreOperatorInput(
-        operator_corporation_id=dto.operator_corporation_id,
+def to_transfer_corporation_input(
+    dto: StoreCorporationTransferRequest, *, recorded_by: str | None = None
+) -> TransferStoreCorporationInput:
+    """所属法人切替リクエスト DTO をアプリケーション入力へ変換する。"""
+    return TransferStoreCorporationInput(
+        corporation_id=dto.corporation_id,
         effective_date=dto.effective_date,
         evidence=dto.evidence,
         recorded_by=recorded_by,
@@ -96,14 +96,14 @@ def to_transfer_operator_input(
 
 def to_list_stores_query(
     *,
-    operator_corporation_id: str | None = None,
+    corporation_id: str | None = None,
     business_status: StoreBusinessStatusDto | None = None,
     q: str | None = None,
 ) -> ListStoresQuery:
     """クエリパラメータを店舗検索入力へ変換する。"""
     cleaned_q = q.strip() if q is not None and q.strip() else None
     return ListStoresQuery(
-        operator_corporation_id=operator_corporation_id,
+        corporation_id=corporation_id,
         business_status=cast(StoreBusinessStatusLiteral | None, business_status),
         query=cleaned_q,
     )
@@ -113,12 +113,12 @@ def to_store_response(item: StoreItem) -> StoreResponse:
     """StoreItem を公開レスポンス DTO へ変換する。"""
     return StoreResponse(
         id=item.id,
+        corporation_id=item.corporation_id,
         name=item.name,
         business_status=cast(StoreBusinessStatusDto, item.business_status),
         system_input_status=cast(StoreSystemInputStatusDto, item.system_input_status),
         created_at=item.created_at,
         updated_at=item.updated_at,
-        current_operator_corporation_id=item.current_operator_corporation_id,
         valid_from=item.valid_from,
         valid_to=item.valid_to,
     )
@@ -145,14 +145,13 @@ def to_store_history_response(item: StoreHistoryItem) -> StoreHistoryResponse:
     )
 
 
-def to_operator_assignment_response(
-    item: StoreOperatorAssignmentItem,
-) -> StoreOperatorAssignmentResponse:
-    """StoreOperatorAssignmentItem を開設者関係レスポンス DTO へ変換する。"""
-    return StoreOperatorAssignmentResponse(
-        id=item.id,
+def to_store_corporation_period_response(
+    item: StoreCorporationPeriodItem,
+) -> StoreCorporationPeriodResponse:
+    """StoreCorporationPeriodItem を所属法人履歴レスポンス DTO へ変換する。"""
+    return StoreCorporationPeriodResponse(
         store_id=item.store_id,
-        operator_corporation_id=item.operator_corporation_id,
+        corporation_id=item.corporation_id,
         valid_from=item.valid_from,
         valid_to=item.valid_to,
         evidence=item.evidence,
@@ -166,11 +165,11 @@ __all__ = [
     "to_change_business_status_input",
     "to_change_system_input_status_input",
     "to_list_stores_query",
-    "to_operator_assignment_response",
     "to_register_store_input",
     "to_rename_store_input",
+    "to_store_corporation_period_response",
     "to_store_history_response",
     "to_store_list_response",
     "to_store_response",
-    "to_transfer_operator_input",
+    "to_transfer_corporation_input",
 ]

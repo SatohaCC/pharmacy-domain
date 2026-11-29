@@ -724,7 +724,7 @@ export interface paths {
       parameters: {
         query: {
           business_status?: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed" | null;
-          operator_corporation_id?: string | null;
+          corporation_id?: string | null;
           q?: string | null;
         };
       };
@@ -877,6 +877,92 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/corporation": {
+    patch: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreCorporationTransferRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/corporations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StoreCorporationPeriodResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/history": {
     get: {
       parameters: {
@@ -929,92 +1015,6 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["StoreResponse"];
-          };
-        };
-        401: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        403: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        404: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        409: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        422: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-      };
-    };
-  };
-  "/api/stores/{store_id}/operators": {
-    get: {
-      parameters: {
-        query: {
-          as_of?: string | null;
-          recorded_as_of?: string | null;
-        };
-        path: {
-          store_id: string;
-        };
-      };
-      responses: {
-        200: {
-          content: {
-            "application/json": Array<components["schemas"]["StoreOperatorAssignmentResponse"]>;
-          };
-        };
-        401: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        403: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        404: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-        422: {
-          content: {
-            "application/json": components["schemas"]["ErrorResponse"];
-          };
-        };
-      };
-    };
-  };
-  "/api/stores/{store_id}/operators/transfer": {
-    post: {
-      parameters: {
-        path: {
-          store_id: string;
-        };
-      };
-      requestBody: {
-        content: {
-          "application/json": components["schemas"]["StoreOperatorTransferRequest"];
-        };
-      };
-      responses: {
-        200: {
-          content: {
-            "application/json": components["schemas"]["StoreOperatorAssignmentResponse"];
           };
         };
         401: {
@@ -1323,12 +1323,26 @@ export interface components {
       effective_date?: string | null;
       evidence?: string | null;
     };
+    StoreCorporationPeriodResponse: {
+      corporation_id: string;
+      evidence?: string | null;
+      recorded_at: string;
+      recorded_by?: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    };
+    StoreCorporationTransferRequest: {
+      corporation_id: string;
+      effective_date?: string | null;
+      evidence?: string | null;
+    };
     StoreCreateRequest: {
       business_status?: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
+      corporation_id: string;
       effective_from?: string | null;
       evidence?: string | null;
       name: string;
-      operator_corporation_id: string;
       system_input_status?: "enabled" | "read_only";
     };
     StoreHistoryResponse: {
@@ -1344,21 +1358,6 @@ export interface components {
       items: Array<components["schemas"]["StoreResponse"]>;
       total: number;
     };
-    StoreOperatorAssignmentResponse: {
-      evidence?: string | null;
-      id: string;
-      operator_corporation_id: string;
-      recorded_at: string;
-      recorded_by?: string | null;
-      store_id: string;
-      valid_from: string;
-      valid_to: string | null;
-    };
-    StoreOperatorTransferRequest: {
-      effective_date?: string | null;
-      evidence?: string | null;
-      operator_corporation_id: string;
-    };
     StoreRenameRequest: {
       effective_date?: string | null;
       evidence?: string | null;
@@ -1366,8 +1365,8 @@ export interface components {
     };
     StoreResponse: {
       business_status: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
+      corporation_id: string;
       created_at: string;
-      current_operator_corporation_id?: string | null;
       id: string;
       name: string;
       system_input_status: "enabled" | "read_only";
