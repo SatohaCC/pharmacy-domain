@@ -139,7 +139,7 @@ _STATUS_CHANGE_KINDS: dict[CorporationStatus, CorporationChangeKind | None] = {
 def _validate_status_change_kinds(
     mapping: Mapping[CorporationStatus, CorporationChangeKind | None],
 ) -> None:
-    missing = [status for status in CorporationStatus if status not in mapping]
+    missing = set(CorporationStatus) - set(mapping)
     if missing:
         names = ", ".join(sorted(status.value for status in missing))
         raise ValueError(f"CorporationStatus に対応する履歴種別が未定義です: {names}")
