@@ -27,10 +27,10 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import (
-    InvalidOperatorCorporationStatusError,
+    InvalidStoreCorporationStatusError,
     InvalidStoreUpdateError,
+    StoreCorporationNotFoundError,
     StoreNotFoundError,
-    StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
@@ -66,7 +66,7 @@ def _next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> Awa
     )
 
 
-def _require_operator_corporation(
+def _require_store_corporation(
     uow: StoreUnitOfWork,
     corporation_id: CorporationId,
     *,
@@ -74,9 +74,9 @@ def _require_operator_corporation(
 ) -> None:
     status = uow.corporation_lookup.get_status(corporation_id.value)
     if status is None:
-        raise StoreOperatorCorporationNotFoundError(corporation_id.value)
+        raise StoreCorporationNotFoundError(corporation_id.value)
     if require_active and status != "active":
-        raise InvalidOperatorCorporationStatusError(
+        raise InvalidStoreCorporationStatusError(
             "新規開設または切替先の所属法人は存続状態（active）である必要があります。",
             details={"corporation_id": corporation_id.value, "status": status},
         )
@@ -132,7 +132,7 @@ class StoreCommandService:
             )
             event = store.register(effective_from=effective_from)
             with self._uow_factory() as uow:
-                _require_operator_corporation(
+                _require_store_corporation(
                     uow,
                     corporation_id,
                     require_active=(business_status == StoreBusinessStatus.PREPARING),
@@ -312,7 +312,7 @@ class StoreCommandService:
                 store = uow.stores.get(target_id)
                 if store is None:
                     raise StoreNotFoundError(store_id)
-                _require_operator_corporation(uow, new_corporation_id, require_active=True)
+                _require_store_corporation(uow, new_corporation_id, require_active=True)
                 recorded_at = _next_recorded_at(AwareDatetime(now_raw), store.updated_at)
                 effective_store = _require_store_at(uow, target_id, effective_date)
                 event = effective_store.transfer_corporation(

@@ -27,6 +27,7 @@ import {
 import { StoreDetailTabs } from "./StoreDetailTabs";
 import { StoreCreateForm, StoreEditForm } from "./StoreForms";
 import { StoreList } from "./StoreList";
+import { storesStyles as s } from "./Stores.styles";
 import type { StoreEditAction } from "./store-model";
 import { useRedirectOnSessionExpiry } from "./useStoreSession";
 
@@ -267,13 +268,17 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
           id: store.corporation_id,
           name:
             choices.find((item) => item.value === store.corporation_id)?.label ??
-            "開設者名を取得できませんでした",
+            "所属法人名を取得できませんでした",
         }}
         editPanels={{
-          settings: editPanel("settings"),
+          settings: (
+            <div {...stylex.props(s.form)}>
+              {editPanel("settings")}
+              {editPanel("brand")}
+            </div>
+          ),
           corporation: editPanel("corporation"),
           location: editPanel("location"),
-          brand: editPanel("brand"),
         }}
       />
     </>

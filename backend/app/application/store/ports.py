@@ -22,7 +22,7 @@ from app.domain.store.repositories import (
 from app.domain.store.value_objects import StoreBrandAssignmentRevision, StoreLocationRevision
 
 
-class OperatorCorporationLookup(Protocol):
+class StoreCorporationLookup(Protocol):
     """所属法人の存在と存続状態を照会する読み取り専用ポート。"""
 
     def get_status(self, corporation_id: str) -> str | None:
@@ -57,7 +57,7 @@ class StoreUnitOfWork(Protocol):
     def brand_catalog(self) -> CorporationStoreBrandRepository: ...
 
     @property
-    def corporation_lookup(self) -> OperatorCorporationLookup:
+    def corporation_lookup(self) -> StoreCorporationLookup:
         """同一トランザクション内の所属法人照会ポートを返す。"""
         ...
 

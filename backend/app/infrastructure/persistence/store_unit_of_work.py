@@ -31,7 +31,7 @@ from app.infrastructure.persistence.store_operation_repository import (
     SqlAlchemyStoreOperationRepository,
 )
 from app.infrastructure.persistence.store_repository import (
-    SqlAlchemyOperatorCorporationLookup,
+    SqlAlchemyStoreCorporationLookup,
     SqlAlchemyStoreRepository,
 )
 
@@ -46,7 +46,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._committed = False
         self._audit_context = AuditContext()
         self._stores: SqlAlchemyStoreRepository
-        self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
+        self._corporation_lookup: SqlAlchemyStoreCorporationLookup
         self._locations: SqlAlchemyStoreLocationRepository
         self._brands: SqlAlchemyStoreBrandAssignmentRepository
         self._brand_catalog: SqlAlchemyCorporationStoreBrandRepository
@@ -60,7 +60,7 @@ class SqlAlchemyStoreUnitOfWork:
         return self._stores
 
     @property
-    def corporation_lookup(self) -> SqlAlchemyOperatorCorporationLookup:
+    def corporation_lookup(self) -> SqlAlchemyStoreCorporationLookup:
         """同一トランザクション内の所属法人照会ポートを返す。"""
         return self._corporation_lookup
 
@@ -111,7 +111,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._committed = False
         self._audit_context = AuditContext()
         self._stores = SqlAlchemyStoreRepository(connection, self._audit_context)
-        self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
+        self._corporation_lookup = SqlAlchemyStoreCorporationLookup(connection)
         self._locations = SqlAlchemyStoreLocationRepository(connection, self._audit_context)
         self._brands = SqlAlchemyStoreBrandAssignmentRepository(connection, self._audit_context)
         self._brand_catalog = SqlAlchemyCorporationStoreBrandRepository(connection)

@@ -68,7 +68,7 @@ export function StoreDetailTabs({
   storeId: string;
   userId: string;
   storeName: string;
-  editPanels: Record<"settings" | "corporation" | "location" | "brand", ReactNode>;
+  editPanels: Record<"settings" | "corporation" | "location", ReactNode>;
   operator: { id: string; name: string };
 }) {
   const today = formatBusinessDateInTokyo();
@@ -210,7 +210,7 @@ export function StoreDetailTabs({
         href={`/vendor/corporations/${encodeURIComponent(operator.id)}/edit`}
         {...stylex.props(s.link)}
       >
-        開設者の管理に戻る
+        所属法人の管理に戻る
       </Link>
       <h2 {...stylex.props(layout.panelHeading)}>{storeName}</h2>
       {mutation.errorMessage && <Alert tone="error">{mutation.errorMessage}</Alert>}
@@ -235,8 +235,7 @@ export function StoreDetailTabs({
           { value: "basic", label: "基本情報", content: operationPanel("hours") },
           { value: "settings", label: "店舗設定", content: editPanels.settings },
           { value: "location", label: "所在地", content: editPanels.location },
-          { value: "brand", label: "屋号", content: editPanels.brand },
-          { value: "corporation", label: "開設者", content: editPanels.corporation },
+          { value: "corporation", label: "所属法人", content: editPanels.corporation },
           { value: "postings", label: "掲示・ウェブ掲載", content: operationPanel("postings") },
           {
             value: "licenses",

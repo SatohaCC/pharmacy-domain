@@ -1,4 +1,4 @@
-"""SQLAlchemy を用いた StoreRepository / OperatorCorporationLookup 実装。"""
+"""SQLAlchemy を用いた StoreRepository / StoreCorporationLookup 実装。"""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -279,7 +279,7 @@ def load_store_history(
     )
 
 
-class SqlAlchemyOperatorCorporationLookup:
+class SqlAlchemyStoreCorporationLookup:
     """同一接続上で所属法人の存続状態を照会する実装。"""
 
     def __init__(self, connection: Connection) -> None:
