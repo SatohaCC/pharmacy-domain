@@ -30,17 +30,22 @@ export function FormErrorAlert({
     if (!(form instanceof HTMLFormElement)) return;
     const fieldName = error?.details?.field;
     const namedField = typeof fieldName === "string" ? form.elements.namedItem(fieldName) : null;
-    if (namedField instanceof HTMLElement && !namedField.matches(":disabled")) {
-      namedField.focus();
-      return;
-    }
     const field =
-      form.querySelector<HTMLElement>(
-        ':is(input, textarea, select, button)[aria-invalid="true"]:not([disabled])',
-      ) ??
-      form.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([disabled]), textarea:not([disabled])',
-      );
+      namedField instanceof HTMLElement && !namedField.matches(":disabled")
+        ? namedField
+        : (form.querySelector<HTMLElement>(
+            ':is(input, textarea, select, button)[aria-invalid="true"]:not([disabled])',
+          ) ??
+          form.querySelector<HTMLElement>(
+            'input:not([type="hidden"]):not([disabled]), textarea:not([disabled])',
+          ));
+    for (
+      let details = field?.closest<HTMLDetailsElement>("details");
+      details;
+      details = details.parentElement?.closest<HTMLDetailsElement>("details")
+    ) {
+      details.open = true;
+    }
     field?.focus();
   }
 
