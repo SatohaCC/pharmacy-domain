@@ -544,3 +544,80 @@ class StoreOperationQueryPort(Protocol):
     def classify_hours_at(
         self, store_id: str, *, at: datetime, recorded_as_of: datetime | None
     ) -> StoreDayHoursView | None: ...
+
+
+type FacilityLicenseKindValue = Literal[
+    "pharmacy_opening", "narcotics_retail", "store_sales", "other"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterFacilityLicenseInput:
+    """登録する行政許可世代の情報。"""
+
+    kind: FacilityLicenseKindValue
+    holder: str
+    issuer: str
+    number: str
+    valid_from: date
+    valid_to: date | None
+    expires_on: date | None
+    confirmed: bool
+    predecessor_id: str | None
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class FacilityLicenseItem:
+    """指定記録時点で復元された行政許可世代。"""
+
+    id: str
+    store_id: str
+    kind: FacilityLicenseKindValue
+    holder: str
+    issuer: str
+    number: str
+    valid_from: date
+    valid_to: date | None
+    expires_on: date | None
+    confirmed: bool
+    predecessor_id: str | None
+    recorded_at: datetime
+    evidence: str | None
+    recorded_by: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class NarcoticsRetailLicenseCheck:
+    """麻薬調剤および摘要欄記載の許可判定。"""
+
+    as_of: date
+    allowed: bool
+    license_number: str | None
+
+
+class FacilityLicensePort(Protocol):
+    """店舗の行政許可管理と時点照会の公開契約。"""
+
+    def register_facility_license(
+        self, store_id: str, data: RegisterFacilityLicenseInput
+    ) -> FacilityLicenseItem: ...
+
+    def confirm_facility_license(
+        self,
+        store_id: str,
+        license_id: str,
+        *,
+        confirmed: bool,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> FacilityLicenseItem: ...
+
+    def list_facility_licenses(
+        self, store_id: str, *, as_of: date | None, recorded_as_of: datetime | None
+    ) -> tuple[FacilityLicenseItem, ...]: ...
+
+    def check_narcotics_retail_license(
+        self, store_id: str, *, as_of: date, recorded_as_of: datetime | None
+    ) -> NarcoticsRetailLicenseCheck: ...
