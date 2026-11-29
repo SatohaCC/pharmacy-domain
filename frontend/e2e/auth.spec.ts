@@ -382,6 +382,36 @@ test.describe
       const storeId = new URL(page.url()).pathname.split("/").at(-2);
       await expect(page.getByRole("heading", { name: "ひかり薬局本店" })).toBeVisible();
 
+      await test.step("法人の店舗管理タブで自社の店舗だけを検索・編集できる", async () => {
+        await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
+        await page.getByRole("tab", { name: "変更履歴" }).click();
+        await expect(
+          page
+            .getByRole("tabpanel", { name: "変更履歴" })
+            .getByRole("heading", { name: "変更履歴タイムライン" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("navigation", { name: "ベンダーコンソール" }).getByRole("link", {
+            name: "店舗管理",
+          }),
+        ).toHaveCount(0);
+
+        await page.getByRole("tab", { name: "店舗管理" }).click();
+        const stores = page.getByRole("tabpanel", { name: "店舗管理" });
+        await expect(stores.getByRole("status")).toHaveText("1件");
+        await expect(stores.getByRole("rowheader", { name: "ひかり薬局本店" })).toBeVisible();
+        await expect(stores.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(0);
+
+        const search = stores.getByRole("searchbox", { name: "店舗名で検索" });
+        await search.fill("みどり");
+        await search.press("Enter");
+        await expect(stores.getByText("条件に一致する店舗がありません。")).toBeVisible();
+        await search.fill("ひかり");
+        await search.press("Enter");
+        await stores.getByRole("link", { name: "ひかり薬局本店を編集" }).click();
+        await page.waitForURL(`**/vendor/stores/${storeId}/edit`);
+      });
+
       await expect(page.getByRole("textbox", { name: "電話番号" })).toBeVisible();
       await expect(page.getByRole("form", { name: "開設者" })).toHaveCount(0);
       await page.getByRole("tab", { name: "店舗設定" }).click();

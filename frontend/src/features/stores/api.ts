@@ -36,10 +36,10 @@ const parseStore = (data: unknown) => parseZodResponse(storeSchema, data);
 const parseLocation = (data: unknown) => parseZodResponse(locationSchema, data);
 const parseBrand = (data: unknown) => parseZodResponse(brandSchema, data);
 
-export function fetchStores(q: string, signal: AbortSignal) {
+export function fetchStores(q: string, signal: AbortSignal, corporationId?: string) {
   return authApiRequest("/api/stores", {
     method: "get",
-    query: { q: q || undefined },
+    query: { corporation_id: corporationId, q: q || undefined },
     signal,
     parse: (data) => parseZodResponse(storeListSchema, data),
   });

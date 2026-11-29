@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
+import { useId } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
@@ -11,6 +12,7 @@ import { storesStyles as s } from "./Stores.styles";
 import { businessStatusLabels, type Store } from "./store-model";
 
 interface StoreListProps {
+  embedded?: boolean;
   stores: readonly Store[];
   total: number;
   loading: boolean;
@@ -19,12 +21,22 @@ interface StoreListProps {
   onRetry: () => void;
 }
 
-export function StoreList({ stores, total, loading, error, onSearch, onRetry }: StoreListProps) {
+export function StoreList({
+  embedded = false,
+  stores,
+  total,
+  loading,
+  error,
+  onSearch,
+  onRetry,
+}: StoreListProps) {
+  const headingId = useId();
+  const Heading = embedded ? "h3" : "h2";
   return (
-    <section aria-labelledby="store-list-heading" {...stylex.props(layout.panel)}>
-      <h2 id="store-list-heading" {...stylex.props(layout.panelHeading)}>
+    <section aria-labelledby={headingId} {...stylex.props(embedded ? s.form : layout.panel)}>
+      <Heading id={headingId} {...stylex.props(embedded ? s.heading : layout.panelHeading)}>
         店舗一覧
-      </h2>
+      </Heading>
       <form
         {...stylex.props(s.row)}
         onSubmit={(event) => {

@@ -28,6 +28,7 @@ export interface VendorConsoleHeaderProps {
   currentUser: AuthUser;
   isLoggingOut: boolean;
   onLogout: () => void;
+  showStoresLink?: boolean;
 }
 
 /** ベンダーコンソール共通ヘッダーおよびセクション切り替えナビゲーション。 */
@@ -37,6 +38,7 @@ export function VendorConsoleHeader({
   currentUser,
   isLoggingOut,
   onLogout,
+  showStoresLink = true,
 }: VendorConsoleHeaderProps) {
   return (
     <header {...stylex.props(s.topBar)}>
@@ -78,13 +80,15 @@ export function VendorConsoleHeader({
         >
           法人間関係
         </Link>
-        <Link
-          href="/vendor/stores"
-          aria-current={activeSection === "stores" ? "page" : undefined}
-          {...stylex.props(s.navLink, activeSection === "stores" && s.navLinkActive)}
-        >
-          店舗管理
-        </Link>
+        {showStoresLink && (
+          <Link
+            href="/vendor/stores"
+            aria-current={activeSection === "stores" ? "page" : undefined}
+            {...stylex.props(s.navLink, activeSection === "stores" && s.navLinkActive)}
+          >
+            店舗管理
+          </Link>
+        )}
         <Link
           href="/vendor/users"
           aria-current={activeSection === "users" ? "page" : undefined}

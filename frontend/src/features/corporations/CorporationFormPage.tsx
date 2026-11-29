@@ -118,6 +118,7 @@ export interface CorporationFormPageProps {
   currentUser: AuthUser;
   initialCorporation?: Corporation;
   brandManagement?: ReactNode;
+  storeManagement?: ReactNode;
   isSubmitting: boolean;
   submitErrorMessage: string | null;
   submitUserFacingError: ApiUserFacingError | null;
@@ -181,6 +182,7 @@ export function CorporationFormPage({
   currentUser,
   initialCorporation,
   brandManagement,
+  storeManagement,
   isSubmitting,
   submitErrorMessage,
   submitUserFacingError,
@@ -656,6 +658,9 @@ export function CorporationFormPage({
                 <p {...stylex.props(s.sectionDescription)}>履歴機能は利用できません。</p>
               ),
           },
+          ...(storeManagement
+            ? [{ value: "stores", label: "店舗管理", content: storeManagement }]
+            : []),
           {
             value: "operations",
             label: "利用状態・解散/合併",
@@ -780,6 +785,7 @@ export function CorporationFormPage({
           title={pageTitle}
           activeSection="corporations"
           currentUser={currentUser}
+          showStoresLink={!isEdit}
           isLoggingOut={isLoggingOut}
           onLogout={onLogout}
         />
