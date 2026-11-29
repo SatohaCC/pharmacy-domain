@@ -17,7 +17,6 @@ from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
-    CorporationEvidence,
     CorporationName,
     RepresentativeName,
 )
@@ -48,7 +47,6 @@ __all__ = [
     "Corporation",
     "CorporationCategory",
     "CorporationChangeKind",
-    "CorporationEvidence",
     "CorporationId",
     "CorporationName",
     "CorporationNotFoundError",

@@ -9,7 +9,6 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
-    CorporationEvidence,
     CorporationName,
     RepresentativeName,
 )
@@ -175,9 +174,7 @@ class CorporationRevision:
     recorded_at: AwareDatetime
     kind: CorporationChangeKind
     representative_name: RepresentativeName | None = None
-    evidence: CorporationEvidence | None = None
     surviving_corporation_id: CorporationId | None = None
-    recorded_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,10 +193,9 @@ class CorporationSnapshot:
     created_at: AwareDatetime
     updated_at: AwareDatetime
     recorded_at: AwareDatetime
+    source_recorded_at: AwareDatetime
     kind: CorporationChangeKind
-    evidence: CorporationEvidence | None = None
     surviving_corporation_id: CorporationId | None = None
-    recorded_by: str | None = None
 
 
 class CorporateRelationType(StrEnum):
@@ -212,9 +208,7 @@ class CorporateRelationType(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class CorporateRelationRevision:
-    """関係の適用期間・根拠を、システム記録日時ごとに保持する。"""
+    """関係の適用期間を、システム記録日時ごとに保持する。"""
 
     period: EffectiveDateRange
-    evidence: CorporationEvidence
     recorded_at: AwareDatetime
-    recorded_by: str | None = None

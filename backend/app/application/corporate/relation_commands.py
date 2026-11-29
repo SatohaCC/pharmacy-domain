@@ -10,6 +10,7 @@ from app.application.corporate.contracts import (
 )
 from app.application.corporate.ports import CorporateRelationUnitOfWorkFactory
 from app.application.corporate.relation_mappers import to_relation_item
+from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.corporate import (
@@ -18,7 +19,6 @@ from app.domain.corporate import (
     CorporateRelationNotFoundError,
     CorporateRelationRevision,
     CorporateRelationType,
-    CorporationEvidence,
     CorporationId,
     CorporationNotFoundError,
     validate_corporate_relation,
@@ -61,7 +61,8 @@ class CorporateRelationCommandService:
             target = CorporationId.parse(data.target_corporation_id)
             period = EffectiveDateRange(data.valid_from, data.valid_to)
             kind = _parse_relation_type(data.relation_type)
-            evidence = CorporationEvidence.parse(data.evidence)
+            evidence = normalize_evidence(data.evidence, required=True)
+            audit = AuditMetadata(evidence=evidence, recorded_by=data.recorded_by)
             with self._uow_factory() as uow:
                 relation = CorporateRelation(
                     CorporateRelationId(self._id_generator.new_id()),
@@ -71,27 +72,30 @@ class CorporateRelationCommandService:
                     (
                         CorporateRelationRevision(
                             period,
-                            evidence,
                             AwareDatetime(self._clock.now()),
-                            recorded_by=data.recorded_by,
                         ),
                     ),
                 )
                 if uow.corporations.get(source) is None or uow.corporations.get(target) is None:
                     raise CorporationNotFoundError()
                 validate_corporate_relation(relation, uow.relations.list_overlapping(period))
+                uow.set_audit(audit)
                 uow.relations.add(relation)
                 uow.commit()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return to_relation_item(relation, relation.current)
+        return to_relation_item(relation, relation.current, audit=audit)
 
     def correct_relation(
         self, relation_id: str, data: CorrectCorporateRelationInput
     ) -> CorporateRelationItem:
         """訂正した期間で関係制約を検証する。"""
 
-        def correct(relation: CorporateRelation, now: AwareDatetime) -> CorporateRelation:
+        def correct(
+            relation: CorporateRelation,
+            now: AwareDatetime,
+            previous_audit: AuditMetadata,
+        ) -> tuple[CorporateRelation, AuditMetadata]:
             old = relation.current
             values = {
                 "valid_from": data.valid_from,
@@ -117,18 +121,12 @@ class CorporateRelationCommandService:
                 data.valid_to if "valid_to" in fields else old.period.valid_to,
             )
             evidence = (
-                CorporationEvidence.parse(data.evidence)
-                if "evidence" in fields and data.evidence is not None
-                else old.evidence
+                normalize_evidence(data.evidence, required=True)
+                if "evidence" in fields
+                else previous_audit.evidence
             )
-            return relation.correct(
-                CorporateRelationRevision(
-                    period,
-                    evidence,
-                    now,
-                    recorded_by=data.recorded_by,
-                )
-            )
+            next_audit = AuditMetadata(evidence=evidence, recorded_by=data.recorded_by)
+            return relation.correct(CorporateRelationRevision(period, now)), next_audit
 
         return self._update(relation_id, correct)
 
@@ -142,15 +140,19 @@ class CorporateRelationCommandService:
         """最新の関係を切替日で終了する。"""
         return self._update(
             relation_id,
-            lambda relation, now: relation.end(
-                end_date=end_date, recorded_at=now, recorded_by=recorded_by
+            lambda relation, now, previous_audit: (
+                relation.end(end_date=end_date, recorded_at=now),
+                AuditMetadata(evidence=previous_audit.evidence, recorded_by=recorded_by),
             ),
         )
 
     def _update(
         self,
         relation_id: str,
-        edit: Callable[[CorporateRelation, AwareDatetime], CorporateRelation],
+        edit: Callable[
+            [CorporateRelation, AwareDatetime, AuditMetadata],
+            tuple[CorporateRelation, AuditMetadata],
+        ],
     ) -> CorporateRelationItem:
         try:
             parsed_id = CorporateRelationId.parse(relation_id)
@@ -158,16 +160,18 @@ class CorporateRelationCommandService:
                 relation = uow.relations.get(parsed_id)
                 if relation is None:
                     raise CorporateRelationNotFoundError()
+                previous_audit = uow.latest_relation_audit(parsed_id) or AuditMetadata()
                 now = AwareDatetime(self._clock.now()).value.astimezone(UTC)
                 previous = relation.current.recorded_at.value.astimezone(UTC)
                 # 同じ時刻に続いた操作も保存順に並べられる時刻を設定する。
                 if now <= previous:
                     now = previous + timedelta(microseconds=1)
-                updated = edit(relation, AwareDatetime(now))
+                updated, next_audit = edit(relation, AwareDatetime(now), previous_audit)
                 period = updated.current.period
                 validate_corporate_relation(updated, uow.relations.list_overlapping(period))
+                uow.set_audit(next_audit)
                 uow.relations.save(updated)
                 uow.commit()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return to_relation_item(updated, updated.current)
+        return to_relation_item(updated, updated.current, audit=next_audit)

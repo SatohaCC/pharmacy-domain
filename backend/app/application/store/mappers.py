@@ -2,6 +2,7 @@
 
 from datetime import UTC
 
+from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationError, StateImpact
 from app.application.store.contracts import (
@@ -64,7 +65,11 @@ def to_store_item(snapshot: StoreSnapshot) -> StoreItem:
     )
 
 
-def to_store_history_item(snapshot: StoreSnapshot) -> StoreHistoryItem:
+def to_store_history_item(
+    snapshot: StoreSnapshot,
+    *,
+    audit: AuditMetadata = EMPTY_AUDIT,
+) -> StoreHistoryItem:
     """StoreSnapshot を StoreHistoryItem DTO へ変換する。"""
     return StoreHistoryItem(
         store=to_store_item(snapshot),
@@ -72,13 +77,15 @@ def to_store_history_item(snapshot: StoreSnapshot) -> StoreHistoryItem:
         valid_to=snapshot.period.valid_to,
         recorded_at=snapshot.updated_at.value.astimezone(UTC),
         kind=snapshot.kind.value,
-        evidence=snapshot.evidence.value if snapshot.evidence is not None else None,
-        recorded_by=snapshot.recorded_by,
+        evidence=audit.evidence,
+        recorded_by=audit.recorded_by,
     )
 
 
 def to_store_corporation_period_item(
     period: StoreCorporationPeriod,
+    *,
+    audit: AuditMetadata = EMPTY_AUDIT,
 ) -> StoreCorporationPeriodItem:
     """StoreCorporationPeriod を StoreCorporationPeriodItem DTO へ変換する。"""
     return StoreCorporationPeriodItem(
@@ -86,7 +93,7 @@ def to_store_corporation_period_item(
         corporation_id=period.corporation_id.value,
         valid_from=period.period.valid_from,
         valid_to=period.period.valid_to,
-        evidence=period.evidence.value if period.evidence is not None else None,
+        evidence=audit.evidence,
         recorded_at=period.recorded_at.value.astimezone(UTC),
-        recorded_by=period.recorded_by,
+        recorded_by=audit.recorded_by,
     )

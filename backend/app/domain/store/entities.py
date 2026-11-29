@@ -12,7 +12,7 @@ from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreEvidence, StoreName
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
@@ -117,8 +117,6 @@ class PharmacyStore:
         system_input_status: StoreSystemInputStatus,
         effective_from: date,
         recorded_at: AwareDatetime,
-        evidence: StoreEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> PharmacyStore:
         """初期状態ルールを検証して新しい店舗集約を生成する。"""
         return cls(
@@ -131,8 +129,6 @@ class PharmacyStore:
                     system_input_status=system_input_status,
                     effective_date=effective_from,
                     recorded_at=recorded_at,
-                    evidence=evidence,
-                    recorded_by=recorded_by,
                 ),
             ),
         )
@@ -190,9 +186,8 @@ class PharmacyStore:
             period=EffectiveDateRange(start, end),
             created_at=recorded[0].recorded_at,
             updated_at=max(ev.recorded_at for _, ev in chosen),
+            event_recorded_at=latest_ev.recorded_at,
             kind=latest_ev.kind,
-            evidence=latest_ev.evidence,
-            recorded_by=latest_ev.recorded_by,
         )
 
     def current_snapshot(self, today: date) -> StoreSnapshot:
@@ -243,8 +238,6 @@ class PharmacyStore:
                     corporation_id=ev.corporation_id,
                     period=period,
                     recorded_at=ev.recorded_at,
-                    evidence=ev.evidence,
-                    recorded_by=ev.recorded_by,
                 )
             )
         return tuple(periods)
@@ -264,8 +257,6 @@ class PharmacyStore:
         *,
         effective_date: date,
         recorded_at: AwareDatetime,
-        evidence: StoreEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> PharmacyStore:
         """効力日時点の状態を検証し、名称変更イベントを追記した新しい集約を返す。"""
         base = self._require_snapshot_on(effective_date)
@@ -283,8 +274,6 @@ class PharmacyStore:
             name=name,
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return replace(self, events=(*self.events, event))
 
@@ -294,8 +283,6 @@ class PharmacyStore:
         *,
         effective_date: date,
         recorded_at: AwareDatetime,
-        evidence: StoreEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> PharmacyStore:
         """営業状態を遷移させる。システム入力状態は独立に維持する。"""
         if effective_date < self.registration_date:
@@ -329,8 +316,6 @@ class PharmacyStore:
             business_status=new_status,
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return replace(self, events=(*self.events, event))
 
@@ -340,8 +325,6 @@ class PharmacyStore:
         *,
         effective_date: date,
         recorded_at: AwareDatetime,
-        evidence: StoreEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> PharmacyStore:
         """システム入力状態を変更する。営業状態とは独立に切り替えられる。"""
         base = self._require_snapshot_on(effective_date)
@@ -354,8 +337,6 @@ class PharmacyStore:
             system_input_status=new_status,
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return replace(self, events=(*self.events, event))
 
@@ -365,8 +346,6 @@ class PharmacyStore:
         *,
         effective_date: date,
         recorded_at: AwareDatetime,
-        evidence: StoreEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> PharmacyStore:
         """切替日 effective_date で所属法人（開設者）を切り替えるイベントを追記する。"""
         if effective_date < self.registration_date:
@@ -392,7 +371,5 @@ class PharmacyStore:
             corporation_id=new_corporation_id,
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return replace(self, events=(*self.events, event))

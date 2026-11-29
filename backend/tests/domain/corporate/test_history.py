@@ -8,7 +8,7 @@ import pytest
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import InvalidCorporationTransitionError
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.primitives import CorporateAddress, CorporationEvidence, CorporationName
+from app.domain.corporate.primitives import CorporateAddress, CorporationName
 from app.domain.corporate.value_objects import (
     CorporationCategory,
     CorporationChangeKind,
@@ -38,7 +38,6 @@ def test_later_bounded_correction_only_changes_its_visible_interval() -> None:
     corrected_corp = corp.correct_history(
         as_of=correction_start,
         recorded_at=correction_time,
-        evidence=CorporationEvidence("登記訂正"),
         name=CorporationName("訂正した名称"),
         valid_from=correction_start,
         valid_to=correction_end,
@@ -87,11 +86,9 @@ def test_change_status_records_aligned_corporation_and_history_snapshot(
         target_status,
         effective_date=effective_date,
         recorded_at=transition_time,
-        evidence=CorporationEvidence("登記簿を確認"),
         surviving_corporation_id=(
             CorporationId("corp-2") if target_status == CorporationStatus.MERGED_OUT else None
         ),
-        recorded_by="user-1",
     )
 
     assert updated.status == target_status
@@ -152,6 +149,5 @@ def test_status_change_kind_mapping_validation_and_change_kind_requirements() ->
             CorporationStatus.ACTIVE,
             effective_date=date(2025, 2, 1),
             recorded_at=AwareDatetime(datetime(2026, 2, 1, tzinfo=UTC)),
-            evidence=None,
             surviving_corporation_id=None,
         )

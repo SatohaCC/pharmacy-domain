@@ -5,6 +5,7 @@ from types import TracebackType
 
 import pytest
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import (
     ApplicationNotFoundError,
     ApplicationValidationError,
@@ -83,6 +84,9 @@ class _FakeUoW:
 
     def rollback(self) -> None:
         pass
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        _ = audit
 
 
 def _build_service(

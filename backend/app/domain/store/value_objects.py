@@ -9,7 +9,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreEvidence, StoreName
+from app.domain.store.primitives import StoreName
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,8 +128,6 @@ class StoreRegistered:
     system_input_status: StoreSystemInputStatus
     effective_date: date
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -144,8 +142,6 @@ class StoreRenamed:
     name: StoreName
     effective_date: date
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -160,8 +156,6 @@ class StoreBusinessStatusChanged:
     business_status: StoreBusinessStatus
     effective_date: date
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -176,8 +170,6 @@ class StoreSystemInputStatusChanged:
     system_input_status: StoreSystemInputStatus
     effective_date: date
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -192,8 +184,6 @@ class StoreCorporationChanged:
     corporation_id: CorporationId
     effective_date: date
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
     @property
     def kind(self) -> StoreChangeKind:
@@ -222,9 +212,8 @@ class StoreSnapshot:
     period: EffectiveDateRange
     created_at: AwareDatetime
     updated_at: AwareDatetime
+    event_recorded_at: AwareDatetime
     kind: StoreChangeKind
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,5 +224,3 @@ class StoreCorporationPeriod:
     corporation_id: CorporationId
     period: EffectiveDateRange
     recorded_at: AwareDatetime
-    evidence: StoreEvidence | None = None
-    recorded_by: str | None = None

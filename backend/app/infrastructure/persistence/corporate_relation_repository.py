@@ -1,20 +1,21 @@
 """SQLAlchemy を用いて法人間関係と改訂を永続化する。"""
 
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import Connection, RowMapping, Select, func, insert, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationId,
     CorporateRelationRevision,
     CorporateRelationType,
-    CorporationEvidence,
     CorporationId,
 )
 from app.domain.foundation import AwareDatetime, DomainConflictError, EffectiveDateRange
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
     corporate_relation_revisions_table as revisions,
 )
@@ -26,11 +27,17 @@ def _stored_time(value: AwareDatetime) -> str:
 
 
 def _revision(row: RowMapping) -> CorporateRelationRevision:
-    recorded_by = row["recorded_by"]
     return CorporateRelationRevision(
         EffectiveDateRange(row["valid_from"], row["valid_to"]),
-        CorporationEvidence(row["evidence"]),
         AwareDatetime.parse(row["recorded_at"]),
+    )
+
+
+def _row_to_audit(row: RowMapping) -> tuple[datetime, AuditMetadata]:
+    recorded_by = row["recorded_by"]
+    recorded_at = AwareDatetime.parse(row["recorded_at"]).value.astimezone(UTC)
+    return recorded_at, AuditMetadata(
+        evidence=str(row["evidence"]),
         recorded_by=str(recorded_by) if recorded_by is not None else None,
     )
 
@@ -68,8 +75,13 @@ def _latest_revisions(cutoff: AwareDatetime | None = None) -> Select[Any]:
 class SqlAlchemyCorporateRelationRepository:
     """操作単位の SQL 接続を使い、関係の改訂を追記する。"""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        audit_context: AuditContext | None = None,
+    ) -> None:
         self._connection = connection
+        self._audit_context = audit_context or AuditContext()
 
     def add(self, relation: CorporateRelation) -> None:
         """関係と最初の改訂を永続化する。"""
@@ -91,6 +103,13 @@ class SqlAlchemyCorporateRelationRepository:
 
     def get(self, relation_id: CorporateRelationId) -> CorporateRelation | None:
         """識別子で、記録時刻で整列した関係の全履歴を取得する。"""
+        audited = self.get_with_audit(relation_id)
+        return audited.aggregate if audited is not None else None
+
+    def get_with_audit(
+        self, relation_id: CorporateRelationId
+    ) -> AuditedAggregate[CorporateRelation] | None:
+        """識別子で、記録時刻で整列した関係の全履歴と監査メタデータを取得する。"""
         statement = (
             select(relations, revisions)
             .join(revisions, revisions.c.relation_id == relations.c.id)
@@ -98,7 +117,31 @@ class SqlAlchemyCorporateRelationRepository:
             .order_by(revisions.c.recorded_at)
         )
         rows = self._connection.execute(statement).mappings().all()
-        return _relation(rows[0], tuple(_revision(row) for row in rows)) if rows else None
+        if not rows:
+            return None
+        relation = _relation(rows[0], tuple(_revision(row) for row in rows))
+        audit_by_recorded_at = dict(_row_to_audit(row) for row in rows)
+        return AuditedAggregate(
+            aggregate=relation,
+            audit_by_recorded_at=audit_by_recorded_at,
+        )
+
+    def latest_audit(self, relation_id: CorporateRelationId) -> AuditMetadata | None:
+        """関係の最新改訂に紐づく監査メタデータを返す。"""
+        statement = (
+            select(revisions.c.evidence, revisions.c.recorded_by)
+            .where(revisions.c.relation_id == relation_id.value)
+            .order_by(revisions.c.recorded_at.desc())
+            .limit(1)
+        )
+        row = self._connection.execute(statement).mappings().first()
+        if row is None:
+            return None
+        recorded_by = row["recorded_by"]
+        return AuditMetadata(
+            evidence=str(row["evidence"]),
+            recorded_by=str(recorded_by) if recorded_by is not None else None,
+        )
 
     def list_overlapping(self, period: EffectiveDateRange) -> tuple[CorporateRelation, ...]:
         """最新の改訂の中から候補と有効期間が重複する関係を読み取る。"""
@@ -117,6 +160,38 @@ class SqlAlchemyCorporateRelationRepository:
         relation_type: CorporateRelationType | None = None,
     ) -> tuple[CorporateRelation, ...]:
         """指定の記録時点から見た有効な関係を取得する。"""
+        statement = self._list_relations_statement(
+            corporation_id, as_of, recorded_as_of, relation_type
+        )
+        return self._list(statement)
+
+    def list_relations_with_audit(
+        self,
+        corporation_id: CorporationId | None,
+        as_of: date | None,
+        recorded_as_of: AwareDatetime | None,
+        relation_type: CorporateRelationType | None = None,
+    ) -> tuple[AuditedAggregate[CorporateRelation], ...]:
+        """指定の記録時点から見た有効な関係と監査メタデータを取得する。"""
+        statement = self._list_relations_statement(
+            corporation_id, as_of, recorded_as_of, relation_type
+        )
+        rows = self._connection.execute(statement.order_by(relations.c.id)).mappings()
+        return tuple(
+            AuditedAggregate(
+                aggregate=_relation(row, (_revision(row),)),
+                audit_by_recorded_at=dict([_row_to_audit(row)]),
+            )
+            for row in rows
+        )
+
+    def _list_relations_statement(
+        self,
+        corporation_id: CorporationId | None,
+        as_of: date | None,
+        recorded_as_of: AwareDatetime | None,
+        relation_type: CorporateRelationType | None,
+    ) -> Select[Any]:
         statement = _latest_revisions(recorded_as_of)
         if corporation_id is not None:
             statement = statement.where(
@@ -132,7 +207,7 @@ class SqlAlchemyCorporateRelationRepository:
             )
         if relation_type is not None:
             statement = statement.where(relations.c.relation_type == relation_type.value)
-        return self._list(statement)
+        return statement
 
     def save(self, relation: CorporateRelation) -> None:
         """最新の訂正・終了記録を追加する。"""
@@ -146,14 +221,15 @@ class SqlAlchemyCorporateRelationRepository:
     def _append(
         self, relation_id: CorporateRelationId, revision: CorporateRelationRevision
     ) -> None:
+        audit = self._audit_context.current
         self._connection.execute(
             insert(revisions).values(
                 relation_id=relation_id.value,
                 recorded_at=_stored_time(revision.recorded_at),
                 valid_from=revision.period.valid_from,
                 valid_to=revision.period.valid_to,
-                evidence=revision.evidence.value,
-                recorded_by=revision.recorded_by,
+                evidence=audit.evidence or "",
+                recorded_by=audit.recorded_by,
             )
         )
 

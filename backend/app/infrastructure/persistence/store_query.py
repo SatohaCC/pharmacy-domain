@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import sqlalchemy as sa
 from sqlalchemy import Engine, RowMapping, func, select, text
 
+from app.application.foundation.audit import AuditedAggregate
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.identifiers import StoreId
@@ -125,7 +126,7 @@ class SqlAlchemyStoreQueryGateway:
         )
         return StoreListResult(items=items, total=len(items))
 
-    def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
-        """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
+    def get_store_aggregate(self, store_id: StoreId) -> AuditedAggregate[PharmacyStore] | None:
+        """店舗が存在すれば集約と監査メタデータ、存在しなければ None を返す。"""
         with self._engine.connect() as connection:
-            return SqlAlchemyStoreRepository(connection).get(store_id)
+            return SqlAlchemyStoreRepository(connection).get_with_audit(store_id)

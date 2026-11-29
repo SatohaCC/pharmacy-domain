@@ -9,10 +9,8 @@ from app.domain.foundation.primitives import NonEmptyString, StringPrimitive
 
 _MAX_NAME_LENGTH = 200
 _MAX_ADDRESS_LENGTH = 500
-_MAX_EVIDENCE_LENGTH = 1000
 _CORPORATE_NUMBER_PATTERN = re.compile(r"[0-9]{13}")
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
-_MULTILINE_CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _require_str(value: object, *, label: str, field: str) -> str:
@@ -135,32 +133,3 @@ class CorporateAddress(StringPrimitive):
     def parse(cls, raw: str) -> Self:
         """外部入力文字列の前後空白を除去して CorporateAddress を生成する。"""
         return cls(_require_str(raw, label="所在地", field="address").strip())
-
-
-@dataclass(frozen=True, slots=True)
-class CorporationEvidence(NonEmptyString):
-    """法人および法人間関係の確認・変更に用いた事実や契約の根拠メモ。"""
-
-    def validate(self) -> None:
-        _require_str(self.value, label="根拠メモ", field="evidence")
-        if not self.value or self.value != self.value.strip():
-            raise DomainValidationError(
-                "根拠メモは空文字や前後の空白を指定できません。",
-                details={"field": "evidence"},
-            )
-        super().validate()
-        if _MULTILINE_CONTROL_CHAR_PATTERN.search(self.value):
-            raise DomainValidationError(
-                "根拠メモに制御文字は使用できません。",
-                details={"field": "evidence"},
-            )
-        if len(self.value) > _MAX_EVIDENCE_LENGTH:
-            raise DomainValidationError(
-                f"根拠メモは {_MAX_EVIDENCE_LENGTH} 文字以内で指定してください。",
-                details={"field": "evidence"},
-            )
-
-    @classmethod
-    def parse(cls, raw: str) -> Self:
-        """外部入力文字列の前後空白を除去して CorporationEvidence を生成する。"""
-        return cls(_require_str(raw, label="根拠メモ", field="evidence").strip())

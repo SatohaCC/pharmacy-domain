@@ -1,6 +1,7 @@
 """法人コンテキストにおける Domain と Application 契約の変換ヘルパー。"""
 
 from app.application.corporate.contracts import CorporationHistoryItem, CorporationItem
+from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationBadRequestError,
@@ -65,7 +66,11 @@ def to_corporation_item(
     )
 
 
-def to_corporation_history_item(snapshot: CorporationSnapshot) -> CorporationHistoryItem:
+def to_corporation_history_item(
+    snapshot: CorporationSnapshot,
+    *,
+    audit: AuditMetadata = EMPTY_AUDIT,
+) -> CorporationHistoryItem:
     """有効期間つきの法人スナップショットを公開契約に変換する。"""
     return CorporationHistoryItem(
         corporation=to_corporation_item(snapshot, include_period=True),
@@ -73,13 +78,13 @@ def to_corporation_history_item(snapshot: CorporationSnapshot) -> CorporationHis
         valid_to=snapshot.period.valid_to,
         recorded_at=snapshot.recorded_at.value,
         kind=snapshot.kind.value,
-        evidence=snapshot.evidence.value if snapshot.evidence is not None else None,
+        evidence=audit.evidence,
         surviving_corporation_id=(
             snapshot.surviving_corporation_id.value
             if snapshot.surviving_corporation_id is not None
             else None
         ),
-        recorded_by=snapshot.recorded_by,
+        recorded_by=audit.recorded_by,
     )
 
 
