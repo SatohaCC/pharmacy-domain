@@ -662,6 +662,81 @@ export interface paths {
       };
     };
   };
+  "/api/corporations/{corporation_id}/store-brands": {
+    get: {
+      parameters: {
+        path: {
+          corporation_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["CorporationStoreBrandItem"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CorporationStoreBrandRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["CorporationStoreBrandItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/corporations/{corporation_id}/usage-status": {
     patch: {
       parameters: {
@@ -2443,6 +2518,14 @@ export interface components {
       evidence?: string | null;
       status: "active" | "dissolved" | "merged_out";
     };
+    CorporationStoreBrandItem: {
+      corporation_id: string;
+      id: string;
+      name: string;
+    };
+    CorporationStoreBrandRequest: {
+      name: string;
+    };
     CorporationUpdateRequest: {
       address?: string | null;
       corporate_number?: string | null;
@@ -2604,6 +2687,7 @@ export interface components {
     };
     StoreBrandAssignmentResponse: {
       brand_name: string;
+      catalog_brand_id?: string | null;
       evidence?: string | null;
       id: string;
       recorded_at: string;
@@ -2613,7 +2697,8 @@ export interface components {
       valid_to?: string | null;
     };
     StoreBrandCreateRequest: {
-      brand_name: string;
+      brand_id?: string | null;
+      brand_name?: string | null;
       evidence?: string | null;
       valid_from?: string | null;
       valid_to?: string | null;
@@ -2623,7 +2708,8 @@ export interface components {
       valid_to: string;
     };
     StoreBrandSwitchRequest: {
-      brand_name: string;
+      brand_id?: string | null;
+      brand_name?: string | null;
       effective_date?: string | null;
       evidence?: string | null;
     };
@@ -2657,6 +2743,7 @@ export interface components {
       evidence?: string | null;
     };
     StoreCreateRequest: {
+      brand_id?: string | null;
       business_status?: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
       corporation_id: string;
       effective_from?: string | null;

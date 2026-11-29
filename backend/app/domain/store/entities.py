@@ -192,6 +192,7 @@ class StoreBrandAssignment:
     brand_name: StoreBrandName
     period: EffectiveDateRange
     recorded_at: AwareDatetime
+    catalog_brand_id: str | None = None
 
     def end(self, *, end_date: date, recorded_at: AwareDatetime) -> StoreBrandAssignment:
         """指定日で屋号の適用期間を終了した状態を返す。"""

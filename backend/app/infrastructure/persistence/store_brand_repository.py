@@ -14,6 +14,7 @@ from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
     store_brand_assignment_revisions_table,
     store_brand_assignments_table,
+    store_brand_catalog_links_table,
 )
 from app.infrastructure.persistence.store_location_repository import parse_iso_utc, stored_time
 
@@ -26,6 +27,7 @@ def row_to_store_brand(row: RowMapping, *, id_column: str = "id") -> StoreBrandA
         brand_name=StoreBrandName(str(row["brand_name"])),
         period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
         recorded_at=parse_iso_utc(str(row["recorded_at"])),
+        catalog_brand_id=row.get("catalog_brand_id"),
     )
 
 
@@ -39,6 +41,7 @@ def row_to_brand_revision(
         brand_name=StoreBrandName(str(row["brand_name"])),
         period=EffectiveDateRange(row["valid_from"], row["valid_to"]),
         recorded_at=parse_iso_utc(str(row["recorded_at"])),
+        catalog_brand_id=row.get("catalog_brand_id"),
     )
     audit = AuditMetadata(
         evidence=str(raw_evidence) if raw_evidence is not None else None,
@@ -96,9 +99,14 @@ class SqlAlchemyStoreBrandAssignmentRepository:
         self, store_id: StoreId, assignment_id: StoreBrandAssignmentId
     ) -> StoreBrandAssignment | None:
         """現在投影から屋号割当を取得する。"""
-        stmt = select(store_brand_assignments_table).where(
-            store_brand_assignments_table.c.id == assignment_id.value,
-            store_brand_assignments_table.c.store_id == store_id.value,
+        assignments = store_brand_assignments_table
+        links = store_brand_catalog_links_table
+        stmt = (
+            select(assignments, links.c.catalog_brand_id)
+            .outerjoin(links, links.c.assignment_id == assignments.c.id)
+            .where(
+                assignments.c.id == assignment_id.value, assignments.c.store_id == store_id.value
+            )
         )
         row = self._connection.execute(stmt).mappings().first()
         return row_to_store_brand(row) if row is not None else None

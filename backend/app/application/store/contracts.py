@@ -32,6 +32,7 @@ class RegisterStoreInput:
     effective_from: date | None = None
     evidence: str | None = None
     recorded_by: str | None = None
+    brand_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,21 +322,23 @@ class StoreLocationQueryPort(Protocol):
 class RegisterStoreBrandInput:
     """店舗屋号登録コマンドの入力。"""
 
-    brand_name: str
+    brand_name: str | None = None
     valid_from: date | None = None
     valid_to: date | None = None
     evidence: str | None = None
     recorded_by: str | None = None
+    brand_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SwitchStoreBrandInput:
     """店舗屋号切替コマンドの入力。"""
 
-    brand_name: str
+    brand_name: str | None = None
     effective_date: date | None = None
     evidence: str | None = None
     recorded_by: str | None = None
+    brand_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,10 +362,24 @@ class StoreBrandAssignmentItem:
     evidence: str | None
     recorded_at: datetime
     recorded_by: str | None = None
+    catalog_brand_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CorporationStoreBrandItem:
+    """法人が管理する店舗屋号。"""
+
+    id: str
+    corporation_id: str
+    name: str
 
 
 class StoreBrandCommandPort(Protocol):
     """店舗屋号の登録・切替・終了を実行する Inbound Port。"""
+
+    def register_corporation_brand(
+        self, corporation_id: str, name: str
+    ) -> CorporationStoreBrandItem: ...
 
     def register_brand(
         self, store_id: str, data: RegisterStoreBrandInput
@@ -383,6 +400,10 @@ class StoreBrandCommandPort(Protocol):
 
 class StoreBrandQueryPort(Protocol):
     """店舗屋号の一覧・履歴照会を担う Inbound Port。"""
+
+    def list_corporation_brands(
+        self, corporation_id: str
+    ) -> tuple[CorporationStoreBrandItem, ...]: ...
 
     def list_brands(
         self,

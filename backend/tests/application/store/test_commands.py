@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from types import TracebackType
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,8 +19,10 @@ from app.application.store.contracts import (
     RenameStoreInput,
     TransferStoreCorporationInput,
 )
+from app.application.store.ports import CorporationStoreBrandRepository
 from app.domain.store import PharmacyStore, StoreId
 from app.domain.store.history import StoreHistory
+from app.domain.store.repositories import StoreBrandAssignmentRepository
 from app.domain.store.value_objects import (
     StoreChangeEvent,
     StoreChangeKind,
@@ -111,6 +114,8 @@ class _FakeUoW:
     ) -> None:
         self.stores = stores
         self.corporation_lookup = corp_lookup
+        self.brand_catalog = Mock(spec=CorporationStoreBrandRepository)
+        self.brands = Mock(spec=StoreBrandAssignmentRepository)
         self.committed = False
 
     def __enter__(self) -> _FakeUoW:

@@ -5,6 +5,7 @@ from datetime import date, timedelta, timezone
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.store.brand_mappers import to_store_brand_item
 from app.application.store.contracts import (
+    CorporationStoreBrandItem,
     EndStoreBrandInput,
     RegisterStoreBrandInput,
     StoreBrandAssignmentItem,
@@ -16,7 +17,12 @@ from app.application.store.mappers import (
     store_audit_metadata,
     to_application_error,
 )
-from app.application.store.ports import StoreBrandUnitOfWork, StoreBrandUnitOfWorkFactory
+from app.application.store.ports import (
+    StoreBrandUnitOfWork,
+    StoreBrandUnitOfWorkFactory,
+    StoreUnitOfWork,
+)
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -25,6 +31,7 @@ from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreBrandAssignmentNotFoundError,
     StoreNotFoundError,
+    StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreBrandAssignmentId, StoreId
 from app.domain.store.primitives import StoreBrandName
@@ -32,16 +39,41 @@ from app.domain.store.primitives import StoreBrandName
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
 
+def require_corporation_brand(
+    uow: StoreUnitOfWork, brand_id: str, corporation_id: CorporationId
+) -> CorporationStoreBrandItem:
+    """法人が管理する屋号であることを確認する。"""
+    brand = uow.brand_catalog.get(brand_id)
+    if brand is None or brand.corporation_id != corporation_id.value:
+        raise InvalidStoreUpdateError(
+            "この開設者が管理している屋号を選んでください。", details={"field": "brand_id"}
+        )
+    return brand
+
+
+def _assignment_brand_name(
+    uow: StoreBrandUnitOfWork,
+    corporation_id: CorporationId,
+    brand_id: str | None,
+    legacy_name: str | None,
+) -> StoreBrandName:
+    if brand_id is None:
+        return StoreBrandName.parse(legacy_name or "")
+    return StoreBrandName(require_corporation_brand(uow, brand_id, corporation_id).name)
+
+
 def _require_store_active_at(
     uow: StoreBrandUnitOfWork, store_id: StoreId, target_date: date, *, field: str
-) -> None:
+) -> CorporationId:
     if uow.stores.get(store_id) is None:
         raise StoreNotFoundError(store_id.value)
-    if uow.stores.get_at(store_id, target_date) is None:
+    store = uow.stores.get_at(store_id, target_date)
+    if store is None:
         raise InvalidStoreUpdateError(
             "店舗の登録開始日より前の日付は指定できません。",
             details={"field": field},
         )
+    return store.corporation_id
 
 
 class StoreBrandCommandService:
@@ -58,6 +90,24 @@ class StoreBrandCommandService:
         self._clock = clock
         self._id_generator = id_generator
 
+    def register_corporation_brand(
+        self, corporation_id: str, name: str
+    ) -> CorporationStoreBrandItem:
+        """法人が店舗で使用する屋号を登録する。"""
+        try:
+            target = CorporationId.parse(corporation_id)
+            brand = CorporationStoreBrandItem(
+                self._id_generator.new_id(), target.value, StoreBrandName.parse(name).value
+            )
+            with self._uow_factory() as uow:
+                if uow.corporation_lookup.get_status(target.value) is None:
+                    raise StoreOperatorCorporationNotFoundError(target.value)
+                uow.brand_catalog.add(brand)
+                uow.commit()
+            return brand
+        except DomainError as exc:
+            raise to_application_error(exc) from exc
+
     def register_brand(
         self, store_id: str, data: RegisterStoreBrandInput
     ) -> StoreBrandAssignmentItem:
@@ -66,23 +116,29 @@ class StoreBrandCommandService:
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             target_store_id = StoreId(store_id)
-            brand_name = StoreBrandName.parse(data.brand_name)
             valid_from = effective_date_not_future(data.valid_from, today, field="valid_from")
             period = EffectiveDateRange(valid_from, data.valid_to)
             audit = store_audit_metadata(data.evidence, data.recorded_by)
-            assignment = StoreBrandAssignment(
-                id=StoreBrandAssignmentId(self._id_generator.new_id()),
-                store_id=target_store_id,
-                brand_name=brand_name,
-                period=period,
-                recorded_at=AwareDatetime(now_raw),
-            )
             with self._uow_factory() as uow:
-                _require_store_active_at(uow, target_store_id, valid_from, field="valid_from")
+                corporation_id = _require_store_active_at(
+                    uow, target_store_id, valid_from, field="valid_from"
+                )
+                assignment = StoreBrandAssignment(
+                    id=StoreBrandAssignmentId(self._id_generator.new_id()),
+                    store_id=target_store_id,
+                    brand_name=_assignment_brand_name(
+                        uow, corporation_id, data.brand_id, data.brand_name
+                    ),
+                    period=period,
+                    recorded_at=AwareDatetime(now_raw),
+                    catalog_brand_id=data.brand_id,
+                )
                 existing = uow.brands.list_by_store(target_store_id)
                 validate_store_brand_no_overlap(assignment, existing)
                 uow.set_audit(audit)
                 uow.brands.add(assignment)
+                if data.brand_id is not None:
+                    uow.brand_catalog.link(assignment.id.value, data.brand_id)
                 uow.commit()
             return to_store_brand_item(assignment, audit=audit)
         except DomainError as exc:
@@ -94,11 +150,15 @@ class StoreBrandCommandService:
         today = now_raw.astimezone(_JAPAN_TIME).date()
         try:
             target_store_id = StoreId(store_id)
-            new_brand_name = StoreBrandName.parse(data.brand_name)
             eff_date = effective_date_not_future(data.effective_date, today, field="effective_date")
             audit = store_audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
-                _require_store_active_at(uow, target_store_id, eff_date, field="effective_date")
+                corporation_id = _require_store_active_at(
+                    uow, target_store_id, eff_date, field="effective_date"
+                )
+                new_brand_name = _assignment_brand_name(
+                    uow, corporation_id, data.brand_id, data.brand_name
+                )
                 existing = uow.brands.list_by_store(target_store_id)
                 current = next(
                     (b for b in existing if b.period.contains(eff_date)),
@@ -109,7 +169,12 @@ class StoreBrandCommandService:
                         "切替元となる有効な屋号が登録されていません。",
                         details={"field": "effective_date"},
                     )
-                if new_brand_name == current.brand_name:
+                same_brand = (
+                    data.brand_id == uow.brand_catalog.linked_brand_id(current.id.value)
+                    if data.brand_id is not None
+                    else new_brand_name == current.brand_name
+                )
+                if same_brand:
                     raise InvalidStoreUpdateError(
                         "現在と同じ屋号へは切り替えできません。",
                         details={"field": "brand_name"},
@@ -122,12 +187,15 @@ class StoreBrandCommandService:
                     brand_name=new_brand_name,
                     period=EffectiveDateRange(eff_date, None),
                     recorded_at=recorded_at,
+                    catalog_brand_id=data.brand_id,
                 )
                 others = [closed_old, *(b for b in existing if b.id != current.id)]
                 validate_store_brand_no_overlap(new_assignment, others)
                 uow.set_audit(audit)
                 uow.brands.save(closed_old)
                 uow.brands.add(new_assignment)
+                if data.brand_id is not None:
+                    uow.brand_catalog.link(new_assignment.id.value, data.brand_id)
                 uow.commit()
             return to_store_brand_item(new_assignment, audit=audit)
         except DomainError as exc:

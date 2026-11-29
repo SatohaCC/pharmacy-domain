@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 StoreBusinessStatusDto = Literal[
     "preparing",
@@ -26,6 +26,7 @@ class StoreCreateRequest(BaseModel):
     system_input_status: StoreSystemInputStatusDto = "enabled"
     effective_from: date | None = None
     evidence: str | None = None
+    brand_id: str | None = Field(default=None, min_length=1)
 
 
 class StoreRenameRequest(BaseModel):
@@ -195,7 +196,8 @@ class StoreBrandCreateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    brand_name: str
+    brand_name: str | None = None
+    brand_id: str | None = Field(default=None, min_length=1)
     valid_from: date | None = None
     valid_to: date | None = None
     evidence: str | None = None
@@ -206,7 +208,8 @@ class StoreBrandSwitchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    brand_name: str
+    brand_name: str | None = None
+    brand_id: str | None = Field(default=None, min_length=1)
     effective_date: date | None = None
     evidence: str | None = None
 
@@ -231,3 +234,4 @@ class StoreBrandAssignmentResponse(BaseModel):
     evidence: str | None = None
     recorded_at: datetime
     recorded_by: str | None = None
+    catalog_brand_id: str | None = None

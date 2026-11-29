@@ -307,6 +307,15 @@ store_location_revisions_table = Table(
     Index("idx_store_location_revisions_loc_rec", "location_id", "recorded_at"),
 )
 
+corporation_store_brands_table = Table(
+    "corporation_store_brands",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("name", Text, nullable=False),
+    sa.UniqueConstraint("corporation_id", "name", name="uq_corporation_store_brand_name"),
+)
+
 store_brand_assignments_table = Table(
     "store_brand_assignments",
     metadata,
@@ -318,6 +327,13 @@ store_brand_assignments_table = Table(
     Column("recorded_at", Text, nullable=False),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_store_brand_assignments_store_id", "store_id"),
+)
+
+store_brand_catalog_links_table = Table(
+    "store_brand_catalog_links",
+    metadata,
+    Column("assignment_id", Text, ForeignKey("store_brand_assignments.id"), primary_key=True),
+    Column("catalog_brand_id", Text, ForeignKey("corporation_store_brands.id"), nullable=False),
 )
 
 store_brand_assignment_revisions_table = Table(

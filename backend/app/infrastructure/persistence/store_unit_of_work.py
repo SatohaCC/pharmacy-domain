@@ -7,6 +7,9 @@ from sqlalchemy import Connection, Engine, RootTransaction
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
 from app.infrastructure.persistence.audit import AuditContext
+from app.infrastructure.persistence.corporation_store_brand_repository import (
+    SqlAlchemyCorporationStoreBrandRepository,
+)
 from app.infrastructure.persistence.database import (
     STORE_WRITE_LOCK_KEY,
     begin_write_transaction,
@@ -46,6 +49,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
         self._locations: SqlAlchemyStoreLocationRepository
         self._brands: SqlAlchemyStoreBrandAssignmentRepository
+        self._brand_catalog: SqlAlchemyCorporationStoreBrandRepository
         self._operations: SqlAlchemyStoreOperationRepository
         self._licenses: SqlAlchemyFacilityLicenseRepository
         self._designations: SqlAlchemyInsuranceDesignationRepository
@@ -69,6 +73,11 @@ class SqlAlchemyStoreUnitOfWork:
     def brands(self) -> SqlAlchemyStoreBrandAssignmentRepository:
         """同一トランザクション内の屋号割当リポジトリを返す。"""
         return self._brands
+
+    @property
+    def brand_catalog(self) -> SqlAlchemyCorporationStoreBrandRepository:
+        """同一トランザクション内の法人別屋号リポジトリを返す。"""
+        return self._brand_catalog
 
     @property
     def operations(self) -> SqlAlchemyStoreOperationRepository:
@@ -105,6 +114,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
         self._locations = SqlAlchemyStoreLocationRepository(connection, self._audit_context)
         self._brands = SqlAlchemyStoreBrandAssignmentRepository(connection, self._audit_context)
+        self._brand_catalog = SqlAlchemyCorporationStoreBrandRepository(connection)
         self._operations = SqlAlchemyStoreOperationRepository(connection)
         self._licenses = SqlAlchemyFacilityLicenseRepository(connection)
         self._designations = SqlAlchemyInsuranceDesignationRepository(connection)

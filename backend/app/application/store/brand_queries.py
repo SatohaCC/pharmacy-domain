@@ -6,7 +6,7 @@ from app.application.store.brand_mappers import (
     revision_to_store_brand_item,
     to_store_brand_item,
 )
-from app.application.store.contracts import StoreBrandAssignmentItem
+from app.application.store.contracts import CorporationStoreBrandItem, StoreBrandAssignmentItem
 from app.application.store.mappers import parse_recorded_cutoff, to_application_error
 from app.application.store.ports import StoreBrandQueryGateway
 from app.domain.foundation.exceptions import DomainError
@@ -19,6 +19,13 @@ class StoreBrandQueryService:
 
     def __init__(self, query_gateway: StoreBrandQueryGateway) -> None:
         self._query_gateway = query_gateway
+
+    def list_corporation_brands(self, corporation_id: str) -> tuple[CorporationStoreBrandItem, ...]:
+        """法人が管理する店舗屋号を返す。"""
+        try:
+            return self._query_gateway.list_corporation_brands(corporation_id)
+        except DomainError as exc:
+            raise to_application_error(exc) from exc
 
     def list_brands(
         self,

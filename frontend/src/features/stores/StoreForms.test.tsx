@@ -44,6 +44,7 @@ test("解散済み法人では当時の営業状態と登録日を指定して�
   render(
     <StoreCreateForm
       corporation={{ id: "corp-1", name: "さくら薬局", status: "dissolved" }}
+      brands={[{ value: "brand-1", label: "さくら薬局" }]}
       pending={false}
       error={null}
       onCreate={onCreate}
@@ -51,6 +52,8 @@ test("解散済み法人では当時の営業状態と登録日を指定して�
   );
 
   await user.type(screen.getByRole("textbox", { name: "店舗名" }), "さくら薬局 駅前店");
+  await user.click(screen.getByRole("combobox", { name: "屋号" }));
+  await user.click(screen.getByRole("option", { name: "さくら薬局" }));
   expect(screen.queryByRole("radio", { name: "開設準備" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "閉店" }));
   const registrationDate = screen.getByLabelText("登録日");
@@ -61,6 +64,7 @@ test("解散済み法人では当時の営業状態と登録日を指定して�
 
   expect(onCreate).toHaveBeenCalledWith({
     corporation_id: "corp-1",
+    brand_id: "brand-1",
     name: "さくら薬局 駅前店",
     business_status: "closed",
     effective_from: "2025-02-01",

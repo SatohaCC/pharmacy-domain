@@ -26,7 +26,10 @@ const locationSchema = recordSchema.extend({
   is_smoke_free_premises: z.boolean(),
   is_independent_from_medical_institution: z.boolean(),
 });
-const brandSchema = recordSchema.extend({ brand_name: z.string() });
+const brandSchema = recordSchema.extend({
+  brand_name: z.string(),
+  catalog_brand_id: z.string().nullish(),
+});
 const locationsSchema = z.array(locationSchema);
 const brandsSchema = z.array(brandSchema);
 const parseStore = (data: unknown) => parseZodResponse(storeSchema, data);
@@ -50,15 +53,31 @@ export function createStore(body: StoreCreateInput) {
   });
 }
 
+export function fetchStore(store_id: string, signal: AbortSignal, as_of?: string) {
+  return authApiRequest("/api/stores/{store_id}", {
+    method: "get",
+    params: { store_id },
+    query: { as_of },
+    signal,
+    parse: parseStore,
+  });
+}
+
+export async function fetchStoreBrandAt(store_id: string, as_of: string, signal: AbortSignal) {
+  const brands = await authApiRequest("/api/stores/{store_id}/brands", {
+    method: "get",
+    params: { store_id },
+    query: { as_of },
+    signal,
+    parse: (data) => parseZodResponse(brandsSchema, data),
+  });
+  return brands[0] ?? null;
+}
+
 export async function fetchStoreForEdit(store_id: string, as_of: string, signal: AbortSignal) {
   const params = { store_id };
-  const [store, locations, brands] = await Promise.all([
-    authApiRequest("/api/stores/{store_id}", {
-      method: "get",
-      params,
-      signal,
-      parse: (data) => parseZodResponse(storeSchema, data),
-    }),
+  const [store, locations, brand] = await Promise.all([
+    fetchStore(store_id, signal),
     authApiRequest("/api/stores/{store_id}/locations", {
       method: "get",
       params,
@@ -66,15 +85,9 @@ export async function fetchStoreForEdit(store_id: string, as_of: string, signal:
       signal,
       parse: (data) => parseZodResponse(locationsSchema, data),
     }),
-    authApiRequest("/api/stores/{store_id}/brands", {
-      method: "get",
-      params,
-      query: { as_of },
-      signal,
-      parse: (data) => parseZodResponse(brandsSchema, data),
-    }),
+    fetchStoreBrandAt(store_id, as_of, signal),
   ]);
-  return { store, location: locations[0] ?? null, brand: brands[0] ?? null };
+  return { store, location: locations[0] ?? null, brand };
 }
 
 export function saveStoreEdit(store_id: string, action: StoreEditAction) {

@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from types import TracebackType
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,6 +22,7 @@ from app.application.store.contracts import (
     UpdateStoreLocationInput,
 )
 from app.application.store.location_commands import StoreLocationCommandService
+from app.application.store.ports import CorporationStoreBrandRepository
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
@@ -137,6 +139,7 @@ class _FakeStoreUow:
         self.stores = _FakeStoreRepo(stores)
         self.locations = _FakeLocationRepo(locations)
         self.brands = _FakeBrandRepo(brands)
+        self.brand_catalog = Mock(spec=CorporationStoreBrandRepository)
         self.corporation_lookup = _FakeCorporationLookup()
         self.committed = False
         self.audit: AuditMetadata | None = None

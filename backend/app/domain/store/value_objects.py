@@ -316,3 +316,4 @@ class StoreBrandAssignmentRevision:
     brand_name: StoreBrandName
     period: EffectiveDateRange
     recorded_at: AwareDatetime
+    catalog_brand_id: str | None = None

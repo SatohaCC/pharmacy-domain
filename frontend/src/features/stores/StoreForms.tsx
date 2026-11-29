@@ -36,11 +36,25 @@ function statusOptions(statuses: readonly BusinessStatus[]): SelectOption[] {
   return statuses.map((status) => ({ value: status, label: businessStatusLabels[status] }));
 }
 
-function OptionalEffectiveDate({ label }: { label: string }) {
+function OptionalEffectiveDate({
+  label,
+  date,
+  onDateChange,
+}: {
+  label: string;
+  date?: string;
+  onDateChange?: (date: string) => void;
+}) {
   return (
     <details>
       <summary>日付を指定（省略時は当日）</summary>
-      <TextField name="effective_date" type="date" label={label} />
+      <TextField
+        name="effective_date"
+        type="date"
+        label={label}
+        value={date}
+        onValueChange={onDateChange}
+      />
     </details>
   );
 }
@@ -86,11 +100,13 @@ export function SettingsForm({
 
 export function StoreCreateForm({
   corporation,
+  brands,
   pending,
   error,
   onCreate,
 }: {
   corporation: Pick<Corporation, "id" | "name" | "status">;
+  brands: readonly SelectOption[];
   pending: boolean;
   error: string | null;
   onCreate: (input: StoreCreateInput) => void;
@@ -111,13 +127,15 @@ export function StoreCreateForm({
       <SettingsForm
         title="新規店舗登録"
         button="店舗を登録"
-        disabled={pending}
+        disabled={pending || brands.length === 0}
         onSubmit={(data) => {
           const status = businessStatusSchema.safeParse(value(data, "business_status"));
-          if (status.success) {
+          const brand_id = value(data, "brand_id");
+          if (status.success && brands.some((brand) => brand.value === brand_id)) {
             onCreate({
               name: value(data, "name"),
               corporation_id: corporation.id,
+              brand_id,
               business_status: status.data,
               effective_from: effectiveDate(data),
             });
@@ -125,6 +143,8 @@ export function StoreCreateForm({
         }}
       >
         <p {...stylex.props(s.summary)}>開設者　{corporation.name}</p>
+        {brands.length === 0 && <p>法人の「屋号」タブで屋号を登録してください。</p>}
+        <Select name="brand_id" label="屋号" items={brands} required />
         <TextField name="name" label="店舗名" maxLength={120} required />
         <RadioGroup
           name="business_status"
@@ -145,6 +165,11 @@ interface StoreEditFormProps {
   brand: StoreBrand | null;
   section?: "settings" | "corporation" | "location" | "brand";
   corporations: readonly SelectOption[];
+  brandOptions?: readonly SelectOption[];
+  brandDate?: string;
+  onBrandDateChange?: (date: string) => void;
+  brandCatalogLoading?: boolean;
+  brandCatalogError?: string | null;
   pending: boolean;
   onSave: (input: StoreEditAction) => void;
 }
@@ -155,6 +180,11 @@ export function StoreEditForm({
   brand,
   section = "settings",
   corporations,
+  brandOptions = [],
+  brandDate,
+  onBrandDateChange,
+  brandCatalogLoading = false,
+  brandCatalogError,
   pending,
   onSave,
 }: StoreEditFormProps) {
@@ -163,6 +193,7 @@ export function StoreEditForm({
   const availableOperators = corporations.filter(
     (item) => item.value !== store.corporation_id && !item.disabled,
   );
+  const availableBrands = brandOptions.filter((item) => item.value !== brand?.catalog_brand_id);
   return (
     <div {...stylex.props(s.form)}>
       <div {...stylex.props(s.settings)}>
@@ -291,27 +322,39 @@ export function StoreEditForm({
             title="屋号"
             button={brand ? "屋号を変更" : "屋号を登録"}
             disabled={pending}
+            submitDisabled={
+              brandCatalogLoading || Boolean(brandCatalogError) || availableBrands.length === 0
+            }
             onSubmit={(data) => {
-              const brand_name = value(data, "brand_name");
+              const brand_id = value(data, "brand_id");
+              if (!availableBrands.some((item) => item.value === brand_id)) return;
               const date = effectiveDate(data);
               onSave(
                 brand
-                  ? { kind: "switch-brand", body: { brand_name, effective_date: date } }
-                  : { kind: "register-brand", body: { brand_name, valid_from: date } },
+                  ? { kind: "switch-brand", body: { brand_id, effective_date: date } }
+                  : { kind: "register-brand", body: { brand_id, valid_from: date } },
               );
             }}
           >
-            <p {...stylex.props(s.summary)}>現在: {brand?.brand_name ?? "未登録"}</p>
-            <TextField
-              key={brand?.id ?? "unregistered"}
-              name="brand_name"
-              label="新しい屋号"
-              maxLength={120}
-              required
-            />
+            <p {...stylex.props(s.summary)}>
+              {brandDate ? "指定日" : "現在"}: {brand?.brand_name ?? "未登録"}
+            </p>
             <OptionalEffectiveDate
-              key={`date-${brand?.id ?? "unregistered"}`}
               label={brand ? "屋号の切替日" : "屋号の適用開始日"}
+              date={brandDate}
+              onDateChange={onBrandDateChange}
+            />
+            {brandCatalogError && <Alert tone="error">{brandCatalogError}</Alert>}
+            {!brandCatalogLoading && !brandCatalogError && availableBrands.length === 0 && (
+              <p>選べる屋号はありません。法人の「屋号」タブで登録できます。</p>
+            )}
+            <Select
+              key={`${brand?.id ?? "unregistered"}:${brandDate}`}
+              name="brand_id"
+              label="新しい屋号"
+              items={availableBrands}
+              disabled={brandCatalogLoading || Boolean(brandCatalogError)}
+              required
             />
           </SettingsForm>
         )}
