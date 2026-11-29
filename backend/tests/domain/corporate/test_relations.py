@@ -11,7 +11,6 @@ from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationCycleError,
     CorporateRelationId,
-    CorporateRelationRevision,
     CorporateRelationType,
     Corporation,
     CorporationCategory,
@@ -49,12 +48,8 @@ def _relation(
         source_corporation_id=CorporationId(source),
         target_corporation_id=CorporationId(target),
         relation_type=kind,
-        revisions=(
-            CorporateRelationRevision(
-                EffectiveDateRange(start, end),
-                _RECORDED,
-            ),
-        ),
+        period=EffectiveDateRange(start, end),
+        recorded_at=_RECORDED,
     )
 
 
@@ -108,17 +103,15 @@ def test_cycle_path_must_be_active_on_one_common_day() -> None:
 
     validate_corporate_relation(historical, (parent, child))
 
-    assert historical.current.period.overlaps(parent.current.period)
-    assert historical.current.period.overlaps(child.current.period)
+    assert historical.period.overlaps(parent.period)
+    assert historical.period.overlaps(child.period)
 
 
 def test_period_correction_is_validated_against_other_relations() -> None:
     parent = _relation("parent", "child", end=_SWITCH)
     child = _relation("child", "grandchild", start=_SWITCH)
     existing = _relation("grandchild", "parent")
-    correction = parent.correct(
-        replace(parent.current, period=EffectiveDateRange(_START), recorded_at=_CORRECTED)
-    )
+    correction = parent.correct(EffectiveDateRange(_START), recorded_at=_CORRECTED)
 
     with pytest.raises(CorporateRelationCycleError):
         validate_corporate_relation(correction, (parent, child, existing))
@@ -145,35 +138,32 @@ def test_non_parent_relations_allow_many_partners_but_reject_overlapping_same_pa
         validate_corporate_relation(_relation("b", "a", kind=kind), (existing,))
 
 
-def test_ending_and_correcting_preserves_preceding_revisions() -> None:
+def test_ending_and_correcting_returns_new_state_without_mutating_previous_state() -> None:
     original = _relation("parent", "child")
     ended = original.end(end_date=_SWITCH, recorded_at=_CORRECTED)
     recorded_at = AwareDatetime(datetime(2026, 3, 3, tzinfo=UTC))
 
     corrected = ended.correct(
-        replace(
-            ended.current,
-            period=EffectiveDateRange(_START, date(2026, 1, 15)),
-            recorded_at=recorded_at,
-        )
+        EffectiveDateRange(_START, date(2026, 1, 15)), recorded_at=recorded_at
     )
 
     assert corrected.id == original.id
-    assert corrected.revisions[:2] == ended.revisions
-    assert corrected.revision_at(_RECORDED) == original.current
-    assert corrected.revision_at(_CORRECTED) == ended.current
-    assert original.current.period.contains(_SWITCH)
-    assert not corrected.current.period.contains(_SWITCH)
-    assert corrected.current.period.valid_to == date(2026, 1, 15)
+    assert original.recorded_at == _RECORDED
+    assert ended.recorded_at == _CORRECTED
+    assert ended.period.valid_to == _SWITCH
+    assert corrected.recorded_at == recorded_at
+    assert original.period.contains(_SWITCH)
+    assert not corrected.period.contains(_SWITCH)
+    assert corrected.period.valid_to == date(2026, 1, 15)
 
 
 def test_rejects_a_revision_with_the_same_recorded_time() -> None:
     relation = _relation("parent", "child")
 
     with pytest.raises(DomainValidationError, match="記録日時"):
-        relation.correct(replace(relation.current, period=EffectiveDateRange(_START, _SWITCH)))
+        relation.correct(EffectiveDateRange(_START, _SWITCH), recorded_at=relation.recorded_at)
 
-    assert len(relation.revisions) == 1
+    assert relation.period.valid_to is None
 
 
 class _RepeatedHour(tzinfo):
@@ -193,12 +183,12 @@ def test_revision_order_compares_instants_across_a_repeated_local_hour() -> None
     earlier = AwareDatetime(datetime(2026, 11, 1, 1, 50, tzinfo=timezone, fold=0))
     later = AwareDatetime(datetime(2026, 11, 1, 1, 10, tzinfo=timezone, fold=1))
     relation = _relation("parent", "child")
-    relation = replace(relation, revisions=(replace(relation.current, recorded_at=earlier),))
+    relation = replace(relation, recorded_at=earlier)
 
-    revised = relation.correct(replace(relation.current, recorded_at=later))
+    revised = relation.correct(relation.period, recorded_at=later)
 
-    assert revised.revision_at(earlier) == relation.current
-    assert revised.revision_at(later) == revised.current
+    assert relation.recorded_at == earlier
+    assert revised.recorded_at == later
 
 
 def test_every_relation_type_has_explicit_validation_rule_and_rejects_unclassified() -> None:

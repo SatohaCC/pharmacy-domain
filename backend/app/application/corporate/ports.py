@@ -13,7 +13,7 @@ from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.entities import CorporateRelation, Corporation
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
-from app.domain.corporate.value_objects import CorporateRelationType
+from app.domain.corporate.value_objects import CorporateRelationRevision, CorporateRelationType
 from app.domain.foundation.primitives import AwareDatetime
 
 
@@ -105,8 +105,16 @@ class CorporateRelationUnitOfWorkFactory(Protocol):
 class CorporateRelationQueryGateway(Protocol):
     """読み取り側の法人間関係の取得条件を定義する。"""
 
-    def get(self, relation_id: CorporateRelationId) -> AuditedAggregate[CorporateRelation] | None:
-        """関係と記録履歴・監査メタデータを取得する。"""
+    def get(
+        self, relation_id: CorporateRelationId, cutoff: AwareDatetime | None = None
+    ) -> AuditedAggregate[CorporateRelation] | None:
+        """記録時点での最新状態と監査メタデータを取得する。"""
+        ...
+
+    def list_revisions(
+        self, relation_id: CorporateRelationId
+    ) -> tuple[tuple[CorporateRelationRevision, AuditMetadata], ...]:
+        """改訂履歴と監査メタデータを取得する。"""
         ...
 
     def list_relations(

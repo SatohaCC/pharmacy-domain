@@ -23,7 +23,6 @@ def to_revision_item(
 
 def to_relation_item(
     relation: CorporateRelation,
-    revision: CorporateRelationRevision,
     *,
     audit: AuditMetadata = EMPTY_AUDIT,
 ) -> CorporateRelationItem:
@@ -33,9 +32,9 @@ def to_relation_item(
         source_corporation_id=relation.source_corporation_id.value,
         target_corporation_id=relation.target_corporation_id.value,
         relation_type=relation.relation_type.value,
-        valid_from=revision.period.valid_from,
-        valid_to=revision.period.valid_to,
+        valid_from=relation.period.valid_from,
+        valid_to=relation.period.valid_to,
         evidence=audit.evidence or "",
-        recorded_at=revision.recorded_at.value,
+        recorded_at=relation.recorded_at.value,
         recorded_by=audit.recorded_by,
     )

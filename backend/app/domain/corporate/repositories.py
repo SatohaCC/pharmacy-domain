@@ -42,7 +42,7 @@ class CorporateRelationRepository(Protocol):
         ...
 
     def get(self, relation_id: CorporateRelationId) -> CorporateRelation | None:
-        """識別子に一致する関係と改訂履歴を取得する。"""
+        """識別子に一致する関係の最新状態を取得する。"""
         ...
 
     def list_overlapping(self, period: EffectiveDateRange) -> tuple[CorporateRelation, ...]:
