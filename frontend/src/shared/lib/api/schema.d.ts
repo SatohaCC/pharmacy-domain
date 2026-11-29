@@ -1473,6 +1473,264 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/opening-hours": {
+    get: {
+      parameters: {
+        query: {
+          on: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreDayHoursResponse"] | null;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/opening-hours/status": {
+    get: {
+      parameters: {
+        query: {
+          at: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreDayHoursResponse"] | null;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/operations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreOperationsResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/operations/contact": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreOperationRequest_StoreContactData_"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreOperationRevisionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/operations/postings": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreOperationRequest_StorePostingsRequestData_"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreOperationRevisionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/operations/schedule": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreOperationRequest_StoreScheduleRequestData_"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreOperationRevisionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/system-input-status": {
     patch: {
       parameters: {
@@ -1719,6 +1977,7 @@ export interface components {
       password: string;
       roles?: Array<"vendor_admin" | "vendor_member">;
     };
+    DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
     ErrorAction: {
       action_type: components["schemas"]["ErrorActionType"];
       label: string;
@@ -1743,9 +2002,47 @@ export interface components {
       service: string;
       status: "ok";
     };
+    "HolidayRotationData-Input": {
+      intervals: Array<components["schemas"]["OpeningIntervalData-Input"]>;
+      on: string;
+    };
+    "HolidayRotationData-Output": {
+      intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      on: string;
+    };
     HTTPValidationError: {
       detail?: Array<components["schemas"]["ValidationError"]>;
     };
+    "OpeningDayExceptionData-Input": {
+      intervals?: Array<components["schemas"]["OpeningIntervalData-Input"]>;
+      kind: components["schemas"]["DayExceptionKindValue"];
+      on: string;
+    };
+    "OpeningDayExceptionData-Output": {
+      intervals?: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      kind: components["schemas"]["DayExceptionKindValue"];
+      on: string;
+    };
+    "OpeningIntervalData-Input": {
+      end: string;
+      start: string;
+    };
+    "OpeningIntervalData-Output": {
+      end: string;
+      start: string;
+    };
+    OpeningStatusValue: "within_business_hours" | "outside_hours" | "temporary_closure" | "holiday_rotation";
+    PostingConfirmationData: {
+      premises_confirmed: boolean;
+      topic: components["schemas"]["PostingTopicValue"];
+      website_confirmed: boolean;
+    };
+    PostingConfirmationRequest: {
+      premises_confirmed: boolean;
+      topic: components["schemas"]["PostingTopicValue"];
+      website_confirmed: boolean;
+    };
+    PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
     StoreBrandAssignmentResponse: {
       brand_name: string;
       evidence?: string | null;
@@ -1776,6 +2073,16 @@ export interface components {
       effective_date?: string | null;
       evidence?: string | null;
     };
+    "StoreContactData-Input": {
+      email?: string | null;
+      fax?: string | null;
+      phone?: string | null;
+    };
+    "StoreContactData-Output": {
+      email?: string | null;
+      fax?: string | null;
+      phone?: string | null;
+    };
     StoreCorporationPeriodResponse: {
       corporation_id: string;
       evidence?: string | null;
@@ -1797,6 +2104,14 @@ export interface components {
       evidence?: string | null;
       name: string;
       system_input_status?: "enabled" | "read_only";
+    };
+    StoreDayHoursResponse: {
+      exception_kind: components["schemas"]["DayExceptionKindValue"] | null;
+      on: string;
+      opening_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      regular_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      rotation_intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      status: components["schemas"]["OpeningStatusValue"] | null;
     };
     StoreHistoryResponse: {
       evidence?: string | null;
@@ -1860,6 +2175,57 @@ export interface components {
       longitude?: number | null;
       section?: string | null;
     };
+    StoreOperationRequest_StoreContactData_: {
+      data: components["schemas"]["StoreContactData-Input"];
+      evidence?: string | null;
+      valid_from?: string | null;
+    };
+    StoreOperationRequest_StorePostingsRequestData_: {
+      data: components["schemas"]["StorePostingsRequestData"];
+      evidence?: string | null;
+      valid_from?: string | null;
+    };
+    StoreOperationRequest_StoreScheduleRequestData_: {
+      data: components["schemas"]["StoreScheduleRequestData"];
+      evidence?: string | null;
+      valid_from?: string | null;
+    };
+    StoreOperationRevisionInfo: {
+      evidence: string | null;
+      recorded_at: string;
+      recorded_by: string | null;
+      valid_from: string;
+    };
+    StoreOperationRevisionResponse: {
+      evidence: string | null;
+      recorded_at: string;
+      recorded_by: string | null;
+      valid_from: string;
+    };
+    StoreOperationsResponse: {
+      as_of: string;
+      contact: components["schemas"]["StoreOperationView_StoreContactData_"] | null;
+      postings: components["schemas"]["StoreOperationView_StorePostingsData_"] | null;
+      schedule: components["schemas"]["StoreOperationView_StoreScheduleData_"] | null;
+    };
+    StoreOperationView_StoreContactData_: {
+      data: components["schemas"]["StoreContactData-Output"];
+      revision: components["schemas"]["StoreOperationRevisionInfo"];
+    };
+    StoreOperationView_StorePostingsData_: {
+      data: components["schemas"]["StorePostingsData"];
+      revision: components["schemas"]["StoreOperationRevisionInfo"];
+    };
+    StoreOperationView_StoreScheduleData_: {
+      data: components["schemas"]["StoreScheduleData"];
+      revision: components["schemas"]["StoreOperationRevisionInfo"];
+    };
+    StorePostingsData: {
+      confirmations: Array<components["schemas"]["PostingConfirmationData"]>;
+    };
+    StorePostingsRequestData: {
+      confirmations: Array<components["schemas"]["PostingConfirmationRequest"]>;
+    };
     StoreRenameRequest: {
       effective_date?: string | null;
       evidence?: string | null;
@@ -1875,6 +2241,16 @@ export interface components {
       updated_at: string;
       valid_from?: string | null;
       valid_to?: string | null;
+    };
+    StoreScheduleData: {
+      exceptions?: Array<components["schemas"]["OpeningDayExceptionData-Output"]>;
+      rotations?: Array<components["schemas"]["HolidayRotationData-Output"]>;
+      weekly: Array<components["schemas"]["WeeklyOpeningHoursData"]>;
+    };
+    StoreScheduleRequestData: {
+      exceptions?: Array<components["schemas"]["OpeningDayExceptionData-Input"]>;
+      rotations?: Array<components["schemas"]["HolidayRotationData-Input"]>;
+      weekly: Array<components["schemas"]["WeeklyOpeningHoursRequest"]>;
     };
     StoreSystemInputStatusChangeRequest: {
       effective_date?: string | null;
@@ -1892,6 +2268,14 @@ export interface components {
       loc: Array<string | number>;
       msg: string;
       type: string;
+    };
+    WeeklyOpeningHoursData: {
+      intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
+      weekday: number;
+    };
+    WeeklyOpeningHoursRequest: {
+      intervals: Array<components["schemas"]["OpeningIntervalData-Input"]>;
+      weekday: number;
     };
   };
 }

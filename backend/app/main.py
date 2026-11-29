@@ -23,6 +23,8 @@ from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
 from app.application.store.location_commands import StoreLocationCommandService
 from app.application.store.location_queries import StoreLocationQueryService
+from app.application.store.operation_commands import StoreOperationCommandService
+from app.application.store.operation_queries import StoreOperationQueryService
 from app.application.store.queries import StoreQueryService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
@@ -40,6 +42,9 @@ from app.infrastructure.persistence.corporation_query import SqlAlchemyCorporati
 from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
 from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
+from app.infrastructure.persistence.store_operation_repository import (
+    SqlAlchemyStoreOperationQueryGateway,
+)
 from app.infrastructure.persistence.store_query import SqlAlchemyStoreQueryGateway
 from app.infrastructure.persistence.store_unit_of_work import SqlAlchemyStoreUnitOfWorkFactory
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWorkFactory
@@ -51,6 +56,7 @@ from app.presentation.middleware import AccessLogMiddleware, RequestIdMiddleware
 from app.presentation.routes import corporations_router, health_router
 from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
+from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.vendor_users import router as vendor_users_router
 
@@ -132,6 +138,12 @@ def create_app(
             application.state.store_brand_queries = StoreBrandQueryService(
                 query_gateway=SqlAlchemyStoreBrandQueryGateway(engine),
             )
+            application.state.store_operation_commands = StoreOperationCommandService(
+                uow_factory=store_uow_factory, clock=clock
+            )
+            application.state.store_operation_queries = StoreOperationQueryService(
+                query_gateway=SqlAlchemyStoreOperationQueryGateway(engine), clock=clock
+            )
 
             auth_uow_factory = SqlAlchemyAuthUnitOfWorkFactory(engine)
             auth_read_gateway = SqlAlchemyAuthUserReadGateway(engine)
@@ -203,6 +215,7 @@ def create_app(
     application.include_router(corporations_router)
     application.include_router(corporate_relations_router)
     application.include_router(stores_router)
+    application.include_router(store_operations_router)
     application.include_router(auth_router)
     application.include_router(vendor_users_router)
     return application
