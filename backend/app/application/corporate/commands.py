@@ -31,6 +31,7 @@ from app.domain.corporate.exceptions import (
     DuplicateCorporateNumberError,
     InvalidCorporationTransitionError,
 )
+from app.domain.corporate.history import snapshot_for_revision
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
@@ -121,18 +122,17 @@ class CorporationCommandService:
                 representative_name=RepresentativeName.parse(data.representative_name),
                 corporate_number=corporate_number,
                 address=CorporateAddress.parse(data.address),
-                period=EffectiveDateRange(effective_date, data.valid_to),
                 recorded_at=resolved_timestamp,
                 usage_status=usage_status,
             )
-            current_snapshot = corporation.current_snapshot(today)
+            revision = corporation.registration(EffectiveDateRange(effective_date, data.valid_to))
             with self._uow_factory() as uow:
                 if corporate_number is not None and uow.corporations.exists_by_corporate_number(
                     corporate_number
                 ):
                     raise DuplicateCorporateNumberError()
                 uow.set_audit(audit)
-                uow.corporations.add(corporation, current_snapshot=current_snapshot)
+                current_snapshot = uow.corporations.add(corporation, revision)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -221,9 +221,10 @@ class CorporationCommandService:
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 effective = _effective_date(effective_date, today)
+                baseline = uow.corporations.get_at(current, effective)
                 if correction:
-                    updated = current.correct_history(
-                        as_of=effective,
+                    revision = current.correct_history(
+                        baseline=baseline,
                         recorded_at=resolved_now,
                         name=next_name,
                         representative_name=next_representative_name,
@@ -235,7 +236,8 @@ class CorporationCommandService:
                         update_valid_to=valid_to_provided,
                     )
                 else:
-                    updated = current.update_profile(
+                    revision = current.update_profile(
+                        baseline=baseline,
                         effective_date=effective,
                         recorded_at=resolved_now,
                         name=next_name,
@@ -247,22 +249,15 @@ class CorporationCommandService:
                         update_valid_to=valid_to_provided,
                         use_current_usage_status=(effective == today),
                     )
-                current_snapshot = updated.current_snapshot(today)
-                if (
-                    current_snapshot.corporate_number is not None
-                    and uow.corporations.exists_by_corporate_number(
-                        current_snapshot.corporate_number,
-                        exclude_id=parsed_id,
-                    )
-                ):
-                    raise DuplicateCorporateNumberError()
                 uow.set_audit(audit)
-                uow.corporations.save(updated, current_snapshot=current_snapshot)
+                current_snapshot = uow.corporations.save(
+                    current, as_of_today=today, revision=revision
+                )
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return current_snapshot, updated.history_snapshots()[-1], audit
+        return current_snapshot, snapshot_for_revision(current, revision), audit
 
     def change_status(
         self,
@@ -290,8 +285,9 @@ class CorporationCommandService:
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 effective_date = _effective_date(data.effective_date, today)
-                updated = current.change_status(
+                revision = current.change_status(
                     next_status,
+                    baseline=uow.corporations.get_at(current, effective_date),
                     effective_date=effective_date,
                     recorded_at=resolved_now,
                     surviving_corporation_id=surviving_id,
@@ -305,7 +301,7 @@ class CorporationCommandService:
                     surviving = uow.corporations.get(surviving_id)
                     if surviving is None:
                         raise CorporationNotFoundError()
-                    surviving_snapshot = surviving.snapshot_at(effective_date)
+                    surviving_snapshot = uow.corporations.get_at(surviving, effective_date)
                     if surviving.status != CorporationStatus.ACTIVE or (
                         surviving_snapshot is not None
                         and surviving_snapshot.status != CorporationStatus.ACTIVE
@@ -314,9 +310,10 @@ class CorporationCommandService:
                             "合併先の存続法人は存続（active）状態である必要があります。",
                             details={"surviving_corporation_id": surviving_id.value},
                         )
-                current_snapshot = updated.current_snapshot(today)
                 uow.set_audit(audit)
-                uow.corporations.save(updated, current_snapshot=current_snapshot)
+                current_snapshot = uow.corporations.save(
+                    current, as_of_today=today, revision=revision
+                )
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -343,8 +340,7 @@ class CorporationCommandService:
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
                 updated = current.change_usage_status(next_usage_status, updated_at=resolved_now)
-                current_snapshot = updated.current_snapshot(today)
-                uow.corporations.save(updated, current_snapshot=current_snapshot)
+                current_snapshot = uow.corporations.save(updated, as_of_today=today)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
