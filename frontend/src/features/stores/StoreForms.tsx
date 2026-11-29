@@ -142,7 +142,7 @@ export function StoreCreateForm({
           }
         }}
       >
-        <p {...stylex.props(s.summary)}>開設者　{corporation.name}</p>
+        <p {...stylex.props(s.summary)}>所属法人　{corporation.name}</p>
         {brands.length === 0 && <p>法人の「屋号」タブで屋号を登録してください。</p>}
         <Select name="brand_id" label="屋号" items={brands} required />
         <TextField name="name" label="店舗名" maxLength={120} required />
@@ -224,6 +224,10 @@ export function StoreEditForm({
               if (Object.keys(body).length > 0) onSave({ kind: "settings", body });
             }}
           >
+            <div {...stylex.props(s.summary)}>
+              <p>薬局名 ＝ 屋号 ＋ 店舗名</p>
+              <p>現在の薬局名: {brand ? `${brand.brand_name} ${store.name}` : store.name}</p>
+            </div>
             <TextField
               key={store.name}
               name="name"
@@ -257,8 +261,8 @@ export function StoreEditForm({
 
         {section === "corporation" && (
           <SettingsForm
-            title="開設者"
-            button="開設者を切り替え"
+            title="所属法人"
+            button="所属法人を切り替え"
             disabled={pending || availableOperators.length === 0}
             onSubmit={(data) => {
               const corporation_id = value(data, "corporation_id");
@@ -273,11 +277,11 @@ export function StoreEditForm({
             <Select
               key={store.corporation_id}
               name="corporation_id"
-              label="新しい開設者"
+              label="変更先の法人"
               items={availableOperators}
               required
             />
-            <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="開設者の切替日" />
+            <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="所属法人の切替日" />
           </SettingsForm>
         )}
 

@@ -377,8 +377,8 @@ test.describe
       await expect(page.getByRole("list", { name: "登録済みの屋号" })).toContainText("ひかり本店");
       await page.getByRole("link", { name: "新規店舗登録" }).click();
       await page.waitForURL(`**/vendor/corporations/${firstOperatorId}/stores/new`);
-      await expect(page.getByText("開設者　店舗の開設者A")).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "開設者", exact: true })).toHaveCount(0);
+      await expect(page.getByText("所属法人　店舗の開設者A")).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "所属法人", exact: true })).toHaveCount(0);
       await page.getByRole("combobox", { name: "屋号", exact: true }).click();
       await expect(page.getByRole("option", { name: "ひかり中央" })).toHaveCount(0);
       await page.getByRole("option", { name: "ひかり本店" }).click();
@@ -423,7 +423,7 @@ test.describe
       });
 
       await expect(page.getByRole("textbox", { name: "電話番号" })).toBeVisible();
-      await expect(page.getByRole("form", { name: "開設者" })).toHaveCount(0);
+      await expect(page.getByRole("form", { name: "所属法人" })).toHaveCount(0);
       await page.getByRole("tab", { name: "店舗設定" }).click();
       const settings = page.getByRole("form", { name: "店舗設定" });
       await settings.getByRole("textbox", { name: "店舗名" }).fill("ひかり薬局中央店");
@@ -433,16 +433,16 @@ test.describe
       await settings.getByRole("button", { name: "店舗設定を保存" }).click();
       await expect(page.getByRole("heading", { name: "ひかり薬局中央店" })).toBeVisible();
 
-      await page.getByRole("tab", { name: "開設者" }).click();
-      const operator = page.getByRole("form", { name: "開設者" });
+      await page.getByRole("tab", { name: "所属法人" }).click();
+      const operator = page.getByRole("form", { name: "所属法人" });
       await expect(operator.getByText(/現在:.*店舗の開設者A/)).toBeVisible();
-      await operator.getByRole("combobox").click();
+      await operator.getByRole("combobox", { name: "変更先の法人" }).click();
       await page.getByRole("option", { name: /店舗の開設者B/ }).click();
       await operator.getByText("日付を指定（省略時は当日）").click();
-      await operator.getByLabel("開設者の切替日").fill("2025-03-01");
-      await operator.getByRole("button", { name: "開設者を切り替え" }).click();
+      await operator.getByLabel("所属法人の切替日").fill("2025-03-01");
+      await operator.getByRole("button", { name: "所属法人を切り替え" }).click();
       await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
-      await expect(operator.getByLabel("開設者の切替日")).toBeHidden();
+      await expect(operator.getByLabel("所属法人の切替日")).toBeHidden();
 
       const oldLocation = await page.request.post(`/api/stores/${storeId}/locations`, {
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -458,8 +458,10 @@ test.describe
       await location.getByRole("button", { name: "移転を登録" }).click();
       await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
 
-      await page.getByRole("tab", { name: "屋号" }).click();
-      const brand = page.getByRole("form", { name: "屋号" });
+      await page.getByRole("tab", { name: "店舗設定" }).click();
+      const settingsTab = page.getByRole("tabpanel", { name: "店舗設定" });
+      await expect(settingsTab.getByText("薬局名 ＝ 屋号 ＋ 店舗名")).toBeVisible();
+      const brand = settingsTab.getByRole("form", { name: "屋号" });
       await expect(brand.getByText(/現在:.*ひかり本店/)).toBeVisible();
       await expect(brand.getByLabel("屋号の切替日")).toBeHidden();
       await brand.getByText("日付を指定（省略時は当日）").click();
@@ -468,6 +470,7 @@ test.describe
       await page.getByRole("option", { name: "ひかり中央" }).click();
       await brand.getByRole("button", { name: "屋号を変更" }).click();
       await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
+      await expect(settingsTab.getByText(/^現在の薬局名: ひかり中央 /)).toBeVisible();
 
       const [storeAtSwitch, locationAtMove, brandAtSwitch] = await Promise.all([
         page.request.get(`/api/stores/${storeId}?as_of=2025-03-01`),
@@ -491,13 +494,13 @@ test.describe
       ]);
 
       await page.reload();
-      await page.getByRole("tab", { name: "開設者" }).click();
+      await page.getByRole("tab", { name: "所属法人" }).click();
       await expect(operator.getByText(/現在:.*店舗の開設者B/)).toBeVisible();
       await page.getByRole("tab", { name: "所在地" }).click();
       await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
-      await page.getByRole("tab", { name: "屋号" }).click();
+      await page.getByRole("tab", { name: "店舗設定" }).click();
       await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
-      await page.getByRole("link", { name: "開設者の管理に戻る" }).click();
+      await page.getByRole("link", { name: "所属法人の管理に戻る" }).click();
       await page.waitForURL(`**/vendor/corporations/${secondOperatorId}/edit`);
       await page.getByRole("tab", { name: "店舗管理" }).click();
       const secondOperatorStores = page.getByRole("tabpanel", { name: "店舗管理" });

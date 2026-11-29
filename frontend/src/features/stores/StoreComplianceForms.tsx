@@ -397,15 +397,15 @@ export function StoreSnapshotView({
           {operatorError && (
             <Alert
               tone="error"
-              action={<Button onClick={onOperatorRetry}>開設者情報を再取得</Button>}
+              action={<Button onClick={onOperatorRetry}>所属法人情報を再取得</Button>}
             >
-              開設者情報を取得できませんでした。{operatorError}
+              所属法人情報を取得できませんでした。{operatorError}
             </Alert>
           )}
           <dl>
             <dt>店舗</dt>
             <dd>{snapshot.store.name}</dd>
-            <dt>開設者</dt>
+            <dt>所属法人</dt>
             <dd>{operatorName ?? `ID: ${snapshot.store.corporation_id}`}</dd>
             <dt>営業状態</dt>
             <dd>
