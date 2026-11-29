@@ -2,11 +2,10 @@
 
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
-import type { AuthUser } from "@/features/auth/schemas";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
+import { Menu } from "@/shared/ui/menu/Menu";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
@@ -92,7 +91,6 @@ function statusTone(status: CorporationStatus): "success" | "neutral" | "danger"
 }
 
 export interface CorporationsWorkspaceProps {
-  currentUser: AuthUser;
   corporations: readonly Corporation[];
   totalCount: number;
   filter: CorporationListFilter;
@@ -103,12 +101,12 @@ export interface CorporationsWorkspaceProps {
   notice?: "created" | "updated" | null;
   onDismissNotice?: () => void;
   isLoggingOut: boolean;
+  onNavigate: (href: string) => void;
   onLogout: () => void;
 }
 
 /** Material Design 3 準拠の導入企業（法人・個人開設者）一覧ワークスペース。 */
 export function CorporationsWorkspace({
-  currentUser,
   corporations,
   totalCount,
   filter,
@@ -119,25 +117,18 @@ export function CorporationsWorkspace({
   notice = null,
   onDismissNotice,
   isLoggingOut,
+  onNavigate,
   onLogout,
 }: CorporationsWorkspaceProps) {
   return (
     <div data-vendor-console="" {...stylex.props(layout.page)}>
       <div {...stylex.props(layout.container)}>
-        <VendorConsoleHeader
-          title="導入企業（法人・個人開設者）管理"
-          activeSection="corporations"
-          currentUser={currentUser}
-          isLoggingOut={isLoggingOut}
-          onLogout={onLogout}
-        />
-
         <section aria-labelledby="corporation-list-heading" {...stylex.props(layout.panel)}>
           <div {...stylex.props(s.listHeaderRow)}>
             <div {...stylex.props(s.sectionHeader)}>
-              <h2 id="corporation-list-heading" {...stylex.props(layout.panelHeading)}>
+              <h1 id="corporation-list-heading" {...stylex.props(layout.panelHeading)}>
                 登録済み企業一覧（{totalCount}件）
-              </h2>
+              </h1>
               <p {...stylex.props(s.sectionDescription)}>
                 キーワード、開設主体区分、存続状態で絞り込み、各企業の詳細・編集・履歴管理画面へ移動できます。
               </p>
@@ -145,9 +136,39 @@ export function CorporationsWorkspace({
                 {isFetchingCorporations && !isLoadingCorporations ? "企業一覧を更新中…" : null}
               </p>
             </div>
-            <Link href="/vendor/corporations/new" {...stylex.props(s.primaryLinkButton)}>
-              新規企業を登録
-            </Link>
+            <div {...stylex.props(s.submitRow)}>
+              <Menu
+                triggerLabel="ベンダーメニュー"
+                align="end"
+                items={[
+                  {
+                    value: "relations",
+                    label: "法人間関係",
+                    onSelect: () => onNavigate("/vendor/corporations/relations"),
+                  },
+                  {
+                    value: "stores",
+                    label: "店舗管理",
+                    onSelect: () => onNavigate("/vendor/stores"),
+                  },
+                  {
+                    value: "users",
+                    label: "ベンダー社員管理",
+                    onSelect: () => onNavigate("/vendor/users"),
+                  },
+                  { type: "separator" },
+                  {
+                    value: "logout",
+                    label: isLoggingOut ? "ログアウト中…" : "ログアウト",
+                    disabled: isLoggingOut,
+                    onSelect: () => onLogout(),
+                  },
+                ]}
+              />
+              <Link href="/vendor/corporations/new" {...stylex.props(s.primaryLinkButton)}>
+                新規企業を登録
+              </Link>
+            </div>
           </div>
 
           {notice === "created" ? (
