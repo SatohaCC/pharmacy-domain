@@ -4,7 +4,10 @@ from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.domain.corporate import CorporateRelationId
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.corporate_relation_repository import (
     SqlAlchemyCorporateRelationRepository,
 )
@@ -26,6 +29,7 @@ class SqlAlchemyCorporationUnitOfWork:
         self._connection: Connection | None = None
         self._transaction: RootTransaction | None = None
         self._committed = False
+        self._audit_context = AuditContext()
         self._corporations: SqlAlchemyCorporationRepository
         self._relations: SqlAlchemyCorporateRelationRepository
 
@@ -54,8 +58,9 @@ class SqlAlchemyCorporationUnitOfWork:
         self._connection = connection
         self._transaction = transaction
         self._committed = False
-        self._corporations = SqlAlchemyCorporationRepository(connection)
-        self._relations = SqlAlchemyCorporateRelationRepository(connection)
+        self._audit_context = AuditContext()
+        self._corporations = SqlAlchemyCorporationRepository(connection, self._audit_context)
+        self._relations = SqlAlchemyCorporateRelationRepository(connection, self._audit_context)
         return self
 
     def __exit__(
@@ -88,6 +93,14 @@ class SqlAlchemyCorporationUnitOfWork:
         """現在のトランザクションを破棄する。"""
         if self._transaction is not None and self._transaction.is_active:
             self._transaction.rollback()
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        self._audit_context.current = audit
+
+    def latest_relation_audit(self, relation_id: CorporateRelationId) -> AuditMetadata | None:
+        """関係の最新改訂に紐づく監査メタデータを返す。"""
+        return self._relations.latest_audit(relation_id)
 
 
 class SqlAlchemyCorporationUnitOfWorkFactory:

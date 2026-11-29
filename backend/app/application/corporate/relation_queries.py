@@ -9,6 +9,7 @@ from app.application.corporate.contracts import (
 )
 from app.application.corporate.ports import CorporateRelationQueryGateway
 from app.application.corporate.relation_mappers import to_relation_item, to_revision_item
+from app.application.foundation.audit import AuditedAggregate
 from app.application.foundation.error_mappers import from_domain_error
 from app.domain.corporate import (
     CorporateRelation,
@@ -54,7 +55,7 @@ class CorporateRelationQueryService:
                 if query.relation_type is not None
                 else None
             )
-            relations = self._query_gateway.list_relations(
+            audited_list = self._query_gateway.list_relations(
                 corporation_id,
                 query.as_of,
                 recorded,
@@ -62,14 +63,22 @@ class CorporateRelationQueryService:
             )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return tuple(to_relation_item(relation, relation.current) for relation in relations)
+        return tuple(
+            to_relation_item(
+                audited.aggregate,
+                audited.aggregate.current,
+                audit=audited.audit_for(audited.aggregate.current.recorded_at),
+            )
+            for audited in audited_list
+        )
 
     def get_relation(
         self, relation_id: str, recorded_as_of: datetime | None = None
     ) -> CorporateRelationItem:
         """詳細と指定された記録時点での内容を取得する。"""
         try:
-            relation = self._get_relation(relation_id)
+            audited = self._get_relation(relation_id)
+            relation = audited.aggregate
             revision = (
                 relation.current
                 if recorded_as_of is None
@@ -79,18 +88,21 @@ class CorporateRelationQueryService:
                 raise CorporateRelationNotFoundError()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return to_relation_item(relation, revision)
+        return to_relation_item(relation, revision, audit=audited.audit_for(revision.recorded_at))
 
     def list_revisions(self, relation_id: str) -> tuple[CorporateRelationRevisionItem, ...]:
         """過去の改訂を記録日時の昇順で取得する。"""
         try:
-            relation = self._get_relation(relation_id)
+            audited = self._get_relation(relation_id)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return tuple(to_revision_item(revision) for revision in relation.revisions)
+        return tuple(
+            to_revision_item(revision, audit=audited.audit_for(revision.recorded_at))
+            for revision in audited.aggregate.revisions
+        )
 
-    def _get_relation(self, relation_id: str) -> CorporateRelation:
-        relation = self._query_gateway.get(CorporateRelationId.parse(relation_id))
-        if relation is None:
+    def _get_relation(self, relation_id: str) -> AuditedAggregate[CorporateRelation]:
+        audited = self._query_gateway.get(CorporateRelationId.parse(relation_id))
+        if audited is None:
             raise CorporateRelationNotFoundError()
-        return relation
+        return audited

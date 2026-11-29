@@ -4,7 +4,9 @@ from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
     STORE_WRITE_LOCK_KEY,
     begin_write_transaction,
@@ -24,6 +26,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._connection: Connection | None = None
         self._transaction: RootTransaction | None = None
         self._committed = False
+        self._audit_context = AuditContext()
         self._stores: SqlAlchemyStoreRepository
         self._corporation_lookup: SqlAlchemyOperatorCorporationLookup
 
@@ -52,7 +55,8 @@ class SqlAlchemyStoreUnitOfWork:
         self._connection = connection
         self._transaction = transaction
         self._committed = False
-        self._stores = SqlAlchemyStoreRepository(connection)
+        self._audit_context = AuditContext()
+        self._stores = SqlAlchemyStoreRepository(connection, self._audit_context)
         self._corporation_lookup = SqlAlchemyOperatorCorporationLookup(connection)
         return self
 
@@ -86,6 +90,10 @@ class SqlAlchemyStoreUnitOfWork:
         """現在のトランザクションを破棄する。"""
         if self._transaction is not None and self._transaction.is_active:
             self._transaction.rollback()
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        self._audit_context.current = audit
 
 
 class SqlAlchemyStoreUnitOfWorkFactory:

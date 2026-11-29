@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, date, timedelta, timezone
 
+from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.store.contracts import (
     ChangeStoreBusinessStatusInput,
@@ -29,7 +30,7 @@ from app.domain.store.exceptions import (
     StoreOperatorCorporationNotFoundError,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreEvidence, StoreName
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import StoreBusinessStatus
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -46,8 +47,11 @@ def _effective_date(requested: date | None, today: date, *, field: str = "effect
     return requested
 
 
-def _evidence(value: str | None) -> StoreEvidence | None:
-    return StoreEvidence.parse(value) if value is not None else None
+def _audit_metadata(evidence: str | None, recorded_by: str | None) -> AuditMetadata:
+    return AuditMetadata(
+        evidence=normalize_evidence(evidence, max_length=500, allow_multiline=False),
+        recorded_by=recorded_by,
+    )
 
 
 def _next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
@@ -100,7 +104,7 @@ class StoreCommandService:
             business_status = parse_business_status(data.business_status)
             system_input_status = parse_system_input_status(data.system_input_status)
             effective_from = _effective_date(data.effective_from, today, field="effective_from")
-            evidence = _evidence(data.evidence)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             store = PharmacyStore.register(
                 id=store_id,
                 name=name,
@@ -109,8 +113,6 @@ class StoreCommandService:
                 system_input_status=system_input_status,
                 effective_from=effective_from,
                 recorded_at=now,
-                evidence=evidence,
-                recorded_by=data.recorded_by,
             )
             with self._uow_factory() as uow:
                 _require_operator_corporation(
@@ -118,6 +120,7 @@ class StoreCommandService:
                     corporation_id,
                     require_active=(business_status == StoreBusinessStatus.PREPARING),
                 )
+                uow.set_audit(audit)
                 uow.stores.add(store, as_of_today=today)
                 uow.commit()
             return to_store_item(store.current_snapshot(today))
@@ -132,7 +135,7 @@ class StoreCommandService:
             target_id = StoreId(store_id)
             new_name = StoreName.parse(data.name)
             effective_date = _effective_date(data.effective_date, today)
-            evidence = _evidence(data.evidence)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
@@ -142,9 +145,8 @@ class StoreCommandService:
                     new_name,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
-                    evidence=evidence,
-                    recorded_by=data.recorded_by,
                 )
+                uow.set_audit(audit)
                 uow.stores.save(updated, as_of_today=today)
                 uow.commit()
             return to_store_item(
@@ -163,7 +165,7 @@ class StoreCommandService:
             target_id = StoreId(store_id)
             target_status = parse_business_status(data.business_status)
             effective_date = _effective_date(data.effective_date, today)
-            evidence = _evidence(data.evidence)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
@@ -173,9 +175,8 @@ class StoreCommandService:
                     target_status,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
-                    evidence=evidence,
-                    recorded_by=data.recorded_by,
                 )
+                uow.set_audit(audit)
                 uow.stores.save(updated, as_of_today=today)
                 uow.commit()
             return to_store_item(
@@ -194,7 +195,7 @@ class StoreCommandService:
             target_id = StoreId(store_id)
             target_status = parse_system_input_status(data.system_input_status)
             effective_date = _effective_date(data.effective_date, today)
-            evidence = _evidence(data.evidence)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
@@ -204,9 +205,8 @@ class StoreCommandService:
                     target_status,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
-                    evidence=evidence,
-                    recorded_by=data.recorded_by,
                 )
+                uow.set_audit(audit)
                 uow.stores.save(updated, as_of_today=today)
                 uow.commit()
             return to_store_item(
@@ -223,7 +223,7 @@ class StoreCommandService:
             target_id = StoreId(store_id)
             new_corporation_id = CorporationId.parse(data.corporation_id)
             effective_date = _effective_date(data.effective_date, today)
-            evidence = _evidence(data.evidence)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 store = uow.stores.get(target_id)
                 if store is None:
@@ -234,9 +234,8 @@ class StoreCommandService:
                     new_corporation_id,
                     effective_date=effective_date,
                     recorded_at=recorded_at,
-                    evidence=evidence,
-                    recorded_by=data.recorded_by,
                 )
+                uow.set_audit(audit)
                 uow.stores.save(updated, as_of_today=today)
                 uow.commit()
             return to_store_item(

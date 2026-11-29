@@ -59,17 +59,17 @@ class StoreQueryService:
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        store = self._query_gateway.get_store_aggregate(target_id)
-        if store is None:
+        audited = self._query_gateway.get_store_aggregate(target_id)
+        if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        snapshot = store.snapshot_at(as_of, cutoff)
+        snapshot = audited.aggregate.snapshot_at(as_of, cutoff)
         if snapshot is None:
             raise ApplicationNotFoundError(
                 "指定日の店舗履歴が見つかりません。",
                 code="STORE_HISTORY_NOT_FOUND",
                 details={"store_id": store_id, "as_of": as_of.isoformat()},
             )
-        return to_store_history_item(snapshot)
+        return to_store_history_item(snapshot, audit=audited.audit_for(snapshot.event_recorded_at))
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """検索条件に一致する店舗一覧を取得する。"""
@@ -81,10 +81,13 @@ class StoreQueryService:
             target_id = StoreId(store_id)
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        store = self._query_gateway.get_store_aggregate(target_id)
-        if store is None:
+        audited = self._query_gateway.get_store_aggregate(target_id)
+        if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        return tuple(to_store_history_item(snap) for snap in store.history_snapshots())
+        return tuple(
+            to_store_history_item(snap, audit=audited.audit_for(snap.event_recorded_at))
+            for snap in audited.aggregate.history_snapshots()
+        )
 
     def list_corporation_periods(
         self,
@@ -98,8 +101,11 @@ class StoreQueryService:
             cutoff = _recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
         except DomainError as exc:
             raise to_application_error(exc) from exc
-        store = self._query_gateway.get_store_aggregate(target_id)
-        if store is None:
+        audited = self._query_gateway.get_store_aggregate(target_id)
+        if audited is None:
             raise to_application_error(StoreNotFoundError(store_id))
-        periods = store.corporation_periods(as_of=as_of, recorded_as_of=cutoff)
-        return tuple(to_store_corporation_period_item(item) for item in periods)
+        periods = audited.aggregate.corporation_periods(as_of=as_of, recorded_as_of=cutoff)
+        return tuple(
+            to_store_corporation_period_item(item, audit=audited.audit_for(item.recorded_at))
+            for item in periods
+        )

@@ -9,6 +9,7 @@ from app.application.corporate.contracts import (
     CorporationListResult,
     ListCorporationsQuery,
 )
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.entities import CorporateRelation, Corporation
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
@@ -45,6 +46,10 @@ class CorporationUnitOfWork(Protocol):
         """変更を破棄する。"""
         ...
 
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        ...
+
 
 class CorporationUnitOfWorkFactory(Protocol):
     """操作ごとに独立した Unit of Work を生成するファクトリ。"""
@@ -65,8 +70,10 @@ class CorporationQueryGateway(Protocol):
         """条件に一致する法人投影一覧を返す。"""
         ...
 
-    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
-        """法人が存在すれば履歴を含む集約ルート、存在しなければ None を返す。"""
+    def get_corporation_aggregate(
+        self, corporation_id: CorporationId
+    ) -> AuditedAggregate[Corporation] | None:
+        """法人が存在すれば履歴を含む集約と監査メタデータ、存在しなければ None を返す。"""
         ...
 
 
@@ -82,6 +89,10 @@ class CorporateRelationUnitOfWork(CorporationUnitOfWork, Protocol):
         """DB の書き込み権を取得して操作を開始する。"""
         ...
 
+    def latest_relation_audit(self, relation_id: CorporateRelationId) -> AuditMetadata | None:
+        """関係の最新改訂に紐づく監査メタデータを返す。"""
+        ...
+
 
 class CorporateRelationUnitOfWorkFactory(Protocol):
     """書き込み操作ごとに法人間関係のトランザクションを生成する。"""
@@ -94,8 +105,8 @@ class CorporateRelationUnitOfWorkFactory(Protocol):
 class CorporateRelationQueryGateway(Protocol):
     """読み取り側の法人間関係の取得条件を定義する。"""
 
-    def get(self, relation_id: CorporateRelationId) -> CorporateRelation | None:
-        """関係と記録履歴を取得する。"""
+    def get(self, relation_id: CorporateRelationId) -> AuditedAggregate[CorporateRelation] | None:
+        """関係と記録履歴・監査メタデータを取得する。"""
         ...
 
     def list_relations(
@@ -104,6 +115,6 @@ class CorporateRelationQueryGateway(Protocol):
         as_of: date | None,
         recorded_as_of: AwareDatetime | None,
         relation_type: CorporateRelationType | None = None,
-    ) -> tuple[CorporateRelation, ...]:
+    ) -> tuple[AuditedAggregate[CorporateRelation], ...]:
         """有効日・記録日時・関係する法人・種別で絞り込む。"""
         ...

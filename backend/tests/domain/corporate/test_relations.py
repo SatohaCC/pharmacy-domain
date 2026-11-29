@@ -15,7 +15,6 @@ from app.domain.corporate import (
     CorporateRelationType,
     Corporation,
     CorporationCategory,
-    CorporationEvidence,
     CorporationId,
     CorporationName,
     DuplicateCorporateRelationError,
@@ -53,7 +52,6 @@ def _relation(
         revisions=(
             CorporateRelationRevision(
                 EffectiveDateRange(start, end),
-                CorporationEvidence("契約書を確認"),
                 _RECORDED,
             ),
         ),
@@ -155,7 +153,7 @@ def test_ending_and_correcting_preserves_preceding_revisions() -> None:
     corrected = ended.correct(
         replace(
             ended.current,
-            evidence=CorporationEvidence("原契約を再確認"),
+            period=EffectiveDateRange(_START, date(2026, 1, 15)),
             recorded_at=recorded_at,
         )
     )
@@ -166,14 +164,14 @@ def test_ending_and_correcting_preserves_preceding_revisions() -> None:
     assert corrected.revision_at(_CORRECTED) == ended.current
     assert original.current.period.contains(_SWITCH)
     assert not corrected.current.period.contains(_SWITCH)
-    assert corrected.current.evidence == CorporationEvidence("原契約を再確認")
+    assert corrected.current.period.valid_to == date(2026, 1, 15)
 
 
 def test_rejects_a_revision_with_the_same_recorded_time() -> None:
     relation = _relation("parent", "child")
 
     with pytest.raises(DomainValidationError, match="記録日時"):
-        relation.correct(replace(relation.current, evidence=CorporationEvidence("追加資料を確認")))
+        relation.correct(replace(relation.current, period=EffectiveDateRange(_START, _SWITCH)))
 
     assert len(relation.revisions) == 1
 

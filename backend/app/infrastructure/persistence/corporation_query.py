@@ -11,6 +11,7 @@ from app.application.corporate.contracts import (
     CorporationListResult,
     ListCorporationsQuery,
 )
+from app.application.foundation.audit import AuditedAggregate
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.identifiers import CorporationId
 from app.infrastructure.persistence.corporation_repository import (
@@ -151,7 +152,9 @@ class SqlAlchemyCorporationQueryPort:
         )
         return CorporationListResult(items=items, total=len(items))
 
-    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
-        """法人の存在と履歴を集約ルートとして同じ読み取りトランザクションで取得する。"""
+    def get_corporation_aggregate(
+        self, corporation_id: CorporationId
+    ) -> AuditedAggregate[Corporation] | None:
+        """法人の存在と履歴を集約と監査メタデータとして同じ読み取りトランザクションで取得する。"""
         with self._engine.connect() as connection:
-            return SqlAlchemyCorporationRepository(connection).get(corporation_id)
+            return SqlAlchemyCorporationRepository(connection).get_with_audit(corporation_id)

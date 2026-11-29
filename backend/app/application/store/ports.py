@@ -3,6 +3,7 @@
 from types import TracebackType
 from typing import Protocol
 
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.identifiers import StoreId
@@ -51,6 +52,10 @@ class StoreUnitOfWork(Protocol):
         """変更を破棄する。"""
         ...
 
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        ...
+
 
 class StoreUnitOfWorkFactory(Protocol):
     """操作ごとに独立した StoreUnitOfWork を生成するファクトリ。"""
@@ -71,6 +76,6 @@ class StoreQueryGateway(Protocol):
         """条件に一致する店舗投影一覧を返す。"""
         ...
 
-    def get_store_aggregate(self, store_id: StoreId) -> PharmacyStore | None:
-        """店舗が存在すればイベント履歴から復元した集約ルート、存在しなければ None を返す。"""
+    def get_store_aggregate(self, store_id: StoreId) -> AuditedAggregate[PharmacyStore] | None:
+        """店舗が存在すれば集約と監査メタデータ、存在しなければ None を返す。"""
         ...

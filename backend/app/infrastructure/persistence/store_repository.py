@@ -4,13 +4,14 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import Connection, RowMapping, func, insert, select, update
 
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.identifiers import StoreId
-from app.domain.store.primitives import StoreEvidence, StoreName
+from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreBusinessStatusChanged,
@@ -22,6 +23,7 @@ from app.domain.store.value_objects import (
     StoreSystemInputStatus,
     StoreSystemInputStatusChanged,
 )
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
     corporations_table,
     store_events_table,
@@ -45,10 +47,6 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
     kind = StoreChangeKind(str(row["kind"]))
     effective_date: date = row["effective_date"]
     recorded_at = _parse_iso_utc(str(row["recorded_at"]))
-    raw_evidence = row["evidence"]
-    evidence = StoreEvidence(str(raw_evidence)) if raw_evidence is not None else None
-    raw_recorded_by = row["recorded_by"]
-    recorded_by = str(raw_recorded_by) if raw_recorded_by is not None else None
 
     if kind == StoreChangeKind.REGISTRATION:
         return StoreRegistered(
@@ -58,47 +56,52 @@ def row_to_store_event(row: RowMapping) -> StoreChangeEvent:
             system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
     if kind == StoreChangeKind.NAME_CHANGE:
         return StoreRenamed(
             name=StoreName(str(row["name"])),
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
     if kind == StoreChangeKind.STATUS_CHANGE:
         return StoreBusinessStatusChanged(
             business_status=StoreBusinessStatus(str(row["business_status"])),
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
     if kind == StoreChangeKind.CORPORATION_CHANGE:
         return StoreCorporationChanged(
             corporation_id=CorporationId(str(row["corporation_id"])),
             effective_date=effective_date,
             recorded_at=recorded_at,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
     return StoreSystemInputStatusChanged(
         system_input_status=StoreSystemInputStatus(str(row["system_input_status"])),
         effective_date=effective_date,
         recorded_at=recorded_at,
-        evidence=evidence,
-        recorded_by=recorded_by,
+    )
+
+
+def _row_to_audit(row: RowMapping) -> tuple[datetime, AuditMetadata]:
+    raw_evidence = row["evidence"]
+    raw_recorded_by = row["recorded_by"]
+    recorded_at = _parse_iso_utc(str(row["recorded_at"])).value.astimezone(UTC)
+    return recorded_at, AuditMetadata(
+        evidence=str(raw_evidence) if raw_evidence is not None else None,
+        recorded_by=str(raw_recorded_by) if raw_recorded_by is not None else None,
     )
 
 
 class SqlAlchemyStoreRepository:
     """単一トランザクション接続上で店舗集約をイベント履歴ごと永続化するリポジトリ。"""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        audit_context: AuditContext | None = None,
+    ) -> None:
         self._connection = connection
+        self._audit_context = audit_context or AuditContext()
 
     def _insert_event(self, store_id: StoreId, event: StoreChangeEvent) -> None:
         name = event.name.value if isinstance(event, StoreRegistered | StoreRenamed) else None
@@ -117,6 +120,7 @@ class SqlAlchemyStoreRepository:
             if isinstance(event, StoreRegistered | StoreSystemInputStatusChanged)
             else None
         )
+        audit = self._audit_context.current
         self._connection.execute(
             insert(store_events_table).values(
                 store_id=store_id.value,
@@ -126,9 +130,9 @@ class SqlAlchemyStoreRepository:
                 corporation_id=corporation_id,
                 business_status=business_status,
                 system_input_status=system_input_status,
-                evidence=event.evidence.value if event.evidence is not None else None,
+                evidence=audit.evidence,
                 recorded_at=_stored_time(event.recorded_at),
-                recorded_by=event.recorded_by,
+                recorded_by=audit.recorded_by,
             )
         )
 
@@ -151,6 +155,11 @@ class SqlAlchemyStoreRepository:
 
     def get(self, store_id: StoreId) -> PharmacyStore | None:
         """ID に一致する店舗集約をイベント履歴から復元する。"""
+        audited = self.get_with_audit(store_id)
+        return audited.aggregate if audited is not None else None
+
+    def get_with_audit(self, store_id: StoreId) -> AuditedAggregate[PharmacyStore] | None:
+        """ID に一致する店舗集約と監査メタデータをイベント履歴から復元する。"""
         stmt = (
             select(store_events_table)
             .where(store_events_table.c.store_id == store_id.value)
@@ -160,7 +169,11 @@ class SqlAlchemyStoreRepository:
         if not rows:
             return None
         events = tuple(row_to_store_event(row) for row in rows)
-        return PharmacyStore(id=store_id, events=events)
+        audit_by_recorded_at = dict(_row_to_audit(row) for row in rows)
+        return AuditedAggregate(
+            aggregate=PharmacyStore(id=store_id, events=events),
+            audit_by_recorded_at=audit_by_recorded_at,
+        )
 
     def save(self, store: PharmacyStore, *, as_of_today: date) -> None:
         """現在投影を更新し、未保存の追記イベントを保存する。"""

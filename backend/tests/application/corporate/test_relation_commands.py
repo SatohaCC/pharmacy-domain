@@ -5,12 +5,12 @@ from unittest.mock import Mock
 
 from app.application.corporate.contracts import CorrectCorporateRelationInput
 from app.application.corporate.relation_commands import CorporateRelationCommandService
+from app.application.foundation.audit import AuditMetadata
 from app.domain.corporate import (
     CorporateRelation,
     CorporateRelationId,
     CorporateRelationRevision,
     CorporateRelationType,
-    CorporationEvidence,
     CorporationId,
 )
 from app.domain.foundation import AwareDatetime, EffectiveDateRange
@@ -28,7 +28,6 @@ def test_evidence_correction_gets_a_later_timestamp_even_with_a_fixed_clock() ->
         (
             CorporateRelationRevision(
                 period,
-                CorporationEvidence("初回"),
                 AwareDatetime(now),
             ),
         ),
@@ -39,6 +38,7 @@ def test_evidence_correction_gets_a_later_timestamp_even_with_a_fixed_clock() ->
     context.__exit__ = Mock(return_value=None)
     uow.relations.get.return_value = original
     uow.relations.list_overlapping.return_value = (original,)
+    uow.latest_relation_audit.return_value = AuditMetadata(evidence="初回")
     service = CorporateRelationCommandService(
         uow_factory=lambda: context, clock=_FixedClock(now), id_generator=_SequentialIdGenerator()
     )

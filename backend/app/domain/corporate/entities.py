@@ -13,7 +13,6 @@ from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
-    CorporationEvidence,
     CorporationName,
     RepresentativeName,
 )
@@ -114,10 +113,14 @@ class Corporation:
                     "同じ法人を合併先には指定できません。",
                     code="SELF_CORPORATION_MERGER",
                 )
-            if rev.surviving_corporation_id is not None and (
-                rev.kind != CorporationChangeKind.MERGER or rev.evidence is None
+            if (
+                rev.surviving_corporation_id is not None
+                and rev.kind != CorporationChangeKind.MERGER
             ):
-                raise DomainValidationError("存続法人を指定する合併には根拠が必要です。")
+                raise DomainValidationError(
+                    "存続法人は吸収合併による消滅時にのみ指定できます。",
+                    details={"field": "surviving_corporation_id"},
+                )
         if (
             not self.status.allows_usage_activation
             and self.usage_status == CorporationUsageStatus.ACTIVE
@@ -157,8 +160,6 @@ class Corporation:
         representative_name: RepresentativeName | None = None,
         corporate_number: CorporateNumber | None = None,
         usage_status: CorporationUsageStatus = CorporationUsageStatus.NOT_STARTED,
-        evidence: CorporationEvidence | None = None,
-        recorded_by: str | None = None,
     ) -> Corporation:
         """新規法人（または個人開設者）集約を生成する。"""
         return cls(
@@ -178,8 +179,6 @@ class Corporation:
                     period=period,
                     recorded_at=recorded_at,
                     kind=CorporationChangeKind.REGISTRATION,
-                    evidence=evidence,
-                    recorded_by=recorded_by,
                 ),
             ),
         )
@@ -205,10 +204,9 @@ class Corporation:
             created_at=self.created_at,
             updated_at=updated_at or rev.recorded_at,
             recorded_at=recorded_at or rev.recorded_at,
+            source_recorded_at=rev.recorded_at,
             kind=rev.kind,
-            evidence=rev.evidence,
             surviving_corporation_id=rev.surviving_corporation_id,
-            recorded_by=rev.recorded_by,
         )
 
     def snapshot_at(
@@ -265,10 +263,9 @@ class Corporation:
                     created_at=self.created_at,
                     updated_at=merged_time,
                     recorded_at=merged_time,
+                    source_recorded_at=status_change.recorded_at,
                     kind=status_change.kind,
-                    evidence=status_change.evidence,
                     surviving_corporation_id=status_change.surviving_corporation_id,
-                    recorded_by=status_change.recorded_by,
                 )
             end = transition if end is None else min(end, transition)
 
@@ -331,8 +328,6 @@ class Corporation:
         clear_corporate_number: bool = False,
         valid_to: date | None = None,
         update_valid_to: bool = False,
-        evidence: CorporationEvidence | None = None,
-        recorded_by: str | None = None,
         use_current_usage_status: bool = False,
     ) -> Corporation:
         """基本情報（名称・代表者名・所在地・法人番号・有効終了日）を更新した集約を返す。"""
@@ -376,8 +371,6 @@ class Corporation:
             period=next_period,
             recorded_at=recorded_at,
             kind=CorporationChangeKind.PROFILE,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return Corporation(
             id=self.id,
@@ -393,7 +386,6 @@ class Corporation:
         *,
         as_of: date,
         recorded_at: AwareDatetime,
-        evidence: CorporationEvidence,
         name: CorporationName | None = None,
         representative_name: RepresentativeName | None = None,
         address: CorporateAddress | None = None,
@@ -402,7 +394,6 @@ class Corporation:
         valid_from: date | None = None,
         valid_to: date | None = None,
         update_valid_to: bool = False,
-        recorded_by: str | None = None,
     ) -> Corporation:
         """既に確認済みの基本情報・期間を、当時の存続状態を保って訂正する。"""
         if (
@@ -445,8 +436,6 @@ class Corporation:
             period=next_period,
             recorded_at=recorded_at,
             kind=CorporationChangeKind.CORRECTION,
-            evidence=evidence,
-            recorded_by=recorded_by,
         )
         return Corporation(
             id=self.id,
@@ -463,9 +452,7 @@ class Corporation:
         *,
         effective_date: date,
         recorded_at: AwareDatetime,
-        evidence: CorporationEvidence | None = None,
         surviving_corporation_id: CorporationId | None = None,
-        recorded_by: str | None = None,
     ) -> Corporation:
         """存続状態を遷移させた新しい Corporation を返す。"""
         if self.status == next_status:
@@ -512,9 +499,7 @@ class Corporation:
             period=EffectiveDateRange(effective_date),
             recorded_at=recorded_at,
             kind=kind,
-            evidence=evidence,
             surviving_corporation_id=surviving_corporation_id,
-            recorded_by=recorded_by,
         )
         return Corporation(
             id=self.id,
@@ -577,7 +562,7 @@ class CorporateRelation:
 
     @property
     def current(self) -> CorporateRelationRevision:
-        """最新の適用期間・根拠・確認状態を返す。"""
+        """最新の適用期間を返す。"""
         return self.revisions[-1]
 
     def revision_at(self, recorded_as_of: AwareDatetime) -> CorporateRelationRevision | None:
@@ -601,7 +586,6 @@ class CorporateRelation:
         *,
         end_date: date,
         recorded_at: AwareDatetime,
-        recorded_by: str | None = None,
     ) -> CorporateRelation:
         """指定日で関係を終了し、それまでの記録を保持する。"""
         return self.correct(
@@ -609,6 +593,5 @@ class CorporateRelation:
                 self.current,
                 period=self.current.period.close_at(end_date),
                 recorded_at=recorded_at,
-                recorded_by=recorded_by,
             )
         )

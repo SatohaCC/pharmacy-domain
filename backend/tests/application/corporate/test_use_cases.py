@@ -15,6 +15,7 @@ from app.application.corporate.contracts import (
 )
 from app.application.corporate.mappers import to_corporation_item
 from app.application.corporate.queries import CorporationQueryService
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.foundation.errors import (
     ApplicationBadRequestError,
     ApplicationConflictError,
@@ -94,6 +95,7 @@ class _FakeCorporationUnitOfWork:
         self._events = events
         self._is_committed = False
         self._corporations = _FakeCorporationRepository(committed)
+        self.last_audit = AuditMetadata()
 
     @property
     def corporations(self) -> _FakeCorporationRepository:
@@ -121,14 +123,20 @@ class _FakeCorporationUnitOfWork:
     def rollback(self) -> None:
         self._events.append("rollback")
 
+    def set_audit(self, audit: AuditMetadata) -> None:
+        self.last_audit = audit
+
 
 class _FakeCorporationQueryPort:
     def __init__(self, committed: dict[str, Corporation], fixed_now: datetime) -> None:
         self._committed = committed
         self._today = fixed_now.astimezone(timezone(timedelta(hours=9))).date()
 
-    def get_corporation_aggregate(self, corporation_id: CorporationId) -> Corporation | None:
-        return self._committed.get(corporation_id.value)
+    def get_corporation_aggregate(
+        self, corporation_id: CorporationId
+    ) -> AuditedAggregate[Corporation] | None:
+        corp = self._committed.get(corporation_id.value)
+        return AuditedAggregate(aggregate=corp) if corp is not None else None
 
     def get_corporation(self, corporation_id: str) -> CorporationItem | None:
         corp = self._committed.get(corporation_id)

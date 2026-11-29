@@ -16,7 +16,6 @@ from app.domain.store import (
     StoreBusinessStatusChanged,
     StoreChangeKind,
     StoreCorporationChanged,
-    StoreEvidence,
     StoreId,
     StoreName,
     StoreRegistered,
@@ -43,8 +42,6 @@ def test_store_primitives_and_corporation_id_validate_invariants() -> None:
         StoreName("薬局\n本店")
     with pytest.raises(DomainValidationError):
         StoreName("あ" * 121)
-    with pytest.raises(DomainValidationError):
-        StoreEvidence("あ" * 501)
     with pytest.raises(DomainValidationError):
         CorporationId.parse("a" * 129)
 
@@ -198,8 +195,6 @@ def test_store_aggregate_tracks_bitemporal_snapshots_corporation_transfer_and_re
             system_input_status=StoreSystemInputStatus.ENABLED,
             effective_from=date(2026, 1, 1),
             recorded_at=_ts(9),
-            evidence=StoreEvidence("新規開設"),
-            recorded_by="vendor-1",
         )
         .change_business_status(
             StoreBusinessStatus.OPEN,
@@ -210,14 +205,11 @@ def test_store_aggregate_tracks_bitemporal_snapshots_corporation_transfer_and_re
             StoreName("二月改称名"),
             effective_date=date(2026, 2, 1),
             recorded_at=_ts(11),
-            evidence=StoreEvidence("名称変更"),
         )
         .transfer_corporation(
             _CORP_B,
             effective_date=date(2026, 4, 1),
             recorded_at=_ts(12),
-            evidence=StoreEvidence("事業譲渡"),
-            recorded_by="vendor-2",
         )
     )
 

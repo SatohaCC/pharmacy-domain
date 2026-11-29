@@ -12,7 +12,6 @@ from app.domain.corporate import (
     Corporation,
     CorporationCategory,
     CorporationChangeKind,
-    CorporationEvidence,
     CorporationId,
     CorporationName,
     CorporationNotFoundError,
@@ -150,29 +149,6 @@ def test_corporate_number_validates_13_ascii_digits() -> None:
     with pytest.raises(DomainValidationError, match="文字列") as type_exc:
         CorporateNumber.parse(cast(Any, 1234567890123))
     assert type_exc.value.details == {"field": "corporate_number"}
-
-
-def test_corporation_evidence_validates_invariants() -> None:
-    assert CorporationEvidence.parse("  契約書を確認\n別紙参照  ") == CorporationEvidence(
-        "契約書を確認\n別紙参照"
-    )
-    assert CorporationEvidence("あ" * 1000).value == "あ" * 1000
-
-    with pytest.raises(DomainValidationError, match="空文字") as empty_exc:
-        CorporationEvidence.parse("   ")
-    assert empty_exc.value.details == {"field": "evidence"}
-
-    with pytest.raises(DomainValidationError, match="文字列") as type_exc:
-        CorporationEvidence.parse(cast(Any, 123))
-    assert type_exc.value.details == {"field": "evidence"}
-
-    with pytest.raises(DomainValidationError, match="制御文字") as ctrl_exc:
-        CorporationEvidence("契約書\x00確認")
-    assert ctrl_exc.value.details == {"field": "evidence"}
-
-    with pytest.raises(DomainValidationError, match="1000 文字以内") as len_exc:
-        CorporationEvidence("あ" * 1001)
-    assert len_exc.value.details == {"field": "evidence"}
 
 
 def test_corporate_address_validates_invariants() -> None:
@@ -381,33 +357,7 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
                     period=EffectiveDateRange(_DEFAULT_DATE),
                     recorded_at=t1,
                     kind=CorporationChangeKind.MERGER,
-                    evidence=CorporationEvidence("合併契約"),
                     surviving_corporation_id=CorporationId("corp-1"),
-                ),
-            ),
-        )
-
-    # 根拠なしの合併先指定はエラー。
-    with pytest.raises(DomainValidationError, match="根拠が必要"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.SUSPENDED,
-            updated_at=t1,
-            revisions=(
-                base_rev,
-                CorporationRevision(
-                    name=base_rev.name,
-                    corporate_number=None,
-                    address=base_rev.address,
-                    status=CorporationStatus.MERGED_OUT,
-                    usage_status=CorporationUsageStatus.SUSPENDED,
-                    period=EffectiveDateRange(_DEFAULT_DATE),
-                    recorded_at=t1,
-                    kind=CorporationChangeKind.MERGER,
-                    evidence=None,
-                    surviving_corporation_id=CorporationId("corp-2"),
                 ),
             ),
         )

@@ -19,7 +19,11 @@ from app.application.corporate.mappers import (
     to_corporation_item,
 )
 from app.application.corporate.ports import CorporationUnitOfWorkFactory
-from app.application.foundation.errors import ApplicationBadRequestError
+from app.application.foundation.audit import AuditMetadata, normalize_evidence
+from app.application.foundation.errors import (
+    ApplicationBadRequestError,
+    ApplicationValidationError,
+)
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
@@ -31,7 +35,6 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
-    CorporationEvidence,
     CorporationName,
     RepresentativeName,
 )
@@ -56,8 +59,16 @@ def _effective_date(requested: date | None, today: date) -> date:
     return requested
 
 
-def _evidence(value: str | None) -> CorporationEvidence | None:
-    return CorporationEvidence.parse(value) if value is not None else None
+def _audit_metadata(
+    evidence: str | None,
+    recorded_by: str | None,
+    *,
+    required: bool = False,
+) -> AuditMetadata:
+    return AuditMetadata(
+        evidence=normalize_evidence(evidence, required=required),
+        recorded_by=recorded_by,
+    )
 
 
 def _next_recorded_time(clock_time: AwareDatetime, current: Corporation) -> AwareDatetime:
@@ -102,6 +113,7 @@ class CorporationCommandService:
             resolved_timestamp = AwareDatetime(resolved_now)
             today = resolved_now.astimezone(_JAPAN_TIME).date()
             effective_date = _effective_date(data.valid_from, today)
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             corporation = Corporation.register(
                 id=CorporationId.parse(resolved_id),
                 category=category,
@@ -112,8 +124,6 @@ class CorporationCommandService:
                 period=EffectiveDateRange(effective_date, data.valid_to),
                 recorded_at=resolved_timestamp,
                 usage_status=usage_status,
-                evidence=_evidence(data.evidence),
-                recorded_by=data.recorded_by,
             )
             current_snapshot = corporation.current_snapshot(today)
             with self._uow_factory() as uow:
@@ -121,6 +131,7 @@ class CorporationCommandService:
                     corporate_number
                 ):
                     raise DuplicateCorporateNumberError()
+                uow.set_audit(audit)
                 uow.corporations.add(corporation, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
@@ -136,7 +147,7 @@ class CorporationCommandService:
         now: datetime | None = None,
     ) -> CorporationItem:
         """既存法人の名称・所在地・法人番号・有効終了日を更新する。"""
-        current_snapshot, _latest_record = self._record_profile_change(
+        current_snapshot, _latest_record, _audit = self._record_profile_change(
             corporation_id, data.valid_from, data, correction=False, now=now
         )
         return to_corporation_item(current_snapshot)
@@ -145,10 +156,10 @@ class CorporationCommandService:
         self, corporation_id: str, as_of: date, data: UpdateCorporationInput
     ) -> CorporationHistoryItem:
         """対象期間の基本情報を訂正し、それ以前の記録を保持する。"""
-        _current_snapshot, history_snapshot = self._record_profile_change(
+        _current_snapshot, history_snapshot, audit = self._record_profile_change(
             corporation_id, as_of, data, correction=True, now=None
         )
-        return to_corporation_history_item(history_snapshot)
+        return to_corporation_history_item(history_snapshot, audit=audit)
 
     def _record_profile_change(
         self,
@@ -158,7 +169,7 @@ class CorporationCommandService:
         *,
         correction: bool,
         now: datetime | None,
-    ) -> tuple[CorporationSnapshot, CorporationSnapshot]:
+    ) -> tuple[CorporationSnapshot, CorporationSnapshot, AuditMetadata]:
         allowed_fields = _UPDATE_FIELDS | {"valid_from"} if correction else _UPDATE_FIELDS
         provided = (
             data.provided_fields & allowed_fields if data.provided_fields is not None else None
@@ -183,9 +194,7 @@ class CorporationCommandService:
 
         try:
             parsed_id = CorporationId.parse(corporation_id)
-            evidence = _evidence(data.evidence)
-            if correction and evidence is None:
-                raise DomainValidationError("履歴の訂正には根拠を指定してください。")
+            audit = _audit_metadata(data.evidence, data.recorded_by, required=correction)
             next_name = CorporationName.parse(data.name) if data.name is not None else None
             next_representative_name = (
                 RepresentativeName.parse(data.representative_name)
@@ -213,11 +222,9 @@ class CorporationCommandService:
                 resolved_now = _next_recorded_time(clock_time, current)
                 effective = _effective_date(effective_date, today)
                 if correction:
-                    assert evidence is not None
                     updated = current.correct_history(
                         as_of=effective,
                         recorded_at=resolved_now,
-                        evidence=evidence,
                         name=next_name,
                         representative_name=next_representative_name,
                         address=next_address,
@@ -226,7 +233,6 @@ class CorporationCommandService:
                         valid_from=data.valid_from,
                         valid_to=data.valid_to,
                         update_valid_to=valid_to_provided,
-                        recorded_by=data.recorded_by,
                     )
                 else:
                     updated = current.update_profile(
@@ -239,8 +245,6 @@ class CorporationCommandService:
                         clear_corporate_number=clear_corporate_number,
                         valid_to=data.valid_to,
                         update_valid_to=valid_to_provided,
-                        evidence=evidence,
-                        recorded_by=data.recorded_by,
                         use_current_usage_status=(effective == today),
                     )
                 current_snapshot = updated.current_snapshot(today)
@@ -252,12 +256,13 @@ class CorporationCommandService:
                     )
                 ):
                     raise DuplicateCorporateNumberError()
+                uow.set_audit(audit)
                 uow.corporations.save(updated, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
-        return current_snapshot, updated.history_snapshots()[-1]
+        return current_snapshot, updated.history_snapshots()[-1], audit
 
     def change_status(
         self,
@@ -276,6 +281,7 @@ class CorporationCommandService:
                 if data.surviving_corporation_id is not None
                 else None
             )
+            audit = _audit_metadata(data.evidence, data.recorded_by)
             with self._uow_factory() as uow:
                 current = uow.corporations.get(parsed_id)
                 if current is None:
@@ -288,10 +294,13 @@ class CorporationCommandService:
                     next_status,
                     effective_date=effective_date,
                     recorded_at=resolved_now,
-                    evidence=_evidence(data.evidence),
                     surviving_corporation_id=surviving_id,
-                    recorded_by=data.recorded_by,
                 )
+                if surviving_id is not None and audit.evidence is None:
+                    raise ApplicationValidationError(
+                        "存続法人を指定する合併には根拠が必要です。",
+                        details={"field": "evidence"},
+                    )
                 if surviving_id is not None:
                     surviving = uow.corporations.get(surviving_id)
                     if surviving is None:
@@ -306,6 +315,7 @@ class CorporationCommandService:
                             details={"surviving_corporation_id": surviving_id.value},
                         )
                 current_snapshot = updated.current_snapshot(today)
+                uow.set_audit(audit)
                 uow.corporations.save(updated, current_snapshot=current_snapshot)
                 uow.commit()
         except DomainError as exc:
