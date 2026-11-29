@@ -347,6 +347,14 @@ def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
         assert after_transfer_store.status_code == 200
         assert after_transfer_store.json()["corporation_id"] == corp_b
 
+        for path in (f"/api/stores/{store_id}", f"/api/stores/{store_id}/corporations"):
+            response = client.get(
+                path,
+                params={"as_of": "2026-03-15", "recorded_as_of": "0001-01-01T00:00:00+01:00"},
+            )
+            assert response.status_code == 422
+            assert response.json()["details"] == {"field": "recorded_as_of"}
+
 
 def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

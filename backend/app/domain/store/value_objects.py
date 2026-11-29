@@ -8,6 +8,7 @@ from typing import Self
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.exceptions import InvalidStoreTransitionError
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
 
@@ -99,6 +100,19 @@ class StoreBusinessStatus(StrEnum):
     def can_transition_to(self, target: StoreBusinessStatus) -> bool:
         """指定した営業状態への遷移が許可されているかを返す。"""
         return target.value in self._rule.allowed_next
+
+    def validate_transition_to(self, target: StoreBusinessStatus) -> None:
+        """指定した営業状態への遷移を検証する。"""
+        if target == self:
+            raise InvalidStoreTransitionError(
+                "現在と同じ営業状態へは変更できません。",
+                details={"business_status": target.value},
+            )
+        if not self.can_transition_to(target):
+            raise InvalidStoreTransitionError(
+                "現在の営業状態から指定された状態へは遷移できません。",
+                details={"current_status": self.value, "target_status": target.value},
+            )
 
 
 class StoreSystemInputStatus(StrEnum):

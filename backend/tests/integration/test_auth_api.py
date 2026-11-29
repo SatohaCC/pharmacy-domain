@@ -289,6 +289,30 @@ def test_tenant_login_issues_unified_auth_cookies(vendor_auth_db: Path) -> None:
         _assert_auth_cookie_headers(tenant_login)
 
 
+def test_auth_password_length_errors_keep_public_validation_details(vendor_auth_db: Path) -> None:
+    app = create_app(Settings(database_path=str(vendor_auth_db)))
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        login = client.post(
+            "/api/auth/login",
+            json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
+        )
+        assert login.status_code == 200
+
+        for path, payload, min_length in (
+            ("/api/auth/login", {"email": "user@example.invalid"}, 1),
+            ("/api/vendor/users", {"email": "user@example.invalid", "display_name": "利用者"}, 13),
+        ):
+            for password, error_type, message in (
+                ("x" * (min_length - 1), "string_too_short", "文字数が不足しています。"),
+                ("x" * 129, "string_too_long", "文字数が上限を超えています。"),
+            ):
+                response = client.post(path, json={**payload, "password": password})
+                assert response.status_code == 422
+                assert response.json()["errors"] == [
+                    {"loc": ["body", "password"], "type": error_type, "msg": message}
+                ]
+
+
 def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
     app = create_app(Settings(database_path=str(vendor_auth_db)))
 

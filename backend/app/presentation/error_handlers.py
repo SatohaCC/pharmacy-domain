@@ -1,6 +1,7 @@
 """アプリケーション例外および HTTP 例外から公開エラーレスポンスへの変換。"""
 
 import logging
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 
 from fastapi import FastAPI, Request, Response
@@ -8,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.utils import is_body_allowed_for_status_code
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.application.foundation.errors import ApplicationError
 from app.presentation.dto.error import ValidationErrorDetail
@@ -69,11 +71,51 @@ def _format_validation_errors(exc: RequestValidationError) -> list[ValidationErr
     return details
 
 
+class _HandledUnexpectedErrorMiddleware:
+    """指定された未処理例外を公開 500 応答に変換する。"""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        should_handle: Callable[[Exception], bool],
+        handler: Callable[[Request, Exception], Awaitable[Response]],
+    ) -> None:
+        self._app = app
+        self._should_handle = should_handle
+        self._handler = handler
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        response_started = False
+
+        async def track_response_start(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self._app(scope, receive, track_response_start)
+        except Exception as exc:
+            if not self._should_handle(exc):
+                raise
+            if response_started:
+                # 送信済みの応答は置き換えられないため、原因を隠して送信失敗を伝える。
+                raise RuntimeError("応答開始後にサーバー内部の処理が失敗しました。") from None
+            response = await self._handler(Request(scope), exc)
+            await response(scope, receive, send)
+
+
 def register_exception_handlers(
     application: FastAPI,
     *,
     logger: logging.Logger,
     request_id_context: ContextVar[str],
+    should_handle_unexpected_error: Callable[[Exception], bool] | None = None,
 ) -> None:
     """FastAPI アプリケーションへ公開エラー変換ハンドラを登録する。"""
 
@@ -126,4 +168,11 @@ def register_exception_handlers(
             status_code=500,
             content=body.model_dump(exclude_none=True),
             headers={REQUEST_ID_HEADER: request_id},
+        )
+
+    if should_handle_unexpected_error is not None:
+        application.add_middleware(
+            _HandledUnexpectedErrorMiddleware,
+            should_handle=should_handle_unexpected_error,
+            handler=handle_unexpected_error,
         )

@@ -327,3 +327,21 @@ def test_store_history_enforces_event_sequence_invariants() -> None:
                 ),
             ),
         )
+
+
+@pytest.mark.parametrize("status", [StoreBusinessStatus.PREPARING, StoreBusinessStatus.SUSPENDED])
+def test_store_history_rejects_invalid_business_status_transitions(
+    status: StoreBusinessStatus,
+) -> None:
+    reg = StoreRegistered(
+        name=StoreName("初期名"),
+        corporation_id=_CORP_A,
+        business_status=StoreBusinessStatus.PREPARING,
+        system_input_status=StoreSystemInputStatus.ENABLED,
+        effective_date=date(2026, 2, 1),
+        recorded_at=_ts(9),
+    )
+    change = StoreBusinessStatusChanged(status, date(2026, 2, 2), _ts(10))
+
+    with pytest.raises(InvalidStoreTransitionError):
+        StoreHistory(id=StoreId("store-1"), events=(reg, change))

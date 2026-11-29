@@ -15,7 +15,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import Connection, event, text
+from sqlalchemy import Connection, Engine, event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.cli.bootstrap_vendor_admin import main as cli_main
@@ -39,6 +39,30 @@ def _reset_postgres_schema(postgres_url: str) -> None:
             connection.execute(text("CREATE SCHEMA public"))
     finally:
         engine.dispose()
+
+
+def _read_corporation_during_update(
+    client: TestClient, engine: Engine, target: str, corporation_path: str
+) -> Response:
+    updated = False
+
+    def update_after_current_row(
+        _connection: Connection, _cursor: object, statement: str, *_args: object
+    ) -> None:
+        nonlocal updated
+        if updated or not statement.startswith("SELECT corporations."):
+            return
+        updated = True
+        response = client.patch(corporation_path, json={"name": "変更後"})
+        assert response.status_code == 200
+
+    event.listen(engine, "after_cursor_execute", update_after_current_row)
+    try:
+        response = client.get(target)
+    finally:
+        event.remove(engine, "after_cursor_execute", update_after_current_row)
+    assert updated
+    return response
 
 
 def test_postgres_migrations_and_api_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,6 +345,33 @@ def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeo
             )
             assert login_res.status_code == 200
             engine = app.state.resources.require(APP_ENGINE_RESOURCE_NAME, database.Engine)
+
+            # 現在行と履歴の取得間に更新が確定しても、各参照経路は更新前の版を返す。
+            for view in ("detail", "history", "list"):
+                name = f"更新前 {view}"
+                registered = client.post(
+                    "/api/corporations",
+                    json={"category": "corporation", "name": name, "representative_name": "代表"},
+                )
+                assert registered.status_code == 201
+                path = f"/api/corporations/{registered.json()['id']}"
+                target = {
+                    "detail": path,
+                    "history": f"{path}/history",
+                    "list": f"/api/corporations?q={view}",
+                }[view]
+
+                response = _read_corporation_during_update(client, engine, target, path)
+
+                assert response.status_code == 200
+                result = response.json()
+                if view == "detail":
+                    assert result["name"] == name
+                elif view == "history":
+                    assert [item["corporation"]["name"] for item in result] == [name]
+                else:
+                    assert [item["name"] for item in result["items"]] == [name]
+                assert client.get(path).json()["name"] == "変更後"
 
             # 1. 解散と同時実行された基本情報 PATCH は解散後の状態を見て 400 で拒否される。
             created = client.post(

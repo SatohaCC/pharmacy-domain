@@ -292,7 +292,7 @@ def create_app_engine(database_target: str) -> Engine:
     """アプリケーション用の SQLAlchemy Engine を生成する（SQLite / PostgreSQL 両対応）。"""
     url = database_url(database_target)
     if not url.startswith("sqlite:"):
-        return create_engine(url, poolclass=QueuePool, pool_pre_ping=True)
+        return create_engine(url, poolclass=QueuePool, pool_pre_ping=True, hide_parameters=True)
 
     is_memory = url == "sqlite:///:memory:"
     # メモリ DB は 1 接続に属するため、同じ接続を一度に 1 操作だけに貸し出す。
@@ -301,6 +301,7 @@ def create_app_engine(database_target: str) -> Engine:
         url,
         connect_args={"check_same_thread": False},
         poolclass=QueuePool,
+        hide_parameters=True,
         **pool_options,
     )
 

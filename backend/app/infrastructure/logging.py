@@ -3,10 +3,24 @@
 import json
 import logging
 import sys
+import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
+from sqlalchemy.exc import SQLAlchemyError
+
 request_id_context: ContextVar[str] = ContextVar("request_id", default="-")
+
+
+def contains_database_error(exc: BaseException | None) -> bool:
+    """例外またはその原因に SQLAlchemy の例外が含まれるかを返す。"""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, SQLAlchemyError):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -24,7 +38,12 @@ class JsonLogFormatter(logging.Formatter):
         if isinstance(structured_fields, dict):
             payload.update(structured_fields)
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            exc_type, exc, tb = record.exc_info
+            if exc_type is not None and contains_database_error(exc):
+                # DB ドライバーの例外メッセージには列の値が含まれることがある。
+                payload["exception"] = "".join(traceback.format_tb(tb)) + exc_type.__name__
+            else:
+                payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)
 
 
