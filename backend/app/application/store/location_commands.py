@@ -20,14 +20,15 @@ from app.application.store.ports import StoreLocationUnitOfWork, StoreLocationUn
 from app.domain.foundation.exceptions import DomainConflictError, DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import StoreLocation, validate_store_location_no_overlap
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreLocationNotFoundError,
     StoreNotFoundError,
 )
+from app.domain.store.history import StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreAddress, StoreBuildingSection
+from app.domain.store.services import validate_store_location_no_overlap
 from app.domain.store.value_objects import GeoCoordinates, StoreLocationCompliance
 
 _JAPAN_TIME = timezone(timedelta(hours=9))

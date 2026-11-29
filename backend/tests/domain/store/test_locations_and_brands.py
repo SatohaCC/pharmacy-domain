@@ -7,16 +7,11 @@ import pytest
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import (
-    StoreBrandAssignment,
-    StoreLocation,
-    validate_store_brand_no_overlap,
-    validate_store_location_no_overlap,
-)
 from app.domain.store.exceptions import (
     OverlappingStoreBrandPeriodError,
     OverlappingStoreLocationPeriodError,
 )
+from app.domain.store.history import StoreBrandAssignment, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     Latitude,
@@ -24,6 +19,10 @@ from app.domain.store.primitives import (
     StoreAddress,
     StoreBrandName,
     StoreBuildingSection,
+)
+from app.domain.store.services import (
+    validate_store_brand_no_overlap,
+    validate_store_location_no_overlap,
 )
 from app.domain.store.value_objects import GeoCoordinates, StoreLocationCompliance
 

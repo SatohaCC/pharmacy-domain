@@ -25,7 +25,8 @@ from app.application.store.location_commands import StoreLocationCommandService
 from app.application.store.ports import CorporationStoreBrandRepository
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
+from app.domain.store.entities import PharmacyStore
+from app.domain.store.history import StoreBrandAssignment, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (

@@ -25,13 +25,14 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import PharmacyStore, StoreBrandAssignment
+from app.domain.store.entities import PharmacyStore
 from app.domain.store.exceptions import (
     InvalidOperatorCorporationStatusError,
     InvalidStoreUpdateError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
+from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreBrandName, StoreName
 from app.domain.store.value_objects import StoreBusinessStatus, StoreChangeKind, StoreUpdateEvent

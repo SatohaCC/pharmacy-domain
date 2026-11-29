@@ -3,7 +3,8 @@
 from datetime import date
 from typing import Protocol
 
-from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
+from app.domain.store.entities import PharmacyStore
+from app.domain.store.history import StoreBrandAssignment, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreChangeKind,

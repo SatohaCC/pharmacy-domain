@@ -29,13 +29,11 @@ from app.application.store.operation_mappers import to_interval_data
 from app.domain.foundation.exceptions import DomainConflictError, DomainError, DomainNotFoundError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import (
-    InsuranceDesignation,
-)
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreNotFoundError,
 )
+from app.domain.store.history import InsuranceDesignation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,

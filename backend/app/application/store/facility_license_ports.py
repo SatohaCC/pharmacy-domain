@@ -6,9 +6,7 @@ from typing import Protocol
 
 from app.application.foundation.audit import AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import (
-    FacilityLicense,
-)
+from app.domain.store.history import FacilityLicense
 from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import StoreRepository
 

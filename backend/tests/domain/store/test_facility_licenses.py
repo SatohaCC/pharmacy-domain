@@ -8,9 +8,7 @@ import pytest
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import (
-    FacilityLicense,
-)
+from app.domain.store.history import FacilityLicense
 from app.domain.store.identifiers import StoreId
 from app.domain.store.services import (
     narcotics_retail_number,

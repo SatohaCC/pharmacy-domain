@@ -6,7 +6,16 @@ from datetime import date
 
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import FacilityLicense, InsuranceDesignation
+from app.domain.store.exceptions import (
+    OverlappingStoreBrandPeriodError,
+    OverlappingStoreLocationPeriodError,
+)
+from app.domain.store.history import (
+    FacilityLicense,
+    InsuranceDesignation,
+    StoreBrandAssignment,
+    StoreLocation,
+)
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import FacilityLicenseKind
 
@@ -67,3 +76,25 @@ def switch_insurance_designation(
         previous, period=previous.period.close_at(target.period.valid_from), recorded_at=recorded_at
     )
     return activated, closed
+
+
+def validate_store_location_no_overlap(
+    candidate: StoreLocation, existing: Iterable[StoreLocation]
+) -> None:
+    """同一店舗内で物理拠点の利用期間が重複しないことを検証する。"""
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if candidate.period.overlaps(other.period):
+            raise OverlappingStoreLocationPeriodError()
+
+
+def validate_store_brand_no_overlap(
+    candidate: StoreBrandAssignment, existing: Iterable[StoreBrandAssignment]
+) -> None:
+    """同一店舗内で屋号の適用期間が重複しないことを検証する。"""
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if candidate.period.overlaps(other.period):
+            raise OverlappingStoreBrandPeriodError()

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from app.application.foundation.audit import AuditMetadata
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import StoreBrandAssignment
+from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreBrandName
 from app.domain.store.value_objects import StoreBrandAssignmentRevision

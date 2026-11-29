@@ -7,8 +7,8 @@ from sqlalchemy import Engine, func, or_, select
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.store.contracts import CorporationStoreBrandItem
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import StoreBrandAssignment
 from app.domain.store.exceptions import StoreOperatorCorporationNotFoundError
+from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreBrandAssignmentRevision
 from app.infrastructure.persistence.database import (

@@ -6,7 +6,7 @@ from sqlalchemy import Connection, Engine, func, or_, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import StoreLocation
+from app.domain.store.history import StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreLocationRevision
 from app.infrastructure.persistence.database import (
