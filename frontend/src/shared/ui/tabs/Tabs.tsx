@@ -20,6 +20,7 @@ export interface TabsProps {
   defaultValue?: string | null;
   onValueChange?: ComponentProps<typeof UiTabs>["onValueChange"];
   activation?: "automatic" | "manual";
+  keepMounted?: boolean;
   style?: stylex.StyleXStyles;
 }
 
@@ -27,6 +28,7 @@ export function Tabs({
   items,
   "aria-label": label,
   variant = "primary",
+  keepMounted = false,
   style,
   ...props
 }: TabsProps) {
@@ -58,7 +60,12 @@ export function Tabs({
         ))}
       </TabsList>
       {items.map((item) => (
-        <TabsPanel key={item.value} value={item.value} {...stylex.props(s.panel)}>
+        <TabsPanel
+          key={item.value}
+          value={item.value}
+          keepMounted={keepMounted}
+          {...stylex.props(s.panel)}
+        >
           {item.content}
         </TabsPanel>
       ))}

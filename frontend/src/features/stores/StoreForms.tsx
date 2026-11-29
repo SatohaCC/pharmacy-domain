@@ -22,7 +22,7 @@ import {
   type StoreLocation,
 } from "./store-model";
 
-function value(data: FormData, key: string): string {
+export function value(data: FormData, key: string): string {
   return String(data.get(key) ?? "").trim();
 }
 
@@ -34,16 +34,18 @@ function statusOptions(statuses: readonly BusinessStatus[]): SelectOption[] {
   return statuses.map((status) => ({ value: status, label: businessStatusLabels[status] }));
 }
 
-function SettingsForm({
+export function SettingsForm({
   title,
   button,
   disabled,
+  submitDisabled = false,
   children,
   onSubmit,
 }: {
   title: string;
   button: string;
   disabled: boolean;
+  submitDisabled?: boolean;
   children: ReactNode;
   onSubmit: (data: FormData) => void;
 }) {
@@ -57,12 +59,12 @@ function SettingsForm({
         aria-labelledby={headingId}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!disabled) onSubmit(new FormData(event.currentTarget));
+          if (!disabled && !submitDisabled) onSubmit(new FormData(event.currentTarget));
         }}
       >
         <fieldset disabled={disabled} {...stylex.props(s.form, s.fields)}>
           {children}
-          <Button type="submit" disabled={disabled} style={s.button}>
+          <Button type="submit" disabled={disabled || submitDisabled} style={s.button}>
             {button}
           </Button>
         </fieldset>
@@ -171,10 +173,6 @@ export function StoreEditForm({
   );
   return (
     <div {...stylex.props(s.form)}>
-      <Link href="/vendor/stores" {...stylex.props(s.link)}>
-        店舗一覧に戻る
-      </Link>
-      <h2 {...stylex.props(layout.panelHeading)}>{store.name}</h2>
       {error && <Alert tone="error">{error}</Alert>}
       {saved && !pending && !error && (
         <Alert tone="success" role="status">

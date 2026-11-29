@@ -2,10 +2,9 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
-import { isAuthenticationError } from "@/features/auth/api";
+import { type ReactNode, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
-import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { fetchCorporations } from "@/features/corporations/api";
@@ -17,24 +16,13 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { createStore, fetchStoreForEdit, fetchStores, saveStoreEdit } from "./api";
+import { StoreDetailTabs } from "./StoreDetailTabs";
 import { StoreCreateForm, StoreEditForm } from "./StoreForms";
 import { StoreList } from "./StoreList";
 import type { StoreEditAction } from "./store-model";
+import { useRedirectOnSessionExpiry } from "./useStoreSession";
 
 const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
-
-function useRedirectOnSessionExpiry(error: unknown) {
-  const router = useRouter();
-  const clearAuth = useClearAuthCache();
-  const expired = isAuthenticationError(error);
-  useEffect(() => {
-    if (expired) {
-      clearAuth();
-      router.replace("/login");
-    }
-  }, [clearAuth, expired, router]);
-  return expired;
-}
 
 export function StoresContainer({
   title,
@@ -125,7 +113,7 @@ function StoreCreateContent({ userId }: { userId: string }) {
     invalidateKeys: [storeQueryKey(userId)],
     onSuccess: (store) => router.push(`/vendor/stores/${encodeURIComponent(store.id)}/edit`),
   });
-  const expired = useRedirectOnSessionExpiry(query.error ?? create.error);
+  const expired = useRedirectOnSessionExpiry(query.error, create.error);
   if (expired) return null;
   if (query.isLoading) return <Spinner label="開設者を読み込み中…" showLabel />;
   if (query.errorMessage) {
@@ -160,38 +148,51 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
     },
     invalidateKeys: [storeQueryKey(userId)],
   });
-  const expired = useRedirectOnSessionExpiry(query.error ?? operators.error ?? save.error);
+  const expired = useRedirectOnSessionExpiry(query.error, operators.error, save.error);
   if (expired) return null;
   if (query.isLoading || operators.isLoading)
     return <Spinner label="店舗情報を読み込み中…" showLabel />;
-  if (query.errorMessage || operators.errorMessage || !query.data) {
-    return (
-      <Alert
-        tone="error"
-        action={
-          <Button
-            onClick={() => {
-              void query.refetch();
-              void operators.refetch();
-            }}
-          >
-            再試行
-          </Button>
-        }
-      >
-        {query.errorMessage ?? operators.errorMessage ?? "店舗情報を取得できませんでした。"}
-      </Alert>
-    );
+  const error = query.errorMessage ?? operators.errorMessage;
+  const failure = (message: string) => (
+    <Alert
+      tone="error"
+      action={
+        <Button
+          onClick={() => {
+            void query.refetch();
+            void operators.refetch();
+          }}
+        >
+          再試行
+        </Button>
+      }
+    >
+      {message}
+    </Alert>
+  );
+  if (!query.data || !operators.data) {
+    return failure(error ?? "店舗情報を取得できませんでした。");
   }
   return (
-    <StoreEditForm
-      {...query.data}
-      corporations={choices}
-      pending={save.isPending || query.isFetching}
-      error={save.errorMessage}
-      saved={save.data === true}
-      onSave={(input) => save.mutate(input)}
-    />
+    <>
+      {error && failure(error)}
+      <StoreDetailTabs
+        storeId={id}
+        userId={userId}
+        storeName={query.data.store.name}
+        operators={choices.map((item) => ({ ...item, disabled: false }))}
+        basic={
+          <StoreEditForm
+            {...query.data}
+            corporations={choices}
+            pending={save.isPending || query.isFetching || Boolean(error)}
+            error={save.errorMessage}
+            saved={save.data === true}
+            onSave={(input) => save.mutate(input)}
+          />
+        }
+      />
+    </>
   );
 }
 
