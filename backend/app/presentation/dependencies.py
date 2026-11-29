@@ -26,6 +26,7 @@ from app.application.foundation.errors import (
     ApplicationAuthorizationError,
 )
 from app.application.store.contracts import (
+    FacilityLicensePort,
     StoreBrandCommandPort,
     StoreBrandQueryPort,
     StoreCommandPort,
@@ -140,6 +141,14 @@ def get_store_operation_queries(request: Request) -> StoreOperationQueryPort:
     if queries is None:
         raise RuntimeError("StoreOperationQueryService が初期化されていません。")
     return cast(StoreOperationQueryPort, queries)
+
+
+def get_facility_licenses(request: Request) -> FacilityLicensePort:
+    """配線済みの店舗行政許可ポートを取得する。"""
+    service = getattr(request.app.state, "facility_licenses", None)
+    if service is None:
+        raise RuntimeError("FacilityLicenseService が初期化されていません。")
+    return cast(FacilityLicensePort, service)
 
 
 def get_auth_commands(request: Request) -> AuthCommandPort:

@@ -12,6 +12,9 @@ from app.infrastructure.persistence.database import (
     begin_write_transaction,
     is_write_lock_conflict,
 )
+from app.infrastructure.persistence.facility_license_repository import (
+    SqlAlchemyFacilityLicenseRepository,
+)
 from app.infrastructure.persistence.store_brand_repository import (
     SqlAlchemyStoreBrandAssignmentRepository,
 )
@@ -41,6 +44,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._locations: SqlAlchemyStoreLocationRepository
         self._brands: SqlAlchemyStoreBrandAssignmentRepository
         self._operations: SqlAlchemyStoreOperationRepository
+        self._licenses: SqlAlchemyFacilityLicenseRepository
 
     @property
     def stores(self) -> SqlAlchemyStoreRepository:
@@ -67,6 +71,11 @@ class SqlAlchemyStoreUnitOfWork:
         """同一トランザクション内の店舗運用情報リポジトリを返す。"""
         return self._operations
 
+    @property
+    def licenses(self) -> SqlAlchemyFacilityLicenseRepository:
+        """同一トランザクション内の店舗行政許可リポジトリを返す。"""
+        return self._licenses
+
     def __enter__(self) -> SqlAlchemyStoreUnitOfWork:
         connection = self._engine.connect()
         try:
@@ -88,6 +97,7 @@ class SqlAlchemyStoreUnitOfWork:
         self._locations = SqlAlchemyStoreLocationRepository(connection, self._audit_context)
         self._brands = SqlAlchemyStoreBrandAssignmentRepository(connection, self._audit_context)
         self._operations = SqlAlchemyStoreOperationRepository(connection)
+        self._licenses = SqlAlchemyFacilityLicenseRepository(connection)
         return self
 
     def __exit__(

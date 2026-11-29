@@ -357,6 +357,31 @@ store_operation_revisions_table = Table(
 )
 
 
+facility_license_revisions_table = Table(
+    "facility_license_revisions",
+    metadata,
+    Column("license_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("holder", Text, nullable=False),
+    Column("issuer", Text, nullable=False),
+    Column("number", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("expires_on", Date, nullable=True),
+    Column("confirmed", Boolean, nullable=False),
+    Column("predecessor_id", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("kind IN ('pharmacy_opening', 'narcotics_retail', 'store_sales', 'other')"),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint("expires_on IS NULL OR valid_from <= expires_on"),
+    CheckConstraint("kind <> 'narcotics_retail' OR expires_on IS NOT NULL"),
+    Index("idx_facility_license_revisions_store", "store_id", "license_id", "recorded_at"),
+)
+
+
 def database_url(database_target: str) -> str:
     """接続先（SQLite パスまたは PostgreSQL URL）から SQLAlchemy 接続 URL を組み立てる。"""
     target = database_target.strip()

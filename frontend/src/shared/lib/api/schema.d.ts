@@ -1213,6 +1213,177 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/licenses": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["FacilityLicenseItem"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["FacilityLicenseRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["FacilityLicenseItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/licenses/{license_id}/confirmation": {
+    patch: {
+      parameters: {
+        path: {
+          license_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["FacilityLicenseConfirmationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["FacilityLicenseItem"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/stores/{store_id}/licenses/narcotics-retail/status": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NarcoticsRetailLicenseCheck"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/locations": {
     get: {
       parameters: {
@@ -1998,6 +2169,39 @@ export interface components {
       title: string;
       way_out: string;
     };
+    FacilityLicenseConfirmationRequest: {
+      confirmed: boolean;
+      evidence?: string | null;
+    };
+    FacilityLicenseItem: {
+      confirmed: boolean;
+      evidence: string | null;
+      expires_on: string | null;
+      holder: string;
+      id: string;
+      issuer: string;
+      kind: components["schemas"]["FacilityLicenseKindValue"];
+      number: string;
+      predecessor_id: string | null;
+      recorded_at: string;
+      recorded_by: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    };
+    FacilityLicenseKindValue: "pharmacy_opening" | "narcotics_retail" | "store_sales" | "other";
+    FacilityLicenseRequest: {
+      confirmed?: boolean;
+      evidence?: string | null;
+      expires_on?: string | null;
+      holder: string;
+      issuer: string;
+      kind: components["schemas"]["FacilityLicenseKindValue"];
+      number: string;
+      predecessor_id?: string | null;
+      valid_from: string;
+      valid_to?: string | null;
+    };
     HealthResponse: {
       service: string;
       status: "ok";
@@ -2012,6 +2216,11 @@ export interface components {
     };
     HTTPValidationError: {
       detail?: Array<components["schemas"]["ValidationError"]>;
+    };
+    NarcoticsRetailLicenseCheck: {
+      allowed: boolean;
+      as_of: string;
+      license_number: string | null;
     };
     "OpeningDayExceptionData-Input": {
       intervals?: Array<components["schemas"]["OpeningIntervalData-Input"]>;

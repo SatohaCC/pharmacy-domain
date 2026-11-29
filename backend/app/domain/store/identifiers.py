@@ -18,3 +18,8 @@ class StoreLocationId(EntityId):
 @dataclass(frozen=True, slots=True)
 class StoreBrandAssignmentId(EntityId):
     """店舗への屋号割当を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class FacilityLicenseId(EntityId):
+    """店舗の行政許可の一世代を識別する ID。"""
