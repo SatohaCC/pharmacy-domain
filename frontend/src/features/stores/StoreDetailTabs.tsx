@@ -206,8 +206,11 @@ export function StoreDetailTabs({
   );
   return (
     <div {...stylex.props(s.form)}>
-      <Link href="/vendor/stores" {...stylex.props(s.link)}>
-        店舗一覧に戻る
+      <Link
+        href={`/vendor/corporations/${encodeURIComponent(operator.id)}/edit`}
+        {...stylex.props(s.link)}
+      >
+        開設者の管理に戻る
       </Link>
       <h2 {...stylex.props(layout.panelHeading)}>{storeName}</h2>
       {mutation.errorMessage && <Alert tone="error">{mutation.errorMessage}</Alert>}

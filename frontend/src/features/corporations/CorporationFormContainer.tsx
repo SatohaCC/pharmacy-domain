@@ -8,6 +8,7 @@ import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { StoresListContent } from "@/features/stores/StoresContainer";
 import { ApiError } from "@/shared/lib/api/apiClient";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -151,6 +152,13 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
         brandManagement={
           <CorporationStoreBrands
             key={corporationQuery.data.id}
+            corporationId={corporationQuery.data.id}
+            userId={currentUserQuery.data.id}
+          />
+        }
+        storeManagement={
+          <StoresListContent
+            key={currentUserQuery.data.id}
             corporationId={corporationQuery.data.id}
             userId={currentUserQuery.data.id}
           />

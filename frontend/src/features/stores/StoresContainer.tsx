@@ -79,11 +79,17 @@ export function StoresContainer({
   );
 }
 
-function StoresListContent({ userId }: { userId: string }) {
+export function StoresListContent({
+  userId,
+  corporationId,
+}: {
+  userId: string;
+  corporationId: string;
+}) {
   const [q, setQuery] = useState("");
   const query = useAppQuery({
-    queryKey: [...storeQueryKey(userId), "list", q],
-    queryFn: ({ signal }) => fetchStores(q, signal),
+    queryKey: [...storeQueryKey(userId), "list", corporationId, q],
+    queryFn: ({ signal }) => fetchStores(q, signal, corporationId),
     retainPreviousData: true,
     retry: false,
   });
@@ -91,6 +97,7 @@ function StoresListContent({ userId }: { userId: string }) {
   if (expired) return null;
   return (
     <StoreList
+      embedded
       stores={query.data?.items ?? []}
       total={query.data?.total ?? 0}
       loading={query.isFetching}
@@ -270,14 +277,6 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
         }}
       />
     </>
-  );
-}
-
-export function VendorStoresList() {
-  return (
-    <StoresContainer title="店舗管理">
-      {(user) => <StoresListContent userId={user.id} />}
-    </StoresContainer>
   );
 }
 

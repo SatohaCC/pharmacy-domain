@@ -367,8 +367,7 @@ test.describe
       expect(unrelatedStore.status()).toBe(201);
       await expect(page.getByRole("link", { name: "店舗管理" })).toHaveCount(0);
       await page.goto("/vendor/stores");
-      await expect(page.getByRole("heading", { name: "店舗一覧" })).toBeVisible();
-      await expect(page.getByRole("link", { name: "新規店舗登録" })).toHaveCount(0);
+      await page.waitForURL("**/vendor/corporations");
       await page.goto("/vendor/stores/new");
       await page.waitForURL("**/vendor/corporations");
       await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
@@ -392,6 +391,36 @@ test.describe
       await page.waitForURL("**/vendor/stores/*/edit");
       const storeId = new URL(page.url()).pathname.split("/").at(-2);
       await expect(page.getByRole("heading", { name: "ひかり薬局本店" })).toBeVisible();
+
+      await test.step("法人の店舗管理タブで自社の店舗だけを検索・編集できる", async () => {
+        await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
+        await page.getByRole("tab", { name: "変更履歴" }).click();
+        await expect(
+          page
+            .getByRole("tabpanel", { name: "変更履歴" })
+            .getByRole("heading", { name: "変更履歴タイムライン" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("navigation", { name: "ベンダーコンソール" }).getByRole("link", {
+            name: "店舗管理",
+          }),
+        ).toHaveCount(0);
+
+        await page.getByRole("tab", { name: "店舗管理" }).click();
+        const stores = page.getByRole("tabpanel", { name: "店舗管理" });
+        await expect(stores.getByRole("status")).toHaveText("1件");
+        await expect(stores.getByRole("rowheader", { name: "ひかり薬局本店" })).toBeVisible();
+        await expect(stores.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(0);
+
+        const search = stores.getByRole("searchbox", { name: "店舗名で検索" });
+        await search.fill("みどり");
+        await search.press("Enter");
+        await expect(stores.getByText("条件に一致する店舗がありません。")).toBeVisible();
+        await search.fill("ひかり");
+        await search.press("Enter");
+        await stores.getByRole("link", { name: "ひかり薬局本店を編集" }).click();
+        await page.waitForURL(`**/vendor/stores/${storeId}/edit`);
+      });
 
       await expect(page.getByRole("textbox", { name: "電話番号" })).toBeVisible();
       await expect(page.getByRole("form", { name: "開設者" })).toHaveCount(0);
@@ -468,21 +497,28 @@ test.describe
       await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
       await page.getByRole("tab", { name: "屋号" }).click();
       await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
-      await page.getByRole("link", { name: "店舗一覧に戻る" }).click();
-      await expect(page.getByRole("rowheader", { name: "みどり薬局" })).toBeVisible();
-      await page.getByRole("searchbox", { name: "店舗名で検索" }).fill("中央店");
+      await page.getByRole("link", { name: "開設者の管理に戻る" }).click();
+      await page.waitForURL(`**/vendor/corporations/${secondOperatorId}/edit`);
+      await page.getByRole("tab", { name: "店舗管理" }).click();
+      const secondOperatorStores = page.getByRole("tabpanel", { name: "店舗管理" });
+      await expect(
+        secondOperatorStores.getByRole("rowheader", { name: "みどり薬局" }),
+      ).toBeVisible();
+      await secondOperatorStores.getByRole("searchbox", { name: "店舗名で検索" }).fill("中央店");
       const filtered = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === "/api/stores" &&
           new URL(response.url()).searchParams.get("q") === "中央店" &&
           response.request().method() === "GET",
       );
-      await page.getByRole("button", { name: "検索" }).click();
+      await secondOperatorStores.getByRole("button", { name: "検索" }).click();
       expect((await filtered).status()).toBe(200);
-      const row = page.getByRole("row").filter({ hasText: "ひかり薬局中央店" });
+      const row = secondOperatorStores.getByRole("row").filter({ hasText: "ひかり薬局中央店" });
       await expect(row).toContainText("休止中");
       await expect(row).toContainText("参照のみ");
-      await expect(page.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(0);
+      await expect(secondOperatorStores.getByRole("rowheader", { name: "みどり薬局" })).toHaveCount(
+        0,
+      );
 
       await page.goto(`/vendor/corporations/${firstOperatorId}/edit`);
       await page.getByRole("link", { name: "新規店舗登録" }).click();
