@@ -382,6 +382,30 @@ facility_license_revisions_table = Table(
 )
 
 
+insurance_designation_revisions_table = Table(
+    "insurance_designation_revisions",
+    metadata,
+    Column("designation_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("prefecture", Text, nullable=False),
+    Column("fee_schedule", Text, nullable=False),
+    Column("institution", Text, nullable=False),
+    Column("designated_on", Date, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("predecessor_id", Text, nullable=True),
+    Column("certificate_at", Text, nullable=True),
+    Column("activated_at", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint("activated_at IS NULL OR certificate_at IS NOT NULL"),
+    Index("idx_insurance_designation_store_revision", "store_id", "designation_id", "recorded_at"),
+)
+
+
 def database_url(database_target: str) -> str:
     """接続先（SQLite パスまたは PostgreSQL URL）から SQLAlchemy 接続 URL を組み立てる。"""
     target = database_target.strip()

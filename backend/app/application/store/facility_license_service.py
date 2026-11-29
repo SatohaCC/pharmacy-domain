@@ -37,7 +37,8 @@ from app.domain.store.identifiers import FacilityLicenseId, StoreId
 from app.domain.store.repositories import StoreRepository
 
 
-def _to_item(license: FacilityLicense, audit: AuditMetadata) -> FacilityLicenseItem:
+def to_facility_license_item(license: FacilityLicense, audit: AuditMetadata) -> FacilityLicenseItem:
+    """行政許可の状態と監査情報を公開契約に変換する。"""
     return FacilityLicenseItem(
         id=license.id.value,
         store_id=license.store_id.value,
@@ -144,7 +145,7 @@ class FacilityLicenseService:
                     uow.licenses.append(closed, audit)
                 uow.licenses.append(new, audit)
                 uow.commit()
-            return _to_item(new, audit)
+            return to_facility_license_item(new, audit)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -173,7 +174,7 @@ class FacilityLicenseService:
                 )
                 uow.licenses.append(updated, audit)
                 uow.commit()
-            return _to_item(updated, audit)
+            return to_facility_license_item(updated, audit)
         except DomainError as exc:
             raise to_application_error(exc) from exc
 
@@ -183,7 +184,7 @@ class FacilityLicenseService:
         """期間指定がなければ、各世代を指定記録時点の状態で取得する。"""
         _, items = self._read(store_id, as_of, recorded_as_of)
         return tuple(
-            _to_item(item, audit)
+            to_facility_license_item(item, audit)
             for item, audit in items
             if as_of is None or item.is_valid_on(as_of)
         )

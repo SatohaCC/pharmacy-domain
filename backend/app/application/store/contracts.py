@@ -621,3 +621,93 @@ class FacilityLicensePort(Protocol):
     def check_narcotics_retail_license(
         self, store_id: str, *, as_of: date, recorded_as_of: datetime | None
     ) -> NarcoticsRetailLicenseCheck: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterInsuranceDesignationInput:
+    """指定日と適用開始日を独立して記録するための入力。"""
+
+    corporation_id: str
+    prefecture: str
+    fee_schedule: str
+    institution: str
+    designated_on: date
+    valid_from: date
+    valid_to: date | None
+    predecessor_id: str | None
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class InsuranceDesignationItem:
+    """指定の指定記録時点の内容と電子証明書の確認状態。"""
+
+    id: str
+    store_id: str
+    corporation_id: str
+    prefecture: str
+    fee_schedule: str
+    institution: str
+    code: str
+    designated_on: date
+    valid_from: date
+    valid_to: date | None
+    predecessor_id: str | None
+    electronic_certificate_installed_at: datetime | None
+    activated_at: datetime | None
+    recorded_at: datetime
+    evidence: str | None
+    recorded_by: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreOperationalSnapshot:
+    """指定日の店舗状態と営業・行政許可・保険薬局指定を復元した結果。"""
+
+    as_of: date
+    recorded_as_of: datetime | None
+    store: StoreItem
+    location: StoreLocationItem | None
+    opening_hours: StoreDayHoursView | None
+    facility_licenses: tuple[FacilityLicenseItem, ...]
+    narcotics_retail_license: NarcoticsRetailLicenseCheck
+    insurance_designation: InsuranceDesignationItem | None
+
+
+class InsuranceDesignationPort(Protocol):
+    """指定・電子証明書・適用切替と基準日スナップショットの公開契約。"""
+
+    def register_insurance_designation(
+        self, store_id: str, data: RegisterInsuranceDesignationInput
+    ) -> InsuranceDesignationItem: ...
+
+    def confirm_electronic_certificate(
+        self,
+        store_id: str,
+        designation_id: str,
+        *,
+        installed_at: datetime,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> InsuranceDesignationItem: ...
+
+    def activate_insurance_designation(
+        self,
+        store_id: str,
+        designation_id: str,
+        *,
+        evidence: str | None,
+        recorded_by: str,
+    ) -> InsuranceDesignationItem: ...
+
+    def list_insurance_designations(
+        self,
+        store_id: str,
+        *,
+        recorded_as_of: datetime | None,
+    ) -> tuple[InsuranceDesignationItem, ...]: ...
+
+    def get_operational_snapshot(
+        self, store_id: str, *, as_of: date, recorded_as_of: datetime | None
+    ) -> StoreOperationalSnapshot: ...

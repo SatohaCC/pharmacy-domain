@@ -22,6 +22,7 @@ from app.application.store.brand_commands import StoreBrandCommandService
 from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
 from app.application.store.facility_license_service import FacilityLicenseService
+from app.application.store.insurance_designation_service import InsuranceDesignationService
 from app.application.store.location_commands import StoreLocationCommandService
 from app.application.store.location_queries import StoreLocationQueryService
 from app.application.store.operation_commands import StoreOperationCommandService
@@ -44,6 +45,9 @@ from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.persistence.facility_license_repository import (
     SqlAlchemyFacilityLicenseQueryGateway,
 )
+from app.infrastructure.persistence.insurance_designation_repository import (
+    SqlAlchemyInsuranceDesignationQueryGateway,
+)
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
 from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
 from app.infrastructure.persistence.store_operation_repository import (
@@ -61,6 +65,7 @@ from app.presentation.routes import corporations_router, health_router
 from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
+from app.presentation.routes.insurance_designations import router as insurance_designations_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.vendor_users import router as vendor_users_router
@@ -156,6 +161,13 @@ def create_app(
                 id_generator,
             )
 
+            application.state.insurance_designations = InsuranceDesignationService(
+                store_uow_factory,
+                SqlAlchemyInsuranceDesignationQueryGateway(engine),
+                clock,
+                id_generator,
+            )
+
             auth_uow_factory = SqlAlchemyAuthUnitOfWorkFactory(engine)
             auth_read_gateway = SqlAlchemyAuthUserReadGateway(engine)
             password_hasher = ScryptPasswordHasher()
@@ -228,6 +240,7 @@ def create_app(
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)
+    application.include_router(insurance_designations_router)
     application.include_router(auth_router)
     application.include_router(vendor_users_router)
     return application
