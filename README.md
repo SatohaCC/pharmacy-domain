@@ -1,11 +1,12 @@
-# Next.js + FastAPI Template
+# Pharmacy Domain
 
-Next.js + FastAPI + pnpm 12 + Vercel のプロジェクトテンプレートです。
+薬局の法人・店舗・認証を管理する Next.js + FastAPI アプリケーションです。
 
 ## 必要な環境
 
 - Node.js 26.x
 - pnpm 12.18.0（ルートの `package.json` の `packageManager` / `engines` に指定）
+- Docker Compose（ローカルの PostgreSQL を起動する場合）
 - Python 3.14（`backend/.python-version` に指定。pnpm の Python ワークスペース機能で環境を管理）
 
 Corepack を利用する場合は、初回に次を実行します。Node.js 25 以降では Corepack が標準同梱されないため、未導入の場合は `npm install -g corepack` で先に導入するか、pnpm 12.18.0 本体を直接インストールしてください。
@@ -20,31 +21,21 @@ pnpm --version
 
 ```powershell
 pnpm install --frozen-lockfile
+pnpm db:up
+pnpm db:migrate
+pnpm db:bootstrap-admin --email admin@example.com --name "管理者"
 pnpm dev
 ```
 
-`pnpm-workspace.yaml` の `python.enabled: true` により、Frontend・Backend の依存関係をまとめてインストールします。通常の開発起動には環境変数の設定は不要です。
+開発用 DB は PostgreSQL を使用します。`pnpm db:up` は Docker Compose で開発用 DB を起動します。別の PostgreSQL を使う場合は `DATABASE_URL` を設定してください。DB のリビジョンが古いと開発サーバーは起動を中断します。`pnpm db:migrate` で更新してください。初期ベンダー管理者の発行は初回のみ必要です。メールアドレスと表示名は管理者の値に置き換え、案内に従ってパスワードを入力してください。
 
-- Frontend: http://localhost:3000
-- タスク管理 CRUD サンプル: http://localhost:3000/tasks
-- Backend: http://127.0.0.1:8000/api/health
-- FastAPI APIドキュメント: http://127.0.0.1:8000/docs
+- Frontend ログイン: http://localhost:3000/login
+- Backend ヘルスチェック: http://127.0.0.1:8000/api/health
+- FastAPI API ドキュメント: http://127.0.0.1:8000/docs
 
-開発時は Next.js が `/api/*` を Backend に転送します。転送先を変更する場合は、ルートの `.env.example` を `frontend/.env.local` にコピーし、`BACKEND_URL` を編集して Frontend を再起動してください。Next.js は `frontend/` をアプリのルートとして環境変数を読み込みます。
+開発時は Next.js が `/api/*` を Backend に転送します。転送先を変更する場合は `frontend/.env.local` に `BACKEND_URL` を設定して Frontend を再起動してください。Backend の環境変数は [設定例](.env.example) を参照してください。
 
-Backend は `pydantic-settings` でプロセス環境変数を検証します。`.env.example` を参考に、許可する Origin をカンマ区切りで指定する `CORS_ORIGINS`（既定値 `http://localhost:3000` と `http://127.0.0.1:3000`）、API ドキュメント公開を切り替える `DOCS_ENABLED`（既定値 `true`）、ログレベルの `LOG_LEVEL`（既定値 `INFO`）、SQLite ファイルの `DATABASE_PATH`（既定値 `data/app.db`）を設定できます。テストでは `create_app(Settings(...))` で設定を明示的に渡せます。
-
-### タスク DB のマイグレーション
-
-タスクの保存は SQLAlchemy Core、テーブル定義の更新は Alembic が担当します。SQLite ファイルは `DATABASE_PATH` で指定し、既定では `backend/data/app.db` を使います。通常起動時に Alembic が最新のリビジョンを適用します。
-
-DB を先に準備したい場合は、依存関係をインストールした後に次を実行します。
-
-```powershell
-pnpm -C backend exec python -B -m alembic upgrade head
-```
-
-従来の SQLite ファイルを引き継ぐ場合は、サーバーを停止して DB をバックアップし、`DATABASE_PATH` に既存ファイルを指定して同じコマンドを実行します。初期リビジョンは既存の `tasks` テーブルの列構成を確認し、内容を保持したまま管理対象にします。適用後は `pnpm -C backend exec python -B -m alembic current` でリビジョンを確認できます。
+DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立した SQLite を使用します。
 
 ## 構成
 
@@ -54,7 +45,7 @@ pnpm -C backend exec python -B -m alembic upgrade head
 - `frontend/src/shared/components/`: UI部品を組み合わせる Presentational コンポーネント
 - `frontend/src/shared/lib/`: OpenAPI 型付き API クライアント（Client 用 `apiRequest` / RSC 用 `serverApiRequest`）、レスポンス検証、React Query ラッパー等の外部ライブラリアダプタ
 - `frontend/config/stylexVitePlugin.mts`: Storybook / Vitest 共通の StyleX 変換
-- `backend/app/`: FastAPI の `routers` / `schemas` / `services` / `clients` / `core`
+- `backend/app/`: FastAPI の `presentation` / `application` / `domain` / `infrastructure`
 - `.agents/rules/`: 設計・コーディング規約
 - `.agents/skills/`: `dev-workflow` を入口とする開発・設計・検証の Skill 群
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
@@ -63,7 +54,7 @@ pnpm -C backend exec python -B -m alembic upgrade head
 
 ### API 応答の実行時検証
 
-FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeScript 型を生成します。新しい API では `@/shared/lib/api/zodResponse` の `z` を使って機能ディレクトリに応答スキーマを定義し、パーサの戻り値に生成型を指定します。パーサは `apiRequest` または `serverApiRequest` の `parse` に渡します。`parseZodResponse` が検証失敗を `ApiError` の `INVALID_RESPONSE` に変換します。実装例は [`tasksApi.ts`](frontend/src/features/tasks/tasksApi.ts) を参照してください。
+FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeScript 型を生成します。新しい API では `@/shared/lib/api/zodResponse` の `z` を使って機能ディレクトリに応答スキーマを定義し、パーサの戻り値に生成型を指定します。パーサは `apiRequest` または `serverApiRequest` の `parse` に渡します。`parseZodResponse` が検証失敗を `ApiError` の `INVALID_RESPONSE` に変換します。実装例は [店舗 API クライアント](frontend/src/features/stores/api.ts) を参照してください。
 
 ## コマンド
 
@@ -95,7 +86,7 @@ E2E / Storybook のブラウザ検証前に、初回のみ Chromium をインス
 pnpm --filter frontend exec playwright install chromium
 ```
 
-Linux でシステム依存も導入する場合は `playwright install chromium --with-deps` を使います。E2E はポート 3000 / 8000、Storybook 検証は 6007 を使用します。E2E はローカルで起動済みのサーバーを再利用し、CI では新規起動します。Storybook 検証は常に専用サーバーを起動するため、6007 を空けてください。開発用Storybookの6006とは別ポートです。
+Linux でシステム依存も導入する場合は `playwright install chromium --with-deps` を使います。E2E は専用サーバーをポート 13000 / 18000 で起動します。Storybook 検証は 6007 を使用します。Storybook 検証は常に専用サーバーを起動するため、6007 を空けてください。開発用Storybookの6006とは別ポートです。
 
 ## Vercel
 

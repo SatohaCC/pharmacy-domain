@@ -16,20 +16,6 @@ jobs:
   check-and-test:
     name: Check & Unit Test
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: pharmacy
-          POSTGRES_PASSWORD: pharmacy
-          POSTGRES_DB: pharmacy
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U pharmacy -d pharmacy"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -59,9 +45,7 @@ jobs:
       - name: Check paths, lint, typecheck, format & API types
         run: pnpm check
 
-      - name: Run unit and PostgreSQL integration tests
-        env:
-          TEST_POSTGRES_URL: postgresql://pharmacy:pharmacy@127.0.0.1:5432/pharmacy
+      - name: Run unit and SQLite integration tests
         run: pnpm test
 
   build:
@@ -101,20 +85,6 @@ jobs:
   e2e:
     name: E2E Test
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: pharmacy
-          POSTGRES_PASSWORD: pharmacy
-          POSTGRES_DB: pharmacy
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U pharmacy -d pharmacy"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -157,8 +127,6 @@ jobs:
         run: pnpm --filter frontend exec playwright install-deps chromium
 
       - name: E2E Test
-        env:
-          E2E_DATABASE_URL: postgresql://pharmacy:pharmacy@127.0.0.1:5432/pharmacy
         run: pnpm test:e2e
 
       - name: Upload Playwright E2E artifacts on failure
