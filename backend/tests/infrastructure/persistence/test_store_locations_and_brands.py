@@ -12,7 +12,8 @@ from app.application.foundation.audit import AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import PharmacyStore, StoreBrandAssignment, StoreLocation
+from app.domain.store.entities import PharmacyStore
+from app.domain.store.history import StoreBrandAssignment, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import (
     StoreAddress,

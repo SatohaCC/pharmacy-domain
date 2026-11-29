@@ -9,7 +9,7 @@ from app.application.foundation.audit import AuditMetadata
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import StoreLocation
+from app.domain.store.history import StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreAddress, StoreBuildingSection
 from app.domain.store.value_objects import (

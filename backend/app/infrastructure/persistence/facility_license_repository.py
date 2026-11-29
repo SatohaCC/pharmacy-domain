@@ -8,9 +8,7 @@ from app.application.foundation.audit import AuditMetadata
 from app.application.store.facility_license_ports import AuditedFacilityLicense
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import (
-    FacilityLicense,
-)
+from app.domain.store.history import FacilityLicense
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     FacilityLicenseKind,

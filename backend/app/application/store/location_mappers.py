@@ -4,7 +4,7 @@ from datetime import UTC
 
 from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata
 from app.application.store.contracts import StoreLocationItem
-from app.domain.store.entities import StoreLocation
+from app.domain.store.history import StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import StoreLocationRevision
 

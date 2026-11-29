@@ -8,10 +8,7 @@ from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.store.facility_license_ports import AuditedFacilityLicense
 from app.application.store.ports import StoreUnitOfWork
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import (
-    InsuranceDesignation,
-    StoreLocation,
-)
+from app.domain.store.history import InsuranceDesignation, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreSchedule,

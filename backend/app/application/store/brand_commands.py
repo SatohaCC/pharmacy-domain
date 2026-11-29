@@ -26,15 +26,16 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainConflictError, DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import StoreBrandAssignment, validate_store_brand_no_overlap
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     StoreBrandAssignmentNotFoundError,
     StoreNotFoundError,
     StoreOperatorCorporationNotFoundError,
 )
+from app.domain.store.history import StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreBrandName
+from app.domain.store.services import validate_store_brand_no_overlap
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
