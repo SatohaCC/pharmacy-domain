@@ -18,8 +18,8 @@ from app.application.corporate.mappers import (
 from app.application.corporate.ports import CorporationQueryGateway
 from app.application.foundation.audit import AuditedAggregate
 from app.application.foundation.errors import ApplicationNotFoundError
-from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import CorporationNotFoundError
+from app.domain.corporate.history import CorporationHistory
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
@@ -60,7 +60,7 @@ class CorporationQueryService:
                     raise DomainValidationError(
                         "記録日時が UTC の表現範囲を超えています。"
                     ) from exc
-            audited = self._get_corporation_aggregate(corporation_id)
+            audited = self._get_corporation_history(corporation_id)
             snapshot = audited.aggregate.snapshot_at(as_of, recorded)
         except DomainError as exc:
             raise to_application_error(exc) from exc
@@ -75,7 +75,7 @@ class CorporationQueryService:
     def list_history(self, corporation_id: str) -> tuple[CorporationHistoryItem, ...]:
         """法人の履歴を記録順に取得する。"""
         try:
-            audited = self._get_corporation_aggregate(corporation_id)
+            audited = self._get_corporation_history(corporation_id)
         except DomainError as exc:
             raise to_application_error(exc) from exc
         return tuple(
@@ -85,8 +85,8 @@ class CorporationQueryService:
             for snapshot in audited.aggregate.history_snapshots()
         )
 
-    def _get_corporation_aggregate(self, corporation_id: str) -> AuditedAggregate[Corporation]:
-        audited = self._query_gateway.get_corporation_aggregate(CorporationId.parse(corporation_id))
+    def _get_corporation_history(self, corporation_id: str) -> AuditedAggregate[CorporationHistory]:
+        audited = self._query_gateway.get_corporation_history(CorporationId.parse(corporation_id))
         if audited is None:
             raise CorporationNotFoundError()
         return audited

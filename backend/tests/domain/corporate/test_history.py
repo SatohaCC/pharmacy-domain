@@ -7,6 +7,7 @@ import pytest
 
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import InvalidCorporationTransitionError
+from app.domain.corporate.history import CorporationHistory, snapshot_for_revision
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateAddress, CorporationName
 from app.domain.corporate.value_objects import (
@@ -32,11 +33,11 @@ def test_later_bounded_correction_only_changes_its_visible_interval() -> None:
         name=CorporationName("当初の名称"),
         corporate_number=None,
         address=CorporateAddress(""),
-        period=EffectiveDateRange(start),
         recorded_at=initial_time,
     )
-    corrected_corp = corp.correct_history(
-        as_of=correction_start,
+    registered = corp.registration(EffectiveDateRange(start))
+    correction = corp.correct_history(
+        baseline=snapshot_for_revision(corp, registered),
         recorded_at=correction_time,
         name=CorporationName("訂正した名称"),
         valid_from=correction_start,
@@ -44,6 +45,7 @@ def test_later_bounded_correction_only_changes_its_visible_interval() -> None:
         update_valid_to=True,
     )
 
+    corrected_corp = CorporationHistory(corp.after_recording(correction), (registered, correction))
     old_view = corrected_corp.snapshot_at(correction_start, initial_time)
     before = corrected_corp.snapshot_at(date(2025, 2, 28))
     corrected = corrected_corp.snapshot_at(correction_start)
@@ -77,13 +79,14 @@ def test_change_status_records_aligned_corporation_and_history_snapshot(
         name=CorporationName("株式会社さくら薬局"),
         corporate_number=None,
         address=CorporateAddress("東京都新宿区"),
-        period=EffectiveDateRange(start),
         recorded_at=initial_time,
         usage_status=CorporationUsageStatus.ACTIVE,
     )
 
-    updated = original.change_status(
+    registered = original.registration(EffectiveDateRange(start))
+    revision = original.change_status(
         target_status,
+        baseline=snapshot_for_revision(original, registered),
         effective_date=effective_date,
         recorded_at=transition_time,
         surviving_corporation_id=(
@@ -91,16 +94,18 @@ def test_change_status_records_aligned_corporation_and_history_snapshot(
         ),
     )
 
+    updated = original.after_recording(revision)
     assert updated.status == target_status
     assert updated.usage_status == CorporationUsageStatus.SUSPENDED
     assert updated.updated_at == transition_time
-    assert updated.latest_revision.kind == expected_kind
-    assert updated.latest_revision.kind.is_status_change is True
-    assert updated.latest_revision.status == target_status
-    assert updated.latest_revision.usage_status == CorporationUsageStatus.SUSPENDED
-    assert updated.latest_revision.recorded_at == transition_time
+    assert revision.kind == expected_kind
+    assert revision.kind.is_status_change is True
+    assert revision.status == target_status
+    assert revision.usage_status == CorporationUsageStatus.SUSPENDED
+    assert revision.recorded_at == transition_time
 
-    restored = updated.snapshot_at(effective_date)
+    history = CorporationHistory(updated, (registered, revision))
+    restored = history.snapshot_at(effective_date)
     assert restored is not None
     assert restored.kind == expected_kind
     assert restored.status == target_status
@@ -141,12 +146,12 @@ def test_status_change_kind_mapping_validation_and_change_kind_requirements() ->
         name=CorporationName("株式会社さくら薬局"),
         corporate_number=None,
         address=CorporateAddress("東京都新宿区"),
-        period=EffectiveDateRange(date(2025, 1, 1)),
         recorded_at=initial_time,
     )
     with pytest.raises(InvalidCorporationTransitionError):
         corp.change_status(
             CorporationStatus.ACTIVE,
+            baseline=None,
             effective_date=date(2025, 2, 1),
             recorded_at=AwareDatetime(datetime(2026, 2, 1, tzinfo=UTC)),
             surviving_corporation_id=None,

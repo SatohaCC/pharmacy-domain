@@ -10,7 +10,8 @@ from app.application.corporate.contracts import (
     ListCorporationsQuery,
 )
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
-from app.domain.corporate.entities import CorporateRelation, Corporation
+from app.domain.corporate.entities import CorporateRelation
+from app.domain.corporate.history import CorporationHistory
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
 from app.domain.corporate.value_objects import CorporateRelationType
@@ -70,9 +71,9 @@ class CorporationQueryGateway(Protocol):
         """条件に一致する法人投影一覧を返す。"""
         ...
 
-    def get_corporation_aggregate(
+    def get_corporation_history(
         self, corporation_id: CorporationId
-    ) -> AuditedAggregate[Corporation] | None:
+    ) -> AuditedAggregate[CorporationHistory] | None:
         """法人が存在すれば履歴を含む集約と監査メタデータ、存在しなければ None を返す。"""
         ...
 

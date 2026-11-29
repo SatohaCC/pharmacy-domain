@@ -16,6 +16,7 @@ from app.domain.corporate import (
     CorporationName,
     CorporationNotFoundError,
     CorporationRevision,
+    CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
     DuplicateCorporateNumberError,
@@ -24,6 +25,7 @@ from app.domain.corporate import (
     InvalidCorporationUpdateError,
     RepresentativeName,
 )
+from app.domain.corporate.history import CorporationHistory, snapshot_for_revision
 from app.domain.foundation import (
     AwareDatetime,
     DomainConflictError,
@@ -50,9 +52,14 @@ def _make_corporation(
         name=CorporationName("株式会社さくら薬局"),
         corporate_number=corporate_number,
         address=CorporateAddress("東京都新宿区"),
-        period=EffectiveDateRange(_DEFAULT_DATE),
         recorded_at=AwareDatetime(base_dt),
         usage_status=usage_status,
+    )
+
+
+def _initial_snapshot(corporation: Corporation) -> CorporationSnapshot:
+    return snapshot_for_revision(
+        corporation, corporation.registration(EffectiveDateRange(_DEFAULT_DATE))
     )
 
 
@@ -116,20 +123,22 @@ def test_representative_name_validates_invariants() -> None:
         RepresentativeName("あ" * 201)
 
     corp = _make_corporation()
-    assert corp.latest_revision.representative_name is None
+    assert corp.representative_name is None
     later = AwareDatetime(corp.created_at.value + timedelta(minutes=1))
     updated = corp.update_profile(
+        baseline=_initial_snapshot(corp),
         effective_date=_DEFAULT_DATE,
         representative_name=RepresentativeName("佐藤 花子"),
         recorded_at=later,
     )
-    assert updated.latest_revision.representative_name == RepresentativeName("佐藤 花子")
-    dissolved = updated.change_status(
+    assert updated.representative_name == RepresentativeName("佐藤 花子")
+    dissolved = corp.after_recording(updated).change_status(
         CorporationStatus.DISSOLVED,
+        baseline=snapshot_for_revision(corp, updated),
         effective_date=_DEFAULT_DATE,
         recorded_at=AwareDatetime(later.value + timedelta(minutes=1)),
     )
-    assert dissolved.latest_revision.representative_name == RepresentativeName("佐藤 花子")
+    assert dissolved.representative_name == RepresentativeName("佐藤 花子")
 
 
 def test_corporate_number_validates_13_ascii_digits() -> None:
@@ -167,7 +176,7 @@ def test_corporate_address_validates_invariants() -> None:
         CorporateAddress("あ" * 501)
 
 
-def test_corporation_post_init_enforces_aggregate_invariants() -> None:
+def test_corporation_and_history_enforce_invariants() -> None:
     base_dt = datetime(2026, 11, 21, 9, 0, tzinfo=UTC)
     t0 = AwareDatetime(base_dt)
     t1 = AwareDatetime(base_dt + timedelta(seconds=1))
@@ -188,13 +197,13 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
         category=CorporationCategory.INDIVIDUAL,
         corporate_number=None,
     )
-    assert individual.latest_revision.corporate_number is None
+    assert individual.corporate_number is None
 
     unverified_corp = _make_corporation(
         category=CorporationCategory.CORPORATION,
         corporate_number=None,
     )
-    assert unverified_corp.latest_revision.corporate_number is None
+    assert unverified_corp.corporate_number is None
 
     # 個人区分は 13 桁法人番号を持てない。
     with pytest.raises(DomainValidationError, match="個人区分"):
@@ -203,36 +212,41 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
             corporate_number=CorporateNumber("1234567890123"),
         )
 
+    corporation = _make_corporation(created_at=base_dt, corporate_number=None)
+
     # 履歴が空の場合はエラー。
     with pytest.raises(DomainValidationError, match="少なくとも1件"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.NOT_STARTED,
-            updated_at=t0,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.NOT_STARTED,
+                updated_at=t0,
+            ),
             revisions=(),
         )
 
     # 先頭が登録または移行以外の場合はエラー。
     with pytest.raises(DomainValidationError, match="先頭は登録または移行"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.NOT_STARTED,
-            updated_at=t0,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.NOT_STARTED,
+                updated_at=t0,
+            ),
             revisions=(replace(base_rev, kind=CorporationChangeKind.PROFILE),),
         )
 
     # 2件目以降に登録または移行が含まれる場合はエラー。
     with pytest.raises(DomainValidationError, match="先頭以外の位置"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.NOT_STARTED,
-            updated_at=t1,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.NOT_STARTED,
+                updated_at=t1,
+            ),
             revisions=(
                 base_rev,
                 CorporationRevision(
@@ -250,23 +264,25 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
 
     # 更新日時が作成日時より前の場合はエラー。
     with pytest.raises(DomainValidationError, match="作成日時以降"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t1,
-            usage_status=CorporationUsageStatus.NOT_STARTED,
-            updated_at=t0,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t1,
+                usage_status=CorporationUsageStatus.NOT_STARTED,
+                updated_at=t0,
+            ),
             revisions=(replace(base_rev, recorded_at=t1),),
         )
 
     # 記録日時が単調増加でない場合はエラー。
     with pytest.raises(DomainValidationError, match="直前の記録より後"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.NOT_STARTED,
-            updated_at=t0,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.NOT_STARTED,
+                updated_at=t0,
+            ),
             revisions=(
                 base_rev,
                 CorporationRevision(
@@ -284,12 +300,13 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
 
     # 複数の終端状態遷移はエラー。
     with pytest.raises(InvalidCorporationTransitionError, match="存続状態は変更できません"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.SUSPENDED,
-            updated_at=t2,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.SUSPENDED,
+                updated_at=t2,
+            ),
             revisions=(
                 base_rev,
                 CorporationRevision(
@@ -317,12 +334,13 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
 
     # 終端状態で利用中（ACTIVE）はエラー。
     with pytest.raises(InvalidCorporationTransitionError, match="開始・再開できません"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.ACTIVE,
-            updated_at=t1,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.ACTIVE,
+                updated_at=t1,
+            ),
             revisions=(
                 base_rev,
                 CorporationRevision(
@@ -340,12 +358,13 @@ def test_corporation_post_init_enforces_aggregate_invariants() -> None:
 
     # 自己合併はエラー。
     with pytest.raises(DomainValidationError, match="同じ法人を合併先"):
-        Corporation(
-            id=CorporationId("corp-1"),
-            category=CorporationCategory.CORPORATION,
-            created_at=t0,
-            usage_status=CorporationUsageStatus.SUSPENDED,
-            updated_at=t1,
+        CorporationHistory(
+            replace(
+                corporation,
+                created_at=t0,
+                usage_status=CorporationUsageStatus.SUSPENDED,
+                updated_at=t1,
+            ),
             revisions=(
                 base_rev,
                 CorporationRevision(
@@ -369,6 +388,7 @@ def test_corporation_update_profile_validates_all_branches() -> None:
 
     with pytest.raises(EmptyCorporationUpdateError):
         corp.update_profile(
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
         )
@@ -376,6 +396,7 @@ def test_corporation_update_profile_validates_all_branches() -> None:
     # 法人番号の設定と解除の同時指定は禁止する。
     with pytest.raises(InvalidCorporationUpdateError, match="同時に指定できません"):
         corp.update_profile(
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             corporate_number=CorporateNumber("9999999999999"),
             clear_corporate_number=True,
@@ -385,44 +406,50 @@ def test_corporation_update_profile_validates_all_branches() -> None:
     # 同一・過去タイムスタンプの更新は禁止し、元インスタンスは不変のまま維持する。
     with pytest.raises(DomainValidationError, match="より後の日時"):
         corp.update_profile(
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             name=CorporationName("同時刻不可"),
             recorded_at=AwareDatetime(base_dt),
         )
 
     renamed = corp.update_profile(
+        baseline=_initial_snapshot(corp),
         effective_date=_DEFAULT_DATE,
         name=CorporationName("株式会社さくら薬局ホールディングス"),
         recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
     )
-    assert renamed.latest_revision.name.value == "株式会社さくら薬局ホールディングス"
-    assert corp.latest_revision.name.value == "株式会社さくら薬局"
+    assert renamed.name.value == "株式会社さくら薬局ホールディングス"
+    assert corp.name.value == "株式会社さくら薬局"
 
     # 所在地・法人番号の単体更新と法人番号の解除。
-    relocated = renamed.update_profile(
+    relocated = corp.after_recording(renamed).update_profile(
+        baseline=snapshot_for_revision(corp, renamed),
         effective_date=_DEFAULT_DATE,
         address=CorporateAddress("大阪府大阪市"),
         recorded_at=AwareDatetime(base_dt + timedelta(minutes=2)),
     )
-    assert relocated.latest_revision.address.value == "大阪府大阪市"
+    assert relocated.address.value == "大阪府大阪市"
 
-    cleared = relocated.update_profile(
+    cleared = corp.after_recording(relocated).update_profile(
+        baseline=snapshot_for_revision(corp, relocated),
         effective_date=_DEFAULT_DATE,
         clear_corporate_number=True,
         recorded_at=AwareDatetime(base_dt + timedelta(minutes=3)),
     )
-    assert cleared.latest_revision.corporate_number is None
+    assert cleared.corporate_number is None
 
-    reassigned = cleared.update_profile(
+    reassigned = corp.after_recording(cleared).update_profile(
+        baseline=snapshot_for_revision(corp, cleared),
         effective_date=_DEFAULT_DATE,
         corporate_number=CorporateNumber("9876543210123"),
         recorded_at=AwareDatetime(base_dt + timedelta(minutes=4)),
     )
-    assert reassigned.latest_revision.corporate_number == CorporateNumber("9876543210123")
+    assert reassigned.corporate_number == CorporateNumber("9876543210123")
 
     # 過去の更新日時への逆行を禁止する。
     with pytest.raises(DomainValidationError, match="より後の日時"):
-        reassigned.update_profile(
+        corp.after_recording(reassigned).update_profile(
+            baseline=snapshot_for_revision(corp, reassigned),
             effective_date=_DEFAULT_DATE,
             address=CorporateAddress("逆行アドレス"),
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
@@ -436,12 +463,14 @@ def test_corporation_update_profile_validates_all_branches() -> None:
     )
     with pytest.raises(DomainValidationError, match="個人区分"):
         individual.update_profile(
+            baseline=_initial_snapshot(individual),
             effective_date=_DEFAULT_DATE,
             corporate_number=CorporateNumber("1234567890123"),
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
         )
     with pytest.raises(InvalidCorporationUpdateError, match="解除できません"):
         individual.update_profile(
+            baseline=_initial_snapshot(individual),
             effective_date=_DEFAULT_DATE,
             clear_corporate_number=True,
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
@@ -456,6 +485,7 @@ def test_corporation_change_status_and_terminal_locks() -> None:
     with pytest.raises(InvalidCorporationTransitionError, match="現在と同じ") as same_exc:
         corp.change_status(
             CorporationStatus.ACTIVE,
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=1)),
         )
@@ -468,16 +498,19 @@ def test_corporation_change_status_and_terminal_locks() -> None:
     with pytest.raises(DomainValidationError, match="より後の日時"):
         corp.change_status(
             CorporationStatus.DISSOLVED,
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             recorded_at=AwareDatetime(base_dt - timedelta(minutes=1)),
         )
 
     for terminal_status in (CorporationStatus.DISSOLVED, CorporationStatus.MERGED_OUT):
-        terminated = corp.change_status(
+        revision = corp.change_status(
             terminal_status,
+            baseline=_initial_snapshot(corp),
             effective_date=_DEFAULT_DATE,
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=10)),
         )
+        terminated = corp.after_recording(revision)
         assert terminated.status == terminal_status
 
         # 解散・合併消滅後は基本情報の変更と再遷移を禁止する。
@@ -485,6 +518,7 @@ def test_corporation_change_status_and_terminal_locks() -> None:
             InvalidCorporationUpdateError, match="基本情報は変更できません"
         ) as upd_exc:
             terminated.update_profile(
+                baseline=None,
                 effective_date=_DEFAULT_DATE,
                 name=CorporationName("変更不可"),
                 recorded_at=AwareDatetime(base_dt + timedelta(minutes=12)),
@@ -496,6 +530,7 @@ def test_corporation_change_status_and_terminal_locks() -> None:
         ) as tr_exc:
             terminated.change_status(
                 CorporationStatus.ACTIVE,
+                baseline=None,
                 effective_date=_DEFAULT_DATE,
                 recorded_at=AwareDatetime(base_dt + timedelta(minutes=15)),
             )
@@ -568,11 +603,13 @@ def test_corporation_status_transition_suspends_usage_and_blocks_profile_update(
     active_corp.ensure_profile_updatable()
 
     for terminal_status in (CorporationStatus.DISSOLVED, CorporationStatus.MERGED_OUT):
-        terminated = active_corp.change_status(
+        revision = active_corp.change_status(
             terminal_status,
+            baseline=_initial_snapshot(active_corp),
             effective_date=_DEFAULT_DATE,
             recorded_at=AwareDatetime(base_dt + timedelta(minutes=2)),
         )
+        terminated = active_corp.after_recording(revision)
         assert terminated.usage_status == CorporationUsageStatus.SUSPENDED
 
         with pytest.raises(InvalidCorporationUpdateError) as exc:
