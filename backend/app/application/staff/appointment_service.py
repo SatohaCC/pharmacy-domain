@@ -13,12 +13,18 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.staff.contracts import StaffAppointmentInput, StaffAppointmentView
+from app.application.staff.contracts import (
+    FacilityNotificationStatus,
+    ManagingPharmacistAssessment,
+    StaffAppointmentInput,
+    StaffAppointmentView,
+)
 from app.application.staff.ports import StaffAppointmentsFactory, StaffAppointmentsUnitOfWork
 from app.application.staff.service import _require_admin, _require_staff
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.appointment_assessment import missing_managing_pharmacist_requirements
 from app.domain.staff.appointments import DeclarationState, StaffAppointment
 from app.domain.staff.entities import Staff
 from app.domain.store.identifiers import StoreId
@@ -69,6 +75,18 @@ def _recorded_boundary(
     return boundary
 
 
+def _recorded_cutoff(recorded_as_of: datetime | None) -> AwareDatetime | None:
+    if recorded_as_of is None:
+        return None
+    try:
+        return AwareDatetime(recorded_as_of.astimezone(UTC))
+    except OverflowError as exc:
+        raise ApplicationValidationError(
+            "記録時点を UTC で表現できる範囲で指定してください。",
+            details={"field": "recorded_as_of"},
+        ) from exc
+
+
 class StaffAppointmentsService:
     """就任期間の重複を検査し、申告と確認の履歴を保持する。"""
 
@@ -99,15 +117,7 @@ class StaffAppointmentsService:
         recorded_as_of: datetime | None,
     ) -> tuple[StaffAppointmentView, ...]:
         """有効日と記録日時に該当する自法人の就任を返す。"""
-        cutoff = None
-        if recorded_as_of is not None:
-            try:
-                cutoff = AwareDatetime(recorded_as_of.astimezone(UTC))
-            except OverflowError as exc:
-                raise ApplicationValidationError(
-                    "記録時点を UTC で表現できる範囲で指定してください。",
-                    details={"field": "recorded_as_of"},
-                ) from exc
+        cutoff = _recorded_cutoff(recorded_as_of)
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
             return tuple(
                 _view(item.aggregate, item.audit_for(item.aggregate.recorded_at))
@@ -119,6 +129,64 @@ class StaffAppointmentsService:
                         item.aggregate.store_id, staff.corporation_id, cutoff
                     )
                 )
+            )
+
+    def assess_requirements(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        store_id: str,
+        as_of: date,
+        notification_status: FacilityNotificationStatus,
+        recorded_as_of: datetime | None,
+    ) -> ManagingPharmacistAssessment:
+        """施設基準側から受け取った届出状態に従い、指定日で判定する。"""
+        cutoff = _recorded_cutoff(recorded_as_of)
+        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
+            store = StoreId.parse(store_id)
+            ownership = next(
+                (
+                    period
+                    for period, _ in uow.relations.ownership_periods(
+                        store, staff.corporation_id, cutoff
+                    )
+                    if period.contains(as_of)
+                ),
+                None,
+            )
+            if ownership is None:
+                raise ApplicationNotFoundError("指定時点に自法人の店舗が見つかりません。")
+            if notification_status == "not_notified":
+                return ManagingPharmacistAssessment(as_of, store.value, "not_applicable", ())
+            appointments = [
+                row.aggregate
+                for row in uow.appointments.latest(staff.id, cutoff)
+                if row.aggregate.store_id == store
+                and row.aggregate.period.contains(as_of)
+                and ownership.contains(row.aggregate.period.valid_from)
+            ]
+            if not appointments:
+                return ManagingPharmacistAssessment(
+                    as_of, store.value, "non_compliant", ("appointment",)
+                )
+            if len(appointments) > 1:
+                raise ApplicationConflictError("指定時点の就任記録が複数あります。")
+            appointment = appointments[0]
+            experience = max(
+                (
+                    row.aggregate.experience_years
+                    for row in uow.qualifications.latest(staff.id, cutoff)
+                    if row.aggregate.kind.value == "保険薬剤師"
+                    and row.aggregate.period.contains(as_of)
+                ),
+                default=None,
+            )
+            missing = missing_managing_pharmacist_requirements(
+                as_of, experience, appointment.weekly_hours, appointment.tenure.valid_from
+            )
+            return ManagingPharmacistAssessment(
+                as_of, store.value, "non_compliant" if missing else "compliant", missing
             )
 
     def save(
