@@ -2378,6 +2378,83 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffView"]>;
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StaffRegistrationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StaffView"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}": {
+    patch: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StaffProfileRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffView"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/deactivate": {
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffView"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/users": {
     get: {
       responses: {
@@ -2778,6 +2855,28 @@ export interface components {
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
+    };
+    StaffProfileRequest: {
+      contact?: string | null;
+      family_name: string;
+      given_name: string;
+    };
+    StaffRegistrationRequest: {
+      contact?: string | null;
+      email: string;
+      family_name: string;
+      given_name: string;
+      password: string;
+      role: components["schemas"]["StaffRole"];
+    };
+    StaffRole: "tenant_admin" | "pharmacist" | "clerk";
+    StaffView: {
+      active: boolean;
+      contact: string | null;
+      family_name: string;
+      given_name: string;
+      id: string;
+      user_id: string;
     };
     StoreBasicOperationsRequest: {
       contact?: components["schemas"]["StoreContactData-Input"] | null;

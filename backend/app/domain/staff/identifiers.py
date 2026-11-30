@@ -1,0 +1,7 @@
+"""スタッフの公開識別子。"""
+
+from app.domain.foundation.identifiers import EntityId
+
+
+class StaffId(EntityId):
+    """法人テナント内のスタッフを識別する。"""
