@@ -2570,6 +2570,53 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/appointments/assessment": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          notification_status: "notified" | "not_notified";
+          recorded_as_of?: string | null;
+          store_id: string;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ManagingPharmacistAssessment"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/deactivate": {
     post: {
       parameters: {
@@ -3744,6 +3791,12 @@ export interface components {
       prefecture: string;
       valid_from: string;
       valid_to?: string | null;
+    };
+    ManagingPharmacistAssessment: {
+      as_of: string;
+      missing: Array<"appointment" | "pharmacy_experience" | "weekly_hours" | "continuous_tenure">;
+      status: "not_applicable" | "compliant" | "non_compliant";
+      store_id: string;
     };
     NarcoticsRetailLicenseCheck: {
       allowed: boolean;

@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, Request, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.application.staff.contracts import (
+    FacilityNotificationStatus,
+    ManagingPharmacistAssessment,
     StaffAppointmentInput,
     StaffAppointmentsPort,
     StaffAppointmentView,
@@ -88,3 +90,25 @@ def correct_appointment(
 ) -> StaffAppointmentView:
     """就任の訂正、兼務申告または確認を追記する。"""
     return service.save(actor.user_id, _tenant(actor), staff_id, appointment_id, body.to_input())
+
+
+@router.get("/assessment")
+def assess_appointment(
+    staff_id: str,
+    store_id: str,
+    as_of: date,
+    notification_status: FacilityNotificationStatus,
+    actor: _Admin,
+    service: _Service,
+    recorded_as_of: AwareDatetime | None = None,
+) -> ManagingPharmacistAssessment:
+    """施設基準側の届出状態と指定時点の就任・資格から要件を判定する。"""
+    return service.assess_requirements(
+        actor.user_id,
+        _tenant(actor),
+        staff_id,
+        store_id,
+        as_of,
+        notification_status,
+        recorded_as_of,
+    )
