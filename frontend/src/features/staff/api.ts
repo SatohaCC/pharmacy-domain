@@ -54,6 +54,19 @@ export function deactivateStaff(staffId: string) {
   });
 }
 
+export function issueInitialTenantAdmin(
+  corporationId: string,
+  body: components["schemas"]["InitialTenantAdminRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/initial-admin", {
+    method: "post",
+    params: { corporation_id: corporationId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(staffSchema, data),
+  });
+}
+
 const appointmentStoreSchema = z.object({ id: z.string(), name: z.string() });
 const appointmentSchema = z.object({
   id: z.string(),
