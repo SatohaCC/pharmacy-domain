@@ -1,5 +1,6 @@
 """スタッフ登録とアカウントの一体性を API で検証する。"""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -10,7 +11,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.application.staff.relations_service import StaffRelationsService
-from app.application.store.contracts import RegisterStoreInput, TransferStoreCorporationInput
+from app.application.store.contracts import (
+    RegisterFacilityLicenseInput,
+    RegisterStoreInput,
+    TransferStoreCorporationInput,
+)
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
@@ -491,3 +496,146 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
         grant_row for grant_row in grants if grant_row["id"] == revoked["grant_id"]
     )
     assert initial_grant["granted_by"] == revoked["revoked_by"] == "admin-corp-a"
+
+
+def test_staff_appointment_remains_effective_across_license_renewal(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        a = stores.register_store(
+            RegisterStoreInput("就任先", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        b = stores.register_store(
+            RegisterStoreInput("別店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        foreign = stores.register_store(
+            RegisterStoreInput("他法人店舗", "corp-b", effective_from=date(2025, 1, 1))
+        ).id
+        licenses = app.state.facility_licenses
+        license_input = RegisterFacilityLicenseInput(
+            kind="pharmacy_opening",
+            holder="管理者",
+            issuer="都知事",
+            number="開設1",
+            valid_from=date(2025, 1, 1),
+            valid_to=None,
+            expires_on=None,
+            confirmed=True,
+            predecessor_id=None,
+            evidence=None,
+            recorded_by="admin-corp-a",
+        )
+        first_license = licenses.register_facility_license(a, license_input)
+        assert _login(client, "corp-a") == 200
+        staff = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert staff.status_code == 201, staff.text
+        url = f"/api/tenant/staff/{staff.json()['id']}/appointments"
+        data = {
+            "store_id": a,
+            "valid_from": "2025-02-01",
+            "valid_to": "2025-06-01",
+            "tenure_from": "2025-01-01",
+            "weekly_hours": "32.5",
+        }
+
+        assert client.post(url, json={**data, "store_id": foreign}).status_code == 422
+        assert client.post(url, json={**data, "declaration": "confirmed"}).status_code == 422
+        initial = client.post(url, json=data)
+        assert initial.status_code == 201, initial.text
+        initial_body = initial.json()
+        assert initial_body["recorded_by"] == "admin-corp-a"
+        assert initial_body["data"]["weekly_hours"] == "32.5"
+
+        second_license = licenses.register_facility_license(
+            a,
+            replace(
+                license_input,
+                number="開設2",
+                valid_from=date(2025, 4, 1),
+                predecessor_id=first_license.id,
+            ),
+        )
+        assert second_license.id != first_license.id
+        assert client.get(url, params={"as_of": "2025-04-01"}).json() == [initial_body]
+        assert client.post(url, json={**data, "store_id": b}).status_code == 409
+        adjacent = client.post(
+            url, json={**data, "store_id": b, "valid_from": "2025-06-01", "valid_to": None}
+        )
+        assert adjacent.status_code == 201, adjacent.text
+        assert client.get(url, params={"as_of": "2025-06-01"}).json() == [adjacent.json()]
+
+        detail = f"{url}/{initial_body['id']}"
+        declared = client.put(detail, json={**data, "declaration": "declared"})
+        assert declared.status_code == 200, declared.text
+        confirmed = client.put(detail, json={**data, "declaration": "confirmed"})
+        assert confirmed.status_code == 200, confirmed.text
+        assert client.get(url, params={"as_of": "2025-04-01"}).json() == [confirmed.json()]
+        previous = client.get(
+            url,
+            params={"as_of": "2025-04-01", "recorded_as_of": declared.json()["recorded_at"]},
+        )
+        assert previous.json() == [declared.json()]
+
+        corrected = client.put(detail, json={**data, "weekly_hours": "33"})
+        assert corrected.status_code == 200, corrected.text
+        assert corrected.json()["data"]["declaration"] == "confirmed"
+
+        assert _login(client, "corp-b") == 200
+        assert client.get(url, params={"as_of": "2025-04-01"}).status_code == 404
+
+
+@pytest.mark.parametrize("transfer_day", [date(2025, 1, 15), date(2025, 3, 1)])
+def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
+    staff_db: Path, monkeypatch: pytest.MonkeyPatch, transfer_day: date
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        original = stores.register_store(
+            RegisterStoreInput("旧店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        replacement = stores.register_store(
+            RegisterStoreInput("新店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert person.status_code == 201, person.text
+        path = f"/api/tenant/staff/{person.json()['id']}/appointments"
+        data = {
+            "store_id": original,
+            "valid_from": "2025-02-01",
+            "tenure_from": "2025-01-01",
+            "weekly_hours": "40",
+        }
+        before_transfer = client.post(path, json=data)
+        assert before_transfer.status_code == 201, before_transfer.text
+
+        class TransferClock:
+            def now(self) -> datetime:
+                return transfer_time
+
+        transfer_time = datetime.now(UTC) + timedelta(minutes=10)
+        monkeypatch.setattr(stores, "_clock", TransferClock())
+        stores.transfer_corporation(
+            original, TransferStoreCorporationInput("corp-b", effective_date=transfer_day)
+        )
+        as_of = max(transfer_day, date(2025, 2, 1)).isoformat()
+        after_transfer = client.post(
+            path, json={**data, "store_id": replacement, "valid_from": as_of}
+        )
+        assert after_transfer.status_code == 201, after_transfer.text
+        assert datetime.fromisoformat(after_transfer.json()["recorded_at"]) >= transfer_time
+        assert client.get(
+            path,
+            params={
+                "as_of": as_of,
+                "recorded_as_of": after_transfer.json()["recorded_at"],
+            },
+        ).json() == [after_transfer.json()]
+        assert client.get(
+            path,
+            params={
+                "as_of": as_of,
+                "recorded_as_of": before_transfer.json()["recorded_at"],
+            },
+        ).json() == [before_transfer.json()]

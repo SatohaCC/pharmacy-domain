@@ -99,8 +99,14 @@ class SqlAlchemyStaffRelationsRepository:
         history = load_store_history(self._connection, store_id)
         if history is None:
             return ()
+        periods = history.aggregate.corporation_periods(recorded_as_of=recorded_as_of)
         return tuple(
-            (ownership.period, ownership.recorded_at)
-            for ownership in history.aggregate.corporation_periods(recorded_as_of=recorded_as_of)
+            (
+                ownership.period,
+                ownership.recorded_at
+                if ownership.period.valid_to is None
+                else periods[index + 1].recorded_at,
+            )
+            for index, ownership in enumerate(periods)
             if ownership.corporation_id == corporation_id
         )
