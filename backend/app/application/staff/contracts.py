@@ -319,3 +319,48 @@ class StaffAttendancePort(Protocol):
         data: WorkRecordInput,
         correction_reason: str | None,
     ) -> WorkRecordView: ...
+
+
+@dataclass(frozen=True, slots=True)
+class StaffFteInput:
+    """制度の目的・版と対象期間、分母・丸めを指定する。"""
+
+    purpose: str
+    rule_version: str
+    period: WorkSpanData
+    denominator_hours: Decimal
+    decimal_places: int
+    rounding: Literal["down", "half_up", "up"]
+    recorded_as_of: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffFteContribution:
+    """集計根拠となった確認済み実績の改訂。"""
+
+    work_id: str
+    recorded_at: datetime
+    net_work_seconds: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class StaffFteResult:
+    """常勤換算の結果と、再現に必要な規則・時点・根拠。"""
+
+    store_id: str
+    input: StaffFteInput
+    net_work_seconds: Decimal
+    full_time_equivalents: Decimal
+    contributions: tuple[StaffFteContribution, ...]
+
+
+class StaffFtePort(Protocol):
+    """確認済みの勤務実績から常勤換算を集計する。"""
+
+    def calculate(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: StaffFteInput,
+    ) -> StaffFteResult: ...

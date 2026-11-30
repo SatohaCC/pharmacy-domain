@@ -10,7 +10,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.appointments import StaffAppointment
-from app.domain.staff.attendance import WorkRecord
+from app.domain.staff.attendance import WorkRecord, WorkSpan
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.qualifications import StaffQualification
@@ -127,6 +127,16 @@ class StaffAttendanceRepository(Protocol):
     def history(
         self, staff_id: StaffId, work_id: str
     ) -> tuple[AuditedAggregate[WorkRecord], ...]: ...
+
+    def last_recorded_at(self, corporation_id: CorporationId) -> AwareDatetime | None: ...
+
+    def confirmed_at_store(
+        self,
+        corporation_id: CorporationId,
+        store_id: StoreId,
+        period: WorkSpan,
+        recorded_as_of: AwareDatetime,
+    ) -> tuple[WorkRecord, ...]: ...
 
     def append(self, work: WorkRecord) -> None: ...
 

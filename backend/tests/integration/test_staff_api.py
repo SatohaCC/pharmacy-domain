@@ -788,3 +788,96 @@ def test_managing_pharmacist_assessment_uses_notification_and_effective_records(
 
         assert _login(client, "corp-b") == 200
         assert client.get(assessment, params=params).status_code == 404
+
+
+def test_fte_uses_confirmed_store_hours_and_replays_original_revision(
+    staff_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store = stores.register_store(
+            RegisterStoreInput("集計店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        other = stores.register_store(
+            RegisterStoreInput("別店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert person.status_code == 201, person.text
+        work = f"/api/tenant/staff/{person.json()['id']}/work-records"
+        fte = f"/api/tenant/stores/{store}/full-time-equivalents"
+        report = {
+            "purpose": "施設基準集計",
+            "rule_version": "example-2025-1",
+            "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-01T17:00+09:00"},
+            "denominator_hours": "4",
+            "decimal_places": 2,
+            "rounding": "half_up",
+        }
+        empty = client.post(fte, json=report)
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["full_time_equivalents"] == "0.00"
+
+        included = {
+            "store_id": store,
+            "kind": "actual",
+            "span": {"start": "2025-06-01T08:00+09:00", "end": "2025-06-01T12:00+09:00"},
+            "breaks": [{"start": "2025-06-01T08:30+09:00", "end": "2025-06-01T09:30+09:00"}],
+            "confirmed": True,
+        }
+        actual = client.post(work, json=included)
+        assert actual.status_code == 201, actual.text
+        for kind, store_id, start, end, confirmed in (
+            ("actual", store, "13:00", "14:00", False),
+            ("actual", other, "14:00", "15:00", True),
+            ("planned", store, "15:00", "16:00", False),
+            ("actual", store, "17:00", "18:00", True),
+        ):
+            result = client.post(
+                work,
+                json={
+                    "store_id": store_id,
+                    "kind": kind,
+                    "span": {
+                        "start": f"2025-06-01T{start}+09:00",
+                        "end": f"2025-06-01T{end}+09:00",
+                    },
+                    "confirmed": confirmed,
+                },
+            )
+            assert result.status_code == 201, result.text
+
+        class TransferClock:
+            def now(self) -> datetime:
+                return transfer_recorded_at
+
+        transfer_recorded_at = datetime.now(UTC) + timedelta(minutes=2)
+        monkeypatch.setattr(stores, "_clock", TransferClock())
+        stores.transfer_corporation(
+            store, TransferStoreCorporationInput("corp-b", effective_date=date(2025, 6, 2))
+        )
+        computed = client.post(fte, json=report)
+        assert computed.status_code == 200, computed.text
+        before = computed.json()
+        assert datetime.fromisoformat(before["input"]["recorded_as_of"]) == transfer_recorded_at
+        assert before["input"]["rule_version"] == "example-2025-1"
+        assert before["net_work_seconds"] == "9000.000000"
+        assert before["full_time_equivalents"] == "0.63"
+        assert before["contributions"] == [
+            {
+                "work_id": actual.json()["id"],
+                "recorded_at": actual.json()["recorded_at"],
+                "net_work_seconds": "9000.000000",
+            }
+        ]
+        moved = client.put(
+            f"{work}/{actual.json()['id']}",
+            json={**included, "store_id": other, "correction_reason": "勤務先を訂正"},
+        )
+        assert moved.status_code == 200, moved.text
+        assert client.post(fte, json=report).json()["contributions"] == []
+        assert client.post(fte, json=before["input"]).json() == before
+        assert client.post(fte, json=empty.json()["input"]).json() == empty.json()
+        assert _login(client, "corp-b") == 200
+        assert client.post(fte, json=report).status_code == 404

@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
@@ -45,16 +45,24 @@ def _audited_view(revision: AuditedAggregate[WorkRecord]) -> WorkRecordView:
     return _view(work, revision.audit_for(work.recorded_at))
 
 
-def _ownership_stamp(
-    uow: StaffAttendanceUnitOfWork, staff: Staff, work: WorkRecord
-) -> AwareDatetime:
+def work_days(span: WorkSpan) -> tuple[date, date]:
+    """勤務区間が含む日本時間での最初と最後の日を返す。"""
     try:
-        first_day = work.span.start.astimezone(JAPAN_TIME).date()
-        last_day = (work.span.end - timedelta(microseconds=1)).astimezone(JAPAN_TIME).date()
+        return (
+            span.start.astimezone(JAPAN_TIME).date(),
+            (span.end - timedelta(microseconds=1)).astimezone(JAPAN_TIME).date(),
+        )
     except OverflowError as exc:
         raise ApplicationValidationError(
             "日本時間で表現できる勤務日時を指定してください。"
         ) from exc
+
+
+def _ownership_stamp(
+    uow: StaffAttendanceUnitOfWork, staff: Staff, work: WorkRecord
+) -> AwareDatetime:
+    """勤務全体が同じ店舗所属期間に入るか確認する。"""
+    first_day, last_day = work_days(work.span)
     for period, recorded in uow.relations.ownership_periods(
         work.store_id, staff.corporation_id, None
     ):
@@ -160,10 +168,17 @@ class StaffAttendanceService:
                 for item in latest.values()
             ):
                 raise ApplicationConflictError("同じスタッフの勤務実績の時間帯が重複しています。")
-            stamp = max(self._clock.now().astimezone(UTC), ownership.value)
-            last = max((item.recorded_at.value for item in latest.values()), default=None)
-            if last is not None and last >= stamp:
-                stamp = last + timedelta(microseconds=1)
+            boundary = ownership.value
+            previous = latest.get(work.id)
+            if previous is not None:
+                for _, recorded in uow.relations.ownership_periods(
+                    previous.store_id, staff.corporation_id, None
+                ):
+                    boundary = max(boundary, recorded.value)
+            stamp = max(self._clock.now().astimezone(UTC), boundary + timedelta(microseconds=1))
+            last = uow.attendance.last_recorded_at(staff.corporation_id)
+            if last is not None and last.value >= stamp:
+                stamp = last.value + timedelta(microseconds=1)
             work = replace(work, recorded_at=AwareDatetime(stamp))
             audit = AuditMetadata(recorded_by=actor_id, evidence=reason)
             uow.set_audit(audit)

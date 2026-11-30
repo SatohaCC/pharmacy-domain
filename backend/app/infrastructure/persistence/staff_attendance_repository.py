@@ -5,11 +5,13 @@ from datetime import UTC, datetime
 from sqlalchemy import Connection, RowMapping, func, insert, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.attendance import WorkKind, WorkRecord, WorkSpan
 from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.audit import AuditContext
+from app.infrastructure.persistence.database import staff_table
 from app.infrastructure.persistence.database import staff_work_revisions_table as work
 
 
@@ -71,6 +73,50 @@ class SqlAlchemyStaffAttendanceRepository:
             .order_by(work.c.recorded_at)
         )
         return tuple(map(_restore, self._connection.execute(stmt).mappings()))
+
+    def last_recorded_at(self, corporation_id: CorporationId) -> AwareDatetime | None:
+        stmt = (
+            select(func.max(work.c.recorded_at))
+            .join(staff_table, staff_table.c.id == work.c.staff_id)
+            .where(staff_table.c.corporation_id == corporation_id.value)
+        )
+        value = self._connection.execute(stmt).scalar_one()
+        return AwareDatetime(datetime.fromisoformat(value)) if value is not None else None
+
+    def confirmed_at_store(
+        self,
+        corporation_id: CorporationId,
+        store_id: StoreId,
+        period: WorkSpan,
+        recorded_as_of: AwareDatetime,
+    ) -> tuple[WorkRecord, ...]:
+        ranked = (
+            select(
+                *work.c,
+                func.row_number()
+                .over(partition_by=work.c.work_id, order_by=work.c.recorded_at.desc())
+                .label("revision_rank"),
+            )
+            .join(staff_table, staff_table.c.id == work.c.staff_id)
+            .where(
+                staff_table.c.corporation_id == corporation_id.value,
+                work.c.recorded_at <= _time(recorded_as_of.value),
+            )
+            .subquery()
+        )
+        stmt = (
+            select(ranked)
+            .where(
+                ranked.c.revision_rank == 1,
+                ranked.c.store_id == store_id.value,
+                ranked.c.kind == WorkKind.ACTUAL.value,
+                ranked.c.confirmed.is_(True),
+                ranked.c.starts_at < _time(period.end),
+                ranked.c.ends_at > _time(period.start),
+            )
+            .order_by(ranked.c.starts_at, ranked.c.work_id)
+        )
+        return tuple(_restore(row).aggregate for row in self._connection.execute(stmt).mappings())
 
     def append(self, item: WorkRecord) -> None:
         audit = self._audit_context.current

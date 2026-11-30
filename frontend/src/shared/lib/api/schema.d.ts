@@ -3259,6 +3259,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/stores/{store_id}/full-time-equivalents": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StaffFteRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffFteResult"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/schedule": {
     get: {
       parameters: {
@@ -3869,6 +3915,36 @@ export interface components {
       kind: "contract";
       valid_from: string;
       valid_to?: string | null;
+    };
+    StaffFteContribution: {
+      net_work_seconds: string;
+      recorded_at: string;
+      work_id: string;
+    };
+    StaffFteInput: {
+      decimal_places: number;
+      denominator_hours: string;
+      period: components["schemas"]["WorkSpanData"];
+      purpose: string;
+      recorded_as_of?: string | null;
+      rounding: "down" | "half_up" | "up";
+      rule_version: string;
+    };
+    StaffFteRequest: {
+      decimal_places: number;
+      denominator_hours: number | string;
+      period: components["schemas"]["WorkSpanRequest"];
+      purpose: string;
+      recorded_as_of?: string | null;
+      rounding: "down" | "half_up" | "up";
+      rule_version: string;
+    };
+    StaffFteResult: {
+      contributions: Array<components["schemas"]["StaffFteContribution"]>;
+      full_time_equivalents: string;
+      input: components["schemas"]["StaffFteInput"];
+      net_work_seconds: string;
+      store_id: string;
     };
     StaffProfileRequest: {
       contact?: string | null;
