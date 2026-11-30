@@ -85,7 +85,9 @@ function resetAuthAndCorporationTables(): void {
         "engine = create_app_engine(load_settings().effective_database_target)",
         "with engine.begin() as conn:",
         "    existing = set(inspect(conn).get_table_names())",
-        "    store_tables = ('insurance_designation_revisions', 'facility_license_revisions',",
+        "    store_tables = ('staff_schedule_revocations', 'staff_schedule_grants',",
+        "                    'staff_qualification_revisions', 'staff_relation_revisions',",
+        "                    'insurance_designation_revisions', 'facility_license_revisions',",
         "                    'store_operation_revisions', 'store_brand_catalog_links',",
         "                    'store_brand_assignment_revisions',",
         "                    'store_brand_assignments', 'store_location_revisions', 'store_locations',",
@@ -834,5 +836,71 @@ test.describe
         .getByRole("button", { name: "利用停止" })
         .click();
       await expect(page.getByText("佐藤 太郎（利用停止）", { exact: true })).toBeVisible();
+    });
+
+    test("権限を付与されたスタッフの営業時間が保存され、変更者が履歴に残る", async ({ page }) => {
+      const headers = { "X-Requested-With": "XMLHttpRequest" };
+      const request = page.request;
+      const login = async (data: Record<string, string>) => {
+        const response = await request.post("/api/auth/login", { headers, data });
+        expect(response.status()).toBe(200);
+      };
+
+      await login({ scope_type: "vendor", email: adminEmail, password: adminPassword });
+      const tenantId = "corp-a";
+      const brand = await request.post(`/api/corporations/${tenantId}/store-brands`, {
+        headers,
+        data: { name: "営業時間薬局" },
+      });
+      expect(brand.status()).toBe(201);
+      const store = await request.post("/api/stores", {
+        headers,
+        data: {
+          name: "本店",
+          corporation_id: tenantId,
+          brand_id: (await brand.json()).id,
+          business_status: "open",
+        },
+      });
+      expect(store.status()).toBe(201);
+      const { id: storeId } = await store.json();
+      const tenantLogin = {
+        scope_type: "tenant",
+        tenant_id: tenantId,
+        password: "TenantExample123!",
+      };
+      await login({ ...tenantLogin, email: "admin@example.com" });
+      const staff = await request.post("/api/tenant/staff", {
+        headers,
+        data: {
+          family_name: "山田",
+          given_name: "花子",
+          email: "schedule-staff@example.com",
+          password: tenantLogin.password,
+          role: "clerk",
+        },
+      });
+      expect(staff.status()).toBe(201);
+      const staffInfo = await staff.json();
+      const grant = await request.put(
+        `/api/tenant/staff/${staffInfo.id}/store-schedule-access/${storeId}`,
+        { headers },
+      );
+      expect(grant.status()).toBe(204);
+
+      await login({ ...tenantLogin, email: "schedule-staff@example.com" });
+      const schedule = `/api/tenant/stores/${storeId}/schedule`;
+      const weekly = [{ weekday: 1, intervals: [{ start: "09:00", end: "18:00" }] }];
+      const saved = await request.post(schedule, { headers, data: { data: { weekly } } });
+      expect(saved.status()).toBe(201);
+      expect((await saved.json()).recorded_by).toBe(staffInfo.user_id);
+      const persisted = await request.get(schedule);
+      expect(persisted.status()).toBe(200);
+      expect((await persisted.json()).weekly).toEqual(weekly);
+
+      await login({ scope_type: "vendor", email: adminEmail, password: adminPassword });
+      const history = await request.get(`/api/stores/${storeId}/operations`);
+      expect(history.status()).toBe(200);
+      expect((await history.json()).schedule.revision.recorded_by).toBe(staffInfo.user_id);
     });
   });

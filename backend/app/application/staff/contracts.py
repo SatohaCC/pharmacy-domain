@@ -5,6 +5,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
+from app.application.store.contracts import (
+    StoreOperationRevisionInfo,
+    StoreScheduleData,
+)
+
 type StaffRole = Literal["tenant_admin", "pharmacist", "clerk"]
 
 
@@ -163,3 +168,23 @@ class StaffQualificationsPort(Protocol):
         qualification_id: str | None,
         data: QualificationInput,
     ) -> QualificationView: ...
+
+
+class StaffSchedulePort(Protocol):
+    """店舗単位の営業時間権限と改訂を扱う。"""
+
+    def set_access(
+        self, actor_id: str, tenant_id: str, staff_id: str, store_id: str, *, enabled: bool
+    ) -> None: ...
+    def get(
+        self, actor_id: str, tenant_id: str, store_id: str, day: date | None
+    ) -> StoreScheduleData | None: ...
+    def save(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        day: date | None,
+        evidence: str | None,
+        data: StoreScheduleData,
+    ) -> StoreOperationRevisionInfo: ...

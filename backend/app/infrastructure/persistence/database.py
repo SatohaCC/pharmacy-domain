@@ -192,6 +192,26 @@ staff_relation_revisions_table = Table(
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )
 
+staff_schedule_grants_table = Table(
+    "staff_schedule_grants",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("ownership_start", Date, nullable=False),
+    Column("granted_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("granted_at", Text, nullable=False),
+    Index("idx_staff_schedule_grants", "staff_id", "store_id", "ownership_start"),
+)
+
+staff_schedule_revocations_table = Table(
+    "staff_schedule_revocations",
+    metadata,
+    Column("grant_id", Text, ForeignKey("staff_schedule_grants.id"), primary_key=True),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("revoked_at", Text, nullable=False),
+)
+
 staff_qualification_revisions_table = Table(
     "staff_qualification_revisions",
     metadata,

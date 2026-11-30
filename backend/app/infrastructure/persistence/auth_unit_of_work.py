@@ -26,6 +26,9 @@ from app.infrastructure.persistence.staff_relations_repository import (
     SqlAlchemyStaffRelationsRepository,
 )
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
+from app.infrastructure.persistence.staff_schedule_repository import (
+    SqlAlchemyStaffScheduleRepository,
+)
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -133,6 +136,11 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
     def set_audit(self, audit: AuditMetadata) -> None:
         """永続化する操作の監査情報を同一トランザクションに設定する。"""
         self._audit_context.current = audit
+
+    @property
+    def schedule(self) -> SqlAlchemyStaffScheduleRepository:
+        assert self._connection is not None
+        return SqlAlchemyStaffScheduleRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
         self._audit_context = AuditContext()

@@ -1,12 +1,13 @@
 """スタッフ登録とアカウントの一体性を API で検証する。"""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.store.contracts import RegisterStoreInput, TransferStoreCorporationInput
@@ -15,9 +16,15 @@ from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
 from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
 from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
-from app.infrastructure.persistence.database import corporations_table, create_app_engine
+from app.infrastructure.persistence.database import (
+    corporations_table,
+    create_app_engine,
+    staff_schedule_grants_table,
+    staff_schedule_revocations_table,
+)
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
@@ -389,3 +396,98 @@ def test_qualification_correction_preserves_history_and_tenant_boundary(staff_db
         assert _login(client, "corp-b") == 200
         assert client.get(url, params={"as_of": "2026-01-01"}).status_code == 404
         assert client.put(route, json=request).status_code == 404
+
+
+def test_store_schedule_access_is_explicit_and_ends_at_transfer(
+    staff_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+
+    class Clock:
+        instant = datetime.now(UTC)
+
+        def now(self) -> datetime:
+            return self.instant
+
+    clock = Clock()
+    today = clock.instant.astimezone(JAPAN_TIME).date()
+    transfer_day = today + timedelta(days=1)
+    reacquisition_day = today + timedelta(days=2)
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store_id = stores.register_store(
+            RegisterStoreInput("譲渡店舗", "corp-a", effective_from=today)
+        ).id
+        other_store = stores.register_store(
+            RegisterStoreInput("別店舗", "corp-a", effective_from=today)
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        assignment = {
+            "kind": "assignment",
+            "category": "support",
+            "role": "担当",
+            "store_id": store_id,
+            "valid_from": today.isoformat(),
+            "valid_to": transfer_day.isoformat(),
+        }
+        staff = f"/api/tenant/staff/{person['id']}"
+        assert client.post(f"{staff}/relations", json=assignment).status_code == 201
+        grant = f"{staff}/store-schedule-access/{store_id}"
+        url = f"/api/tenant/stores/{store_id}/schedule"
+        body = {
+            "data": {"weekly": [{"weekday": 1, "intervals": [{"start": "09:00", "end": "18:00"}]}]}
+        }
+
+        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert client.get(url).status_code == 403
+        assert client.put(grant).status_code == 403
+        assert _login(client, "corp-b") == 200
+        assert client.put(grant).status_code == 404
+        assert _login(client, "corp-a") == 200
+        clock.instant = datetime.now(UTC)
+        monkeypatch.setattr(app.state.staff_schedule_service, "_clock", clock)
+        monkeypatch.setattr(stores, "_clock", clock)
+        assert client.put(grant).status_code == 204
+        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert client.get(f"/api/tenant/stores/{other_store}/schedule").status_code == 403
+        result = client.post(url, json=body)
+        assert result.status_code == 201, result.text
+        assert result.json()["recorded_by"] == person["user_id"]
+        assert client.get(url).json()["weekly"][0]["weekday"] == 1
+
+        assert _login(client, "corp-a") == 200
+        assert client.delete(grant).status_code == 204
+        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert client.post(url, json=body).status_code == 403
+        assert _login(client, "corp-a") == 200
+        assert client.put(grant).status_code == 204
+        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+
+        clock.instant += timedelta(days=1)
+        stores.transfer_corporation(
+            store_id, TransferStoreCorporationInput("corp-b", effective_date=transfer_day)
+        )
+        assert client.post(url, json=body).status_code == 403
+        clock.instant += timedelta(days=1)
+        stores.transfer_corporation(
+            store_id, TransferStoreCorporationInput("corp-a", effective_date=reacquisition_day)
+        )
+        assert client.get(url).status_code == 403
+
+    engine = create_app_engine(str(staff_db))
+    try:
+        with engine.connect() as connection:
+            grants = connection.execute(select(staff_schedule_grants_table)).mappings().all()
+            revocations = (
+                connection.execute(select(staff_schedule_revocations_table)).mappings().all()
+            )
+    finally:
+        engine.dispose()
+    assert len(grants) == 2
+    assert len(revocations) == 1
+    revoked = revocations[0]
+    initial_grant = next(
+        grant_row for grant_row in grants if grant_row["id"] == revoked["grant_id"]
+    )
+    assert initial_grant["granted_by"] == revoked["revoked_by"] == "admin-corp-a"
