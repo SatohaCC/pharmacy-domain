@@ -233,3 +233,63 @@ class StaffAppointmentsPort(Protocol):
         appointment_id: str | None,
         data: StaffAppointmentInput,
     ) -> StaffAppointmentView: ...
+
+
+@dataclass(frozen=True, slots=True)
+class WorkSpanData:
+    """タイムゾーン付きの開始・終了日時。"""
+
+    start: datetime
+    end: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WorkRecordInput:
+    """勤務予定・実績の登録内容。"""
+
+    store_id: str
+    kind: Literal["planned", "actual"]
+    span: WorkSpanData
+    breaks: tuple[WorkSpanData, ...]
+    confirmed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkRecordView:
+    """勤務の改訂と訂正理由・記録者。"""
+
+    id: str
+    data: WorkRecordInput
+    recorded_at: datetime
+    recorded_by: str | None
+    correction_reason: str | None
+
+
+class StaffAttendancePort(Protocol):
+    """勤務の登録・訂正・照会を提供する。"""
+
+    def current(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        recorded_as_of: datetime | None,
+    ) -> tuple[WorkRecordView, ...]: ...
+
+    def history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_id: str,
+    ) -> tuple[WorkRecordView, ...]: ...
+
+    def save(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_id: str | None,
+        data: WorkRecordInput,
+        correction_reason: str | None,
+    ) -> WorkRecordView: ...

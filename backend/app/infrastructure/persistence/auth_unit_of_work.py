@@ -22,6 +22,9 @@ from app.infrastructure.persistence.database import (
 from app.infrastructure.persistence.staff_appointment_repository import (
     SqlAlchemyStaffAppointmentsRepository,
 )
+from app.infrastructure.persistence.staff_attendance_repository import (
+    SqlAlchemyStaffAttendanceRepository,
+)
 from app.infrastructure.persistence.staff_qualification_repository import (
     SqlAlchemyStaffQualificationsRepository,
 )
@@ -142,6 +145,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffAppointmentsRepository(self._connection, self._audit_context)
+
+    @property
+    def attendance(self) -> SqlAlchemyStaffAttendanceRepository:
+        """同じ接続上の勤務リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffAttendanceRepository(self._connection, self._audit_context)
 
     def set_audit(self, audit: AuditMetadata) -> None:
         """永続化する操作の監査情報を同一トランザクションに設定する。"""

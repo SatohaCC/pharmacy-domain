@@ -192,6 +192,27 @@ staff_relation_revisions_table = Table(
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )
 
+staff_work_revisions_table = Table(
+    "staff_work_revisions",
+    metadata,
+    Column("work_id", Text, primary_key=True),
+    Column("recorded_at", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("starts_at", Text, nullable=False),
+    Column("ends_at", Text, nullable=False),
+    Column("breaks", sa.JSON, nullable=False),
+    Column("confirmed", Boolean, nullable=False),
+    Column("correction_reason", Text),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    CheckConstraint("starts_at < ends_at"),
+    CheckConstraint("kind IN ('planned', 'actual')"),
+    CheckConstraint("NOT confirmed OR kind = 'actual'"),
+    Index("idx_staff_work_revisions", "staff_id", "work_id", "recorded_at"),
+)
+
+
 staff_appointment_revisions_table = Table(
     "staff_appointment_revisions",
     metadata,
