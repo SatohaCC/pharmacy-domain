@@ -17,6 +17,7 @@ from app.infrastructure.persistence.database import (
     begin_write_transaction,
     is_write_lock_conflict,
 )
+from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -96,6 +97,20 @@ class SqlAlchemyAuthUnitOfWork:
         """現在のトランザクションを破棄する。"""
         if self._transaction is not None and self._transaction.is_active:
             self._transaction.rollback()
+
+
+class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
+    """認証とスタッフ登録・変更を原子的に確定する。"""
+
+    @property
+    def staff(self) -> SqlAlchemyStaffRepository:
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffRepository(self._connection)
+
+    def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
+        super().__enter__()
+        return self
 
 
 class SqlAlchemyAuthUnitOfWorkFactory:

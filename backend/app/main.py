@@ -18,6 +18,7 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.staff.service import StaffService
 from app.application.store.brand_commands import StoreBrandCommandService
 from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
@@ -35,7 +36,10 @@ from app.infrastructure.logging import (
     contains_database_error,
     request_id_context,
 )
-from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWorkFactory
+from app.infrastructure.persistence.auth_unit_of_work import (
+    SqlAlchemyAuthUnitOfWorkFactory,
+    SqlAlchemyStaffUnitOfWork,
+)
 from app.infrastructure.persistence.auth_user_query import SqlAlchemyAuthUserReadGateway
 from app.infrastructure.persistence.corporate_relation_query import (
     SqlAlchemyCorporateRelationQueryPort,
@@ -66,6 +70,7 @@ from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
+from app.presentation.routes.staff import router as staff_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.vendor_users import router as vendor_users_router
@@ -171,6 +176,9 @@ def create_app(
             auth_uow_factory = SqlAlchemyAuthUnitOfWorkFactory(engine)
             auth_read_gateway = SqlAlchemyAuthUserReadGateway(engine)
             password_hasher = ScryptPasswordHasher()
+            application.state.staff_service = StaffService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator, password_hasher
+            )
             token_hasher = Sha256TokenHasher()
             jwt_issuer = Hs256JwtTokenIssuer(
                 secret_key=resolved_settings.jwt_secret_key,
@@ -242,6 +250,7 @@ def create_app(
     application.include_router(facility_licenses_router)
     application.include_router(insurance_designations_router)
     application.include_router(auth_router)
+    application.include_router(staff_router)
     application.include_router(vendor_users_router)
     return application
 

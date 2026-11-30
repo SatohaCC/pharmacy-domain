@@ -154,6 +154,27 @@ Index(
     postgresql_where=sa.text("affiliation_type = 'tenant'"),
 )
 
+Index("uq_auth_users_id_tenant", auth_users_table.c.id, auth_users_table.c.tenant_id, unique=True)
+
+staff_table = Table(
+    "staff",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("user_id", Text, nullable=False),
+    Column("family_name", Text, nullable=False),
+    Column("given_name", Text, nullable=False),
+    Column("contact", Text, nullable=True),
+    Column("active", sa.Boolean, nullable=False),
+    sa.UniqueConstraint("user_id", name="uq_staff_user"),
+    sa.ForeignKeyConstraint(
+        ["user_id", "corporation_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_staff_user_tenant",
+    ),
+    Index("idx_staff_corporation", "corporation_id"),
+)
+
 auth_role_assignments_table = Table(
     "auth_role_assignments",
     metadata,

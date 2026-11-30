@@ -90,7 +90,7 @@ function resetAuthAndCorporationTables(): void {
         "                    'store_brand_assignment_revisions',",
         "                    'store_brand_assignments', 'store_location_revisions', 'store_locations',",
         "                    'store_events', 'stores', 'corporation_store_brands')",
-        "    auth_tables = ('auth_refresh_sessions', 'auth_role_assignments', 'auth_users')",
+        "    auth_tables = ('staff', 'auth_refresh_sessions', 'auth_role_assignments', 'auth_users')",
         "    corp_tables = ('corporate_relation_revisions', 'corporate_relations',",
         "                   'corporation_history', 'corporations')",
         "    for tbl in (*store_tables, *auth_tables, *corp_tables):",
@@ -792,5 +792,47 @@ test.describe
         await expect(snapshot).toContainText("許可-詳細02");
         await expect(snapshot).toContainText("0140123456");
       });
+    });
+    test("法人管理者がスタッフを登録・編集・利用停止できる", async ({ page }) => {
+      execFileSync(
+        pythonPath,
+        [
+          "-B",
+          "-c",
+          [
+            "from app.infrastructure.config import load_settings",
+            "from tests.integration.test_staff_api import seed_staff_admins",
+            "seed_staff_admins(load_settings().effective_database_target)",
+          ].join("\n"),
+        ],
+        { cwd: backendDir, env: buildBackendEnv(), encoding: "utf8" },
+      );
+      await page.goto("/tenant/staff");
+      const login = page.getByRole("form", { name: "法人ログイン" });
+      await login.getByLabel("法人ID").fill("corp-a");
+      await login.getByLabel("認証用メールアドレス").fill("admin@example.com");
+      await login.getByLabel("パスワード").fill("TenantExample123!");
+      await login.getByRole("button", { name: "ログイン" }).click();
+
+      const form = page.getByRole("form", { name: "スタッフ登録" });
+      await form.getByLabel("名字").fill("佐藤");
+      await form.getByLabel("名前").fill("花子");
+      await form.getByLabel("認証用メールアドレス").fill("new-staff@example.com");
+      await form.getByLabel("初期パスワード").fill("TenantExample123!");
+      await form.getByRole("button", { name: "スタッフを登録" }).click();
+
+      const row = page.getByText("佐藤 花子（利用中）", { exact: true });
+      await expect(row).toBeVisible();
+      await row.click();
+      const profile = page.getByRole("form", { name: "佐藤 花子の基本情報" });
+      await expect(profile.getByLabel("連絡先（任意）")).toHaveValue("");
+      await profile.getByLabel("名前").fill("太郎");
+      await profile.getByRole("button", { name: "基本情報を保存" }).click();
+      await expect(page.getByText("佐藤 太郎（利用中）", { exact: true })).toBeVisible();
+      await page
+        .getByRole("form", { name: "佐藤 太郎の基本情報" })
+        .getByRole("button", { name: "利用停止" })
+        .click();
+      await expect(page.getByText("佐藤 太郎（利用停止）", { exact: true })).toBeVisible();
     });
   });
