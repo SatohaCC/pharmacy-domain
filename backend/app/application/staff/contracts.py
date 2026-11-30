@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal, Protocol
 
 type StaffRole = Literal["tenant_admin", "pharmacist", "clerk"]
@@ -111,3 +112,50 @@ class StaffRelationsPort(Protocol):
         relation_id: str,
         data: StaffRelationInput,
     ) -> StaffRelationView: ...
+
+
+@dataclass(frozen=True, slots=True)
+class QualificationInput:
+    """資格の登録・訂正入力。"""
+
+    kind: str
+    identifier: str = field(repr=False)
+    experience_years: Decimal
+    valid_from: date
+    valid_to: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class QualificationView:
+    """指定時点の資格情報。"""
+
+    id: str
+    kind: str
+    identifier: str = field(repr=False)
+    experience_years: Decimal
+    valid_from: date
+    valid_to: date | None
+    recorded_at: datetime
+    recorded_by: str | None
+
+
+class StaffQualificationsPort(Protocol):
+    """スタッフの資格を操作する。"""
+
+    def list_qualifications(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+    ) -> tuple[QualificationView, ...]: ...
+
+    def save(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        qualification_id: str | None,
+        data: QualificationInput,
+    ) -> QualificationView: ...

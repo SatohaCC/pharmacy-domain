@@ -17,6 +17,9 @@ from app.infrastructure.persistence.database import (
     begin_write_transaction,
     is_write_lock_conflict,
 )
+from app.infrastructure.persistence.staff_qualification_repository import (
+    SqlAlchemyStaffQualificationsRepository,
+)
 from app.infrastructure.persistence.staff_relations_repository import (
     SqlAlchemyStaffRelationsRepository,
 )
@@ -117,6 +120,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffRelationsRepository(self._connection)
+
+    @property
+    def qualifications(self) -> SqlAlchemyStaffQualificationsRepository:
+        """同じ接続上の資格リポジトリ。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffQualificationsRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
         super().__enter__()

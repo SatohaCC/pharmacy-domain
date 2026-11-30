@@ -345,3 +345,47 @@ def test_staff_recorded_cutoff_includes_ownership_used_when_recording(
             url, params={"as_of": "2025-02-01", "recorded_as_of": item["recorded_at"]}
         )
         assert snapshot.json() == [item]
+
+
+def test_qualification_correction_preserves_history_and_tenant_boundary(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        url = f"/api/tenant/staff/{person['id']}/qualifications"
+        request = {
+            "kind": "保険薬剤師",
+            "identifier": "資格-123",
+            "experience_years": "5.25",
+            "valid_from": "2025-01-01",
+            "valid_to": "2025-12-31",
+        }
+
+        assert client.post(url, json={**request, "experience_years": "-1"}).status_code == 422
+        assert client.post(url, json={**request, "confirmed": True}).status_code == 422
+        extreme_cutoff = client.get(
+            url,
+            params={"as_of": "2025-03-01", "recorded_as_of": "0001-01-01T00:00:00+01:00"},
+        )
+        assert extreme_cutoff.status_code == 422
+        initial = client.post(url, json=request)
+        assert initial.status_code == 201, initial.text
+        original = initial.json()
+        assert original["recorded_by"] == "admin-corp-a"
+        assert original["identifier"] == "資格-123"
+        assert original["experience_years"] == "5.25"
+        assert client.get(url, params={"as_of": "2025-12-31"}).json() == []
+
+        route = f"{url}/{original['id']}"
+        updated = client.put(route, json={**request, "experience_years": "6.5", "valid_to": None})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["id"] == original["id"]
+        assert client.get(url, params={"as_of": "2026-01-01"}).json() == [updated.json()]
+        historical = client.get(
+            url, params={"as_of": "2025-03-01", "recorded_as_of": original["recorded_at"]}
+        )
+        assert historical.json() == [original]
+
+        assert _login(client, "corp-b") == 200
+        assert client.get(url, params={"as_of": "2026-01-01"}).status_code == 404
+        assert client.put(route, json=request).status_code == 404

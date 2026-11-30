@@ -10,6 +10,7 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.qualifications import StaffQualification
 from app.domain.staff.relations import StaffRelation
 from app.domain.store.identifiers import StoreId
 
@@ -57,3 +58,23 @@ class StaffRelationsUnitOfWork(StaffUnitOfWork, Protocol):
 
 
 type StaffRelationsUnitOfWorkFactory = Callable[[], StaffRelationsUnitOfWork]
+
+
+class StaffQualificationsRepository(Protocol):
+    """追記専用の資格情報の保管先。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffQualification, AuditMetadata], ...]: ...
+
+    def append(self, item: StaffQualification, audit: AuditMetadata) -> None: ...
+
+
+class StaffQualificationsUnitOfWork(StaffUnitOfWork, Protocol):
+    """スタッフと資格を同じトランザクションで扱う。"""
+
+    @property
+    def qualifications(self) -> StaffQualificationsRepository: ...
+
+
+type StaffQualificationsFactory = Callable[[], StaffQualificationsUnitOfWork]

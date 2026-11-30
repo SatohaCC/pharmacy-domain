@@ -1,0 +1,80 @@
+"""スタッフ資格の追記専用永続化。"""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Connection, RowMapping, func, insert, select
+
+from app.application.foundation.audit import AuditMetadata
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.identifiers import StaffId
+from app.domain.staff.qualifications import (
+    QualificationIdentifier,
+    QualificationKind,
+    StaffQualification,
+)
+from app.infrastructure.persistence.database import staff_qualification_revisions_table as revisions
+
+
+def _time(stamp: AwareDatetime) -> str:
+    return stamp.value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _restore(row: RowMapping) -> tuple[StaffQualification, AuditMetadata]:
+    item = StaffQualification(
+        row["qualification_id"],
+        StaffId(row["staff_id"]),
+        QualificationKind(row["kind"]),
+        QualificationIdentifier(row["identifier"]),
+        Decimal(row["experience_years"]),
+        EffectiveDateRange(
+            date.fromisoformat(row["valid_from"]),
+            date.fromisoformat(row["valid_to"]) if row["valid_to"] else None,
+        ),
+        AwareDatetime(datetime.fromisoformat(row["recorded_at"])),
+    )
+    return item, AuditMetadata(recorded_by=row["recorded_by"])
+
+
+class SqlAlchemyStaffQualificationsRepository:
+    """記録時点における各資格の最新改訂を取得する。"""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffQualification, AuditMetadata], ...]:
+        query = select(
+            *revisions.c,
+            func.row_number()
+            .over(
+                partition_by=revisions.c.qualification_id, order_by=revisions.c.recorded_at.desc()
+            )
+            .label("revision_rank"),
+        ).where(revisions.c.staff_id == staff_id.value)
+        if recorded_as_of is not None:
+            query = query.where(revisions.c.recorded_at <= _time(recorded_as_of))
+        ranked = query.subquery()
+        stmt = (
+            select(ranked)
+            .where(ranked.c.revision_rank == 1)
+            .order_by(ranked.c.valid_from, ranked.c.qualification_id)
+        )
+        return tuple(map(_restore, self._connection.execute(stmt).mappings()))
+
+    def append(self, item: StaffQualification, audit: AuditMetadata) -> None:
+        self._connection.execute(
+            insert(revisions).values(
+                qualification_id=item.id,
+                staff_id=item.staff_id.value,
+                kind=item.kind.value,
+                identifier=item.identifier.value,
+                experience_years=str(item.experience_years),
+                valid_from=item.period.valid_from.isoformat(),
+                valid_to=item.period.valid_to.isoformat() if item.period.valid_to else None,
+                recorded_at=_time(item.recorded_at),
+                recorded_by=audit.recorded_by,
+            )
+        )
