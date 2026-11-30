@@ -1,6 +1,6 @@
 """スタッフ登録とアカウントの一体性を API で検証する。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -8,6 +8,8 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
+from app.application.staff.relations_service import StaffRelationsService
+from app.application.store.contracts import RegisterStoreInput, TransferStoreCorporationInput
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
@@ -173,3 +175,173 @@ def test_staff_migration_refuses_downgrade_with_registered_staff(staff_db: Path)
             command.downgrade(config, "0017_corporation_store_brands")
 
         assert len(client.get("/api/tenant/staff").json()) == 1
+
+
+def test_staff_relations_preserve_effective_and_recorded_history(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        first = stores.register_store(
+            RegisterStoreInput("本店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        second = stores.register_store(
+            RegisterStoreInput("支店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        outside = stores.register_store(
+            RegisterStoreInput("他法人店", "corp-b", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        assignment = {
+            "kind": "assignment",
+            "category": "regular",
+            "role": "担当",
+            "store_id": first,
+            "valid_from": "2025-02-01",
+        }
+
+        assert client.post(url, json={**assignment, "store_id": outside}).status_code == 422
+        assert client.post(url, json={**assignment, "category": "primary"}).status_code == 422
+        first_result = client.post(url, json=assignment)
+        assert first_result.status_code == 201, first_result.text
+        before = first_result.json()
+        assert before["recorded_by"] == "admin-corp-a"
+        assert (
+            client.post(
+                url, json={**assignment, "store_id": second, "category": "support"}
+            ).status_code
+            == 201
+        )
+        contract = client.post(
+            url, json={"kind": "contract", "category": "雇用", "valid_from": "2025-01-01"}
+        )
+        assert contract.status_code == 201, contract.text
+        assert len(client.get(url, params={"as_of": "2025-03-01"}).json()) == 3
+
+        route = f"{url}/{before['id']}"
+        corrected = client.put(route, json={**assignment, "role": "窓口"})
+        assert corrected.status_code == 200, corrected.text
+        assert corrected.json()["id"] == before["id"]
+        past = client.get(
+            url, params={"as_of": "2025-04-01", "recorded_as_of": before["recorded_at"]}
+        )
+        assert [item["role"] for item in past.json()] == ["担当"]
+        changed = client.post(
+            f"{route}/change",
+            json={**assignment, "valid_from": "2025-04-01", "role": "在庫"},
+        )
+        assert changed.status_code == 201, changed.text
+        before_change = client.get(url, params={"as_of": "2025-03-31"}).json()
+        after_change = client.get(url, params={"as_of": "2025-04-01"}).json()
+        assert any(item["id"] == before["id"] and item["role"] == "窓口" for item in before_change)
+        assert not any(item["id"] == before["id"] for item in after_change)
+        assert any(item["id"] == changed.json()["id"] for item in after_change)
+
+        contract_route = f"{url}/{contract.json()['id']}/end"
+        assert client.post(contract_route, json={"end_date": "2025-05-01"}).status_code == 200
+        assert len(client.get(url, params={"as_of": "2025-05-01"}).json()) == 2
+        assert _login(client, "corp-a", "staff@example.com") == 200
+        assert client.get("/api/auth/me").json()["roles"] == ["clerk"]
+        assert _login(client, "corp-b") == 200
+        assert client.get(url, params={"as_of": "2025-04-01"}).status_code == 404
+
+
+def test_transferred_store_does_not_reactivate_old_assignment(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store_id = stores.register_store(
+            RegisterStoreInput("譲渡店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        assignment = {
+            "kind": "assignment",
+            "category": "support",
+            "role": "担当",
+            "store_id": store_id,
+            "valid_from": "2025-02-01",
+        }
+        created = client.post(url, json=assignment)
+        assert created.status_code == 201, created.text
+        stores.transfer_corporation(
+            store_id, TransferStoreCorporationInput("corp-b", effective_date=date(2025, 3, 1))
+        )
+        stores.transfer_corporation(
+            store_id, TransferStoreCorporationInput("corp-a", effective_date=date(2025, 4, 1))
+        )
+
+        assert client.get(url, params={"as_of": "2025-02-28"}).json() == [created.json()]
+        assert client.get(url, params={"as_of": "2025-03-01"}).json() == []
+        assert client.get(url, params={"as_of": "2025-04-01"}).json() == []
+        assert client.post(url, json=assignment).status_code == 422
+        assert (
+            client.post(
+                url, json={**assignment, "valid_from": "2025-02-01", "valid_to": "2025-03-01"}
+            ).status_code
+            == 201
+        )
+
+
+def test_staff_recorded_cutoff_respects_order_when_clock_repeats(
+    staff_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        service: StaffRelationsService = app.state.staff_relations_service
+        stamp = datetime.now(UTC)
+        monkeypatch.setattr(service._clock, "now", lambda: stamp)
+        body = {"kind": "contract", "category": "雇用", "valid_from": "2025-01-01"}
+
+        original = client.post(url, json=body).json()
+        correction = client.put(f"{url}/{original['id']}", json={**body, "category": "派遣"}).json()
+        added = client.post(url, json={**body, "category": "委託"}).json()
+
+        assert original["recorded_at"] < correction["recorded_at"] < added["recorded_at"]
+        at_original = client.get(
+            url, params={"as_of": "2025-02-01", "recorded_as_of": original["recorded_at"]}
+        )
+        assert at_original.json() == [original]
+
+
+def test_staff_recorded_cutoff_includes_ownership_used_when_recording(
+    staff_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION).json()
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        stamp = datetime.now(UTC)
+
+        class FixedClock:
+            def now(self) -> datetime:
+                return stamp
+
+        service: StaffRelationsService = app.state.staff_relations_service
+        monkeypatch.setattr(service, "_clock", FixedClock())
+        store = app.state.store_commands.register_store(
+            RegisterStoreInput("本店", "corp-a", effective_from=date(2025, 1, 1))
+        )
+        created = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "role": "担当",
+                "store_id": store.id,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert created.status_code == 201, created.text
+        item = created.json()
+
+        snapshot = client.get(
+            url, params={"as_of": "2025-02-01", "recorded_as_of": item["recorded_at"]}
+        )
+        assert snapshot.json() == [item]
