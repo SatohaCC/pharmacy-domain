@@ -405,3 +405,94 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         )
         assert forbidden_create.status_code == 403
         assert forbidden_create.json()["code"] == "VENDOR_ADMIN_REQUIRED"
+
+
+def test_vendor_admin_bootstraps_first_tenant_admin(vendor_auth_db: Path) -> None:
+    app = create_app(Settings(database_path=str(vendor_auth_db)))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+    password = "TenantAdmin123!"
+    request = {
+        "family_name": "佐藤",
+        "given_name": "花子",
+        "email": "tenant-admin@example.com",
+        "password": password,
+    }
+    with (
+        TestClient(app, headers=csrf) as vendor,
+        TestClient(app, headers=csrf) as tenant,
+        TestClient(app, headers=csrf) as member,
+    ):
+        login = vendor.post(
+            "/api/auth/login",
+            json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
+        )
+        assert login.status_code == 200
+        actor_id = login.json()["user"]["id"]
+        corporation = vendor.post(
+            "/api/corporations",
+            json={"category": "individual", "name": "開設者", "representative_name": "佐藤 花子"},
+        )
+        assert corporation.status_code == 201, corporation.text
+        corporation_id = corporation.json()["id"]
+        url = f"/api/vendor/corporations/{corporation_id}/initial-admin"
+        assert tenant.post(url, json=request).status_code == 401
+        created_member = vendor.post(
+            "/api/vendor/users",
+            json={
+                "email": "member@example.com",
+                "password": "VendorMember123!",
+                "display_name": "ベンダー社員",
+                "roles": ["vendor_member"],
+            },
+        )
+        assert created_member.status_code == 201, created_member.text
+        assert (
+            member.post(
+                "/api/auth/login",
+                json={"email": "member@example.com", "password": "VendorMember123!"},
+            ).status_code
+            == 200
+        )
+        assert member.post(url, json=request).status_code == 403
+        unknown = vendor.post("/api/vendor/corporations/missing/initial-admin", json=request)
+        assert unknown.status_code == 404
+
+        created = vendor.post(url, json=request)
+        assert created.status_code == 201, created.text
+        assert "password" not in created.json()
+        assert vendor.post(url, json={**request, "email": "another@example.com"}).status_code == 409
+
+        logged_in = tenant.post(
+            "/api/auth/login",
+            json={
+                "email": request["email"],
+                "password": password,
+                "scope_type": "tenant",
+                "tenant_id": corporation_id,
+            },
+        )
+        assert logged_in.status_code == 200
+        assert logged_in.json()["user"]["roles"] == ["tenant_admin"]
+        assert tenant.get("/api/tenant/staff").json() == [created.json()]
+        assert tenant.post(url, json=request).status_code == 403
+        assert (
+            tenant.post(
+                "/api/auth/login",
+                json={
+                    "email": request["email"],
+                    "password": password,
+                    "scope_type": "tenant",
+                    "tenant_id": "another-tenant",
+                },
+            ).status_code
+            == 401
+        )
+
+    with closing(sqlite3.connect(vendor_auth_db)) as db:
+        user_id = created.json()["user_id"]
+        assert db.execute(
+            "SELECT created_by FROM auth_users WHERE id = ?", (user_id,)
+        ).fetchone() == (actor_id,)
+        assert db.execute(
+            "SELECT granted_by FROM auth_role_assignments WHERE user_id = ?", (user_id,)
+        ).fetchone() == (actor_id,)

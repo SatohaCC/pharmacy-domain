@@ -7,7 +7,11 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.primitives import StaffContact, StaffNamePart
-from app.infrastructure.persistence.database import staff_table
+from app.infrastructure.persistence.database import (
+    auth_users_table,
+    corporations_table,
+    staff_table,
+)
 
 
 def _restore(row: RowMapping) -> Staff:
@@ -36,6 +40,23 @@ class SqlAlchemyStaffRepository:
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
+
+    def has_tenant_accounts(self, corporation_id: CorporationId) -> bool:
+        stmt = (
+            select(auth_users_table.c.id)
+            .where(auth_users_table.c.tenant_id == corporation_id.value)
+            .limit(1)
+        )
+        return self._connection.execute(stmt).scalar_one_or_none() is not None
+
+    def corporation_status(self, corporation_id: CorporationId) -> str | None:
+        stmt = (
+            select(corporations_table.c.status)
+            .where(corporations_table.c.id == corporation_id.value)
+            .with_for_update()
+        )
+        status: str | None = self._connection.execute(stmt).scalar_one_or_none()
+        return status
 
     def list_for(self, corporation_id: CorporationId) -> tuple[Staff, ...]:
         stmt = (

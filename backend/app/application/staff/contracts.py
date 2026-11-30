@@ -42,6 +42,10 @@ class StaffView:
 class StaffPort(Protocol):
     """法人管理者向けスタッフ操作。"""
 
+    def bootstrap_admin(
+        self, actor_id: str, tenant_id: str, data: RegisterStaffInput
+    ) -> StaffView: ...
+
     def list_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
     def register(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView: ...
     def update(
