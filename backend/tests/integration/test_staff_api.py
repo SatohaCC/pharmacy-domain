@@ -733,3 +733,92 @@ def test_staff_work_rejects_concurrent_overlap_and_retains_corrections(staff_db:
 
         assert _login(client, "corp-b") == 200
         assert client.get(f"{detail}/history").status_code == 404
+
+
+def test_csv_work_import_is_atomic_and_retries_keep_the_original(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store = stores.register_store(
+            RegisterStoreInput("勤怠取込店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        foreign_store = stores.register_store(
+            RegisterStoreInput("他社取込店舗", "corp-b", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-b") == 200
+        foreign_staff = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert foreign_staff.status_code == 201, foreign_staff.text
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert person.status_code == 201, person.text
+        staff_id = person.json()["id"]
+        work = f"/api/tenant/staff/{staff_id}/work-records"
+        path = "/api/tenant/work-record-imports"
+        header = "record_id,staff_code,store_code,start,end,breaks\n"
+        original = (
+            "entry1,E1,S1,2025-05-01T09:00:00+09:00,2025-05-01T18:00:00+09:00,"
+            "2025-05-01T12:00:00+09:00/2025-05-01T13:00:00+09:00"
+        )
+        options = {
+            "source": "time-system",
+            "staff_map": {"E1": staff_id, "other": foreign_staff.json()["id"]},
+            "store_map": {"S1": store, "foreign": foreign_store},
+        }
+
+        malformed = client.post(
+            path,
+            json={**options, "csv_text": header + original, "staff_map": {"private-code": None}},
+        )
+        assert malformed.status_code == 422
+        assert "private-code" not in malformed.text
+
+        imported = client.post(path, json={**options, "csv_text": header + original})
+        assert imported.status_code == 200, imported.text
+        assert imported.json() == {"imported": 1, "skipped": 0}
+        initial = client.get(work).json()[0]
+        assert initial["data"]["kind"] == "actual"
+        assert initial["data"]["confirmed"] is False
+        assert len(initial["data"]["breaks"]) == 1
+        normalized = (
+            "entry1,E1,S1,2025-05-01T00:00:00Z,2025-05-01T09:00:00Z,"
+            "2025-05-01T03:00:00Z/2025-05-01T04:00:00Z"
+        )
+        repeated = client.post(path, json={**options, "csv_text": header + normalized})
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json() == {"imported": 0, "skipped": 1}
+        different = original.replace("18:00:00", "18:30:00")
+        assert (
+            client.post(path, json={**options, "csv_text": header + different}).status_code == 409
+        )
+
+        fresh = "entry2,E1,S1,2025-05-02T00:00:00Z,2025-05-02T09:00:00Z,"
+        extra = fresh.replace("entry2", "entry3")
+        for invalid, status in (
+            (extra, 409),
+            (extra.replace("E1", "missing"), 422),
+            (extra.replace("E1", "other"), 422),
+            (extra.replace("S1", "foreign"), 422),
+        ):
+            batch = client.post(path, json={**options, "csv_text": header + fresh + "\n" + invalid})
+            assert batch.status_code == status, batch.text
+            assert batch.json()["details"]["row"] == 3
+            assert client.get(work).json() == [initial]
+
+        committed = client.post(path, json={**options, "csv_text": header + fresh})
+        assert committed.json() == {"imported": 1, "skipped": 0}
+        verified = client.put(
+            f"{work}/{initial['id']}",
+            json={**initial["data"], "confirmed": True, "correction_reason": "取込結果を確認"},
+        )
+        assert verified.status_code == 200, verified.text
+        assert client.post(path, json={**options, "csv_text": header + original}).json() == {
+            "imported": 0,
+            "skipped": 1,
+        }
+
+        stores.transfer_corporation(
+            store, TransferStoreCorporationInput("corp-b", effective_date=date(2025, 5, 1))
+        )
+        historical_retry = client.post(path, json={**options, "csv_text": header + original})
+        assert historical_retry.status_code == 422
+        assert historical_retry.json()["details"]["row"] == 2

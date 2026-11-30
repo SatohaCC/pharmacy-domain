@@ -138,3 +138,27 @@ class StaffAttendanceUnitOfWork(StaffRelationsUnitOfWork, Protocol):
 
 
 type StaffAttendanceFactory = Callable[[], StaffAttendanceUnitOfWork]
+
+
+class WorkImportRepository(Protocol):
+    """外部実績を元の勤務改訂に紐づける。"""
+
+    def find(self, corporation_id: CorporationId, source: str, external_id: str) -> str | None: ...
+
+    def append(
+        self,
+        corporation_id: CorporationId,
+        source: str,
+        external_id: str,
+        work: WorkRecord,
+    ) -> None: ...
+
+
+class WorkImportUnitOfWork(StaffAttendanceUnitOfWork, Protocol):
+    """共通 CSV の取込と勤務実績を一括で確定する。"""
+
+    @property
+    def work_imports(self) -> WorkImportRepository: ...
+
+
+type WorkImportFactory = Callable[[], WorkImportUnitOfWork]

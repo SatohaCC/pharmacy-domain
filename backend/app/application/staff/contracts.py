@@ -293,3 +293,27 @@ class StaffAttendancePort(Protocol):
         data: WorkRecordInput,
         correction_reason: str | None,
     ) -> WorkRecordView: ...
+
+
+@dataclass(frozen=True, slots=True)
+class WorkImportInput:
+    """共通 CSV と法人内のスタッフ・店舗へのコード対応。"""
+
+    source: str
+    csv_text: str = field(repr=False)
+    staff_map: dict[str, str] = field(repr=False)
+    store_map: dict[str, str] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class WorkImportResult:
+    """取込と取込済み実績の件数。"""
+
+    imported: int
+    skipped: int
+
+
+class StaffWorkImportPort(Protocol):
+    """外部勤怠の共通 CSV 取込を提供する。"""
+
+    def run(self, actor_id: str, tenant_id: str, data: WorkImportInput) -> WorkImportResult: ...

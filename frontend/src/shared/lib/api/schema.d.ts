@@ -3300,6 +3300,42 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/work-record-imports": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["WorkImportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["WorkImportResult"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/corporations/{corporation_id}/initial-admin": {
     post: {
       parameters: {
@@ -4148,6 +4184,20 @@ export interface components {
     WeeklyOpeningHoursRequest: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Input"]>;
       weekday: number;
+    };
+    WorkImportRequest: {
+      csv_text: string;
+      source: string;
+      staff_map: {
+        [key: string]: string;
+      };
+      store_map: {
+        [key: string]: string;
+      };
+    };
+    WorkImportResult: {
+      imported: number;
+      skipped: number;
     };
     WorkRecordInput: {
       breaks: Array<components["schemas"]["WorkSpanData"]>;

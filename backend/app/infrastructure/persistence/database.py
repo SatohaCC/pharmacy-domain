@@ -14,6 +14,7 @@ from sqlalchemy import (
     Date,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -210,6 +211,21 @@ staff_work_revisions_table = Table(
     CheckConstraint("kind IN ('planned', 'actual')"),
     CheckConstraint("NOT confirmed OR kind = 'actual'"),
     Index("idx_staff_work_revisions", "staff_id", "work_id", "recorded_at"),
+)
+
+
+staff_work_imports_table = Table(
+    "staff_work_imports",
+    metadata,
+    Column("corporation_id", Text, ForeignKey("corporations.id"), primary_key=True),
+    Column("source", Text, primary_key=True),
+    Column("external_id", Text, primary_key=True),
+    Column("work_id", Text, nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    ForeignKeyConstraint(
+        ["work_id", "recorded_at"],
+        ["staff_work_revisions.work_id", "staff_work_revisions.recorded_at"],
+    ),
 )
 
 

@@ -1,6 +1,6 @@
 """法人管理者による勤務予定・実績の登録と訂正。"""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -45,9 +45,10 @@ def _audited_view(revision: AuditedAggregate[WorkRecord]) -> WorkRecordView:
     return _view(work, revision.audit_for(work.recorded_at))
 
 
-def _ownership_stamp(
+def work_ownership_stamp(
     uow: StaffAttendanceUnitOfWork, staff: Staff, work: WorkRecord
 ) -> AwareDatetime:
+    """勤務全体が同じ店舗所属期間に入るか確認する。"""
     try:
         first_day = work.span.start.astimezone(JAPAN_TIME).date()
         last_day = (work.span.end - timedelta(microseconds=1)).astimezone(JAPAN_TIME).date()
@@ -63,6 +64,45 @@ def _ownership_stamp(
     raise ApplicationValidationError(
         "勤務期間は自法人の店舗所属期間内で指定してください。", details={"field": "store_id"}
     )
+
+
+def build_work(work_id: str, staff: Staff, data: WorkRecordInput, now: AwareDatetime) -> WorkRecord:
+    """勤務 API と取込で共通の制約から勤務を構築する。"""
+    return WorkRecord(
+        work_id,
+        staff.id,
+        StoreId.parse(data.store_id),
+        WorkKind(data.kind),
+        WorkSpan(data.span.start, data.span.end),
+        tuple(WorkSpan(item.start, item.end) for item in data.breaks),
+        data.confirmed,
+        now,
+    )
+
+
+def append_work(
+    uow: StaffAttendanceUnitOfWork,
+    staff: Staff,
+    work: WorkRecord,
+    latest: Collection[WorkRecord],
+    audit: AuditMetadata,
+    clock: Clock,
+) -> WorkRecord:
+    """店舗所属と実績重複を検証し、同一トランザクションに追記する。"""
+    ownership = work_ownership_stamp(uow, staff, work)
+    if work.kind == WorkKind.ACTUAL and any(
+        item.id != work.id and item.kind == WorkKind.ACTUAL and item.span.overlaps(work.span)
+        for item in latest
+    ):
+        raise ApplicationConflictError("同じスタッフの勤務実績の時間帯が重複しています。")
+    stamp = max(clock.now().astimezone(UTC), ownership.value)
+    last = max((item.recorded_at.value for item in latest), default=None)
+    if last is not None and last >= stamp:
+        stamp = last + timedelta(microseconds=1)
+    work = replace(work, recorded_at=AwareDatetime(stamp))
+    uow.set_audit(audit)
+    uow.attendance.append(work)
+    return work
 
 
 class StaffAttendanceService:
@@ -142,31 +182,10 @@ class StaffAttendanceService:
                     raise ApplicationNotFoundError("勤務が見つかりません。")
                 if previous.kind != kind:
                     raise ApplicationValidationError("予定と実績の区分は変更できません。")
-            work = WorkRecord(
-                work_id if work_id is not None else self._ids.new_id(),
-                staff.id,
-                StoreId.parse(data.store_id),
-                kind,
-                WorkSpan(data.span.start, data.span.end),
-                tuple(WorkSpan(item.start, item.end) for item in data.breaks),
-                data.confirmed,
-                now,
+            work = build_work(
+                work_id if work_id is not None else self._ids.new_id(), staff, data, now
             )
-            ownership = _ownership_stamp(uow, staff, work)
-            if kind == WorkKind.ACTUAL and any(
-                item.id != work.id
-                and item.kind == WorkKind.ACTUAL
-                and item.span.overlaps(work.span)
-                for item in latest.values()
-            ):
-                raise ApplicationConflictError("同じスタッフの勤務実績の時間帯が重複しています。")
-            stamp = max(self._clock.now().astimezone(UTC), ownership.value)
-            last = max((item.recorded_at.value for item in latest.values()), default=None)
-            if last is not None and last >= stamp:
-                stamp = last + timedelta(microseconds=1)
-            work = replace(work, recorded_at=AwareDatetime(stamp))
             audit = AuditMetadata(recorded_by=actor_id, evidence=reason)
-            uow.set_audit(audit)
-            uow.attendance.append(work)
+            work = append_work(uow, staff, work, latest.values(), audit, self._clock)
             uow.commit()
             return _view(work, audit)

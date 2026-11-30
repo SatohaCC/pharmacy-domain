@@ -35,6 +35,9 @@ from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepos
 from app.infrastructure.persistence.staff_schedule_repository import (
     SqlAlchemyStaffScheduleRepository,
 )
+from app.infrastructure.persistence.staff_work_import_repository import (
+    SqlAlchemyWorkImportRepository,
+)
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -152,6 +155,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffAttendanceRepository(self._connection, self._audit_context)
+
+    @property
+    def work_imports(self) -> SqlAlchemyWorkImportRepository:
+        """同じ接続上の再取込照合リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyWorkImportRepository(self._connection)
 
     def set_audit(self, audit: AuditMetadata) -> None:
         """永続化する操作の監査情報を同一トランザクションに設定する。"""

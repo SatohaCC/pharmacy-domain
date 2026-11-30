@@ -24,6 +24,7 @@ from app.application.staff.qualification_service import StaffQualificationsServi
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.staff.schedule_service import StaffScheduleService
 from app.application.staff.service import StaffService
+from app.application.staff.work_import_service import StaffWorkImportService
 from app.application.store.brand_commands import StoreBrandCommandService
 from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
@@ -82,6 +83,7 @@ from app.presentation.routes.staff_attendance import router as staff_attendance_
 from app.presentation.routes.staff_qualifications import router as staff_qualifications_router
 from app.presentation.routes.staff_relations import router as staff_relations_router
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
+from app.presentation.routes.staff_work_imports import router as staff_work_imports_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.vendor_users import router as vendor_users_router
@@ -193,6 +195,9 @@ def create_app(
             application.state.staff_relations_service = StaffRelationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.staff_work_import_service = StaffWorkImportService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+            )
             application.state.staff_attendance_service = StaffAttendanceService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
@@ -283,6 +288,7 @@ def create_app(
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
     application.include_router(staff_attendance_router)
+    application.include_router(staff_work_imports_router)
     application.include_router(vendor_users_router)
     return application
 
