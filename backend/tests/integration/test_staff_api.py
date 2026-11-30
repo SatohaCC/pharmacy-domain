@@ -7,6 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.store.contracts import RegisterStoreInput, TransferStoreCorporationInput
@@ -18,7 +19,12 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
 from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
-from app.infrastructure.persistence.database import corporations_table, create_app_engine
+from app.infrastructure.persistence.database import (
+    corporations_table,
+    create_app_engine,
+    staff_schedule_grants_table,
+    staff_schedule_revocations_table,
+)
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
@@ -468,3 +474,20 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
             store_id, TransferStoreCorporationInput("corp-a", effective_date=reacquisition_day)
         )
         assert client.get(url).status_code == 403
+
+    engine = create_app_engine(str(staff_db))
+    try:
+        with engine.connect() as connection:
+            grants = connection.execute(select(staff_schedule_grants_table)).mappings().all()
+            revocations = (
+                connection.execute(select(staff_schedule_revocations_table)).mappings().all()
+            )
+    finally:
+        engine.dispose()
+    assert len(grants) == 2
+    assert len(revocations) == 1
+    revoked = revocations[0]
+    initial_grant = next(
+        grant_row for grant_row in grants if grant_row["id"] == revoked["grant_id"]
+    )
+    assert initial_grant["granted_by"] == revoked["revoked_by"] == "admin-corp-a"

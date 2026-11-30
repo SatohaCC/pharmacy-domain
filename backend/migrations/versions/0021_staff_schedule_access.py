@@ -19,13 +19,20 @@ def upgrade() -> None:
         sa.Column("ownership_start", sa.Date(), nullable=False),
         sa.Column("granted_by", sa.Text(), sa.ForeignKey("auth_users.id"), nullable=False),
         sa.Column("granted_at", sa.Text(), nullable=False),
-        sa.Column("revoked_by", sa.Text(), sa.ForeignKey("auth_users.id")),
-        sa.Column("revoked_at", sa.Text()),
     )
     op.create_index(
         "idx_staff_schedule_grants",
         "staff_schedule_grants",
-        ["staff_id", "store_id", "ownership_start", "revoked_at"],
+        ["staff_id", "store_id", "ownership_start"],
+    )
+
+    op.create_table(
+        "staff_schedule_revocations",
+        sa.Column(
+            "grant_id", sa.Text(), sa.ForeignKey("staff_schedule_grants.id"), primary_key=True
+        ),
+        sa.Column("revoked_by", sa.Text(), sa.ForeignKey("auth_users.id"), nullable=False),
+        sa.Column("revoked_at", sa.Text(), nullable=False),
     )
 
 
@@ -39,5 +46,6 @@ def downgrade() -> None:
     table = sa.table("staff_schedule_grants")
     if connection.scalar(sa.select(sa.literal(1)).select_from(table).limit(1)) is not None:
         raise RuntimeError("営業時間更新権限の履歴を保持するため、降格できません。")
+    op.drop_table("staff_schedule_revocations")
     op.drop_index("idx_staff_schedule_grants", table_name="staff_schedule_grants")
     op.drop_table("staff_schedule_grants")

@@ -201,11 +201,16 @@ staff_schedule_grants_table = Table(
     Column("ownership_start", Date, nullable=False),
     Column("granted_by", Text, ForeignKey("auth_users.id"), nullable=False),
     Column("granted_at", Text, nullable=False),
-    Column("revoked_by", Text, ForeignKey("auth_users.id")),
-    Column("revoked_at", Text),
-    Index("idx_staff_schedule_grants", "staff_id", "store_id", "ownership_start", "revoked_at"),
+    Index("idx_staff_schedule_grants", "staff_id", "store_id", "ownership_start"),
 )
 
+staff_schedule_revocations_table = Table(
+    "staff_schedule_revocations",
+    metadata,
+    Column("grant_id", Text, ForeignKey("staff_schedule_grants.id"), primary_key=True),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("revoked_at", Text, nullable=False),
+)
 
 staff_qualification_revisions_table = Table(
     "staff_qualification_revisions",

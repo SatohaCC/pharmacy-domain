@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select
 
 from app.application.store.operation_ports import AuditedStoreOperation
 from app.domain.auth.identifiers import UserId
@@ -10,6 +10,7 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import staff_schedule_grants_table as grants
+from app.infrastructure.persistence.database import staff_schedule_revocations_table as revocations
 from app.infrastructure.persistence.store_operation_repository import (
     SqlAlchemyStoreOperationRepository,
     load_effective_operations,
@@ -25,7 +26,9 @@ class SqlAlchemyStaffScheduleRepository(SqlAlchemyStoreOperationRepository):
                 grants.c.staff_id == staff_id.value,
                 grants.c.store_id == store_id.value,
                 grants.c.ownership_start == start,
-                grants.c.revoked_at.is_(None),
+                ~select(revocations.c.grant_id)
+                .where(revocations.c.grant_id == grants.c.id)
+                .exists(),
             )
         ).scalar_one_or_none()
 
@@ -51,9 +54,9 @@ class SqlAlchemyStaffScheduleRepository(SqlAlchemyStoreOperationRepository):
 
     def revoke(self, grant_id: str, actor_id: UserId, at: AwareDatetime) -> None:
         self._connection.execute(
-            update(grants)
-            .where(grants.c.id == grant_id)
-            .values(revoked_by=actor_id.value, revoked_at=at.value.isoformat())
+            insert(revocations).values(
+                grant_id=grant_id, revoked_by=actor_id.value, revoked_at=at.value.isoformat()
+            )
         )
 
     def get_effective(self, store_id: StoreId, day: date) -> tuple[AuditedStoreOperation, ...]:
