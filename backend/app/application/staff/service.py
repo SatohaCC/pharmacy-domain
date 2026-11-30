@@ -67,6 +67,30 @@ def _require_admin(uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: Awa
     return actor
 
 
+def _require_bootstrap_actor(
+    uow: StaffUnitOfWork, actor_id: str, corporation_id: CorporationId, now: AwareDatetime
+) -> User:
+    actor = uow.users.get_by_id(UserId.parse(actor_id))
+    if (
+        actor is None
+        or actor.status != UserStatus.ACTIVE
+        or actor.affiliation != AuthScope.vendor()
+        or not any(
+            role.role == RoleName.VENDOR_ADMIN and role.scope == actor.affiliation
+            for role in uow.role_assignments.list_active_for_user(actor.id, now)
+        )
+    ):
+        raise ApplicationAuthorizationError("ベンダー管理者権限が必要です。")
+    status = uow.staff.corporation_status(corporation_id)
+    if status is None:
+        raise ApplicationNotFoundError("対象法人が見つかりません。")
+    if status != "active":
+        raise ApplicationConflictError("存続中の法人にのみ管理者を発行できます。")
+    if uow.staff.has_tenant_accounts(corporation_id):
+        raise ApplicationConflictError("この法人にはすでにアカウントが登録されています。")
+    return actor
+
+
 def _require_staff(uow: StaffUnitOfWork, tenant_id: str, staff_id: str) -> tuple[Staff, User]:
     staff = uow.staff.get(CorporationId.parse(tenant_id), StaffId.parse(staff_id))
     if staff is None:
@@ -99,14 +123,28 @@ class StaffService:
 
     def register(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
         """スタッフと有効なアカウントをまとめて発行する。"""
+        return self._register(actor_id, tenant_id, data, initial=False)
+
+    def bootstrap_admin(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
+        """ベンダー管理者が対象法人の初回管理者を発行する。"""
+        return self._register(actor_id, tenant_id, data, initial=True)
+
+    def _register(
+        self, actor_id: str, tenant_id: str, data: RegisterStaffInput, *, initial: bool
+    ) -> StaffView:
         try:
             family, given, contact = _profile(data.profile)
             email = UserEmail.parse(data.email)
             display_name = _display_name(family, given)
             password_hash = self._hasher.hash(PlainPassword.parse(data.password))
-            now = AwareDatetime(self._clock.now())
+            corporation_id = CorporationId.parse(tenant_id)
             with self._uow() as uow:
-                actor = _require_admin(uow, actor_id, tenant_id, now)
+                now = AwareDatetime(self._clock.now())
+                actor = (
+                    _require_bootstrap_actor(uow, actor_id, corporation_id, now)
+                    if initial
+                    else _require_admin(uow, actor_id, tenant_id, now)
+                )
                 user = User.create_tenant_user(
                     actor_id=actor.id,
                     user_id=UserId(self._ids.new_id()),
@@ -118,7 +156,7 @@ class StaffService:
                 )
                 staff = Staff(
                     StaffId(self._ids.new_id()),
-                    CorporationId.parse(tenant_id),
+                    corporation_id,
                     user.id,
                     family,
                     given,
@@ -127,7 +165,7 @@ class StaffService:
                 assignment = RoleAssignment.grant_to_user(
                     assignment_id=RoleAssignmentId(self._ids.new_id()),
                     user=user,
-                    role=RoleName(data.role),
+                    role=RoleName.TENANT_ADMIN if initial else RoleName(data.role),
                     scope=user.affiliation,
                     valid_from=now,
                     valid_to=None,
