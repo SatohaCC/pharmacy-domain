@@ -14,7 +14,8 @@ from app.application.staff.contracts import (
     StaffRole,
     StaffView,
 )
-from app.presentation.dependencies import require_role, verify_csrf_origin
+from app.application.store.contracts import ListStoresQuery, StoreQueryPort
+from app.presentation.dependencies import get_store_queries, require_role, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
 
 
@@ -59,6 +60,22 @@ _Admin = Annotated[AuthPrincipal, Depends(require_role("tenant_admin", scope_typ
 _Service = Annotated[StaffPort, Depends(_service)]
 
 router = APIRouter(prefix="/api/tenant/staff", tags=["staff"])
+
+
+class AppointmentStoreOption(BaseModel):
+    """管理薬剤師の就任先候補。"""
+
+    id: str
+    name: str
+
+
+@router.get("/appointment-stores")
+def list_appointment_stores(
+    actor: _Admin, queries: Annotated[StoreQueryPort, Depends(get_store_queries)]
+) -> tuple[AppointmentStoreOption, ...]:
+    """認証済みの自法人に所属する店舗を返す。"""
+    result = queries.list_stores(ListStoresQuery(corporation_id=_tenant(actor)))
+    return tuple(AppointmentStoreOption(id=item.id, name=item.name) for item in result.items)
 
 
 @router.get("")

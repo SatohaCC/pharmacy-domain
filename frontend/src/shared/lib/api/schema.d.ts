@@ -3259,6 +3259,17 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/appointment-stores": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["AppointmentStoreOption"]>;
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/full-time-equivalents": {
     post: {
       parameters: {
@@ -3498,6 +3509,10 @@ export interface paths {
 
 export interface components {
   schemas: {
+    AppointmentStoreOption: {
+      id: string;
+      name: string;
+    };
     AuthLoginRequest: {
       email: string;
       password: string;

@@ -53,3 +53,39 @@ export function deactivateStaff(staffId: string) {
     parse: (data) => parseZodResponse(staffSchema, data),
   });
 }
+
+const appointmentStoreSchema = z.object({ id: z.string(), name: z.string() });
+const appointmentSchema = z.object({
+  id: z.string(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+  data: z.object({
+    store_id: z.string(),
+    valid_from: z.string(),
+    valid_to: z.string().nullable(),
+    tenure_from: z.string(),
+    tenure_to: z.string().nullable(),
+    weekly_hours: z.string(),
+    declaration: z.enum(["unreported", "declared", "confirmed"]).nullable(),
+  }),
+});
+
+export type StaffAppointmentRequest = components["schemas"]["StaffAppointmentRequest"];
+
+export function fetchAppointmentStores(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/appointment-stores", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(z.array(appointmentStoreSchema), data),
+  });
+}
+
+export function registerAppointment(staffId: string, body: StaffAppointmentRequest) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/appointments", {
+    method: "post",
+    params: { staff_id: staffId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(appointmentSchema, data),
+  });
+}
