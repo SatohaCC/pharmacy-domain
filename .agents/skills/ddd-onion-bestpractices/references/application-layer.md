@@ -26,6 +26,7 @@ Application ServiceとUse Caseを必ず二重に用意する必要はない。�
 - 単純な一覧・検索・集計はApplicationのQuery Portが結果投影を返す形でもよい。InfrastructureはSQL/索引の具体実装を持つ。読み取りに架空のAggregateや全書込用Repositoryを強制しない。
 - Queryでも、複数読込の一貫したsnapshotが必要ならその読み取り整合性を決める。「読取専用だからDB transaction不要」と断定しない。
 - 同じ名前でもDomain集約、読取投影、公開DTOの契約は異なる。ORM/SDKモデルをそのまま返さず、必要な値を明示変換する。
+- **監査メタデータの受け渡し**: 根拠メモ・記録者などの横断的な監査メタデータは Domain へ持ち込まず、Application 層で形式正規化とユースケース固有の必須検証を行う。書き込み時は UoW のコンテキスト（`set_audit` 等）経由で Infrastructure へ渡し、読み取り時は Query Port が集約と監査メタデータの組（`AuditedAggregate` 等）を返して公開契約へマッピングする。
 
 ## 公開型とエラー
 

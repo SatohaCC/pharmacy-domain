@@ -10,6 +10,9 @@
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
+> [!NOTE]
+> バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
+
 ## ブラウザから API までの確認（Playwright / Storybook）
 
 1. 設定、ポート、レポートの場所は [README](../../../../README.md) と [Playwright 設定](../../../../frontend/playwright.config.ts) を確認する。
