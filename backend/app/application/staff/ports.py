@@ -10,6 +10,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.appointments import StaffAppointment
+from app.domain.staff.attendance import WorkRecord
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.qualifications import StaffQualification
@@ -112,3 +113,31 @@ class StaffAppointmentsUnitOfWork(StaffRelationsUnitOfWork, Protocol):
 
 
 type StaffAppointmentsFactory = Callable[[], StaffAppointmentsUnitOfWork]
+
+
+class StaffAttendanceRepository(Protocol):
+    """勤務の改訂を記録し、履歴と時点の最新を返す。"""
+
+    def latest(
+        self,
+        staff_id: StaffId,
+        recorded_as_of: AwareDatetime | None,
+    ) -> tuple[AuditedAggregate[WorkRecord], ...]: ...
+
+    def history(
+        self, staff_id: StaffId, work_id: str
+    ) -> tuple[AuditedAggregate[WorkRecord], ...]: ...
+
+    def append(self, work: WorkRecord) -> None: ...
+
+
+class StaffAttendanceUnitOfWork(StaffRelationsUnitOfWork, Protocol):
+    """スタッフと店舗所属、勤務を同一トランザクションで扱う。"""
+
+    @property
+    def attendance(self) -> StaffAttendanceRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
+
+
+type StaffAttendanceFactory = Callable[[], StaffAttendanceUnitOfWork]

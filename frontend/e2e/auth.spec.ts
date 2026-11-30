@@ -85,7 +85,7 @@ function resetAuthAndCorporationTables(): void {
         "engine = create_app_engine(load_settings().effective_database_target)",
         "with engine.begin() as conn:",
         "    existing = set(inspect(conn).get_table_names())",
-        "    store_tables = ('staff_appointment_revisions',",
+        "    store_tables = ('staff_work_revisions', 'staff_appointment_revisions',",
         "                    'staff_schedule_revocations', 'staff_schedule_grants',",
         "                    'staff_qualification_revisions', 'staff_relation_revisions',",
         "                    'insurance_designation_revisions', 'facility_license_revisions',",

@@ -1,8 +1,10 @@
 """スタッフ登録とアカウントの一体性を API で検証する。"""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from alembic import command
@@ -639,6 +641,98 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
                 "recorded_as_of": before_transfer.json()["recorded_at"],
             },
         ).json() == [before_transfer.json()]
+
+
+def test_staff_work_rejects_concurrent_overlap_and_retains_corrections(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        first = stores.register_store(
+            RegisterStoreInput("一号店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        second = stores.register_store(
+            RegisterStoreInput("二号店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        foreign = stores.register_store(
+            RegisterStoreInput("別法人店舗", "corp-b", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert person.status_code == 201, person.text
+        path = f"/api/tenant/staff/{person.json()['id']}/work-records"
+        data = {
+            "store_id": first,
+            "kind": "planned",
+            "span": {"start": "2025-04-01T22:00:00+09:00", "end": "2025-04-02T02:00:00+09:00"},
+            "breaks": [{"start": "2025-04-01T23:50:00+09:00", "end": "2025-04-02T00:10:00+09:00"}],
+        }
+        planned = client.post(path, json=data)
+        assert planned.status_code == 201, planned.text
+        assert planned.json()["data"]["confirmed"] is False
+        assert client.get(path).json() == [planned.json()]
+        assert client.post(path, json={**data, "confirmed": True}).status_code == 422
+        assert client.post(path, json={**data, "store_id": foreign}).status_code == 422
+
+        barrier = Barrier(2)
+
+        def record(store_id: str) -> int:
+            barrier.wait(timeout=5)
+            return client.post(
+                path, json={**data, "kind": "actual", "store_id": store_id, "confirmed": True}
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = sorted(pool.map(record, (first, second)))
+        assert statuses == [201, 409]
+
+        saved = next(item for item in client.get(path).json() if item["data"]["kind"] == "actual")
+        other = second if saved["data"]["store_id"] == first else first
+        next_shift = {
+            "store_id": other,
+            "kind": "actual",
+            "span": {"start": "2025-04-02T02:00:00+09:00", "end": "2025-04-02T06:00:00+09:00"},
+        }
+        added = client.post(path, json=next_shift)
+        assert added.status_code == 201, added.text
+        detail = f"{path}/{added.json()['id']}"
+        correction = {
+            **next_shift,
+            "span": {"start": "2025-04-02T02:00:00+09:00", "end": "2025-04-02T05:30:00+09:00"},
+            "confirmed": True,
+        }
+        assert client.put(detail, json=correction).status_code == 422
+        no_confirmation = {key: value for key, value in correction.items() if key != "confirmed"}
+        assert (
+            client.put(
+                detail, json={**no_confirmation, "correction_reason": "退勤時刻を訂正"}
+            ).status_code
+            == 422
+        )
+        revised = client.put(detail, json={**correction, "correction_reason": "退勤時刻を訂正"})
+        assert revised.status_code == 200, revised.text
+        assert revised.json()["correction_reason"] == "退勤時刻を訂正"
+        assert revised.json()["data"]["confirmed"] is True
+        assert client.get(f"{detail}/history").json() == [added.json(), revised.json()]
+        cutoff = client.get(path, params={"recorded_as_of": added.json()["recorded_at"]})
+        assert added.json() in cutoff.json()
+        assert revised.json() not in cutoff.json()
+        stores.transfer_corporation(
+            first, TransferStoreCorporationInput("corp-b", effective_date=date(2025, 5, 1))
+        )
+        midnight = {
+            "store_id": first,
+            "kind": "actual",
+            "span": {"start": "2025-04-30T23:00:00+09:00", "end": "2025-05-01T00:00:00+09:00"},
+        }
+        assert client.post(path, json=midnight).status_code == 201
+        beyond_transfer = {
+            **midnight,
+            "span": {**midnight["span"], "end": "2025-05-01T00:00:01+09:00"},
+        }
+        assert client.post(path, json=beyond_transfer).status_code == 422
+
+        assert _login(client, "corp-b") == 200
+        assert client.get(f"{detail}/history").status_code == 404
 
 
 def test_managing_pharmacist_assessment_uses_notification_and_effective_records(

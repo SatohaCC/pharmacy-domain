@@ -3082,6 +3082,183 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/work-records": {
+    get: {
+      parameters: {
+        query: {
+          recorded_as_of?: string | null;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["WorkRecordView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["WorkRecordRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["WorkRecordView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/work-records/{work_id}": {
+    put: {
+      parameters: {
+        path: {
+          staff_id: string;
+          work_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CorrectWorkRecordRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["WorkRecordView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/work-records/{work_id}/history": {
+    get: {
+      parameters: {
+        path: {
+          staff_id: string;
+          work_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["WorkRecordView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/schedule": {
     get: {
       parameters: {
@@ -3441,6 +3618,14 @@ export interface components {
       data: components["schemas"]["StoreLocationUpdateRequest"];
       kind: "location_correct";
       valid_from: string;
+    };
+    CorrectWorkRecordRequest: {
+      breaks?: Array<components["schemas"]["WorkSpanRequest"]>;
+      confirmed: boolean;
+      correction_reason: string;
+      kind: "planned" | "actual";
+      span: components["schemas"]["WorkSpanRequest"];
+      store_id: string;
     };
     CreateVendorUserV2Request: {
       display_name: string;
@@ -4016,6 +4201,35 @@ export interface components {
     WeeklyOpeningHoursRequest: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Input"]>;
       weekday: number;
+    };
+    WorkRecordInput: {
+      breaks: Array<components["schemas"]["WorkSpanData"]>;
+      confirmed: boolean;
+      kind: "planned" | "actual";
+      span: components["schemas"]["WorkSpanData"];
+      store_id: string;
+    };
+    WorkRecordRequest: {
+      breaks?: Array<components["schemas"]["WorkSpanRequest"]>;
+      confirmed?: boolean;
+      kind: "planned" | "actual";
+      span: components["schemas"]["WorkSpanRequest"];
+      store_id: string;
+    };
+    WorkRecordView: {
+      correction_reason: string | null;
+      data: components["schemas"]["WorkRecordInput"];
+      id: string;
+      recorded_at: string;
+      recorded_by: string | null;
+    };
+    WorkSpanData: {
+      end: string;
+      start: string;
+    };
+    WorkSpanRequest: {
+      end: string;
+      start: string;
     };
   };
 }
