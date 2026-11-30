@@ -9,6 +9,7 @@ export interface TabItem {
   value: string;
   label: string;
   content: ReactNode;
+  keepMounted?: boolean;
   disabled?: boolean;
 }
 
@@ -63,7 +64,7 @@ export function Tabs({
         <TabsPanel
           key={item.value}
           value={item.value}
-          keepMounted={keepMounted}
+          keepMounted={item.keepMounted ?? keepMounted}
           {...stylex.props(s.panel)}
         >
           {item.content}

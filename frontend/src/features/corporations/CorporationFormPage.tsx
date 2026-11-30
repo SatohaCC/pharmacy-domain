@@ -19,6 +19,7 @@ import { type TabItem, Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { CorporationHistoryPanel } from "./CorporationHistoryPanel";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
+import { InitialTenantAdminForm } from "./InitialTenantAdminForm";
 import type {
   Corporation,
   CorporationCategory,
@@ -669,6 +670,20 @@ export function CorporationFormPage({
           ...(storeManagement
             ? [{ value: "stores", label: "店舗管理", content: storeManagement }]
             : []),
+          {
+            value: "users",
+            label: "ユーザー管理",
+            keepMounted: true,
+            content: currentUser.roles.includes("vendor_admin") ? (
+              <InitialTenantAdminForm
+                key={initialCorporation.id}
+                corporationId={initialCorporation.id}
+                corporationName={initialCorporation.name}
+              />
+            ) : (
+              <Alert tone="info">初回法人管理者の発行にはベンダー管理者権限が必要です。</Alert>
+            ),
+          },
           {
             value: "operations",
             label: "利用状態・解散/合併",

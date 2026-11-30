@@ -2,8 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "@/features/auth/schemas";
+import { issueInitialTenantAdmin } from "@/features/staff/api";
 import { CorporationFormPage } from "./CorporationFormPage";
 import type { Corporation } from "./schemas";
+
+vi.mock("@/features/staff/api", () => ({ issueInitialTenantAdmin: vi.fn() }));
 
 const vendorMember: AuthUser = {
   id: "member-1",
@@ -461,5 +464,63 @@ describe("CorporationFormPage", () => {
     );
     await user.click(screen.getByRole("tab", { name: "変更履歴" }));
     expect(screen.getByText("変更履歴タイムライン")).toBeInTheDocument();
+  });
+});
+
+describe("ユーザー管理タブ", () => {
+  function renderEditor(roles: AuthUser["roles"]) {
+    return render(
+      <CorporationFormPage
+        mode="edit"
+        currentUser={{ ...vendorMember, roles }}
+        initialCorporation={sampleCorporation}
+        isSubmitting={false}
+        submitErrorMessage={null}
+        submitUserFacingError={null}
+        isLoggingOut={false}
+        onLogout={vi.fn()}
+      />,
+    );
+  }
+
+  it("表示中の法人にだけ初回法人管理者を発行する", async () => {
+    const user = userEvent.setup();
+    vi.mocked(issueInitialTenantAdmin).mockResolvedValue({
+      id: "staff-1",
+      user_id: "user-1",
+      family_name: "山田",
+      given_name: "花子",
+      contact: null,
+      active: true,
+    });
+    renderEditor(["vendor_admin"]);
+    await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
+    await user.type(screen.getByLabelText(/名字/), "山田");
+    await user.type(screen.getByLabelText(/名前/), "花子");
+    await user.type(screen.getByLabelText(/認証用メールアドレス/), "admin@example.com");
+    await user.type(screen.getByLabelText(/初期パスワード/), "InitialExample123!");
+    await user.click(screen.getByRole("button", { name: "初回法人管理者を発行" }));
+
+    expect(await screen.findByText("初回法人管理者を発行しました。")).toBeVisible();
+    expect(issueInitialTenantAdmin).toHaveBeenCalledWith(sampleCorporation.id, {
+      family_name: "山田",
+      given_name: "花子",
+      email: "admin@example.com",
+      password: "InitialExample123!",
+    });
+    await user.click(screen.getByRole("tab", { name: "基本情報" }));
+    await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
+    expect(screen.getByText("初回法人管理者を発行しました。")).toBeVisible();
+    expect(screen.queryByLabelText(/初期パスワード/)).not.toBeInTheDocument();
+  });
+
+  it("ベンダー社員に発行フォームを表示しない", async () => {
+    const user = userEvent.setup();
+    renderEditor(["vendor_member"]);
+    await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
+    expect(
+      screen.getByText("初回法人管理者の発行にはベンダー管理者権限が必要です。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("form", { name: "初回法人管理者の発行" })).not.toBeInTheDocument();
   });
 });

@@ -53,3 +53,16 @@ export function deactivateStaff(staffId: string) {
     parse: (data) => parseZodResponse(staffSchema, data),
   });
 }
+
+export function issueInitialTenantAdmin(
+  corporationId: string,
+  body: components["schemas"]["InitialTenantAdminRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/initial-admin", {
+    method: "post",
+    params: { corporation_id: corporationId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(staffSchema, data),
+  });
+}
