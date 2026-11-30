@@ -216,6 +216,17 @@ class StaffAppointmentView:
 class StaffAppointmentsPort(Protocol):
     """管理薬剤師就任の登録・改訂・照会を提供する。"""
 
+    def assess_requirements(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        store_id: str,
+        as_of: date,
+        notification_status: FacilityNotificationStatus,
+        recorded_as_of: datetime | None,
+    ) -> ManagingPharmacistAssessment: ...
+
     def list_appointments(
         self,
         actor_id: str,
@@ -233,3 +244,18 @@ class StaffAppointmentsPort(Protocol):
         appointment_id: str | None,
         data: StaffAppointmentInput,
     ) -> StaffAppointmentView: ...
+
+
+type FacilityNotificationStatus = Literal["notified", "not_notified"]
+
+
+@dataclass(frozen=True, slots=True)
+class ManagingPharmacistAssessment:
+    """指定時点の届出適用と管理薬剤師要件の判定結果。"""
+
+    as_of: date
+    store_id: str
+    status: Literal["not_applicable", "compliant", "non_compliant"]
+    missing: tuple[
+        Literal["appointment", "pharmacy_experience", "weekly_hours", "continuous_tenure"], ...
+    ]

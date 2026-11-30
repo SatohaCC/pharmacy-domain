@@ -639,3 +639,58 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
                 "recorded_as_of": before_transfer.json()["recorded_at"],
             },
         ).json() == [before_transfer.json()]
+
+
+def test_managing_pharmacist_assessment_uses_notification_and_effective_records(
+    staff_db: Path,
+) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        store = app.state.store_commands.register_store(
+            RegisterStoreInput("判定店舗", "corp-a", effective_from=date(2024, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+        person = client.post("/api/tenant/staff", json=_REGISTRATION)
+        assert person.status_code == 201, person.text
+        staff = f"/api/tenant/staff/{person.json()['id']}"
+        assessment = f"{staff}/appointments/assessment"
+        params = {"store_id": store, "as_of": "2025-04-01", "notification_status": "notified"}
+        unavailable = client.get(
+            assessment, params={**params, "notification_status": "not_notified"}
+        )
+        assert unavailable.status_code == 200, unavailable.text
+        assert unavailable.json()["status"] == "not_applicable"
+        assert client.get(assessment, params=params).json()["missing"] == ["appointment"]
+        appointment = client.post(
+            f"{staff}/appointments",
+            json={
+                "store_id": store,
+                "valid_from": "2025-01-01",
+                "tenure_from": "2024-04-01",
+                "weekly_hours": "32",
+            },
+        )
+        assert appointment.status_code == 201, appointment.text
+        qualification = {
+            "kind": "保険薬剤師",
+            "identifier": "登録番号1",
+            "experience_years": "5",
+            "valid_from": "2025-04-01",
+            "valid_to": "2026-04-01",
+        }
+        issued = client.post(f"{staff}/qualifications", json=qualification)
+        assert issued.status_code == 201, issued.text
+
+        previous_day = client.get(assessment, params={**params, "as_of": "2025-03-31"})
+        assert previous_day.json()["missing"] == ["pharmacy_experience", "continuous_tenure"]
+        assert client.get(assessment, params=params).json()["status"] == "compliant"
+        expired = client.get(assessment, params={**params, "as_of": "2026-04-01"})
+        assert expired.json()["missing"] == ["pharmacy_experience"]
+
+        earlier = client.get(
+            assessment, params={**params, "recorded_as_of": appointment.json()["recorded_at"]}
+        )
+        assert earlier.json()["missing"] == ["pharmacy_experience"]
+
+        assert _login(client, "corp-b") == 200
+        assert client.get(assessment, params=params).status_code == 404

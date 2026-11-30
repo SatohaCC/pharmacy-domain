@@ -105,6 +105,9 @@ class StaffAppointmentsUnitOfWork(StaffRelationsUnitOfWork, Protocol):
     @property
     def appointments(self) -> StaffAppointmentsRepository: ...
 
+    @property
+    def qualifications(self) -> StaffQualificationsRepository: ...
+
     def set_audit(self, audit: AuditMetadata) -> None: ...
 
 
