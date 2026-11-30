@@ -24,6 +24,9 @@ from app.infrastructure.persistence.staff_relations_repository import (
     SqlAlchemyStaffRelationsRepository,
 )
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
+from app.infrastructure.persistence.staff_schedule_repository import (
+    SqlAlchemyStaffScheduleRepository,
+)
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -127,6 +130,11 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffQualificationsRepository(self._connection)
+
+    @property
+    def schedule(self) -> SqlAlchemyStaffScheduleRepository:
+        assert self._connection is not None
+        return SqlAlchemyStaffScheduleRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
         super().__enter__()

@@ -53,6 +53,14 @@ class SqlAlchemyStaffRepository:
         row = self._connection.execute(stmt).mappings().one_or_none()
         return _restore(row) if row is not None else None
 
+    def get_by_user(self, corporation_id: CorporationId, user_id: UserId) -> Staff | None:
+        stmt = select(staff_table).where(
+            staff_table.c.corporation_id == corporation_id.value,
+            staff_table.c.user_id == user_id.value,
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _restore(row) if row is not None else None
+
     def add(self, staff: Staff) -> None:
         self._connection.execute(
             insert(staff_table).values(
