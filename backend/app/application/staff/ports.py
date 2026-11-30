@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
-from app.application.foundation.audit import AuditMetadata
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -65,9 +65,9 @@ class StaffQualificationsRepository(Protocol):
 
     def latest(
         self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
-    ) -> tuple[tuple[StaffQualification, AuditMetadata], ...]: ...
+    ) -> tuple[AuditedAggregate[StaffQualification], ...]: ...
 
-    def append(self, item: StaffQualification, audit: AuditMetadata) -> None: ...
+    def append(self, item: StaffQualification) -> None: ...
 
 
 class StaffQualificationsUnitOfWork(StaffUnitOfWork, Protocol):
@@ -75,6 +75,8 @@ class StaffQualificationsUnitOfWork(StaffUnitOfWork, Protocol):
 
     @property
     def qualifications(self) -> StaffQualificationsRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
 
 
 type StaffQualificationsFactory = Callable[[], StaffQualificationsUnitOfWork]

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import Connection, RowMapping, func, insert, select
 
-from app.application.foundation.audit import AuditMetadata
+from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.identifiers import StaffId
@@ -14,6 +14,7 @@ from app.domain.staff.qualifications import (
     QualificationKind,
     StaffQualification,
 )
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import staff_qualification_revisions_table as revisions
 
 
@@ -21,7 +22,7 @@ def _time(stamp: AwareDatetime) -> str:
     return stamp.value.astimezone(UTC).isoformat(timespec="microseconds")
 
 
-def _restore(row: RowMapping) -> tuple[StaffQualification, AuditMetadata]:
+def _restore(row: RowMapping) -> AuditedAggregate[StaffQualification]:
     item = StaffQualification(
         row["qualification_id"],
         StaffId(row["staff_id"]),
@@ -34,18 +35,22 @@ def _restore(row: RowMapping) -> tuple[StaffQualification, AuditMetadata]:
         ),
         AwareDatetime(datetime.fromisoformat(row["recorded_at"])),
     )
-    return item, AuditMetadata(recorded_by=row["recorded_by"])
+    return AuditedAggregate(
+        item,
+        {item.recorded_at.value.astimezone(UTC): AuditMetadata(recorded_by=row["recorded_by"])},
+    )
 
 
 class SqlAlchemyStaffQualificationsRepository:
     """記録時点における各資格の最新改訂を取得する。"""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(self, connection: Connection, audit_context: AuditContext) -> None:
         self._connection = connection
+        self._audit_context = audit_context
 
     def latest(
         self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
-    ) -> tuple[tuple[StaffQualification, AuditMetadata], ...]:
+    ) -> tuple[AuditedAggregate[StaffQualification], ...]:
         query = select(
             *revisions.c,
             func.row_number()
@@ -64,7 +69,7 @@ class SqlAlchemyStaffQualificationsRepository:
         )
         return tuple(map(_restore, self._connection.execute(stmt).mappings()))
 
-    def append(self, item: StaffQualification, audit: AuditMetadata) -> None:
+    def append(self, item: StaffQualification) -> None:
         self._connection.execute(
             insert(revisions).values(
                 qualification_id=item.id,
@@ -75,6 +80,6 @@ class SqlAlchemyStaffQualificationsRepository:
                 valid_from=item.period.valid_from.isoformat(),
                 valid_to=item.period.valid_to.isoformat() if item.period.valid_to else None,
                 recorded_at=_time(item.recorded_at),
-                recorded_by=audit.recorded_by,
+                recorded_by=self._audit_context.current.recorded_by,
             )
         )
