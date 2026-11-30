@@ -74,6 +74,7 @@ from app.presentation.routes.corporate_relations import router as corporate_rela
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
 from app.presentation.routes.staff import router as staff_router
+from app.presentation.routes.staff import vendor_router as tenant_admin_router
 from app.presentation.routes.staff_qualifications import router as staff_qualifications_router
 from app.presentation.routes.staff_relations import router as staff_relations_router
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
@@ -266,6 +267,7 @@ def create_app(
     application.include_router(insurance_designations_router)
     application.include_router(auth_router)
     application.include_router(staff_router)
+    application.include_router(tenant_admin_router)
     application.include_router(staff_relations_router)
     application.include_router(staff_qualifications_router)
     application.include_router(staff_schedule_router)

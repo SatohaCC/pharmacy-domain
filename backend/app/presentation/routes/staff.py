@@ -15,6 +15,7 @@ from app.application.staff.contracts import (
     StaffView,
 )
 from app.presentation.dependencies import require_role, verify_csrf_origin
+from app.presentation.dto.error import ErrorResponse
 
 
 class StaffProfileRequest(BaseModel):
@@ -30,11 +31,16 @@ class StaffProfileRequest(BaseModel):
         return StaffProfileInput(self.family_name, self.given_name, self.contact)
 
 
-class StaffRegistrationRequest(StaffProfileRequest):
+class InitialTenantAdminRequest(StaffProfileRequest):
     """スタッフとアカウントの初回発行情報。"""
 
     email: str = Field(min_length=3, max_length=254)
     password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
+
+
+class StaffRegistrationRequest(InitialTenantAdminRequest):
+    """法人管理者が発行するスタッフの初回情報。"""
+
     role: StaffRole
 
 
@@ -85,3 +91,26 @@ def update_staff(
 def deactivate_staff(staff_id: str, actor: _Admin, service: _Service) -> StaffView:
     """自法人のスタッフを利用停止にする。"""
     return service.deactivate(actor.user_id, _tenant(actor), staff_id)
+
+
+_vadmin = Annotated[AuthPrincipal, Depends(require_role("vendor_admin", scope_type="vendor"))]
+vendor_router = APIRouter(prefix="/api/vendor/corporations", tags=["staff"])
+
+
+@vendor_router.post(
+    "/{corporation_id}/initial-admin",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+def bootstrap_tenant_admin(
+    corporation_id: str, body: InitialTenantAdminRequest, actor: _vadmin, service: _Service
+) -> StaffView:
+    """ベンダー管理者が法人の最初の管理者を発行する。"""
+    return service.bootstrap_admin(
+        actor.user_id,
+        corporation_id,
+        RegisterStaffInput(
+            body.to_input(), body.email, body.password.get_secret_value(), "tenant_admin"
+        ),
+    )
