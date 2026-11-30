@@ -192,6 +192,22 @@ staff_relation_revisions_table = Table(
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )
 
+staff_qualification_revisions_table = Table(
+    "staff_qualification_revisions",
+    metadata,
+    Column("qualification_id", Text, primary_key=True),
+    Column("recorded_at", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("identifier", Text, nullable=False),
+    Column("experience_years", Text, nullable=False),
+    Column("valid_from", Text, nullable=False),
+    Column("valid_to", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index("idx_staff_qualification_revisions", "staff_id", "qualification_id", "recorded_at"),
+)
+
 auth_role_assignments_table = Table(
     "auth_role_assignments",
     metadata,

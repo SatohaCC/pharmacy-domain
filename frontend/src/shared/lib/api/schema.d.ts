@@ -2455,6 +2455,142 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/qualifications": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["QualificationView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["QualificationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["QualificationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/qualifications/{qualification_id}": {
+    put: {
+      parameters: {
+        path: {
+          qualification_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["QualificationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["QualificationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/relations": {
     get: {
       parameters: {
@@ -3111,6 +3247,23 @@ export interface components {
       website_confirmed: boolean;
     };
     PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
+    QualificationRequest: {
+      experience_years: number | string;
+      identifier: string;
+      kind: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
+    QualificationView: {
+      experience_years: string;
+      id: string;
+      identifier: string;
+      kind: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      valid_from: string;
+      valid_to: string | null;
+    };
     RecordFacilityLicense: {
       data: components["schemas"]["FacilityLicenseRequest"];
       kind: "license_record";

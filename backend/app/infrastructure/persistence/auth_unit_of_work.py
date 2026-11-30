@@ -4,7 +4,9 @@ from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.auth_refresh_session_repository import (
     SqlAlchemyRefreshSessionRepository,
 )
@@ -16,6 +18,9 @@ from app.infrastructure.persistence.database import (
     AUTH_WRITE_LOCK_KEY,
     begin_write_transaction,
     is_write_lock_conflict,
+)
+from app.infrastructure.persistence.staff_qualification_repository import (
+    SqlAlchemyStaffQualificationsRepository,
 )
 from app.infrastructure.persistence.staff_relations_repository import (
     SqlAlchemyStaffRelationsRepository,
@@ -118,7 +123,19 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffRelationsRepository(self._connection)
 
+    @property
+    def qualifications(self) -> SqlAlchemyStaffQualificationsRepository:
+        """同じ接続上の資格リポジトリ。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffQualificationsRepository(self._connection, self._audit_context)
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """永続化する操作の監査情報を同一トランザクションに設定する。"""
+        self._audit_context.current = audit
+
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
+        self._audit_context = AuditContext()
         super().__enter__()
         return self
 
