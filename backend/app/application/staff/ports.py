@@ -4,9 +4,14 @@ from collections.abc import Callable
 from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
+from app.application.foundation.audit import AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.relations import StaffRelation
+from app.domain.store.identifiers import StoreId
 
 
 class StaffRepository(Protocol):
@@ -28,3 +33,27 @@ class StaffUnitOfWork(AuthUnitOfWork, Protocol):
 
 
 type StaffUnitOfWorkFactory = Callable[[], StaffUnitOfWork]
+
+
+class StaffRelationsRepository(Protocol):
+    """追記専用の所属契約・配属履歴。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffRelation, AuditMetadata], ...]: ...
+
+    def append(self, relation: StaffRelation, audit: AuditMetadata) -> None: ...
+
+    def ownership_periods(
+        self, store_id: StoreId, corporation_id: CorporationId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[EffectiveDateRange, AwareDatetime], ...]: ...
+
+
+class StaffRelationsUnitOfWork(StaffUnitOfWork, Protocol):
+    """スタッフ照会と配属履歴を同一接続で扱う。"""
+
+    @property
+    def relations(self) -> StaffRelationsRepository: ...
+
+
+type StaffRelationsUnitOfWorkFactory = Callable[[], StaffRelationsUnitOfWork]
