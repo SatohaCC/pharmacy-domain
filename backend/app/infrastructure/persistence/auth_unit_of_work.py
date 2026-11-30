@@ -4,7 +4,9 @@ from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.auth_refresh_session_repository import (
     SqlAlchemyRefreshSessionRepository,
 )
@@ -129,7 +131,11 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         """同じ接続上の資格リポジトリ。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyStaffQualificationsRepository(self._connection)
+        return SqlAlchemyStaffQualificationsRepository(self._connection, self._audit_context)
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """永続化する操作の監査情報を同一トランザクションに設定する。"""
+        self._audit_context.current = audit
 
     @property
     def schedule(self) -> SqlAlchemyStaffScheduleRepository:
@@ -137,6 +143,7 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return SqlAlchemyStaffScheduleRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
+        self._audit_context = AuditContext()
         super().__enter__()
         return self
 

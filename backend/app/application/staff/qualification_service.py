@@ -76,9 +76,9 @@ class StaffQualificationsService:
                         details={"field": "recorded_as_of"},
                     ) from exc
             return tuple(
-                _view(item, audit)
-                for item, audit in uow.qualifications.latest(staff.id, cutoff)
-                if item.period.contains(as_of)
+                _view(item.aggregate, item.audit_for(item.aggregate.recorded_at))
+                for item in uow.qualifications.latest(staff.id, cutoff)
+                if item.aggregate.period.contains(as_of)
             )
 
     def save(
@@ -93,10 +93,10 @@ class StaffQualificationsService:
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
             latest = uow.qualifications.latest(staff.id, None)
             if qualification_id is not None and not any(
-                item.id == qualification_id for item, _ in latest
+                item.aggregate.id == qualification_id for item in latest
             ):
                 raise ApplicationNotFoundError("資格が見つかりません。")
-            recorded = max((item.recorded_at.value for item, _ in latest), default=None)
+            recorded = max((item.aggregate.recorded_at.value for item in latest), default=None)
             if recorded is not None and recorded >= now.value:
                 now = AwareDatetime(recorded + timedelta(microseconds=1))
             item = StaffQualification(
@@ -108,6 +108,7 @@ class StaffQualificationsService:
                 EffectiveDateRange(data.valid_from, data.valid_to),
                 now,
             )
-            uow.qualifications.append(item, audit)
+            uow.set_audit(audit)
+            uow.qualifications.append(item)
             uow.commit()
             return _view(item, audit)
