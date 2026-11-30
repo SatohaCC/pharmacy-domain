@@ -192,6 +192,27 @@ staff_relation_revisions_table = Table(
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )
 
+staff_appointment_revisions_table = Table(
+    "staff_appointment_revisions",
+    metadata,
+    Column("appointment_id", Text, primary_key=True),
+    Column("recorded_at", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date),
+    Column("tenure_from", Date, nullable=False),
+    Column("tenure_to", Date),
+    Column("weekly_hours", Text, nullable=False),
+    Column("declaration", Text, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint("tenure_to IS NULL OR tenure_from < tenure_to"),
+    CheckConstraint("declaration IN ('unreported', 'declared', 'confirmed')"),
+    Index("idx_staff_appointment_revisions", "staff_id", "appointment_id", "recorded_at"),
+)
+
+
 staff_schedule_grants_table = Table(
     "staff_schedule_grants",
     metadata,

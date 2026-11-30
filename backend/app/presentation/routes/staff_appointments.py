@@ -1,0 +1,90 @@
+"""法人内の管理薬剤師就任 API。"""
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Request, status
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from app.application.staff.contracts import (
+    StaffAppointmentInput,
+    StaffAppointmentsPort,
+    StaffAppointmentView,
+)
+from app.presentation.dependencies import verify_csrf_origin
+from app.presentation.dto.error import ErrorResponse
+from app.presentation.routes.staff import _Admin, _tenant
+
+
+class StaffAppointmentRequest(BaseModel):
+    """就任時の勤務条件と申告・確認の状態を受け取る。"""
+
+    model_config = ConfigDict(extra="forbid")
+    store_id: str = Field(min_length=1)
+    valid_from: date
+    valid_to: date | None = None
+    tenure_from: date
+    tenure_to: date | None = None
+    weekly_hours: Decimal = Field(ge=0, le=168)
+    declaration: Literal["unreported", "declared", "confirmed"] | None = None
+
+    def to_input(self) -> StaffAppointmentInput:
+        """アプリケーション入力へ変換する。"""
+        return StaffAppointmentInput(
+            self.store_id,
+            self.valid_from,
+            self.valid_to,
+            self.tenure_from,
+            self.tenure_to,
+            self.weekly_hours,
+            self.declaration,
+        )
+
+
+def _service(request: Request) -> StaffAppointmentsPort:
+    service: StaffAppointmentsPort = request.app.state.staff_appointments_service
+    return service
+
+
+_Service = Annotated[StaffAppointmentsPort, Depends(_service)]
+router = APIRouter(
+    prefix="/api/tenant/staff/{staff_id}/appointments",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@router.get("")
+def list_appointments(
+    staff_id: str,
+    actor: _Admin,
+    service: _Service,
+    as_of: date,
+    recorded_as_of: AwareDatetime | None = None,
+) -> tuple[StaffAppointmentView, ...]:
+    """指定時点における就任を取得する。"""
+    return service.list_appointments(actor.user_id, _tenant(actor), staff_id, as_of, recorded_as_of)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_csrf_origin)])
+def register_appointment(
+    staff_id: str,
+    actor: _Admin,
+    service: _Service,
+    body: StaffAppointmentRequest,
+) -> StaffAppointmentView:
+    """管理薬剤師の就任を登録する。"""
+    return service.save(actor.user_id, _tenant(actor), staff_id, None, body.to_input())
+
+
+@router.put("/{appointment_id}", dependencies=[Depends(verify_csrf_origin)])
+def correct_appointment(
+    staff_id: str,
+    appointment_id: str,
+    actor: _Admin,
+    service: _Service,
+    body: StaffAppointmentRequest,
+) -> StaffAppointmentView:
+    """就任の訂正、兼務申告または確認を追記する。"""
+    return service.save(actor.user_id, _tenant(actor), staff_id, appointment_id, body.to_input())

@@ -9,6 +9,7 @@ from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.appointments import StaffAppointment
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.qualifications import StaffQualification
@@ -51,7 +52,9 @@ class StaffRelationsRepository(Protocol):
 
     def ownership_periods(
         self, store_id: StoreId, corporation_id: CorporationId, recorded_as_of: AwareDatetime | None
-    ) -> tuple[tuple[EffectiveDateRange, AwareDatetime], ...]: ...
+    ) -> tuple[tuple[EffectiveDateRange, AwareDatetime], ...]:
+        """所属期間と、その期間を確定した直近の所属イベントの記録日時を返す。"""
+        ...
 
 
 class StaffRelationsUnitOfWork(StaffUnitOfWork, Protocol):
@@ -84,3 +87,25 @@ class StaffQualificationsUnitOfWork(StaffUnitOfWork, Protocol):
 
 
 type StaffQualificationsFactory = Callable[[], StaffQualificationsUnitOfWork]
+
+
+class StaffAppointmentsRepository(Protocol):
+    """追記専用の就任改訂を読み書きする。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffAppointment], ...]: ...
+
+    def append(self, appointment: StaffAppointment) -> None: ...
+
+
+class StaffAppointmentsUnitOfWork(StaffRelationsUnitOfWork, Protocol):
+    """店舗所属の判定と就任登録を同じトランザクションで扱う。"""
+
+    @property
+    def appointments(self) -> StaffAppointmentsRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
+
+
+type StaffAppointmentsFactory = Callable[[], StaffAppointmentsUnitOfWork]

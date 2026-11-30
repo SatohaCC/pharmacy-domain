@@ -188,3 +188,48 @@ class StaffSchedulePort(Protocol):
         evidence: str | None,
         data: StoreScheduleData,
     ) -> StoreOperationRevisionInfo: ...
+
+
+@dataclass(frozen=True, slots=True)
+class StaffAppointmentInput:
+    """就任期間と勤務条件を指定する。"""
+
+    store_id: str
+    valid_from: date
+    valid_to: date | None
+    tenure_from: date
+    tenure_to: date | None
+    weekly_hours: Decimal
+    declaration: Literal["unreported", "declared", "confirmed"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffAppointmentView:
+    """就任の改訂と記録者を表す。"""
+
+    id: str
+    data: StaffAppointmentInput
+    recorded_at: datetime
+    recorded_by: str | None
+
+
+class StaffAppointmentsPort(Protocol):
+    """管理薬剤師就任の登録・改訂・照会を提供する。"""
+
+    def list_appointments(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+    ) -> tuple[StaffAppointmentView, ...]: ...
+
+    def save(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        appointment_id: str | None,
+        data: StaffAppointmentInput,
+    ) -> StaffAppointmentView: ...
