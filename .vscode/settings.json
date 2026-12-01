@@ -20,6 +20,7 @@
             "source.organizeImports.ruff": "explicit"
         }
     },
+    "ruff.importStrategy": "useBundled",
     "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv",
     "mypy-type-checker.cwd": "${workspaceFolder}/backend",
     "mypy-type-checker.path": ["${interpreter}", "-m", "mypy"],
