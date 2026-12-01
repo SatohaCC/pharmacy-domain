@@ -407,7 +407,8 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         assert forbidden_create.json()["code"] == "VENDOR_ADMIN_REQUIRED"
 
 
-def test_vendor_admin_bootstraps_first_tenant_admin(vendor_auth_db: Path) -> None:
+@pytest.mark.parametrize("issuer_role", ["vendor_admin", "vendor_member"])
+def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_role: str) -> None:
     app = create_app(Settings(database_path=str(vendor_auth_db)))
     csrf = {"X-Requested-With": "XMLHttpRequest"}
     password = "TenantAdmin123!"
@@ -427,7 +428,6 @@ def test_vendor_admin_bootstraps_first_tenant_admin(vendor_auth_db: Path) -> Non
             json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
         )
         assert login.status_code == 200
-        actor_id = login.json()["user"]["id"]
         corporation = vendor.post(
             "/api/corporations",
             json={"category": "individual", "name": "開設者", "representative_name": "佐藤 花子"},
@@ -446,18 +446,20 @@ def test_vendor_admin_bootstraps_first_tenant_admin(vendor_auth_db: Path) -> Non
             },
         )
         assert created_member.status_code == 201, created_member.text
-        assert (
-            member.post(
-                "/api/auth/login",
-                json={"email": "member@example.com", "password": "VendorMember123!"},
-            ).status_code
-            == 200
+        member_login = member.post(
+            "/api/auth/login",
+            json={"email": "member@example.com", "password": "VendorMember123!"},
         )
-        assert member.post(url, json=request).status_code == 403
-        unknown = vendor.post("/api/vendor/corporations/missing/initial-admin", json=request)
+        assert member_login.status_code == 200
+        issuer, issuer_login = (
+            (vendor, login) if issuer_role == "vendor_admin" else (member, member_login)
+        )
+        actor_id = issuer_login.json()["user"]["id"]
+        assert issuer_login.json()["user"]["roles"] == [issuer_role]
+        unknown = issuer.post("/api/vendor/corporations/missing/initial-admin", json=request)
         assert unknown.status_code == 404
 
-        created = vendor.post(url, json=request)
+        created = issuer.post(url, json=request)
         assert created.status_code == 201, created.text
         assert "password" not in created.json()
         assert vendor.post(url, json={**request, "email": "another@example.com"}).status_code == 409

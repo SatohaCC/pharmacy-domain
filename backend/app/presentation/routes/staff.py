@@ -15,7 +15,12 @@ from app.application.staff.contracts import (
     StaffView,
 )
 from app.application.store.contracts import ListStoresQuery, StoreQueryPort
-from app.presentation.dependencies import get_store_queries, require_role, verify_csrf_origin
+from app.presentation.dependencies import (
+    get_store_queries,
+    require_role,
+    require_vendor_user,
+    verify_csrf_origin,
+)
 from app.presentation.dto.error import ErrorResponse
 
 
@@ -110,7 +115,7 @@ def deactivate_staff(staff_id: str, actor: _Admin, service: _Service) -> StaffVi
     return service.deactivate(actor.user_id, _tenant(actor), staff_id)
 
 
-_vadmin = Annotated[AuthPrincipal, Depends(require_role("vendor_admin", scope_type="vendor"))]
+_Vendor = Annotated[AuthPrincipal, Depends(require_vendor_user)]
 vendor_router = APIRouter(prefix="/api/vendor/corporations", tags=["staff"])
 
 
@@ -121,9 +126,9 @@ vendor_router = APIRouter(prefix="/api/vendor/corporations", tags=["staff"])
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
 def bootstrap_tenant_admin(
-    corporation_id: str, body: InitialTenantAdminRequest, actor: _vadmin, service: _Service
+    corporation_id: str, body: InitialTenantAdminRequest, actor: _Vendor, service: _Service
 ) -> StaffView:
-    """ベンダー管理者が法人の最初の管理者を発行する。"""
+    """ベンダーユーザーが法人の最初の管理者を発行する。"""
     return service.bootstrap_admin(
         actor.user_id,
         corporation_id,
