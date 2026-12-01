@@ -67,6 +67,19 @@ export function issueInitialTenantAdmin(
   });
 }
 
+export function registerVendorStaff(
+  corporationId: string,
+  body: components["schemas"]["VendorStaffRegistrationRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/staff", {
+    method: "post",
+    params: { corporation_id: corporationId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(staffSchema, data),
+  });
+}
+
 const appointmentStoreSchema = z.object({ id: z.string(), name: z.string() });
 const appointmentSchema = z.object({
   id: z.string(),

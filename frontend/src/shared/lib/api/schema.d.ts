@@ -3450,6 +3450,52 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/corporations/{corporation_id}/staff": {
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["VendorStaffRegistrationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StaffView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/users": {
     get: {
       responses: {
@@ -4285,6 +4331,15 @@ export interface components {
       msg: string;
       type: string;
     };
+    VendorStaffRegistrationRequest: {
+      contact?: string | null;
+      email: string;
+      family_name: string;
+      given_name: string;
+      password: string;
+      role: components["schemas"]["VendorStaffRole"];
+    };
+    VendorStaffRole: "pharmacist" | "clerk";
     WeeklyOpeningHoursData: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
       weekday: number;

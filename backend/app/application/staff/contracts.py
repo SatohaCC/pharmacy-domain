@@ -11,6 +11,7 @@ from app.application.store.contracts import (
 )
 
 type StaffRole = Literal["tenant_admin", "pharmacist", "clerk"]
+type VendorStaffRole = Literal["pharmacist", "clerk"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,9 @@ class StaffPort(Protocol):
     ) -> StaffView: ...
 
     def list_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
+    def register_vendor_staff(
+        self, actor_id: str, tenant_id: str, data: RegisterStaffInput
+    ) -> StaffView: ...
     def register(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView: ...
     def update(
         self, actor_id: str, tenant_id: str, staff_id: str, data: StaffProfileInput

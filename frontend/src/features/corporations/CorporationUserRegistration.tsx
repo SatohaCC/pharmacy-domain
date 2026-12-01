@@ -2,44 +2,92 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, useRef, useState } from "react";
-import { issueInitialTenantAdmin } from "@/features/staff/api";
+import { issueInitialTenantAdmin, registerVendorStaff } from "@/features/staff/api";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { Select } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
 
-export function InitialTenantAdminForm({
+const roles = [
+  { value: "clerk", label: "事務" },
+  { value: "pharmacist", label: "薬剤師" },
+];
+
+export function CorporationUserRegistration({
   corporationId,
   corporationName,
 }: {
   corporationId: string;
   corporationName: string;
 }) {
+  const [initial, setInitial] = useState(true);
+  const [initialIssued, setInitialIssued] = useState(false);
+  return (
+    <UserRegistrationForm
+      key={String(initial)}
+      corporationId={corporationId}
+      corporationName={corporationName}
+      initial={initial}
+      initialIssued={initialIssued}
+      onInitialIssued={() => setInitialIssued(true)}
+      onSwitch={() => setInitial(!initial)}
+    />
+  );
+}
+
+function UserRegistrationForm({
+  corporationId,
+  corporationName,
+  initial,
+  initialIssued,
+  onInitialIssued,
+  onSwitch,
+}: {
+  corporationId: string;
+  corporationName: string;
+  initial: boolean;
+  initialIssued: boolean;
+  onInitialIssued: () => void;
+  onSwitch: () => void;
+}) {
   const pending = useRef(false);
   const [state, setState] = useState<"idle" | "pending" | "issued">("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const issued = initial ? initialIssued : state === "issued";
+  const title = initial ? "初回法人管理者の発行" : "一般ユーザーの作成";
+  const success = initial ? "初回法人管理者を発行しました。" : "一般ユーザーを作成しました。";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || state === "issued") return;
+    if (pending.current || (initial && issued)) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
+    const role = fields.get("role");
+    if (!initial && role !== "clerk" && role !== "pharmacist") return;
     const password = form.elements.namedItem("password");
     if (password instanceof HTMLInputElement) password.value = "";
     pending.current = true;
     setState("pending");
     setMessage(null);
     try {
-      await issueInitialTenantAdmin(corporationId, {
+      const body = {
         family_name: String(fields.get("family_name") ?? "").trim(),
         given_name: String(fields.get("given_name") ?? "").trim(),
         email: String(fields.get("email") ?? "").trim(),
         password: String(fields.get("password") ?? ""),
-      });
+      };
+      if (initial) {
+        await issueInitialTenantAdmin(corporationId, body);
+        onInitialIssued();
+      } else if (role === "clerk" || role === "pharmacist") {
+        await registerVendorStaff(corporationId, { ...body, role });
+        form.reset();
+      }
       setState("issued");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "初回法人管理者を発行できませんでした。");
+      setMessage(error instanceof Error ? error.message : `${title}に失敗しました。`);
       setState("idle");
     } finally {
       pending.current = false;
@@ -48,15 +96,15 @@ export function InitialTenantAdminForm({
 
   return (
     <div {...stylex.props(s.editPanel)}>
-      <h2>初回法人管理者の発行</h2>
+      <h2>{title}</h2>
       <p>
         発行先 {corporationName}（{corporationId}）
       </p>
+      {!initial && <p>先に初回法人管理者を発行してください。</p>}
       {message && <Alert tone="error">{message}</Alert>}
-      {state === "issued" ? (
-        <Alert tone="success">初回法人管理者を発行しました。</Alert>
-      ) : (
-        <form aria-label="初回法人管理者の発行" onSubmit={submit} {...stylex.props(s.formStack)}>
+      {issued && <Alert tone="success">{success}</Alert>}
+      {(!initial || !issued) && (
+        <form aria-label={title} onSubmit={submit} {...stylex.props(s.formStack)}>
           <TextField
             name="family_name"
             label="名字"
@@ -90,13 +138,25 @@ export function InitialTenantAdminForm({
             description="設定したパスワードは既存の安全な経路で本人に渡してください。"
             required
           />
+          {!initial && (
+            <Select name="role" label="法人ロール" items={roles} defaultValue="clerk" required />
+          )}
           <div>
             <Button type="submit" disabled={state === "pending"}>
-              {state === "pending" ? "発行中…" : "初回法人管理者を発行"}
+              {state === "pending"
+                ? "登録中…"
+                : initial
+                  ? "初回法人管理者を発行"
+                  : "一般ユーザーを作成"}
             </Button>
           </div>
         </form>
       )}
+      <div>
+        <Button type="button" disabled={state === "pending"} onClick={onSwitch}>
+          {initial ? "一般ユーザーの作成へ" : "初回法人管理者の発行へ"}
+        </Button>
+      </div>
     </div>
   );
 }

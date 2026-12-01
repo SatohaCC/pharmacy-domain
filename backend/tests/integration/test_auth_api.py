@@ -407,8 +407,12 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         assert forbidden_create.json()["code"] == "VENDOR_ADMIN_REQUIRED"
 
 
-@pytest.mark.parametrize("issuer_role", ["vendor_admin", "vendor_member"])
-def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_role: str) -> None:
+@pytest.mark.parametrize(
+    ("issuer_role", "staff_role"), [("vendor_admin", "pharmacist"), ("vendor_member", "clerk")]
+)
+def test_vendor_user_issues_initial_admin_and_regular_staff(
+    vendor_auth_db: Path, issuer_role: str, staff_role: str
+) -> None:
     app = create_app(Settings(database_path=str(vendor_auth_db)))
     csrf = {"X-Requested-With": "XMLHttpRequest"}
     password = "TenantAdmin123!"
@@ -435,7 +439,10 @@ def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_
         assert corporation.status_code == 201, corporation.text
         corporation_id = corporation.json()["id"]
         url = f"/api/vendor/corporations/{corporation_id}/initial-admin"
+        staff_url = f"/api/vendor/corporations/{corporation_id}/staff"
+        staff_request = {**request, "email": "staff@example.com", "role": staff_role}
         assert tenant.post(url, json=request).status_code == 401
+        assert tenant.post(staff_url, json=staff_request).status_code == 401
         created_member = vendor.post(
             "/api/vendor/users",
             json={
@@ -458,6 +465,11 @@ def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_
         assert issuer_login.json()["user"]["roles"] == [issuer_role]
         unknown = issuer.post("/api/vendor/corporations/missing/initial-admin", json=request)
         assert unknown.status_code == 404
+        assert (
+            issuer.post("/api/vendor/corporations/missing/staff", json=staff_request).status_code
+            == 404
+        )
+        assert issuer.post(staff_url, json=staff_request).status_code == 409
 
         created = issuer.post(url, json=request)
         assert created.status_code == 201, created.text
@@ -477,6 +489,25 @@ def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_
         assert logged_in.json()["user"]["roles"] == ["tenant_admin"]
         assert tenant.get("/api/tenant/staff").json() == [created.json()]
         assert tenant.post(url, json=request).status_code == 403
+        assert tenant.post(staff_url, json=staff_request).status_code == 403
+        assert (
+            issuer.post(staff_url, json={**staff_request, "role": "tenant_admin"}).status_code
+            == 422
+        )
+        staff = issuer.post(staff_url, json=staff_request)
+        assert staff.status_code == 201, staff.text
+        assert "password" not in staff.json()
+        staff_login = tenant.post(
+            "/api/auth/login",
+            json={
+                "email": staff_request["email"],
+                "password": password,
+                "scope_type": "tenant",
+                "tenant_id": corporation_id,
+            },
+        )
+        assert staff_login.status_code == 200
+        assert staff_login.json()["user"]["roles"] == [staff_role]
         assert (
             tenant.post(
                 "/api/auth/login",
@@ -491,6 +522,9 @@ def test_vendor_user_bootstraps_first_tenant_admin(vendor_auth_db: Path, issuer_
         )
 
     with closing(sqlite3.connect(vendor_auth_db)) as db:
+        assert db.execute(
+            "SELECT created_by FROM auth_users WHERE id = ?", (staff.json()["user_id"],)
+        ).fetchone() == (actor_id,)
         user_id = created.json()["user_id"]
         assert db.execute(
             "SELECT created_by FROM auth_users WHERE id = ?", (user_id,)

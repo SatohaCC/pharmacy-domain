@@ -1,4 +1,6 @@
-"""法人管理者によるスタッフとアカウントの管理。"""
+"""スタッフとアカウントの管理。"""
+
+from typing import Literal
 
 from app.application.auth.ports import PasswordHasher
 from app.application.foundation.error_mappers import from_domain_error
@@ -67,9 +69,7 @@ def _require_admin(uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: Awa
     return actor
 
 
-def _require_bootstrap_actor(
-    uow: StaffUnitOfWork, actor_id: str, corporation_id: CorporationId, now: AwareDatetime
-) -> User:
+def _require_vendor(uow: StaffUnitOfWork, actor_id: str, now: AwareDatetime) -> User:
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     if (
         actor is None
@@ -82,14 +82,22 @@ def _require_bootstrap_actor(
         )
     ):
         raise ApplicationAuthorizationError("ベンダーユーザー権限が必要です。")
+    return actor
+
+
+def _require_vendor_registration_target(
+    uow: StaffUnitOfWork, corporation_id: CorporationId, *, initial: bool
+) -> None:
     status = uow.staff.corporation_status(corporation_id)
     if status is None:
         raise ApplicationNotFoundError("対象法人が見つかりません。")
     if status != "active":
-        raise ApplicationConflictError("存続中の法人にのみ管理者を発行できます。")
-    if uow.staff.has_tenant_accounts(corporation_id):
+        raise ApplicationConflictError("存続中の法人にのみアカウントを発行できます。")
+    has_accounts = uow.staff.has_tenant_accounts(corporation_id)
+    if initial and has_accounts:
         raise ApplicationConflictError("この法人にはすでにアカウントが登録されています。")
-    return actor
+    if not initial and not has_accounts:
+        raise ApplicationConflictError("先に初回法人管理者を発行してください。")
 
 
 def _require_staff(uow: StaffUnitOfWork, tenant_id: str, staff_id: str) -> tuple[Staff, User]:
@@ -124,14 +132,27 @@ class StaffService:
 
     def register(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
         """スタッフと有効なアカウントをまとめて発行する。"""
-        return self._register(actor_id, tenant_id, data, initial=False)
+        return self._register(actor_id, tenant_id, data, source="tenant")
+
+    def register_vendor_staff(
+        self, actor_id: str, tenant_id: str, data: RegisterStaffInput
+    ) -> StaffView:
+        """ベンダーが一般の法人ユーザーを発行する。"""
+        if data.role not in ("pharmacist", "clerk"):
+            raise ApplicationValidationError("薬剤師または事務を指定してください。")
+        return self._register(actor_id, tenant_id, data, source="vendor")
 
     def bootstrap_admin(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
         """ベンダーユーザーが対象法人の初回管理者を発行する。"""
-        return self._register(actor_id, tenant_id, data, initial=True)
+        return self._register(actor_id, tenant_id, data, source="bootstrap")
 
     def _register(
-        self, actor_id: str, tenant_id: str, data: RegisterStaffInput, *, initial: bool
+        self,
+        actor_id: str,
+        tenant_id: str,
+        data: RegisterStaffInput,
+        *,
+        source: Literal["tenant", "vendor", "bootstrap"],
     ) -> StaffView:
         try:
             family, given, contact = _profile(data.profile)
@@ -141,11 +162,13 @@ class StaffService:
             corporation_id = CorporationId.parse(tenant_id)
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now())
-                actor = (
-                    _require_bootstrap_actor(uow, actor_id, corporation_id, now)
-                    if initial
-                    else _require_admin(uow, actor_id, tenant_id, now)
-                )
+                if source == "tenant":
+                    actor = _require_admin(uow, actor_id, tenant_id, now)
+                else:
+                    actor = _require_vendor(uow, actor_id, now)
+                    _require_vendor_registration_target(
+                        uow, corporation_id, initial=source == "bootstrap"
+                    )
                 user = User.create_tenant_user(
                     actor_id=actor.id,
                     user_id=UserId(self._ids.new_id()),
@@ -166,7 +189,7 @@ class StaffService:
                 assignment = RoleAssignment.grant_to_user(
                     assignment_id=RoleAssignmentId(self._ids.new_id()),
                     user=user,
-                    role=RoleName.TENANT_ADMIN if initial else RoleName(data.role),
+                    role=RoleName.TENANT_ADMIN if source == "bootstrap" else RoleName(data.role),
                     scope=user.affiliation,
                     valid_from=now,
                     valid_to=None,

@@ -2,11 +2,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "@/features/auth/schemas";
-import { issueInitialTenantAdmin } from "@/features/staff/api";
+import { issueInitialTenantAdmin, registerVendorStaff } from "@/features/staff/api";
 import { CorporationFormPage } from "./CorporationFormPage";
 import type { Corporation } from "./schemas";
 
-vi.mock("@/features/staff/api", () => ({ issueInitialTenantAdmin: vi.fn() }));
+vi.mock("@/features/staff/api", () => ({
+  issueInitialTenantAdmin: vi.fn(),
+  registerVendorStaff: vi.fn(),
+}));
 
 const vendorMember: AuthUser = {
   id: "member-1",
@@ -483,6 +486,37 @@ describe("ユーザー管理タブ", () => {
     );
   }
 
+  it("ベンダー担当者は表示中の法人に一般ユーザーを作成できる", async () => {
+    const user = userEvent.setup();
+    vi.mocked(registerVendorStaff).mockResolvedValue({
+      id: "staff-2",
+      user_id: "user-2",
+      family_name: "山田",
+      given_name: "花子",
+      contact: null,
+      active: true,
+    });
+    renderEditor(["vendor_member"]);
+
+    await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
+    await user.click(screen.getByRole("button", { name: "一般ユーザーの作成へ" }));
+    await user.type(screen.getByLabelText(/名字/), "山田");
+    await user.type(screen.getByLabelText(/名前/), "花子");
+    await user.type(screen.getByLabelText(/認証用メールアドレス/), "staff@example.com");
+    await user.type(screen.getByLabelText(/初期パスワード/), "InitialExample123!");
+    await user.click(screen.getByRole("button", { name: "一般ユーザーを作成" }));
+
+    expect(await screen.findByText("一般ユーザーを作成しました。")).toBeVisible();
+    expect(registerVendorStaff).toHaveBeenCalledWith(sampleCorporation.id, {
+      family_name: "山田",
+      given_name: "花子",
+      email: "staff@example.com",
+      password: "InitialExample123!",
+      role: "clerk",
+    });
+    expect(screen.getByLabelText(/初期パスワード/)).toHaveValue("");
+  });
+
   it.each(["vendor_admin", "vendor_member"] as const)(
     "%s は表示中の法人にだけ初回法人管理者を発行する",
     async (role) => {
@@ -512,6 +546,8 @@ describe("ユーザー管理タブ", () => {
       });
       await user.click(screen.getByRole("tab", { name: "基本情報" }));
       await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
+      await user.click(screen.getByRole("button", { name: "一般ユーザーの作成へ" }));
+      await user.click(screen.getByRole("button", { name: "初回法人管理者の発行へ" }));
       expect(screen.getByText("初回法人管理者を発行しました。")).toBeVisible();
       expect(screen.queryByLabelText(/初期パスワード/)).not.toBeInTheDocument();
     },
