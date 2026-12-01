@@ -76,11 +76,12 @@ def _require_bootstrap_actor(
         or actor.status != UserStatus.ACTIVE
         or actor.affiliation != AuthScope.vendor()
         or not any(
-            role.role == RoleName.VENDOR_ADMIN and role.scope == actor.affiliation
+            role.role in (RoleName.VENDOR_ADMIN, RoleName.VENDOR_MEMBER)
+            and role.scope == actor.affiliation
             for role in uow.role_assignments.list_active_for_user(actor.id, now)
         )
     ):
-        raise ApplicationAuthorizationError("ベンダー管理者権限が必要です。")
+        raise ApplicationAuthorizationError("ベンダーユーザー権限が必要です。")
     status = uow.staff.corporation_status(corporation_id)
     if status is None:
         raise ApplicationNotFoundError("対象法人が見つかりません。")
@@ -126,7 +127,7 @@ class StaffService:
         return self._register(actor_id, tenant_id, data, initial=False)
 
     def bootstrap_admin(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
-        """ベンダー管理者が対象法人の初回管理者を発行する。"""
+        """ベンダーユーザーが対象法人の初回管理者を発行する。"""
         return self._register(actor_id, tenant_id, data, initial=True)
 
     def _register(

@@ -674,14 +674,12 @@ export function CorporationFormPage({
             value: "users",
             label: "ユーザー管理",
             keepMounted: true,
-            content: currentUser.roles.includes("vendor_admin") ? (
+            content: (
               <InitialTenantAdminForm
                 key={initialCorporation.id}
                 corporationId={initialCorporation.id}
                 corporationName={initialCorporation.name}
               />
-            ) : (
-              <Alert tone="info">初回法人管理者の発行にはベンダー管理者権限が必要です。</Alert>
             ),
           },
           {
