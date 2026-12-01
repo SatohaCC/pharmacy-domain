@@ -19,6 +19,7 @@ import {
   type StaffRegistration,
   updateStaff,
 } from "./api";
+import { StaffAppointmentForm } from "./StaffAppointmentForm";
 import { staffStyles as s } from "./StaffWorkspace.styles";
 
 const STAFF_ROLES = [
@@ -240,6 +241,7 @@ function TenantStaff({ tenantId, userId }: { tenantId: string; userId: string })
         <h2 id="staff-registration-heading">スタッフ登録</h2>
         <StaffRegistrationForm tenantId={tenantId} />
       </section>
+      {list.data && <StaffAppointmentForm staff={list.data} tenantId={tenantId} />}
       <section aria-labelledby="staff-list-heading">
         <h2 id="staff-list-heading">スタッフ一覧</h2>
         {list.errorMessage && <Alert tone="error">{list.errorMessage}</Alert>}

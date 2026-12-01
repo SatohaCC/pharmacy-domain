@@ -529,6 +529,9 @@ def test_staff_appointment_remains_effective_across_license_renewal(staff_db: Pa
         )
         first_license = licenses.register_facility_license(a, license_input)
         assert _login(client, "corp-a") == 200
+        candidates = client.get("/api/tenant/staff/appointment-stores")
+        assert candidates.status_code == 200
+        assert {item["id"] for item in candidates.json()} == {a, b}
         staff = client.post("/api/tenant/staff", json=_REGISTRATION)
         assert staff.status_code == 201, staff.text
         url = f"/api/tenant/staff/{staff.json()['id']}/appointments"
