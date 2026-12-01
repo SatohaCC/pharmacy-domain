@@ -13,7 +13,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _Admin, _tenant, _Vendor
 
 
 class _PeriodRequest(BaseModel):
@@ -71,6 +71,31 @@ router = APIRouter(
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
 _write = [Depends(verify_csrf_origin)]
+vendor_router = APIRouter(
+    prefix="/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_router.get("")
+def list_vendor_assignments(
+    corporation_id: str, staff_id: str, actor: _Vendor, service: _Service, as_of: date
+) -> tuple[StaffRelationView, ...]:
+    """ベンダーが選択したスタッフの店舗配属を基準日で照会する。"""
+    return service.list_vendor_assignments(actor.user_id, corporation_id, staff_id, as_of)
+
+
+@vendor_router.post("", status_code=status.HTTP_201_CREATED, dependencies=_write)
+def create_vendor_assignment(
+    corporation_id: str,
+    staff_id: str,
+    body: StaffAssignmentRequest,
+    actor: _Vendor,
+    service: _Service,
+) -> StaffRelationView:
+    """ベンダーが選択したスタッフを店舗に配属する。"""
+    return service.add_vendor_assignment(actor.user_id, corporation_id, staff_id, _input(body))
 
 
 @router.get("")

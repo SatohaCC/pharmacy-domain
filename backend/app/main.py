@@ -83,6 +83,7 @@ from app.presentation.routes.staff_attendance import router as staff_attendance_
 from app.presentation.routes.staff_fte import router as staff_fte_router
 from app.presentation.routes.staff_qualifications import router as staff_qualifications_router
 from app.presentation.routes.staff_relations import router as staff_relations_router
+from app.presentation.routes.staff_relations import vendor_router as vendor_staff_relations_router
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
@@ -284,6 +285,7 @@ def create_app(
     application.include_router(staff_router)
     application.include_router(tenant_admin_router)
     application.include_router(staff_relations_router)
+    application.include_router(vendor_staff_relations_router)
     application.include_router(staff_qualifications_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)

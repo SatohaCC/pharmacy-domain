@@ -11,7 +11,7 @@ from app.application.foundation.errors import ApplicationNotFoundError, Applicat
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import StaffRelationInput, StaffRelationView
 from app.application.staff.ports import StaffRelationsUnitOfWork, StaffRelationsUnitOfWorkFactory
-from app.application.staff.service import _require_admin, _require_staff
+from app.application.staff.service import _require_admin, _require_staff, _require_vendor
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -100,12 +100,16 @@ class StaffRelationsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str
+        self, actor_id: str, tenant_id: str, staff_id: str, *, vendor: bool = False
     ) -> Iterator[tuple[StaffRelationsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = self._recorded_now()
-                actor = _require_admin(uow, actor_id, tenant_id, now)
+                actor = (
+                    _require_vendor(uow, actor_id, now)
+                    if vendor
+                    else _require_admin(uow, actor_id, tenant_id, now)
+                )
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
         except DomainError as exc:
@@ -120,12 +124,31 @@ class StaffRelationsService:
         recorded_as_of: datetime | None,
     ) -> tuple[StaffRelationView, ...]:
         """有効日と記録時点の両方を満たす所属・配属を返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
+        return self._list(actor_id, tenant_id, staff_id, as_of, recorded_as_of, vendor=False)
+
+    def list_vendor_assignments(
+        self, actor_id: str, tenant_id: str, staff_id: str, as_of: date
+    ) -> tuple[StaffRelationView, ...]:
+        """選択された法人のスタッフの店舗配属だけを返す。"""
+        return self._list(actor_id, tenant_id, staff_id, as_of, None, vendor=True)
+
+    def _list(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+        *,
+        vendor: bool,
+    ) -> tuple[StaffRelationView, ...]:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (uow, staff, _, _):
             cutoff = AwareDatetime(recorded_as_of) if recorded_as_of is not None else None
             return tuple(
                 _view(relation, audit)
                 for relation, audit in uow.relations.latest(staff.id, cutoff)
                 if relation.period.contains(as_of)
+                and (not vendor or relation.store_id is not None)
                 and (
                     relation.store_id is None
                     or any(
@@ -141,7 +164,31 @@ class StaffRelationsService:
         self, actor_id: str, tenant_id: str, staff_id: str, data: StaffRelationInput
     ) -> StaffRelationView:
         """初回の所属または店舗配属を登録する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        return self._add(actor_id, tenant_id, staff_id, data, vendor=False)
+
+    def add_vendor_assignment(
+        self, actor_id: str, tenant_id: str, staff_id: str, data: StaffRelationInput
+    ) -> StaffRelationView:
+        """ベンダーが法人のスタッフを店舗に配属する。"""
+        if data.store_id is None:
+            raise ApplicationValidationError("配属先の店舗が必要です。")
+        return self._add(actor_id, tenant_id, staff_id, data, vendor=True)
+
+    def _add(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        data: StaffRelationInput,
+        *,
+        vendor: bool,
+    ) -> StaffRelationView:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             relation = _new_revision(self._ids.new_id(), staff.id, data, now)
             ownership = _require_ownership(uow, staff, relation)
             _, stamp = _revisions_for_write(uow, staff.id, self._recorded_now(ownership))

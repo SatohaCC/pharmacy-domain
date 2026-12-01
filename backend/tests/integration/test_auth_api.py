@@ -16,8 +16,10 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from app.application.store.contracts import RegisterStoreInput
 from app.cli.bootstrap_vendor_admin import main as cli_main
 from app.domain.auth.value_objects import TokenType
+from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer
 from app.main import create_app
@@ -532,3 +534,110 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         assert db.execute(
             "SELECT granted_by FROM auth_role_assignments WHERE user_id = ?", (user_id,)
         ).fetchone() == (actor_id,)
+
+
+@pytest.mark.parametrize("issuer_role", ["vendor_admin", "vendor_member"])
+def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
+    vendor_auth_db: Path, issuer_role: str
+) -> None:
+    app = create_app(Settings(database_path=str(vendor_auth_db)))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+    password = "TenantAdmin123!"
+    profile = {"family_name": "佐藤", "given_name": "花子", "password": password}
+    today = datetime.now(JAPAN_TIME).date()
+    with TestClient(app, headers=csrf) as vendor, TestClient(app, headers=csrf) as tenant:
+        login = vendor.post(
+            "/api/auth/login",
+            json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
+        )
+        assert login.status_code == 200
+        if issuer_role == "vendor_member":
+            member = vendor.post(
+                "/api/vendor/users",
+                json={
+                    "email": "member@example.com",
+                    "password": "VendorMember123!",
+                    "display_name": "ベンダー担当者",
+                    "roles": ["vendor_member"],
+                },
+            )
+            assert member.status_code == 201, member.text
+            login = vendor.post(
+                "/api/auth/login",
+                json={"email": "member@example.com", "password": "VendorMember123!"},
+            )
+            assert login.status_code == 200
+        actor_id = login.json()["user"]["id"]
+        corporations = []
+        for name in ("開設者A", "開設者B"):
+            corporation = vendor.post(
+                "/api/corporations",
+                json={"category": "individual", "name": name, "representative_name": name},
+            )
+            assert corporation.status_code == 201, corporation.text
+            corporations.append(corporation.json()["id"])
+        owner, other = corporations
+        staff_url = f"/api/vendor/corporations/{owner}/staff"
+        bootstrap = vendor.post(
+            f"/api/vendor/corporations/{owner}/initial-admin",
+            json={**profile, "email": "admin@test.example"},
+        )
+        assert bootstrap.status_code == 201, bootstrap.text
+        staff = vendor.post(
+            staff_url, json={**profile, "email": "staff@test.example", "role": "clerk"}
+        )
+        assert staff.status_code == 201, staff.text
+        staff_id = staff.json()["id"]
+        assert staff.json() in vendor.get(staff_url).json()
+        assert vendor.get(f"/api/vendor/corporations/{other}/staff").json() == []
+
+        stores = app.state.store_commands
+        first = stores.register_store(RegisterStoreInput("本店", owner, effective_from=today)).id
+        second = stores.register_store(RegisterStoreInput("支店", owner, effective_from=today)).id
+        foreign = stores.register_store(
+            RegisterStoreInput("別法人", other, effective_from=today)
+        ).id
+        path = f"{staff_url}/{staff_id}/assignments"
+        query = {"as_of": today.isoformat()}
+        body = {
+            "kind": "assignment",
+            "category": "support",
+            "role": "受付",
+            "store_id": first,
+            "valid_from": today.isoformat(),
+        }
+
+        assert tenant.post(path, json=body).status_code == 401
+        assert (
+            vendor.post(
+                f"/api/vendor/corporations/{other}/staff/{staff_id}/assignments", json=body
+            ).status_code
+            == 404
+        )
+        assert vendor.post(path, json={**body, "store_id": foreign}).status_code == 422
+        assert (
+            vendor.post(
+                path, json={**body, "valid_from": (today - timedelta(days=1)).isoformat()}
+            ).status_code
+            == 422
+        )
+        for store_id in (first, second):
+            saved = vendor.post(path, json={**body, "store_id": store_id})
+            assert saved.status_code == 201, saved.text
+            assert saved.json()["recorded_by"] == actor_id
+        assigned = vendor.get(path, params=query)
+        assert assigned.status_code == 200, assigned.text
+        assert {item["store_id"] for item in assigned.json()} == {first, second}
+
+        staff_login = tenant.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": owner,
+                "email": "staff@test.example",
+                "password": password,
+            },
+        )
+        assert staff_login.status_code == 200
+        assert tenant.post(path, json=body).status_code == 403
+        assert tenant.get(f"/api/tenant/stores/{first}/schedule").status_code == 403

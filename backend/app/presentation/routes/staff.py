@@ -126,6 +126,14 @@ _Vendor = Annotated[AuthPrincipal, Depends(require_vendor_user)]
 vendor_router = APIRouter(prefix="/api/vendor/corporations", tags=["staff"])
 
 
+@vendor_router.get("/{corporation_id}/staff")
+def list_vendor_staff(
+    corporation_id: str, actor: _Vendor, service: _Service
+) -> tuple[StaffView, ...]:
+    """ベンダーが選択した法人のスタッフ一覧を返す。"""
+    return service.list_vendor_staff(actor.user_id, corporation_id)
+
+
 @vendor_router.post(
     "/{corporation_id}/staff",
     status_code=status.HTTP_201_CREATED,

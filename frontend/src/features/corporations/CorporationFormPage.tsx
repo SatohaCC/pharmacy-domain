@@ -18,6 +18,7 @@ import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { type TabItem, Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { CorporationHistoryPanel } from "./CorporationHistoryPanel";
+import { CorporationStoreAssignments } from "./CorporationStoreAssignments";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
 import { CorporationUserRegistration } from "./CorporationUserRegistration";
 import type {
@@ -679,6 +680,17 @@ export function CorporationFormPage({
                 key={initialCorporation.id}
                 corporationId={initialCorporation.id}
                 corporationName={initialCorporation.name}
+              />
+            ),
+          },
+          {
+            value: "staff-assignments",
+            label: "店舗配属",
+            content: (
+              <CorporationStoreAssignments
+                key={`${currentUser.id}:${initialCorporation.id}`}
+                corporationId={initialCorporation.id}
+                userId={currentUser.id}
               />
             ),
           },

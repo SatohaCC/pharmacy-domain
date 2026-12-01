@@ -130,6 +130,15 @@ class StaffService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
+    def list_vendor_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]:
+        """ベンダーが選択した法人のスタッフを取得する。"""
+        try:
+            with self._uow() as uow:
+                _require_vendor(uow, actor_id, AwareDatetime(self._clock.now()))
+                return tuple(map(_view, uow.staff.list_for(CorporationId.parse(tenant_id))))
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
     def register(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
         """スタッフと有効なアカウントをまとめて発行する。"""
         return self._register(actor_id, tenant_id, data, source="tenant")
