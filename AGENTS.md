@@ -4,6 +4,7 @@
 
 - コメント・docstring: [.agents/rules/coding-style.md](.agents/rules/coding-style.md)
 - Backend: [.agents/rules/backend-architecture.md](.agents/rules/backend-architecture.md)
+- 認可・テナント分離・機密データ・ドメイン不変条件: [.agents/rules/security-by-design.md](.agents/rules/security-by-design.md)
 - Frontend の依存方向（`frontend/src/app/`・`frontend/src/features/` を含む）と共有 UI: [.agents/rules/frontend-shared-ui.md](.agents/rules/frontend-shared-ui.md)
 - Frontend の App Router・レイアウト契約・URL 状態同期（`frontend/src/app/`・`frontend/src/features/`）: [.agents/rules/frontend-app-router.md](.agents/rules/frontend-app-router.md)
 

@@ -25,6 +25,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - **適用すべきリポジトリ規約**:
   - コメント・docstring が日本語か: [コーディング規約](../../../rules/coding-style.md)
   - Backend の責務分離・設定一元化: [Backend 設計ルール](../../../rules/backend-architecture.md)
+  - 認可・テナント境界・機密データ・ドメイン不変条件に関わる差分: [セキュアバイデザイン規約](../../../rules/security-by-design.md)と [secure-by-design-ddd-review](../../secure-by-design-ddd-review/SKILL.md) をコードレビューの入力に追加する。
   - Frontend 共有 UI の移植性・StyleX 分離: [Frontend 共有 UI ルール](../../../rules/frontend-shared-ui.md)
   - Frontend のレイアウト契約・URL 状態同期: [Frontend App Router ルール](../../../rules/frontend-app-router.md)
 
