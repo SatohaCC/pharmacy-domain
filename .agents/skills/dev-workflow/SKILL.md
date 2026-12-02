@@ -18,10 +18,8 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | --- | --- | --- |
 | Issue の参照・要約・進捗確認 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | — |
 | Issue の下書き・起票・分割 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（テンプレート・ラベル基準） |
-| 要求の聞き取り・仕様化・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
-| QA 観点での要求精査・受入条件（`AC-01` 形式）化 | [qa-requirements-refiner](../qa-requirements-refiner/SKILL.md) | 既存の正本・仕様 |
-| 受入条件からのテスト観点・仕様・ケース設計 | [qa-test-designer](../qa-test-designer/SKILL.md) → [test-design](../test-design/SKILL.md) | 対象の受入条件（`AC-*`）・リスク・未決事項 |
-| 単体・統合・ブラウザテストの設計・レビュー | [test-design](../test-design/SKILL.md) | [検証手順](references/verification.md) |
+| 要求分析・仕様化・受入条件の精査・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
+| 受入条件からのケース設計、単体・統合・ブラウザテストの追加・修正・レビュー | [test-design](../test-design/SKILL.md) | 担当の受入条件・リスク・未決事項、[検証手順](references/verification.md) |
 | E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | [検証手順](references/verification.md) |
 | 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
@@ -31,29 +29,31 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 ## 着手から PR 提出まで（標準開発フロー）
 
 1. **機能追加・変更の要求を分析する。**
-   - [requirements-management](../requirements-management/SKILL.md) を使い、既存仕様や依頼をもとに、目的、対象の利用者と範囲、制約、受入条件、未決事項を整理する。
-   - 曖昧さの解消や品質リスク・観測可能な受入条件（`AC-01` 形式）への落とし込みが必要な場合は、[qa-requirements-refiner](../qa-requirements-refiner/SKILL.md) を併用する。
+   - [requirements-management](../requirements-management/SKILL.md) を使い、既存仕様や依頼をもとに、目的、対象の利用者と範囲、制約、品質リスク、観測可能な受入条件（既存 ID または `AC-01` 形式）、未決事項を整理する。
    - 認可・テナント境界・機密データ・ドメイン不変条件に関わる変更では、下の選択表に従い、要求分析と設計の段階から許可・拒否時の結果を受入条件にする。
    - 既存の合意を使い、実装範囲や受入条件を左右する未決事項は、影響する作業の着手前に確認する。
 2. **Issue を用意し、作業単位を決める。**
    - [github-issue-workflow](../github-issue-workflow/SKILL.md) に [プロジェクト固有手順](references/project-context.md) のテンプレート・ラベル基準を組み合わせて適用する。
    - 既存 Issue を含め、各作業単位を個別に検証・レビューできるか確認する。作業が一単位なら Issue 一件を再利用または起票する。複数なら親 Issue に全体の目的と受入条件を記し、各サブ Issue を再利用または起票して親に紐付ける。正本となる仕様があれば参照先を付ける。
-   - 複数に分割する場合は、サブ Issue の起票または再利用と親子の紐付けを GitHub 上で確認した時点で作業を止める。親 Issue と各サブ Issue の URL、対象範囲、受入条件を提示し、着手するサブ Issue の承認をユーザーに求める。明示的な承認を受けたサブ Issue についてのみ工程 3 へ進む。既存のサブ Issue を指定して着手を依頼された場合は、その依頼を当該 Issue の着手承認とする。
-3. **作業単位ごとに調査・設計・実装する。**
+   - 担当する受入条件 ID を各作業単位に割り当てる。親 Issue を作った場合は、GitHub 上で親子関係と参照先を確認する。
+3. **着手前に受入条件とテストケース案を確認する。**
+   - [test-design](../test-design/SKILL.md) を使い、担当する受入条件からケース案または確認操作を選ぶ。各ケースを受入条件 ID に対応付け、前提、操作、期待結果、検証レベルを Issue またはリンク先に残す。セキュリティに関わる変更では、該当する許可・拒否、不変条件、拒否時の非開示や保存状態も確認対象にする。
+   - 未決事項と影響する条件を記録し、確定済み条件のケース設計を進める。小規模な変更は対象 Issue に受入条件と短い確認手順を記載すればよい。
+   - 複数に分けた場合は、GitHub 上の親子関係とケース案を確認したうえで、親子 Issue の URL、対象範囲、受入条件、ケース案を提示し、着手するサブ Issue の承認をユーザーに求める。承認済みのサブ Issue を実装する。既存のサブ Issue を指定した着手依頼は、当該 Issue の着手承認とする。
+4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の規約・技術 Skill 選択表」から該当する規約と技術 Skill だけを読み、担当の完了条件に沿って進める。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
-4. **テストを設計し、作業に合わせて検証する。**
-   - 変更目的に合う検証方針を「作業に合わせた検証」と [検証手順](references/verification.md) から選ぶ。
-   - テストを設計・追加・修正するときは [test-design](../test-design/SKILL.md) を使い、対象 Issue の受入条件から検証ケースを選ぶ（受入条件から網羅的に分解する場合は先に [qa-test-designer](../qa-test-designer/SKILL.md) を使う）。サブ Issue では親 Issue や正本を参照し、担当範囲の条件を使う。
+5. **担当の条件に沿って検証する。**
+   - 着手前に選んだケースと確認操作を「作業に合わせた検証」および [検証手順](references/verification.md) に沿って実行する。検証経路やケースを変更したときは、受入条件への対応と理由を記録する。
    - ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) と [検証手順](references/verification.md) を使う。
-5. **コミット前レビュー・リンター化判断・コミットを行う。**
+6. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - [code-review](../code-review/SKILL.md) を起動し、ステージ済み差分（`git diff --cached`）と共に対象 Issue・担当受入条件・検証結果と未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を渡す。
    - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表の規約とレビュー Skill をコードレビューの入力に追加する。
    - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
-6. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
+7. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
    - 分割した場合はサブ Issue 一件につき PR を一件ずつ提出する。作業が一単位なら Issue 一件と PR 一件で完結させる。同じ作業単位のオープンな PR があれば更新する。
    - 具体的な PR 提出・ベースブランチ・Stacked PR 同期・`gh pr edit` フォールバック・CI 確認の手順は [プロジェクト固有手順](references/project-context.md) に従う。
    - 提出後や追加 push 後にレビュー指摘が見つかった場合や、既存 PR のレビュー対応を依頼された場合は、[github-pr-review-response](../github-pr-review-response/SKILL.md) を使い、各指摘の返信確認まで進める。
@@ -89,4 +89,4 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 
 既存の規約と依頼されたレビュー手順に従う。モジュール間の契約を変える場合は、受け渡すデータの型と各モジュールの責務を先に決める。関連箇所から確認範囲を広げ、テスト出力は失敗箇所と結果の要約を読む。既存の検証を優先し、再現や回帰検出に不足があれば補う。UI・API・スクリプトの実行経路に合う検証を選ぶときは [検証手順](references/verification.md) を読む。
 
-結果は受入条件ごとに、実行した操作またはコマンド、観測結果、未確認の範囲とその理由を必要な分だけ示す。作業を引き継ぐ場合は、依頼と制約、確認済みの証拠、次の一手を残す。提出結果には対象 Issue と対応する PR の URL をペアで示す。分割した場合は、親 Issue の URL も添える。
+結果は受入条件 ID ごとに、対応するケース、実行した操作またはコマンド、観測結果、未確認の範囲とその理由を必要な分だけ示す。作業を引き継ぐ場合は、依頼と制約、確認済みの証拠、次の一手を残す。提出結果には対象 Issue と対応する PR の URL をペアで示す。分割した場合は、親 Issue の URL も添える。
