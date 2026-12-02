@@ -68,9 +68,10 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | 認可・テナント境界・機密データ・ドメイン不変条件 | [セキュアバイデザイン規約](../../rules/security-by-design.md) | [secure-by-design-ddd-review](../secure-by-design-ddd-review/SKILL.md) |
 | `backend/`（設計・層境界・FastAPI・DDD） | [Backend 設計ルール](../../rules/backend-architecture.md) | [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) |
 | `frontend/`（基本ルール・依存方向・App Router） | [Frontend 作業ルール](../../../frontend/AGENTS.md), [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md), [Frontend App Router ルール](../../rules/frontend-app-router.md) | — |
-| `frontend/`（表示とロジックの分離・Hook・Effect） | 上記 `frontend/` 規約 | [react-presentational-container](../react-presentational-container/SKILL.md), [react-hooks-pattern](../react-hooks-pattern/SKILL.md), [react-you-might-not-need-an-effect](../react-you-might-not-need-an-effect/SKILL.md) |
-| `frontend/`（スタイル・M3・UI 部品・Web 標準・A11y） | [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md) | [stylex](../stylex/SKILL.md), [material-design-3](../material-design-3/SKILL.md), [modern-web-guidance](../modern-web-guidance/SKILL.md), [ui-sdk](../ui-sdk/SKILL.md), [web-design-guidelines](../web-design-guidelines/SKILL.md) |
-| `frontend/`（性能・構成・View Transition・Vercel・文書） | — | 依頼内容に応じて [vercel-react-best-practices](../vercel-react-best-practices/SKILL.md), [vercel-composition-patterns](../vercel-composition-patterns/SKILL.md), [vercel-react-view-transitions](../vercel-react-view-transitions/SKILL.md), [vercel-optimize](../vercel-optimize/SKILL.md), [deploy-to-vercel](../deploy-to-vercel/SKILL.md), [vercel-cli-with-tokens](../vercel-cli-with-tokens/SKILL.md), [writing-guidelines](../writing-guidelines/SKILL.md) |
+| `frontend/`（部品選定・StyleX 診断・Web 標準・A11y・性能） | 上記 `frontend/` 規約。[フロントエンド作業の資料](references/frontend.md) の該当項目を参照 | — |
+| Material Design 3 の設計・実装・レビュー | [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md) | [material-design-3](../material-design-3/SKILL.md) |
+| Vercel へのデプロイ | — | [deploy-to-vercel](../deploy-to-vercel/SKILL.md), [vercel-cli-with-tokens](../vercel-cli-with-tokens/SKILL.md) |
+| 文書の文体レビュー | [文体レビューの参照先](references/frontend.md#文体レビュー) | — |
 
 ## 合意済みの要求が変わるとき
 
