@@ -33,6 +33,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 1. **機能追加・変更の要求を分析する。**
    - [requirements-management](../requirements-management/SKILL.md) を使い、既存仕様や依頼をもとに、目的、対象の利用者と範囲、制約、受入条件、未決事項を整理する。
    - 曖昧さの解消や品質リスク・観測可能な受入条件（`AC-01` 形式）への落とし込みが必要な場合は、[qa-requirements-refiner](../qa-requirements-refiner/SKILL.md) を併用する。
+   - 認可・テナント境界・機密データ・ドメイン不変条件に関わる変更では、下の選択表に従い、要求分析と設計の段階から許可・拒否時の結果を受入条件にする。
    - 既存の合意を使い、実装範囲や受入条件を左右する未決事項は、影響する作業の着手前に確認する。
 2. **Issue を用意し、作業単位を決める。**
    - [github-issue-workflow](../github-issue-workflow/SKILL.md) に [プロジェクト固有手順](references/project-context.md) のテンプレート・ラベル基準を組み合わせて適用する。
@@ -49,6 +50,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 5. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - [code-review](../code-review/SKILL.md) を起動し、ステージ済み差分（`git diff --cached`）と共に対象 Issue・担当受入条件・検証結果と未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を渡す。
+   - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表の規約とレビュー Skill をコードレビューの入力に追加する。
    - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
 6. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
@@ -63,6 +65,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | 対象領域・論点 | 読む規約（プロジェクト固有） | 呼び出す技術 Skill |
 | --- | --- | --- |
 | 全般（コメント・docstring） | [コーディング規約](../../rules/coding-style.md) | — |
+| 認可・テナント境界・機密データ・ドメイン不変条件 | [セキュアバイデザイン規約](../../rules/security-by-design.md) | [secure-by-design-ddd-review](../secure-by-design-ddd-review/SKILL.md) |
 | `backend/`（設計・層境界・FastAPI・DDD） | [Backend 設計ルール](../../rules/backend-architecture.md) | [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) |
 | `frontend/`（基本ルール・依存方向・App Router） | [Frontend 作業ルール](../../../frontend/AGENTS.md), [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md), [Frontend App Router ルール](../../rules/frontend-app-router.md) | — |
 | `frontend/`（表示とロジックの分離・Hook・Effect） | 上記 `frontend/` 規約 | [react-presentational-container](../react-presentational-container/SKILL.md), [react-hooks-pattern](../react-hooks-pattern/SKILL.md), [react-you-might-not-need-an-effect](../react-you-might-not-need-an-effect/SKILL.md) |
