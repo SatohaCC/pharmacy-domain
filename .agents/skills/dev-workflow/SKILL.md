@@ -70,7 +70,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | `frontend/`（基本ルール・依存方向・App Router） | [Frontend 作業ルール](../../../frontend/AGENTS.md), [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md), [Frontend App Router ルール](../../rules/frontend-app-router.md) | — |
 | `frontend/`（部品選定・StyleX 診断・Web 標準・A11y・性能） | 上記 `frontend/` 規約。[フロントエンド作業の資料](references/frontend.md) の該当項目を参照 | — |
 | Material Design 3 の設計・実装・レビュー | [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md) | [material-design-3](../material-design-3/SKILL.md) |
-| Vercel へのデプロイ | — | [deploy-to-vercel](../deploy-to-vercel/SKILL.md), [vercel-cli-with-tokens](../vercel-cli-with-tokens/SKILL.md) |
+| Vercel へのデプロイ（対話認証・トークン認証） | — | [deploy-to-vercel](../deploy-to-vercel/SKILL.md) |
 | 文書の文体レビュー | [文体レビューの参照先](references/frontend.md#文体レビュー) | — |
 
 ## 合意済みの要求が変わるとき
