@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { AUTH_LAST_REFRESH_KEY } from "./api";
 import { LoginContainer } from "./LoginContainer";
 import { VendorUsersContainer } from "./VendorUsersContainer";
 
@@ -30,8 +31,72 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    globalThis.localStorage.removeItem(AUTH_LAST_REFRESH_KEY);
     replaceMock.mockReset();
     pushMock.mockReset();
+  });
+
+  it.each([
+    { user: sampleAdmin, redirects: ["/vendor/corporations"] },
+    {
+      user: {
+        ...sampleAdmin,
+        affiliation_type: "tenant",
+        tenant_id: "tenant-1",
+        roles: ["pharmacist"],
+      },
+      redirects: [],
+    },
+  ])(
+    "認証確認中はフォームを表示せず、$user.affiliation_type の確認結果に応じて表示を切り替える",
+    async ({ user, redirects }) => {
+      const response = Promise.withResolvers<Response>();
+      vi.spyOn(globalThis, "fetch").mockReturnValue(response.promise);
+
+      render(
+        <QueryProvider>
+          <LoginContainer />
+        </QueryProvider>,
+      );
+
+      const loginHeading = { name: "システムベンダーログイン" };
+      expect(screen.queryByRole("heading", loginHeading)).not.toBeInTheDocument();
+      response.resolve(Response.json(user));
+
+      await waitFor(() => {
+        expect(replaceMock.mock.calls.flat()).toEqual(redirects);
+        expect(Boolean(screen.queryByRole("heading", loginHeading))).toBe(redirects.length === 0);
+      });
+    },
+  );
+
+  it("アクセストークンの更新中もフォームを表示せず、更新後に法人管理画面へ遷移する", async () => {
+    const refresh = Promise.withResolvers<Response>();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(Response.json(sampleAdmin));
+
+    render(
+      <QueryProvider>
+        <LoginContainer />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/auth/refresh", expect.anything()));
+    const loginHeading = { name: "システムベンダーログイン" };
+    expect(screen.queryByRole("heading", loginHeading)).not.toBeInTheDocument();
+    refresh.resolve(
+      Response.json({
+        user: sampleAdmin,
+        access_token_expires_in_seconds: 1800,
+        refresh_token_expires_in_seconds: 28800,
+      }),
+    );
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/vendor/corporations"));
+    expect(screen.queryByRole("heading", loginHeading)).not.toBeInTheDocument();
   });
 
   it("キャッシュ済みユーザーがあっても /api/auth/me 再取得が401なら /login へ遷移し戻らない", async () => {

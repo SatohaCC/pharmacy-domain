@@ -10,6 +10,8 @@ export interface AppQueryOptions<TData> {
   initialData?: TData;
   retainPreviousData?: boolean;
   retry?: boolean | number;
+  refetchOnWindowFocus?: boolean;
+  refetchOnReconnect?: boolean;
 }
 
 /** React Query の useQuery をラップし、初回読込・再取得・構造化エラーを提供する。 */
@@ -20,12 +22,16 @@ export function useAppQuery<TData>({
   initialData,
   retainPreviousData,
   retry,
+  refetchOnWindowFocus,
+  refetchOnReconnect,
 }: AppQueryOptions<TData>) {
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey,
     queryFn: ({ signal }) => queryFn({ signal }),
     enabled,
     ...(retry !== undefined ? { retry } : {}),
+    ...(refetchOnWindowFocus !== undefined ? { refetchOnWindowFocus } : {}),
+    ...(refetchOnReconnect !== undefined ? { refetchOnReconnect } : {}),
     ...(retainPreviousData ? { placeholderData: keepPreviousData } : {}),
     ...(initialData !== undefined ? { initialData } : {}),
   });
@@ -41,6 +47,7 @@ export function useAppQuery<TData>({
     errorMessage: normalizedError ? normalizedError.message : null,
     isLoading,
     isFetching,
+    isPaused,
     refetch: stableRefetch,
   };
 }

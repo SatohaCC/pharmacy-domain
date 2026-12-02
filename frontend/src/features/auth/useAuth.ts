@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
-import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { type AppQueryOptions, useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { useRemoveQueries } from "@/shared/lib/query/useRemoveQueries";
 import {
   createVendorUser,
@@ -21,11 +21,14 @@ export const authKeys = {
 };
 
 /** 現在ログイン中のユーザー情報を取得する（認証失効時はキャッシュを隠蔽する）。 */
-export function useCurrentAuthUser() {
+export function useCurrentAuthUser(
+  options: Pick<AppQueryOptions<unknown>, "refetchOnWindowFocus" | "refetchOnReconnect"> = {},
+) {
   const query = useAppQuery({
     queryKey: authKeys.me,
     queryFn: ({ signal }) => fetchCurrentAuthUser(signal),
     retry: false,
+    ...options,
   });
   const isAuthError = isAuthenticationError(query.error);
 
