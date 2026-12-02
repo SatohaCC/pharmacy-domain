@@ -53,6 +53,7 @@ class StaffPort(Protocol):
     ) -> StaffView: ...
 
     def list_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
+    def list_vendor_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
     def register_vendor_staff(
         self, actor_id: str, tenant_id: str, data: RegisterStaffInput
     ) -> StaffView: ...
@@ -90,6 +91,14 @@ class StaffRelationView:
 
 class StaffRelationsPort(Protocol):
     """スタッフの所属契約と店舗配属を操作する。"""
+
+    def list_vendor_assignments(
+        self, actor_id: str, tenant_id: str, staff_id: str, as_of: date
+    ) -> tuple[StaffRelationView, ...]: ...
+
+    def add_vendor_assignment(
+        self, actor_id: str, tenant_id: str, staff_id: str, data: StaffRelationInput
+    ) -> StaffRelationView: ...
 
     def list_relations(
         self,

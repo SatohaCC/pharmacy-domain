@@ -80,6 +80,58 @@ export function registerVendorStaff(
   });
 }
 
+export function fetchVendorStaff(corporationId: string, signal: AbortSignal) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/staff", {
+    method: "get",
+    params: { corporation_id: corporationId },
+    signal,
+    parse: (data) => parseZodResponse(staffListSchema, data),
+  });
+}
+
+const assignmentSchema = z.object({
+  id: z.string(),
+  store_id: z.string(),
+  category: z.string(),
+  role: z.string(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+});
+
+const assignmentPath = "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments";
+export type VendorAssignmentRequest = components["schemas"]["StaffAssignmentRequest"];
+
+export function fetchVendorAssignments(
+  corporationId: string,
+  staffId: string,
+  asOf: string,
+  signal: AbortSignal,
+) {
+  return authApiRequest(assignmentPath, {
+    method: "get",
+    params: { corporation_id: corporationId, staff_id: staffId },
+    query: { as_of: asOf },
+    signal,
+    parse: (data) => parseZodResponse(z.array(assignmentSchema), data),
+  });
+}
+
+export function registerVendorAssignment(
+  corporationId: string,
+  staffId: string,
+  body: VendorAssignmentRequest,
+) {
+  return authApiRequest(assignmentPath, {
+    method: "post",
+    params: { corporation_id: corporationId, staff_id: staffId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(assignmentSchema, data),
+  });
+}
+
 const appointmentStoreSchema = z.object({ id: z.string(), name: z.string() });
 const appointmentSchema = z.object({
   id: z.string(),
