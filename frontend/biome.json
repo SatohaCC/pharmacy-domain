@@ -82,15 +82,23 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
+                "paths": {
+                  "next": {}
+                },
                 "patterns": [
                   {
                     "group": [
-                      "@/features/*",
-                      "@/app/*",
-                      "@/shared/components/*",
-                      "@/shared/lib/*",
+                      "@/features",
+                      "@/features/**",
+                      "@/app",
+                      "@/app/**",
+                      "@/shared/components",
+                      "@/shared/components/**",
+                      "@/shared/lib",
+                      "@/shared/lib/**",
                       "@tanstack/react-query",
-                      "next/*"
+                      "@tanstack/react-query/**",
+                      "next/**"
                     ],
                     "message": "shared/ui must stay portable and Props-driven."
                   }
@@ -109,16 +117,24 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
+                "paths": {
+                  "next": {}
+                },
                 "patterns": [
                   {
                     "group": [
-                      "@/features/*",
-                      "@/app/*",
-                      "@/shared/lib/*",
-                      "@/shared/ui/internal/*",
-                      "@ui-sdk/*",
+                      "@/features",
+                      "@/features/**",
+                      "@/app",
+                      "@/app/**",
+                      "@/shared/lib",
+                      "@/shared/lib/**",
+                      "@/shared/ui/internal",
+                      "@/shared/ui/internal/**",
+                      "@ui-sdk/**",
                       "@tanstack/react-query",
-                      "next/*"
+                      "@tanstack/react-query/**",
+                      "next/**"
                     ],
                     "message": "shared/components must compose shared/ui only and stay Props-driven."
                   }
@@ -139,7 +155,13 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@ui-sdk/*", "@tanstack/react-query", "@/shared/ui/internal/*"],
+                    "group": [
+                      "@ui-sdk/**",
+                      "@tanstack/react-query",
+                      "@tanstack/react-query/**",
+                      "@/shared/ui/internal",
+                      "@/shared/ui/internal/**"
+                    ],
                     "message": "Import UI primitives from @/shared/ui and non-UI library adapters from @/shared/lib."
                   }
                 ]

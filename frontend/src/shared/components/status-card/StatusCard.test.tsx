@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createAgent } from "@ui-sdk/react/agent";
 import { describe, expect, it, vi } from "vitest";
+import { createAgent } from "@/shared/ui/agent.test-utils";
 import { StatusCard } from "./StatusCard";
 
 const agent = createAgent();

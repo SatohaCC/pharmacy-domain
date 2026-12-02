@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { createAgent } from "@ui-sdk/react/agent";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { createAgent } from "./agent.test-utils";
 import { Button } from "./button/Button";
 import { Checkbox } from "./checkbox/Checkbox";
 import { Dialog, DialogCloseButton } from "./dialog/Dialog";
