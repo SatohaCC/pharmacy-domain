@@ -13,6 +13,7 @@ from app.application.staff.contracts import (
     StaffProfileInput,
     StaffRole,
     StaffView,
+    VendorStaffRole,
 )
 from app.application.store.contracts import ListStoresQuery, StoreQueryPort
 from app.presentation.dependencies import (
@@ -48,6 +49,12 @@ class StaffRegistrationRequest(InitialTenantAdminRequest):
     """法人管理者が発行するスタッフの初回情報。"""
 
     role: StaffRole
+
+
+class VendorStaffRegistrationRequest(InitialTenantAdminRequest):
+    """ベンダーが発行する一般の法人ユーザーの初回情報。"""
+
+    role: VendorStaffRole
 
 
 def _service(request: Request) -> StaffPort:
@@ -117,6 +124,25 @@ def deactivate_staff(staff_id: str, actor: _Admin, service: _Service) -> StaffVi
 
 _Vendor = Annotated[AuthPrincipal, Depends(require_vendor_user)]
 vendor_router = APIRouter(prefix="/api/vendor/corporations", tags=["staff"])
+
+
+@vendor_router.post(
+    "/{corporation_id}/staff",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+def register_vendor_staff(
+    corporation_id: str, body: VendorStaffRegistrationRequest, actor: _Vendor, service: _Service
+) -> StaffView:
+    """ベンダーが薬剤師または事務のスタッフとアカウントを発行する。"""
+    return service.register_vendor_staff(
+        actor.user_id,
+        corporation_id,
+        RegisterStaffInput(
+            body.to_input(), body.email, body.password.get_secret_value(), body.role
+        ),
+    )
 
 
 @vendor_router.post(

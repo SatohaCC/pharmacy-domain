@@ -19,7 +19,7 @@ import { type TabItem, Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { CorporationHistoryPanel } from "./CorporationHistoryPanel";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
-import { InitialTenantAdminForm } from "./InitialTenantAdminForm";
+import { CorporationUserRegistration } from "./CorporationUserRegistration";
 import type {
   Corporation,
   CorporationCategory,
@@ -675,7 +675,7 @@ export function CorporationFormPage({
             label: "ユーザー管理",
             keepMounted: true,
             content: (
-              <InitialTenantAdminForm
+              <CorporationUserRegistration
                 key={initialCorporation.id}
                 corporationId={initialCorporation.id}
                 corporationName={initialCorporation.name}
