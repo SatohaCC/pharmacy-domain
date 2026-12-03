@@ -774,7 +774,9 @@ test.describe
         await lookup.getByLabel("基準日").fill("2026-06-01");
         await lookup.getByLabel("記録時点（日本時間）").fill("2025-01-01T09:00");
         await lookup.getByRole("button", { name: "時点照会" }).click();
-        await expect(page.getByRole("alert")).toBeVisible();
+        await expect(
+          page.getByRole("tabpanel", { name: "時点照会" }).getByRole("alert"),
+        ).toBeVisible();
         await lookup.getByLabel("記録時点（日本時間）").fill("2099-01-01T09:00");
         const temporalOperator = page.waitForResponse((response) => {
           const url = new URL(response.url());
