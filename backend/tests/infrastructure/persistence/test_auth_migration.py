@@ -135,7 +135,10 @@ def test_migration_0023_to_0024_migrates_tenant_email_to_login_id_and_allows_nul
                     ":pw_hash, '2026-11-26T00:00:00+00:00', '2026-11-26T00:00:00+00:00'), "
                     "('t1', 'Legacy.Admin@Example.COM', '法人管理者', 'tenant', 'corp-1', "
                     "'active', :pw_hash, '2026-11-26T00:01:00+00:00', "
-                    "'2026-11-26T00:01:00+00:00')"
+                    "'2026-11-26T00:01:00+00:00'), "
+                    "('t_bang', 'Alice!billing@Example.COM', '経理担当', 'tenant', 'corp-1', "
+                    "'active', :pw_hash, '2026-11-26T00:01:30+00:00', "
+                    "'2026-11-26T00:01:30+00:00')"
                 ),
                 {"pw_hash": password_hash},
             )
@@ -169,6 +172,7 @@ def test_migration_0023_to_0024_migrates_tenant_email_to_login_id_and_allows_nul
             )
             assert [(u["id"], u["email"], u["login_id"]) for u in users] == [
                 ("t1", "Legacy.Admin@Example.COM", "legacy.admin@example.com"),
+                ("t_bang", "Alice!billing@Example.COM", "alice!billing@example.com"),
                 ("v1", "vendor@example.com", None),
             ]
             # 移行後は email=NULL の法人ユーザーを login_id 付きで追加できる。
@@ -200,3 +204,16 @@ def test_migration_0023_to_0024_migrates_tenant_email_to_login_id_and_allows_nul
         assert res.status_code == 200, res.text
         assert res.json()["user"]["id"] == "t1"
         assert res.json()["user"]["login_id"] == "legacy.admin@example.com"
+
+        bang_res = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": "corp-1",
+                "login_id": "alice!billing@example.com",
+                "password": password,
+            },
+        )
+        assert bang_res.status_code == 200, bang_res.text
+        assert bang_res.json()["user"]["id"] == "t_bang"
+        assert bang_res.json()["user"]["login_id"] == "alice!billing@example.com"

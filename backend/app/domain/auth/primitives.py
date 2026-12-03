@@ -9,7 +9,7 @@ from app.domain.foundation.primitives import MaskedPiiString, NonEmptyString
 
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_LOGIN_ID_PATTERN = re.compile(r"^[a-z0-9._@+-]+$")
+_LOGIN_ID_PATTERN = re.compile(r"^[a-z0-9._@+!#$%&'*=?^`{|}~-]+$")
 _SHA256_HEX_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _ASCII_SYMBOL_CHARS = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
@@ -69,7 +69,7 @@ class UserLoginId(MaskedPiiString):
             )
         if not _LOGIN_ID_PATTERN.fullmatch(self.value):
             raise DomainValidationError(
-                "ユーザーIDは小文字英数字と記号（._@+-）のみ使用できます。",
+                "ユーザーIDに使用できない文字が含まれています（空白や / などは不可）。",
                 code="INVALID_USER_LOGIN_ID",
             )
 

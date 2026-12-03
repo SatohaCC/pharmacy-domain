@@ -41,9 +41,11 @@ def test_user_email_rejects_invalid_formats(raw: str) -> None:
 def test_user_login_id_normalizes_and_masks() -> None:
     emp_id = UserLoginId.parse("  EMP-001_a+b  ")
     mail_id = UserLoginId.parse("  Staff.User@Example.COM  ")
+    legacy_mail_id = UserLoginId.parse("  Alice!billing@Example.COM  ")
 
     assert emp_id.value == "emp-001_a+b"
     assert mail_id.value == "staff.user@example.com"
+    assert legacy_mail_id.value == "alice!billing@example.com"
     assert str(emp_id) == "***"
     assert repr(emp_id) == "UserLoginId('***')"
 
