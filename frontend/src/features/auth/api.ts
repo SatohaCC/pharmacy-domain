@@ -8,7 +8,6 @@ import {
 } from "@/shared/lib/api/apiClient";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
-  type AffiliationType,
   type AuthSession,
   type AuthUser,
   type AuthUserList,
@@ -115,12 +114,20 @@ export async function authApiRequest<P extends ApiPath, M extends ApiMethodForPa
   }
 }
 
-export function loginAuthUser(input: {
-  email: string;
-  password: string;
-  scope_type?: AffiliationType;
-  tenant_id?: string | null;
-}): Promise<AuthSession> {
+export type AuthLoginPayload =
+  | {
+      scope_type?: "vendor";
+      email: string;
+      password: string;
+    }
+  | {
+      scope_type: "tenant";
+      tenant_id: string;
+      login_id: string;
+      password: string;
+    };
+
+export function loginAuthUser(input: AuthLoginPayload): Promise<AuthSession> {
   return apiRequest("/api/auth/login", {
     method: "post",
     headers: CSRF_HEADERS,

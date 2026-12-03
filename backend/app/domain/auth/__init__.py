@@ -11,6 +11,7 @@ from app.domain.auth.exceptions import (
     AuthUserNotFoundError,
     BootstrapAdminAlreadyExistsError,
     DuplicateUserEmailError,
+    DuplicateUserLoginIdError,
     InsufficientRoleError,
     InvalidCredentialsError,
     RefreshSessionInvalidError,
@@ -29,6 +30,7 @@ from app.domain.auth.primitives import (
     TokenHash,
     UserDisplayName,
     UserEmail,
+    UserLoginId,
 )
 from app.domain.auth.repositories import (
     AuthUserRepository,
@@ -51,6 +53,7 @@ __all__ = [
     "AuthUserRepository",
     "BootstrapAdminAlreadyExistsError",
     "DuplicateUserEmailError",
+    "DuplicateUserLoginIdError",
     "InsufficientRoleError",
     "InvalidCredentialsError",
     "PasswordHash",
@@ -73,5 +76,6 @@ __all__ = [
     "UserDisplayName",
     "UserEmail",
     "UserId",
+    "UserLoginId",
     "UserStatus",
 ]

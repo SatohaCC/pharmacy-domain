@@ -20,6 +20,7 @@ def to_auth_login_input(payload: AuthLoginRequest) -> AuthLoginInput:
     """ログイン DTO をユースケース入力へ変換する。"""
     return AuthLoginInput(
         email=payload.email,
+        login_id=payload.login_id,
         password=payload.password.get_secret_value(),
         scope_type=payload.scope_type,
         tenant_id=payload.tenant_id,
@@ -41,6 +42,7 @@ def to_auth_user_response(view: AuthUserView) -> AuthUserResponse:
     return AuthUserResponse(
         id=view.id,
         email=view.email,
+        login_id=view.login_id,
         display_name=view.display_name,
         affiliation_type=view.affiliation_type,
         tenant_id=view.tenant_id,

@@ -99,7 +99,7 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
     expect(screen.queryByRole("heading", loginHeading)).not.toBeInTheDocument();
   });
 
-  it("キャッシュ済みユーザーがあっても /api/auth/me 再取得が401なら /login へ遷移し戻らない", async () => {
+  it("キャッシュ済みユーザーがあっても /api/auth/me 再取得が401なら /vendor/login へ遷移し戻らない", async () => {
     let meCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -138,7 +138,7 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
     );
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/login");
+      expect(replaceMock).toHaveBeenCalledWith("/vendor/login");
     });
     sharedTree.unmount();
 
@@ -154,7 +154,7 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
     expect(replaceMock).not.toHaveBeenCalledWith("/vendor/corporations");
   });
 
-  it("503 のような一過性エラー時はキャッシュ済みユーザーで画面を維持し /login へ遷移しない", async () => {
+  it("503 のような一過性エラー時はキャッシュ済みユーザーで画面を維持し /vendor/login へ遷移しない", async () => {
     let meCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -188,6 +188,6 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
       expect(meCalls).toBeGreaterThanOrEqual(2);
     });
     expect(screen.getByRole("heading", { name: "ベンダーアカウント管理" })).toBeVisible();
-    expect(replaceMock).not.toHaveBeenCalledWith("/login");
+    expect(replaceMock).not.toHaveBeenCalledWith("/vendor/login");
   });
 });

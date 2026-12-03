@@ -3669,7 +3669,8 @@ export interface components {
       name: string;
     };
     AuthLoginRequest: {
-      email: string;
+      email?: string | null;
+      login_id?: string | null;
       password: string;
       scope_type?: "vendor" | "tenant";
       tenant_id?: string | null;
@@ -3687,8 +3688,9 @@ export interface components {
       affiliation_type: "vendor" | "tenant";
       created_at: string;
       display_name: string;
-      email: string;
+      email: string | null;
       id: string;
+      login_id?: string | null;
       roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin" | "pharmacist" | "clerk">;
       status: "active" | "disabled";
       tenant_id: string | null;
@@ -3928,9 +3930,10 @@ export interface components {
     };
     InitialTenantAdminRequest: {
       contact?: string | null;
-      email: string;
+      email?: string | null;
       family_name: string;
       given_name: string;
+      login_id: string;
       password: string;
     };
     InsuranceDesignationItem: {
@@ -4123,9 +4126,10 @@ export interface components {
     };
     StaffRegistrationRequest: {
       contact?: string | null;
-      email: string;
+      email?: string | null;
       family_name: string;
       given_name: string;
+      login_id: string;
       password: string;
       role: components["schemas"]["StaffRole"];
     };
@@ -4442,9 +4446,10 @@ export interface components {
     };
     VendorStaffRegistrationRequest: {
       contact?: string | null;
-      email: string;
+      email?: string | null;
       family_name: string;
       given_name: string;
+      login_id: string;
       password: string;
       role: components["schemas"]["VendorStaffRole"];
     };

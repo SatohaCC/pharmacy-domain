@@ -47,7 +47,8 @@ export function VendorConsoleHeader({
           </div>
           <div {...stylex.props(s.metaRow)}>
             <p {...stylex.props(s.subText)}>
-              ログイン中: {currentUser.display_name}（{currentUser.email}）
+              ログイン中: {currentUser.display_name}（
+              {currentUser.email ?? currentUser.login_id ?? currentUser.id}）
             </p>
             {currentUser.roles.map((role) => (
               <Badge key={role} tone={role === "vendor_admin" ? "success" : "neutral"}>

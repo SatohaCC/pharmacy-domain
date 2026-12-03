@@ -120,7 +120,8 @@ auth_users_table = Table(
     "auth_users",
     metadata,
     Column("id", Text, primary_key=True, nullable=False),
-    Column("email", Text, nullable=False),
+    Column("email", Text, nullable=True),
+    Column("login_id", Text, nullable=True),
     Column("display_name", Text, nullable=False),
     Column("affiliation_type", Text, nullable=False),
     Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=True),
@@ -131,8 +132,9 @@ auth_users_table = Table(
     Column("updated_at", Text, nullable=False),
     CheckConstraint("affiliation_type IN ('vendor', 'tenant')"),
     CheckConstraint(
-        "(affiliation_type = 'vendor' AND tenant_id IS NULL) OR "
-        "(affiliation_type = 'tenant' AND tenant_id IS NOT NULL)"
+        "(affiliation_type = 'vendor' AND tenant_id IS NULL AND "
+        "email IS NOT NULL AND login_id IS NULL) OR "
+        "(affiliation_type = 'tenant' AND tenant_id IS NOT NULL AND login_id IS NOT NULL)"
     ),
     CheckConstraint("status IN ('active', 'disabled')"),
 )
@@ -146,9 +148,9 @@ Index(
     postgresql_where=sa.text("affiliation_type = 'vendor'"),
 )
 Index(
-    "uq_auth_users_tenant_email",
+    "uq_auth_users_tenant_login_id",
     auth_users_table.c.tenant_id,
-    auth_users_table.c.email,
+    auth_users_table.c.login_id,
     unique=True,
     sqlite_where=sa.text("affiliation_type = 'tenant'"),
     postgresql_where=sa.text("affiliation_type = 'tenant'"),
@@ -650,5 +652,26 @@ def is_write_lock_conflict(exc: BaseException) -> bool:
 @contextmanager
 def migration_connection(engine: Engine) -> Iterator[Connection]:
     """Alembic マイグレーション実行用の接続を提供する。"""
-    with engine.begin() as connection:
-        yield connection
+    if engine.dialect.name != "sqlite":
+        with engine.begin() as connection:
+            yield connection
+        return
+
+    with engine.connect() as connection:
+        raw = connection.connection.dbapi_connection
+        if not isinstance(raw, sqlite3.Connection):
+            with connection.begin():
+                yield connection
+            return
+        # SQLite のテーブル再構築を安全に行うため、トランザクション外で FK チェックを無効化する。
+        raw.execute("PRAGMA foreign_keys=OFF")
+        try:
+            with connection.begin():
+                yield connection
+                violations = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                if violations:
+                    raise RuntimeError(
+                        f"マイグレーション後に外部キー整合性違反があります: {violations}"
+                    )
+        finally:
+            raw.execute("PRAGMA foreign_keys=ON")

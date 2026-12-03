@@ -349,11 +349,11 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
             conn.execute(
                 """
                 INSERT INTO auth_users (
-                    id, email, display_name, affiliation_type, tenant_id,
+                    id, email, login_id, display_name, affiliation_type, tenant_id,
                     status, password_hash, created_at, updated_at
                 )
-                SELECT 'tenant-user-1', 'admin@pharmacy.example.com', '薬局管理者', 'tenant', ?,
-                       status, password_hash, created_at, updated_at
+                SELECT 'tenant-user-1', NULL, 'admin@pharmacy.example.com', '薬局管理者',
+                       'tenant', ?, status, password_hash, created_at, updated_at
                 FROM auth_users WHERE email = 'admin@vendor.example.com'
                 """,
                 (corp_id,),
@@ -375,7 +375,7 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
         tenant_login = client.post(
             "/api/auth/login",
             json={
-                "email": "admin@pharmacy.example.com",
+                "login_id": "admin@pharmacy.example.com",
                 "password": "VendorAdmin123!",
                 "scope_type": "tenant",
                 "tenant_id": corp_id,

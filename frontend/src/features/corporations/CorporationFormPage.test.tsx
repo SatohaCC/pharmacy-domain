@@ -502,7 +502,7 @@ describe("ユーザー管理タブ", () => {
     await user.click(screen.getByRole("button", { name: "一般ユーザーの作成へ" }));
     await user.type(screen.getByLabelText(/名字/), "山田");
     await user.type(screen.getByLabelText(/名前/), "花子");
-    await user.type(screen.getByLabelText(/認証用メールアドレス/), "staff@example.com");
+    await user.type(screen.getByLabelText(/ユーザーID/), "staff-001");
     await user.type(screen.getByLabelText(/初期パスワード/), "InitialExample123!");
     await user.click(screen.getByRole("button", { name: "一般ユーザーを作成" }));
 
@@ -510,7 +510,8 @@ describe("ユーザー管理タブ", () => {
     expect(registerVendorStaff).toHaveBeenCalledWith(sampleCorporation.id, {
       family_name: "山田",
       given_name: "花子",
-      email: "staff@example.com",
+      login_id: "staff-001",
+      email: null,
       password: "InitialExample123!",
       role: "clerk",
     });
@@ -533,7 +534,7 @@ describe("ユーザー管理タブ", () => {
       await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));
       await user.type(screen.getByLabelText(/名字/), "山田");
       await user.type(screen.getByLabelText(/名前/), "花子");
-      await user.type(screen.getByLabelText(/認証用メールアドレス/), "admin@example.com");
+      await user.type(screen.getByLabelText(/ユーザーID/), "admin-001");
       await user.type(screen.getByLabelText(/初期パスワード/), "InitialExample123!");
       await user.click(screen.getByRole("button", { name: "初回法人管理者を発行" }));
 
@@ -541,7 +542,8 @@ describe("ユーザー管理タブ", () => {
       expect(issueInitialTenantAdmin).toHaveBeenCalledWith(sampleCorporation.id, {
         family_name: "山田",
         given_name: "花子",
-        email: "admin@example.com",
+        login_id: "admin-001",
+        email: null,
         password: "InitialExample123!",
       });
       await user.click(screen.getByRole("tab", { name: "基本情報" }));

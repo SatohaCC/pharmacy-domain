@@ -37,6 +37,9 @@ export default function HomePage() {
             構成
           </a>
           <Link href="/login" {...stylex.props(s.link)}>
+            法人ログイン
+          </Link>
+          <Link href="/vendor/login" {...stylex.props(s.link)}>
             ベンダーログイン
           </Link>
         </nav>

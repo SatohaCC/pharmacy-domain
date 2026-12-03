@@ -10,7 +10,8 @@ class AuthLoginRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=1, max_length=254)
+    email: str | None = Field(default=None, min_length=1, max_length=254)
+    login_id: str | None = Field(default=None, min_length=1, max_length=254)
     password: Secret[Annotated[str, Field(min_length=1, max_length=128)]]
     scope_type: Literal["vendor", "tenant"] = "vendor"
     tenant_id: str | None = None
@@ -38,7 +39,8 @@ class AuthUserResponse(BaseModel):
     """共通認証ユーザーレスポンス DTO。"""
 
     id: str
-    email: str
+    email: str | None
+    login_id: str | None = None
     display_name: str
     affiliation_type: Literal["vendor", "tenant"]
     tenant_id: str | None

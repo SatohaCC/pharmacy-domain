@@ -97,7 +97,7 @@ def login_auth(
     response: Response,
     commands: Annotated[AuthCommandPort, Depends(get_auth_commands)],
 ) -> AuthSessionResponse:
-    """メールアドレスとパスワードで認証し JWT Cookie を発行する。"""
+    """スコープ別の認証識別子とパスワードで認証し JWT Cookie を発行する。"""
     session = commands.login(to_auth_login_input(payload))
     _set_auth_cookies(response, session=session, secure=_is_cookie_secure(request))
     return to_auth_session_response(session)

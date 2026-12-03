@@ -7,6 +7,7 @@ from app.domain.auth.primitives import (
     TokenHash,
     UserDisplayName,
     UserEmail,
+    UserLoginId,
 )
 from app.domain.foundation.exceptions import DomainValidationError
 
@@ -35,6 +36,34 @@ def test_user_email_normalizes_and_masks() -> None:
 def test_user_email_rejects_invalid_formats(raw: str) -> None:
     with pytest.raises(DomainValidationError):
         UserEmail.parse(raw)
+
+
+def test_user_login_id_normalizes_and_masks() -> None:
+    emp_id = UserLoginId.parse("  EMP-001_a+b  ")
+    mail_id = UserLoginId.parse("  Staff.User@Example.COM  ")
+
+    assert emp_id.value == "emp-001_a+b"
+    assert mail_id.value == "staff.user@example.com"
+    assert str(emp_id) == "***"
+    assert repr(emp_id) == "UserLoginId('***')"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "   ",
+        "ab",
+        "a" * 255,
+        "user name",
+        "user\nid",
+        "日本語id",
+        "user/id",
+    ],
+)
+def test_user_login_id_rejects_invalid_formats(raw: str) -> None:
+    with pytest.raises(DomainValidationError):
+        UserLoginId.parse(raw)
 
 
 def test_user_display_name_validation() -> None:

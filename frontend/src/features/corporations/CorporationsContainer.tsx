@@ -11,7 +11,7 @@ import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles
 import type { CorporationListFilter } from "./schemas";
 import { useCorporations } from "./useCorporations";
 
-/** 導入企業（法人・個人開設者）一覧画面のコンテナ。未認証・認証失効時はキャッシュを削除して /login へ遷移する。 */
+/** 導入企業（法人・個人開設者）一覧画面のコンテナ。未認証・認証失効時はキャッシュを削除して /vendor/login へ遷移する。 */
 export function CorporationsContainer() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -22,11 +22,15 @@ export function CorporationsContainer() {
   const isVendorUser = currentUserQuery.data?.affiliation_type === "vendor";
   const corporationsQuery = useCorporations(filter, Boolean(isVendorUser));
   const logoutMutation = useAuthLogout(() => {
-    router.replace("/login");
+    router.replace("/vendor/login");
   });
 
   const noticeParam = searchParams.get("notice");
   const notice = noticeParam === "created" || noticeParam === "updated" ? noticeParam : null;
+
+  const isNonVendorUser = Boolean(
+    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
+  );
 
   const hasSessionAuthError =
     currentUserQuery.isAuthError || isAuthenticationError(corporationsQuery.error);
@@ -34,21 +38,27 @@ export function CorporationsContainer() {
   useEffect(() => {
     if (hasSessionAuthError) {
       clearAuthCache();
-      router.replace("/login");
+      router.replace("/vendor/login");
       return;
     }
-    if (!currentUserQuery.isLoading && !currentUserQuery.data) {
-      router.replace("/login");
+    if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
+      router.replace("/vendor/login");
     }
   }, [
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
     hasSessionAuthError,
+    isNonVendorUser,
     router,
   ]);
 
-  if (currentUserQuery.isLoading || hasSessionAuthError || !currentUserQuery.data) {
+  if (
+    currentUserQuery.isLoading ||
+    hasSessionAuthError ||
+    !currentUserQuery.data ||
+    isNonVendorUser
+  ) {
     return (
       <div {...stylex.props(s.loadingBox)}>
         <Spinner size="lg" label="認証状態を確認中…" showLabel />

@@ -1,3 +1,5 @@
+import sqlite3
+
 from alembic import context
 from sqlalchemy.engine import Connection
 
@@ -12,6 +14,23 @@ from app.infrastructure.persistence.database import (
 
 def run_with_connection(connection: Connection) -> None:
     """既存接続を使ってマイグレーションを実行する。"""
+    if connection.dialect.name == "sqlite" and not connection.in_transaction():
+        raw = connection.connection.dbapi_connection
+        if isinstance(raw, sqlite3.Connection):
+            raw.execute("PRAGMA foreign_keys=OFF")
+            try:
+                context.configure(connection=connection, target_metadata=metadata)
+                with context.begin_transaction():
+                    context.run_migrations()
+                    violations = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                    if violations:
+                        raise RuntimeError(
+                            f"マイグレーション後に外部キー整合性違反があります: {violations}"
+                        )
+            finally:
+                raw.execute("PRAGMA foreign_keys=ON")
+            return
+
     context.configure(connection=connection, target_metadata=metadata)
     with context.begin_transaction():
         context.run_migrations()

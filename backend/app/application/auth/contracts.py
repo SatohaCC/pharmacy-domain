@@ -21,7 +21,7 @@ class AuthUserView:
     """外部公開用の共通認証ユーザー表現。"""
 
     id: str
-    email: str
+    email: str | None
     display_name: str
     affiliation_type: AffiliationTypeLiteral
     tenant_id: str | None
@@ -29,6 +29,7 @@ class AuthUserView:
     status: UserStatusLiteral
     created_at: datetime
     updated_at: datetime
+    login_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,11 +37,12 @@ class AuthPrincipal:
     """アクセストークン検証済みの認証主体情報。"""
 
     user_id: str
-    email: str
+    email: str | None
     display_name: str
     scope_type: AffiliationTypeLiteral
     tenant_id: str | None
     roles: tuple[RoleNameLiteral, ...]
+    login_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -67,8 +69,9 @@ class BootstrapVendorAdminInput:
 class AuthLoginInput:
     """共通ログインコマンド入力。"""
 
-    email: str
     password: str
+    email: str | None = None
+    login_id: str | None = None
     scope_type: AffiliationTypeLiteral = "vendor"
     tenant_id: str | None = None
 
@@ -113,7 +116,7 @@ class AuthCommandPort(Protocol):
         ...
 
     def login(self, input_data: AuthLoginInput) -> AuthSessionView:
-        """メールアドレスとパスワードで認証し JWT セッションを発行する。"""
+        """認証識別子とパスワードで認証し JWT セッションを発行する。"""
         ...
 
     def refresh(self, input_data: RefreshAuthSessionInput) -> AuthSessionView:

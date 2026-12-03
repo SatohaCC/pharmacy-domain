@@ -17,7 +17,7 @@ import {
 import { VendorUsersWorkspace } from "./VendorUsersWorkspace";
 import { vendorUsersWorkspaceStyles as s } from "./VendorUsersWorkspace.styles";
 
-/** ベンダーアカウント管理画面のコンテナ。未認証・認証失効時はキャッシュを削除して /login へ遷移する。 */
+/** ベンダーアカウント管理画面のコンテナ。未認証・認証失効時はキャッシュを削除して /vendor/login へ遷移する。 */
 export function VendorUsersContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
@@ -26,13 +26,17 @@ export function VendorUsersContainer() {
   const usersQuery = useVendorUsers(isAdmin);
   const createUserMutation = useCreateVendorUser();
   const logoutMutation = useAuthLogout(() => {
-    router.replace("/login");
+    router.replace("/vendor/login");
   });
 
   const [lastIssuedUser, setLastIssuedUser] = useState<{
     user: AuthUser;
     initialPassword: string;
   } | null>(null);
+
+  const isNonVendorUser = Boolean(
+    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
+  );
 
   const hasSessionAuthError =
     currentUserQuery.isAuthError ||
@@ -42,21 +46,27 @@ export function VendorUsersContainer() {
   useEffect(() => {
     if (hasSessionAuthError) {
       clearAuthCache();
-      router.replace("/login");
+      router.replace("/vendor/login");
       return;
     }
-    if (!currentUserQuery.isLoading && !currentUserQuery.data) {
-      router.replace("/login");
+    if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
+      router.replace("/vendor/login");
     }
   }, [
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
     hasSessionAuthError,
+    isNonVendorUser,
     router,
   ]);
 
-  if (currentUserQuery.isLoading || hasSessionAuthError || !currentUserQuery.data) {
+  if (
+    currentUserQuery.isLoading ||
+    hasSessionAuthError ||
+    !currentUserQuery.data ||
+    isNonVendorUser
+  ) {
     return (
       <div {...stylex.props(s.loadingBox)}>
         <Spinner size="lg" label="認証状態を確認中…" showLabel />

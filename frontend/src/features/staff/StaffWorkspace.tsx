@@ -1,8 +1,9 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import type { FormEvent } from "react";
-import { useAuthLogin, useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect } from "react";
+import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
@@ -71,47 +72,6 @@ function ProfileFields({ staff }: { staff?: Staff }) {
   );
 }
 
-function TenantLogin({ onSuccess }: { onSuccess: () => void }) {
-  const login = useAuthLogin(onSuccess);
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    login.mutate({
-      scope_type: "tenant",
-      tenant_id: value(form, "tenant_id").trim(),
-      email: value(form, "email").trim(),
-      password: value(form, "password"),
-    });
-  }
-  return (
-    <form aria-label="法人ログイン" onSubmit={handleSubmit} {...stylex.props(s.form)}>
-      {login.errorMessage && <Alert tone="error">{login.errorMessage}</Alert>}
-      <TextField name="tenant_id" label="法人ID" required />
-      <TextField
-        name="email"
-        label="認証用メールアドレス"
-        style={formFieldWidths.email}
-        type="email"
-        autoComplete="username"
-        required
-      />
-      <TextField
-        name="password"
-        label="パスワード"
-        style={formFieldWidths.name}
-        type="password"
-        autoComplete="current-password"
-        required
-      />
-      <div>
-        <Button type="submit" disabled={login.isPending}>
-          ログイン
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 function staffKey(tenantId: string) {
   return ["auth", "staff", tenantId] as const;
 }
@@ -127,9 +87,11 @@ function StaffRegistrationForm({ tenantId }: { tenantId: string }) {
     const form = new FormData(target);
     const role = value(form, "role");
     if (role !== "clerk" && role !== "pharmacist" && role !== "tenant_admin") return;
+    const email = value(form, "email").trim();
     const body: StaffRegistration = {
       ...profile(form),
-      email: value(form, "email").trim(),
+      login_id: value(form, "login_id").trim(),
+      email: email || null,
       password: value(form, "password"),
       role,
     };
@@ -143,13 +105,21 @@ function StaffRegistrationForm({ tenantId }: { tenantId: string }) {
       {create.data && <Alert tone="success">スタッフを登録しました。</Alert>}
       <ProfileFields />
       <TextField
+        name="login_id"
+        label="ユーザーID"
+        style={formFieldWidths.email}
+        autoComplete="off"
+        maxLength={254}
+        description="小文字英数字と記号（._@+-）3文字以上。登録後に変更できません。"
+        required
+      />
+      <TextField
         name="email"
-        label="認証用メールアドレス"
+        label="メールアドレス（任意）"
         style={formFieldWidths.email}
         type="email"
         autoComplete="off"
         maxLength={254}
-        required
       />
       <TextField
         name="password"
@@ -260,14 +230,32 @@ function TenantStaff({ tenantId, userId }: { tenantId: string; userId: string })
 }
 
 export function StaffWorkspace() {
+  const router = useRouter();
+  const clearAuthCache = useClearAuthCache();
   const session = useCurrentAuthUser();
-  const logout = useAuthLogout(() => session.refetch());
+  const logout = useAuthLogout(() => router.replace("/login"));
   const user = session.data;
+  const requiresTenantLogin =
+    session.isAuthError ||
+    Boolean(user && user.affiliation_type !== "tenant") ||
+    (!session.isLoading && !session.error && !user);
+
+  useEffect(() => {
+    if (session.isAuthError) {
+      clearAuthCache();
+      router.replace("/login?next=%2Ftenant%2Fstaff");
+      return;
+    }
+    if (requiresTenantLogin) {
+      router.replace("/login?next=%2Ftenant%2Fstaff");
+    }
+  }, [clearAuthCache, requiresTenantLogin, router, session.isAuthError]);
+
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
       <header {...stylex.props(s.header)}>
         <h1>スタッフ管理</h1>
-        {user && (
+        {user && user.affiliation_type === "tenant" && (
           <Button
             type="button"
             variant="outlined"
@@ -279,12 +267,10 @@ export function StaffWorkspace() {
         )}
       </header>
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-      {session.isAuthError ? (
-        <TenantLogin onSuccess={() => session.refetch()} />
+      {requiresTenantLogin ? (
+        <p role="status">ログイン画面に移動中…</p>
       ) : user ? (
-        user.affiliation_type === "tenant" &&
-        user.tenant_id &&
-        user.roles.includes("tenant_admin") ? (
+        user.tenant_id && user.roles.includes("tenant_admin") ? (
           <TenantStaff key={user.id} tenantId={user.tenant_id} userId={user.id} />
         ) : (
           <Alert tone="info">スタッフ管理には法人管理者権限が必要です。</Alert>

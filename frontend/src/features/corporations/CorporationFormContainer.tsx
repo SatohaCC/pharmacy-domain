@@ -29,7 +29,7 @@ export type CorporationFormContainerProps =
   | { mode: "create" }
   | { mode: "edit"; corporationId: string };
 
-/** 企業の登録・編集・状態管理画面のコンテナ。未認証・認証失効時は /login へ遷移する。 */
+/** 企業の登録・編集・状態管理画面のコンテナ。未認証・認証失効時は /vendor/login へ遷移する。 */
 export function CorporationFormContainer(props: CorporationFormContainerProps) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
@@ -66,8 +66,12 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
   const changeStatusMutation = useChangeCorporationStatus();
   const changeUsageStatusMutation = useChangeCorporationUsageStatus();
   const logoutMutation = useAuthLogout(() => {
-    router.replace("/login");
+    router.replace("/vendor/login");
   });
+
+  const isNonVendorUser = Boolean(
+    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
+  );
 
   const hasSessionAuthError =
     currentUserQuery.isAuthError ||
@@ -83,21 +87,27 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
   useEffect(() => {
     if (hasSessionAuthError) {
       clearAuthCache();
-      router.replace("/login");
+      router.replace("/vendor/login");
       return;
     }
-    if (!currentUserQuery.isLoading && !currentUserQuery.data) {
-      router.replace("/login");
+    if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
+      router.replace("/vendor/login");
     }
   }, [
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
     hasSessionAuthError,
+    isNonVendorUser,
     router,
   ]);
 
-  if (currentUserQuery.isLoading || hasSessionAuthError || !currentUserQuery.data) {
+  if (
+    currentUserQuery.isLoading ||
+    hasSessionAuthError ||
+    !currentUserQuery.data ||
+    isNonVendorUser
+  ) {
     return (
       <div {...stylex.props(s.loadingBox)}>
         <Spinner size="lg" label="認証状態を確認中…" showLabel />

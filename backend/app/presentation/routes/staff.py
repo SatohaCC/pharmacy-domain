@@ -41,7 +41,8 @@ class StaffProfileRequest(BaseModel):
 class InitialTenantAdminRequest(StaffProfileRequest):
     """スタッフとアカウントの初回発行情報。"""
 
-    email: str = Field(min_length=3, max_length=254)
+    login_id: str = Field(min_length=3, max_length=254)
+    email: str | None = Field(default=None, max_length=254)
     password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
 
 
@@ -103,7 +104,11 @@ def register_staff(body: StaffRegistrationRequest, actor: _Admin, service: _Serv
         actor.user_id,
         _tenant(actor),
         RegisterStaffInput(
-            body.to_input(), body.email, body.password.get_secret_value(), body.role
+            body.to_input(),
+            body.login_id,
+            body.password.get_secret_value(),
+            body.role,
+            email=body.email,
         ),
     )
 
@@ -148,7 +153,11 @@ def register_vendor_staff(
         actor.user_id,
         corporation_id,
         RegisterStaffInput(
-            body.to_input(), body.email, body.password.get_secret_value(), body.role
+            body.to_input(),
+            body.login_id,
+            body.password.get_secret_value(),
+            body.role,
+            email=body.email,
         ),
     )
 
@@ -167,6 +176,10 @@ def bootstrap_tenant_admin(
         actor.user_id,
         corporation_id,
         RegisterStaffInput(
-            body.to_input(), body.email, body.password.get_secret_value(), "tenant_admin"
+            body.to_input(),
+            body.login_id,
+            body.password.get_secret_value(),
+            "tenant_admin",
+            email=body.email,
         ),
     )

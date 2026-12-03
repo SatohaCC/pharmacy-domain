@@ -9,6 +9,7 @@ from app.domain.foundation.primitives import MaskedPiiString, NonEmptyString
 
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_LOGIN_ID_PATTERN = re.compile(r"^[a-z0-9._@+-]+$")
 _SHA256_HEX_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _ASCII_SYMBOL_CHARS = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
@@ -46,6 +47,39 @@ class UserEmail(MaskedPiiString):
             raise DomainValidationError(
                 "メールアドレスは文字列である必要があります。",
                 code="INVALID_USER_EMAIL",
+            )
+        return cls(raw.strip().lower())
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class UserLoginId(MaskedPiiString):
+    """小文字正規化と形式検証を行う法人ログイン用ユーザーID（3〜254文字）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "ユーザーIDに制御文字を含めることはできません。",
+                code="INVALID_USER_LOGIN_ID",
+            )
+        if not (3 <= len(self.value) <= 254):
+            raise DomainValidationError(
+                "ユーザーIDは 3 文字以上 254 文字以内で入力してください。",
+                code="INVALID_USER_LOGIN_ID",
+            )
+        if not _LOGIN_ID_PATTERN.fullmatch(self.value):
+            raise DomainValidationError(
+                "ユーザーIDは小文字英数字と記号（._@+-）のみ使用できます。",
+                code="INVALID_USER_LOGIN_ID",
+            )
+
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        """前後空白を除去し小文字正規化してログイン用ユーザーIDを生成する。"""
+        if not isinstance(raw, str):
+            raise DomainValidationError(
+                "ユーザーIDは文字列である必要があります。",
+                code="INVALID_USER_LOGIN_ID",
             )
         return cls(raw.strip().lower())
 

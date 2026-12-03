@@ -102,7 +102,10 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
     ),
     "INVALID_CREDENTIALS": ErrorPresentationSpec(
         title="ログインできませんでした",
-        how_to_fix="メールアドレスとパスワードをご確認のうえ、もう一度お試しください。",
+        how_to_fix=(
+            "入力した識別情報（メールアドレス、または法人ID・ユーザーID）と"
+            "パスワードをご確認のうえ、もう一度お試しください。"
+        ),
         actions=_INPUT_ACTIONS,
     ),
     "AUTH_TOKEN_EXPIRED": ErrorPresentationSpec(
@@ -128,6 +131,11 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
     "DUPLICATE_USER_EMAIL": ErrorPresentationSpec(
         title="アカウントを発行できませんでした",
         how_to_fix="入力したメールアドレスは既に登録されています。別のメールアドレスを指定してください。",
+        actions=_INPUT_ACTIONS,
+    ),
+    "DUPLICATE_USER_LOGIN_ID": ErrorPresentationSpec(
+        title="アカウントを発行できませんでした",
+        how_to_fix="入力したユーザーIDは既に登録されています。別のユーザーIDを指定してください。",
         actions=_INPUT_ACTIONS,
     ),
     "VENDOR_ADMIN_REQUIRED": ErrorPresentationSpec(

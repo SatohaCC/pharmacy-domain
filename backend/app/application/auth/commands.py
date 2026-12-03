@@ -48,14 +48,14 @@ from app.domain.auth.identifiers import (
     TenantId,
     UserId,
 )
-from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName, TokenType
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 
 _ACCESS_TOKEN_TTL_SECONDS = ACCESS_TOKEN_TTL_MINUTES * 60
 _REFRESH_TOKEN_TTL_SECONDS = REFRESH_TOKEN_TTL_MINUTES * 60
-_INVALID_CREDENTIALS_MESSAGE = "メールアドレスまたはパスワードが正しくありません。"
+_INVALID_CREDENTIALS_MESSAGE = "認証情報が正しくありません。"
 
 
 def _build_scope(scope_type: str, tenant_id: str | None) -> AuthScope:
@@ -141,7 +141,7 @@ class AuthCommandService:
             raise from_domain_error(exc) from exc
 
     def login(self, input_data: AuthLoginInput) -> AuthSessionView:
-        """メールアドレスとパスワードで認証し JWT セッションを発行する。"""
+        """スコープ別の認証識別子（ベンダーはメール、法人はユーザーID）で認証する。"""
         if not input_data.password:
             self._password_hasher.dummy_verify()
             raise ApplicationAuthenticationError(
@@ -151,7 +151,22 @@ class AuthCommandService:
 
         try:
             scope = _build_scope(input_data.scope_type, input_data.tenant_id)
-            email = UserEmail.parse(input_data.email)
+            if scope.scope_type == AffiliationType.VENDOR:
+                if input_data.login_id is not None or not input_data.email:
+                    raise ApplicationValidationError(
+                        _INVALID_CREDENTIALS_MESSAGE,
+                        code="INVALID_CREDENTIALS",
+                    )
+                email = UserEmail.parse(input_data.email)
+                login_id: UserLoginId | None = None
+            else:
+                if input_data.email is not None or not input_data.login_id:
+                    raise ApplicationValidationError(
+                        _INVALID_CREDENTIALS_MESSAGE,
+                        code="INVALID_CREDENTIALS",
+                    )
+                email = None
+                login_id = UserLoginId.parse(input_data.login_id)
         except (DomainValidationError, ApplicationValidationError) as exc:
             self._password_hasher.dummy_verify()
             raise ApplicationAuthenticationError(
@@ -163,8 +178,13 @@ class AuthCommandService:
         now = AwareDatetime(now_dt)
 
         with self._uow_factory() as uow:
-            user = uow.users.get_by_email_in_scope(email, scope)
-            if user is None:
+            if scope.scope_type == AffiliationType.VENDOR:
+                assert email is not None
+                user = uow.users.get_by_email_in_scope(email, scope)
+            else:
+                assert scope.tenant_id is not None and login_id is not None
+                user = uow.users.get_by_login_id_in_tenant(login_id, scope.tenant_id)
+            if user is None or user.affiliation != scope:
                 self._password_hasher.dummy_verify()
                 raise ApplicationAuthenticationError(
                     _INVALID_CREDENTIALS_MESSAGE,

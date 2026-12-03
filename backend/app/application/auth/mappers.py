@@ -28,7 +28,8 @@ def to_auth_user_view(user: User, assignments: Sequence[RoleAssignment]) -> Auth
     """User と有効ロール付与一覧を公開用 AuthUserView へ変換する。"""
     return AuthUserView(
         id=user.id.value,
-        email=user.email.value,
+        email=user.email.value if user.email is not None else None,
+        login_id=user.login_id.value if user.login_id is not None else None,
         display_name=user.display_name.value,
         affiliation_type=user.affiliation.scope_type.value,  # type: ignore[arg-type]
         tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
@@ -43,7 +44,8 @@ def to_auth_principal(user: User, assignments: Sequence[RoleAssignment]) -> Auth
     """User と最新有効ロール一覧を認証主体 AuthPrincipal へ変換する。"""
     return AuthPrincipal(
         user_id=user.id.value,
-        email=user.email.value,
+        email=user.email.value if user.email is not None else None,
+        login_id=user.login_id.value if user.login_id is not None else None,
         display_name=user.display_name.value,
         scope_type=user.affiliation.scope_type.value,  # type: ignore[arg-type]
         tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
