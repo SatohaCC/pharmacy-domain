@@ -20,27 +20,7 @@
     - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査: [.agents/skills/dev-workflow/references/project-context.md](.agents/skills/dev-workflow/references/project-context.md)
     - テスト・E2E・Storybook 検証手順: [.agents/skills/dev-workflow/references/verification.md](.agents/skills/dev-workflow/references/verification.md)
     - コミット前リンター化判断（`lint-review-hook.mts`）: [.agents/skills/dev-workflow/references/lint-review-gate.md](.agents/skills/dev-workflow/references/lint-review-gate.md)
-    - スウォーム並列運用・計測ファースト調査: [.agents/skills/dev-workflow/references/swarm-playbook.md](.agents/skills/dev-workflow/references/swarm-playbook.md)
 - 該当する依頼では、何のためにどの Skill を使うかを着手時の進捗メッセージで短く伝える。
-
-## ワーカー向け実行契約（並列作業・検証の共通ルール）
-
-- **確認不要で実行できる主要検証コマンド**:
-  - 静的検査一式: `pnpm check`
-  - テスト一式: `pnpm test`（個別: `pnpm test:backend` / `pnpm test:frontend` / `pnpm test:scripts`）
-  - ブラウザ・UI 検証: `pnpm test:e2e` / `pnpm test:storybook`
-  - `backend/` 配下の単発実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使う。
-- **並列作業時の編集境界（Ownership）**:
-  - 原則 `backend/`・`frontend/`・`scripts/` で担当を分離する。
-  - 共有ファイル（`frontend/src/shared/lib/api/schema.d.ts`、`backend/migrations/`、`package.json`、`AGENTS.md`、`.agents/`、`docs/` の正本仕様）は同時編集せず、コーディネーターの調整または `@verifier` 確認のもとで単独担当が更新する。
-- **完了報告の基準（Done means）**:
-  - 担当範囲の検証コマンドが通過していること（未実行・未確認の項目は理由付きで明示する）。
-  - すべての主張・指摘にリポジトリ相対パスと 1-based 行番号を添え、要約は 15 行以内に収めること。
-  - 並列作業や独立レビューが必要な変更は `@verifier`（[.agents/agents/verifier.md](.agents/agents/verifier.md)）の確認を通すこと。
-- **禁止事項（Never）**:
-  - `.env*` や秘密情報の編集・出力。
-  - 未計測の数値や未実行結果の推測・捏造（未計測なら「未計測」と明記する）。
-  - 担当範囲外ファイルの無断書き換え。
 
 ## 開発・Issue・PR 運用の原則
 
