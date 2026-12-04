@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -18,6 +18,7 @@ export function TenantHomeContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
   const session = useCurrentAuthUser();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
   const user = session.data;
   const requiresTenantLogin =
@@ -39,6 +40,9 @@ export function TenantHomeContainer() {
   const singleStoreId = shouldAutoRedirectSingleStore ? landing?.stores[0]?.id : undefined;
 
   useEffect(() => {
+    if (logout.isPending || isLoggingOut) {
+      return;
+    }
     if (session.isAuthError) {
       clearAuthCache();
       router.replace("/login?next=%2Ftenant");
@@ -51,7 +55,15 @@ export function TenantHomeContainer() {
     if (singleStoreId) {
       router.replace(`/tenant/stores/${singleStoreId}`);
     }
-  }, [clearAuthCache, requiresTenantLogin, router, session.isAuthError, singleStoreId]);
+  }, [
+    clearAuthCache,
+    isLoggingOut,
+    logout.isPending,
+    requiresTenantLogin,
+    router,
+    session.isAuthError,
+    singleStoreId,
+  ]);
 
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
@@ -68,7 +80,10 @@ export function TenantHomeContainer() {
               type="button"
               variant="outlined"
               disabled={logout.isPending}
-              onClick={() => logout.mutate()}
+              onClick={() => {
+                setIsLoggingOut(true);
+                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+              }}
             >
               ログアウト
             </Button>
@@ -125,7 +140,10 @@ export function TenantHomeContainer() {
                 type="button"
                 variant="outlined"
                 disabled={logout.isPending}
-                onClick={() => logout.mutate()}
+                onClick={() => {
+                  setIsLoggingOut(true);
+                  logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+                }}
               >
                 ログアウト
               </Button>

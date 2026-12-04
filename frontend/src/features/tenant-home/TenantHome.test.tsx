@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { TenantHomeContainer } from "./TenantHomeContainer";
@@ -228,5 +229,49 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       "href",
       "/tenant/stores",
     );
+  });
+
+  it("ログアウト実行時は /login?next=... への未認証リダイレクトを発火せず /login へ遷移する", async () => {
+    const user = userEvent.setup();
+    let loggedOut = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/auth/logout") && method === "POST") {
+        loggedOut = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/api/auth/me")) {
+        if (loggedOut) {
+          return Response.json({ detail: "Unauthorized" }, { status: 401 });
+        }
+        return Response.json({ ...tenantUser, roles: ["tenant_admin"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          stores: [],
+          recommended_route: "/tenant",
+          empty_state_kind: "corporation_admin_empty",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "ログアウト" }));
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/login");
+    });
+    expect(replaceMock).not.toHaveBeenCalledWith("/login?next=%2Ftenant");
   });
 });
