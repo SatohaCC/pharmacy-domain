@@ -35,6 +35,7 @@ from app.application.store.location_queries import StoreLocationQueryService
 from app.application.store.operation_commands import StoreOperationCommandService
 from app.application.store.operation_queries import StoreOperationQueryService
 from app.application.store.queries import StoreQueryService
+from app.application.tenant_access.service import TenantAccessService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
 from app.infrastructure.logging import (
@@ -87,6 +88,7 @@ from app.presentation.routes.staff_relations import vendor_router as vendor_staf
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
+from app.presentation.routes.tenant_access import router as tenant_access_router
 from app.presentation.routes.vendor_users import router as vendor_users_router
 
 APP_ENGINE_RESOURCE_NAME = "app_engine"
@@ -211,6 +213,9 @@ def create_app(
             application.state.staff_qualifications_service = StaffQualificationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.tenant_access_service = TenantAccessService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+            )
             token_hasher = Sha256TokenHasher()
             jwt_issuer = Hs256JwtTokenIssuer(
                 secret_key=resolved_settings.jwt_secret_key,
@@ -291,6 +296,7 @@ def create_app(
     application.include_router(staff_appointments_router)
     application.include_router(staff_attendance_router)
     application.include_router(staff_fte_router)
+    application.include_router(tenant_access_router)
     application.include_router(vendor_users_router)
     return application
 

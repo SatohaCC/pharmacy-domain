@@ -2,31 +2,40 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { Select } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import {
+  type AppointmentStoreOption,
   deactivateStaff,
+  fetchAppointmentStores,
+  fetchJobTitles,
+  fetchMyAccess,
   fetchStaff,
+  type JobTitle,
+  type JobTitleDefaultOperation,
   registerStaff,
   type Staff,
   type StaffProfile,
   type StaffRegistration,
+  type TenantAccountAccess,
   updateStaff,
 } from "./api";
 import { StaffAppointmentForm } from "./StaffAppointmentForm";
 import { staffStyles as s } from "./StaffWorkspace.styles";
+import { TEMPLATE_OPERATION_OPTIONS, TenantJobTitlesPanel } from "./TenantJobTitlesPanel";
+import { TenantPermissionsPanel } from "./TenantPermissionsPanel";
 
-const STAFF_ROLES = [
-  { value: "clerk", label: "事務員" },
-  { value: "pharmacist", label: "薬剤師" },
-  { value: "tenant_admin", label: "法人管理者" },
+const ADMIN_ROLE_OPTIONS = [
+  { value: "none", label: "一般・店舗管理者（個別権限で指定）" },
+  { value: "corporation_admin", label: "法人管理者" },
 ];
 
 function value(form: FormData, name: string) {
@@ -76,29 +85,75 @@ function staffKey(tenantId: string) {
   return ["auth", "staff", tenantId] as const;
 }
 
-function StaffRegistrationForm({ tenantId }: { tenantId: string }) {
+function StaffRegistrationForm({
+  tenantId,
+  jobTitles,
+  stores,
+}: {
+  tenantId: string;
+  jobTitles: readonly JobTitle[];
+  stores: readonly AppointmentStoreOption[];
+}) {
+  const [adminRole, setAdminRole] = useState<"none" | "corporation_admin">("none");
+  const [jobTitleId, setJobTitleId] = useState<string>("");
+  const [selectedOps, setSelectedOps] = useState<JobTitleDefaultOperation[]>([]);
+  const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
+
   const create = useAppMutation({
     mutationFn: registerStaff,
-    invalidateKeys: [staffKey(tenantId)],
+    invalidateKeys: [
+      staffKey(tenantId),
+      ["auth", "access", "accounts", tenantId],
+      ["auth", "access", "audit-logs", tenantId],
+    ],
   });
+
+  function handleJobTitleChange(nextId: string | null) {
+    const id = nextId ?? "";
+    setJobTitleId(id);
+    const jt = jobTitles.find((item) => item.id === id);
+    setSelectedOps(jt ? [...jt.default_operations] : []);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = event.currentTarget;
     const form = new FormData(target);
-    const role = value(form, "role");
-    if (role !== "clerk" && role !== "pharmacist" && role !== "tenant_admin") return;
     const email = value(form, "email").trim();
+    const initialPermissions: NonNullable<StaffRegistration["initial_permissions"]> = [];
+    for (const storeId of selectedStoreIds) {
+      for (const op of selectedOps) {
+        if (op !== "personal_settings_manage") {
+          initialPermissions.push({
+            operation: op,
+            target_scope: "store",
+            store_id: storeId,
+          });
+        }
+      }
+    }
+    if (selectedOps.includes("personal_settings_manage")) {
+      initialPermissions.push({
+        operation: "personal_settings_manage",
+        target_scope: "self",
+      });
+    }
+
     const body: StaffRegistration = {
       ...profile(form),
       login_id: value(form, "login_id").trim(),
       email: email || null,
       password: value(form, "password"),
-      role,
+      admin_role: adminRole,
+      job_title_id: jobTitleId || null,
+      managed_store_ids: [],
+      initial_permissions: initialPermissions,
     };
     create.mutate(body);
     const password = target.elements.namedItem("password");
     if (password instanceof HTMLInputElement) password.value = "";
   }
+
   return (
     <form aria-label="スタッフ登録" onSubmit={handleSubmit} {...stylex.props(s.form)}>
       {create.errorMessage && <Alert tone="error">{create.errorMessage}</Alert>}
@@ -131,7 +186,71 @@ function StaffRegistrationForm({ tenantId }: { tenantId: string }) {
         description="設定したパスワードは既存の安全な経路で本人に渡してください。"
         required
       />
-      <Select name="role" label="法人ロール" items={STAFF_ROLES} defaultValue="clerk" required />
+      <Select
+        name="admin_role"
+        label="管理者区分"
+        items={ADMIN_ROLE_OPTIONS}
+        value={adminRole}
+        onValueChange={(val) =>
+          setAdminRole(val === "corporation_admin" ? "corporation_admin" : "none")
+        }
+      />
+      {jobTitles.length > 0 && (
+        <Select
+          name="job_title_id"
+          label="職種"
+          items={[
+            { value: "", label: "未選択" },
+            ...jobTitles.map((jt) => ({ value: jt.id, label: jt.name })),
+          ]}
+          value={jobTitleId}
+          onValueChange={handleJobTitleChange}
+        />
+      )}
+      {stores.length > 0 && (
+        <fieldset {...stylex.props(s.fieldset)}>
+          <legend>初期権限を付与する対象店舗</legend>
+          <div {...stylex.props(s.checkboxRow)}>
+            {stores.map((store) => (
+              <Checkbox
+                key={store.id}
+                label={store.name}
+                checked={selectedStoreIds.includes(store.id)}
+                onCheckedChange={(checked) =>
+                  setSelectedStoreIds((prev) =>
+                    checked
+                      ? prev.includes(store.id)
+                        ? prev
+                        : [...prev, store.id]
+                      : prev.filter((id) => id !== store.id),
+                  )
+                }
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <fieldset {...stylex.props(s.fieldset)}>
+        <legend>初期操作権限（職種既定値から確認後に保存）</legend>
+        <div {...stylex.props(s.checkboxRow)}>
+          {TEMPLATE_OPERATION_OPTIONS.map((opt) => (
+            <Checkbox
+              key={opt.value}
+              label={opt.label}
+              checked={selectedOps.includes(opt.value)}
+              onCheckedChange={(checked) =>
+                setSelectedOps((prev) =>
+                  checked
+                    ? prev.includes(opt.value)
+                      ? prev
+                      : [...prev, opt.value]
+                    : prev.filter((item) => item !== opt.value),
+                )
+              }
+            />
+          ))}
+        </div>
+      </fieldset>
       <div>
         <Button type="submit" disabled={create.isPending}>
           スタッフを登録
@@ -152,11 +271,15 @@ function StaffRow({
 }) {
   const update = useAppMutation({
     mutationFn: (data: StaffProfile) => updateStaff(staff.id, data),
-    invalidateKeys: [staffKey(tenantId)],
+    invalidateKeys: [staffKey(tenantId), ["auth", "access", "accounts", tenantId]],
   });
   const deactivate = useAppMutation({
     mutationFn: () => deactivateStaff(staff.id),
-    invalidateKeys: [staffKey(tenantId)],
+    invalidateKeys: [
+      staffKey(tenantId),
+      ["auth", "access", "accounts", tenantId],
+      ["auth", "access", "audit-logs", tenantId],
+    ],
   });
   const busy = update.isPending || deactivate.isPending;
   const fullName = `${staff.family_name} ${staff.given_name}`;
@@ -199,32 +322,82 @@ function StaffRow({
   );
 }
 
-function TenantStaff({ tenantId, userId }: { tenantId: string; userId: string }) {
+function TenantStaff({
+  tenantId,
+  userId,
+  actorAccess,
+}: {
+  tenantId: string;
+  userId: string;
+  actorAccess: TenantAccountAccess;
+}) {
+  const isCorpAdmin = actorAccess.is_corporation_admin;
   const list = useAppQuery({
     queryKey: staffKey(tenantId),
     queryFn: ({ signal }) => fetchStaff(signal),
+    enabled: isCorpAdmin,
     retry: false,
   });
+  const jobTitles = useAppQuery({
+    queryKey: ["auth", "access", "job-titles", tenantId],
+    queryFn: ({ signal }) => fetchJobTitles(signal),
+    retry: false,
+  });
+  const stores = useAppQuery({
+    queryKey: ["auth", "staff", "appointment-stores", tenantId],
+    queryFn: ({ signal }) => fetchAppointmentStores(signal),
+    enabled: isCorpAdmin,
+    retry: false,
+  });
+
+  const resolvedStores = isCorpAdmin ? (stores.data ?? []) : actorAccess.managed_stores;
+
   return (
     <>
-      <section aria-labelledby="staff-registration-heading">
-        <h2 id="staff-registration-heading">スタッフ登録</h2>
-        <StaffRegistrationForm tenantId={tenantId} />
-      </section>
-      {list.data && <StaffAppointmentForm staff={list.data} tenantId={tenantId} />}
-      <section aria-labelledby="staff-list-heading">
-        <h2 id="staff-list-heading">スタッフ一覧</h2>
-        {list.errorMessage && <Alert tone="error">{list.errorMessage}</Alert>}
-        {list.isLoading && <p role="status">スタッフを読み込み中…</p>}
-        {!list.isFetching && list.data?.length === 0 && <p>スタッフは登録されていません。</p>}
-        {list.data && list.data.length > 0 && (
-          <ul {...stylex.props(s.list)}>
-            {list.data.map((staff) => (
-              <StaffRow key={staff.id} staff={staff} tenantId={tenantId} currentUserId={userId} />
-            ))}
-          </ul>
-        )}
-      </section>
+      {isCorpAdmin && (
+        <>
+          <section aria-labelledby="staff-registration-heading">
+            <h2 id="staff-registration-heading">スタッフ登録</h2>
+            <StaffRegistrationForm
+              tenantId={tenantId}
+              jobTitles={jobTitles.data ?? []}
+              stores={resolvedStores}
+            />
+          </section>
+          <TenantJobTitlesPanel
+            tenantId={tenantId}
+            jobTitles={jobTitles.data ?? []}
+            stores={resolvedStores}
+          />
+        </>
+      )}
+
+      <TenantPermissionsPanel
+        tenantId={tenantId}
+        actorAccess={actorAccess}
+        stores={resolvedStores}
+        storesReady={!isCorpAdmin || (stores.data !== null && !stores.errorMessage)}
+        storesErrorMessage={isCorpAdmin ? stores.errorMessage : null}
+        jobTitles={jobTitles.data ?? []}
+      />
+
+      {isCorpAdmin && list.data && <StaffAppointmentForm staff={list.data} tenantId={tenantId} />}
+
+      {isCorpAdmin && (
+        <section aria-labelledby="staff-list-heading">
+          <h2 id="staff-list-heading">スタッフ一覧</h2>
+          {list.errorMessage && <Alert tone="error">{list.errorMessage}</Alert>}
+          {list.isLoading && <p role="status">スタッフを読み込み中…</p>}
+          {!list.isFetching && list.data?.length === 0 && <p>スタッフは登録されていません。</p>}
+          {list.data && list.data.length > 0 && (
+            <ul {...stylex.props(s.list)}>
+              {list.data.map((staff) => (
+                <StaffRow key={staff.id} staff={staff} tenantId={tenantId} currentUserId={userId} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -240,6 +413,13 @@ export function StaffWorkspace() {
     Boolean(user && user.affiliation_type !== "tenant") ||
     (!session.isLoading && !session.error && !user);
 
+  const myAccess = useAppQuery({
+    queryKey: ["auth", "access", "me", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchMyAccess(signal),
+    enabled: Boolean(user && user.affiliation_type === "tenant" && user.tenant_id),
+    retry: false,
+  });
+
   useEffect(() => {
     if (session.isAuthError) {
       clearAuthCache();
@@ -254,7 +434,7 @@ export function StaffWorkspace() {
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
       <header {...stylex.props(s.header)}>
-        <h1>スタッフ管理</h1>
+        <h1>スタッフ・権限管理</h1>
         {user && user.affiliation_type === "tenant" && (
           <Button
             type="button"
@@ -270,10 +450,23 @@ export function StaffWorkspace() {
       {requiresTenantLogin ? (
         <p role="status">ログイン画面に移動中…</p>
       ) : user ? (
-        user.tenant_id && user.roles.includes("tenant_admin") ? (
-          <TenantStaff key={user.id} tenantId={user.tenant_id} userId={user.id} />
+        !user.tenant_id ? (
+          <Alert tone="info">スタッフ・権限管理には法人所属が必要です。</Alert>
+        ) : myAccess.isLoading ? (
+          <p role="status">権限情報を確認中…</p>
+        ) : myAccess.errorMessage ? (
+          <Alert tone="error">{myAccess.errorMessage}</Alert>
+        ) : myAccess.data && myAccess.data.admin_tier !== "store_user" ? (
+          <TenantStaff
+            key={user.id}
+            tenantId={user.tenant_id}
+            userId={user.id}
+            actorAccess={myAccess.data}
+          />
         ) : (
-          <Alert tone="info">スタッフ管理には法人管理者権限が必要です。</Alert>
+          <Alert tone="info">
+            スタッフ・権限管理には法人管理者または店舗管理者権限が必要です。
+          </Alert>
         )
       ) : session.errorMessage ? (
         <Alert tone="error">{session.errorMessage}</Alert>

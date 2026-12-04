@@ -85,6 +85,9 @@ function resetAuthAndCorporationTables(): void {
         "engine = create_app_engine(load_settings().effective_database_target)",
         "with engine.begin() as conn:",
         "    existing = set(inspect(conn).get_table_names())",
+        "    access_tables = ('tenant_permission_audit_logs', 'tenant_operation_permissions',",
+        "                     'tenant_store_admins', 'tenant_account_job_titles',",
+        "                     'tenant_job_titles')",
         "    store_tables = ('staff_work_revisions', 'staff_appointment_revisions',",
         "                    'staff_schedule_revocations', 'staff_schedule_grants',",
         "                    'staff_qualification_revisions', 'staff_relation_revisions',",
@@ -96,7 +99,7 @@ function resetAuthAndCorporationTables(): void {
         "    auth_tables = ('staff', 'auth_refresh_sessions', 'auth_role_assignments', 'auth_users')",
         "    corp_tables = ('corporate_relation_revisions', 'corporate_relations',",
         "                   'corporation_history', 'corporations')",
-        "    for tbl in (*store_tables, *auth_tables, *corp_tables):",
+        "    for tbl in (*access_tables, *store_tables, *auth_tables, *corp_tables):",
         "        if tbl in existing:",
         "            conn.execute(text(f'DELETE FROM {tbl}'))",
         "engine.dispose()",
@@ -902,7 +905,6 @@ test.describe
           given_name: "花子",
           login_id: "schedule-staff",
           password: tenantLogin.password,
-          role: "clerk",
         },
       });
       expect(staff.status()).toBe(201);
@@ -927,5 +929,65 @@ test.describe
       const history = await request.get(`/api/stores/${storeId}/operations`);
       expect(history.status()).toBe(200);
       expect((await history.json()).schedule.revision.recorded_by).toBe(staffInfo.user_id);
+    });
+
+    test("法人管理者が職種・既定権限を追加し、初期選択表示の確認後にスタッフの個人権限を保存できる", async ({
+      page,
+    }) => {
+      const headers = { "X-Requested-With": "XMLHttpRequest" };
+      await page.request.post("/api/auth/login", {
+        headers,
+        data: { scope_type: "vendor", email: adminEmail, password: adminPassword },
+      });
+      const brand = await page.request.post("/api/corporations/corp-a/store-brands", {
+        headers,
+        data: { name: "権限検証薬局" },
+      });
+      expect(brand.status()).toBe(201);
+      const store = await page.request.post("/api/stores", {
+        headers,
+        data: {
+          name: "検証店舗A",
+          corporation_id: "corp-a",
+          brand_id: (await brand.json()).id,
+          business_status: "open",
+        },
+      });
+      expect(store.status()).toBe(201);
+
+      await page.goto("/login");
+      const login = page.getByRole("form", { name: "法人ログイン" });
+      await login.getByLabel("法人ID").fill("corp-a");
+      await login.getByLabel("ユーザーID").fill("admin");
+      await login.locator('input[name="password"]').fill("TenantExample123!");
+      await login.getByRole("button", { name: "ログイン" }).click();
+      await page.waitForURL("**/tenant/staff");
+
+      // 初期職種（薬剤師・事務）が表示されていることを確認し、新規職種「栄養士」を追加する。
+      await expect(page.getByText(/薬剤師（既定:.*薬歴閲覧/)).toBeVisible();
+      await expect(page.getByText(/事務（既定:.*薬歴閲覧/)).toBeVisible();
+
+      const jobTitleForm = page.getByRole("form", { name: "職種追加" });
+      await jobTitleForm.getByLabel(/新規職種名/).fill("栄養士");
+      await jobTitleForm.getByRole("checkbox", { name: "個人設定変更" }).check();
+      await jobTitleForm.getByRole("button", { name: "職種を追加" }).click();
+      await expect(jobTitleForm.getByText("職種「栄養士」を追加しました。")).toBeVisible();
+
+      // スタッフ登録フォームで「栄養士」を選ぶと既定権限が初期選択表示され、店舗選択後に保存できる。
+      const staffForm = page.getByRole("form", { name: "スタッフ登録" });
+      await staffForm.getByLabel(/名字/).fill("高橋");
+      await staffForm.getByLabel(/名前/).fill("美咲");
+      await staffForm.getByLabel(/ユーザーID/).fill("dietitian-e2e");
+      await staffForm.getByLabel(/初期パスワード/).fill("TenantExample123!");
+      await staffForm.getByRole("combobox", { name: "職種" }).click();
+      await page.getByRole("option", { name: "栄養士" }).click();
+      await expect(staffForm.getByRole("checkbox", { name: "薬歴閲覧" })).toBeChecked();
+      await expect(staffForm.getByRole("checkbox", { name: "個人設定変更" })).toBeChecked();
+      await staffForm.getByRole("checkbox", { name: "検証店舗A" }).check();
+      await staffForm.getByRole("button", { name: "スタッフを登録" }).click();
+
+      await expect(staffForm.getByText("スタッフを登録しました。")).toBeVisible();
+      await expect(page.getByText(/高橋 美咲（店舗一般利用者・栄養士）/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "権限変更監査記録" })).toBeVisible();
     });
   });

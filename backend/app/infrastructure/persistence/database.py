@@ -290,10 +290,163 @@ auth_role_assignments_table = Table(
         "(scope_type = 'vendor' AND tenant_id IS NULL AND "
         "role IN ('vendor_admin', 'vendor_member')) "
         "OR (scope_type = 'tenant' AND tenant_id IS NOT NULL AND "
-        "role IN ('tenant_admin', 'pharmacist', 'clerk'))"
+        "role = 'tenant_admin')"
     ),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_auth_role_assignments_user_id", "user_id"),
+)
+
+
+tenant_job_titles_table = Table(
+    "tenant_job_titles",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("system_key", Text, nullable=True),
+    Column("default_operations", sa.JSON, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint("system_key IS NULL OR system_key IN ('pharmacist', 'clerk')"),
+    sa.UniqueConstraint("tenant_id", "name", name="uq_tenant_job_titles_name"),
+    sa.UniqueConstraint("id", "tenant_id", name="uq_tenant_job_titles_id_tenant"),
+    Index("idx_tenant_job_titles_tenant", "tenant_id"),
+)
+Index(
+    "uq_tenant_job_titles_system_key",
+    tenant_job_titles_table.c.tenant_id,
+    tenant_job_titles_table.c.system_key,
+    unique=True,
+    sqlite_where=sa.text("system_key IS NOT NULL"),
+    postgresql_where=sa.text("system_key IS NOT NULL"),
+)
+
+tenant_account_job_titles_table = Table(
+    "tenant_account_job_titles",
+    metadata,
+    Column("user_id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, nullable=False),
+    Column("job_title_id", Text, nullable=False),
+    Column("assigned_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("assigned_at", Text, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_tenant_account_job_titles_user",
+    ),
+    sa.ForeignKeyConstraint(
+        ["job_title_id", "tenant_id"],
+        ["tenant_job_titles.id", "tenant_job_titles.tenant_id"],
+        name="fk_tenant_account_job_titles_title",
+    ),
+    Index("idx_tenant_account_job_titles_job_title", "job_title_id"),
+)
+
+tenant_store_admins_table = Table(
+    "tenant_store_admins",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("user_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("granted_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("granted_at", Text, nullable=False),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("revoked_at", Text, nullable=True),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_tenant_store_admins_user",
+    ),
+    Index("idx_tenant_store_admins_user", "user_id", "revoked_at"),
+)
+Index(
+    "uq_tenant_store_admins_active",
+    tenant_store_admins_table.c.tenant_id,
+    tenant_store_admins_table.c.user_id,
+    tenant_store_admins_table.c.store_id,
+    unique=True,
+    sqlite_where=sa.text("revoked_at IS NULL"),
+    postgresql_where=sa.text("revoked_at IS NULL"),
+)
+
+tenant_operation_permissions_table = Table(
+    "tenant_operation_permissions",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("user_id", Text, nullable=False),
+    Column("operation", Text, nullable=False),
+    Column("target_scope", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("conditions", sa.JSON, nullable=False),
+    Column("granted_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("granted_at", Text, nullable=False),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("revoked_at", Text, nullable=True),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_tenant_operation_permissions_user",
+    ),
+    CheckConstraint(
+        "operation IN ('medication_history_read', 'medication_history_write', "
+        "'medication_history_confirm', 'store_settings_manage', 'personal_settings_manage')"
+    ),
+    CheckConstraint(
+        "(operation = 'personal_settings_manage' AND target_scope = 'self' AND store_id IS NULL) "
+        "OR (operation <> 'personal_settings_manage' AND target_scope = 'store' "
+        "AND store_id IS NOT NULL)"
+    ),
+    Index("idx_tenant_op_perms_user", "user_id", "revoked_at"),
+)
+Index(
+    "uq_tenant_op_perms_active_store",
+    tenant_operation_permissions_table.c.tenant_id,
+    tenant_operation_permissions_table.c.user_id,
+    tenant_operation_permissions_table.c.operation,
+    tenant_operation_permissions_table.c.store_id,
+    unique=True,
+    sqlite_where=sa.text("revoked_at IS NULL AND store_id IS NOT NULL"),
+    postgresql_where=sa.text("revoked_at IS NULL AND store_id IS NOT NULL"),
+)
+Index(
+    "uq_tenant_op_perms_active_self",
+    tenant_operation_permissions_table.c.tenant_id,
+    tenant_operation_permissions_table.c.user_id,
+    tenant_operation_permissions_table.c.operation,
+    unique=True,
+    sqlite_where=sa.text("revoked_at IS NULL AND store_id IS NULL"),
+    postgresql_where=sa.text("revoked_at IS NULL AND store_id IS NULL"),
+)
+
+tenant_permission_audit_logs_table = Table(
+    "tenant_permission_audit_logs",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("actor_user_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("target_user_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("action", Text, nullable=False),
+    Column("permission", Text, nullable=False),
+    Column("target_scope", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("conditions", sa.JSON, nullable=False),
+    Column("reason", Text, nullable=True),
+    Column("occurred_at", Text, nullable=False),
+    CheckConstraint("action IN ('grant', 'revoke')"),
+    CheckConstraint("target_scope IN ('corporation', 'store', 'self')"),
+    CheckConstraint(
+        "permission IN ('medication_history_read', 'medication_history_write', "
+        "'medication_history_confirm', 'store_settings_manage', "
+        "'personal_settings_manage', 'corporation_admin', 'store_admin')"
+    ),
+)
+Index(
+    "idx_tenant_permission_audit_logs_tenant",
+    tenant_permission_audit_logs_table.c.tenant_id,
+    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+    tenant_permission_audit_logs_table.c.id,
 )
 
 auth_refresh_sessions_table = Table(

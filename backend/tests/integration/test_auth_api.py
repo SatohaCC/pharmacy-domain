@@ -466,11 +466,9 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         assert forbidden_create.json()["code"] == "VENDOR_ADMIN_REQUIRED"
 
 
-@pytest.mark.parametrize(
-    ("issuer_role", "staff_role"), [("vendor_admin", "pharmacist"), ("vendor_member", "clerk")]
-)
+@pytest.mark.parametrize("issuer_role", ["vendor_admin", "vendor_member"])
 def test_vendor_user_issues_initial_admin_and_regular_staff(
-    vendor_auth_db: Path, issuer_role: str, staff_role: str
+    vendor_auth_db: Path, issuer_role: str
 ) -> None:
     app = create_app(Settings(database_path=str(vendor_auth_db)))
     csrf = {"X-Requested-With": "XMLHttpRequest"}
@@ -499,7 +497,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         corporation_id = corporation.json()["id"]
         url = f"/api/vendor/corporations/{corporation_id}/initial-admin"
         staff_url = f"/api/vendor/corporations/{corporation_id}/staff"
-        staff_request = {**request, "login_id": "staff-01", "role": staff_role}
+        staff_request = {**request, "login_id": "staff-01"}
         assert tenant.post(url, json=request).status_code == 401
         assert tenant.post(staff_url, json=staff_request).status_code == 401
         created_member = vendor.post(
@@ -568,7 +566,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
             },
         )
         assert staff_login.status_code == 200
-        assert staff_login.json()["user"]["roles"] == [staff_role]
+        assert staff_login.json()["user"]["roles"] == []
         assert (
             tenant.post(
                 "/api/auth/login",
@@ -642,7 +640,7 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
             json={**profile, "login_id": "admin-owner"},
         )
         assert bootstrap.status_code == 201, bootstrap.text
-        staff = vendor.post(staff_url, json={**profile, "login_id": "staff-owner", "role": "clerk"})
+        staff = vendor.post(staff_url, json={**profile, "login_id": "staff-owner"})
         assert staff.status_code == 201, staff.text
         staff_id = staff.json()["id"]
         assert staff.json() in vendor.get(staff_url).json()

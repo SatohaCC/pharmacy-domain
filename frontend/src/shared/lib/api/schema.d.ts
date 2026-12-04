@@ -2378,6 +2378,595 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/access/accounts": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["TenantAccountAccessView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}": {
+    get: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}/job-title": {
+    put: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetAccountJobTitleRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}/permissions/grant": {
+    post: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DirectPermissionRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}/permissions/revoke": {
+    post: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DirectPermissionRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}/permissions/sync": {
+    post: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SyncAccountPermissionsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/accounts/{user_id}/store-admins/{store_id}": {
+    put: {
+      parameters: {
+        path: {
+          store_id: string;
+          user_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        path: {
+          store_id: string;
+          user_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/audit-logs": {
+    get: {
+      parameters: {
+        query: {
+          limit?: number;
+          store_id?: string | null;
+          target_user_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["PermissionAuditLogView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/job-titles": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["JobTitleView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateJobTitleRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["JobTitleView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/job-titles/{job_title_id}": {
+    patch: {
+      parameters: {
+        path: {
+          job_title_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UpdateJobTitleRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["JobTitleView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/job-titles/{job_title_id}/apply-defaults": {
+    post: {
+      parameters: {
+        path: {
+          job_title_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ApplyJobTitleDefaultsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ApplyJobTitleDefaultsResult"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/me": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff": {
     get: {
       responses: {
@@ -3664,10 +4253,24 @@ export interface paths {
 
 export interface components {
   schemas: {
+    AdminRoleSelection: "corporation_admin" | "none";
+    AdminTierLiteral: "corporation_admin" | "store_admin" | "store_user";
+    ApplyJobTitleDefaultsRequest: {
+      store_ids?: Array<string>;
+      target_user_ids?: Array<string>;
+    };
+    ApplyJobTitleDefaultsResult: {
+      granted_count: number;
+      job_title_id: string;
+      revoked_count: number;
+      updated_user_ids: Array<string>;
+    };
     AppointmentStoreOption: {
       id: string;
       name: string;
     };
+    AuditActionLiteral: "grant" | "revoke";
+    AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "store_admin";
     AuthLoginRequest: {
       email?: string | null;
       login_id?: string | null;
@@ -3691,7 +4294,7 @@ export interface components {
       email: string | null;
       id: string;
       login_id?: string | null;
-      roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin" | "pharmacist" | "clerk">;
+      roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin">;
       status: "active" | "disabled";
       tenant_id: string | null;
       updated_at: string;
@@ -3845,6 +4448,10 @@ export interface components {
       span: components["schemas"]["WorkSpanRequest"];
       store_id: string;
     };
+    CreateJobTitleRequest: {
+      default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
+      name: string;
+    };
     CreateVendorUserV2Request: {
       display_name: string;
       email: string;
@@ -3854,6 +4461,26 @@ export interface components {
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
     DesignationAuditRequest: {
       evidence?: string | null;
+    };
+    DirectPermissionRequest: {
+      conditions?: {
+        [key: string]: boolean | string;
+      } | null;
+      operation: components["schemas"]["TenantOperationLiteral"];
+      store_id?: string | null;
+      target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
+    };
+    DirectPermissionView: {
+      conditions: {
+        [key: string]: boolean | string;
+      };
+      granted_at: string;
+      granted_by: string;
+      id: string;
+      operation: components["schemas"]["TenantOperationLiteral"];
+      store_id: string | null;
+      store_name: string | null;
+      target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
     };
     EndStoreBrand: {
       data: components["schemas"]["StoreBrandEndRequest"];
@@ -3965,6 +4592,19 @@ export interface components {
       valid_from: string;
       valid_to?: string | null;
     };
+    JobTitleDefaultOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "personal_settings_manage";
+    JobTitleView: {
+      created_at: string;
+      default_operations: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
+      id: string;
+      name: string;
+      system_key: "pharmacist" | "clerk" | null;
+      updated_at: string;
+    };
+    ManagedStoreSummary: {
+      id: string;
+      name: string;
+    };
     ManagingPharmacistAssessment: {
       as_of: string;
       missing: Array<"appointment" | "pharmacy_experience" | "weekly_hours" | "continuous_tenure">;
@@ -3995,6 +4635,21 @@ export interface components {
       start: string;
     };
     OpeningStatusValue: "within_business_hours" | "outside_hours" | "temporary_closure" | "holiday_rotation";
+    PermissionAuditLogView: {
+      action: components["schemas"]["AuditActionLiteral"];
+      actor_user_id: string;
+      conditions: {
+        [key: string]: boolean | string;
+      };
+      id: string;
+      occurred_at: string;
+      permission: components["schemas"]["AuditPermissionLiteral"];
+      reason: string | null;
+      store_id: string | null;
+      target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
+      target_user_id: string;
+    };
+    PermissionTargetScopeLiteral: "corporation" | "store" | "self";
     PostingConfirmationData: {
       premises_confirmed: boolean;
       topic: components["schemas"]["PostingTopicValue"];
@@ -4050,6 +4705,9 @@ export interface components {
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
+    };
+    SetAccountJobTitleRequest: {
+      job_title_id?: string | null;
     };
     StaffAppointmentInput: {
       declaration: "unreported" | "declared" | "confirmed" | null;
@@ -4119,19 +4777,30 @@ export interface components {
       net_work_seconds: string;
       store_id: string;
     };
+    StaffInitialPermissionRequest: {
+      conditions?: {
+        [key: string]: boolean | string;
+      } | null;
+      operation: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
+      store_id?: string | null;
+      target_scope: "corporation" | "store" | "self";
+    };
     StaffProfileRequest: {
       contact?: string | null;
       family_name: string;
       given_name: string;
     };
     StaffRegistrationRequest: {
+      admin_role?: components["schemas"]["AdminRoleSelection"];
       contact?: string | null;
       email?: string | null;
       family_name: string;
       given_name: string;
+      initial_permissions?: Array<components["schemas"]["StaffInitialPermissionRequest"]>;
+      job_title_id?: string | null;
       login_id: string;
+      managed_store_ids?: Array<string>;
       password: string;
-      role: components["schemas"]["StaffRole"];
     };
     StaffRelationEndRequest: {
       end_date: string;
@@ -4146,7 +4815,6 @@ export interface components {
       valid_from: string;
       valid_to: string | null;
     };
-    StaffRole: "tenant_admin" | "pharmacist" | "clerk";
     StaffView: {
       active: boolean;
       contact: string | null;
@@ -4432,6 +5100,30 @@ export interface components {
       data: components["schemas"]["StoreBrandSwitchRequest"];
       kind: "brand_switch";
     };
+    SyncAccountPermissionsRequest: {
+      permissions?: Array<components["schemas"]["DirectPermissionRequest"]>;
+      scope_store_id?: string | null;
+    };
+    TenantAccountAccessView: {
+      active: boolean;
+      admin_tier: components["schemas"]["AdminTierLiteral"];
+      family_name: string | null;
+      given_name: string | null;
+      is_corporation_admin: boolean;
+      job_title_id: string | null;
+      job_title_name: string | null;
+      login_id: string | null;
+      managed_store_ids: Array<string>;
+      managed_stores: Array<components["schemas"]["ManagedStoreSummary"]>;
+      permissions: Array<components["schemas"]["DirectPermissionView"]>;
+      staff_id: string | null;
+      user_id: string;
+    };
+    TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
+    UpdateJobTitleRequest: {
+      default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
+      name: string;
+    };
     ValidationError: {
       ctx?: Record<string, unknown>;
       input?: unknown;
@@ -4451,9 +5143,7 @@ export interface components {
       given_name: string;
       login_id: string;
       password: string;
-      role: components["schemas"]["VendorStaffRole"];
     };
-    VendorStaffRole: "pharmacist" | "clerk";
     WeeklyOpeningHoursData: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
       weekday: number;

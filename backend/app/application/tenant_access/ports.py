@@ -1,0 +1,93 @@
+"""法人アクセス管理の永続化抽象ポート。"""
+
+from collections.abc import Sequence
+from typing import Protocol
+
+from app.domain.auth.entities import User
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import (
+    JobTitle,
+    OperationPermission,
+    PermissionAuditLog,
+    StoreAdminGrant,
+)
+from app.domain.tenant_access.identifiers import JobTitleId
+from app.domain.tenant_access.value_objects import JobTitleName, TenantOperation
+
+
+class TenantAccessRepository(Protocol):
+    """職種・店舗管理者・直接操作権限・監査記録を扱う永続化抽象。"""
+
+    def list_tenant_users(self, tenant_id: TenantId) -> tuple[User, ...]: ...
+    def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
+    def store_belongs_to_tenant(self, tenant_id: TenantId, store_id: StoreId) -> bool: ...
+
+    def list_job_titles(self, tenant_id: TenantId) -> tuple[JobTitle, ...]: ...
+    def get_job_title(self, tenant_id: TenantId, job_title_id: JobTitleId) -> JobTitle | None: ...
+    def get_job_title_by_name(self, tenant_id: TenantId, name: JobTitleName) -> JobTitle | None: ...
+    def get_job_title_by_system_key(
+        self, tenant_id: TenantId, system_key: str
+    ) -> JobTitle | None: ...
+    def add_job_title(self, job_title: JobTitle) -> None: ...
+    def save_job_title(self, job_title: JobTitle) -> None: ...
+
+    def get_account_job_title(self, tenant_id: TenantId, user_id: UserId) -> JobTitle | None: ...
+    def list_account_job_titles(self, tenant_id: TenantId) -> dict[str, JobTitle]: ...
+    def list_user_ids_by_job_title(
+        self, tenant_id: TenantId, job_title_id: JobTitleId
+    ) -> tuple[UserId, ...]: ...
+    def set_account_job_title(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        job_title_id: JobTitleId | None,
+        actor_id: UserId,
+        at: AwareDatetime,
+    ) -> None: ...
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[StoreAdminGrant, ...]: ...
+    def list_active_store_admins_for_tenant(
+        self, tenant_id: TenantId
+    ) -> tuple[StoreAdminGrant, ...]: ...
+    def get_active_store_admin(
+        self, tenant_id: TenantId, user_id: UserId, store_id: StoreId
+    ) -> StoreAdminGrant | None: ...
+    def add_store_admin(self, grant: StoreAdminGrant) -> None: ...
+    def save_store_admin(self, grant: StoreAdminGrant) -> None: ...
+    def revoke_all_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[StoreAdminGrant, ...]: ...
+
+    def list_active_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[OperationPermission, ...]: ...
+    def list_active_permissions_for_tenant(
+        self, tenant_id: TenantId
+    ) -> tuple[OperationPermission, ...]: ...
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: TenantOperation,
+        store_id: StoreId | None,
+    ) -> OperationPermission | None: ...
+    def add_permission(self, permission: OperationPermission) -> None: ...
+    def save_permission(self, permission: OperationPermission) -> None: ...
+    def revoke_all_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[OperationPermission, ...]: ...
+
+    def add_audit_log(self, log: PermissionAuditLog) -> None: ...
+    def list_audit_logs(
+        self,
+        tenant_id: TenantId,
+        *,
+        target_user_id: UserId | None = None,
+        store_id: StoreId | None = None,
+        allowed_store_ids: Sequence[StoreId] | None = None,
+        limit: int = 100,
+    ) -> tuple[PermissionAuditLog, ...]: ...

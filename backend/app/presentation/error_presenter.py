@@ -166,6 +166,26 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
         how_to_fix="ページを再読み込みしてから、もう一度操作をお試しください。",
         actions=_CONFLICT_ACTIONS,
     ),
+    "DUPLICATE_JOB_TITLE_NAME": ErrorPresentationSpec(
+        title="職種を登録・更新できませんでした",
+        how_to_fix="同じ名前の職種が既に登録されています。別の職種名を指定してください。",
+        actions=_INPUT_ACTIONS,
+    ),
+    "JOB_TITLE_NOT_FOUND": ErrorPresentationSpec(
+        title="指定された職種が見つかりませんでした",
+        how_to_fix="職種一覧を再読み込みして、存在する職種を選択してください。",
+        actions=_NOT_FOUND_ACTIONS,
+    ),
+    "INSUFFICIENT_PERMISSION_SCOPE": ErrorPresentationSpec(
+        title="この範囲の権限操作は許可されていません",
+        how_to_fix="自法人または管理対象店舗の範囲と、ご自身の管理者権限をご確認ください。",
+        actions=_FORBIDDEN_ACTIONS,
+    ),
+    "INVALID_PERMISSION_TARGET": ErrorPresentationSpec(
+        title="権限の対象・条件指定を確認してください",
+        how_to_fix="操作種別・対象範囲（店舗または本人）・対象店舗の指定を見直してください。",
+        actions=_INPUT_ACTIONS,
+    ),
 }
 
 _HTTP_STATUS_TITLES: dict[int, str] = {

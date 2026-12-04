@@ -44,7 +44,7 @@ class AuthUserResponse(BaseModel):
     display_name: str
     affiliation_type: Literal["vendor", "tenant"]
     tenant_id: str | None
-    roles: list[Literal["vendor_admin", "vendor_member", "tenant_admin", "pharmacist", "clerk"]]
+    roles: list[Literal["vendor_admin", "vendor_member", "tenant_admin"]]
     status: Literal["active", "disabled"]
     created_at: AwareDatetime
     updated_at: AwareDatetime

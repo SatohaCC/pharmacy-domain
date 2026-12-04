@@ -1,0 +1,309 @@
+"""法人職種・管理者区分・直接操作権限・監査記録 API ルーター。"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.application.auth.contracts import AuthPrincipal
+from app.application.foundation.errors import ApplicationAuthorizationError
+from app.application.tenant_access.contracts import (
+    ApplyJobTitleDefaultsInput,
+    ApplyJobTitleDefaultsResult,
+    CreateJobTitleInput,
+    DirectPermissionSpec,
+    JobTitleDefaultOperationLiteral,
+    JobTitleView,
+    ListPermissionAuditLogsQuery,
+    PermissionAuditLogView,
+    PermissionTargetScopeLiteral,
+    SyncAccountPermissionsInput,
+    TenantAccessPort,
+    TenantAccountAccessView,
+    TenantOperationLiteral,
+    UpdateJobTitleInput,
+)
+from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
+from app.presentation.dto.error import ErrorResponse
+
+
+class CreateJobTitleRequest(BaseModel):
+    """新規職種・既定権限テンプレート作成リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60)
+    default_operations: list[JobTitleDefaultOperationLiteral] = Field(default_factory=list)
+
+
+class UpdateJobTitleRequest(BaseModel):
+    """職種・既定権限テンプレート更新リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60)
+    default_operations: list[JobTitleDefaultOperationLiteral] = Field(default_factory=list)
+
+
+class ApplyJobTitleDefaultsRequest(BaseModel):
+    """職種既定権限の既存アカウント反映リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_user_ids: list[str] = Field(default_factory=list)
+    store_ids: list[str] = Field(default_factory=list)
+
+
+class SetAccountJobTitleRequest(BaseModel):
+    """アカウントの職種紐付け変更リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_title_id: str | None = None
+
+
+class DirectPermissionRequest(BaseModel):
+    """直接操作権限の付与・取消リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: TenantOperationLiteral
+    target_scope: PermissionTargetScopeLiteral
+    store_id: str | None = None
+    conditions: dict[str, bool | str] | None = None
+
+    def to_spec(self) -> DirectPermissionSpec:
+        """公開入力契約へ変換する。"""
+        return DirectPermissionSpec(
+            operation=self.operation,
+            target_scope=self.target_scope,
+            store_id=self.store_id,
+            conditions=self.conditions,
+        )
+
+
+class SyncAccountPermissionsRequest(BaseModel):
+    """管理者確認後の操作権限一括同期リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    permissions: list[DirectPermissionRequest] = Field(default_factory=list)
+    scope_store_id: str | None = None
+
+
+def _service(request: Request) -> TenantAccessPort:
+    service: TenantAccessPort = request.app.state.tenant_access_service
+    return service
+
+
+def _tenant(actor: AuthPrincipal) -> str:
+    if actor.tenant_id is None:
+        raise ApplicationAuthorizationError("所属法人が必要です。")
+    return actor.tenant_id
+
+
+_TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
+_Service = Annotated[TenantAccessPort, Depends(_service)]
+
+router = APIRouter(
+    prefix="/api/tenant/access",
+    tags=["tenant-access"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@router.get("/me")
+def get_my_access(actor: _TenantUser, service: _Service) -> TenantAccountAccessView:
+    """ログイン中ユーザー自身の管理者区分・職種・有効操作権限を返す。"""
+    return service.get_my_access(actor.user_id, _tenant(actor))
+
+
+@router.get("/job-titles")
+def list_job_titles(actor: _TenantUser, service: _Service) -> tuple[JobTitleView, ...]:
+    """自法人の職種と既定権限テンプレート一覧を返す。"""
+    return service.list_job_titles(actor.user_id, _tenant(actor))
+
+
+@router.post(
+    "/job-titles",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def create_job_title(
+    body: CreateJobTitleRequest, actor: _TenantUser, service: _Service
+) -> JobTitleView:
+    """法人管理者が自法人の新規職種を作成する。"""
+    return service.create_job_title(
+        actor.user_id,
+        _tenant(actor),
+        CreateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@router.patch(
+    "/job-titles/{job_title_id}",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def update_job_title(
+    job_title_id: str,
+    body: UpdateJobTitleRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> JobTitleView:
+    """法人管理者が職種名・既定権限を更新する（既存アカウント権限は維持）。"""
+    return service.update_job_title(
+        actor.user_id,
+        _tenant(actor),
+        job_title_id,
+        UpdateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@router.post(
+    "/job-titles/{job_title_id}/apply-defaults",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def apply_job_title_defaults(
+    job_title_id: str,
+    body: ApplyJobTitleDefaultsRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> ApplyJobTitleDefaultsResult:
+    """法人管理者が職種の既定権限を既存アカウントへ明示的に反映する。"""
+    return service.apply_job_title_defaults(
+        actor.user_id,
+        _tenant(actor),
+        job_title_id,
+        ApplyJobTitleDefaultsInput(
+            target_user_ids=tuple(body.target_user_ids),
+            store_ids=tuple(body.store_ids),
+        ),
+    )
+
+
+@router.get("/accounts")
+def list_accounts_access(
+    actor: _TenantUser, service: _Service
+) -> tuple[TenantAccountAccessView, ...]:
+    """自法人アカウント一覧と操作権限を返す。"""
+    return service.list_accounts_access(actor.user_id, _tenant(actor))
+
+
+@router.get("/accounts/{user_id}")
+def get_account_access(
+    user_id: str, actor: _TenantUser, service: _Service
+) -> TenantAccountAccessView:
+    """対象アカウントの職種・管理者区分・操作権限を返す。"""
+    return service.get_account_access(actor.user_id, _tenant(actor), user_id)
+
+
+@router.put(
+    "/accounts/{user_id}/job-title",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def set_account_job_title(
+    user_id: str,
+    body: SetAccountJobTitleRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """アカウントの職種紐付けを更新する（保存済み権限は変更しない）。"""
+    return service.set_account_job_title(actor.user_id, _tenant(actor), user_id, body.job_title_id)
+
+
+@router.put(
+    "/accounts/{user_id}/store-admins/{store_id}",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def grant_store_admin(
+    user_id: str, store_id: str, actor: _TenantUser, service: _Service
+) -> TenantAccountAccessView:
+    """法人管理者が対象店舗の店舗管理者権限を付与する。"""
+    return service.grant_store_admin(actor.user_id, _tenant(actor), user_id, store_id)
+
+
+@router.delete(
+    "/accounts/{user_id}/store-admins/{store_id}",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def revoke_store_admin(
+    user_id: str, store_id: str, actor: _TenantUser, service: _Service
+) -> TenantAccountAccessView:
+    """法人管理者が対象店舗の店舗管理者権限を取り消す。"""
+    return service.revoke_store_admin(actor.user_id, _tenant(actor), user_id, store_id)
+
+
+@router.post(
+    "/accounts/{user_id}/permissions/grant",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def grant_permission(
+    user_id: str,
+    body: DirectPermissionRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """個人アカウントへ直接操作権限を付与する。"""
+    return service.grant_permission(actor.user_id, _tenant(actor), user_id, body.to_spec())
+
+
+@router.post(
+    "/accounts/{user_id}/permissions/revoke",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def revoke_permission(
+    user_id: str,
+    body: DirectPermissionRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """個人アカウントから直接操作権限を取り消す。"""
+    return service.revoke_permission(actor.user_id, _tenant(actor), user_id, body.to_spec())
+
+
+@router.post(
+    "/accounts/{user_id}/permissions/sync",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def sync_account_permissions(
+    user_id: str,
+    body: SyncAccountPermissionsRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """管理者確認後の操作権限セットを一括反映する。"""
+    return service.sync_account_permissions(
+        actor.user_id,
+        _tenant(actor),
+        user_id,
+        SyncAccountPermissionsInput(
+            permissions=tuple(item.to_spec() for item in body.permissions),
+            scope_store_id=body.scope_store_id,
+        ),
+    )
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    actor: _TenantUser,
+    service: _Service,
+    target_user_id: str | None = None,
+    store_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> tuple[PermissionAuditLogView, ...]:
+    """権限付与・取消の監査記録を照会する。"""
+    return service.list_audit_logs(
+        actor.user_id,
+        _tenant(actor),
+        ListPermissionAuditLogsQuery(
+            target_user_id=target_user_id,
+            store_id=store_id,
+            limit=limit,
+        ),
+    )

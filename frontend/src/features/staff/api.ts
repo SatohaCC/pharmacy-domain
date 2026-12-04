@@ -14,9 +14,101 @@ const staffSchema = z.object({
 const staffListSchema = z.array(staffSchema);
 const csrf = { "X-Requested-With": "XMLHttpRequest" };
 
+export const jobTitleDefaultOperationSchema = z.enum([
+  "medication_history_read",
+  "medication_history_write",
+  "medication_history_confirm",
+  "personal_settings_manage",
+]);
+export type JobTitleDefaultOperation = z.infer<typeof jobTitleDefaultOperationSchema>;
+
+export const tenantOperationSchema = z.enum([
+  "medication_history_read",
+  "medication_history_write",
+  "medication_history_confirm",
+  "store_settings_manage",
+  "personal_settings_manage",
+]);
+export type TenantOperation = z.infer<typeof tenantOperationSchema>;
+
+const jobTitleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  system_key: z.enum(["pharmacist", "clerk"]).nullable(),
+  default_operations: z.array(jobTitleDefaultOperationSchema),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type JobTitle = z.infer<typeof jobTitleSchema>;
+
+const applyJobTitleDefaultsResultSchema = z.object({
+  job_title_id: z.string(),
+  updated_user_ids: z.array(z.string()),
+  granted_count: z.number().int(),
+  revoked_count: z.number().int(),
+});
+export type ApplyJobTitleDefaultsResult = z.infer<typeof applyJobTitleDefaultsResultSchema>;
+
+const directPermissionSchema = z.object({
+  id: z.string(),
+  operation: tenantOperationSchema,
+  target_scope: z.enum(["corporation", "store", "self"]),
+  store_id: z.string().nullable(),
+  store_name: z.string().nullable(),
+  conditions: z.record(z.string(), z.union([z.boolean(), z.string()])),
+  granted_by: z.string(),
+  granted_at: z.string(),
+});
+
+const managedStoreSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+const tenantAccountAccessSchema = z.object({
+  user_id: z.string(),
+  staff_id: z.string().nullable(),
+  login_id: z.string().nullable(),
+  family_name: z.string().nullable(),
+  given_name: z.string().nullable(),
+  active: z.boolean(),
+  admin_tier: z.enum(["corporation_admin", "store_admin", "store_user"]),
+  is_corporation_admin: z.boolean(),
+  managed_store_ids: z.array(z.string()),
+  managed_stores: z.array(managedStoreSummarySchema),
+  job_title_id: z.string().nullable(),
+  job_title_name: z.string().nullable(),
+  permissions: z.array(directPermissionSchema),
+});
+export type TenantAccountAccess = z.infer<typeof tenantAccountAccessSchema>;
+
+const permissionAuditLogSchema = z.object({
+  id: z.string(),
+  actor_user_id: z.string(),
+  target_user_id: z.string(),
+  action: z.enum(["grant", "revoke"]),
+  permission: z.enum([
+    "medication_history_read",
+    "medication_history_write",
+    "medication_history_confirm",
+    "store_settings_manage",
+    "personal_settings_manage",
+    "corporation_admin",
+    "store_admin",
+  ]),
+  target_scope: z.enum(["corporation", "store", "self"]),
+  store_id: z.string().nullable(),
+  conditions: z.record(z.string(), z.union([z.boolean(), z.string()])),
+  reason: z.string().nullable(),
+  occurred_at: z.string(),
+});
+export type PermissionAuditLog = z.infer<typeof permissionAuditLogSchema>;
+
 export type Staff = z.infer<typeof staffSchema>;
 export type StaffProfile = components["schemas"]["StaffProfileRequest"];
 export type StaffRegistration = components["schemas"]["StaffRegistrationRequest"];
+export type DirectPermissionInput = components["schemas"]["DirectPermissionRequest"];
+export type AppointmentStoreOption = { id: string; name: string };
 
 export function fetchStaff(signal: AbortSignal) {
   return authApiRequest("/api/tenant/staff", {
@@ -165,5 +257,113 @@ export function registerAppointment(staffId: string, body: StaffAppointmentReque
     headers: csrf,
     body,
     parse: (data) => parseZodResponse(appointmentSchema, data),
+  });
+}
+
+export function fetchMyAccess(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/access/me", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+export function fetchJobTitles(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/access/job-titles", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(z.array(jobTitleSchema), data),
+  });
+}
+
+export function createJobTitle(body: components["schemas"]["CreateJobTitleRequest"]) {
+  return authApiRequest("/api/tenant/access/job-titles", {
+    method: "post",
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(jobTitleSchema, data),
+  });
+}
+
+export function updateJobTitle(
+  jobTitleId: string,
+  body: components["schemas"]["UpdateJobTitleRequest"],
+) {
+  return authApiRequest("/api/tenant/access/job-titles/{job_title_id}", {
+    method: "patch",
+    params: { job_title_id: jobTitleId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(jobTitleSchema, data),
+  });
+}
+
+export function applyJobTitleDefaults(
+  jobTitleId: string,
+  body: components["schemas"]["ApplyJobTitleDefaultsRequest"],
+) {
+  return authApiRequest("/api/tenant/access/job-titles/{job_title_id}/apply-defaults", {
+    method: "post",
+    params: { job_title_id: jobTitleId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(applyJobTitleDefaultsResultSchema, data),
+  });
+}
+
+export function fetchAccountsAccess(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/access/accounts", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(z.array(tenantAccountAccessSchema), data),
+  });
+}
+
+export function setAccountJobTitle(userId: string, jobTitleId: string | null) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}/job-title", {
+    method: "put",
+    params: { user_id: userId },
+    headers: csrf,
+    body: { job_title_id: jobTitleId },
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+export function grantStoreAdmin(userId: string, storeId: string) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}/store-admins/{store_id}", {
+    method: "put",
+    params: { user_id: userId, store_id: storeId },
+    headers: csrf,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+export function revokeStoreAdmin(userId: string, storeId: string) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}/store-admins/{store_id}", {
+    method: "delete",
+    params: { user_id: userId, store_id: storeId },
+    headers: csrf,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+export function syncAccountPermissions(
+  userId: string,
+  body: components["schemas"]["SyncAccountPermissionsRequest"],
+) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}/permissions/sync", {
+    method: "post",
+    params: { user_id: userId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+export function fetchPermissionAuditLogs(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/access/audit-logs", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(z.array(permissionAuditLogSchema), data),
   });
 }

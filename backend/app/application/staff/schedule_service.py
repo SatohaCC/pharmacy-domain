@@ -22,7 +22,7 @@ from app.application.store.operation_mappers import (
 )
 from app.application.store.operation_ports import AuditedStoreOperation, StoreOperationRepository
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
+from app.domain.auth.value_objects import AuthScope, UserStatus
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -128,16 +128,7 @@ class StaffScheduleService:
                 effective = day if day is not None else today
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
                 scope = AuthScope.tenant(TenantId.parse(tenant_id))
-                visible_roles = {RoleName.TENANT_ADMIN, RoleName.PHARMACIST, RoleName.CLERK}
-                if (
-                    actor is None
-                    or actor.affiliation != scope
-                    or actor.status != UserStatus.ACTIVE
-                    or not any(
-                        item.scope == scope and item.role in visible_roles
-                        for item in uow.role_assignments.list_active_for_user(actor.id, now)
-                    )
-                ):
+                if actor is None or actor.affiliation != scope or actor.status != UserStatus.ACTIVE:
                     raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
                 staff = uow.staff.get_by_user(CorporationId.parse(tenant_id), actor.id)
                 if (

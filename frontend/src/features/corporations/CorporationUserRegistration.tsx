@@ -6,14 +6,8 @@ import { issueInitialTenantAdmin, registerVendorStaff } from "@/features/staff/a
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
-import { Select } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
-
-const roles = [
-  { value: "clerk", label: "事務" },
-  { value: "pharmacist", label: "薬剤師" },
-];
 
 export function CorporationUserRegistration({
   corporationId,
@@ -64,8 +58,6 @@ function UserRegistrationForm({
     if (pending.current || (initial && issued)) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const role = fields.get("role");
-    if (!initial && role !== "clerk" && role !== "pharmacist") return;
     const password = form.elements.namedItem("password");
     if (password instanceof HTMLInputElement) password.value = "";
     pending.current = true;
@@ -83,8 +75,8 @@ function UserRegistrationForm({
       if (initial) {
         await issueInitialTenantAdmin(corporationId, body);
         onInitialIssued();
-      } else if (role === "clerk" || role === "pharmacist") {
-        await registerVendorStaff(corporationId, { ...body, role });
+      } else {
+        await registerVendorStaff(corporationId, body);
         form.reset();
       }
       setState("issued");
@@ -148,9 +140,6 @@ function UserRegistrationForm({
             description="設定したパスワードは既存の安全な経路で本人に渡してください。"
             required
           />
-          {!initial && (
-            <Select name="role" label="法人ロール" items={roles} defaultValue="clerk" required />
-          )}
           <div>
             <Button type="submit" disabled={state === "pending"}>
               {state === "pending"
