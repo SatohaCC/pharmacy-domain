@@ -407,6 +407,7 @@ export function StaffWorkspace() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
   const session = useCurrentAuthUser();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
   const user = session.data;
   const requiresTenantLogin =
@@ -422,6 +423,9 @@ export function StaffWorkspace() {
   });
 
   useEffect(() => {
+    if (logout.isPending || isLoggingOut) {
+      return;
+    }
     if (session.isAuthError) {
       clearAuthCache();
       router.replace("/login?next=%2Ftenant%2Fstaff");
@@ -430,7 +434,14 @@ export function StaffWorkspace() {
     if (requiresTenantLogin) {
       router.replace("/login?next=%2Ftenant%2Fstaff");
     }
-  }, [clearAuthCache, requiresTenantLogin, router, session.isAuthError]);
+  }, [
+    clearAuthCache,
+    isLoggingOut,
+    logout.isPending,
+    requiresTenantLogin,
+    router,
+    session.isAuthError,
+  ]);
 
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
@@ -443,7 +454,10 @@ export function StaffWorkspace() {
               type="button"
               variant="outlined"
               disabled={logout.isPending}
-              onClick={() => logout.mutate()}
+              onClick={() => {
+                setIsLoggingOut(true);
+                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+              }}
             >
               ログアウト
             </Button>
