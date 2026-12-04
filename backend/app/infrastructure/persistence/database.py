@@ -702,6 +702,83 @@ insurance_designation_revisions_table = Table(
 )
 
 
+care_patient_profiles_table = Table(
+    "care_patient_profiles",
+    metadata,
+    Column("tenant_id", Text, ForeignKey("corporations.id"), primary_key=True),
+    Column("patient_id", Text, primary_key=True),
+    Column("allergies", sa.JSON, nullable=False),
+    Column("adverse_reactions", sa.JSON, nullable=False),
+)
+
+care_settings_revisions_table = Table(
+    "care_settings_revisions",
+    metadata,
+    Column("sequence", Integer, primary_key=True),
+    Column("version", Text, nullable=False, unique=True),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id")),
+    Column("checklists", sa.JSON, nullable=False),
+    Column("nsips_change_policy", Text),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    CheckConstraint("nsips_change_policy IN ('reopen', 'keep_completed')"),
+    Index("idx_care_settings_scope", "tenant_id", "store_id", "sequence"),
+)
+
+care_custom_event_types_table = Table(
+    "care_custom_event_types",
+    metadata,
+    Column("tenant_id", Text, ForeignKey("corporations.id"), primary_key=True),
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("active", Boolean, nullable=False),
+    sa.UniqueConstraint("tenant_id", "name"),
+)
+
+care_personal_settings_table = Table(
+    "care_personal_settings",
+    metadata,
+    Column("tenant_id", Text, ForeignKey("corporations.id"), primary_key=True),
+    Column("user_id", Text, ForeignKey("auth_users.id"), primary_key=True),
+    Column("history_order", Text, nullable=False),
+    CheckConstraint("history_order IN ('newest_first', 'oldest_first')"),
+)
+
+care_events_table = Table(
+    "care_events",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("event_type_id", Text, nullable=False),
+    Column("event_type_name", Text, nullable=False),
+    Column("occurred_at", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("created_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("corporation_settings_version", Text, ForeignKey("care_settings_revisions.version")),
+    Column("store_settings_version", Text, ForeignKey("care_settings_revisions.version")),
+    Column("checklist", sa.JSON, nullable=False),
+    Column("nsips_change_policy", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("draft_entries", sa.JSON(none_as_null=True)),
+    Column("author_id", Text, ForeignKey("auth_users.id")),
+    Column("confirmed_by", Text, ForeignKey("auth_users.id")),
+    Column("confirmed_at", Text),
+    sa.ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+    ),
+    CheckConstraint("nsips_change_policy IN ('reopen', 'keep_completed')"),
+    CheckConstraint("version >= 1"),
+    CheckConstraint("(draft_entries IS NULL) = (author_id IS NULL)"),
+    CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
+    CheckConstraint("confirmed_at IS NULL OR draft_entries IS NOT NULL"),
+    Index("idx_care_events_patient", "tenant_id", "patient_id", "store_id"),
+)
+
+
 def database_url(database_target: str) -> str:
     """接続先（SQLite パスまたは PostgreSQL URL）から SQLAlchemy 接続 URL を組み立てる。"""
     target = database_target.strip()

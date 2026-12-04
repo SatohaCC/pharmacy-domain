@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
@@ -279,5 +279,55 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       expect(postLogoutAuthCalls).toBeGreaterThanOrEqual(1);
     });
     expect(replaceMock).not.toHaveBeenCalledWith("/login?next=%2Ftenant");
+  });
+
+  it("店舗へのアクセスが再取得で拒否されたら設定フォームを閉じる", async () => {
+    const user = userEvent.setup();
+    let denied = false;
+    const deniedDetail = "この店舗にアクセスする権限がありません。";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (url.endsWith("/api/tenant/stores/store-1")) {
+        return denied
+          ? Response.json({ code: "STORE_ACCESS_DENIED", detail: deniedDetail }, { status: 403 })
+          : Response.json({
+              id: "store-1",
+              name: "さくら薬局",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "full",
+              can_edit: true,
+              is_corporation_admin: false,
+              is_store_admin: true,
+              permissions: ["store_settings_manage"],
+            });
+      }
+      return Response.json({
+        local: {
+          version: null,
+          checklists: { prescription: ["店舗の確認事項"] },
+          nsips_change_policy: null,
+        },
+        inherited: null,
+        event_types: [{ id: "prescription", name: "処方箋受付", custom: false, active: true }],
+      });
+    });
+
+    render(
+      <QueryProvider>
+        <TenantStoreDetailContainer storeId="store-1" />
+      </QueryProvider>,
+    );
+
+    await user.click(await screen.findByText("店舗の薬歴設定"));
+    expect(await screen.findByRole("textbox", { name: "チェック項目" })).toBeVisible();
+
+    denied = true;
+    fireEvent(window, new Event("visibilitychange"));
+
+    expect(await screen.findByText(deniedDetail)).toBeVisible();
+    expect(screen.queryByText("店舗の薬歴設定")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "チェック項目" })).toBeNull();
   });
 });

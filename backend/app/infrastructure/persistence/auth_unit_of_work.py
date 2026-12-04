@@ -16,8 +16,12 @@ from app.infrastructure.persistence.auth_role_assignment_repository import (
 from app.infrastructure.persistence.auth_user_repository import SqlAlchemyAuthUserRepository
 from app.infrastructure.persistence.database import (
     AUTH_WRITE_LOCK_KEY,
+    STORE_WRITE_LOCK_KEY,
     begin_write_transaction,
     is_write_lock_conflict,
+)
+from app.infrastructure.persistence.medication_history_repository import (
+    SqlAlchemyMedicationHistoryRepository,
 )
 from app.infrastructure.persistence.staff_appointment_repository import (
     SqlAlchemyStaffAppointmentsRepository,
@@ -175,6 +179,33 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
         self._audit_context = AuditContext()
         super().__enter__()
+        return self
+
+
+class SqlAlchemyMedicationHistoryUnitOfWork(SqlAlchemyStaffUnitOfWork):
+    """薬歴の変更と認可条件を同じトランザクションで確定する。"""
+
+    @property
+    def medication_history(self) -> SqlAlchemyMedicationHistoryRepository:
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyMedicationHistoryRepository(self._connection)
+
+    def __enter__(self) -> SqlAlchemyMedicationHistoryUnitOfWork:
+        super().__enter__()
+        assert self._connection is not None
+        if self._connection.dialect.name == "postgresql":
+            try:
+                self._connection.exec_driver_sql(
+                    "SELECT pg_advisory_xact_lock(%s)", (STORE_WRITE_LOCK_KEY,)
+                )
+            except BaseException as exc:
+                self.__exit__(type(exc), exc, exc.__traceback__)
+                if is_write_lock_conflict(exc):
+                    raise ApplicationConflictError(
+                        "店舗データの変更と競合しました。再試行してください。"
+                    ) from exc
+                raise
         return self
 
 

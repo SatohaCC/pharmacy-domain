@@ -11,6 +11,8 @@ import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoreDetail, STORE_OPERATION_LABELS, STORE_STATUS_LABELS } from "./api";
+import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
+import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 /** 店舗詳細画面コンテナ。サーバー側アクセス判定が拒否の場合は保護データを表示しない。 */
@@ -140,6 +142,17 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
           </div>
         </section>
       ) : null}
+      {!requiresTenantLogin &&
+        !isLoggingOut &&
+        !detailQuery.error &&
+        detail?.access_mode === "full" &&
+        (detail.is_corporation_admin ||
+          (detail.is_store_admin && detail.permissions.includes("store_settings_manage"))) && (
+          <CareSettingsPanel key={storeId} storeId={storeId} />
+        )}
+      {!requiresTenantLogin && !isLoggingOut && user?.affiliation_type === "tenant" && (
+        <CarePersonalSettingsPanel />
+      )}
     </main>
   );
 }

@@ -3042,6 +3042,507 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/settings/corporation": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    put: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SettingsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/settings/event-types": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["EventTypeRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["EventTypeView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/settings/event-types/{event_type_id}/stop": {
+    post: {
+      parameters: {
+        path: {
+          event_type_id: string;
+        };
+      };
+      responses: {
+        204: {
+          content?: never;
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/settings/personal": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PersonalSettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    put: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PersonalSettingsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PersonalSettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/settings/stores/{store_id}": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SettingsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/events": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["EventRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["EventVersion"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/events/{event_id}/confirm": {
+    post: {
+      parameters: {
+        path: {
+          event_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ConfirmRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["EventVersion"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/events/{event_id}/draft": {
+    put: {
+      parameters: {
+        path: {
+          event_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["EventVersion"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/patient-history": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PatientHistoryRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PatientHistoryView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff": {
     get: {
       responses: {
@@ -4470,6 +4971,10 @@ export interface components {
       number: string;
       valid_from: string;
     };
+    ConfirmRequest: {
+      acknowledge_missing?: boolean;
+      version: number;
+    };
     CorporateRelationCorrectionRequest: {
       evidence?: string;
       valid_from?: string;
@@ -4634,6 +5139,12 @@ export interface components {
       store_name: string | null;
       target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
     };
+    DraftRequest: {
+      entries: {
+        [key: string]: string;
+      };
+      version: number;
+    };
     EndStoreBrand: {
       data: components["schemas"]["StoreBrandEndRequest"];
       kind: "brand_end";
@@ -4658,6 +5169,39 @@ export interface components {
       reassurance: string;
       title: string;
       way_out: string;
+    };
+    EventRequest: {
+      event_type_id: string;
+      occurred_at: string;
+      patient_id: string;
+    };
+    EventTypeRequest: {
+      name: string;
+    };
+    EventTypeView: {
+      active: boolean;
+      custom: boolean;
+      id: string;
+      name: string;
+    };
+    EventVersion: {
+      id: string;
+      version: number;
+    };
+    EventView: {
+      author_id: string | null;
+      confirmed_at: string | null;
+      confirmed_by: string | null;
+      draft: {
+        [key: string]: string;
+      } | null;
+      event_type_id: string;
+      event_type_name: string;
+      id: string;
+      occurred_at: string;
+      settings: components["schemas"]["ResolvedSettingsView"];
+      store_id: string;
+      version: number;
     };
     FacilityLicenseConfirmationRequest: {
       confirmed: boolean;
@@ -4769,6 +5313,7 @@ export interface components {
       as_of: string;
       license_number: string | null;
     };
+    NsipsPolicy: "reopen" | "keep_completed";
     "OpeningDayExceptionData-Input": {
       intervals?: Array<components["schemas"]["OpeningIntervalData-Input"]>;
       kind: components["schemas"]["DayExceptionKindValue"];
@@ -4788,6 +5333,14 @@ export interface components {
       start: string;
     };
     OpeningStatusValue: "within_business_hours" | "outside_hours" | "temporary_closure" | "holiday_rotation";
+    PatientHistoryRequest: {
+      patient_id: string;
+    };
+    PatientHistoryView: {
+      adverse_reactions: Array<string>;
+      allergies: Array<string>;
+      events: Array<components["schemas"]["EventView"]>;
+    };
     PermissionAuditLogView: {
       action: components["schemas"]["AuditActionLiteral"];
       actor_user_id: string;
@@ -4803,6 +5356,13 @@ export interface components {
       target_user_id: string;
     };
     PermissionTargetScopeLiteral: "corporation" | "store" | "self";
+    PersonalOrder: "newest_first" | "oldest_first";
+    PersonalSettingsRequest: {
+      history_order: components["schemas"]["PersonalOrder"];
+    };
+    PersonalSettingsView: {
+      history_order: components["schemas"]["PersonalOrder"];
+    };
     PostingConfirmationData: {
       premises_confirmed: boolean;
       topic: components["schemas"]["PostingTopicValue"];
@@ -4859,11 +5419,36 @@ export interface components {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
     };
+    ResolvedSettingsView: {
+      checklist: Array<string>;
+      corporation_version: string | null;
+      nsips_change_policy: components["schemas"]["NsipsPolicy"];
+      store_version: string | null;
+    };
     SetAccountJobTitleRequest: {
       job_title_id?: string | null;
     };
     SetClosedViewOptionRequest: {
       enabled: boolean;
+    };
+    SettingsInput: {
+      checklists: {
+        [key: string]: Array<string>;
+      };
+      nsips_change_policy: components["schemas"]["NsipsPolicy"] | null;
+      version: string | null;
+    };
+    SettingsRequest: {
+      checklists: {
+        [key: string]: Array<string>;
+      };
+      nsips_change_policy: components["schemas"]["NsipsPolicy"] | null;
+      version: string | null;
+    };
+    SettingsView: {
+      event_types: Array<components["schemas"]["EventTypeView"]>;
+      inherited: components["schemas"]["SettingsInput"] | null;
+      local: components["schemas"]["SettingsInput"];
     };
     StaffAppointmentInput: {
       declaration: "unreported" | "declared" | "confirmed" | null;
