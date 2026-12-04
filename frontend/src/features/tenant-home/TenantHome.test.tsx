@@ -234,6 +234,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
   it("ログアウト実行時は /login?next=... への未認証リダイレクトを発火せず /login へ遷移する", async () => {
     const user = userEvent.setup();
     let loggedOut = false;
+    let postLogoutAuthCalls = 0;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -242,8 +243,12 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
         loggedOut = true;
         return new Response(null, { status: 204 });
       }
+      if (url.endsWith("/api/auth/refresh") && method === "POST") {
+        return Response.json({ detail: "Unauthorized" }, { status: 401 });
+      }
       if (url.endsWith("/api/auth/me")) {
         if (loggedOut) {
+          postLogoutAuthCalls += 1;
           return Response.json({ detail: "Unauthorized" }, { status: 401 });
         }
         return Response.json({ ...tenantUser, roles: ["tenant_admin"] });
@@ -271,6 +276,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/login");
+      expect(postLogoutAuthCalls).toBeGreaterThanOrEqual(1);
     });
     expect(replaceMock).not.toHaveBeenCalledWith("/login?next=%2Ftenant");
   });
