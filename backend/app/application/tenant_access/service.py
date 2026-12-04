@@ -1025,7 +1025,6 @@ class TenantAccessService:
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
                 if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
                     raise ApplicationNotFoundError("対象店舗が見つかりません。")
-                _require_full_store_mode(uow, parsed_store_id)
                 existing = uow.tenant_access.get_active_store_admin(
                     parsed_tenant, target.id, parsed_store_id
                 )

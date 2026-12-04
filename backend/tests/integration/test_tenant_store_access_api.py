@@ -327,7 +327,13 @@ def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
         ).json()
         target_uid = admin_staff["user_id"]
 
-        # 営業中に営業時間権限を付与し、1件保存しておく
+        # 営業中に店舗管理者権限・営業時間権限を付与し、1件保存しておく
+        assert (
+            client.put(
+                f"/api/tenant/access/accounts/{target_uid}/store-admins/{closing_store}"
+            ).status_code
+            == 200
+        )
         assert (
             client.put(
                 f"/api/tenant/staff/{admin_staff['id']}/store-schedule-access/{closing_store}"
@@ -457,7 +463,14 @@ def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
         assert client.get(f"/api/tenant/stores/{closing_store}/schedule").status_code == 403
 
         # 法人管理者でも未契約閉店店舗は一覧除外・直接アクセス拒否、オプション有効店舗でも編集は拒否
+        # ただし閉店・未契約状態であっても既存の店舗管理者権限の取消は許可されること
         assert _login_tenant(client, "corp-a", "admin") == 200
+        revoke_sa = client.delete(
+            f"/api/tenant/access/accounts/{target_uid}/store-admins/{closing_store}"
+        )
+        assert revoke_sa.status_code == 200
+        assert closing_store not in revoke_sa.json()["managed_store_ids"]
+
         corp_store_ids = [s["id"] for s in client.get("/api/tenant/stores").json()["stores"]]
         assert corp_store_ids == [open_store]
         assert client.get(f"/api/tenant/stores/{closed_store}").status_code == 403
