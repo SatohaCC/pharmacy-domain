@@ -42,7 +42,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 複数に分けた場合は、GitHub 上の親子関係とケース案を確認したうえで、親子 Issue の URL、対象範囲、受入条件、ケース案を提示し、着手するサブ Issue の承認をユーザーに求める。承認済みのサブ Issue を実装する。既存のサブ Issue を指定した着手依頼は、当該 Issue の着手承認とする。
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
-   - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の規約・技術 Skill 選択表」から該当する規約と技術 Skill だけを読み、担当の完了条件に沿って進める。
+   - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
    - 着手前に選んだケースと確認操作を「作業に合わせた検証」および [検証手順](references/verification.md) に沿って実行する。検証経路やケースを変更したときは、受入条件への対応と理由を記録する。
@@ -50,7 +50,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 6. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - [code-review](../code-review/SKILL.md) を起動し、ステージ済み差分（`git diff --cached`）と共に対象 Issue・担当受入条件・検証結果と未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を渡す。
-   - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表の規約とレビュー Skill をコードレビューの入力に追加する。
+   - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表のレビュー Skill をコードレビューの入力に追加する。
    - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
 7. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
@@ -58,20 +58,20 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 具体的な PR 提出・ベースブランチ・Stacked PR 同期・`gh pr edit` フォールバック・CI 確認の手順は [プロジェクト固有手順](references/project-context.md) に従う。
    - 提出後や追加 push 後にレビュー指摘が見つかった場合や、既存 PR のレビュー対応を依頼された場合は、[github-pr-review-response](../github-pr-review-response/SKILL.md) を使い、各指摘の返信確認まで進める。
 
-## 変更領域別の規約・技術 Skill 選択表（オンデマンド読込）
+## 変更領域別の Skill 選択表（オンデマンド読込）
 
 変更対象に関係する行だけを読む。関係ない領域の Skill は読み込まない。
 
-| 対象領域・論点 | 読む規約（プロジェクト固有） | 呼び出す技術 Skill |
-| --- | --- | --- |
-| 全般（コメント・docstring） | [コーディング規約](../../rules/coding-style.md) | — |
-| 認可・テナント境界・機密データ・ドメイン不変条件 | [セキュアバイデザイン規約](../../rules/security-by-design.md) | [secure-by-design-ddd-review](../secure-by-design-ddd-review/SKILL.md) |
-| `backend/`（設計・層境界・FastAPI・DDD） | [Backend 設計ルール](../../rules/backend-architecture.md) | [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) |
-| `frontend/`（基本ルール・依存方向・App Router） | [Frontend 作業ルール](../../../frontend/AGENTS.md), [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md), [Frontend App Router ルール](../../rules/frontend-app-router.md) | — |
-| `frontend/`（部品選定・StyleX 診断・Web 標準・A11y・性能） | 上記 `frontend/` 規約。[フロントエンド作業の資料](references/frontend.md) の該当項目を参照 | — |
-| Material Design 3 の設計・実装・レビュー | [Frontend 共有 UI ルール](../../rules/frontend-shared-ui.md) | [material-design-3](../material-design-3/SKILL.md) |
-| Vercel へのデプロイ（対話認証・トークン認証） | — | [deploy-to-vercel](../deploy-to-vercel/SKILL.md) |
-| 文書の文体レビュー | [文体レビューの参照先](references/frontend.md#文体レビュー) | — |
+コードやテストの変更・レビューでは、コード内のコメントおよび docstring は **すべて日本語** で記述する（リンター抑制コメントの理由説明も含む）。
+
+| 対象領域・論点 | Skill または参照先 |
+| --- | --- |
+| Backend の変更・レビュー | [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) |
+| 認可・テナント境界・機密データ・ドメイン不変条件 | [secure-by-design-ddd-review](../secure-by-design-ddd-review/SKILL.md) |
+| Frontend の変更・レビュー | [frontend-development](../frontend-development/SKILL.md) |
+| Material Design 3 の設計・実装・レビュー | [material-design-3](../material-design-3/SKILL.md) |
+| Vercel へのデプロイ（対話認証・トークン認証） | [deploy-to-vercel](../deploy-to-vercel/SKILL.md) |
+| 文体レビュー | [文体レビューの参照先](../frontend-development/references/frontend.md#文体レビュー) |
 
 ## 合意済みの要求が変わるとき
 

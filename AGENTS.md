@@ -1,15 +1,5 @@
 # プロジェクトの作業ルール
 
-このリポジトリで作業するときは、対象に応じて以下の規約を読む。
-
-- コメント・docstring: [.agents/rules/coding-style.md](.agents/rules/coding-style.md)
-- Backend: [.agents/rules/backend-architecture.md](.agents/rules/backend-architecture.md)
-- 認可・テナント分離・機密データ・ドメイン不変条件: [.agents/rules/security-by-design.md](.agents/rules/security-by-design.md)
-- Frontend の依存方向（`frontend/src/app/`・`frontend/src/features/` を含む）と共有 UI: [.agents/rules/frontend-shared-ui.md](.agents/rules/frontend-shared-ui.md)
-- Frontend の App Router・レイアウト契約・URL 状態同期（`frontend/src/app/`・`frontend/src/features/`）: [.agents/rules/frontend-app-router.md](.agents/rules/frontend-app-router.md)
-
-`frontend/` を変更する場合は、その配下の `AGENTS.md` も読む。
-
 ## 作業の入口（`dev-workflow` Skill への一元化）
 
 このリポジトリでの複数工程・変更を伴う開発作業は、着手時に必ず **[dev-workflow Skill](.agents/skills/dev-workflow/SKILL.md)** を入口として読み、依頼内容に応じて適切な Skill とプロジェクト固有手順を呼び分ける。依頼内容から対象 Skill が明らかな場合は、`dev-workflow/SKILL.md` と対象 Skill を**同一ターンで並列読込**する。

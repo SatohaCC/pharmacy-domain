@@ -46,7 +46,6 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 - `frontend/src/shared/lib/`: OpenAPI 型付き API クライアント（Client 用 `apiRequest` / RSC 用 `serverApiRequest`）、レスポンス検証、React Query ラッパー等の外部ライブラリアダプタ
 - `frontend/config/stylexVitePlugin.mts`: Storybook / Vitest 共通の StyleX 変換
 - `backend/app/`: FastAPI の `presentation` / `application` / `domain` / `infrastructure`
-- `.agents/rules/`: 設計・コーディング規約
 - `.agents/skills/`: `dev-workflow` を入口とする開発・設計・検証の Skill 群
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
