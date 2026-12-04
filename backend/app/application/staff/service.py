@@ -13,6 +13,7 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import RegisterStaffInput, StaffProfileInput, StaffView
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
+from app.application.tenant_access.service import ensure_default_job_titles
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.exceptions import DuplicateUserLoginIdError
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
@@ -24,6 +25,23 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.primitives import StaffContact, StaffNamePart
+from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import (
+    OperationPermission,
+    PermissionAuditLog,
+    StoreAdminGrant,
+)
+from app.domain.tenant_access.identifiers import (
+    JobTitleId,
+    OperationPermissionId,
+    PermissionAuditLogId,
+    StoreAdminGrantId,
+)
+from app.domain.tenant_access.value_objects import (
+    AuditAction,
+    PermissionTargetScope,
+    TenantOperation,
+)
 
 
 def _view(staff: Staff) -> StaffView:
@@ -147,9 +165,14 @@ class StaffService:
     def register_vendor_staff(
         self, actor_id: str, tenant_id: str, data: RegisterStaffInput
     ) -> StaffView:
-        """ベンダーが一般の法人ユーザーを発行する。"""
-        if data.role not in ("pharmacist", "clerk"):
-            raise ApplicationValidationError("薬剤師または事務を指定してください。")
+        """ベンダーが一般の法人ユーザー（管理者ロールなし・操作権限なし）を発行する。"""
+        if (
+            data.admin_role != "none"
+            or data.job_title_id is not None
+            or data.managed_store_ids
+            or data.initial_permissions
+        ):
+            raise ApplicationValidationError("ベンダーからは法人一般ユーザーのみ発行できます。")
         return self._register(actor_id, tenant_id, data, source="vendor")
 
     def bootstrap_admin(self, actor_id: str, tenant_id: str, data: RegisterStaffInput) -> StaffView:
@@ -172,6 +195,10 @@ class StaffService:
             password_hash = self._hasher.hash(PlainPassword.parse(data.password))
             corporation_id = CorporationId.parse(tenant_id)
             parsed_tenant_id = TenantId.parse(tenant_id)
+            parsed_job_title_id = JobTitleId.parse(data.job_title_id) if data.job_title_id else None
+            managed_store_ids = tuple(
+                StoreId.parse(sid) for sid in dict.fromkeys(data.managed_store_ids)
+            )
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now())
                 if source == "tenant":
@@ -187,6 +214,15 @@ class StaffService:
                         code="DUPLICATE_USER_LOGIN_ID",
                         details={"field": "login_id"},
                     )
+                ensure_default_job_titles(uow, tenant_id=parsed_tenant_id, ids=self._ids, now=now)
+                if parsed_job_title_id is not None and (
+                    uow.tenant_access.get_job_title(parsed_tenant_id, parsed_job_title_id) is None
+                ):
+                    raise ApplicationNotFoundError("指定された職種が見つかりません。")
+                for sid in managed_store_ids:
+                    if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant_id, sid):
+                        raise ApplicationNotFoundError("指定された店舗が見つかりません。")
+
                 user = User.create_tenant_user(
                     actor_id=actor.id,
                     user_id=UserId(self._ids.new_id()),
@@ -205,19 +241,117 @@ class StaffService:
                     given,
                     contact,
                 )
-                assignment = RoleAssignment.grant_to_user(
-                    assignment_id=RoleAssignmentId(self._ids.new_id()),
-                    user=user,
-                    role=RoleName.TENANT_ADMIN if source == "bootstrap" else RoleName(data.role),
-                    scope=user.affiliation,
-                    valid_from=now,
-                    valid_to=None,
-                    granted_at=now,
-                    granted_by=actor.id,
-                )
                 uow.users.add(user)
                 uow.staff.add(staff)
-                uow.role_assignments.add(assignment)
+
+                if source == "bootstrap" or (
+                    source == "tenant" and data.admin_role == "corporation_admin"
+                ):
+                    assignment = RoleAssignment.grant_to_user(
+                        assignment_id=RoleAssignmentId(self._ids.new_id()),
+                        user=user,
+                        role=RoleName.TENANT_ADMIN,
+                        scope=user.affiliation,
+                        valid_from=now,
+                        valid_to=None,
+                        granted_at=now,
+                        granted_by=actor.id,
+                    )
+                    uow.role_assignments.add(assignment)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.GRANT,
+                            permission="corporation_admin",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="bootstrap_admin"
+                            if source == "bootstrap"
+                            else "staff_registration",
+                            occurred_at=now,
+                        )
+                    )
+
+                if source == "tenant":
+                    if parsed_job_title_id is not None:
+                        uow.tenant_access.set_account_job_title(
+                            parsed_tenant_id, user.id, parsed_job_title_id, actor.id, now
+                        )
+                    managed_store_set = set(managed_store_ids)
+                    for sid in managed_store_ids:
+                        grant = StoreAdminGrant(
+                            id=StoreAdminGrantId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            user_id=user.id,
+                            store_id=sid,
+                            granted_by=actor.id,
+                            granted_at=now,
+                        )
+                        uow.tenant_access.add_store_admin(grant)
+                        uow.tenant_access.add_audit_log(
+                            PermissionAuditLog(
+                                id=PermissionAuditLogId(self._ids.new_id()),
+                                tenant_id=parsed_tenant_id,
+                                actor_user_id=actor.id,
+                                target_user_id=user.id,
+                                action=AuditAction.GRANT,
+                                permission="store_admin",
+                                target_scope=PermissionTargetScope.STORE,
+                                store_id=sid,
+                                reason="staff_registration",
+                                occurred_at=now,
+                            )
+                        )
+                    seen_perm_keys: set[tuple[TenantOperation, str | None]] = set()
+                    for spec in data.initial_permissions:
+                        op = TenantOperation(spec.operation)
+                        target_scope = PermissionTargetScope(spec.target_scope)
+                        perm_store = StoreId.parse(spec.store_id) if spec.store_id else None
+                        if perm_store is not None and not uow.tenant_access.store_belongs_to_tenant(
+                            parsed_tenant_id, perm_store
+                        ):
+                            raise ApplicationNotFoundError("指定された店舗が見つかりません。")
+                        if op == TenantOperation.STORE_SETTINGS_MANAGE and (
+                            perm_store is None or perm_store not in managed_store_set
+                        ):
+                            raise ApplicationValidationError(
+                                "店舗設定変更権限は対象店舗の店舗管理者にのみ付与できます。",
+                                code="INVALID_PERMISSION_TARGET",
+                            )
+                        key = (op, perm_store.value if perm_store else None)
+                        if key in seen_perm_keys:
+                            continue
+                        seen_perm_keys.add(key)
+                        perm = OperationPermission(
+                            id=OperationPermissionId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            user_id=user.id,
+                            operation=op,
+                            target_scope=target_scope,
+                            store_id=perm_store,
+                            conditions=dict(spec.conditions) if spec.conditions else {},
+                            granted_by=actor.id,
+                            granted_at=now,
+                        )
+                        uow.tenant_access.add_permission(perm)
+                        uow.tenant_access.add_audit_log(
+                            PermissionAuditLog(
+                                id=PermissionAuditLogId(self._ids.new_id()),
+                                tenant_id=parsed_tenant_id,
+                                actor_user_id=actor.id,
+                                target_user_id=user.id,
+                                action=AuditAction.GRANT,
+                                permission=op.value,
+                                target_scope=target_scope,
+                                store_id=perm_store,
+                                conditions=perm.conditions,
+                                reason="staff_registration",
+                                occurred_at=now,
+                            )
+                        )
                 uow.commit()
             return _view(staff)
         except DomainError as exc:
@@ -257,7 +391,59 @@ class StaffService:
                 inactive = staff.deactivate()
                 user.disable(now)
                 uow.users.save(user)
+                parsed_tenant_id = TenantId.parse(tenant_id)
+                active_roles = uow.role_assignments.list_active_for_user(user.id, now)
+                if any(role.role == RoleName.TENANT_ADMIN for role in active_roles):
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.REVOKE,
+                            permission="corporation_admin",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="staff_deactivation",
+                            occurred_at=now,
+                        )
+                    )
                 uow.role_assignments.revoke_all_for_user(user.id, now)
+                for revoked_grant in uow.tenant_access.revoke_all_store_admins_for_user(
+                    parsed_tenant_id, user.id, actor.id, now
+                ):
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.REVOKE,
+                            permission="store_admin",
+                            target_scope=PermissionTargetScope.STORE,
+                            store_id=revoked_grant.store_id,
+                            reason="staff_deactivation",
+                            occurred_at=now,
+                        )
+                    )
+                for revoked_perm in uow.tenant_access.revoke_all_permissions_for_user(
+                    parsed_tenant_id, user.id, actor.id, now
+                ):
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.REVOKE,
+                            permission=revoked_perm.operation.value,
+                            target_scope=revoked_perm.target_scope,
+                            store_id=revoked_perm.store_id,
+                            conditions=revoked_perm.conditions,
+                            reason="staff_deactivation",
+                            occurred_at=now,
+                        )
+                    )
                 uow.refresh_sessions.revoke_all_for_user(user.id, now)
                 uow.staff.save(inactive)
                 uow.commit()

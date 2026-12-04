@@ -35,6 +35,9 @@ from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepos
 from app.infrastructure.persistence.staff_schedule_repository import (
     SqlAlchemyStaffScheduleRepository,
 )
+from app.infrastructure.persistence.tenant_access_repository import (
+    SqlAlchemyTenantAccessRepository,
+)
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -124,6 +127,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffRepository(self._connection)
+
+    @property
+    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
+        """同一トランザクション内の法人アクセス管理リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyTenantAccessRepository(self._connection)
 
     @property
     def relations(self) -> SqlAlchemyStaffRelationsRepository:

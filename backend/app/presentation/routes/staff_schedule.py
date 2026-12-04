@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request, status
 from app.application.auth.contracts import AuthPrincipal
 from app.application.staff.contracts import StaffSchedulePort
 from app.application.store.contracts import StoreScheduleData
-from app.presentation.dependencies import require_any_role, verify_csrf_origin
+from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.dto.store_operations import (
     StoreOperationRequest,
@@ -24,10 +24,7 @@ def _service(request: Request) -> StaffSchedulePort:
 
 
 _Service = Annotated[StaffSchedulePort, Depends(_service)]
-_Staff = Annotated[
-    AuthPrincipal,
-    Depends(require_any_role("tenant_admin", "pharmacist", "clerk", scope_type="tenant")),
-]
+_Staff = Annotated[AuthPrincipal, Depends(require_tenant_user)]
 router = APIRouter(
     prefix="/api/tenant",
     tags=["staff"],

@@ -43,7 +43,7 @@ describe("VendorUsersContainer / LoginContainer 認証キャッシュ制御", ()
         ...sampleAdmin,
         affiliation_type: "tenant",
         tenant_id: "tenant-1",
-        roles: ["pharmacist"],
+        roles: [],
       },
       redirects: [],
     },

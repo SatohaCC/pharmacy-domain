@@ -3,13 +3,7 @@ import { z } from "zod";
 export const affiliationTypeSchema = z.enum(["vendor", "tenant"]);
 export type AffiliationType = z.infer<typeof affiliationTypeSchema>;
 
-export const authRoleSchema = z.enum([
-  "vendor_admin",
-  "vendor_member",
-  "tenant_admin",
-  "pharmacist",
-  "clerk",
-]);
+export const authRoleSchema = z.enum(["vendor_admin", "vendor_member", "tenant_admin"]);
 export type AuthRole = z.infer<typeof authRoleSchema>;
 
 export const vendorAssignableRoleSchema = z.enum(["vendor_admin", "vendor_member"]);

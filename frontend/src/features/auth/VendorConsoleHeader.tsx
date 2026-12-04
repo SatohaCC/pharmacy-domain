@@ -15,10 +15,6 @@ export function formatAuthRoleLabel(role: AuthRole): string {
       return "一般社員";
     case "tenant_admin":
       return "薬局管理者";
-    case "pharmacist":
-      return "薬剤師";
-    case "clerk":
-      return "事務";
   }
 }
 

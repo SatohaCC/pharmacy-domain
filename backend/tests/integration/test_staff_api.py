@@ -39,7 +39,7 @@ from app.main import create_app
 _PASSWORD = "TenantExample123!"
 _HEADERS = {"X-Requested-With": "XMLHttpRequest"}
 _PROFILE = {"family_name": "山田", "given_name": "花子"}
-_REGISTRATION = {**_PROFILE, "login_id": "staff-001", "password": _PASSWORD, "role": "clerk"}
+_REGISTRATION = {**_PROFILE, "login_id": "staff-001", "password": _PASSWORD}
 
 
 def seed_staff_admins(database_target: str) -> None:
@@ -290,7 +290,7 @@ def test_staff_relations_preserve_effective_and_recorded_history(staff_db: Path)
         assert client.post(contract_route, json={"end_date": "2025-05-01"}).status_code == 200
         assert len(client.get(url, params={"as_of": "2025-05-01"}).json()) == 2
         assert _login(client, "corp-a", "staff-001") == 200
-        assert client.get("/api/auth/me").json()["roles"] == ["clerk"]
+        assert client.get("/api/auth/me").json()["roles"] == []
         assert _login(client, "corp-b") == 200
         assert client.get(url, params={"as_of": "2025-04-01"}).status_code == 404
 

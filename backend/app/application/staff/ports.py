@@ -5,6 +5,7 @@ from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
+from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
@@ -31,10 +32,13 @@ class StaffRepository(Protocol):
 
 
 class StaffUnitOfWork(AuthUnitOfWork, Protocol):
-    """認証とスタッフを同一トランザクションで扱う。"""
+    """認証とスタッフ・アクセス権限を同一トランザクションで扱う。"""
 
     @property
     def staff(self) -> StaffRepository: ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository: ...
 
     def __enter__(self) -> Self: ...
 

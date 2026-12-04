@@ -92,7 +92,7 @@ def test_role_assignment_enforces_scope_and_single_affiliation() -> None:
         RoleAssignment.grant_to_user(
             assignment_id=RoleAssignmentId("ra-bad-1"),
             user=vendor_user,
-            role=RoleName.PHARMACIST,
+            role=RoleName.TENANT_ADMIN,
             scope=AuthScope.vendor(),
             valid_from=_now(),
             granted_at=_now(),
@@ -114,7 +114,7 @@ def test_role_assignment_enforces_scope_and_single_affiliation() -> None:
         RoleAssignment.grant_to_user(
             assignment_id=RoleAssignmentId("ra-bad-3"),
             user=tenant_user,
-            role=RoleName.PHARMACIST,
+            role=RoleName.TENANT_ADMIN,
             scope=AuthScope.tenant(TenantId("corp-2")),
             valid_from=_now(),
             granted_at=_now(),
@@ -247,8 +247,6 @@ def test_role_name_requires_explicit_affiliation_and_preserves_strenum_compatibi
         RoleName.VENDOR_ADMIN: AffiliationType.VENDOR,
         RoleName.VENDOR_MEMBER: AffiliationType.VENDOR,
         RoleName.TENANT_ADMIN: AffiliationType.TENANT,
-        RoleName.PHARMACIST: AffiliationType.TENANT,
-        RoleName.CLERK: AffiliationType.TENANT,
     }
     assert set(RoleName) == set(expected_scopes)
     for role, expected_scope in expected_scopes.items():

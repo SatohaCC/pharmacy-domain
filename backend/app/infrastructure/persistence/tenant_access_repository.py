@@ -1,0 +1,587 @@
+"""法人アクセス管理（職種・店舗管理者・直接操作権限・監査記録）の SQLAlchemy 実装。"""
+
+from collections.abc import Mapping, Sequence
+from datetime import UTC
+from typing import Literal, cast
+
+from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
+from sqlalchemy.exc import IntegrityError
+
+from app.domain.auth.entities import User
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import (
+    JobTitle,
+    OperationPermission,
+    PermissionAuditLog,
+    StoreAdminGrant,
+)
+from app.domain.tenant_access.exceptions import DuplicateJobTitleNameError
+from app.domain.tenant_access.identifiers import (
+    JobTitleId,
+    OperationPermissionId,
+    PermissionAuditLogId,
+    StoreAdminGrantId,
+)
+from app.domain.tenant_access.value_objects import (
+    AuditAction,
+    JobTitleName,
+    PermissionTargetScope,
+    TenantOperation,
+)
+from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
+from app.infrastructure.persistence.database import (
+    auth_users_table,
+    stores_table,
+    tenant_account_job_titles_table,
+    tenant_job_titles_table,
+    tenant_operation_permissions_table,
+    tenant_permission_audit_logs_table,
+    tenant_store_admins_table,
+)
+
+
+def _iso_utc(dt: AwareDatetime) -> str:
+    return dt.value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _parse_conditions(raw: object) -> dict[str, bool | str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    result: dict[str, bool | str] = {}
+    for key, val in raw.items():
+        if isinstance(key, str) and isinstance(val, bool | str):
+            result[key] = val
+    return result
+
+
+def _row_to_job_title(row: RowMapping) -> JobTitle:
+    raw_ops = row["default_operations"]
+    ops = tuple(TenantOperation(str(item)) for item in raw_ops) if isinstance(raw_ops, list) else ()
+    sys_key_raw = row["system_key"]
+    sys_key = (
+        cast(Literal["pharmacist", "clerk"], str(sys_key_raw)) if sys_key_raw is not None else None
+    )
+    return JobTitle(
+        id=JobTitleId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        name=JobTitleName(str(row["name"])),
+        system_key=sys_key,
+        default_operations=ops,
+        created_at=AwareDatetime.parse(str(row["created_at"])),
+        updated_at=AwareDatetime.parse(str(row["updated_at"])),
+    )
+
+
+def _row_to_store_admin(row: RowMapping) -> StoreAdminGrant:
+    revoked_by_raw = row["revoked_by"]
+    revoked_at_raw = row["revoked_at"]
+    return StoreAdminGrant(
+        id=StoreAdminGrantId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        user_id=UserId(str(row["user_id"])),
+        store_id=StoreId(str(row["store_id"])),
+        granted_by=UserId(str(row["granted_by"])),
+        granted_at=AwareDatetime.parse(str(row["granted_at"])),
+        revoked_by=UserId(str(revoked_by_raw)) if revoked_by_raw is not None else None,
+        revoked_at=AwareDatetime.parse(str(revoked_at_raw)) if revoked_at_raw is not None else None,
+    )
+
+
+def _row_to_permission(row: RowMapping) -> OperationPermission:
+    store_raw = row["store_id"]
+    revoked_by_raw = row["revoked_by"]
+    revoked_at_raw = row["revoked_at"]
+    return OperationPermission(
+        id=OperationPermissionId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        user_id=UserId(str(row["user_id"])),
+        operation=TenantOperation(str(row["operation"])),
+        target_scope=PermissionTargetScope(str(row["target_scope"])),
+        store_id=StoreId(str(store_raw)) if store_raw is not None else None,
+        conditions=_parse_conditions(row["conditions"]),
+        granted_by=UserId(str(row["granted_by"])),
+        granted_at=AwareDatetime.parse(str(row["granted_at"])),
+        revoked_by=UserId(str(revoked_by_raw)) if revoked_by_raw is not None else None,
+        revoked_at=AwareDatetime.parse(str(revoked_at_raw)) if revoked_at_raw is not None else None,
+    )
+
+
+def _row_to_audit_log(row: RowMapping) -> PermissionAuditLog:
+    store_raw = row["store_id"]
+    reason_raw = row["reason"]
+    return PermissionAuditLog(
+        id=PermissionAuditLogId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        actor_user_id=UserId(str(row["actor_user_id"])),
+        target_user_id=UserId(str(row["target_user_id"])),
+        action=AuditAction(str(row["action"])),
+        permission=str(row["permission"]),
+        target_scope=PermissionTargetScope(str(row["target_scope"])),
+        store_id=StoreId(str(store_raw)) if store_raw is not None else None,
+        conditions=_parse_conditions(row["conditions"]),
+        reason=str(reason_raw) if reason_raw is not None else None,
+        occurred_at=AwareDatetime.parse(str(row["occurred_at"])),
+    )
+
+
+class SqlAlchemyTenantAccessRepository:
+    """SQLAlchemy Core による法人アクセス管理リポジトリ。"""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def list_tenant_users(self, tenant_id: TenantId) -> tuple[User, ...]:
+        """指定法人テナントの全認証ユーザー一覧を返す。"""
+        stmt = (
+            select(auth_users_table)
+            .where(
+                auth_users_table.c.affiliation_type == "tenant",
+                auth_users_table.c.tenant_id == tenant_id.value,
+            )
+            .order_by(auth_users_table.c.created_at.asc(), auth_users_table.c.id.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(row_to_auth_user(row) for row in rows)
+
+    def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]:
+        """現在その法人に所属する店舗の ID→店舗名マップを返す。"""
+        stmt = select(stores_table.c.id, stores_table.c.name).where(
+            stores_table.c.corporation_id == tenant_id.value
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return {str(row["id"]): str(row["name"]) for row in rows}
+
+    def store_belongs_to_tenant(self, tenant_id: TenantId, store_id: StoreId) -> bool:
+        """対象店舗が指定法人に所属するかどうかを返す。"""
+        stmt = (
+            select(stores_table.c.id)
+            .where(
+                stores_table.c.id == store_id.value,
+                stores_table.c.corporation_id == tenant_id.value,
+            )
+            .limit(1)
+        )
+        return self._connection.execute(stmt).scalar_one_or_none() is not None
+
+    def list_job_titles(self, tenant_id: TenantId) -> tuple[JobTitle, ...]:
+        """指定法人の職種マスタ一覧を返す。"""
+        stmt = (
+            select(tenant_job_titles_table)
+            .where(tenant_job_titles_table.c.tenant_id == tenant_id.value)
+            .order_by(
+                tenant_job_titles_table.c.created_at.asc(),
+                tenant_job_titles_table.c.id.asc(),
+            )
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_job_title(row) for row in rows)
+
+    def get_job_title(self, tenant_id: TenantId, job_title_id: JobTitleId) -> JobTitle | None:
+        """法人境界付きで職種を取得する。"""
+        stmt = select(tenant_job_titles_table).where(
+            tenant_job_titles_table.c.tenant_id == tenant_id.value,
+            tenant_job_titles_table.c.id == job_title_id.value,
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_job_title(row) if row is not None else None
+
+    def get_job_title_by_name(self, tenant_id: TenantId, name: JobTitleName) -> JobTitle | None:
+        """同一法人内で職種名が一致するレコードを取得する。"""
+        stmt = select(tenant_job_titles_table).where(
+            tenant_job_titles_table.c.tenant_id == tenant_id.value,
+            tenant_job_titles_table.c.name == name.value,
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_job_title(row) if row is not None else None
+
+    def get_job_title_by_system_key(self, tenant_id: TenantId, system_key: str) -> JobTitle | None:
+        """同一法人内で初期職種キーが一致するレコードを取得する。"""
+        stmt = select(tenant_job_titles_table).where(
+            tenant_job_titles_table.c.tenant_id == tenant_id.value,
+            tenant_job_titles_table.c.system_key == system_key,
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_job_title(row) if row is not None else None
+
+    def add_job_title(self, job_title: JobTitle) -> None:
+        """新しい職種を INSERT する（重複時は DuplicateJobTitleNameError）。"""
+        stmt = insert(tenant_job_titles_table).values(
+            id=job_title.id.value,
+            tenant_id=job_title.tenant_id.value,
+            name=job_title.name.value,
+            system_key=job_title.system_key,
+            default_operations=[op.value for op in job_title.default_operations],
+            created_at=_iso_utc(job_title.created_at),
+            updated_at=_iso_utc(job_title.updated_at),
+        )
+        try:
+            self._connection.execute(stmt)
+        except IntegrityError as exc:
+            raise DuplicateJobTitleNameError(
+                "同じ名前の職種はすでに登録されています。",
+                code="DUPLICATE_JOB_TITLE_NAME",
+                details={"field": "name"},
+            ) from exc
+
+    def save_job_title(self, job_title: JobTitle) -> None:
+        """職種名と既定権限テンプレートを更新する。"""
+        stmt = (
+            update(tenant_job_titles_table)
+            .where(
+                tenant_job_titles_table.c.id == job_title.id.value,
+                tenant_job_titles_table.c.tenant_id == job_title.tenant_id.value,
+            )
+            .values(
+                name=job_title.name.value,
+                default_operations=[op.value for op in job_title.default_operations],
+                updated_at=_iso_utc(job_title.updated_at),
+            )
+        )
+        try:
+            self._connection.execute(stmt)
+        except IntegrityError as exc:
+            raise DuplicateJobTitleNameError(
+                "同じ名前の職種はすでに登録されています。",
+                code="DUPLICATE_JOB_TITLE_NAME",
+                details={"field": "name"},
+            ) from exc
+
+    def get_account_job_title(self, tenant_id: TenantId, user_id: UserId) -> JobTitle | None:
+        """指定アカウントに設定された職種を返す。"""
+        stmt = (
+            select(tenant_job_titles_table)
+            .join(
+                tenant_account_job_titles_table,
+                and_(
+                    tenant_account_job_titles_table.c.job_title_id == tenant_job_titles_table.c.id,
+                    tenant_account_job_titles_table.c.tenant_id
+                    == tenant_job_titles_table.c.tenant_id,
+                ),
+            )
+            .where(
+                tenant_account_job_titles_table.c.tenant_id == tenant_id.value,
+                tenant_account_job_titles_table.c.user_id == user_id.value,
+            )
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_job_title(row) if row is not None else None
+
+    def list_account_job_titles(self, tenant_id: TenantId) -> dict[str, JobTitle]:
+        """法人内のアカウント→職種マップを返す。"""
+        stmt = (
+            select(
+                tenant_account_job_titles_table.c.user_id.label("account_user_id"),
+                tenant_job_titles_table,
+            )
+            .join(
+                tenant_job_titles_table,
+                and_(
+                    tenant_account_job_titles_table.c.job_title_id == tenant_job_titles_table.c.id,
+                    tenant_account_job_titles_table.c.tenant_id
+                    == tenant_job_titles_table.c.tenant_id,
+                ),
+            )
+            .where(tenant_account_job_titles_table.c.tenant_id == tenant_id.value)
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return {str(row["account_user_id"]): _row_to_job_title(row) for row in rows}
+
+    def list_user_ids_by_job_title(
+        self, tenant_id: TenantId, job_title_id: JobTitleId
+    ) -> tuple[UserId, ...]:
+        """指定職種に紐づく有効アカウントの user_id 一覧を返す。"""
+        stmt = (
+            select(tenant_account_job_titles_table.c.user_id)
+            .join(
+                auth_users_table,
+                and_(
+                    auth_users_table.c.id == tenant_account_job_titles_table.c.user_id,
+                    auth_users_table.c.tenant_id == tenant_account_job_titles_table.c.tenant_id,
+                ),
+            )
+            .where(
+                tenant_account_job_titles_table.c.tenant_id == tenant_id.value,
+                tenant_account_job_titles_table.c.job_title_id == job_title_id.value,
+                auth_users_table.c.status == "active",
+            )
+            .order_by(tenant_account_job_titles_table.c.user_id.asc())
+        )
+        rows = self._connection.execute(stmt).scalars().all()
+        return tuple(UserId(str(uid)) for uid in rows)
+
+    def set_account_job_title(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        job_title_id: JobTitleId | None,
+        actor_id: UserId,
+        at: AwareDatetime,
+    ) -> None:
+        """アカウントの職種割当を設定または解除する（直接操作権限は変更しない）。"""
+        self._connection.execute(
+            delete(tenant_account_job_titles_table).where(
+                tenant_account_job_titles_table.c.user_id == user_id.value,
+                tenant_account_job_titles_table.c.tenant_id == tenant_id.value,
+            )
+        )
+        if job_title_id is not None:
+            self._connection.execute(
+                insert(tenant_account_job_titles_table).values(
+                    user_id=user_id.value,
+                    tenant_id=tenant_id.value,
+                    job_title_id=job_title_id.value,
+                    assigned_by=actor_id.value,
+                    assigned_at=_iso_utc(at),
+                )
+            )
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[StoreAdminGrant, ...]:
+        """指定ユーザーの有効な店舗管理者権限一覧を返す。"""
+        stmt = (
+            select(tenant_store_admins_table)
+            .where(
+                tenant_store_admins_table.c.tenant_id == tenant_id.value,
+                tenant_store_admins_table.c.user_id == user_id.value,
+                tenant_store_admins_table.c.revoked_at.is_(None),
+            )
+            .order_by(tenant_store_admins_table.c.granted_at.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_store_admin(row) for row in rows)
+
+    def list_active_store_admins_for_tenant(
+        self, tenant_id: TenantId
+    ) -> tuple[StoreAdminGrant, ...]:
+        """法人内の全有効な店舗管理者権限一覧を返す。"""
+        stmt = (
+            select(tenant_store_admins_table)
+            .where(
+                tenant_store_admins_table.c.tenant_id == tenant_id.value,
+                tenant_store_admins_table.c.revoked_at.is_(None),
+            )
+            .order_by(tenant_store_admins_table.c.granted_at.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_store_admin(row) for row in rows)
+
+    def get_active_store_admin(
+        self, tenant_id: TenantId, user_id: UserId, store_id: StoreId
+    ) -> StoreAdminGrant | None:
+        """指定ユーザー・店舗の有効な店舗管理者権限を返す。"""
+        stmt = select(tenant_store_admins_table).where(
+            tenant_store_admins_table.c.tenant_id == tenant_id.value,
+            tenant_store_admins_table.c.user_id == user_id.value,
+            tenant_store_admins_table.c.store_id == store_id.value,
+            tenant_store_admins_table.c.revoked_at.is_(None),
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_store_admin(row) if row is not None else None
+
+    def add_store_admin(self, grant: StoreAdminGrant) -> None:
+        """店舗管理者権限を INSERT する。"""
+        self._connection.execute(
+            insert(tenant_store_admins_table).values(
+                id=grant.id.value,
+                tenant_id=grant.tenant_id.value,
+                user_id=grant.user_id.value,
+                store_id=grant.store_id.value,
+                granted_by=grant.granted_by.value,
+                granted_at=_iso_utc(grant.granted_at),
+                revoked_by=grant.revoked_by.value if grant.revoked_by else None,
+                revoked_at=_iso_utc(grant.revoked_at) if grant.revoked_at else None,
+            )
+        )
+
+    def save_store_admin(self, grant: StoreAdminGrant) -> None:
+        """店舗管理者権限の取消状態を保存する。"""
+        self._connection.execute(
+            update(tenant_store_admins_table)
+            .where(
+                tenant_store_admins_table.c.id == grant.id.value,
+                tenant_store_admins_table.c.tenant_id == grant.tenant_id.value,
+            )
+            .values(
+                revoked_by=grant.revoked_by.value if grant.revoked_by else None,
+                revoked_at=_iso_utc(grant.revoked_at) if grant.revoked_at else None,
+            )
+        )
+
+    def revoke_all_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[StoreAdminGrant, ...]:
+        """利用停止時などに指定ユーザーの有効な店舗管理者権限をすべて取り消す。"""
+        active = self.list_active_store_admins_for_user(tenant_id, user_id)
+        if not active:
+            return ()
+        revoked = tuple(item.revoke(actor_id=actor_id, at=at) for item in active)
+        self._connection.execute(
+            update(tenant_store_admins_table)
+            .where(
+                tenant_store_admins_table.c.tenant_id == tenant_id.value,
+                tenant_store_admins_table.c.user_id == user_id.value,
+                tenant_store_admins_table.c.revoked_at.is_(None),
+            )
+            .values(revoked_by=actor_id.value, revoked_at=_iso_utc(at))
+        )
+        return revoked
+
+    def list_active_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[OperationPermission, ...]:
+        """指定ユーザーの有効な直接操作権限一覧を返す。"""
+        stmt = (
+            select(tenant_operation_permissions_table)
+            .where(
+                tenant_operation_permissions_table.c.tenant_id == tenant_id.value,
+                tenant_operation_permissions_table.c.user_id == user_id.value,
+                tenant_operation_permissions_table.c.revoked_at.is_(None),
+            )
+            .order_by(tenant_operation_permissions_table.c.granted_at.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_permission(row) for row in rows)
+
+    def list_active_permissions_for_tenant(
+        self, tenant_id: TenantId
+    ) -> tuple[OperationPermission, ...]:
+        """法人内の全有効な直接操作権限一覧を返す。"""
+        stmt = (
+            select(tenant_operation_permissions_table)
+            .where(
+                tenant_operation_permissions_table.c.tenant_id == tenant_id.value,
+                tenant_operation_permissions_table.c.revoked_at.is_(None),
+            )
+            .order_by(tenant_operation_permissions_table.c.granted_at.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_permission(row) for row in rows)
+
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: TenantOperation,
+        store_id: StoreId | None,
+    ) -> OperationPermission | None:
+        """指定ユーザー・操作・対象店舗の有効な直接操作権限を返す。"""
+        store_filter = (
+            tenant_operation_permissions_table.c.store_id == store_id.value
+            if store_id is not None
+            else tenant_operation_permissions_table.c.store_id.is_(None)
+        )
+        stmt = select(tenant_operation_permissions_table).where(
+            tenant_operation_permissions_table.c.tenant_id == tenant_id.value,
+            tenant_operation_permissions_table.c.user_id == user_id.value,
+            tenant_operation_permissions_table.c.operation == operation.value,
+            store_filter,
+            tenant_operation_permissions_table.c.revoked_at.is_(None),
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_permission(row) if row is not None else None
+
+    def add_permission(self, permission: OperationPermission) -> None:
+        """直接操作権限を INSERT する。"""
+        self._connection.execute(
+            insert(tenant_operation_permissions_table).values(
+                id=permission.id.value,
+                tenant_id=permission.tenant_id.value,
+                user_id=permission.user_id.value,
+                operation=permission.operation.value,
+                target_scope=permission.target_scope.value,
+                store_id=permission.store_id.value if permission.store_id else None,
+                conditions=dict(permission.conditions),
+                granted_by=permission.granted_by.value,
+                granted_at=_iso_utc(permission.granted_at),
+                revoked_by=permission.revoked_by.value if permission.revoked_by else None,
+                revoked_at=_iso_utc(permission.revoked_at) if permission.revoked_at else None,
+            )
+        )
+
+    def save_permission(self, permission: OperationPermission) -> None:
+        """直接操作権限の取消状態を保存する。"""
+        self._connection.execute(
+            update(tenant_operation_permissions_table)
+            .where(
+                tenant_operation_permissions_table.c.id == permission.id.value,
+                tenant_operation_permissions_table.c.tenant_id == permission.tenant_id.value,
+            )
+            .values(
+                revoked_by=permission.revoked_by.value if permission.revoked_by else None,
+                revoked_at=_iso_utc(permission.revoked_at) if permission.revoked_at else None,
+            )
+        )
+
+    def revoke_all_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[OperationPermission, ...]:
+        """利用停止時などに指定ユーザーの有効な直接操作権限をすべて取り消す。"""
+        active = self.list_active_permissions_for_user(tenant_id, user_id)
+        if not active:
+            return ()
+        revoked = tuple(item.revoke(actor_id=actor_id, at=at) for item in active)
+        self._connection.execute(
+            update(tenant_operation_permissions_table)
+            .where(
+                tenant_operation_permissions_table.c.tenant_id == tenant_id.value,
+                tenant_operation_permissions_table.c.user_id == user_id.value,
+                tenant_operation_permissions_table.c.revoked_at.is_(None),
+            )
+            .values(revoked_by=actor_id.value, revoked_at=_iso_utc(at))
+        )
+        return revoked
+
+    def add_audit_log(self, log: PermissionAuditLog) -> None:
+        """権限変更の Append-only 監査記録を INSERT する。"""
+        self._connection.execute(
+            insert(tenant_permission_audit_logs_table).values(
+                id=log.id.value,
+                tenant_id=log.tenant_id.value,
+                actor_user_id=log.actor_user_id.value,
+                target_user_id=log.target_user_id.value,
+                action=log.action.value,
+                permission=log.permission,
+                target_scope=log.target_scope.value,
+                store_id=log.store_id.value if log.store_id else None,
+                conditions=dict(log.conditions),
+                reason=log.reason,
+                occurred_at=_iso_utc(log.occurred_at),
+            )
+        )
+
+    def list_audit_logs(
+        self,
+        tenant_id: TenantId,
+        *,
+        target_user_id: UserId | None = None,
+        store_id: StoreId | None = None,
+        allowed_store_ids: Sequence[StoreId] | None = None,
+        limit: int = 100,
+    ) -> tuple[PermissionAuditLog, ...]:
+        """指定範囲の監査記録を新しい順で照会する。"""
+        if allowed_store_ids is not None and not allowed_store_ids:
+            return ()
+        stmt = select(tenant_permission_audit_logs_table).where(
+            tenant_permission_audit_logs_table.c.tenant_id == tenant_id.value
+        )
+        if target_user_id is not None:
+            stmt = stmt.where(
+                tenant_permission_audit_logs_table.c.target_user_id == target_user_id.value
+            )
+        if store_id is not None:
+            stmt = stmt.where(tenant_permission_audit_logs_table.c.store_id == store_id.value)
+        if allowed_store_ids is not None:
+            stmt = stmt.where(
+                tenant_permission_audit_logs_table.c.store_id.in_(
+                    [sid.value for sid in allowed_store_ids]
+                )
+            )
+        stmt = stmt.order_by(
+            desc(tenant_permission_audit_logs_table.c.occurred_at),
+            desc(tenant_permission_audit_logs_table.c.id),
+        ).limit(limit)
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_audit_log(row) for row in rows)

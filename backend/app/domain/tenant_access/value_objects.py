@@ -1,0 +1,110 @@
+"""法人アクセス管理コンテキストの値オブジェクトと定数定義。"""
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.domain.foundation.exceptions import DomainValidationError
+from app.domain.foundation.primitives import NonEmptyString
+
+_CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class PermissionTargetScope(StrEnum):
+    """権限の対象範囲。"""
+
+    CORPORATION = "corporation"
+    STORE = "store"
+    SELF = "self"
+
+
+class AdminTier(StrEnum):
+    """法人テナント内の管理者区分。"""
+
+    CORPORATION_ADMIN = "corporation_admin"
+    STORE_ADMIN = "store_admin"
+    STORE_USER = "store_user"
+
+
+class AuditAction(StrEnum):
+    """権限監査ログの操作種別。"""
+
+    GRANT = "grant"
+    REVOKE = "revoke"
+
+
+class TenantOperation(StrEnum):
+    """アカウント単位で直接付与する業務・設定操作権限。"""
+
+    MEDICATION_HISTORY_READ = "medication_history_read"
+    MEDICATION_HISTORY_WRITE = "medication_history_write"
+    MEDICATION_HISTORY_CONFIRM = "medication_history_confirm"
+    STORE_SETTINGS_MANAGE = "store_settings_manage"
+    PERSONAL_SETTINGS_MANAGE = "personal_settings_manage"
+
+    def allowed_target_scope(self) -> PermissionTargetScope:
+        """この操作に許可される対象範囲を返す。"""
+        if self == TenantOperation.PERSONAL_SETTINGS_MANAGE:
+            return PermissionTargetScope.SELF
+        return PermissionTargetScope.STORE
+
+    def default_conditions(self) -> dict[str, bool | str]:
+        """操作種別ごとに必須となる適用条件の既定値を返す。"""
+        if self == TenantOperation.MEDICATION_HISTORY_CONFIRM:
+            return {"requires_valid_insurance_pharmacist": True}
+        return {}
+
+
+# 職種既定権限テンプレートに含められる操作（店舗設定変更権限は法人管理者からの個別付与専用）。
+JOB_TITLE_TEMPLATE_OPERATIONS: frozenset[TenantOperation] = frozenset(
+    {
+        TenantOperation.MEDICATION_HISTORY_READ,
+        TenantOperation.MEDICATION_HISTORY_WRITE,
+        TenantOperation.MEDICATION_HISTORY_CONFIRM,
+        TenantOperation.PERSONAL_SETTINGS_MANAGE,
+    }
+)
+
+# 法人作成直後または初回参照時に用意する初期職種テンプレート。
+INITIAL_JOB_TITLE_TEMPLATES: tuple[tuple[str, str, tuple[TenantOperation, ...]], ...] = (
+    (
+        "pharmacist",
+        "薬剤師",
+        (
+            TenantOperation.MEDICATION_HISTORY_READ,
+            TenantOperation.MEDICATION_HISTORY_WRITE,
+            TenantOperation.PERSONAL_SETTINGS_MANAGE,
+        ),
+    ),
+    (
+        "clerk",
+        "事務",
+        (TenantOperation.MEDICATION_HISTORY_READ,),
+    ),
+)
+
+AUDIT_PERMISSION_VALUES: frozenset[str] = frozenset(
+    {
+        *(operation.value for operation in TenantOperation),
+        "corporation_admin",
+        "store_admin",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class JobTitleName(NonEmptyString):
+    """法人内の職種名（1〜60 文字・制御文字禁止）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "職種名に制御文字を含めることはできません。",
+                code="INVALID_JOB_TITLE_NAME",
+            )
+        if len(self.value) > 60:
+            raise DomainValidationError(
+                "職種名は 60 文字以内で入力してください。",
+                code="INVALID_JOB_TITLE_NAME",
+            )

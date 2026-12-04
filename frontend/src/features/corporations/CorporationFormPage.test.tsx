@@ -513,7 +513,6 @@ describe("ユーザー管理タブ", () => {
       login_id: "staff-001",
       email: null,
       password: "InitialExample123!",
-      role: "clerk",
     });
     expect(screen.getByLabelText(/初期パスワード/)).toHaveValue("");
   });

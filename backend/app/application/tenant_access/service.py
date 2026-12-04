@@ -1,0 +1,1261 @@
+"""法人職種・既定権限・管理者区分・直接操作権限・監査記録のアプリケーションサービス。"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal, cast
+
+from app.application.foundation.error_mappers import from_domain_error
+from app.application.foundation.errors import (
+    ApplicationAuthorizationError,
+    ApplicationConflictError,
+    ApplicationNotFoundError,
+    ApplicationValidationError,
+)
+from app.application.foundation.ports import Clock, IdGenerator
+from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
+from app.application.tenant_access.contracts import (
+    AdminTierLiteral,
+    ApplyJobTitleDefaultsInput,
+    ApplyJobTitleDefaultsResult,
+    AuditActionLiteral,
+    AuditPermissionLiteral,
+    CreateJobTitleInput,
+    DirectPermissionSpec,
+    DirectPermissionView,
+    JobTitleDefaultOperationLiteral,
+    JobTitleView,
+    ListPermissionAuditLogsQuery,
+    ManagedStoreSummary,
+    PermissionAuditLogView,
+    PermissionTargetScopeLiteral,
+    SyncAccountPermissionsInput,
+    TenantAccountAccessView,
+    TenantOperationLiteral,
+    UpdateJobTitleInput,
+)
+from app.domain.auth.entities import User
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
+from app.domain.corporate.identifiers import CorporationId
+from app.domain.foundation.exceptions import DomainError
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.staff.entities import Staff
+from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import (
+    JobTitle,
+    OperationPermission,
+    PermissionAuditLog,
+    StoreAdminGrant,
+    normalize_permission_conditions,
+)
+from app.domain.tenant_access.identifiers import (
+    JobTitleId,
+    OperationPermissionId,
+    PermissionAuditLogId,
+    StoreAdminGrantId,
+)
+from app.domain.tenant_access.value_objects import (
+    INITIAL_JOB_TITLE_TEMPLATES,
+    JOB_TITLE_TEMPLATE_OPERATIONS,
+    AdminTier,
+    AuditAction,
+    JobTitleName,
+    PermissionTargetScope,
+    TenantOperation,
+)
+
+_STORE_TEMPLATE_OPERATIONS: tuple[TenantOperation, ...] = (
+    TenantOperation.MEDICATION_HISTORY_READ,
+    TenantOperation.MEDICATION_HISTORY_WRITE,
+    TenantOperation.MEDICATION_HISTORY_CONFIRM,
+)
+
+_STORE_ALL_OPERATIONS: tuple[TenantOperation, ...] = (
+    TenantOperation.MEDICATION_HISTORY_READ,
+    TenantOperation.MEDICATION_HISTORY_WRITE,
+    TenantOperation.MEDICATION_HISTORY_CONFIRM,
+    TenantOperation.STORE_SETTINGS_MANAGE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ActorContext:
+    user: User
+    tenant_id: TenantId
+    is_corp_admin: bool
+    managed_store_ids: frozenset[str]
+    admin_tier: AdminTier
+
+
+def ensure_default_job_titles(
+    uow: StaffUnitOfWork,
+    *,
+    tenant_id: TenantId,
+    ids: IdGenerator,
+    now: AwareDatetime,
+) -> tuple[JobTitle, ...]:
+    """法人に初期職種（薬剤師・事務）が未登録であれば冪等に登録し、最新一覧を返す。"""
+    existing = uow.tenant_access.list_job_titles(tenant_id)
+    by_sys_key = {item.system_key for item in existing if item.system_key is not None}
+    created = False
+    for raw_key, raw_name, ops in INITIAL_JOB_TITLE_TEMPLATES:
+        if raw_key in by_sys_key:
+            continue
+        sys_key = cast(Literal["pharmacist", "clerk"], raw_key)
+        name = JobTitleName(raw_name)
+        if uow.tenant_access.get_job_title_by_name(tenant_id, name) is not None:
+            continue
+        title = JobTitle(
+            id=JobTitleId(ids.new_id()),
+            tenant_id=tenant_id,
+            name=name,
+            system_key=sys_key,
+            default_operations=ops,
+            created_at=now,
+            updated_at=now,
+        )
+        uow.tenant_access.add_job_title(title)
+        created = True
+    return uow.tenant_access.list_job_titles(tenant_id) if created else existing
+
+
+def _parse_template_operations(
+    raw_ops: Sequence[str],
+) -> tuple[TenantOperation, ...]:
+    parsed: list[TenantOperation] = []
+    for raw in raw_ops:
+        try:
+            op = TenantOperation(raw)
+        except ValueError as exc:
+            raise ApplicationValidationError(
+                f"不明な操作権限が指定されました: {raw}",
+                code="INVALID_PERMISSION_TARGET",
+            ) from exc
+        if op not in JOB_TITLE_TEMPLATE_OPERATIONS:
+            raise ApplicationValidationError(
+                f"操作 {op.value} は職種の既定権限に設定できません。",
+                code="INVALID_PERMISSION_TARGET",
+            )
+        if op not in parsed:
+            parsed.append(op)
+    return tuple(parsed)
+
+
+def _parse_spec(
+    spec: DirectPermissionSpec,
+) -> tuple[TenantOperation, PermissionTargetScope, StoreId | None, dict[str, bool | str]]:
+    try:
+        operation = TenantOperation(spec.operation)
+        target_scope = PermissionTargetScope(spec.target_scope)
+    except ValueError as exc:
+        raise ApplicationValidationError(
+            "操作または対象範囲の指定が不正です。",
+            code="INVALID_PERMISSION_TARGET",
+        ) from exc
+    if target_scope != operation.allowed_target_scope():
+        raise ApplicationValidationError(
+            f"操作 {operation.value} に対して対象範囲 {target_scope.value} は指定できません。",
+            code="INVALID_PERMISSION_TARGET",
+        )
+    if target_scope == PermissionTargetScope.STORE:
+        if not spec.store_id:
+            raise ApplicationValidationError(
+                "店舗範囲の操作権限には店舗IDが必須です。",
+                code="INVALID_PERMISSION_TARGET",
+            )
+        store_id: StoreId | None = StoreId.parse(spec.store_id)
+    else:
+        if spec.store_id is not None:
+            raise ApplicationValidationError(
+                "本人範囲の操作権限には店舗IDを指定できません。",
+                code="INVALID_PERMISSION_TARGET",
+            )
+        store_id = None
+    conditions = dict(spec.conditions) if spec.conditions else {}
+    return operation, target_scope, store_id, conditions
+
+
+def _to_job_title_view(title: JobTitle) -> JobTitleView:
+    return JobTitleView(
+        id=title.id.value,
+        name=title.name.value,
+        system_key=title.system_key,
+        default_operations=tuple(
+            cast(JobTitleDefaultOperationLiteral, op.value) for op in title.default_operations
+        ),
+        created_at=title.created_at.value,
+        updated_at=title.updated_at.value,
+    )
+
+
+def _to_permission_view(
+    perm: OperationPermission,
+    store_names: dict[str, str],
+) -> DirectPermissionView:
+    store_id = perm.store_id.value if perm.store_id is not None else None
+    return DirectPermissionView(
+        id=perm.id.value,
+        operation=cast(TenantOperationLiteral, perm.operation.value),
+        target_scope=cast(PermissionTargetScopeLiteral, perm.target_scope.value),
+        store_id=store_id,
+        store_name=store_names.get(store_id) if store_id is not None else None,
+        conditions=dict(perm.conditions),
+        granted_by=perm.granted_by.value,
+        granted_at=perm.granted_at.value,
+    )
+
+
+def _to_audit_log_view(log: PermissionAuditLog) -> PermissionAuditLogView:
+    return PermissionAuditLogView(
+        id=log.id.value,
+        actor_user_id=log.actor_user_id.value,
+        target_user_id=log.target_user_id.value,
+        action=cast(AuditActionLiteral, log.action.value),
+        permission=cast(AuditPermissionLiteral, log.permission),
+        target_scope=cast(PermissionTargetScopeLiteral, log.target_scope.value),
+        store_id=log.store_id.value if log.store_id is not None else None,
+        conditions=dict(log.conditions),
+        reason=log.reason,
+        occurred_at=log.occurred_at.value,
+    )
+
+
+def _resolve_actor(
+    uow: StaffUnitOfWork,
+    actor_id: str,
+    tenant_id: str,
+    now: AwareDatetime,
+    store_names: dict[str, str],
+) -> _ActorContext:
+    parsed_tenant = TenantId.parse(tenant_id)
+    actor = uow.users.get_by_id(UserId.parse(actor_id))
+    scope = AuthScope.tenant(parsed_tenant)
+    if actor is None or actor.status != UserStatus.ACTIVE or actor.affiliation != scope:
+        raise ApplicationAuthorizationError(
+            "有効な法人アカウントが必要です。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+    active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
+    is_corp_admin = any(
+        role.role == RoleName.TENANT_ADMIN and role.scope == scope for role in active_roles
+    )
+    grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
+    managed_store_ids = frozenset(
+        grant.store_id.value for grant in grants if grant.store_id.value in store_names
+    )
+    if is_corp_admin:
+        admin_tier = AdminTier.CORPORATION_ADMIN
+    elif managed_store_ids:
+        admin_tier = AdminTier.STORE_ADMIN
+    else:
+        admin_tier = AdminTier.STORE_USER
+    return _ActorContext(
+        user=actor,
+        tenant_id=parsed_tenant,
+        is_corp_admin=is_corp_admin,
+        managed_store_ids=managed_store_ids,
+        admin_tier=admin_tier,
+    )
+
+
+def _require_corp_admin(ctx: _ActorContext) -> None:
+    if not ctx.is_corp_admin:
+        raise ApplicationAuthorizationError(
+            "この操作には法人管理者権限が必要です。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+
+
+def _require_corp_or_store_admin(ctx: _ActorContext) -> None:
+    if ctx.admin_tier == AdminTier.STORE_USER:
+        raise ApplicationAuthorizationError(
+            "権限管理を行う管理者権限がありません。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+
+
+def _require_target_user(
+    uow: StaffUnitOfWork,
+    tenant_id: TenantId,
+    target_user_id: str,
+) -> User:
+    target = uow.users.get_by_id(UserId.parse(target_user_id))
+    if target is None or target.affiliation != AuthScope.tenant(tenant_id):
+        raise ApplicationNotFoundError("対象ユーザーが見つかりません。")
+    return target
+
+
+def _build_account_view(
+    *,
+    user: User,
+    staff: Staff | None,
+    is_corp_admin: bool,
+    managed_store_ids: Sequence[str],
+    store_names: dict[str, str],
+    job_title: JobTitle | None,
+    permissions: Sequence[OperationPermission],
+    visible_store_filter: frozenset[str] | None = None,
+) -> TenantAccountAccessView:
+    filtered_managed_ids = tuple(
+        sid
+        for sid in managed_store_ids
+        if sid in store_names and (visible_store_filter is None or sid in visible_store_filter)
+    )
+    managed_stores = tuple(
+        ManagedStoreSummary(id=sid, name=store_names[sid]) for sid in filtered_managed_ids
+    )
+    if is_corp_admin:
+        tier: AdminTierLiteral = "corporation_admin"
+    elif any(sid in store_names for sid in managed_store_ids):
+        tier = "store_admin"
+    else:
+        tier = "store_user"
+
+    filtered_perms = tuple(
+        _to_permission_view(perm, store_names)
+        for perm in permissions
+        if visible_store_filter is None
+        or (perm.store_id is not None and perm.store_id.value in visible_store_filter)
+    )
+    return TenantAccountAccessView(
+        user_id=user.id.value,
+        staff_id=staff.id.value if staff is not None else None,
+        login_id=user.login_id.value if user.login_id is not None else None,
+        family_name=staff.family_name.value if staff is not None else None,
+        given_name=staff.given_name.value if staff is not None else None,
+        active=user.status == UserStatus.ACTIVE and (staff.active if staff is not None else True),
+        admin_tier=tier,
+        is_corporation_admin=is_corp_admin,
+        managed_store_ids=filtered_managed_ids,
+        managed_stores=managed_stores,
+        job_title_id=job_title.id.value if job_title is not None else None,
+        job_title_name=job_title.name.value if job_title is not None else None,
+        permissions=filtered_perms,
+    )
+
+
+class TenantAccessService:
+    """法人の職種・既定権限・管理者区分・直接操作権限・監査記録を管理する。"""
+
+    def __init__(self, uow: StaffUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
+        self._uow = uow
+        self._clock = clock
+        self._ids = ids
+
+    def _assemble_single_account(
+        self,
+        uow: StaffUnitOfWork,
+        *,
+        tenant_id: TenantId,
+        target: User,
+        now: AwareDatetime,
+        store_names: dict[str, str],
+        visible_store_filter: frozenset[str] | None,
+    ) -> TenantAccountAccessView:
+        corp_id = CorporationId(tenant_id.value)
+        staff = uow.staff.get_by_user(corp_id, target.id)
+        roles = uow.role_assignments.list_active_for_user(target.id, now)
+        is_corp_admin = any(
+            r.role == RoleName.TENANT_ADMIN and r.scope == AuthScope.tenant(tenant_id)
+            for r in roles
+        )
+        store_admins = uow.tenant_access.list_active_store_admins_for_user(tenant_id, target.id)
+        managed_ids = tuple(
+            g.store_id.value for g in store_admins if g.store_id.value in store_names
+        )
+        job_title = uow.tenant_access.get_account_job_title(tenant_id, target.id)
+        permissions = uow.tenant_access.list_active_permissions_for_user(tenant_id, target.id)
+        return _build_account_view(
+            user=target,
+            staff=staff,
+            is_corp_admin=is_corp_admin,
+            managed_store_ids=managed_ids,
+            store_names=store_names,
+            job_title=job_title,
+            permissions=permissions,
+            visible_store_filter=visible_store_filter,
+        )
+
+    def _grant_permission_internal(
+        self,
+        uow: StaffUnitOfWork,
+        *,
+        actor_id: UserId,
+        tenant_id: TenantId,
+        target_user: User,
+        operation: TenantOperation,
+        target_scope: PermissionTargetScope,
+        store_id: StoreId | None,
+        conditions: dict[str, bool | str] | None,
+        reason: str | None,
+        now: AwareDatetime,
+    ) -> bool:
+        existing = uow.tenant_access.get_active_permission(
+            tenant_id, target_user.id, operation, store_id
+        )
+        if existing is not None:
+            return False
+        permission = OperationPermission(
+            id=OperationPermissionId(self._ids.new_id()),
+            tenant_id=tenant_id,
+            user_id=target_user.id,
+            operation=operation,
+            target_scope=target_scope,
+            store_id=store_id,
+            conditions=conditions or {},
+            granted_by=actor_id,
+            granted_at=now,
+        )
+        uow.tenant_access.add_permission(permission)
+        uow.tenant_access.add_audit_log(
+            PermissionAuditLog(
+                id=PermissionAuditLogId(self._ids.new_id()),
+                tenant_id=tenant_id,
+                actor_user_id=actor_id,
+                target_user_id=target_user.id,
+                action=AuditAction.GRANT,
+                permission=operation.value,
+                target_scope=target_scope,
+                store_id=store_id,
+                conditions=permission.conditions,
+                reason=reason,
+                occurred_at=now,
+            )
+        )
+        return True
+
+    def _revoke_permission_internal(
+        self,
+        uow: StaffUnitOfWork,
+        *,
+        actor_id: UserId,
+        tenant_id: TenantId,
+        target_user_id: UserId,
+        operation: TenantOperation,
+        store_id: StoreId | None,
+        reason: str | None,
+        now: AwareDatetime,
+    ) -> bool:
+        existing = uow.tenant_access.get_active_permission(
+            tenant_id, target_user_id, operation, store_id
+        )
+        if existing is None:
+            return False
+        revoked = existing.revoke(actor_id=actor_id, at=now)
+        uow.tenant_access.save_permission(revoked)
+        uow.tenant_access.add_audit_log(
+            PermissionAuditLog(
+                id=PermissionAuditLogId(self._ids.new_id()),
+                tenant_id=tenant_id,
+                actor_user_id=actor_id,
+                target_user_id=target_user_id,
+                action=AuditAction.REVOKE,
+                permission=operation.value,
+                target_scope=existing.target_scope,
+                store_id=existing.store_id,
+                conditions=existing.conditions,
+                reason=reason,
+                occurred_at=now,
+            )
+        )
+        return True
+
+    def _authorize_permission_mutation(
+        self,
+        uow: StaffUnitOfWork,
+        ctx: _ActorContext,
+        *,
+        target_user: User,
+        operation: TenantOperation,
+        store_id: StoreId | None,
+        is_grant: bool,
+    ) -> None:
+        if operation == TenantOperation.STORE_SETTINGS_MANAGE:
+            if not ctx.is_corp_admin:
+                raise ApplicationAuthorizationError(
+                    "店舗設定変更権限の付与・取消は法人管理者のみ実行できます。",
+                    code="INSUFFICIENT_PERMISSION_SCOPE",
+                )
+            assert store_id is not None
+            if not uow.tenant_access.store_belongs_to_tenant(ctx.tenant_id, store_id):
+                raise ApplicationNotFoundError("対象店舗が見つかりません。")
+            if (
+                is_grant
+                and uow.tenant_access.get_active_store_admin(
+                    ctx.tenant_id, target_user.id, store_id
+                )
+                is None
+            ):
+                raise ApplicationValidationError(
+                    "店舗設定変更権限は対象店舗の店舗管理者にのみ付与できます。",
+                    code="INVALID_PERMISSION_TARGET",
+                )
+            return
+
+        if operation == TenantOperation.PERSONAL_SETTINGS_MANAGE:
+            if not ctx.is_corp_admin:
+                raise ApplicationAuthorizationError(
+                    "個人設定変更権限の付与・取消は法人管理者のみ実行できます。",
+                    code="INSUFFICIENT_PERMISSION_SCOPE",
+                )
+            return
+
+        assert store_id is not None
+        if not ctx.is_corp_admin:
+            if store_id.value not in ctx.managed_store_ids:
+                raise ApplicationAuthorizationError(
+                    "管理対象外の店舗に対して操作権限を変更できません。",
+                    code="INSUFFICIENT_PERMISSION_SCOPE",
+                )
+        elif not uow.tenant_access.store_belongs_to_tenant(ctx.tenant_id, store_id):
+            raise ApplicationNotFoundError("対象店舗が見つかりません。")
+
+    def get_my_access(self, actor_id: str, tenant_id: str) -> TenantAccountAccessView:
+        """ログイン中ユーザー自身の管理者区分・職種・有効操作権限を返す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=ctx.user,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=None,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_job_titles(self, actor_id: str, tenant_id: str) -> tuple[JobTitleView, ...]:
+        """法人の職種と既定権限テンプレート一覧を返す（初期未登録時は冪等作成）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+                titles = ensure_default_job_titles(
+                    uow, tenant_id=parsed_tenant, ids=self._ids, now=now
+                )
+                uow.commit()
+                return tuple(_to_job_title_view(title) for title in titles)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def create_job_title(
+        self, actor_id: str, tenant_id: str, input_data: CreateJobTitleInput
+    ) -> JobTitleView:
+        """法人管理者が自法人の新規職種と既定権限を作成する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            name = JobTitleName.parse(input_data.name)
+            operations = _parse_template_operations(input_data.default_operations)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                ensure_default_job_titles(uow, tenant_id=parsed_tenant, ids=self._ids, now=now)
+                title = JobTitle(
+                    id=JobTitleId(self._ids.new_id()),
+                    tenant_id=parsed_tenant,
+                    name=name,
+                    system_key=None,
+                    default_operations=operations,
+                    created_at=now,
+                    updated_at=now,
+                )
+                uow.tenant_access.add_job_title(title)
+                uow.commit()
+                return _to_job_title_view(title)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def update_job_title(
+        self, actor_id: str, tenant_id: str, job_title_id: str, input_data: UpdateJobTitleInput
+    ) -> JobTitleView:
+        """職種名と既定権限を更新する（既存アカウントの保存済み権限は維持する）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_job_title_id = JobTitleId.parse(job_title_id)
+            name = JobTitleName.parse(input_data.name)
+            operations = _parse_template_operations(input_data.default_operations)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                title = uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id)
+                if title is None:
+                    raise ApplicationNotFoundError("指定された職種が見つかりません。")
+                updated = title.update(name=name, default_operations=operations, now=now)
+                uow.tenant_access.save_job_title(updated)
+                uow.commit()
+                return _to_job_title_view(updated)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def apply_job_title_defaults(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        job_title_id: str,
+        input_data: ApplyJobTitleDefaultsInput,
+    ) -> ApplyJobTitleDefaultsResult:
+        """職種の現在の既定権限を、指定または該当する既存アカウントへ明示的に反映する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_job_title_id = JobTitleId.parse(job_title_id)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                title = uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id)
+                if title is None:
+                    raise ApplicationNotFoundError("指定された職種が見つかりません。")
+
+                explicit_stores: list[StoreId] = []
+                for raw_store_id in dict.fromkeys(input_data.store_ids):
+                    sid = StoreId.parse(raw_store_id)
+                    if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, sid):
+                        raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                    explicit_stores.append(sid)
+
+                target_users: list[User] = []
+                if input_data.target_user_ids:
+                    for raw_uid in dict.fromkeys(input_data.target_user_ids):
+                        target = _require_target_user(uow, parsed_tenant, raw_uid)
+                        if target.status != UserStatus.ACTIVE:
+                            raise ApplicationConflictError(
+                                "利用停止中のアカウントには既定権限を反映できません。"
+                            )
+                        assigned_title = uow.tenant_access.get_account_job_title(
+                            parsed_tenant, target.id
+                        )
+                        if assigned_title is None or assigned_title.id != title.id:
+                            raise ApplicationValidationError(
+                                "指定された職種が割り当てられていないアカウントは反映対象にできません。",
+                                code="INVALID_PERMISSION_TARGET",
+                            )
+                        target_users.append(target)
+                else:
+                    user_ids = uow.tenant_access.list_user_ids_by_job_title(parsed_tenant, title.id)
+                    for uid in user_ids:
+                        found = uow.users.get_by_id(uid)
+                        if found is not None and found.status == UserStatus.ACTIVE:
+                            target_users.append(found)
+
+                desired_ops = set(title.default_operations)
+                updated_user_ids: list[str] = []
+                granted_count = 0
+                revoked_count = 0
+
+                for target in target_users:
+                    user_changed = False
+                    if explicit_stores:
+                        user_stores = list(explicit_stores)
+                    else:
+                        active_perms = uow.tenant_access.list_active_permissions_for_user(
+                            parsed_tenant, target.id
+                        )
+                        seen_store_ids: list[StoreId] = []
+                        for perm in active_perms:
+                            if (
+                                perm.operation in _STORE_TEMPLATE_OPERATIONS
+                                and perm.store_id is not None
+                                and perm.store_id not in seen_store_ids
+                            ):
+                                seen_store_ids.append(perm.store_id)
+                        user_stores = seen_store_ids
+
+                    for store_id in user_stores:
+                        for op in _STORE_TEMPLATE_OPERATIONS:
+                            if op in desired_ops:
+                                if self._grant_permission_internal(
+                                    uow,
+                                    actor_id=ctx.user.id,
+                                    tenant_id=parsed_tenant,
+                                    target_user=target,
+                                    operation=op,
+                                    target_scope=PermissionTargetScope.STORE,
+                                    store_id=store_id,
+                                    conditions=None,
+                                    reason="job_title_default_apply",
+                                    now=now,
+                                ):
+                                    granted_count += 1
+                                    user_changed = True
+                            elif self._revoke_permission_internal(
+                                uow,
+                                actor_id=ctx.user.id,
+                                tenant_id=parsed_tenant,
+                                target_user_id=target.id,
+                                operation=op,
+                                store_id=store_id,
+                                reason="job_title_default_apply",
+                                now=now,
+                            ):
+                                revoked_count += 1
+                                user_changed = True
+
+                    self_op = TenantOperation.PERSONAL_SETTINGS_MANAGE
+                    if self_op in desired_ops:
+                        if self._grant_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user=target,
+                            operation=self_op,
+                            target_scope=PermissionTargetScope.SELF,
+                            store_id=None,
+                            conditions=None,
+                            reason="job_title_default_apply",
+                            now=now,
+                        ):
+                            granted_count += 1
+                            user_changed = True
+                    elif self._revoke_permission_internal(
+                        uow,
+                        actor_id=ctx.user.id,
+                        tenant_id=parsed_tenant,
+                        target_user_id=target.id,
+                        operation=self_op,
+                        store_id=None,
+                        reason="job_title_default_apply",
+                        now=now,
+                    ):
+                        revoked_count += 1
+                        user_changed = True
+
+                    if user_changed:
+                        updated_user_ids.append(target.id.value)
+
+                uow.commit()
+                return ApplyJobTitleDefaultsResult(
+                    job_title_id=title.id.value,
+                    updated_user_ids=tuple(updated_user_ids),
+                    granted_count=granted_count,
+                    revoked_count=revoked_count,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_accounts_access(
+        self, actor_id: str, tenant_id: str
+    ) -> tuple[TenantAccountAccessView, ...]:
+        """管理者権限に応じて自法人アカウント一覧と操作権限を返す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+
+                users = uow.tenant_access.list_tenant_users(parsed_tenant)
+                corp_id = CorporationId(parsed_tenant.value)
+                staff_by_user = {s.user_id.value: s for s in uow.staff.list_for(corp_id)}
+                roles = uow.role_assignments.list_active_for_users([u.id for u in users], now)
+                corp_admin_ids = {
+                    r.user_id.value
+                    for r in roles
+                    if r.role == RoleName.TENANT_ADMIN
+                    and r.scope == AuthScope.tenant(parsed_tenant)
+                }
+                store_admins_by_user: dict[str, list[str]] = {}
+                for grant in uow.tenant_access.list_active_store_admins_for_tenant(parsed_tenant):
+                    store_admins_by_user.setdefault(grant.user_id.value, []).append(
+                        grant.store_id.value
+                    )
+                job_titles_by_user = uow.tenant_access.list_account_job_titles(parsed_tenant)
+                perms_by_user: dict[str, list[OperationPermission]] = {}
+                for perm in uow.tenant_access.list_active_permissions_for_tenant(parsed_tenant):
+                    perms_by_user.setdefault(perm.user_id.value, []).append(perm)
+
+                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                return tuple(
+                    _build_account_view(
+                        user=user,
+                        staff=staff_by_user.get(user.id.value),
+                        is_corp_admin=user.id.value in corp_admin_ids,
+                        managed_store_ids=store_admins_by_user.get(user.id.value, []),
+                        store_names=store_names,
+                        job_title=job_titles_by_user.get(user.id.value),
+                        permissions=perms_by_user.get(user.id.value, []),
+                        visible_store_filter=visible_filter,
+                    )
+                    for user in users
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def get_account_access(
+        self, actor_id: str, tenant_id: str, target_user_id: str
+    ) -> TenantAccountAccessView:
+        """対象アカウントの現在の職種・管理者区分・操作権限を返す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=visible_filter,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def set_account_job_title(
+        self, actor_id: str, tenant_id: str, target_user_id: str, job_title_id: str | None
+    ) -> TenantAccountAccessView:
+        """アカウントの職種紐付けを更新する（保存済み権限は変更しない）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_job_title_id = JobTitleId.parse(job_title_id) if job_title_id else None
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if parsed_job_title_id is not None and (
+                    uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id) is None
+                ):
+                    raise ApplicationNotFoundError("指定された職種が見つかりません。")
+                uow.tenant_access.set_account_job_title(
+                    parsed_tenant, target.id, parsed_job_title_id, ctx.user.id, now
+                )
+                uow.commit()
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=None,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def grant_store_admin(
+        self, actor_id: str, tenant_id: str, target_user_id: str, store_id: str
+    ) -> TenantAccountAccessView:
+        """法人管理者が対象店舗の店舗管理者権限を付与し監査記録を残す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_store_id = StoreId.parse(store_id)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if target.status != UserStatus.ACTIVE:
+                    raise ApplicationConflictError(
+                        "利用停止中のアカウントには店舗管理者権限を付与できません。"
+                    )
+                if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
+                    raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                if (
+                    uow.tenant_access.get_active_store_admin(
+                        parsed_tenant, target.id, parsed_store_id
+                    )
+                    is None
+                ):
+                    grant = StoreAdminGrant(
+                        id=StoreAdminGrantId(self._ids.new_id()),
+                        tenant_id=parsed_tenant,
+                        user_id=target.id,
+                        store_id=parsed_store_id,
+                        granted_by=ctx.user.id,
+                        granted_at=now,
+                    )
+                    uow.tenant_access.add_store_admin(grant)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=ctx.user.id,
+                            target_user_id=target.id,
+                            action=AuditAction.GRANT,
+                            permission="store_admin",
+                            target_scope=PermissionTargetScope.STORE,
+                            store_id=parsed_store_id,
+                            reason="manual_grant",
+                            occurred_at=now,
+                        )
+                    )
+                    uow.commit()
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=None,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def revoke_store_admin(
+        self, actor_id: str, tenant_id: str, target_user_id: str, store_id: str
+    ) -> TenantAccountAccessView:
+        """法人管理者が対象店舗の店舗管理者権限（および同店舗設定変更権限）を取り消す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_store_id = StoreId.parse(store_id)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
+                    raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                existing = uow.tenant_access.get_active_store_admin(
+                    parsed_tenant, target.id, parsed_store_id
+                )
+                if existing is not None:
+                    revoked = existing.revoke(actor_id=ctx.user.id, at=now)
+                    uow.tenant_access.save_store_admin(revoked)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=ctx.user.id,
+                            target_user_id=target.id,
+                            action=AuditAction.REVOKE,
+                            permission="store_admin",
+                            target_scope=PermissionTargetScope.STORE,
+                            store_id=parsed_store_id,
+                            reason="manual_revoke",
+                            occurred_at=now,
+                        )
+                    )
+                    # 店舗管理者権限の取消に伴い、当該店舗の店舗設定変更権限も失効させる。
+                    self._revoke_permission_internal(
+                        uow,
+                        actor_id=ctx.user.id,
+                        tenant_id=parsed_tenant,
+                        target_user_id=target.id,
+                        operation=TenantOperation.STORE_SETTINGS_MANAGE,
+                        store_id=parsed_store_id,
+                        reason="store_admin_revoked",
+                        now=now,
+                    )
+                    uow.commit()
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=None,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def grant_permission(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        target_user_id: str,
+        spec: DirectPermissionSpec,
+    ) -> TenantAccountAccessView:
+        """許可された範囲内で個人アカウントへ直接操作権限を付与し監査記録を残す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            operation, target_scope, store_id, conditions = _parse_spec(spec)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if target.status != UserStatus.ACTIVE:
+                    raise ApplicationConflictError(
+                        "利用停止中のアカウントには操作権限を付与できません。"
+                    )
+                self._authorize_permission_mutation(
+                    uow,
+                    ctx,
+                    target_user=target,
+                    operation=operation,
+                    store_id=store_id,
+                    is_grant=True,
+                )
+                if self._grant_permission_internal(
+                    uow,
+                    actor_id=ctx.user.id,
+                    tenant_id=parsed_tenant,
+                    target_user=target,
+                    operation=operation,
+                    target_scope=target_scope,
+                    store_id=store_id,
+                    conditions=conditions,
+                    reason="manual_grant",
+                    now=now,
+                ):
+                    uow.commit()
+                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=visible_filter,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def revoke_permission(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        target_user_id: str,
+        spec: DirectPermissionSpec,
+    ) -> TenantAccountAccessView:
+        """許可された範囲内で個人アカウントの直接操作権限を取り消し監査記録を残す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            operation, _, store_id, _ = _parse_spec(spec)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                self._authorize_permission_mutation(
+                    uow,
+                    ctx,
+                    target_user=target,
+                    operation=operation,
+                    store_id=store_id,
+                    is_grant=False,
+                )
+                if self._revoke_permission_internal(
+                    uow,
+                    actor_id=ctx.user.id,
+                    tenant_id=parsed_tenant,
+                    target_user_id=target.id,
+                    operation=operation,
+                    store_id=store_id,
+                    reason="manual_revoke",
+                    now=now,
+                ):
+                    uow.commit()
+                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=visible_filter,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def sync_account_permissions(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        target_user_id: str,
+        input_data: SyncAccountPermissionsInput,
+    ) -> TenantAccountAccessView:
+        """管理者確認後の操作権限セットを対象範囲に対して一括同期する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_specs = [_parse_spec(item) for item in input_data.permissions]
+            scope_store = (
+                StoreId.parse(input_data.scope_store_id)
+                if input_data.scope_store_id is not None
+                else None
+            )
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+
+                if scope_store is None:
+                    _require_corp_admin(ctx)
+                elif not ctx.is_corp_admin:
+                    if scope_store.value not in ctx.managed_store_ids:
+                        raise ApplicationAuthorizationError(
+                            "管理対象外の店舗に対して操作権限を変更できません。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                elif not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, scope_store):
+                    raise ApplicationNotFoundError("対象店舗が見つかりません。")
+
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if target.status != UserStatus.ACTIVE:
+                    raise ApplicationConflictError(
+                        "利用停止中のアカウントには操作権限を保存できません。"
+                    )
+
+                desired_map: dict[
+                    tuple[TenantOperation, str | None],
+                    tuple[PermissionTargetScope, StoreId | None, dict[str, bool | str]],
+                ] = {}
+                for operation, target_scope, store_id, conditions in parsed_specs:
+                    if scope_store is not None and (
+                        target_scope != PermissionTargetScope.STORE or store_id != scope_store
+                    ):
+                        raise ApplicationAuthorizationError(
+                            "指定店舗範囲外の権限は一括変更できません。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                    self._authorize_permission_mutation(
+                        uow,
+                        ctx,
+                        target_user=target,
+                        operation=operation,
+                        store_id=store_id,
+                        is_grant=True,
+                    )
+                    key = (operation, store_id.value if store_id is not None else None)
+                    desired_map[key] = (target_scope, store_id, conditions)
+
+                current_perms = uow.tenant_access.list_active_permissions_for_user(
+                    parsed_tenant, target.id
+                )
+                current_map: dict[tuple[TenantOperation, str | None], OperationPermission] = {}
+                for perm in current_perms:
+                    if scope_store is not None:
+                        if perm.store_id != scope_store:
+                            continue
+                        if (
+                            not ctx.is_corp_admin
+                            and perm.operation == TenantOperation.STORE_SETTINGS_MANAGE
+                        ):
+                            continue
+                    current_map[
+                        (perm.operation, perm.store_id.value if perm.store_id else None)
+                    ] = perm
+
+                changed = False
+                for key, perm in current_map.items():
+                    if key not in desired_map and self._revoke_permission_internal(
+                        uow,
+                        actor_id=ctx.user.id,
+                        tenant_id=parsed_tenant,
+                        target_user_id=target.id,
+                        operation=perm.operation,
+                        store_id=perm.store_id,
+                        reason="admin_sync",
+                        now=now,
+                    ):
+                        changed = True
+
+                for key, (target_scope, store_id, conditions) in desired_map.items():
+                    operation, _ = key
+                    existing_perm = current_map.get(key)
+                    if existing_perm is None:
+                        if self._grant_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user=target,
+                            operation=operation,
+                            target_scope=target_scope,
+                            store_id=store_id,
+                            conditions=conditions,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
+                        continue
+
+                    desired_normalized = normalize_permission_conditions(operation, conditions)
+                    if existing_perm.conditions != desired_normalized:
+                        if self._revoke_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user_id=target.id,
+                            operation=operation,
+                            store_id=store_id,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
+                        if self._grant_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user=target,
+                            operation=operation,
+                            target_scope=target_scope,
+                            store_id=store_id,
+                            conditions=conditions,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
+
+                if changed:
+                    uow.commit()
+                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=visible_filter,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_audit_logs(
+        self, actor_id: str, tenant_id: str, query: ListPermissionAuditLogsQuery
+    ) -> tuple[PermissionAuditLogView, ...]:
+        """管理対象範囲内の権限変更監査記録を照会する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            target_uid = (
+                UserId.parse(query.target_user_id) if query.target_user_id is not None else None
+            )
+            store_id = StoreId.parse(query.store_id) if query.store_id is not None else None
+            limit = min(max(query.limit, 1), 500)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_or_store_admin(ctx)
+
+                allowed_store_ids: tuple[StoreId, ...] | None = None
+                if not ctx.is_corp_admin:
+                    if store_id is not None and store_id.value not in ctx.managed_store_ids:
+                        raise ApplicationAuthorizationError(
+                            "管理対象外の店舗の監査記録は照会できません。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                    allowed_store_ids = tuple(StoreId(sid) for sid in sorted(ctx.managed_store_ids))
+
+                logs = uow.tenant_access.list_audit_logs(
+                    parsed_tenant,
+                    target_user_id=target_uid,
+                    store_id=store_id,
+                    allowed_store_ids=allowed_store_ids,
+                    limit=limit,
+                )
+                return tuple(_to_audit_log_view(item) for item in logs)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc

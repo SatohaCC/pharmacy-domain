@@ -10,8 +10,23 @@ from app.application.store.contracts import (
     StoreScheduleData,
 )
 
-type StaffRole = Literal["tenant_admin", "pharmacist", "clerk"]
-type VendorStaffRole = Literal["pharmacist", "clerk"]
+type AdminRoleSelection = Literal["corporation_admin", "none"]
+
+
+@dataclass(frozen=True, slots=True)
+class StaffInitialPermissionInput:
+    """スタッフ登録時に管理者確認後に同時付与する直接操作権限入力。"""
+
+    operation: Literal[
+        "medication_history_read",
+        "medication_history_write",
+        "medication_history_confirm",
+        "store_settings_manage",
+        "personal_settings_manage",
+    ]
+    target_scope: Literal["corporation", "store", "self"]
+    store_id: str | None = None
+    conditions: dict[str, bool | str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +45,11 @@ class RegisterStaffInput:
     profile: StaffProfileInput
     login_id: str = field(repr=False)
     password: str = field(repr=False)
-    role: StaffRole
     email: str | None = field(default=None, repr=False)
+    admin_role: AdminRoleSelection = "none"
+    job_title_id: str | None = None
+    managed_store_ids: tuple[str, ...] = ()
+    initial_permissions: tuple[StaffInitialPermissionInput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

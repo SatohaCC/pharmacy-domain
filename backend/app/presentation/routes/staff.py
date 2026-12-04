@@ -1,6 +1,6 @@
 """法人管理者向けスタッフ管理 API。"""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, Field, Secret
@@ -8,12 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, Secret
 from app.application.auth.contracts import AuthPrincipal
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.staff.contracts import (
+    AdminRoleSelection,
     RegisterStaffInput,
+    StaffInitialPermissionInput,
     StaffPort,
     StaffProfileInput,
-    StaffRole,
     StaffView,
-    VendorStaffRole,
 )
 from app.application.store.contracts import ListStoresQuery, StoreQueryPort
 from app.presentation.dependencies import (
@@ -46,16 +46,43 @@ class InitialTenantAdminRequest(StaffProfileRequest):
     password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
 
 
+class StaffInitialPermissionRequest(BaseModel):
+    """スタッフ登録時に付与する初期操作権限。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal[
+        "medication_history_read",
+        "medication_history_write",
+        "medication_history_confirm",
+        "store_settings_manage",
+        "personal_settings_manage",
+    ]
+    target_scope: Literal["corporation", "store", "self"]
+    store_id: str | None = None
+    conditions: dict[str, bool | str] | None = None
+
+    def to_input(self) -> StaffInitialPermissionInput:
+        """公開入力契約へ変換する。"""
+        return StaffInitialPermissionInput(
+            operation=self.operation,
+            target_scope=self.target_scope,
+            store_id=self.store_id,
+            conditions=self.conditions,
+        )
+
+
 class StaffRegistrationRequest(InitialTenantAdminRequest):
     """法人管理者が発行するスタッフの初回情報。"""
 
-    role: StaffRole
+    admin_role: AdminRoleSelection = "none"
+    job_title_id: str | None = None
+    managed_store_ids: list[str] = Field(default_factory=list)
+    initial_permissions: list[StaffInitialPermissionRequest] = Field(default_factory=list)
 
 
 class VendorStaffRegistrationRequest(InitialTenantAdminRequest):
-    """ベンダーが発行する一般の法人ユーザーの初回情報。"""
-
-    role: VendorStaffRole
+    """ベンダーが発行する一般の法人ユーザーの初回情報（権限なし）。"""
 
 
 def _service(request: Request) -> StaffPort:
@@ -107,8 +134,11 @@ def register_staff(body: StaffRegistrationRequest, actor: _Admin, service: _Serv
             body.to_input(),
             body.login_id,
             body.password.get_secret_value(),
-            body.role,
             email=body.email,
+            admin_role=body.admin_role,
+            job_title_id=body.job_title_id,
+            managed_store_ids=tuple(body.managed_store_ids),
+            initial_permissions=tuple(item.to_input() for item in body.initial_permissions),
         ),
     )
 
@@ -148,7 +178,7 @@ def list_vendor_staff(
 def register_vendor_staff(
     corporation_id: str, body: VendorStaffRegistrationRequest, actor: _Vendor, service: _Service
 ) -> StaffView:
-    """ベンダーが薬剤師または事務のスタッフとアカウントを発行する。"""
+    """ベンダーが一般の法人ユーザー（権限なし）とアカウントを発行する。"""
     return service.register_vendor_staff(
         actor.user_id,
         corporation_id,
@@ -156,7 +186,6 @@ def register_vendor_staff(
             body.to_input(),
             body.login_id,
             body.password.get_secret_value(),
-            body.role,
             email=body.email,
         ),
     )
@@ -179,7 +208,7 @@ def bootstrap_tenant_admin(
             body.to_input(),
             body.login_id,
             body.password.get_secret_value(),
-            "tenant_admin",
             email=body.email,
+            admin_role="corporation_admin",
         ),
     )
