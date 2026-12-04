@@ -961,6 +961,9 @@ test.describe
       await login.getByLabel("ユーザーID").fill("admin");
       await login.locator('input[name="password"]').fill("TenantExample123!");
       await login.getByRole("button", { name: "ログイン" }).click();
+      await page.waitForURL("**/tenant");
+      await expect(page.getByRole("heading", { name: "法人ホーム" })).toBeVisible();
+      await page.getByRole("link", { name: "スタッフ・権限管理を開く" }).click();
       await page.waitForURL("**/tenant/staff");
 
       // 初期職種（薬剤師・事務）が表示されていることを確認し、新規職種「栄養士」を追加する。
@@ -989,5 +992,141 @@ test.describe
       await expect(staffForm.getByText("スタッフを登録しました。")).toBeVisible();
       await expect(page.getByText(/高橋 美咲（店舗一般利用者・栄養士）/)).toBeVisible();
       await expect(page.getByRole("heading", { name: "権限変更監査記録" })).toBeVisible();
+    });
+
+    test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直後遷移と店舗一覧戻り", async ({
+      page,
+    }) => {
+      const headers = { "X-Requested-With": "XMLHttpRequest" };
+      const password = "TenantExample123!";
+
+      const loginAsTenant = async (tenantId: string, loginId: string) => {
+        await page.goto("/login");
+        const login = page.getByRole("form", { name: "法人ログイン" });
+        await login.getByLabel("法人ID").fill(tenantId);
+        await login.getByLabel("ユーザーID").fill(loginId);
+        await login.locator('input[name="password"]').fill(password);
+        await login.getByRole("button", { name: "ログイン" }).click();
+      };
+
+      // 1. 店舗0件の法人（corp-b）: 法人管理者は管理メニュー付き空状態画面
+      await loginAsTenant("corp-b", "admin");
+      await page.waitForURL("**/tenant");
+      await expect(page.getByRole("heading", { name: "法人ホーム" })).toBeVisible();
+      await expect(page.getByText("利用可能な店舗はありません。")).toBeVisible();
+      await expect(page.getByRole("link", { name: "スタッフ・権限管理を開く" })).toBeVisible();
+      await page.getByRole("button", { name: "ログアウト" }).click();
+      await page.waitForURL("**/login");
+
+      // 2. 法人Aに2店舗登録し、0件・1件・2件のスタッフを用意
+      await page.request.post("/api/auth/login", {
+        headers,
+        data: { scope_type: "vendor", email: adminEmail, password: adminPassword },
+      });
+      const brand = await page.request.post("/api/corporations/corp-a/store-brands", {
+        headers,
+        data: { name: "遷移検証薬局" },
+      });
+      expect(brand.status()).toBe(201);
+      const brandId = (await brand.json()).id;
+      const store1Res = await page.request.post("/api/stores", {
+        headers,
+        data: {
+          name: "遷移店舗1",
+          corporation_id: "corp-a",
+          brand_id: brandId,
+          business_status: "open",
+        },
+      });
+      const store2Res = await page.request.post("/api/stores", {
+        headers,
+        data: {
+          name: "遷移店舗2",
+          corporation_id: "corp-a",
+          brand_id: brandId,
+          business_status: "open",
+        },
+      });
+      expect(store1Res.status()).toBe(201);
+      expect(store2Res.status()).toBe(201);
+      const store1Id = (await store1Res.json()).id;
+      const store2Id = (await store2Res.json()).id;
+
+      await page.request.post("/api/auth/login", {
+        headers,
+        data: { scope_type: "tenant", tenant_id: "corp-a", login_id: "admin", password },
+      });
+      const zeroUser = await (
+        await page.request.post("/api/tenant/staff", {
+          headers,
+          data: { family_name: "零", given_name: "太郎", login_id: "route-zero", password },
+        })
+      ).json();
+      expect(zeroUser.user_id).toBeTruthy();
+
+      const oneStoreAdmin = await (
+        await page.request.post("/api/tenant/staff", {
+          headers,
+          data: { family_name: "単一", given_name: "管理者", login_id: "route-one-sa", password },
+        })
+      ).json();
+      expect(
+        (
+          await page.request.put(
+            `/api/tenant/access/accounts/${oneStoreAdmin.user_id}/store-admins/${store1Id}`,
+            { headers },
+          )
+        ).status(),
+      ).toBe(200);
+
+      const twoStoreUser = await (
+        await page.request.post("/api/tenant/staff", {
+          headers,
+          data: { family_name: "複数", given_name: "利用者", login_id: "route-two-su", password },
+        })
+      ).json();
+      for (const sid of [store1Id, store2Id]) {
+        expect(
+          (
+            await page.request.post(
+              `/api/tenant/access/accounts/${twoStoreUser.user_id}/permissions/grant`,
+              {
+                headers,
+                data: {
+                  operation: "medication_history_read",
+                  target_scope: "store",
+                  store_id: sid,
+                },
+              },
+            )
+          ).status(),
+        ).toBe(200);
+      }
+
+      // 3. 店舗0件の一般利用者: 案内＋ログアウト画面
+      await page.request.post("/api/auth/logout", { headers });
+      await loginAsTenant("corp-a", "route-zero");
+      await page.waitForURL("**/tenant");
+      await expect(
+        page.getByText("利用可能な店舗がありません（管理者に権限設定を依頼してください）"),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "ログアウト" }).first().click();
+      await page.waitForURL("**/login");
+
+      // 4. 店舗1件の店舗管理者: 対象店舗へ自動遷移し、「店舗一覧へ」で一覧へ戻れる
+      await loginAsTenant("corp-a", "route-one-sa");
+      await page.waitForURL(`**/tenant/stores/${store1Id}`);
+      await expect(page.getByRole("heading", { name: "遷移店舗1" })).toBeVisible();
+      await page.getByRole("link", { name: "店舗一覧へ" }).click();
+      await page.waitForURL("**/tenant/stores");
+      await expect(page.getByText("遷移店舗1")).toBeVisible();
+      await page.getByRole("button", { name: "ログアウト" }).click();
+      await page.waitForURL("**/login");
+
+      // 5. 店舗2件の一般利用者: 店舗選択一覧を表示し、各店舗へ移動可能
+      await loginAsTenant("corp-a", "route-two-su");
+      await page.waitForURL("**/tenant");
+      await expect(page.getByText("遷移店舗1")).toBeVisible();
+      await expect(page.getByText("遷移店舗2")).toBeVisible();
     });
   });

@@ -34,14 +34,15 @@ const sampleTenantUser = {
 
 describe("resolveSafeTenantRedirect", () => {
   it("法人配下の相対パスのみを許可し、外部や不正な遷移先は既定値へフォールバックする", () => {
+    expect(resolveSafeTenantRedirect("/tenant")).toBe("/tenant");
     expect(resolveSafeTenantRedirect("/tenant/staff")).toBe("/tenant/staff");
     expect(resolveSafeTenantRedirect("/tenant/stores/123")).toBe("/tenant/stores/123");
-    expect(resolveSafeTenantRedirect(null)).toBe("/tenant/staff");
-    expect(resolveSafeTenantRedirect("/vendor/corporations")).toBe("/tenant/staff");
-    expect(resolveSafeTenantRedirect("https://evil.example/")).toBe("/tenant/staff");
-    expect(resolveSafeTenantRedirect("//evil.example/")).toBe("/tenant/staff");
-    expect(resolveSafeTenantRedirect("/tenant/../vendor/users")).toBe("/tenant/staff");
-    expect(resolveSafeTenantRedirect("/tenant/staff\nLocation:x")).toBe("/tenant/staff");
+    expect(resolveSafeTenantRedirect(null)).toBe("/tenant");
+    expect(resolveSafeTenantRedirect("/vendor/corporations")).toBe("/tenant");
+    expect(resolveSafeTenantRedirect("https://evil.example/")).toBe("/tenant");
+    expect(resolveSafeTenantRedirect("//evil.example/")).toBe("/tenant");
+    expect(resolveSafeTenantRedirect("/tenant/../vendor/users")).toBe("/tenant");
+    expect(resolveSafeTenantRedirect("/tenant/staff\nLocation:x")).toBe("/tenant");
   });
 });
 

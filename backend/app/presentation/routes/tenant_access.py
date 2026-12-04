@@ -17,14 +17,29 @@ from app.application.tenant_access.contracts import (
     ListPermissionAuditLogsQuery,
     PermissionAuditLogView,
     PermissionTargetScopeLiteral,
+    StoreClosedViewOptionView,
     SyncAccountPermissionsInput,
     TenantAccessPort,
     TenantAccountAccessView,
     TenantOperationLiteral,
+    TenantStoreDetailView,
+    TenantStoresLandingView,
     UpdateJobTitleInput,
 )
-from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
+from app.presentation.dependencies import (
+    require_tenant_user,
+    require_vendor_user,
+    verify_csrf_origin,
+)
 from app.presentation.dto.error import ErrorResponse
+
+
+class SetClosedViewOptionRequest(BaseModel):
+    """閉店・休止店舗の閲覧契約オプション更新リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class CreateJobTitleRequest(BaseModel):
@@ -307,3 +322,52 @@ def list_audit_logs(
             limit=limit,
         ),
     )
+
+
+vendor_router = APIRouter(
+    prefix="/api/stores",
+    tags=["stores"],
+    dependencies=[Depends(require_vendor_user)],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 422)},
+)
+
+
+@vendor_router.get("/{store_id}/closed-view-option")
+def get_store_closed_view_option(store_id: str, service: _Service) -> StoreClosedViewOptionView:
+    """店舗の閉店・休止店舗閲覧オプション設定を取得する。"""
+    return service.get_store_closed_view_option(store_id)
+
+
+@vendor_router.put(
+    "/{store_id}/closed-view-option",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def set_store_closed_view_option(
+    store_id: str,
+    body: SetClosedViewOptionRequest,
+    actor: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    service: _Service,
+) -> StoreClosedViewOptionView:
+    """店舗の閉店・休止店舗閲覧オプション設定を更新する。"""
+    return service.set_store_closed_view_option(actor.user_id, store_id, enabled=body.enabled)
+
+
+tenant_stores_router = APIRouter(
+    prefix="/api/tenant/stores",
+    tags=["tenant-access"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 422)},
+)
+
+
+@tenant_stores_router.get("")
+def list_accessible_stores(actor: _TenantUser, service: _Service) -> TenantStoresLandingView:
+    """ログイン後の法人ユーザーが利用可能な店舗一覧と遷移先判定を返す。"""
+    return service.list_accessible_stores(actor.user_id, _tenant(actor))
+
+
+@tenant_stores_router.get("/{store_id}")
+def get_accessible_store(
+    store_id: str, actor: _TenantUser, service: _Service
+) -> TenantStoreDetailView:
+    """対象店舗へのアクセス権限・営業状態・閲覧オプションを検証し詳細を返す。"""
+    return service.get_accessible_store(actor.user_id, _tenant(actor), store_id)

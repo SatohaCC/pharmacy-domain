@@ -449,6 +449,15 @@ Index(
     tenant_permission_audit_logs_table.c.id,
 )
 
+tenant_store_view_options_table = Table(
+    "tenant_store_view_options",
+    metadata,
+    Column("store_id", Text, ForeignKey("stores.id"), primary_key=True, nullable=False),
+    Column("closed_store_view_enabled", Boolean, nullable=False, server_default=sa.false()),
+    Column("updated_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("updated_at", Text, nullable=False),
+)
+
 auth_refresh_sessions_table = Table(
     "auth_refresh_sessions",
     metadata,

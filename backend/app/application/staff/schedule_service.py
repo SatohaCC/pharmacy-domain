@@ -21,6 +21,7 @@ from app.application.store.operation_mappers import (
     to_schedule_data,
 )
 from app.application.store.operation_ports import AuditedStoreOperation, StoreOperationRepository
+from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, UserStatus
 from app.domain.corporate.identifiers import CorporationId
@@ -31,6 +32,7 @@ from app.domain.staff.identifiers import StaffId
 from app.domain.store.history import StoreOperationRevision
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME, StoreSchedule
+from app.domain.tenant_access.value_objects import StoreAccessMode, evaluate_store_access_mode
 
 
 class StaffScheduleRepository(StoreOperationRepository, Protocol):
@@ -56,6 +58,9 @@ class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
     @property
     def schedule(self) -> StaffScheduleRepository: ...
 
+    @property
+    def tenant_access(self) -> TenantAccessRepository: ...
+
     def __enter__(self) -> Self: ...
 
 
@@ -63,6 +68,35 @@ class StaffScheduleUnitOfWorkFactory(Protocol):
     """営業時間の Unit of Work を生成する。"""
 
     def __call__(self) -> StaffScheduleUnitOfWork: ...
+
+
+def _store_mode_for_schedule(uow: StaffScheduleUnitOfWork, store: StoreId) -> StoreAccessMode:
+    record = uow.tenant_access.get_store_access_record(store)
+    if record is None:
+        raise ApplicationAuthorizationError(
+            "指定された店舗にアクセスする権限がありません。",
+            code="STORE_ACCESS_DENIED",
+        )
+    return evaluate_store_access_mode(
+        record.business_status,
+        closed_view_option_enabled=record.closed_store_view_enabled,
+    )
+
+
+def _require_store_mode_allowed(
+    uow: StaffScheduleUnitOfWork, store: StoreId, *, require_write: bool
+) -> None:
+    mode = _store_mode_for_schedule(uow, store)
+    if mode == StoreAccessMode.DENIED:
+        raise ApplicationAuthorizationError(
+            "指定された店舗にアクセスする権限がありません。",
+            code="STORE_ACCESS_DENIED",
+        )
+    if require_write and mode != StoreAccessMode.FULL:
+        raise ApplicationAuthorizationError(
+            "閲覧オプション有効の閉店・休止店舗では編集操作を行えません。",
+            code="STORE_READ_ONLY",
+        )
 
 
 def _ownership(
@@ -97,6 +131,8 @@ class StaffScheduleService:
                 staff, user = _require_staff(uow, tenant_id, staff_id)
                 today = now.value.astimezone(JAPAN_TIME).date()
                 period, _ = _ownership(uow, store, tenant_id, today)
+                if enabled:
+                    _require_store_mode_allowed(uow, store, require_write=True)
                 if enabled and (not staff.active or user.status != UserStatus.ACTIVE):
                     raise ApplicationAuthorizationError("有効なスタッフに権限を付与してください。")
                 grant_id = uow.schedule.active_grant(staff.id, store, period.valid_from)
@@ -112,7 +148,13 @@ class StaffScheduleService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, store_id: str, day: date | None
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        day: date | None,
+        *,
+        require_write: bool,
     ) -> Iterator[tuple[StaffScheduleUnitOfWork, StoreId, date, AwareDatetime, AwareDatetime]]:
         try:
             with self._uow() as uow:
@@ -125,6 +167,7 @@ class StaffScheduleService:
                 if today != now.value.astimezone(JAPAN_TIME).date():
                     today = now.value.astimezone(JAPAN_TIME).date()
                     period, owner_recorded = _ownership(uow, store, tenant_id, today)
+                _require_store_mode_allowed(uow, store, require_write=require_write)
                 effective = day if day is not None else today
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
                 scope = AuthScope.tenant(TenantId.parse(tenant_id))
@@ -146,7 +189,13 @@ class StaffScheduleService:
         self, actor_id: str, tenant_id: str, store_id: str, day: date | None
     ) -> StoreScheduleData | None:
         """権限のある店舗の営業時間を返す。"""
-        with self._authorized(actor_id, tenant_id, store_id, day) as (uow, store, effective, _, _):
+        with self._authorized(actor_id, tenant_id, store_id, day, require_write=False) as (
+            uow,
+            store,
+            effective,
+            _,
+            _,
+        ):
             for operation in uow.schedule.get_effective(store, effective):
                 if isinstance(operation[0].data, StoreSchedule):
                     return to_schedule_data(operation[0].data)
@@ -162,7 +211,7 @@ class StaffScheduleService:
         data: StoreScheduleData,
     ) -> StoreOperationRevisionInfo:
         """権限と効力日を検証して営業時間の改訂を追記する。"""
-        with self._authorized(actor_id, tenant_id, store_id, day) as (
+        with self._authorized(actor_id, tenant_id, store_id, day, require_write=True) as (
             uow,
             store,
             effective,

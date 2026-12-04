@@ -14,6 +14,8 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.application.tenant_access.contracts import (
+    AccessibleStoreAccessModeLiteral,
+    AccessibleStoreView,
     AdminTierLiteral,
     ApplyJobTitleDefaultsInput,
     ApplyJobTitleDefaultsResult,
@@ -24,15 +26,22 @@ from app.application.tenant_access.contracts import (
     DirectPermissionView,
     JobTitleDefaultOperationLiteral,
     JobTitleView,
+    LandingEmptyStateKind,
     ListPermissionAuditLogsQuery,
     ManagedStoreSummary,
     PermissionAuditLogView,
     PermissionTargetScopeLiteral,
+    StoreAccessModeLiteral,
+    StoreBusinessStatusLiteral,
+    StoreClosedViewOptionView,
     SyncAccountPermissionsInput,
     TenantAccountAccessView,
     TenantOperationLiteral,
+    TenantStoreDetailView,
+    TenantStoresLandingView,
     UpdateJobTitleInput,
 )
+from app.application.tenant_access.ports import TenantStoreRecord
 from app.domain.auth.entities import User
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
@@ -61,7 +70,10 @@ from app.domain.tenant_access.value_objects import (
     AuditAction,
     JobTitleName,
     PermissionTargetScope,
+    StoreAccessMode,
+    StoreBusinessState,
     TenantOperation,
+    evaluate_store_access_mode,
 )
 
 _STORE_TEMPLATE_OPERATIONS: tuple[TenantOperation, ...] = (
@@ -285,6 +297,64 @@ def _require_target_user(
     return target
 
 
+def _store_access_mode(record: TenantStoreRecord) -> StoreAccessMode:
+    return evaluate_store_access_mode(
+        record.business_status,
+        closed_view_option_enabled=record.closed_store_view_enabled,
+    )
+
+
+def _require_operation_allowed_for_store_state(
+    uow: StaffUnitOfWork,
+    store_id: StoreId,
+    operation: TenantOperation,
+) -> StoreAccessMode:
+    record = uow.tenant_access.get_store_access_record(store_id)
+    if record is None:
+        raise ApplicationNotFoundError("対象店舗が見つかりません。")
+    mode = _store_access_mode(record)
+    if mode == StoreAccessMode.DENIED:
+        raise ApplicationAuthorizationError(
+            "この営業状態の店舗には操作権限を付与できません。",
+            code="STORE_ACCESS_DENIED",
+        )
+    if not operation.is_allowed_in_store_mode(mode):
+        raise ApplicationAuthorizationError(
+            "閲覧オプション有効の閉店・休止店舗には閲覧権限のみ設定できます。",
+            code="STORE_READ_ONLY",
+        )
+    return mode
+
+
+def _require_full_store_mode(uow: StaffUnitOfWork, store_id: StoreId) -> None:
+    record = uow.tenant_access.get_store_access_record(store_id)
+    if record is None:
+        raise ApplicationNotFoundError("対象店舗が見つかりません。")
+    mode = _store_access_mode(record)
+    if mode == StoreAccessMode.DENIED:
+        raise ApplicationAuthorizationError(
+            "この営業状態の店舗には店舗管理者権限を付与できません。",
+            code="STORE_ACCESS_DENIED",
+        )
+    if mode == StoreAccessMode.READ_ONLY:
+        raise ApplicationAuthorizationError(
+            "閲覧オプション有効の閉店・休止店舗には店舗管理者権限を付与できません。",
+            code="STORE_READ_ONLY",
+        )
+
+
+def _to_closed_view_option_view(record: TenantStoreRecord) -> StoreClosedViewOptionView:
+    mode = _store_access_mode(record)
+    return StoreClosedViewOptionView(
+        store_id=record.store_id.value,
+        business_status=cast(StoreBusinessStatusLiteral, record.business_status.value),
+        closed_store_view_enabled=record.closed_store_view_enabled,
+        access_mode=cast(StoreAccessModeLiteral, mode.value),
+        updated_by=record.option_updated_by.value if record.option_updated_by else None,
+        updated_at=record.option_updated_at.value if record.option_updated_at else None,
+    )
+
+
 def _build_account_view(
     *,
     user: User,
@@ -479,6 +549,8 @@ class TenantAccessService:
             assert store_id is not None
             if not uow.tenant_access.store_belongs_to_tenant(ctx.tenant_id, store_id):
                 raise ApplicationNotFoundError("対象店舗が見つかりません。")
+            if is_grant:
+                _require_operation_allowed_for_store_state(uow, store_id, operation)
             if (
                 is_grant
                 and uow.tenant_access.get_active_store_admin(
@@ -509,6 +581,8 @@ class TenantAccessService:
                 )
         elif not uow.tenant_access.store_belongs_to_tenant(ctx.tenant_id, store_id):
             raise ApplicationNotFoundError("対象店舗が見つかりません。")
+        if is_grant:
+            _require_operation_allowed_for_store_state(uow, store_id, operation)
 
     def get_my_access(self, actor_id: str, tenant_id: str) -> TenantAccountAccessView:
         """ログイン中ユーザー自身の管理者区分・職種・有効操作権限を返す。"""
@@ -651,6 +725,28 @@ class TenantAccessService:
                             target_users.append(found)
 
                 desired_ops = set(title.default_operations)
+                store_modes: dict[str, StoreAccessMode] = {
+                    rec.store_id.value: _store_access_mode(rec)
+                    for rec in uow.tenant_access.list_tenant_stores(parsed_tenant)
+                }
+                if explicit_stores:
+                    for sid in explicit_stores:
+                        mode = store_modes.get(sid.value, StoreAccessMode.DENIED)
+                        if mode == StoreAccessMode.DENIED:
+                            raise ApplicationAuthorizationError(
+                                "この営業状態の店舗には操作権限を付与できません。",
+                                code="STORE_ACCESS_DENIED",
+                            )
+                        if mode == StoreAccessMode.READ_ONLY and any(
+                            not op.is_allowed_in_store_mode(mode)
+                            for op in desired_ops
+                            if op in _STORE_TEMPLATE_OPERATIONS
+                        ):
+                            raise ApplicationAuthorizationError(
+                                "閲覧オプション有効の閉店・休止店舗には閲覧権限のみ設定できます。",
+                                code="STORE_READ_ONLY",
+                            )
+
                 updated_user_ids: list[str] = []
                 granted_count = 0
                 revoked_count = 0
@@ -674,8 +770,11 @@ class TenantAccessService:
                         user_stores = seen_store_ids
 
                     for store_id in user_stores:
+                        mode = store_modes.get(store_id.value, StoreAccessMode.DENIED)
+                        if mode == StoreAccessMode.DENIED:
+                            continue
                         for op in _STORE_TEMPLATE_OPERATIONS:
-                            if op in desired_ops:
+                            if op in desired_ops and op.is_allowed_in_store_mode(mode):
                                 if self._grant_permission_internal(
                                     uow,
                                     actor_id=ctx.user.id,
@@ -869,6 +968,7 @@ class TenantAccessService:
                     )
                 if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
                     raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                _require_full_store_mode(uow, parsed_store_id)
                 if (
                     uow.tenant_access.get_active_store_admin(
                         parsed_tenant, target.id, parsed_store_id
@@ -925,6 +1025,7 @@ class TenantAccessService:
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
                 if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
                     raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                _require_full_store_mode(uow, parsed_store_id)
                 existing = uow.tenant_access.get_active_store_admin(
                     parsed_tenant, target.id, parsed_store_id
                 )
@@ -1257,5 +1358,192 @@ class TenantAccessService:
                     limit=limit,
                 )
                 return tuple(_to_audit_log_view(item) for item in logs)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView:
+        """店舗の閉店・休止店舗閲覧オプション設定を取得する（ベンダー向け）。"""
+        try:
+            parsed_store_id = StoreId.parse(store_id)
+            with self._uow() as uow:
+                record = uow.tenant_access.get_store_access_record(parsed_store_id)
+                if record is None:
+                    raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                return _to_closed_view_option_view(record)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def set_store_closed_view_option(
+        self, actor_id: str, store_id: str, *, enabled: bool
+    ) -> StoreClosedViewOptionView:
+        """店舗の閉店・休止店舗閲覧オプションを更新する（ベンダー向け）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_actor = UserId.parse(actor_id)
+            parsed_store_id = StoreId.parse(store_id)
+            with self._uow() as uow:
+                record = uow.tenant_access.get_store_access_record(parsed_store_id)
+                if record is None:
+                    raise ApplicationNotFoundError("対象店舗が見つかりません。")
+                if enabled and record.business_status == StoreBusinessState.PREPARATION_CANCELLED:
+                    raise ApplicationValidationError(
+                        "準備中止の店舗には閲覧オプションを設定できません。",
+                        code="INVALID_STORE_OPTION",
+                    )
+                uow.tenant_access.upsert_closed_view_option(
+                    parsed_store_id,
+                    enabled=enabled,
+                    updated_by=parsed_actor,
+                    updated_at=now,
+                )
+                uow.commit()
+                updated = uow.tenant_access.get_store_access_record(parsed_store_id)
+                assert updated is not None
+                return _to_closed_view_option_view(updated)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_accessible_stores(self, actor_id: str, tenant_id: str) -> TenantStoresLandingView:
+        """ログイン直後遷移および店舗一覧向けに、ロール・営業状態・閲覧オプションで絞った店舗一覧を返す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                records = uow.tenant_access.list_tenant_stores(parsed_tenant)
+                store_names = {rec.store_id.value: rec.name for rec in records}
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                user_perms = uow.tenant_access.list_active_permissions_for_user(
+                    parsed_tenant, ctx.user.id
+                )
+                perms_by_store: dict[str, list[TenantOperation]] = {}
+                for perm in user_perms:
+                    if (
+                        perm.target_scope == PermissionTargetScope.STORE
+                        and perm.store_id is not None
+                    ):
+                        perms_by_store.setdefault(perm.store_id.value, []).append(perm.operation)
+
+                accessible: list[AccessibleStoreView] = []
+                for rec in records:
+                    mode = _store_access_mode(rec)
+                    if mode == StoreAccessMode.DENIED:
+                        continue
+                    sid = rec.store_id.value
+                    is_store_admin = sid in ctx.managed_store_ids
+                    raw_ops = perms_by_store.get(sid, [])
+                    effective_ops = tuple(
+                        cast(TenantOperationLiteral, op.value)
+                        for op in raw_ops
+                        if op.is_allowed_in_store_mode(mode)
+                    )
+                    if not ctx.is_corp_admin:
+                        if mode == StoreAccessMode.READ_ONLY:
+                            if TenantOperation.MEDICATION_HISTORY_READ.value not in effective_ops:
+                                continue
+                        elif not is_store_admin and not effective_ops:
+                            continue
+
+                    accessible.append(
+                        AccessibleStoreView(
+                            id=sid,
+                            name=rec.name,
+                            business_status=cast(
+                                StoreBusinessStatusLiteral, rec.business_status.value
+                            ),
+                            closed_store_view_enabled=rec.closed_store_view_enabled,
+                            access_mode=cast(AccessibleStoreAccessModeLiteral, mode.value),
+                            is_store_admin=is_store_admin,
+                            permissions=effective_ops,
+                        )
+                    )
+
+                stores_tuple = tuple(accessible)
+                if ctx.is_corp_admin:
+                    recommended_route = "/tenant"
+                    empty_kind: LandingEmptyStateKind = (
+                        "corporation_admin_empty" if not stores_tuple else "none"
+                    )
+                elif len(stores_tuple) == 1:
+                    recommended_route = f"/tenant/stores/{stores_tuple[0].id}"
+                    empty_kind = "none"
+                elif not stores_tuple:
+                    recommended_route = "/tenant"
+                    empty_kind = "store_user_no_stores"
+                else:
+                    recommended_route = "/tenant"
+                    empty_kind = "none"
+
+                return TenantStoresLandingView(
+                    admin_tier=cast(AdminTierLiteral, ctx.admin_tier.value),
+                    is_corporation_admin=ctx.is_corp_admin,
+                    stores=stores_tuple,
+                    recommended_route=recommended_route,
+                    empty_state_kind=empty_kind,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def get_accessible_store(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> TenantStoreDetailView:
+        """対象店舗へのアクセス可否をサーバーで検証し、許可時のみ店舗詳細を返す。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_tenant = TenantId.parse(tenant_id)
+            parsed_store_id = StoreId.parse(store_id)
+            with self._uow() as uow:
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                record = uow.tenant_access.get_store_access_record(parsed_store_id)
+                if record is None or record.tenant_id != parsed_tenant:
+                    raise ApplicationAuthorizationError(
+                        "指定された店舗にアクセスする権限がありません。",
+                        code="STORE_ACCESS_DENIED",
+                    )
+                mode = _store_access_mode(record)
+                if mode == StoreAccessMode.DENIED:
+                    raise ApplicationAuthorizationError(
+                        "指定された店舗にアクセスする権限がありません。",
+                        code="STORE_ACCESS_DENIED",
+                    )
+                user_perms = uow.tenant_access.list_active_permissions_for_user(
+                    parsed_tenant, ctx.user.id
+                )
+                raw_ops = [
+                    perm.operation
+                    for perm in user_perms
+                    if perm.target_scope == PermissionTargetScope.STORE
+                    and perm.store_id == parsed_store_id
+                ]
+                effective_ops = tuple(
+                    cast(TenantOperationLiteral, op.value)
+                    for op in raw_ops
+                    if op.is_allowed_in_store_mode(mode)
+                )
+                is_store_admin = parsed_store_id.value in ctx.managed_store_ids
+                if not ctx.is_corp_admin:
+                    if mode == StoreAccessMode.READ_ONLY:
+                        if TenantOperation.MEDICATION_HISTORY_READ.value not in effective_ops:
+                            raise ApplicationAuthorizationError(
+                                "指定された店舗にアクセスする権限がありません。",
+                                code="STORE_ACCESS_DENIED",
+                            )
+                    elif not is_store_admin and not effective_ops:
+                        raise ApplicationAuthorizationError(
+                            "指定された店舗にアクセスする権限がありません。",
+                            code="STORE_ACCESS_DENIED",
+                        )
+
+                return TenantStoreDetailView(
+                    id=record.store_id.value,
+                    name=record.name,
+                    business_status=cast(StoreBusinessStatusLiteral, record.business_status.value),
+                    closed_store_view_enabled=record.closed_store_view_enabled,
+                    access_mode=cast(AccessibleStoreAccessModeLiteral, mode.value),
+                    can_edit=(mode == StoreAccessMode.FULL),
+                    is_corporation_admin=ctx.is_corp_admin,
+                    is_store_admin=is_store_admin,
+                    permissions=effective_ops,
+                )
         except DomainError as exc:
             raise from_domain_error(exc) from exc

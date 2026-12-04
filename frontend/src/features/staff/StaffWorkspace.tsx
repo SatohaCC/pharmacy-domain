@@ -1,6 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
@@ -436,14 +437,17 @@ export function StaffWorkspace() {
       <header {...stylex.props(s.header)}>
         <h1>スタッフ・権限管理</h1>
         {user && user.affiliation_type === "tenant" && (
-          <Button
-            type="button"
-            variant="outlined"
-            disabled={logout.isPending}
-            onClick={() => logout.mutate()}
-          >
-            ログアウト
-          </Button>
+          <div {...stylex.props(s.actions)}>
+            <Link href="/tenant">法人ホームへ</Link>
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={logout.isPending}
+              onClick={() => logout.mutate()}
+            >
+              ログアウト
+            </Button>
+          </div>
         )}
       </header>
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}

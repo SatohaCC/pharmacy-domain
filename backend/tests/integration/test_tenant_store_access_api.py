@@ -1,0 +1,476 @@
+"""#261 店舗一覧・直接アクセス・営業状態・閉店休止閲覧オプションの統合テスト。"""
+
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+
+from app.application.store.contracts import ChangeStoreBusinessStatusInput, RegisterStoreInput
+from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.identifiers import RoleAssignmentId, UserId
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.value_objects import RoleName
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.value_objects import JAPAN_TIME
+from app.infrastructure.config import Settings
+from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
+from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.main import create_app
+from tests.integration.test_staff_api import seed_staff_admins
+
+_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+_PASSWORD = "TenantExample123!"
+_VENDOR_PASSWORD = "VendorExample123!"
+_HEADERS = {"X-Requested-With": "XMLHttpRequest"}
+
+
+@pytest.fixture
+def store_access_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    db_path = tmp_path / "store_access.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    seed_staff_admins(str(db_path))
+    engine = create_app_engine(str(db_path))
+    stamp = AwareDatetime(datetime.now(UTC))
+    try:
+        with SqlAlchemyAuthUnitOfWork(engine) as uow:
+            vendor = User.create_vendor_user(
+                actor_id=UserId("vendor-admin-1"),
+                user_id=UserId("vendor-admin-1"),
+                email=UserEmail("vendor@example.com"),
+                display_name=UserDisplayName("ベンダー管理者"),
+                password_hash=ScryptPasswordHasher().hash(PlainPassword(_VENDOR_PASSWORD)),
+                now=stamp,
+            )
+            uow.users.add(vendor)
+            uow.role_assignments.add(
+                RoleAssignment.grant_to_user(
+                    assignment_id=RoleAssignmentId("role-vendor-1"),
+                    user=vendor,
+                    role=RoleName.VENDOR_ADMIN,
+                    scope=vendor.affiliation,
+                    valid_from=stamp,
+                    valid_to=None,
+                    granted_at=stamp,
+                    granted_by=None,
+                )
+            )
+            uow.commit()
+    finally:
+        engine.dispose()
+    return db_path
+
+
+def _login_tenant(client: TestClient, tenant_id: str, login_id: str) -> int:
+    return client.post(
+        "/api/auth/login",
+        json={
+            "scope_type": "tenant",
+            "tenant_id": tenant_id,
+            "login_id": login_id,
+            "password": _PASSWORD,
+        },
+    ).status_code
+
+
+def _login_vendor(client: TestClient) -> int:
+    return client.post(
+        "/api/auth/login",
+        json={
+            "scope_type": "vendor",
+            "email": "vendor@example.com",
+            "password": _VENDOR_PASSWORD,
+        },
+    ).status_code
+
+
+def test_migration_0025_to_0026_upgrade_and_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "mig_0026.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0025_tenant_permissions_and_job_titles")
+    command.upgrade(cfg, "head")
+
+    with closing(sqlite3.connect(db_path)) as db:
+        row = db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='tenant_store_view_options'"
+        ).fetchone()
+        assert row == ("tenant_store_view_options",)
+
+    command.downgrade(cfg, "0025_tenant_permissions_and_job_titles")
+    with closing(sqlite3.connect(db_path)) as db:
+        row = db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='tenant_store_view_options'"
+        ).fetchone()
+        assert row is None
+
+
+def test_tc01_and_tc03_store_list_filtering_and_direct_access_denial(
+    store_access_db: Path,
+) -> None:
+    """TC-01 / TC-03: ロール別・状態別の店舗一覧、配属分離、権限外・準備中止の拒否。"""
+    app = create_app(Settings(database_path=str(store_access_db)))
+    today = datetime.now(JAPAN_TIME).date()
+
+    with TestClient(app, headers=_HEADERS) as client:
+        # 法人Aに各営業状態の店舗を作成
+        open_store = app.state.store_commands.register_store(
+            RegisterStoreInput("営業店舗", "corp-a", effective_from=today, business_status="open")
+        ).id
+        prep_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "開設準備店舗", "corp-a", effective_from=today, business_status="preparing"
+            )
+        ).id
+        closed_opt_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "閉店オプション有店舗", "corp-a", effective_from=today, business_status="closed"
+            )
+        ).id
+        suspended_noopt_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "休止未契約店舗", "corp-a", effective_from=today, business_status="open"
+            )
+        ).id
+        app.state.store_commands.change_business_status(
+            suspended_noopt_store,
+            ChangeStoreBusinessStatusInput("suspended", effective_date=today),
+        )
+        cancelled_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "準備中止店舗", "corp-a", effective_from=today, business_status="preparing"
+            )
+        ).id
+        app.state.store_commands.change_business_status(
+            cancelled_store,
+            ChangeStoreBusinessStatusInput("preparation_cancelled", effective_date=today),
+        )
+        assigned_only_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "配属のみ店舗", "corp-a", effective_from=today, business_status="open"
+            )
+        ).id
+        corp_b_store = app.state.store_commands.register_store(
+            RegisterStoreInput("法人B店舗", "corp-b", effective_from=today, business_status="open")
+        ).id
+
+        # ベンダーで closed_opt_store に閲覧オプションを有効化
+        assert _login_vendor(client) == 200
+        opt_res = client.put(
+            f"/api/stores/{closed_opt_store}/closed-view-option",
+            json={"enabled": True},
+        )
+        assert opt_res.status_code == 200
+        assert opt_res.json()["access_mode"] == "read_only"
+
+        # 法人管理者でスタッフ・権限をセットアップ
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        store_admin_staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "店舗",
+                "given_name": "管理者",
+                "login_id": "store-admin-01",
+                "password": _PASSWORD,
+            },
+        ).json()
+        store_user_staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "店舗",
+                "given_name": "一般",
+                "login_id": "store-user-01",
+                "password": _PASSWORD,
+            },
+        ).json()
+        client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "店舗",
+                "given_name": "ゼロ",
+                "login_id": "store-user-zero",
+                "password": _PASSWORD,
+            },
+        )
+
+        # 配属のみ店舗へは配属 (assignment) のみ行い、操作権限・店舗管理者権限は付与しない
+        app_res = client.post(
+            f"/api/tenant/staff/{store_user_staff['id']}/relations",
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "role": "担当",
+                "store_id": assigned_only_store,
+                "valid_from": today.isoformat(),
+            },
+        )
+        assert app_res.status_code == 201
+
+        # 店舗管理者に open_store の店舗管理者権限のみ付与
+        assert (
+            client.put(
+                f"/api/tenant/access/accounts/{store_admin_staff['user_id']}/store-admins/{open_store}"
+            ).status_code
+            == 200
+        )
+
+        # 一般利用者に closed_opt_store の閲覧権限のみ付与（1件のみのケース）
+        assert (
+            client.post(
+                f"/api/tenant/access/accounts/{store_user_staff['user_id']}/permissions/grant",
+                json={
+                    "operation": "medication_history_read",
+                    "target_scope": "store",
+                    "store_id": closed_opt_store,
+                },
+            ).status_code
+            == 200
+        )
+
+        # 法人管理者: 条件充足の全自法人店舗のみ返り、準備中止・未契約休止・別法人は除外される
+        corp_landing = client.get("/api/tenant/stores")
+        assert corp_landing.status_code == 200
+        corp_ids = {s["id"] for s in corp_landing.json()["stores"]}
+        assert corp_ids == {open_store, prep_store, closed_opt_store, assigned_only_store}
+        assert corp_landing.json()["recommended_route"] == "/tenant"
+
+        # 店舗管理者: open_store 1件のみ → 自動遷移先が設定される
+        assert _login_tenant(client, "corp-a", "store-admin-01") == 200
+        sa_landing = client.get("/api/tenant/stores")
+        assert sa_landing.status_code == 200
+        assert [s["id"] for s in sa_landing.json()["stores"]] == [open_store]
+        assert sa_landing.json()["recommended_route"] == f"/tenant/stores/{open_store}"
+
+        # 一般利用者: 配属のみ店舗は含まれず、closed_opt_store (read_only) のみ
+        assert _login_tenant(client, "corp-a", "store-user-01") == 200
+        su_landing = client.get("/api/tenant/stores")
+        assert su_landing.status_code == 200
+        assert [s["id"] for s in su_landing.json()["stores"]] == [closed_opt_store]
+        assert su_landing.json()["stores"][0]["access_mode"] == "read_only"
+        assert su_landing.json()["recommended_route"] == f"/tenant/stores/{closed_opt_store}"
+
+        # TC-03: 権限外・配属のみ・別法人・準備中止・未契約店舗への直接アクセスはすべて 403
+        for denied_id in (
+            open_store,
+            assigned_only_store,
+            corp_b_store,
+            cancelled_store,
+            suspended_noopt_store,
+            "non-existent-store",
+        ):
+            res = client.get(f"/api/tenant/stores/{denied_id}")
+            assert res.status_code == 403
+            assert res.json()["code"] == "STORE_ACCESS_DENIED"
+            assert "店舗" not in res.json()["detail"] or "営業店舗" not in res.text
+            assert "法人B店舗" not in res.text
+            assert "準備中止店舗" not in res.text
+
+        # 0件の一般利用者
+        assert _login_tenant(client, "corp-a", "store-user-zero") == 200
+        zero_landing = client.get("/api/tenant/stores")
+        assert zero_landing.status_code == 200
+        assert zero_landing.json()["stores"] == []
+        assert zero_landing.json()["empty_state_kind"] == "store_user_no_stores"
+
+
+def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
+    store_access_db: Path,
+) -> None:
+    """TC-04 / TC-05: 閉店・休止店舗オプションの閲覧限定と編集系・未契約時の完全拒否。"""
+    app = create_app(Settings(database_path=str(store_access_db)))
+    today = datetime.now(JAPAN_TIME).date()
+
+    with TestClient(app, headers=_HEADERS) as client:
+        open_store = app.state.store_commands.register_store(
+            RegisterStoreInput("営業店舗", "corp-a", effective_from=today, business_status="open")
+        ).id
+        closed_store = app.state.store_commands.register_store(
+            RegisterStoreInput("閉店店舗", "corp-a", effective_from=today, business_status="closed")
+        ).id
+        cancelled_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "準備中止店舗", "corp-a", effective_from=today, business_status="preparing"
+            )
+        ).id
+        app.state.store_commands.change_business_status(
+            cancelled_store,
+            ChangeStoreBusinessStatusInput("preparation_cancelled", effective_date=today),
+        )
+
+        # 営業中に営業時間更新権限と事前データを登録し、後続で閉店にする店舗も用意する
+        closing_store = app.state.store_commands.register_store(
+            RegisterStoreInput(
+                "後日閉店店舗", "corp-a", effective_from=today, business_status="open"
+            )
+        ).id
+
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        admin_staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "対象",
+                "given_name": "薬剤師",
+                "login_id": "target-pharm",
+                "password": _PASSWORD,
+            },
+        ).json()
+        target_uid = admin_staff["user_id"]
+
+        # 営業中に営業時間権限を付与し、1件保存しておく
+        assert (
+            client.put(
+                f"/api/tenant/staff/{admin_staff['id']}/store-schedule-access/{closing_store}"
+            ).status_code
+            == 204
+        )
+        assert _login_tenant(client, "corp-a", "target-pharm") == 200
+        assert (
+            client.post(
+                f"/api/tenant/stores/{closing_store}/schedule",
+                json={
+                    "data": {
+                        "weekly": [
+                            {"weekday": 1, "intervals": [{"start": "09:00", "end": "18:00"}]}
+                        ]
+                    }
+                },
+            ).status_code
+            == 201
+        )
+
+        # closing_store を閉店に遷移し、両閉店店舗に閲覧オプションを有効化
+        app.state.store_commands.change_business_status(
+            closing_store, ChangeStoreBusinessStatusInput("closed", effective_date=today)
+        )
+        assert _login_vendor(client) == 200
+        # 準備中止店舗へオプション有効化は 422 拒否
+        bad_opt = client.put(
+            f"/api/stores/{cancelled_store}/closed-view-option", json={"enabled": True}
+        )
+        assert bad_opt.status_code == 422
+        assert bad_opt.json()["code"] == "INVALID_STORE_OPTION"
+
+        for sid in (closed_store, closing_store):
+            assert (
+                client.put(
+                    f"/api/stores/{sid}/closed-view-option", json={"enabled": True}
+                ).status_code
+                == 200
+            )
+
+        # TC-04: オプション有効の閉店店舗では閲覧権限のみ付与可能（編集系・店舗管理者は拒否）
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        grant_read = client.post(
+            f"/api/tenant/access/accounts/{target_uid}/permissions/grant",
+            json={
+                "operation": "medication_history_read",
+                "target_scope": "store",
+                "store_id": closed_store,
+            },
+        )
+        assert grant_read.status_code == 200
+
+        for forbidden_op in (
+            "medication_history_write",
+            "medication_history_confirm",
+            "store_settings_manage",
+        ):
+            res = client.post(
+                f"/api/tenant/access/accounts/{target_uid}/permissions/grant",
+                json={
+                    "operation": forbidden_op,
+                    "target_scope": "store",
+                    "store_id": closed_store,
+                },
+            )
+            assert res.status_code == 403
+            assert res.json()["code"] == "STORE_READ_ONLY"
+
+        sync_res = client.post(
+            f"/api/tenant/access/accounts/{target_uid}/permissions/sync",
+            json={
+                "permissions": [
+                    {
+                        "operation": "medication_history_write",
+                        "target_scope": "store",
+                        "store_id": closed_store,
+                    }
+                ],
+                "scope_store_id": closed_store,
+            },
+        )
+        assert sync_res.status_code == 403
+
+        sa_res = client.put(f"/api/tenant/access/accounts/{target_uid}/store-admins/{closed_store}")
+        assert sa_res.status_code == 403
+        assert sa_res.json()["code"] == "STORE_READ_ONLY"
+
+        # 既存権限が変更されていないこと
+        acc = client.get(f"/api/tenant/access/accounts/{target_uid}").json()
+        assert [(p["operation"], p["store_id"]) for p in acc["permissions"]] == [
+            ("medication_history_read", closed_store)
+        ]
+
+        # target-pharm で閉店店舗閲覧は許可（read_only）、営業時間保存は拒否
+        assert _login_tenant(client, "corp-a", "target-pharm") == 200
+        detail = client.get(f"/api/tenant/stores/{closed_store}")
+        assert detail.status_code == 200
+        assert detail.json()["access_mode"] == "read_only"
+        assert detail.json()["can_edit"] is False
+
+        assert client.get(f"/api/tenant/stores/{closing_store}/schedule").status_code == 200
+        save_denied = client.post(
+            f"/api/tenant/stores/{closing_store}/schedule",
+            json={
+                "data": {
+                    "weekly": [{"weekday": 2, "intervals": [{"start": "10:00", "end": "17:00"}]}]
+                }
+            },
+        )
+        assert save_denied.status_code == 403
+        assert save_denied.json()["code"] == "STORE_READ_ONLY"
+
+        # TC-05: オプションを無効化すると一覧除外・直接アクセス・スケジュール閲覧すべて拒否
+        assert _login_vendor(client) == 200
+        for sid in (closed_store, closing_store):
+            assert (
+                client.put(
+                    f"/api/stores/{sid}/closed-view-option", json={"enabled": False}
+                ).status_code
+                == 200
+            )
+
+        assert _login_tenant(client, "corp-a", "target-pharm") == 200
+        assert client.get("/api/tenant/stores").json()["stores"] == []
+        assert client.get(f"/api/tenant/stores/{closed_store}").status_code == 403
+        assert client.get(f"/api/tenant/stores/{closing_store}/schedule").status_code == 403
+
+        # 法人管理者でも未契約閉店店舗は一覧除外・直接アクセス拒否、オプション有効店舗でも編集は拒否
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        corp_store_ids = [s["id"] for s in client.get("/api/tenant/stores").json()["stores"]]
+        assert corp_store_ids == [open_store]
+        assert client.get(f"/api/tenant/stores/{closed_store}").status_code == 403
+        assert (
+            client.post(
+                f"/api/tenant/stores/{closing_store}/schedule",
+                json={
+                    "data": {
+                        "weekly": [
+                            {"weekday": 3, "intervals": [{"start": "09:00", "end": "18:00"}]}
+                        ]
+                    }
+                },
+            ).status_code
+            == 403
+        )

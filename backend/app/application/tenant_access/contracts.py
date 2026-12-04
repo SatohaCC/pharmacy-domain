@@ -31,6 +31,16 @@ type AuditPermissionLiteral = Literal[
     "corporation_admin",
     "store_admin",
 ]
+type StoreBusinessStatusLiteral = Literal[
+    "preparing",
+    "preparation_cancelled",
+    "open",
+    "suspended",
+    "closed",
+]
+type StoreAccessModeLiteral = Literal["full", "read_only", "denied"]
+type AccessibleStoreAccessModeLiteral = Literal["full", "read_only"]
+type LandingEmptyStateKind = Literal["none", "corporation_admin_empty", "store_user_no_stores"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +173,57 @@ class ListPermissionAuditLogsQuery:
     limit: int = 100
 
 
+@dataclass(frozen=True, slots=True)
+class StoreClosedViewOptionView:
+    """閉店・休止店舗の法令対応閲覧オプション状態。"""
+
+    store_id: str
+    business_status: StoreBusinessStatusLiteral
+    closed_store_view_enabled: bool
+    access_mode: StoreAccessModeLiteral
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class AccessibleStoreView:
+    """ログイン後の法人ユーザーが利用可能な店舗サマリ。"""
+
+    id: str
+    name: str
+    business_status: StoreBusinessStatusLiteral
+    closed_store_view_enabled: bool
+    access_mode: AccessibleStoreAccessModeLiteral
+    is_store_admin: bool
+    permissions: tuple[TenantOperationLiteral, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TenantStoresLandingView:
+    """ログイン直後の遷移判定と利用可能店舗一覧。"""
+
+    admin_tier: AdminTierLiteral
+    is_corporation_admin: bool
+    stores: tuple[AccessibleStoreView, ...]
+    recommended_route: str
+    empty_state_kind: LandingEmptyStateKind
+
+
+@dataclass(frozen=True, slots=True)
+class TenantStoreDetailView:
+    """店舗画面向けのアクセス検証済み店舗詳細。"""
+
+    id: str
+    name: str
+    business_status: StoreBusinessStatusLiteral
+    closed_store_view_enabled: bool
+    access_mode: AccessibleStoreAccessModeLiteral
+    can_edit: bool
+    is_corporation_admin: bool
+    is_store_admin: bool
+    permissions: tuple[TenantOperationLiteral, ...]
+
+
 class TenantAccessPort(Protocol):
     """法人職種・管理者区分・直接操作権限管理の Inbound Port。"""
 
@@ -233,3 +294,15 @@ class TenantAccessPort(Protocol):
     def list_audit_logs(
         self, actor_id: str, tenant_id: str, query: ListPermissionAuditLogsQuery
     ) -> tuple[PermissionAuditLogView, ...]: ...
+
+    def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView: ...
+
+    def set_store_closed_view_option(
+        self, actor_id: str, store_id: str, *, enabled: bool
+    ) -> StoreClosedViewOptionView: ...
+
+    def list_accessible_stores(self, actor_id: str, tenant_id: str) -> TenantStoresLandingView: ...
+
+    def get_accessible_store(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> TenantStoreDetailView: ...

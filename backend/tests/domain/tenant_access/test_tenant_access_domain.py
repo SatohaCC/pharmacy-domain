@@ -23,7 +23,10 @@ from app.domain.tenant_access.value_objects import (
     AuditAction,
     JobTitleName,
     PermissionTargetScope,
+    StoreAccessMode,
+    StoreBusinessState,
     TenantOperation,
+    evaluate_store_access_mode,
 )
 
 
@@ -119,3 +122,42 @@ def test_audit_log_validates_permission_and_scope() -> None:
             store_id=StoreId("store-1"),
             occurred_at=_now(),
         )
+
+
+@pytest.mark.parametrize(
+    ("status", "option_enabled", "expected"),
+    [
+        (StoreBusinessState.OPEN, False, StoreAccessMode.FULL),
+        (StoreBusinessState.OPEN, True, StoreAccessMode.FULL),
+        (StoreBusinessState.PREPARING, False, StoreAccessMode.FULL),
+        (StoreBusinessState.PREPARING, True, StoreAccessMode.FULL),
+        (StoreBusinessState.CLOSED, False, StoreAccessMode.DENIED),
+        (StoreBusinessState.CLOSED, True, StoreAccessMode.READ_ONLY),
+        (StoreBusinessState.SUSPENDED, False, StoreAccessMode.DENIED),
+        (StoreBusinessState.SUSPENDED, True, StoreAccessMode.READ_ONLY),
+        (StoreBusinessState.PREPARATION_CANCELLED, False, StoreAccessMode.DENIED),
+        (StoreBusinessState.PREPARATION_CANCELLED, True, StoreAccessMode.DENIED),
+    ],
+)
+def test_evaluate_store_access_mode(
+    status: StoreBusinessState,
+    option_enabled: bool,
+    expected: StoreAccessMode,
+) -> None:
+    assert evaluate_store_access_mode(status, closed_view_option_enabled=option_enabled) == expected
+
+
+def test_operation_allowed_in_store_mode() -> None:
+    for op in TenantOperation:
+        assert op.is_allowed_in_store_mode(StoreAccessMode.FULL) is True
+        assert op.is_allowed_in_store_mode(StoreAccessMode.DENIED) is False
+
+    assert TenantOperation.MEDICATION_HISTORY_READ.is_allowed_in_store_mode(
+        StoreAccessMode.READ_ONLY
+    )
+    for op in (
+        TenantOperation.MEDICATION_HISTORY_WRITE,
+        TenantOperation.MEDICATION_HISTORY_CONFIRM,
+        TenantOperation.STORE_SETTINGS_MANAGE,
+    ):
+        assert op.is_allowed_in_store_mode(StoreAccessMode.READ_ONLY) is False
