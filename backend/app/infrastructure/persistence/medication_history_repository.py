@@ -1,0 +1,255 @@
+"""薬歴と設定の SQLAlchemy 永続化。"""
+
+from datetime import datetime
+from types import MappingProxyType
+
+from sqlalchemy import Connection, RowMapping, insert, select, update
+
+from app.application.foundation.errors import ApplicationConflictError
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.model import (
+    CareEvent,
+    CareEventId,
+    CarePatientId,
+    CareSettings,
+    CheckItem,
+    ClinicalProfile,
+    CustomEventType,
+    EventTypeName,
+    HistoryOrder,
+    MedicationDraft,
+    NsipsChangePolicy,
+    ResolvedCareSettings,
+)
+from app.domain.store.identifiers import StoreId
+from app.infrastructure.persistence.database import (
+    care_custom_event_types_table,
+    care_events_table,
+    care_patient_profiles_table,
+    care_personal_settings_table,
+    care_settings_revisions_table,
+)
+
+
+def _event(row: RowMapping) -> CareEvent:
+    return CareEvent(
+        id=CareEventId(row.id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        store_id=StoreId(row.store_id),
+        event_type_id=row.event_type_id,
+        event_type_name=row.event_type_name,
+        occurred_at=AwareDatetime(datetime.fromisoformat(row.occurred_at)),
+        created_at=AwareDatetime(datetime.fromisoformat(row.created_at)),
+        created_by=UserId(row.created_by),
+        settings=ResolvedCareSettings(
+            row.corporation_settings_version,
+            row.store_settings_version,
+            tuple(CheckItem(item) for item in row.checklist),
+            NsipsChangePolicy(row.nsips_change_policy),
+        ),
+        version=row.version,
+        draft=MedicationDraft(
+            UserId(row.author_id),
+            MappingProxyType({CheckItem(item): value for item, value in row.draft_entries.items()}),
+        )
+        if row.draft_entries is not None
+        else None,
+        confirmed_by=UserId(row.confirmed_by) if row.confirmed_by is not None else None,
+        confirmed_at=AwareDatetime(datetime.fromisoformat(row.confirmed_at))
+        if row.confirmed_at is not None
+        else None,
+    )
+
+
+class SqlAlchemyMedicationHistoryRepository:
+    """テナントで絞り込んで薬歴と設定を読み書きする。"""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def get_profile(self, tenant_id: TenantId, patient_id: CarePatientId) -> ClinicalProfile | None:
+        table = care_patient_profiles_table
+        row = self._connection.execute(
+            select(table.c.allergies, table.c.adverse_reactions).where(
+                table.c.tenant_id == tenant_id.value, table.c.patient_id == patient_id.value
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return ClinicalProfile(tuple(row.allergies), tuple(row.adverse_reactions))
+
+    def list_events(
+        self, tenant_id: TenantId, patient_id: CarePatientId, visible_stores: tuple[StoreId, ...]
+    ) -> tuple[CareEvent, ...]:
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+                table.c.store_id.in_([store.value for store in visible_stores]),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
+
+    def get_event(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> CareEvent | None:
+        table = care_events_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.id == event_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _event(row) if row is not None else None
+
+    def add_event(self, event: CareEvent) -> None:
+        self._connection.execute(
+            insert(care_events_table).values(
+                id=event.id.value,
+                tenant_id=event.tenant_id.value,
+                patient_id=event.patient_id.value,
+                store_id=event.store_id.value,
+                event_type_id=event.event_type_id,
+                event_type_name=event.event_type_name,
+                occurred_at=event.occurred_at.value.isoformat(),
+                created_at=event.created_at.value.isoformat(),
+                created_by=event.created_by.value,
+                corporation_settings_version=event.settings.corporation_version,
+                store_settings_version=event.settings.store_version,
+                checklist=[item.value for item in event.settings.checklist],
+                nsips_change_policy=event.settings.nsips_change_policy.value,
+                version=event.version,
+            )
+        )
+
+    def update_event(self, event: CareEvent) -> None:
+        table = care_events_table
+        draft = event.draft
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.tenant_id == event.tenant_id.value,
+                table.c.store_id == event.store_id.value,
+                table.c.id == event.id.value,
+                table.c.version == event.version - 1,
+                table.c.confirmed_at.is_(None),
+            )
+            .values(
+                version=event.version,
+                draft_entries={item.value: value for item, value in draft.entries.items()}
+                if draft
+                else None,
+                author_id=draft.author_id.value if draft else None,
+                confirmed_by=event.confirmed_by.value if event.confirmed_by else None,
+                confirmed_at=event.confirmed_at.value.isoformat() if event.confirmed_at else None,
+            )
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("薬歴が更新されています。")
+
+    def get_settings(self, tenant_id: TenantId, store_id: StoreId | None) -> CareSettings:
+        table = care_settings_revisions_table
+        row = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.store_id == (store_id.value if store_id else None),
+            )
+            .order_by(table.c.sequence.desc())
+            .limit(1)
+        ).one_or_none()
+        if row is None:
+            return CareSettings(None, MappingProxyType({}), None)
+        return CareSettings(
+            row.version,
+            MappingProxyType(
+                {
+                    key: tuple(CheckItem(item) for item in items)
+                    for key, items in row.checklists.items()
+                }
+            ),
+            NsipsChangePolicy(row.nsips_change_policy) if row.nsips_change_policy else None,
+        )
+
+    def add_settings(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId | None,
+        settings: CareSettings,
+        actor_id: UserId,
+        at: AwareDatetime,
+    ) -> None:
+        self._connection.execute(
+            insert(care_settings_revisions_table).values(
+                version=settings.version,
+                tenant_id=tenant_id.value,
+                store_id=store_id.value if store_id else None,
+                checklists={
+                    key: [item.value for item in items]
+                    for key, items in settings.checklists.items()
+                },
+                nsips_change_policy=settings.nsips_change_policy.value
+                if settings.nsips_change_policy
+                else None,
+                recorded_by=actor_id.value,
+                recorded_at=at.value.isoformat(),
+            )
+        )
+
+    def list_custom_event_types(self, tenant_id: TenantId) -> tuple[CustomEventType, ...]:
+        table = care_custom_event_types_table
+        rows = self._connection.execute(
+            select(table)
+            .where(table.c.tenant_id == tenant_id.value)
+            .order_by(table.c.name, table.c.id)
+        )
+        return tuple(CustomEventType(row.id, EventTypeName(row.name), row.active) for row in rows)
+
+    def add_custom_event_type(self, tenant_id: TenantId, event_type: CustomEventType) -> None:
+        self._connection.execute(
+            insert(care_custom_event_types_table).values(
+                tenant_id=tenant_id.value,
+                id=event_type.id,
+                name=event_type.name.value,
+                active=event_type.active,
+            )
+        )
+
+    def stop_custom_event_type(self, tenant_id: TenantId, event_type_id: str) -> None:
+        table = care_custom_event_types_table
+        self._connection.execute(
+            update(table)
+            .where(table.c.tenant_id == tenant_id.value, table.c.id == event_type_id)
+            .values(active=False)
+        )
+
+    def get_personal_order(self, tenant_id: TenantId, user_id: UserId) -> HistoryOrder:
+        table = care_personal_settings_table
+        order = self._connection.execute(
+            select(table.c.history_order).where(
+                table.c.tenant_id == tenant_id.value, table.c.user_id == user_id.value
+            )
+        ).scalar_one_or_none()
+        return HistoryOrder(order) if order is not None else HistoryOrder.NEWEST_FIRST
+
+    def set_personal_order(self, tenant_id: TenantId, user_id: UserId, order: HistoryOrder) -> None:
+        table = care_personal_settings_table
+        updated = self._connection.execute(
+            update(table)
+            .where(table.c.tenant_id == tenant_id.value, table.c.user_id == user_id.value)
+            .values(history_order=order.value)
+        )
+        if updated.rowcount == 0:
+            self._connection.execute(
+                insert(table).values(
+                    tenant_id=tenant_id.value, user_id=user_id.value, history_order=order.value
+                )
+            )

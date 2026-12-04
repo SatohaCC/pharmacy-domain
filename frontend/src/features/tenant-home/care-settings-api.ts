@@ -1,0 +1,92 @@
+import { z } from "zod";
+import { authApiRequest } from "@/features/auth/api";
+import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+
+export const nsipsChangePolicy = z.enum(["reopen", "keep_completed"]);
+const settingsSchema = z.object({
+  version: z.string().nullable(),
+  checklists: z.record(z.string(), z.array(z.string())),
+  nsips_change_policy: nsipsChangePolicy.nullable(),
+});
+const eventTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  custom: z.boolean(),
+  active: z.boolean(),
+});
+const careSettingsSchema = z.object({
+  local: settingsSchema,
+  inherited: settingsSchema.nullable(),
+  event_types: z.array(eventTypeSchema),
+});
+const personalSettingsSchema = z.object({
+  history_order: z.enum(["newest_first", "oldest_first"]),
+});
+
+export type CareSettingsInput = z.infer<typeof settingsSchema>;
+export type CareSettings = z.infer<typeof careSettingsSchema>;
+export type PersonalSettings = z.infer<typeof personalSettingsSchema>;
+
+export const careSettingsKey = ["auth", "care-settings"] as const;
+
+export function fetchCareSettings(storeId: string | null, signal: AbortSignal) {
+  const options = {
+    method: "get",
+    signal,
+    parse: (data: unknown) => parseZodResponse(careSettingsSchema, data),
+  } as const;
+  return storeId === null
+    ? authApiRequest("/api/tenant/medication-history/settings/corporation", options)
+    : authApiRequest("/api/tenant/medication-history/settings/stores/{store_id}", {
+        ...options,
+        params: { store_id: storeId },
+      });
+}
+
+export function saveCareSettings(storeId: string | null, body: CareSettingsInput) {
+  const options = {
+    method: "put",
+    body,
+    parse: (data: unknown) => parseZodResponse(careSettingsSchema, data),
+  } as const;
+  return storeId === null
+    ? authApiRequest("/api/tenant/medication-history/settings/corporation", options)
+    : authApiRequest("/api/tenant/medication-history/settings/stores/{store_id}", {
+        ...options,
+        params: { store_id: storeId },
+      });
+}
+
+export function addCareEventType(name: string) {
+  return authApiRequest("/api/tenant/medication-history/settings/event-types", {
+    method: "post",
+    body: { name },
+    parse: (data) => parseZodResponse(eventTypeSchema, data),
+  });
+}
+
+export function stopCareEventType(id: string) {
+  return authApiRequest(
+    "/api/tenant/medication-history/settings/event-types/{event_type_id}/stop",
+    {
+      method: "post",
+      params: { event_type_id: id },
+    },
+  );
+}
+
+export function fetchCarePersonalSettings(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/medication-history/settings/personal", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(personalSettingsSchema, data),
+  });
+}
+
+export function saveCarePersonalSettings(body: PersonalSettings) {
+  return authApiRequest("/api/tenant/medication-history/settings/personal", {
+    method: "put",
+    body,
+    parse: (data) => parseZodResponse(personalSettingsSchema, data),
+  });
+}

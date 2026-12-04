@@ -10,6 +10,8 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoresLanding } from "./api";
+import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
+import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantStoreCards } from "./TenantStoreCards";
 
@@ -118,6 +120,7 @@ export function TenantHomeContainer() {
                 </Link>
               </div>
             </section>
+            {!isLoggingOut && <CareSettingsPanel storeId={null} />}
             <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
               <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
               {landing.stores.length === 0 ? (
@@ -156,6 +159,11 @@ export function TenantHomeContainer() {
           </section>
         )
       ) : null}
+      {landing &&
+        !singleStoreId &&
+        !requiresTenantLogin &&
+        !isLoggingOut &&
+        !landingQuery.error && <CarePersonalSettingsPanel />}
     </main>
   );
 }

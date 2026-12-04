@@ -18,6 +18,7 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.medication_history.service import MedicationHistoryService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
 from app.application.staff.fte_service import StaffFteService
@@ -45,6 +46,7 @@ from app.infrastructure.logging import (
 )
 from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
+    SqlAlchemyMedicationHistoryUnitOfWork,
     SqlAlchemyStaffUnitOfWork,
 )
 from app.infrastructure.persistence.auth_user_query import SqlAlchemyAuthUserReadGateway
@@ -77,6 +79,7 @@ from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
+from app.presentation.routes.medication_history import router as medication_history_router
 from app.presentation.routes.staff import router as staff_router
 from app.presentation.routes.staff import vendor_router as tenant_admin_router
 from app.presentation.routes.staff_appointments import router as staff_appointments_router
@@ -219,6 +222,9 @@ def create_app(
             application.state.staff_qualifications_service = StaffQualificationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.medication_history_service = MedicationHistoryService(
+                lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine), clock, id_generator
+            )
             application.state.tenant_access_service = TenantAccessService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
@@ -302,6 +308,7 @@ def create_app(
     application.include_router(staff_appointments_router)
     application.include_router(staff_attendance_router)
     application.include_router(staff_fte_router)
+    application.include_router(medication_history_router)
     application.include_router(tenant_access_router)
     application.include_router(tenant_accessible_stores_router)
     application.include_router(vendor_store_view_option_router)

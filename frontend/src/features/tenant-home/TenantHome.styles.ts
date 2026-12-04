@@ -77,6 +77,20 @@ export const tenantHomeStyles = stylex.create({
     textDecoration: "none",
     fontWeight: 500,
   },
+  settingsPanel: {
+    padding: "1rem",
+    border: `1px solid ${tokens.outlineVariant}`,
+    borderRadius: tokens.cornerMedium,
+  },
+  settingsFields: {
+    display: "grid",
+    gap: "0.75rem",
+    minWidth: 0,
+    margin: 0,
+    padding: "0.75rem",
+    border: `1px solid ${tokens.outlineVariant}`,
+    borderRadius: tokens.cornerSmall,
+  },
   emptyBox: {
     borderWidth: "1px",
     borderStyle: "dashed",

@@ -1,0 +1,63 @@
+"""薬歴と設定の保存境界。"""
+
+from collections.abc import Callable
+from typing import Protocol, Self
+
+from app.application.staff.ports import StaffQualificationsUnitOfWork
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.model import (
+    CareEvent,
+    CareEventId,
+    CarePatientId,
+    CareSettings,
+    ClinicalProfile,
+    CustomEventType,
+    HistoryOrder,
+)
+from app.domain.store.identifiers import StoreId
+
+
+class MedicationHistoryRepository(Protocol):
+    def get_profile(
+        self, tenant_id: TenantId, patient_id: CarePatientId
+    ) -> ClinicalProfile | None: ...
+
+    def list_events(
+        self, tenant_id: TenantId, patient_id: CarePatientId, visible_stores: tuple[StoreId, ...]
+    ) -> tuple[CareEvent, ...]: ...
+
+    def get_event(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> CareEvent | None: ...
+
+    def add_event(self, event: CareEvent) -> None: ...
+    def update_event(self, event: CareEvent) -> None: ...
+
+    def get_settings(self, tenant_id: TenantId, store_id: StoreId | None) -> CareSettings: ...
+    def add_settings(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId | None,
+        settings: CareSettings,
+        actor_id: UserId,
+        at: AwareDatetime,
+    ) -> None: ...
+
+    def list_custom_event_types(self, tenant_id: TenantId) -> tuple[CustomEventType, ...]: ...
+    def add_custom_event_type(self, tenant_id: TenantId, event_type: CustomEventType) -> None: ...
+    def stop_custom_event_type(self, tenant_id: TenantId, event_type_id: str) -> None: ...
+
+    def get_personal_order(self, tenant_id: TenantId, user_id: UserId) -> HistoryOrder: ...
+    def set_personal_order(
+        self, tenant_id: TenantId, user_id: UserId, order: HistoryOrder
+    ) -> None: ...
+
+
+class MedicationHistoryUnitOfWork(StaffQualificationsUnitOfWork, Protocol):
+    @property
+    def medication_history(self) -> MedicationHistoryRepository: ...
+    def __enter__(self) -> Self: ...
+
+
+type MedicationHistoryFactory = Callable[[], MedicationHistoryUnitOfWork]
