@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -18,6 +18,7 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
   const session = useCurrentAuthUser();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
   const user = session.data;
   const requiresTenantLogin =
@@ -33,6 +34,9 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   });
 
   useEffect(() => {
+    if (logout.isPending || isLoggingOut) {
+      return;
+    }
     const nextPath = encodeURIComponent(`/tenant/stores/${storeId}`);
     if (session.isAuthError) {
       clearAuthCache();
@@ -42,7 +46,15 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
     if (requiresTenantLogin) {
       router.replace(`/login?next=${nextPath}`);
     }
-  }, [clearAuthCache, requiresTenantLogin, router, session.isAuthError, storeId]);
+  }, [
+    clearAuthCache,
+    isLoggingOut,
+    logout.isPending,
+    requiresTenantLogin,
+    router,
+    session.isAuthError,
+    storeId,
+  ]);
 
   const detail = detailQuery.data;
 
@@ -64,7 +76,10 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
               type="button"
               variant="outlined"
               disabled={logout.isPending}
-              onClick={() => logout.mutate()}
+              onClick={() => {
+                setIsLoggingOut(true);
+                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+              }}
             >
               ログアウト
             </Button>
