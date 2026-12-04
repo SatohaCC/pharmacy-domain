@@ -25,7 +25,6 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
 | Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |
 | PR レビュー指摘の確認・対応・返信 | [github-pr-review-response](../github-pr-review-response/SKILL.md) | 対象 PR 番号・リポジトリ |
-| `/swarm` 並列監査・並列実装・計測ファースト調査 | [code-review](../code-review/SKILL.md) / [verifier](../../agents/verifier.md) | [スウォーム運用プレイブック](references/swarm-playbook.md) |
 
 ## 着手から PR 提出まで（標準開発フロー）
 
