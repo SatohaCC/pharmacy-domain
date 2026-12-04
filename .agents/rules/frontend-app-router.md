@@ -22,3 +22,8 @@
 
 - `next/navigation`、`window.history`（`pushState` / `replaceState`）、`searchParams`、`Suspense`、キャッシュ設定を扱う変更前は、`frontend/node_modules/next/dist/docs/` の該当ガイドを確認する。
 - 例: Next.js App Router で `window.history.replaceState` を呼ぶ際は、第 1 引数に `window.history.state` を流用せず `null` を渡す（内部状態フラグにより `useSearchParams()` 更新がスキップされるのを防ぐため）。
+
+## 4. 認証保護画面のログアウト遷移と未認証リダイレクトの競合防止
+
+- 未認証またはスコープ不一致時に `/login?next=...` へリダイレクトする `useEffect` を持つ保護画面では、明示的なログアウト操作中・完了後（`logout.isPending || isLoggingOut`）はその `useEffect` を早期リターンで抑止する（失敗時のみ解除する）。
+- これにより、ログアウト時のキャッシュ削除や後続 `/api/auth/me` の 401 応答によって `/login` への遷移が `/login?next=...` で上書きされる競合を防ぐ。
