@@ -33,6 +33,37 @@ class AuditAction(StrEnum):
     REVOKE = "revoke"
 
 
+class StoreBusinessState(StrEnum):
+    """店舗の営業状態（法人アクセス制御での評価用）。"""
+
+    PREPARING = "preparing"
+    PREPARATION_CANCELLED = "preparation_cancelled"
+    OPEN = "open"
+    SUSPENDED = "suspended"
+    CLOSED = "closed"
+
+
+class StoreAccessMode(StrEnum):
+    """営業状態と閲覧オプションに基づく店舗へのアクセス許可モード。"""
+
+    FULL = "full"
+    READ_ONLY = "read_only"
+    DENIED = "denied"
+
+
+def evaluate_store_access_mode(
+    business_status: StoreBusinessState,
+    *,
+    closed_view_option_enabled: bool,
+) -> StoreAccessMode:
+    """営業状態と閉店・休止店舗閲覧オプションからアクセス許可モードを判定する。"""
+    if business_status in (StoreBusinessState.OPEN, StoreBusinessState.PREPARING):
+        return StoreAccessMode.FULL
+    if business_status in (StoreBusinessState.CLOSED, StoreBusinessState.SUSPENDED):
+        return StoreAccessMode.READ_ONLY if closed_view_option_enabled else StoreAccessMode.DENIED
+    return StoreAccessMode.DENIED
+
+
 class TenantOperation(StrEnum):
     """アカウント単位で直接付与する業務・設定操作権限。"""
 
@@ -53,6 +84,14 @@ class TenantOperation(StrEnum):
         if self == TenantOperation.MEDICATION_HISTORY_CONFIRM:
             return {"requires_valid_insurance_pharmacist": True}
         return {}
+
+    def is_allowed_in_store_mode(self, mode: StoreAccessMode) -> bool:
+        """指定された店舗アクセスモードでこの操作が許可されるかを返す。"""
+        if mode == StoreAccessMode.FULL:
+            return True
+        if mode == StoreAccessMode.READ_ONLY:
+            return self == TenantOperation.MEDICATION_HISTORY_READ
+        return False
 
 
 # 職種既定権限テンプレートに含められる操作（店舗設定変更権限は法人管理者からの個別付与専用）。

@@ -186,6 +186,21 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
         how_to_fix="操作種別・対象範囲（店舗または本人）・対象店舗の指定を見直してください。",
         actions=_INPUT_ACTIONS,
     ),
+    "STORE_ACCESS_DENIED": ErrorPresentationSpec(
+        title="指定された店舗にアクセスできません",
+        how_to_fix="店舗の営業状態・利用権限・閲覧オプションの契約状況をご確認ください。",
+        actions=_FORBIDDEN_ACTIONS,
+    ),
+    "STORE_READ_ONLY": ErrorPresentationSpec(
+        title="この店舗は閲覧専用のため変更できません",
+        how_to_fix="閉店・休止店舗の閲覧オプションでは閲覧操作のみ許可されています。",
+        actions=_FORBIDDEN_ACTIONS,
+    ),
+    "INVALID_STORE_OPTION": ErrorPresentationSpec(
+        title="この店舗には閲覧オプションを設定できません",
+        how_to_fix="店舗の営業状態をご確認のうえ、対象となる店舗を選択してください。",
+        actions=_INPUT_ACTIONS,
+    ),
 }
 
 _HTTP_STATUS_TITLES: dict[int, str] = {

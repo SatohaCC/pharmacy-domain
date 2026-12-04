@@ -7,6 +7,7 @@ from typing import Literal, cast
 from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app.application.tenant_access.ports import TenantStoreRecord
 from app.domain.auth.entities import User
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
@@ -28,6 +29,7 @@ from app.domain.tenant_access.value_objects import (
     AuditAction,
     JobTitleName,
     PermissionTargetScope,
+    StoreBusinessState,
     TenantOperation,
 )
 from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
@@ -39,6 +41,7 @@ from app.infrastructure.persistence.database import (
     tenant_operation_permissions_table,
     tenant_permission_audit_logs_table,
     tenant_store_admins_table,
+    tenant_store_view_options_table,
 )
 
 
@@ -126,6 +129,22 @@ def _row_to_audit_log(row: RowMapping) -> PermissionAuditLog:
     )
 
 
+def _row_to_store_record(row: RowMapping) -> TenantStoreRecord:
+    updated_by_raw = row["option_updated_by"]
+    updated_at_raw = row["option_updated_at"]
+    return TenantStoreRecord(
+        store_id=StoreId(str(row["id"])),
+        tenant_id=TenantId(str(row["corporation_id"])),
+        name=str(row["name"]),
+        business_status=StoreBusinessState(str(row["business_status"])),
+        closed_store_view_enabled=bool(row["closed_store_view_enabled"] or False),
+        option_updated_by=UserId(str(updated_by_raw)) if updated_by_raw is not None else None,
+        option_updated_at=(
+            AwareDatetime.parse(str(updated_at_raw)) if updated_at_raw is not None else None
+        ),
+    )
+
+
 class SqlAlchemyTenantAccessRepository:
     """SQLAlchemy Core による法人アクセス管理リポジトリ。"""
 
@@ -152,6 +171,87 @@ class SqlAlchemyTenantAccessRepository:
         )
         rows = self._connection.execute(stmt).mappings().all()
         return {str(row["id"]): str(row["name"]) for row in rows}
+
+    def list_tenant_stores(self, tenant_id: TenantId) -> tuple[TenantStoreRecord, ...]:
+        """現在その法人に所属する店舗の営業状態・閲覧オプション一覧を返す。"""
+        stmt = (
+            select(
+                stores_table.c.id,
+                stores_table.c.corporation_id,
+                stores_table.c.name,
+                stores_table.c.business_status,
+                tenant_store_view_options_table.c.closed_store_view_enabled,
+                tenant_store_view_options_table.c.updated_by.label("option_updated_by"),
+                tenant_store_view_options_table.c.updated_at.label("option_updated_at"),
+            )
+            .select_from(
+                stores_table.outerjoin(
+                    tenant_store_view_options_table,
+                    stores_table.c.id == tenant_store_view_options_table.c.store_id,
+                )
+            )
+            .where(stores_table.c.corporation_id == tenant_id.value)
+            .order_by(stores_table.c.created_at.asc(), stores_table.c.id.asc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_store_record(row) for row in rows)
+
+    def get_store_access_record(self, store_id: StoreId) -> TenantStoreRecord | None:
+        """店舗の営業状態・閲覧オプションレコードを取得する。"""
+        stmt = (
+            select(
+                stores_table.c.id,
+                stores_table.c.corporation_id,
+                stores_table.c.name,
+                stores_table.c.business_status,
+                tenant_store_view_options_table.c.closed_store_view_enabled,
+                tenant_store_view_options_table.c.updated_by.label("option_updated_by"),
+                tenant_store_view_options_table.c.updated_at.label("option_updated_at"),
+            )
+            .select_from(
+                stores_table.outerjoin(
+                    tenant_store_view_options_table,
+                    stores_table.c.id == tenant_store_view_options_table.c.store_id,
+                )
+            )
+            .where(stores_table.c.id == store_id.value)
+        )
+        row = self._connection.execute(stmt).mappings().one_or_none()
+        return _row_to_store_record(row) if row is not None else None
+
+    def upsert_closed_view_option(
+        self,
+        store_id: StoreId,
+        *,
+        enabled: bool,
+        updated_by: UserId,
+        updated_at: AwareDatetime,
+    ) -> None:
+        """閉店・休止店舗閲覧オプションを登録または更新する。"""
+        existing = self._connection.execute(
+            select(tenant_store_view_options_table.c.store_id).where(
+                tenant_store_view_options_table.c.store_id == store_id.value
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            self._connection.execute(
+                insert(tenant_store_view_options_table).values(
+                    store_id=store_id.value,
+                    closed_store_view_enabled=enabled,
+                    updated_by=updated_by.value,
+                    updated_at=_iso_utc(updated_at),
+                )
+            )
+        else:
+            self._connection.execute(
+                update(tenant_store_view_options_table)
+                .where(tenant_store_view_options_table.c.store_id == store_id.value)
+                .values(
+                    closed_store_view_enabled=enabled,
+                    updated_by=updated_by.value,
+                    updated_at=_iso_utc(updated_at),
+                )
+            )
 
     def store_belongs_to_tenant(self, tenant_id: TenantId, store_id: StoreId) -> bool:
         """対象店舗が指定法人に所属するかどうかを返す。"""

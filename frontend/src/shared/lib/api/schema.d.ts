@@ -1166,6 +1166,81 @@ export interface paths {
       };
     };
   };
+  "/api/stores/{store_id}/closed-view-option": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreClosedViewOptionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetClosedViewOptionRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreClosedViewOptionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/stores/{store_id}/corporation": {
     patch: {
       parameters: {
@@ -3859,6 +3934,73 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/stores": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantStoresLandingView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/stores/{store_id}": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantStoreDetailView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/full-time-equivalents": {
     post: {
       parameters: {
@@ -4253,6 +4395,16 @@ export interface paths {
 
 export interface components {
   schemas: {
+    AccessibleStoreAccessModeLiteral: "full" | "read_only";
+    AccessibleStoreView: {
+      access_mode: components["schemas"]["AccessibleStoreAccessModeLiteral"];
+      business_status: components["schemas"]["StoreBusinessStatusLiteral"];
+      closed_store_view_enabled: boolean;
+      id: string;
+      is_store_admin: boolean;
+      name: string;
+      permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
+    };
     AdminRoleSelection: "corporation_admin" | "none";
     AdminTierLiteral: "corporation_admin" | "store_admin" | "store_user";
     ApplyJobTitleDefaultsRequest: {
@@ -4601,6 +4753,7 @@ export interface components {
       system_key: "pharmacist" | "clerk" | null;
       updated_at: string;
     };
+    LandingEmptyStateKind: "none" | "corporation_admin_empty" | "store_user_no_stores";
     ManagedStoreSummary: {
       id: string;
       name: string;
@@ -4708,6 +4861,9 @@ export interface components {
     };
     SetAccountJobTitleRequest: {
       job_title_id?: string | null;
+    };
+    SetClosedViewOptionRequest: {
+      enabled: boolean;
     };
     StaffAppointmentInput: {
       declaration: "unreported" | "declared" | "confirmed" | null;
@@ -4823,6 +4979,7 @@ export interface components {
       id: string;
       user_id: string;
     };
+    StoreAccessModeLiteral: "full" | "read_only" | "denied";
     StoreBasicOperationsRequest: {
       contact?: components["schemas"]["StoreContactData-Input"] | null;
       schedule?: components["schemas"]["StoreScheduleRequestData"] | null;
@@ -4860,6 +5017,15 @@ export interface components {
       business_status: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
       effective_date?: string | null;
       evidence?: string | null;
+    };
+    StoreBusinessStatusLiteral: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
+    StoreClosedViewOptionView: {
+      access_mode: components["schemas"]["StoreAccessModeLiteral"];
+      business_status: components["schemas"]["StoreBusinessStatusLiteral"];
+      closed_store_view_enabled: boolean;
+      store_id: string;
+      updated_at: string | null;
+      updated_by: string | null;
     };
     "StoreContactData-Input": {
       email?: string | null;
@@ -5120,6 +5286,24 @@ export interface components {
       user_id: string;
     };
     TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
+    TenantStoreDetailView: {
+      access_mode: components["schemas"]["AccessibleStoreAccessModeLiteral"];
+      business_status: components["schemas"]["StoreBusinessStatusLiteral"];
+      can_edit: boolean;
+      closed_store_view_enabled: boolean;
+      id: string;
+      is_corporation_admin: boolean;
+      is_store_admin: boolean;
+      name: string;
+      permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
+    };
+    TenantStoresLandingView: {
+      admin_tier: components["schemas"]["AdminTierLiteral"];
+      empty_state_kind: components["schemas"]["LandingEmptyStateKind"];
+      is_corporation_admin: boolean;
+      recommended_route: string;
+      stores: Array<components["schemas"]["AccessibleStoreView"]>;
+    };
     UpdateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       name: string;

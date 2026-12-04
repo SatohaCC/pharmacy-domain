@@ -1,0 +1,232 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { TenantHomeContainer } from "./TenantHomeContainer";
+import { TenantStoreDetailContainer } from "./TenantStoreDetailContainer";
+import { TenantStoreListContainer } from "./TenantStoreListContainer";
+
+const replaceMock = vi.fn();
+const pushMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: replaceMock,
+    push: pushMock,
+  }),
+}));
+
+const tenantUser = {
+  id: "user-1",
+  email: null,
+  login_id: "staff-001",
+  display_name: "薬局太郎",
+  affiliation_type: "tenant" as const,
+  tenant_id: "corp-a",
+  roles: [],
+  status: "active" as const,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
+describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    replaceMock.mockReset();
+    pushMock.mockReset();
+  });
+
+  it("利用可能店舗が1件の店舗一般利用者は対象店舗へ自動遷移する", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "store_user",
+          is_corporation_admin: false,
+          stores: [
+            {
+              id: "store-1",
+              name: "さくら薬局 鎌倉店",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "full",
+              is_store_admin: false,
+              permissions: ["medication_history_read"],
+            },
+          ],
+          recommended_route: "/tenant/stores/store-1",
+          empty_state_kind: "none",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1");
+    });
+  });
+
+  it("利用可能店舗が1件の法人管理者は自動遷移せず法人ホーム（管理メニュー＋店舗一覧）を表示する", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...tenantUser, roles: ["tenant_admin"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          stores: [
+            {
+              id: "store-1",
+              name: "さくら薬局 鎌倉店",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "full",
+              is_store_admin: false,
+              permissions: [],
+            },
+          ],
+          recommended_route: "/tenant",
+          empty_state_kind: "none",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "スタッフ・権限管理を開く" })).toHaveAttribute(
+      "href",
+      "/tenant/staff",
+    );
+    expect(screen.getByText("さくら薬局 鎌倉店")).toBeVisible();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("利用可能店舗が0件の一般利用者には案内とログアウト操作を表示し、0件の法人管理者には管理メニュー付き空状態を表示する", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "store_user",
+          is_corporation_admin: false,
+          stores: [],
+          recommended_route: "/tenant",
+          empty_state_kind: "store_user_no_stores",
+        });
+      }
+      return Response.json({});
+    });
+
+    const first = render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(
+      await screen.findByText("利用可能な店舗がありません（管理者に権限設定を依頼してください）"),
+    ).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "ログアウト" }).length).toBeGreaterThanOrEqual(1);
+    first.unmount();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...tenantUser, roles: ["tenant_admin"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          stores: [],
+          recommended_route: "/tenant",
+          empty_state_kind: "corporation_admin_empty",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("利用可能な店舗はありません。")).toBeVisible();
+    expect(screen.getByRole("link", { name: "スタッフ・権限管理を開く" })).toBeVisible();
+  });
+
+  it("店舗一覧画面では1件でも自動遷移せず一覧を表示し、店舗詳細で403時は保護データを表示しない", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "store_user",
+          is_corporation_admin: false,
+          stores: [
+            {
+              id: "store-1",
+              name: "閉店オプション店",
+              business_status: "closed",
+              closed_store_view_enabled: true,
+              access_mode: "read_only",
+              is_store_admin: false,
+              permissions: ["medication_history_read"],
+            },
+          ],
+          recommended_route: "/tenant/stores/store-1",
+          empty_state_kind: "none",
+        });
+      }
+      if (url.endsWith("/api/tenant/stores/denied-store")) {
+        return Response.json(
+          {
+            code: "STORE_ACCESS_DENIED",
+            detail: "指定された店舗にアクセスする権限がありません。",
+          },
+          { status: 403 },
+        );
+      }
+      return Response.json({});
+    });
+
+    const listRender = render(
+      <QueryProvider>
+        <TenantStoreListContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("閉店オプション店")).toBeVisible();
+    expect(screen.getByText("閲覧専用")).toBeVisible();
+    expect(replaceMock).not.toHaveBeenCalled();
+    listRender.unmount();
+
+    render(
+      <QueryProvider>
+        <TenantStoreDetailContainer storeId="denied-store" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("指定された店舗にアクセスする権限がありません。")).toBeVisible();
+    expect(screen.getByRole("link", { name: "店舗一覧へ戻る" })).toHaveAttribute(
+      "href",
+      "/tenant/stores",
+    );
+  });
+});

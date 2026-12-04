@@ -1,6 +1,7 @@
 """法人アクセス管理の永続化抽象ポート。"""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from app.domain.auth.entities import User
@@ -14,7 +15,20 @@ from app.domain.tenant_access.entities import (
     StoreAdminGrant,
 )
 from app.domain.tenant_access.identifiers import JobTitleId
-from app.domain.tenant_access.value_objects import JobTitleName, TenantOperation
+from app.domain.tenant_access.value_objects import JobTitleName, StoreBusinessState, TenantOperation
+
+
+@dataclass(frozen=True, slots=True)
+class TenantStoreRecord:
+    """店舗の営業状態と閉店・休止店舗閲覧オプションの永続化レコード。"""
+
+    store_id: StoreId
+    tenant_id: TenantId
+    name: str
+    business_status: StoreBusinessState
+    closed_store_view_enabled: bool
+    option_updated_by: UserId | None
+    option_updated_at: AwareDatetime | None
 
 
 class TenantAccessRepository(Protocol):
@@ -22,6 +36,16 @@ class TenantAccessRepository(Protocol):
 
     def list_tenant_users(self, tenant_id: TenantId) -> tuple[User, ...]: ...
     def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
+    def list_tenant_stores(self, tenant_id: TenantId) -> tuple[TenantStoreRecord, ...]: ...
+    def get_store_access_record(self, store_id: StoreId) -> TenantStoreRecord | None: ...
+    def upsert_closed_view_option(
+        self,
+        store_id: StoreId,
+        *,
+        enabled: bool,
+        updated_by: UserId,
+        updated_at: AwareDatetime,
+    ) -> None: ...
     def store_belongs_to_tenant(self, tenant_id: TenantId, store_id: StoreId) -> bool: ...
 
     def list_job_titles(self, tenant_id: TenantId) -> tuple[JobTitle, ...]: ...

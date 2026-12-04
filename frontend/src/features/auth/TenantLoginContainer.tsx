@@ -9,12 +9,14 @@ import { loginFormStyles } from "./LoginForm.styles";
 import { TenantLoginForm } from "./TenantLoginForm";
 import { useAuthLogin, useCurrentAuthUser } from "./useAuth";
 
-const DEFAULT_TENANT_REDIRECT = "/tenant/staff";
+const DEFAULT_TENANT_REDIRECT = "/tenant";
 
 /** オープンリダイレクトを防ぐため、法人配下の安全な相対パスのみを許可する。 */
 export function resolveSafeTenantRedirect(nextParam: string | null): string {
   if (!nextParam) return DEFAULT_TENANT_REDIRECT;
-  if (!nextParam.startsWith("/tenant/")) return DEFAULT_TENANT_REDIRECT;
+  if (nextParam !== "/tenant" && !nextParam.startsWith("/tenant/")) {
+    return DEFAULT_TENANT_REDIRECT;
+  }
   if (nextParam.startsWith("//") || nextParam.includes("\\") || nextParam.includes("..")) {
     return DEFAULT_TENANT_REDIRECT;
   }

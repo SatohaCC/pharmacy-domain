@@ -1,0 +1,143 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Button } from "@/shared/ui/button/Button";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { fetchTenantStoresLanding } from "./api";
+import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantStoreCards } from "./TenantStoreCards";
+
+/** 法人ログイン直後のランディングコンテナ。ロール・利用可能店舗数に応じて遷移またはホーム表示を行う。 */
+export function TenantHomeContainer() {
+  const router = useRouter();
+  const clearAuthCache = useClearAuthCache();
+  const session = useCurrentAuthUser();
+  const logout = useAuthLogout(() => router.replace("/login"));
+  const user = session.data;
+  const requiresTenantLogin =
+    session.isAuthError ||
+    Boolean(user && user.affiliation_type !== "tenant") ||
+    (!session.isLoading && !session.error && !user);
+
+  const landingQuery = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    enabled: Boolean(user && user.affiliation_type === "tenant" && user.tenant_id),
+    retry: false,
+  });
+
+  const landing = landingQuery.data;
+  const shouldAutoRedirectSingleStore = Boolean(
+    landing && !landing.is_corporation_admin && landing.stores.length === 1,
+  );
+  const singleStoreId = shouldAutoRedirectSingleStore ? landing?.stores[0]?.id : undefined;
+
+  useEffect(() => {
+    if (session.isAuthError) {
+      clearAuthCache();
+      router.replace("/login?next=%2Ftenant");
+      return;
+    }
+    if (requiresTenantLogin) {
+      router.replace("/login?next=%2Ftenant");
+      return;
+    }
+    if (singleStoreId) {
+      router.replace(`/tenant/stores/${singleStoreId}`);
+    }
+  }, [clearAuthCache, requiresTenantLogin, router, session.isAuthError, singleStoreId]);
+
+  return (
+    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.header)}>
+        <h1>{landing?.is_corporation_admin ? "法人ホーム" : "店舗選択"}</h1>
+        {user && user.affiliation_type === "tenant" && (
+          <div {...stylex.props(s.headerActions)}>
+            {landing && (landing.is_corporation_admin || landing.admin_tier === "store_admin") && (
+              <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
+                スタッフ・権限管理
+              </Link>
+            )}
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={logout.isPending}
+              onClick={() => logout.mutate()}
+            >
+              ログアウト
+            </Button>
+          </div>
+        )}
+      </header>
+
+      {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+
+      {requiresTenantLogin ? (
+        <Spinner size="lg" label="ログイン画面に移動中…" showLabel />
+      ) : !user ? (
+        session.errorMessage ? (
+          <Alert tone="error">{session.errorMessage}</Alert>
+        ) : (
+          <Spinner size="lg" label="認証情報を確認中…" showLabel />
+        )
+      ) : landingQuery.isLoading ? (
+        <Spinner size="lg" label="利用可能な店舗を確認中…" showLabel />
+      ) : landingQuery.errorMessage ? (
+        <Alert tone="error">{landingQuery.errorMessage}</Alert>
+      ) : singleStoreId ? (
+        <Spinner size="lg" label="対象店舗へ移動中…" showLabel />
+      ) : landing ? (
+        landing.is_corporation_admin ? (
+          <>
+            <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
+              <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
+              <div {...stylex.props(s.headerActions)}>
+                <Link href="/tenant/staff" {...stylex.props(s.primaryLink)}>
+                  スタッフ・権限管理を開く
+                </Link>
+              </div>
+            </section>
+            <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
+              <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
+              {landing.stores.length === 0 ? (
+                <div {...stylex.props(s.emptyBox)}>
+                  <p>利用可能な店舗はありません。</p>
+                  <p>ベンダーによる店舗登録後にここから各店舗へ移動できます。</p>
+                </div>
+              ) : (
+                <TenantStoreCards stores={landing.stores} />
+              )}
+            </section>
+          </>
+        ) : landing.stores.length === 0 ? (
+          <section aria-label="利用可能店舗なし" {...stylex.props(s.emptyBox)}>
+            <Alert tone="info">
+              利用可能な店舗がありません（管理者に権限設定を依頼してください）
+            </Alert>
+            <div>
+              <Button
+                type="button"
+                variant="outlined"
+                disabled={logout.isPending}
+                onClick={() => logout.mutate()}
+              >
+                ログアウト
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <section aria-labelledby="accessible-stores-heading" {...stylex.props(s.section)}>
+            <h2 id="accessible-stores-heading">利用可能な店舗一覧</h2>
+            <TenantStoreCards stores={landing.stores} />
+          </section>
+        )
+      ) : null}
+    </main>
+  );
+}
