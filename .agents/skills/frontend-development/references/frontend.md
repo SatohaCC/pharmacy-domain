@@ -1,6 +1,6 @@
 # フロントエンド作業の資料
 
-[共有 UI の規約](../../../rules/frontend-shared-ui.md) と [App Router の規約](../../../rules/frontend-app-router.md) を前提に、必要な箇所を参照する。
+対象の作業に必要な箇所を参照する。
 
 ## UI SDK の部品選定と操作確認
 

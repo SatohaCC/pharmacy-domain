@@ -22,12 +22,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 `code-review` Skill を実行する際は、汎用観点に加えて以下のプロジェクト固有コンテキストを渡す。
 
 - **機械検出済みの静的検査（`pnpm check`）**: Biome / Ruff / mypy / `import-linter` / `check:deps` / `check:paths` / `check:frontend-boundaries` / `check:api-types` で機械検出できる項目は繰り返さず、静的ツールが拾えない観点に集中する。
-- **適用すべきリポジトリ規約**:
-  - コメント・docstring が日本語か: [コーディング規約](../../../rules/coding-style.md)
-  - Backend の責務分離・設定一元化: [Backend 設計ルール](../../../rules/backend-architecture.md)
-  - 認可・テナント境界・機密データ・ドメイン不変条件に関わる差分: [セキュアバイデザイン規約](../../../rules/security-by-design.md)と [secure-by-design-ddd-review](../../secure-by-design-ddd-review/SKILL.md) をコードレビューの入力に追加する。
-  - Frontend 共有 UI の移植性・StyleX 分離: [Frontend 共有 UI ルール](../../../rules/frontend-shared-ui.md)
-  - Frontend のレイアウト契約・URL 状態同期: [Frontend App Router ルール](../../../rules/frontend-app-router.md)
+- **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](../SKILL.md#変更領域別の-skill-選択表オンデマンド読込) に従い、差分に該当する Skill と規約をレビューの入力に追加する。
 
 ## 3. PR 提出・Stacked PR・CI 確認の手順
 
