@@ -37,9 +37,13 @@ _OLD_AUTH_ROLE_CHECKS = (
 
 def upgrade() -> None:
     """旧法人ロールをリセットし、職種・店舗管理者・直接操作権限・監査テーブルを作成する。"""
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        # Alembic が32文字を超えるこのリビジョン ID を記録できるようにする。
+        op.alter_column("alembic_version", "version_num", type_=sa.Text())
+
     op.execute(sa.text("DELETE FROM auth_role_assignments WHERE role IN ('pharmacist', 'clerk')"))
 
-    bind = op.get_bind()
     if bind.dialect.name == "sqlite":
         op.drop_index("idx_auth_role_assignments_user_id", table_name="auth_role_assignments")
         with op.batch_alter_table(

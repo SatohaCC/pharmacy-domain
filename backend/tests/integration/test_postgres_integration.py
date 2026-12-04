@@ -110,6 +110,21 @@ def test_postgres_migrations_and_api_end_to_end(monkeypatch: pytest.MonkeyPatch)
         finally:
             engine.dispose()
 
+        command.upgrade(alembic_cfg, "0024_tenant_login_id")
+        permission_revision = "0025_tenant_permissions_and_job_titles"
+        command.upgrade(alembic_cfg, permission_revision)
+
+        engine = create_app_engine(postgres_url)
+        try:
+            with engine.connect() as connection:
+                recorded_revision = connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalar_one()
+                assert recorded_revision == permission_revision
+        finally:
+            engine.dispose()
+
+        command.upgrade(alembic_cfg, "head")
         command.upgrade(alembic_cfg, "head")
 
         engine = create_app_engine(postgres_url)
