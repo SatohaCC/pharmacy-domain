@@ -46,6 +46,7 @@ from app.domain.tenant_access.entities import (
     OperationPermission,
     PermissionAuditLog,
     StoreAdminGrant,
+    normalize_permission_conditions,
 )
 from app.domain.tenant_access.identifiers import (
     JobTitleId,
@@ -1164,19 +1165,49 @@ class TenantAccessService:
 
                 for key, (target_scope, store_id, conditions) in desired_map.items():
                     operation, _ = key
-                    if key not in current_map and self._grant_permission_internal(
-                        uow,
-                        actor_id=ctx.user.id,
-                        tenant_id=parsed_tenant,
-                        target_user=target,
-                        operation=operation,
-                        target_scope=target_scope,
-                        store_id=store_id,
-                        conditions=conditions,
-                        reason="admin_sync",
-                        now=now,
-                    ):
-                        changed = True
+                    existing_perm = current_map.get(key)
+                    if existing_perm is None:
+                        if self._grant_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user=target,
+                            operation=operation,
+                            target_scope=target_scope,
+                            store_id=store_id,
+                            conditions=conditions,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
+                        continue
+
+                    desired_normalized = normalize_permission_conditions(operation, conditions)
+                    if existing_perm.conditions != desired_normalized:
+                        if self._revoke_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user_id=target.id,
+                            operation=operation,
+                            store_id=store_id,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
+                        if self._grant_permission_internal(
+                            uow,
+                            actor_id=ctx.user.id,
+                            tenant_id=parsed_tenant,
+                            target_user=target,
+                            operation=operation,
+                            target_scope=target_scope,
+                            store_id=store_id,
+                            conditions=conditions,
+                            reason="admin_sync",
+                            now=now,
+                        ):
+                            changed = True
 
                 if changed:
                     uow.commit()

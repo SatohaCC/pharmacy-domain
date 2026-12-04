@@ -65,7 +65,7 @@ function JobTitleRow({
     mutationFn: () =>
       applyJobTitleDefaults(jobTitle.id, {
         target_user_ids: [],
-        store_ids: selectedStoreIds,
+        store_ids: stores.length > 0 ? selectedStoreIds : [],
       }),
     invalidateKeys,
   });
@@ -130,12 +130,14 @@ function JobTitleRow({
               既定権限を保存
             </Button>
           </div>
-          {stores.length > 0 && (
-            <fieldset {...stylex.props(s.fieldset)}>
-              <legend>既存アカウントへの既定権限反映（別操作）</legend>
-              <p {...stylex.props(s.note)}>
-                未選択の場合は既存の付与店舗と個人設定に対して既定権限を反映します。
-              </p>
+          <fieldset {...stylex.props(s.fieldset)}>
+            <legend>既存アカウントへの既定権限反映（別操作）</legend>
+            <p {...stylex.props(s.note)}>
+              {stores.length > 0
+                ? "未選択の場合は既存の付与店舗と個人設定に対して既定権限を反映します。"
+                : "登録済み店舗がないため、対象職種の既存アカウントに対して個人設定変更の既定権限を反映します。"}
+            </p>
+            {stores.length > 0 && (
               <div {...stylex.props(s.checkboxRow)}>
                 {stores.map((store) => (
                   <Checkbox
@@ -154,18 +156,18 @@ function JobTitleRow({
                   />
                 ))}
               </div>
-              <div>
-                <Button
-                  type="button"
-                  variant="outlined"
-                  disabled={update.isPending || apply.isPending}
-                  onClick={() => apply.mutate()}
-                >
-                  既存アカウントへ既定権限を反映
-                </Button>
-              </div>
-            </fieldset>
-          )}
+            )}
+            <div>
+              <Button
+                type="button"
+                variant="outlined"
+                disabled={update.isPending || apply.isPending}
+                onClick={() => apply.mutate()}
+              >
+                既存アカウントへ既定権限を反映
+              </Button>
+            </div>
+          </fieldset>
         </div>
       </details>
     </li>

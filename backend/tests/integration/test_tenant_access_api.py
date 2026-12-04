@@ -469,3 +469,117 @@ def test_tc05_legacy_pharmacist_and_clerk_roles_not_auto_converted_on_migration(
         assert clerk_access.status_code == 200
         assert clerk_access.json()["admin_tier"] == "store_user"
         assert clerk_access.json()["permissions"] == []
+
+
+def test_sync_account_permissions_persists_condition_changes_with_audit(
+    access_db: Path,
+) -> None:
+    app = create_app(Settings(database_path=str(access_db)))
+    today = datetime.now(JAPAN_TIME).date()
+    with TestClient(app, headers=_HEADERS) as client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("A店", "corp-a", effective_from=today)
+        ).id
+        assert _login(client, "corp-a") == 200
+        staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "条件",
+                "given_name": "変更",
+                "login_id": "cond-sync-user",
+                "password": _PASSWORD,
+            },
+        )
+        assert staff.status_code == 201
+        user_id = staff.json()["user_id"]
+
+        first_sync = client.post(
+            f"/api/tenant/access/accounts/{user_id}/permissions/sync",
+            json={
+                "permissions": [
+                    {
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                        "conditions": {"channel": "web"},
+                    },
+                    {
+                        "operation": "medication_history_confirm",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                    },
+                ]
+            },
+        )
+        assert first_sync.status_code == 200
+        perms_before = {p["operation"]: p["conditions"] for p in first_sync.json()["permissions"]}
+        assert perms_before["medication_history_read"] == {"channel": "web"}
+        assert perms_before["medication_history_confirm"] == {
+            "requires_valid_insurance_pharmacist": True
+        }
+
+        # 同一の正規化済み条件で再同期した場合は監査ログが増えないこと
+        logs_before = client.get(f"/api/tenant/access/audit-logs?target_user_id={user_id}").json()
+        noop_sync = client.post(
+            f"/api/tenant/access/accounts/{user_id}/permissions/sync",
+            json={
+                "permissions": [
+                    {
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                        "conditions": {"channel": "web"},
+                    },
+                    {
+                        "operation": "medication_history_confirm",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                        "conditions": {"requires_valid_insurance_pharmacist": True},
+                    },
+                ]
+            },
+        )
+        assert noop_sync.status_code == 200
+        logs_after_noop = client.get(
+            f"/api/tenant/access/audit-logs?target_user_id={user_id}"
+        ).json()
+        assert len(logs_after_noop) == len(logs_before)
+
+        # (operation, store_id) を保持したまま conditions を変更した場合は永続化・監査記録されること
+        updated_sync = client.post(
+            f"/api/tenant/access/accounts/{user_id}/permissions/sync",
+            json={
+                "permissions": [
+                    {
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                        "conditions": {"channel": "mobile"},
+                    },
+                    {
+                        "operation": "medication_history_confirm",
+                        "target_scope": "store",
+                        "store_id": store_a,
+                    },
+                ]
+            },
+        )
+        assert updated_sync.status_code == 200
+        perms_after = {p["operation"]: p["conditions"] for p in updated_sync.json()["permissions"]}
+        assert perms_after["medication_history_read"] == {"channel": "mobile"}
+
+        fetched = client.get(f"/api/tenant/access/accounts/{user_id}")
+        assert fetched.status_code == 200
+        fetched_perms = {p["operation"]: p["conditions"] for p in fetched.json()["permissions"]}
+        assert fetched_perms["medication_history_read"] == {"channel": "mobile"}
+
+        logs_after_update = client.get(
+            f"/api/tenant/access/audit-logs?target_user_id={user_id}"
+        ).json()
+        read_logs = [
+            log for log in logs_after_update if log["permission"] == "medication_history_read"
+        ]
+        assert len(read_logs) == 3
+        latest_pair = {(log["action"], log["conditions"]["channel"]) for log in read_logs[:2]}
+        assert latest_pair == {("revoke", "web"), ("grant", "mobile")}
+        assert (read_logs[2]["action"], read_logs[2]["conditions"]["channel"]) == ("grant", "web")

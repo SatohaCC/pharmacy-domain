@@ -423,4 +423,57 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
       scope_store_id: "store-a",
     });
   });
+
+  it("店舗0件の法人でも職種の既存アカウントへの既定権限反映を実行できる", async () => {
+    const user = userEvent.setup();
+    const applyBodies: unknown[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAdminUser);
+      if (url.endsWith("/api/tenant/access/me")) return Response.json(corpAdminAccess);
+      if (url.endsWith("/api/tenant/staff/appointment-stores")) return Response.json([]);
+      if (url.endsWith("/api/tenant/staff") && method === "GET") return Response.json([]);
+      if (url.endsWith("/api/tenant/access/job-titles")) return Response.json(sampleJobTitles);
+      if (url.endsWith("/api/tenant/access/accounts")) return Response.json([]);
+      if (url.endsWith("/api/tenant/access/audit-logs")) return Response.json([]);
+      if (
+        url.endsWith("/api/tenant/access/job-titles/jt-clerk/apply-defaults") &&
+        method === "POST"
+      ) {
+        applyBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return Response.json({
+          job_title_id: "jt-clerk",
+          updated_user_ids: ["user-1"],
+          granted_count: 1,
+          revoked_count: 0,
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    const jtSummary = await screen.findByText(/事務（既定:/);
+    await user.click(jtSummary);
+    const jtDetails = jtSummary.closest("details");
+    expect(jtDetails).not.toBeNull();
+    if (!jtDetails) return;
+    expect(
+      within(jtDetails).getByText(
+        "登録済み店舗がないため、対象職種の既存アカウントに対して個人設定変更の既定権限を反映します。",
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(jtDetails).getByRole("button", { name: "既存アカウントへ既定権限を反映" }),
+    );
+
+    await waitFor(() => expect(applyBodies).toHaveLength(1));
+    expect(applyBodies[0]).toEqual({ target_user_ids: [], store_ids: [] });
+  });
 });

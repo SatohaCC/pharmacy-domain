@@ -40,6 +40,17 @@ def _normalize_template_operations(
     return tuple(seen)
 
 
+def normalize_permission_conditions(
+    operation: TenantOperation,
+    conditions: Mapping[str, bool | str] | None,
+) -> Mapping[str, bool | str]:
+    """操作種別ごとの必須既定条件を含めて適用条件を正規化する。"""
+    return _freeze_conditions(
+        conditions,
+        defaults=operation.default_conditions(),
+    )
+
+
 def _freeze_conditions(
     conditions: Mapping[str, bool | str] | None,
     *,
