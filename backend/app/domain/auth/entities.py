@@ -19,8 +19,10 @@ from app.domain.auth.primitives import (
     TokenHash,
     UserDisplayName,
     UserEmail,
+    UserLoginId,
 )
 from app.domain.auth.value_objects import (
+    AffiliationType,
     AuthScope,
     RoleName,
     UserStatus,
@@ -37,7 +39,7 @@ class User:
     """認証主体（1 ユーザー 1 所属スコープ）。"""
 
     id: UserId
-    email: UserEmail
+    email: UserEmail | None
     display_name: UserDisplayName
     affiliation: AuthScope
     status: UserStatus
@@ -45,15 +47,39 @@ class User:
     created_at: AwareDatetime
     updated_at: AwareDatetime
     created_by: UserId | None = None
+    login_id: UserLoginId | None = None
+
+    def __post_init__(self) -> None:
+        if self.affiliation.scope_type == AffiliationType.VENDOR:
+            if self.email is None:
+                raise DomainValidationError(
+                    "ベンダーユーザーにはメールアドレスが必須です。",
+                    code="INVALID_USER_EMAIL",
+                )
+            if self.login_id is not None:
+                raise DomainValidationError(
+                    "ベンダーユーザーにはログイン用ユーザーIDを設定できません。",
+                    code="INVALID_USER_LOGIN_ID",
+                )
+        else:
+            if self.login_id is None:
+                raise DomainValidationError(
+                    "法人ユーザーにはログイン用ユーザーIDが必須です。",
+                    code="INVALID_USER_LOGIN_ID",
+                )
 
     def __setattr__(self, name: str, value: object) -> None:
         if name == "affiliation" and hasattr(self, name):
             raise AttributeError("ユーザーの所属は作成後に変更できません。")
+        if name == "login_id" and hasattr(self, name):
+            raise AttributeError("ログイン用ユーザーIDは作成後に変更できません。")
         object.__setattr__(self, name, value)
 
     def __delattr__(self, name: str) -> None:
         if name == "affiliation":
             raise AttributeError("ユーザーの所属は削除できません。")
+        if name == "login_id":
+            raise AttributeError("ログイン用ユーザーIDは削除できません。")
         object.__delattr__(self, name)
 
     @classmethod
@@ -110,7 +136,8 @@ class User:
         actor_id: UserId | None,
         user_id: UserId,
         tenant_id: TenantId,
-        email: UserEmail,
+        login_id: UserLoginId,
+        email: UserEmail | None = None,
         display_name: UserDisplayName,
         password_hash: PasswordHash,
         now: AwareDatetime,
@@ -119,6 +146,7 @@ class User:
         return cls(
             id=user_id,
             email=email,
+            login_id=login_id,
             display_name=display_name,
             affiliation=AuthScope.tenant(tenant_id),
             status=UserStatus.ACTIVE,
@@ -132,7 +160,7 @@ class User:
         """アカウントが認証・トークン更新可能な有効状態であることを検証する。"""
         if self.status != UserStatus.ACTIVE:
             raise InvalidCredentialsError(
-                "メールアドレスまたはパスワードが正しくありません。",
+                "認証情報が正しくありません。",
                 code="INVALID_CREDENTIALS",
             )
 

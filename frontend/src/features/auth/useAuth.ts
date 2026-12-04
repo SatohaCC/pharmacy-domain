@@ -5,6 +5,7 @@ import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { type AppQueryOptions, useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { useRemoveQueries } from "@/shared/lib/query/useRemoveQueries";
 import {
+  type AuthLoginPayload,
   createVendorUser,
   fetchCurrentAuthUser,
   fetchVendorUsers,
@@ -12,7 +13,7 @@ import {
   loginAuthUser,
   logoutAuthUser,
 } from "./api";
-import type { AffiliationType, VendorAssignableRole } from "./schemas";
+import type { VendorAssignableRole } from "./schemas";
 
 export const authKeys = {
   all: ["auth"] as const,
@@ -50,12 +51,7 @@ export function useClearAuthCache() {
 /** 共通ログインを実行する。 */
 export function useAuthLogin(onSuccess?: () => void) {
   return useAppMutation({
-    mutationFn: (input: {
-      email: string;
-      password: string;
-      scope_type?: AffiliationType;
-      tenant_id?: string | null;
-    }) => loginAuthUser(input),
+    mutationFn: (input: AuthLoginPayload) => loginAuthUser(input),
     removeKeys: [authKeys.all],
     onSuccess: () => onSuccess?.(),
   });

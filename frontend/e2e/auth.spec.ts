@@ -164,7 +164,7 @@ test.describe
 
       // 1. Webで初期管理者ログイン → 法人管理画面（/vendor/corporations）へ遷移する。
       await page.setViewportSize(desktopViewports[0]);
-      await page.goto("/login");
+      await page.goto("/vendor/login");
       for (const viewport of desktopViewports) {
         await page.setViewportSize(viewport);
         await expectSideBySide(
@@ -258,10 +258,10 @@ test.describe
       // 4. ログアウトし、未認証で /vendor/corporations や /vendor/users にアクセスできないことを確認。
       await page.getByRole("link", { name: "法人管理", exact: true }).click();
       await page.getByRole("button", { name: "ログアウト" }).click();
-      await page.waitForURL("**/login");
+      await page.waitForURL("**/vendor/login");
 
       await page.goto("/vendor/corporations");
-      await page.waitForURL("**/login");
+      await page.waitForURL("**/vendor/login");
 
       // 5. Webで発行したベンダー社員アカウント（vendor_member）でログインし、企業登録ができることを確認。
       await page.getByLabel(/メールアドレス/).fill(staffEmail);
@@ -299,7 +299,7 @@ test.describe
       await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
       await page.setViewportSize({ width: 360, height: 800 });
 
-      await page.goto("/login");
+      await page.goto("/vendor/login");
       await expect(page.getByRole("heading", { name: "システムベンダーログイン" })).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -337,7 +337,7 @@ test.describe
       page,
     }) => {
       test.setTimeout(60_000);
-      await page.goto("/login");
+      await page.goto("/vendor/login");
       await page.getByLabel(/メールアドレス/).fill(adminEmail);
       await page.locator('input[name="password"]').fill(adminPassword);
       await page.getByRole("button", { name: "ログイン" }).click();
@@ -573,7 +573,7 @@ test.describe
       page,
     }) => {
       test.setTimeout(60_000);
-      await page.goto("/login");
+      await page.goto("/vendor/login");
       await page.getByLabel(/メールアドレス/).fill(adminEmail);
       await page.locator('input[name="password"]').fill(adminPassword);
       await page.getByRole("button", { name: "ログイン" }).click();
@@ -774,7 +774,9 @@ test.describe
         await lookup.getByLabel("基準日").fill("2026-06-01");
         await lookup.getByLabel("記録時点（日本時間）").fill("2025-01-01T09:00");
         await lookup.getByRole("button", { name: "時点照会" }).click();
-        await expect(page.getByRole("alert")).toBeVisible();
+        await expect(
+          page.getByRole("tabpanel", { name: "時点照会" }).getByRole("alert"),
+        ).toBeVisible();
         await lookup.getByLabel("記録時点（日本時間）").fill("2099-01-01T09:00");
         const temporalOperator = page.waitForResponse((response) => {
           const url = new URL(response.url());
@@ -810,17 +812,39 @@ test.describe
         ],
         { cwd: backendDir, env: buildBackendEnv(), encoding: "utf8" },
       );
+      // ベンダーセッションでは /tenant/staff にアクセスできず /login へリダイレクトされる。
+      await page.goto("/vendor/login");
+      await page.getByLabel(/メールアドレス/).fill(adminEmail);
+      await page.locator('input[name="password"]').fill(adminPassword);
+      await page.getByRole("button", { name: "ログイン" }).click();
+      await page.waitForURL("**/vendor/corporations");
       await page.goto("/tenant/staff");
+      await page.waitForURL("**/login?next=%2Ftenant%2Fstaff");
+
+      // 誤ったパスワード時の案内文がメール固定でなくユーザーIDにも整合していること。
       const login = page.getByRole("form", { name: "法人ログイン" });
       await login.getByLabel("法人ID").fill("corp-a");
-      await login.getByLabel("認証用メールアドレス").fill("admin@example.com");
-      await login.getByLabel("パスワード").fill("TenantExample123!");
+      await login.getByLabel("ユーザーID").fill("admin");
+      await login.locator('input[name="password"]').fill("WrongPassword123!");
       await login.getByRole("button", { name: "ログイン" }).click();
+      await expect(
+        page.getByRole("region", { name: "法人ユーザーログイン" }).getByRole("alert"),
+      ).toContainText("ユーザーID");
+
+      await login.locator('input[name="password"]').fill("TenantExample123!");
+      await login.getByRole("button", { name: "ログイン" }).click();
+      await page.waitForURL("**/tenant/staff");
+
+      // 法人セッションのままベンダー保護画面・APIへアクセスしても拒否される。
+      expect((await page.request.get("/api/corporations")).status()).toBe(403);
+      await page.goto("/vendor/corporations");
+      await page.waitForURL("**/vendor/login");
+      await page.goto("/tenant/staff");
 
       const form = page.getByRole("form", { name: "スタッフ登録" });
       await form.getByLabel("名字").fill("佐藤");
       await form.getByLabel("名前").fill("花子");
-      await form.getByLabel("認証用メールアドレス").fill("new-staff@example.com");
+      await form.getByLabel("ユーザーID").fill("new-staff-01");
       await form.getByLabel("初期パスワード").fill("TenantExample123!");
       await form.getByRole("button", { name: "スタッフを登録" }).click();
 
@@ -870,13 +894,13 @@ test.describe
         tenant_id: tenantId,
         password: "TenantExample123!",
       };
-      await login({ ...tenantLogin, email: "admin@example.com" });
+      await login({ ...tenantLogin, login_id: "admin" });
       const staff = await request.post("/api/tenant/staff", {
         headers,
         data: {
           family_name: "山田",
           given_name: "花子",
-          email: "schedule-staff@example.com",
+          login_id: "schedule-staff",
           password: tenantLogin.password,
           role: "clerk",
         },
@@ -889,7 +913,7 @@ test.describe
       );
       expect(grant.status()).toBe(204);
 
-      await login({ ...tenantLogin, email: "schedule-staff@example.com" });
+      await login({ ...tenantLogin, login_id: "schedule-staff" });
       const schedule = `/api/tenant/stores/${storeId}/schedule`;
       const weekly = [{ weekday: 1, intervals: [{ start: "09:00", end: "18:00" }] }];
       const saved = await request.post(schedule, { headers, data: { data: { weekly } } });

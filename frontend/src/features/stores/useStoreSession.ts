@@ -12,7 +12,7 @@ export function useRedirectOnSessionExpiry(...errors: unknown[]) {
   useEffect(() => {
     if (expired) {
       clearAuth();
-      router.replace("/login");
+      router.replace("/vendor/login");
     }
   }, [clearAuth, expired, router]);
   return expired;

@@ -5,9 +5,9 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.auth.entities import User
-from app.domain.auth.exceptions import DuplicateUserEmailError
+from app.domain.auth.exceptions import DuplicateUserEmailError, DuplicateUserLoginIdError
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.primitives import PasswordHash, UserDisplayName, UserEmail
+from app.domain.auth.primitives import PasswordHash, UserDisplayName, UserEmail, UserLoginId
 from app.domain.auth.value_objects import AffiliationType, AuthScope, UserStatus
 from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.persistence.database import auth_users_table
@@ -17,6 +17,8 @@ def row_to_auth_user(row: RowMapping) -> User:
     """DB レコードを User エンティティへ復元する。"""
     affiliation_type = AffiliationType(str(row["affiliation_type"]))
     tenant_raw = row["tenant_id"]
+    email_raw = row["email"]
+    login_id_raw = row["login_id"]
     created_by_raw = row["created_by"]
     affiliation = AuthScope(
         scope_type=affiliation_type,
@@ -24,7 +26,8 @@ def row_to_auth_user(row: RowMapping) -> User:
     )
     return User(
         id=UserId(str(row["id"])),
-        email=UserEmail(str(row["email"])),
+        email=UserEmail.parse(str(email_raw)) if email_raw is not None else None,
+        login_id=UserLoginId.parse(str(login_id_raw)) if login_id_raw is not None else None,
         display_name=UserDisplayName(str(row["display_name"])),
         affiliation=affiliation,
         status=UserStatus(str(row["status"])),
@@ -74,11 +77,24 @@ class SqlAlchemyAuthUserRepository:
         row = self._connection.execute(stmt).mappings().first()
         return row_to_auth_user(row) if row is not None else None
 
+    def get_by_login_id_in_tenant(self, login_id: UserLoginId, tenant_id: TenantId) -> User | None:
+        """指定法人テナント内でログイン用ユーザーIDが一致するユーザーを取得する。"""
+        stmt = select(auth_users_table).where(
+            and_(
+                auth_users_table.c.affiliation_type == AffiliationType.TENANT.value,
+                auth_users_table.c.tenant_id == tenant_id.value,
+                auth_users_table.c.login_id == login_id.value,
+            )
+        )
+        row = self._connection.execute(stmt).mappings().first()
+        return row_to_auth_user(row) if row is not None else None
+
     def add(self, user: User) -> None:
         """新しいユーザーを INSERT する。"""
         stmt = insert(auth_users_table).values(
             id=user.id.value,
-            email=user.email.value,
+            email=user.email.value if user.email is not None else None,
+            login_id=user.login_id.value if user.login_id is not None else None,
             display_name=user.display_name.value,
             affiliation_type=user.affiliation.scope_type.value,
             tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
@@ -91,11 +107,15 @@ class SqlAlchemyAuthUserRepository:
         try:
             self._connection.execute(stmt)
         except IntegrityError as exc:
+            if user.affiliation.scope_type == AffiliationType.TENANT:
+                raise DuplicateUserLoginIdError(
+                    "このユーザーIDはすでに登録されています。",
+                    code="DUPLICATE_USER_LOGIN_ID",
+                    details={"field": "login_id"},
+                ) from exc
             raise DuplicateUserEmailError(
                 "このメールアドレスのユーザーは既に登録されています。",
-                code="DUPLICATE_VENDOR_EMAIL"
-                if user.affiliation.scope_type == AffiliationType.VENDOR
-                else "DUPLICATE_USER_EMAIL",
+                code="DUPLICATE_VENDOR_EMAIL",
                 details={"field": "email"},
             ) from exc
 

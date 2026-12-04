@@ -20,7 +20,8 @@ export type AuthUserStatus = z.infer<typeof authUserStatusSchema>;
 
 export const authUserSchema = z.object({
   id: z.string().min(1),
-  email: z.string().email(),
+  email: z.string().email().nullable(),
+  login_id: z.string().nullable().optional(),
   display_name: z.string().min(1),
   affiliation_type: affiliationTypeSchema,
   tenant_id: z.string().nullable(),

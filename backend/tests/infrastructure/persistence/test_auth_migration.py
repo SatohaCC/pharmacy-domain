@@ -5,8 +5,13 @@ from pathlib import Path
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 
+from app.domain.auth.primitives import PlainPassword
+from app.infrastructure.config import Settings
 from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.main import create_app
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[3] / "alembic.ini"
 
@@ -92,3 +97,123 @@ def test_migration_0004_to_0005_preserves_vendor_users_and_sessions(
             ]
     finally:
         engine_after.dispose()
+
+
+def test_migration_0023_to_0024_migrates_tenant_email_to_login_id_and_allows_null_email(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """TC-05: 0023->0024 で既存メールを login_id へ移行し、email=NULL の新規法人も許容する。"""
+    db_path = tmp_path / "migration_0024.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0023_staff_work_revisions")
+    password = "LegacyUser123!"
+    password_hash = ScryptPasswordHasher().hash(PlainPassword(password)).value
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, category, name, representative_name, address, status, usage_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('corp-1', 'corporation', 'さくら薬局', '代表', '', 'active', "
+                    "'active', '2026-11-26T00:00:00+00:00', '2026-11-26T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES "
+                    "('v1', 'vendor@example.com', 'ベンダー', 'vendor', NULL, 'active', "
+                    ":pw_hash, '2026-11-26T00:00:00+00:00', '2026-11-26T00:00:00+00:00'), "
+                    "('t1', 'Legacy.Admin@Example.COM', '法人管理者', 'tenant', 'corp-1', "
+                    "'active', :pw_hash, '2026-11-26T00:01:00+00:00', "
+                    "'2026-11-26T00:01:00+00:00'), "
+                    "('t_bang', 'Alice!billing@Example.COM', '経理担当', 'tenant', 'corp-1', "
+                    "'active', :pw_hash, '2026-11-26T00:01:30+00:00', "
+                    "'2026-11-26T00:01:30+00:00')"
+                ),
+                {"pw_hash": password_hash},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) "
+                    "VALUES ('r1', 't1', 'tenant_admin', 'tenant', 'corp-1', "
+                    "'2026-11-26T00:01:00+00:00', '2026-11-26T00:01:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff "
+                    "(id, corporation_id, user_id, family_name, given_name, active) "
+                    "VALUES ('st1', 'corp-1', 't1', '佐藤', '花子', 1)"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "head")
+
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.begin() as conn:
+            users = (
+                conn.execute(sa.text("SELECT id, email, login_id FROM auth_users ORDER BY id"))
+                .mappings()
+                .all()
+            )
+            assert [(u["id"], u["email"], u["login_id"]) for u in users] == [
+                ("t1", "Legacy.Admin@Example.COM", "legacy.admin@example.com"),
+                ("t_bang", "Alice!billing@Example.COM", "alice!billing@example.com"),
+                ("v1", "vendor@example.com", None),
+            ]
+            # 移行後は email=NULL の法人ユーザーを login_id 付きで追加できる。
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('t2', NULL, 'emp-002', '一般太郎', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-11-26T00:02:00+00:00', '2026-11-26T00:02:00+00:00')"
+                )
+            )
+            assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_after.dispose()
+
+    app = create_app(Settings(database_path=str(db_path)))
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": "corp-1",
+                "login_id": "Legacy.Admin@Example.COM",
+                "password": password,
+            },
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["user"]["id"] == "t1"
+        assert res.json()["user"]["login_id"] == "legacy.admin@example.com"
+
+        bang_res = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": "corp-1",
+                "login_id": "alice!billing@example.com",
+                "password": password,
+            },
+        )
+        assert bang_res.status_code == 200, bang_res.text
+        assert bang_res.json()["user"]["id"] == "t_bang"
+        assert bang_res.json()["user"]["login_id"] == "alice!billing@example.com"

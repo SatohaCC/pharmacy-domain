@@ -21,8 +21,12 @@ export function CorporateRelationCreateContainer() {
   const corporationsQuery = useCorporations({}, Boolean(isVendorUser));
   const registerMutation = useRegisterCorporateRelation();
   const logoutMutation = useAuthLogout(() => {
-    router.replace("/login");
+    router.replace("/vendor/login");
   });
+
+  const isNonVendorUser = Boolean(
+    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
+  );
 
   const hasSessionAuthError =
     currentUserQuery.isAuthError ||
@@ -32,21 +36,27 @@ export function CorporateRelationCreateContainer() {
   useEffect(() => {
     if (hasSessionAuthError) {
       clearAuthCache();
-      router.replace("/login");
+      router.replace("/vendor/login");
       return;
     }
-    if (!currentUserQuery.isLoading && !currentUserQuery.data) {
-      router.replace("/login");
+    if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
+      router.replace("/vendor/login");
     }
   }, [
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
     hasSessionAuthError,
+    isNonVendorUser,
     router,
   ]);
 
-  if (currentUserQuery.isLoading || hasSessionAuthError || !currentUserQuery.data) {
+  if (
+    currentUserQuery.isLoading ||
+    hasSessionAuthError ||
+    !currentUserQuery.data ||
+    isNonVendorUser
+  ) {
     return (
       <div {...stylex.props(s.loadingBox)}>
         <Spinner size="lg" label="認証状態を確認中…" showLabel />

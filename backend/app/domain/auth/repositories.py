@@ -7,9 +7,10 @@ from app.domain.auth.entities import RefreshSession, RoleAssignment, User
 from app.domain.auth.identifiers import (
     RefreshSessionId,
     RefreshTokenFamilyId,
+    TenantId,
     UserId,
 )
-from app.domain.auth.primitives import UserEmail
+from app.domain.auth.primitives import UserEmail, UserLoginId
 from app.domain.auth.value_objects import AffiliationType, AuthScope
 from app.domain.foundation.primitives import AwareDatetime
 
@@ -27,6 +28,10 @@ class AuthUserRepository(Protocol):
 
     def get_by_email_in_scope(self, email: UserEmail, scope: AuthScope) -> User | None:
         """指定スコープ内でメールアドレスが一致するユーザーを取得する。"""
+        ...
+
+    def get_by_login_id_in_tenant(self, login_id: UserLoginId, tenant_id: TenantId) -> User | None:
+        """指定法人テナント内でログイン用ユーザーIDが一致するユーザーを取得する。"""
         ...
 
     def add(self, user: User) -> None:

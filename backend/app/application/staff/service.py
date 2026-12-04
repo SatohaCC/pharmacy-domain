@@ -14,8 +14,9 @@ from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import RegisterStaffInput, StaffProfileInput, StaffView
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.exceptions import DuplicateUserLoginIdError
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
-from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
 from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
@@ -165,10 +166,12 @@ class StaffService:
     ) -> StaffView:
         try:
             family, given, contact = _profile(data.profile)
-            email = UserEmail.parse(data.email)
+            login_id = UserLoginId.parse(data.login_id)
+            email = UserEmail.parse(data.email) if data.email and data.email.strip() else None
             display_name = _display_name(family, given)
             password_hash = self._hasher.hash(PlainPassword.parse(data.password))
             corporation_id = CorporationId.parse(tenant_id)
+            parsed_tenant_id = TenantId.parse(tenant_id)
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now())
                 if source == "tenant":
@@ -178,10 +181,17 @@ class StaffService:
                     _require_vendor_registration_target(
                         uow, corporation_id, initial=source == "bootstrap"
                     )
+                if uow.users.get_by_login_id_in_tenant(login_id, parsed_tenant_id) is not None:
+                    raise DuplicateUserLoginIdError(
+                        "このユーザーIDはすでに登録されています。",
+                        code="DUPLICATE_USER_LOGIN_ID",
+                        details={"field": "login_id"},
+                    )
                 user = User.create_tenant_user(
                     actor_id=actor.id,
                     user_id=UserId(self._ids.new_id()),
-                    tenant_id=TenantId.parse(tenant_id),
+                    tenant_id=parsed_tenant_id,
+                    login_id=login_id,
                     email=email,
                     display_name=display_name,
                     password_hash=password_hash,
@@ -216,7 +226,7 @@ class StaffService:
     def update(
         self, actor_id: str, tenant_id: str, staff_id: str, data: StaffProfileInput
     ) -> StaffView:
-        """認証用メールアドレスを維持し、人物情報と表示名を更新する。"""
+        """ログイン用ユーザーIDを維持し、人物情報と表示名を更新する。"""
         try:
             family, given, contact = _profile(data)
             now = AwareDatetime(self._clock.now())

@@ -25,9 +25,14 @@ from app.application.foundation.errors import (
     ApplicationConflictError,
 )
 from app.domain.auth.entities import RefreshSession, RoleAssignment, User
-from app.domain.auth.exceptions import DuplicateUserEmailError
-from app.domain.auth.identifiers import RefreshSessionId, RefreshTokenFamilyId, UserId
-from app.domain.auth.primitives import UserEmail
+from app.domain.auth.exceptions import DuplicateUserEmailError, DuplicateUserLoginIdError
+from app.domain.auth.identifiers import (
+    RefreshSessionId,
+    RefreshTokenFamilyId,
+    TenantId,
+    UserId,
+)
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
 from app.domain.auth.value_objects import AffiliationType, AuthScope
 from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
@@ -70,9 +75,25 @@ class _InMemoryUserRepo:
                 return user
         return None
 
+    def get_by_login_id_in_tenant(self, login_id: UserLoginId, tenant_id: TenantId) -> User | None:
+        scope = AuthScope.tenant(tenant_id)
+        for user in self._store.values():
+            if user.affiliation == scope and user.login_id == login_id:
+                return user
+        return None
+
     def add(self, user: User) -> None:
-        if self.get_by_email_in_scope(user.email, user.affiliation) is not None:
-            raise DuplicateUserEmailError("重複", code="DUPLICATE_VENDOR_EMAIL")
+        if user.affiliation.scope_type == AffiliationType.VENDOR:
+            assert user.email is not None
+            if self.get_by_email_in_scope(user.email, user.affiliation) is not None:
+                raise DuplicateUserEmailError("重複", code="DUPLICATE_VENDOR_EMAIL")
+        else:
+            assert user.affiliation.tenant_id is not None and user.login_id is not None
+            if (
+                self.get_by_login_id_in_tenant(user.login_id, user.affiliation.tenant_id)
+                is not None
+            ):
+                raise DuplicateUserLoginIdError("重複", code="DUPLICATE_USER_LOGIN_ID")
         self._store[user.id.value] = user
 
     def save(self, user: User) -> None:
@@ -320,3 +341,116 @@ def test_unified_auth_bootstrap_login_refresh_role_check_and_revocation() -> Non
     auth_cmd.logout(LogoutAuthSessionInput(refresh_token=session3.refresh_token))
     with pytest.raises(ApplicationAuthenticationError):
         auth_cmd.refresh(RefreshAuthSessionInput(refresh_token=session3.refresh_token))
+
+
+def test_tenant_login_id_and_scope_mismatch_rejection(tmp_path: object) -> None:
+    clock = _FakeClock(datetime(2026, 11, 26, 9, 0, tzinfo=UTC))
+    ids = _SequentialIdGenerator()
+    hasher = ScryptPasswordHasher()
+    token_hasher = Sha256TokenHasher()
+    jwt_issuer = Hs256JwtTokenIssuer(
+        secret_key="test-secret-key-at-least-32-characters-long",
+        issuer="pharmacy-domain-test",
+    )
+
+    users: dict[str, User] = {}
+    roles: dict[str, RoleAssignment] = {}
+    sessions: dict[str, RefreshSession] = {}
+    uow_factory = lambda: _FakeUoW(users, roles, sessions)  # noqa: E731
+    auth_cmd = AuthCommandService(
+        uow_factory=uow_factory,
+        clock=clock,
+        id_generator=ids,
+        password_hasher=hasher,
+        token_hasher=token_hasher,
+        jwt_issuer=jwt_issuer,
+    )
+
+    now = AwareDatetime(clock.now())
+    pw_hash = hasher.hash(PlainPassword.parse("TenantPass123!"))
+    tenant_user = User.create_tenant_user(
+        actor_id=None,
+        user_id=UserId("t-1"),
+        tenant_id=TenantId("corp-1"),
+        login_id=UserLoginId.parse("Staff-01"),
+        email=None,
+        display_name=UserDisplayName.parse("法人太郎"),
+        password_hash=pw_hash,
+        now=now,
+    )
+    tenant_with_email = User.create_tenant_user(
+        actor_id=None,
+        user_id=UserId("t-2"),
+        tenant_id=TenantId("corp-1"),
+        login_id=UserLoginId.parse("staff-02"),
+        email=UserEmail.parse("tenant-only@example.com"),
+        display_name=UserDisplayName.parse("法人花子"),
+        password_hash=pw_hash,
+        now=now,
+    )
+    vendor_user = User.create_bootstrap_vendor_admin(
+        user_id=UserId("v-1"),
+        email=UserEmail.parse("vendor@example.com"),
+        display_name=UserDisplayName.parse("ベンダー"),
+        password_hash=pw_hash,
+        now=now,
+    )
+    users[tenant_user.id.value] = tenant_user
+    users[tenant_with_email.id.value] = tenant_with_email
+    users[vendor_user.id.value] = vendor_user
+
+    # 大文字混在 login_id かつ email 未設定で法人ログイン成功。
+    session = auth_cmd.login(
+        AuthLoginInput(
+            scope_type="tenant",
+            tenant_id="corp-1",
+            login_id="  STAFF-01 ",
+            password="TenantPass123!",
+        )
+    )
+    assert session.user.id == "t-1"
+    assert session.user.login_id == "staff-01"
+    assert session.user.email is None
+
+    # 法人側で email を渡したり、ベンダー側で login_id や法人IDを渡すなどスコープ混在は拒否。
+    invalid_inputs = [
+        AuthLoginInput(
+            scope_type="tenant",
+            tenant_id="corp-1",
+            email="staff@example.com",
+            login_id="staff-01",
+            password="TenantPass123!",
+        ),
+        AuthLoginInput(
+            scope_type="tenant",
+            tenant_id="corp-2",
+            login_id="staff-01",
+            password="TenantPass123!",
+        ),
+        AuthLoginInput(
+            scope_type="vendor",
+            login_id="staff-01",
+            password="TenantPass123!",
+        ),
+        AuthLoginInput(
+            scope_type="vendor",
+            email="tenant-only@example.com",
+            password="TenantPass123!",
+        ),
+        AuthLoginInput(
+            scope_type="vendor",
+            email="vendor@example.com",
+            tenant_id="corp-1",
+            password="TenantPass123!",
+        ),
+        AuthLoginInput(
+            scope_type="tenant",
+            tenant_id="corp-1",
+            login_id="vendor@example.com",
+            password="TenantPass123!",
+        ),
+    ]
+    for bad_input in invalid_inputs:
+        with pytest.raises(ApplicationAuthenticationError) as err:
+            auth_cmd.login(bad_input)
+        assert err.value.code == "INVALID_CREDENTIALS"

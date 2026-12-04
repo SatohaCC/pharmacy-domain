@@ -72,10 +72,12 @@ function UserRegistrationForm({
     setState("pending");
     setMessage(null);
     try {
+      const email = String(fields.get("email") ?? "").trim();
       const body = {
         family_name: String(fields.get("family_name") ?? "").trim(),
         given_name: String(fields.get("given_name") ?? "").trim(),
-        email: String(fields.get("email") ?? "").trim(),
+        login_id: String(fields.get("login_id") ?? "").trim(),
+        email: email || null,
         password: String(fields.get("password") ?? ""),
       };
       if (initial) {
@@ -120,13 +122,21 @@ function UserRegistrationForm({
             required
           />
           <TextField
+            name="login_id"
+            label="ユーザーID"
+            style={formFieldWidths.email}
+            autoComplete="off"
+            maxLength={254}
+            description="小文字英数字と記号（._@+-）3文字以上。登録後に変更できません。"
+            required
+          />
+          <TextField
             name="email"
-            label="認証用メールアドレス"
+            label="メールアドレス（任意）"
             type="email"
             style={formFieldWidths.email}
             autoComplete="off"
             maxLength={254}
-            required
           />
           <TextField
             name="password"

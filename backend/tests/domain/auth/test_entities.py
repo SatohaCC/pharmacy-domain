@@ -25,6 +25,7 @@ from app.domain.auth.primitives import (
     TokenHash,
     UserDisplayName,
     UserEmail,
+    UserLoginId,
 )
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName, UserStatus
 from app.domain.foundation.exceptions import DomainValidationError
@@ -63,7 +64,8 @@ def test_role_assignment_enforces_scope_and_single_affiliation() -> None:
         actor_id=vendor_user.id,
         user_id=UserId("user-2"),
         tenant_id=TenantId("corp-1"),
-        email=UserEmail.parse("pharmacist@corp1.example.com"),
+        login_id=UserLoginId.parse("pharmacist@corp1.example.com"),
+        email=None,
         display_name=UserDisplayName.parse("薬局薬剤師"),
         password_hash=PasswordHash("scrypt$dummy"),
         now=_now(),
@@ -137,7 +139,8 @@ def test_user_affiliation_is_read_only_after_creation() -> None:
         actor_id=None,
         user_id=UserId("user-1"),
         tenant_id=tenant_id,
-        email=UserEmail.parse("pharmacist@corp1.example.com"),
+        login_id=UserLoginId.parse("staff-001"),
+        email=None,
         display_name=UserDisplayName.parse("薬剤師"),
         password_hash=PasswordHash("scrypt$dummy"),
         now=_now(),
@@ -150,6 +153,53 @@ def test_user_affiliation_is_read_only_after_creation() -> None:
     with pytest.raises(AttributeError):
         del user.affiliation
     assert user.affiliation == AuthScope.tenant(tenant_id)
+
+    with pytest.raises(AttributeError):
+        user.login_id = UserLoginId.parse("staff-002")
+    assert user.login_id == UserLoginId.parse("staff-001")
+
+    with pytest.raises(AttributeError):
+        del user.login_id
+    assert user.login_id == UserLoginId.parse("staff-001")
+
+
+def test_user_identifiers_enforce_scope_invariants() -> None:
+    with pytest.raises(DomainValidationError):
+        User(
+            id=UserId("v-bad"),
+            email=None,
+            login_id=None,
+            display_name=UserDisplayName.parse("ベンダー"),
+            affiliation=AuthScope.vendor(),
+            status=UserStatus.ACTIVE,
+            password_hash=PasswordHash("scrypt$dummy"),
+            created_at=_now(),
+            updated_at=_now(),
+        )
+    with pytest.raises(DomainValidationError):
+        User(
+            id=UserId("v-bad2"),
+            email=UserEmail.parse("v@example.com"),
+            login_id=UserLoginId.parse("vendor-id"),
+            display_name=UserDisplayName.parse("ベンダー"),
+            affiliation=AuthScope.vendor(),
+            status=UserStatus.ACTIVE,
+            password_hash=PasswordHash("scrypt$dummy"),
+            created_at=_now(),
+            updated_at=_now(),
+        )
+    with pytest.raises(DomainValidationError):
+        User(
+            id=UserId("t-bad"),
+            email=UserEmail.parse("t@example.com"),
+            login_id=None,
+            display_name=UserDisplayName.parse("法人"),
+            affiliation=AuthScope.tenant(TenantId("corp-1")),
+            status=UserStatus.ACTIVE,
+            password_hash=PasswordHash("scrypt$dummy"),
+            created_at=_now(),
+            updated_at=_now(),
+        )
 
 
 def test_disabled_user_cannot_authenticate() -> None:

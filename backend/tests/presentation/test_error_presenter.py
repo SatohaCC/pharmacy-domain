@@ -3,6 +3,7 @@
 from typing import Any, cast
 
 from app.application.foundation.errors import (
+    ApplicationAuthenticationError,
     ApplicationAuthorizationError,
     ApplicationConflictError,
     ApplicationError,
@@ -107,3 +108,20 @@ def test_error_presenter_sanitizes_at_boundary_and_handles_idor_concealment() ->
     validation = present_request_validation_error([])
     assert validation.code == "VALIDATION_ERROR"
     assert [a.action_type for a in validation.actions] == ["fix_input", "cancel"]
+
+    cred_status, cred_response = present_application_error(
+        ApplicationAuthenticationError("認証情報が正しくありません。", code="INVALID_CREDENTIALS")
+    )
+    assert cred_status == 401
+    assert "ユーザーID" in cred_response.how_to_fix
+
+    dup_login_status, dup_login_response = present_application_error(
+        ApplicationConflictError(
+            "このユーザーIDはすでに登録されています。",
+            code="DUPLICATE_USER_LOGIN_ID",
+            details={"field": "login_id"},
+        )
+    )
+    assert dup_login_status == 409
+    assert "ユーザーID" in dup_login_response.how_to_fix
+    assert [a.action_type for a in dup_login_response.actions] == ["fix_input", "cancel"]

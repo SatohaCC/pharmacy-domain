@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
@@ -44,12 +44,20 @@ export function StoresContainer({
 }) {
   const router = useRouter();
   const session = useCurrentAuthUser();
-  const logout = useAuthLogout(() => router.replace("/login"));
+  const logout = useAuthLogout(() => router.replace("/vendor/login"));
   const expired = useRedirectOnSessionExpiry(session.error);
+  const isNonVendorUser = Boolean(session.data && session.data.affiliation_type !== "vendor");
+
+  useEffect(() => {
+    if (isNonVendorUser) {
+      router.replace("/vendor/login");
+    }
+  }, [isNonVendorUser, router]);
+
   return (
     <div data-vendor-console {...stylex.props(layout.page)}>
       <div {...stylex.props(layout.container)}>
-        {session.isLoading || expired ? (
+        {session.isLoading || expired || isNonVendorUser ? (
           <Spinner size="lg" label="認証状態を確認中…" showLabel />
         ) : session.error || !session.data ? (
           <Alert
@@ -68,11 +76,7 @@ export function StoresContainer({
               onLogout={() => logout.mutate()}
             />
             {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-            {session.data.affiliation_type === "vendor" ? (
-              <div key={session.data.id}>{children(session.data)}</div>
-            ) : (
-              <Alert tone="error">このアカウントには店舗管理の権限がありません。</Alert>
-            )}
+            <div key={session.data.id}>{children(session.data)}</div>
           </>
         )}
       </div>

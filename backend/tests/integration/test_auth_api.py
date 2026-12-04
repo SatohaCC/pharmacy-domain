@@ -235,7 +235,6 @@ def test_unified_auth_api_end_to_end_flow(vendor_auth_db: Path) -> None:
 def test_tenant_login_issues_unified_auth_cookies(vendor_auth_db: Path) -> None:
     settings = Settings(database_path=str(vendor_auth_db), auth_cookie_secure=True)
     app = create_app(settings)
-    tenant_email = "staff@pharmacy.example.com"
 
     with TestClient(app, base_url="https://testserver") as client:
         assert (
@@ -267,19 +266,22 @@ def test_tenant_login_issues_unified_auth_cookies(vendor_auth_db: Path) -> None:
         with closing(sqlite3.connect(vendor_auth_db)) as connection, connection:
             connection.execute(
                 """
-                INSERT INTO auth_users (id, email, display_name, affiliation_type, tenant_id,
-                                        status, password_hash, created_at, updated_at)
-                SELECT 'tenant-user', ?, '薬局スタッフ', 'tenant', ?,
+                INSERT INTO auth_users (
+                    id, email, login_id, display_name, affiliation_type, tenant_id,
+                    status, password_hash, created_at, updated_at
+                )
+                SELECT 'tenant-user', NULL, ?, '薬局スタッフ', 'tenant', ?,
                        status, password_hash, created_at, updated_at
                 FROM auth_users WHERE email = ? AND affiliation_type = 'vendor'
                 """,
-                (tenant_email, tenant_id, "admin@vendor.example.com"),
+                ("staff-001", tenant_id, "admin@vendor.example.com"),
             )
 
+        # TC-01: email 未設定でも大文字混在ユーザーIDで小文字正規化されログイン成功。
         tenant_login = client.post(
             "/api/auth/login",
             json={
-                "email": tenant_email,
+                "login_id": "  STAFF-001 ",
                 "password": "VendorAdmin123!",
                 "scope_type": "tenant",
                 "tenant_id": tenant_id,
@@ -288,7 +290,62 @@ def test_tenant_login_issues_unified_auth_cookies(vendor_auth_db: Path) -> None:
         assert tenant_login.status_code == 200
         assert tenant_login.json()["user"]["affiliation_type"] == "tenant"
         assert tenant_login.json()["user"]["tenant_id"] == tenant_id
+        assert tenant_login.json()["user"]["login_id"] == "staff-001"
+        assert tenant_login.json()["user"]["email"] is None
         _assert_auth_cookie_headers(tenant_login)
+
+        # TC-03: 法人セッションでベンダー API へアクセスすると 403 で拒否される。
+        assert client.get("/api/vendor/users").status_code == 403
+        assert client.get("/api/corporations").status_code == 403
+
+        # TC-02: メール設定済み法人ユーザーが vendor スコープで DB 照合されても拒否される。
+        with closing(sqlite3.connect(vendor_auth_db)) as connection, connection:
+            connection.execute(
+                """
+                INSERT INTO auth_users (
+                    id, email, login_id, display_name, affiliation_type, tenant_id,
+                    status, password_hash, created_at, updated_at
+                )
+                SELECT 'tenant-user-mail', 'tenant-with-mail@example.com', 'staff-mail-01',
+                       'メールあり法人', 'tenant', ?, status, password_hash, created_at, updated_at
+                FROM auth_users WHERE email = ? AND affiliation_type = 'vendor'
+                """,
+                (tenant_id, "admin@vendor.example.com"),
+            )
+
+        cross_mail_to_vendor = client.post(
+            "/api/auth/login",
+            json={
+                "email": "tenant-with-mail@example.com",
+                "password": "VendorAdmin123!",
+                "scope_type": "vendor",
+            },
+        )
+        assert cross_mail_to_vendor.status_code == 401
+        assert cross_mail_to_vendor.json()["code"] == "INVALID_CREDENTIALS"
+
+        cross_to_vendor = client.post(
+            "/api/auth/login",
+            json={
+                "email": "staff-001",
+                "password": "VendorAdmin123!",
+                "scope_type": "vendor",
+            },
+        )
+        assert cross_to_vendor.status_code == 401
+        assert cross_to_vendor.json()["code"] == "INVALID_CREDENTIALS"
+
+        cross_to_tenant = client.post(
+            "/api/auth/login",
+            json={
+                "login_id": "admin@vendor.example.com",
+                "password": "VendorAdmin123!",
+                "scope_type": "tenant",
+                "tenant_id": tenant_id,
+            },
+        )
+        assert cross_to_tenant.status_code == 401
+        assert cross_to_tenant.json()["code"] == "INVALID_CREDENTIALS"
 
 
 def test_auth_password_length_errors_keep_public_validation_details(vendor_auth_db: Path) -> None:
@@ -421,7 +478,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
     request = {
         "family_name": "佐藤",
         "given_name": "花子",
-        "email": "tenant-admin@example.com",
+        "login_id": "tenant-admin-01",
         "password": password,
     }
     with (
@@ -442,7 +499,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         corporation_id = corporation.json()["id"]
         url = f"/api/vendor/corporations/{corporation_id}/initial-admin"
         staff_url = f"/api/vendor/corporations/{corporation_id}/staff"
-        staff_request = {**request, "email": "staff@example.com", "role": staff_role}
+        staff_request = {**request, "login_id": "staff-01", "role": staff_role}
         assert tenant.post(url, json=request).status_code == 401
         assert tenant.post(staff_url, json=staff_request).status_code == 401
         created_member = vendor.post(
@@ -476,12 +533,12 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         created = issuer.post(url, json=request)
         assert created.status_code == 201, created.text
         assert "password" not in created.json()
-        assert vendor.post(url, json={**request, "email": "another@example.com"}).status_code == 409
+        assert vendor.post(url, json={**request, "login_id": "another-admin"}).status_code == 409
 
         logged_in = tenant.post(
             "/api/auth/login",
             json={
-                "email": request["email"],
+                "login_id": request["login_id"],
                 "password": password,
                 "scope_type": "tenant",
                 "tenant_id": corporation_id,
@@ -490,6 +547,8 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         assert logged_in.status_code == 200
         assert logged_in.json()["user"]["roles"] == ["tenant_admin"]
         assert tenant.get("/api/tenant/staff").json() == [created.json()]
+        # TC-03: ベンダーセッションで /api/tenant/staff へアクセスすると 403 で保護データ非開示。
+        assert issuer.get("/api/tenant/staff").status_code == 403
         assert tenant.post(url, json=request).status_code == 403
         assert tenant.post(staff_url, json=staff_request).status_code == 403
         assert (
@@ -502,7 +561,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         staff_login = tenant.post(
             "/api/auth/login",
             json={
-                "email": staff_request["email"],
+                "login_id": staff_request["login_id"],
                 "password": password,
                 "scope_type": "tenant",
                 "tenant_id": corporation_id,
@@ -514,7 +573,7 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
             tenant.post(
                 "/api/auth/login",
                 json={
-                    "email": request["email"],
+                    "login_id": request["login_id"],
                     "password": password,
                     "scope_type": "tenant",
                     "tenant_id": "another-tenant",
@@ -580,12 +639,10 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
         staff_url = f"/api/vendor/corporations/{owner}/staff"
         bootstrap = vendor.post(
             f"/api/vendor/corporations/{owner}/initial-admin",
-            json={**profile, "email": "admin@test.example"},
+            json={**profile, "login_id": "admin-owner"},
         )
         assert bootstrap.status_code == 201, bootstrap.text
-        staff = vendor.post(
-            staff_url, json={**profile, "email": "staff@test.example", "role": "clerk"}
-        )
+        staff = vendor.post(staff_url, json={**profile, "login_id": "staff-owner", "role": "clerk"})
         assert staff.status_code == 201, staff.text
         staff_id = staff.json()["id"]
         assert staff.json() in vendor.get(staff_url).json()
@@ -634,7 +691,7 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
             json={
                 "scope_type": "tenant",
                 "tenant_id": owner,
-                "email": "staff@test.example",
+                "login_id": "staff-owner",
                 "password": password,
             },
         )

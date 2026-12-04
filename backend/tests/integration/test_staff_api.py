@@ -20,8 +20,8 @@ from app.application.store.contracts import (
 )
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
-from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
-from app.domain.auth.value_objects import AuthScope, RoleName
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
+from app.domain.auth.value_objects import RoleName
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
@@ -39,7 +39,7 @@ from app.main import create_app
 _PASSWORD = "TenantExample123!"
 _HEADERS = {"X-Requested-With": "XMLHttpRequest"}
 _PROFILE = {"family_name": "山田", "given_name": "花子"}
-_REGISTRATION = {**_PROFILE, "email": "staff@example.com", "password": _PASSWORD, "role": "clerk"}
+_REGISTRATION = {**_PROFILE, "login_id": "staff-001", "password": _PASSWORD, "role": "clerk"}
 
 
 def seed_staff_admins(database_target: str) -> None:
@@ -67,6 +67,7 @@ def seed_staff_admins(database_target: str) -> None:
                     actor_id=None,
                     user_id=UserId(f"admin-{tenant}"),
                     tenant_id=TenantId(tenant),
+                    login_id=UserLoginId("admin"),
                     email=UserEmail("admin@example.com"),
                     display_name=UserDisplayName("管理者"),
                     password_hash=ScryptPasswordHasher().hash(PlainPassword(_PASSWORD)),
@@ -100,10 +101,15 @@ def staff_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def _login(client: TestClient, tenant: str, email: str = "admin@example.com") -> int:
+def _login(client: TestClient, tenant: str, login_id: str = "admin") -> int:
     return client.post(
         "/api/auth/login",
-        json={"scope_type": "tenant", "tenant_id": tenant, "email": email, "password": _PASSWORD},
+        json={
+            "scope_type": "tenant",
+            "tenant_id": tenant,
+            "login_id": login_id,
+            "password": _PASSWORD,
+        },
     ).status_code
 
 
@@ -131,25 +137,49 @@ def test_staff_lifecycle_and_tenant_boundary(staff_db: Path) -> None:
         assert "password" not in person
         assert admin.get("/api/tenant/staff").json() == [person]
         assert admin.post("/api/tenant/staff", json=_REGISTRATION).status_code == 409
-        assert _login(staff, "corp-a", "staff@example.com") == 200
+        assert (
+            admin.post(
+                "/api/tenant/staff", json={**_REGISTRATION, "login_id": "STAFF-001"}
+            ).status_code
+            == 409
+        )
+        assert (
+            admin.post(
+                "/api/tenant/staff", json={**_REGISTRATION, "login_id": "bad id"}
+            ).status_code
+            == 422
+        )
+        assert _login(staff, "corp-a", "staff-001") == 200
         assert staff.get("/api/tenant/staff").status_code == 403
         assert _login(other, "corp-b") == 200
         assert other.get("/api/tenant/staff").json() == []
         assert other.patch(route, json=_PROFILE).status_code == 404
         assert other.post(f"{route}/deactivate").status_code == 404
-        same_email = other.post("/api/tenant/staff", json=_REGISTRATION)
-        assert same_email.status_code == 201, same_email.text
-        assert same_email.json()["user_id"] != person["user_id"]
-        assert same_email.json()["id"] != person["id"]
+        same_login_id = other.post("/api/tenant/staff", json=_REGISTRATION)
+        assert same_login_id.status_code == 201, same_login_id.text
+        assert same_login_id.json()["user_id"] != person["user_id"]
+        assert same_login_id.json()["id"] != person["id"]
         updated = admin.patch(route, json={**_PROFILE, "given_name": "太郎"})
         assert updated.status_code == 200, updated.text
         assert updated.json()["given_name"] == "太郎"
+        # TC-04: 既存ユーザーの login_id 変更試行は拒否され、元の login_id が維持される。
+        login_id_change = admin.patch(
+            route, json={**_PROFILE, "given_name": "花子", "login_id": "changed-001"}
+        )
+        assert login_id_change.status_code == 422
+        assert _login(staff, "corp-a", "changed-001") == 401
+        assert _login(staff, "corp-a", "staff-001") == 200
         disabled = admin.post(f"{route}/deactivate")
         assert disabled.status_code == 200, disabled.text
         assert disabled.json()["active"] is False
         assert staff.get("/api/auth/me").status_code == 401
         assert staff.post("/api/auth/refresh").status_code == 401
-        assert _login(staff, "corp-a", "staff@example.com") == 401
+        assert _login(staff, "corp-a", "staff-001") == 401
+        # TC-04: 利用停止（disabled）済みアカウントの login_id も再利用不可。
+        reused = admin.post("/api/tenant/staff", json=_REGISTRATION)
+        assert reused.status_code == 409
+        assert reused.json()["code"] == "DUPLICATE_USER_LOGIN_ID"
+        assert len(admin.get("/api/tenant/staff").json()) == 1
 
 
 def test_staff_write_failure_rolls_back_account(
@@ -164,14 +194,12 @@ def test_staff_write_failure_rolls_back_account(
         assert _login(client, "corp-a") == 200
         assert client.post("/api/tenant/staff", json=_REGISTRATION).status_code == 500
         assert client.get("/api/tenant/staff").json() == []
-        assert _login(client, "corp-a", "staff@example.com") == 401
+        assert _login(client, "corp-a", "staff-001") == 401
     engine = create_app_engine(str(staff_db))
     try:
         with SqlAlchemyAuthUnitOfWork(engine) as uow:
             assert (
-                uow.users.get_by_email_in_scope(
-                    UserEmail("staff@example.com"), AuthScope.tenant(TenantId("corp-a"))
-                )
+                uow.users.get_by_login_id_in_tenant(UserLoginId("staff-001"), TenantId("corp-a"))
                 is None
             )
     finally:
@@ -183,7 +211,13 @@ def test_staff_migration_refuses_downgrade_with_registered_staff(staff_db: Path)
     app = create_app(Settings(database_path=str(staff_db)))
     with TestClient(app, headers=_HEADERS) as client:
         assert _login(client, "corp-a") == 200
-        assert client.post("/api/tenant/staff", json=_REGISTRATION).status_code == 201
+        assert (
+            client.post(
+                "/api/tenant/staff",
+                json={**_REGISTRATION, "email": "staff@example.com"},
+            ).status_code
+            == 201
+        )
 
         with pytest.raises(RuntimeError, match="スタッフが登録されている"):
             command.downgrade(config, "0017_corporation_store_brands")
@@ -255,7 +289,7 @@ def test_staff_relations_preserve_effective_and_recorded_history(staff_db: Path)
         contract_route = f"{url}/{contract.json()['id']}/end"
         assert client.post(contract_route, json={"end_date": "2025-05-01"}).status_code == 200
         assert len(client.get(url, params={"as_of": "2025-05-01"}).json()) == 2
-        assert _login(client, "corp-a", "staff@example.com") == 200
+        assert _login(client, "corp-a", "staff-001") == 200
         assert client.get("/api/auth/me").json()["roles"] == ["clerk"]
         assert _login(client, "corp-b") == 200
         assert client.get(url, params={"as_of": "2025-04-01"}).status_code == 404
@@ -446,7 +480,7 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
             "data": {"weekly": [{"weekday": 1, "intervals": [{"start": "09:00", "end": "18:00"}]}]}
         }
 
-        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert _login(client, "corp-a", _REGISTRATION["login_id"]) == 200
         assert client.get(url).status_code == 403
         assert client.put(grant).status_code == 403
         assert _login(client, "corp-b") == 200
@@ -456,7 +490,7 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
         monkeypatch.setattr(app.state.staff_schedule_service, "_clock", clock)
         monkeypatch.setattr(stores, "_clock", clock)
         assert client.put(grant).status_code == 204
-        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert _login(client, "corp-a", _REGISTRATION["login_id"]) == 200
         assert client.get(f"/api/tenant/stores/{other_store}/schedule").status_code == 403
         result = client.post(url, json=body)
         assert result.status_code == 201, result.text
@@ -465,11 +499,11 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
 
         assert _login(client, "corp-a") == 200
         assert client.delete(grant).status_code == 204
-        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert _login(client, "corp-a", _REGISTRATION["login_id"]) == 200
         assert client.post(url, json=body).status_code == 403
         assert _login(client, "corp-a") == 200
         assert client.put(grant).status_code == 204
-        assert _login(client, "corp-a", _REGISTRATION["email"]) == 200
+        assert _login(client, "corp-a", _REGISTRATION["login_id"]) == 200
 
         clock.instant += timedelta(days=1)
         stores.transfer_corporation(

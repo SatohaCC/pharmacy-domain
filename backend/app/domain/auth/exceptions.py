@@ -17,6 +17,12 @@ class DuplicateUserEmailError(DomainConflictError):
     default_code: ClassVar[str] = "DUPLICATE_USER_EMAIL"
 
 
+class DuplicateUserLoginIdError(DomainConflictError):
+    """同一法人テナント内でログイン用ユーザーIDが重複している場合の例外。"""
+
+    default_code: ClassVar[str] = "DUPLICATE_USER_LOGIN_ID"
+
+
 class BootstrapAdminAlreadyExistsError(DomainConflictError):
     """既にベンダーユーザーが存在するため初期管理者を発行できない場合の例外。"""
 

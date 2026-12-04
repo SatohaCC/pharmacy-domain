@@ -28,9 +28,10 @@ class RegisterStaffInput:
     """スタッフとログインアカウントの登録入力。"""
 
     profile: StaffProfileInput
-    email: str = field(repr=False)
+    login_id: str = field(repr=False)
     password: str = field(repr=False)
     role: StaffRole
+    email: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
