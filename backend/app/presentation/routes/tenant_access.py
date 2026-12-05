@@ -510,3 +510,73 @@ def set_vendor_account_job_title(
     return service.set_vendor_account_job_title(
         actor.user_id, corporation_id, user_id, body.job_title_id
     )
+
+
+vendor_default_job_titles_router = APIRouter(
+    prefix="/api/vendor/default-job-titles",
+    tags=["tenant-access"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_default_job_titles_router.get("")
+def list_vendor_default_job_titles(
+    actor: _VendorUser, service: _Service
+) -> tuple[JobTitleView, ...]:
+    """ベンダー管理のデフォルト職種・既定権限一覧を返す。"""
+    return service.list_vendor_default_job_titles(actor.user_id)
+
+
+@vendor_default_job_titles_router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def create_vendor_default_job_title(
+    body: CreateJobTitleRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> JobTitleView:
+    """ベンダー管理のデフォルト職種・既定権限を作成する。"""
+    return service.create_vendor_default_job_title(
+        actor.user_id,
+        CreateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@vendor_default_job_titles_router.patch(
+    "/{default_job_title_id}",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def update_vendor_default_job_title(
+    default_job_title_id: str,
+    body: UpdateJobTitleRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> JobTitleView:
+    """ベンダー管理のデフォルト職種・既定権限を更新する。"""
+    return service.update_vendor_default_job_title(
+        actor.user_id,
+        default_job_title_id,
+        UpdateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@vendor_default_job_titles_router.delete(
+    "/{default_job_title_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def delete_vendor_default_job_title(
+    default_job_title_id: str,
+    actor: _VendorUser,
+    service: _Service,
+) -> None:
+    """ベンダー管理のデフォルト職種・既定権限を削除する。"""
+    service.delete_vendor_default_job_title(actor.user_id, default_job_title_id)

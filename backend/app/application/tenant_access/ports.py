@@ -57,6 +57,29 @@ class TenantAccessRepository(Protocol):
     def add_job_title(self, job_title: JobTitle) -> None: ...
     def save_job_title(self, job_title: JobTitle) -> None: ...
 
+    def list_vendor_default_job_titles(self) -> tuple[dict[str, object], ...]: ...
+    def get_vendor_default_job_title(
+        self, default_job_title_id: str
+    ) -> dict[str, object] | None: ...
+    def insert_vendor_default_job_title(
+        self,
+        *,
+        default_job_title_id: str,
+        name: str,
+        system_key: str | None,
+        default_operations: list[str],
+        now: AwareDatetime,
+    ) -> None: ...
+    def update_vendor_default_job_title(
+        self,
+        *,
+        default_job_title_id: str,
+        name: str,
+        default_operations: list[str],
+        now: AwareDatetime,
+    ) -> None: ...
+    def delete_vendor_default_job_title(self, default_job_title_id: str) -> None: ...
+
     def get_account_job_title(self, tenant_id: TenantId, user_id: UserId) -> JobTitle | None: ...
     def list_account_job_titles(self, tenant_id: TenantId) -> dict[str, JobTitle]: ...
     def list_user_ids_by_job_title(

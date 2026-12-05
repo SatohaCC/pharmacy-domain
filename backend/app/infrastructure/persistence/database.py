@@ -331,6 +331,22 @@ Index(
     postgresql_where=sa.text("system_key IS NOT NULL"),
 )
 
+vendor_default_job_titles_table = Table(
+    "vendor_default_job_titles",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("system_key", Text, nullable=True),
+    Column("default_operations", sa.JSON, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint(
+        "system_key IS NULL OR system_key IN "
+        "('pharmacist', 'clerk', 'dietitian', 'dispensing_assistant')"
+    ),
+    sa.UniqueConstraint("name", name="uq_vendor_default_job_titles_name"),
+)
+
 tenant_account_job_titles_table = Table(
     "tenant_account_job_titles",
     metadata,

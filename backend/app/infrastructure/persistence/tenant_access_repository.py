@@ -43,6 +43,7 @@ from app.infrastructure.persistence.database import (
     tenant_permission_audit_logs_table,
     tenant_store_admins_table,
     tenant_store_view_options_table,
+    vendor_default_job_titles_table,
 )
 
 
@@ -356,6 +357,84 @@ class SqlAlchemyTenantAccessRepository:
                 code="DUPLICATE_JOB_TITLE_NAME",
                 details={"field": "name"},
             ) from exc
+
+    def list_vendor_default_job_titles(self) -> tuple[dict[str, object], ...]:
+        """ベンダー管理のデフォルト職種一覧を返す。"""
+        stmt = select(vendor_default_job_titles_table).order_by(
+            vendor_default_job_titles_table.c.created_at.asc(),
+            vendor_default_job_titles_table.c.id.asc(),
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(dict(row) for row in rows)
+
+    def get_vendor_default_job_title(self, default_job_title_id: str) -> dict[str, object] | None:
+        """指定IDのベンダーデフォルト職種を返す。"""
+        stmt = select(vendor_default_job_titles_table).where(
+            vendor_default_job_titles_table.c.id == default_job_title_id
+        )
+        row = self._connection.execute(stmt).mappings().first()
+        return dict(row) if row is not None else None
+
+    def insert_vendor_default_job_title(
+        self,
+        *,
+        default_job_title_id: str,
+        name: str,
+        system_key: str | None,
+        default_operations: list[str],
+        now: AwareDatetime,
+    ) -> None:
+        """ベンダーデフォルト職種を INSERT する。"""
+        stmt = insert(vendor_default_job_titles_table).values(
+            id=default_job_title_id,
+            name=name,
+            system_key=system_key,
+            default_operations=default_operations,
+            created_at=_iso_utc(now),
+            updated_at=_iso_utc(now),
+        )
+        try:
+            self._connection.execute(stmt)
+        except IntegrityError as exc:
+            raise DuplicateJobTitleNameError(
+                "同じ名前のデフォルト職種はすでに登録されています。",
+                code="DUPLICATE_JOB_TITLE_NAME",
+                details={"field": "name"},
+            ) from exc
+
+    def update_vendor_default_job_title(
+        self,
+        *,
+        default_job_title_id: str,
+        name: str,
+        default_operations: list[str],
+        now: AwareDatetime,
+    ) -> None:
+        """ベンダーデフォルト職種を更新する。"""
+        stmt = (
+            update(vendor_default_job_titles_table)
+            .where(vendor_default_job_titles_table.c.id == default_job_title_id)
+            .values(
+                name=name,
+                default_operations=default_operations,
+                updated_at=_iso_utc(now),
+            )
+        )
+        try:
+            self._connection.execute(stmt)
+        except IntegrityError as exc:
+            raise DuplicateJobTitleNameError(
+                "同じ名前のデフォルト職種はすでに登録されています。",
+                code="DUPLICATE_JOB_TITLE_NAME",
+                details={"field": "name"},
+            ) from exc
+
+    def delete_vendor_default_job_title(self, default_job_title_id: str) -> None:
+        """ベンダーデフォルト職種を削除する。"""
+        stmt = delete(vendor_default_job_titles_table).where(
+            vendor_default_job_titles_table.c.id == default_job_title_id
+        )
+        self._connection.execute(stmt)
 
     def get_account_job_title(self, tenant_id: TenantId, user_id: UserId) -> JobTitle | None:
         """指定アカウントに設定された職種を返す。"""

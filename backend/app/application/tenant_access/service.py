@@ -2,8 +2,8 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
-from typing import cast
+from datetime import date, datetime
+from typing import Literal, cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -777,14 +777,44 @@ class TenantAccessService:
                 )
 
     def initialize_for_corporation(self, corporation_id: str, now: AwareDatetime) -> None:
-        """法人作成時に全法人共通の標準操作権限・初期職種テンプレートを自動適用する。"""
+        """法人作成時にベンダー管理のデフォルト職種・既定権限（未登録時は標準テンプレート）を自動適用する。"""
         with self._uow() as uow:
-            ensure_default_job_titles(
-                uow,
-                tenant_id=TenantId.parse(corporation_id),
-                ids=self._ids,
-                now=now,
-            )
+            parsed_tenant = TenantId.parse(corporation_id)
+            vendor_defaults = uow.tenant_access.list_vendor_default_job_titles()
+            if vendor_defaults:
+                for row in vendor_defaults:
+                    raw_ops = row.get("default_operations")
+                    ops = (
+                        tuple(TenantOperation(str(op)) for op in raw_ops)
+                        if isinstance(raw_ops, list)
+                        else ()
+                    )
+                    raw_key = row.get("system_key")
+                    system_key = (
+                        cast(
+                            Literal["pharmacist", "clerk", "dietitian", "dispensing_assistant"],
+                            str(raw_key),
+                        )
+                        if raw_key is not None
+                        else None
+                    )
+                    job_title = JobTitle(
+                        id=JobTitleId.parse(self._ids.new_id()),
+                        tenant_id=parsed_tenant,
+                        name=JobTitleName.parse(str(row["name"])),
+                        system_key=system_key,
+                        default_operations=ops,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    uow.tenant_access.add_job_title(job_title)
+            else:
+                ensure_default_job_titles(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    ids=self._ids,
+                    now=now,
+                )
             uow.commit()
 
     def get_my_access(self, actor_id: str, tenant_id: str) -> TenantAccountAccessView:
@@ -2165,5 +2195,130 @@ class TenantAccessService:
                     is_store_admin=is_store_admin,
                     permissions=effective_ops,
                 )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _require_vendor_actor(self, uow: StaffUnitOfWork, actor_id: str) -> None:
+        """操作者がベンダーアカウントであることを検証する。"""
+        from app.domain.auth.value_objects import AffiliationType
+
+        actor = uow.users.get_by_id(UserId.parse(actor_id))
+        if actor is None or actor.affiliation != AffiliationType.VENDOR:
+            raise ApplicationAuthorizationError(
+                "ベンダーアカウントのみ操作できます。",
+                code="VENDOR_ONLY",
+            )
+
+    @staticmethod
+    def _to_vendor_default_job_title_view(row: dict[str, object]) -> JobTitleView:
+        raw_ops = row.get("default_operations")
+        ops = (
+            tuple(cast(JobTitleDefaultOperationLiteral, str(op)) for op in raw_ops)
+            if isinstance(raw_ops, list)
+            else ()
+        )
+        raw_key = row.get("system_key")
+        system_key = (
+            cast(
+                Literal["pharmacist", "clerk", "dietitian", "dispensing_assistant"],
+                str(raw_key),
+            )
+            if raw_key is not None
+            else None
+        )
+        return JobTitleView(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            system_key=system_key,
+            default_operations=ops,
+            created_at=datetime.fromisoformat(str(row["created_at"])),
+            updated_at=datetime.fromisoformat(str(row["updated_at"])),
+        )
+
+    def list_vendor_default_job_titles(self, actor_id: str) -> tuple[JobTitleView, ...]:
+        """ベンダー管理のデフォルト職種・既定権限一覧を返す。"""
+        try:
+            with self._uow() as uow:
+                rows = uow.tenant_access.list_vendor_default_job_titles()
+                return tuple(self._to_vendor_default_job_title_view(row) for row in rows)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def create_vendor_default_job_title(
+        self, actor_id: str, input_data: CreateJobTitleInput
+    ) -> JobTitleView:
+        """ベンダー管理のデフォルト職種・既定権限を作成する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_name = JobTitleName.parse(input_data.name)
+            parsed_ops = [
+                TenantOperation(op).value for op in dict.fromkeys(input_data.default_operations)
+            ]
+            new_id = self._ids.new_id()
+            with self._uow() as uow:
+                uow.tenant_access.insert_vendor_default_job_title(
+                    default_job_title_id=new_id,
+                    name=parsed_name.value,
+                    system_key=None,
+                    default_operations=parsed_ops,
+                    now=now,
+                )
+                created = uow.tenant_access.get_vendor_default_job_title(new_id)
+                uow.commit()
+                if created is None:
+                    raise ApplicationNotFoundError(
+                        "デフォルト職種が見つかりません。",
+                        code="JOB_TITLE_NOT_FOUND",
+                    )
+                return self._to_vendor_default_job_title_view(created)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def update_vendor_default_job_title(
+        self, actor_id: str, default_job_title_id: str, input_data: UpdateJobTitleInput
+    ) -> JobTitleView:
+        """ベンダー管理のデフォルト職種・既定権限を更新する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            parsed_name = JobTitleName.parse(input_data.name)
+            parsed_ops = [
+                TenantOperation(op).value for op in dict.fromkeys(input_data.default_operations)
+            ]
+            with self._uow() as uow:
+                existing = uow.tenant_access.get_vendor_default_job_title(default_job_title_id)
+                if existing is None:
+                    raise ApplicationNotFoundError(
+                        "デフォルト職種が見つかりません。",
+                        code="JOB_TITLE_NOT_FOUND",
+                    )
+                uow.tenant_access.update_vendor_default_job_title(
+                    default_job_title_id=default_job_title_id,
+                    name=parsed_name.value,
+                    default_operations=parsed_ops,
+                    now=now,
+                )
+                updated = uow.tenant_access.get_vendor_default_job_title(default_job_title_id)
+                uow.commit()
+                if updated is None:
+                    raise ApplicationNotFoundError(
+                        "デフォルト職種が見つかりません。",
+                        code="JOB_TITLE_NOT_FOUND",
+                    )
+                return self._to_vendor_default_job_title_view(updated)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def delete_vendor_default_job_title(self, actor_id: str, default_job_title_id: str) -> None:
+        """ベンダー管理のデフォルト職種・既定権限を削除する。"""
+        try:
+            with self._uow() as uow:
+                existing = uow.tenant_access.get_vendor_default_job_title(default_job_title_id)
+                if existing is None:
+                    raise ApplicationNotFoundError(
+                        "デフォルト職種が見つかりません。",
+                        code="JOB_TITLE_NOT_FOUND",
+                    )
+                uow.tenant_access.delete_vendor_default_job_title(default_job_title_id)
+                uow.commit()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
