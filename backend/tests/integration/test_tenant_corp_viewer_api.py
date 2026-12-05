@@ -237,25 +237,26 @@ def test_corp_viewer_read_only_care_isolation_and_tenant_boundary(
 
         # 2. 自法人管理情報の参照系 API が許可されること
         assert viewer_a.get("/api/tenant/staff").status_code == 200
+        today = datetime.now(JAPAN_TIME).date().isoformat()
         assert viewer_a.get("/api/tenant/staff/appointment-stores").status_code == 200
         assert (
             viewer_a.get(
                 f"/api/tenant/staff/{staff_a['id']}/relations",
-                params={"as_of": "2026-12-05"},
+                params={"as_of": today},
             ).status_code
             == 200
         )
         assert (
             viewer_a.get(
                 f"/api/tenant/staff/{staff_a['id']}/qualifications",
-                params={"as_of": "2026-12-05"},
+                params={"as_of": today},
             ).status_code
             == 200
         )
         assert (
             viewer_a.get(
                 f"/api/tenant/staff/{staff_a['id']}/appointments",
-                params={"as_of": "2026-12-05"},
+                params={"as_of": today},
             ).status_code
             == 200
         )
@@ -264,7 +265,7 @@ def test_corp_viewer_read_only_care_isolation_and_tenant_boundary(
                 f"/api/tenant/staff/{staff_a['id']}/appointments/assessment",
                 params={
                     "store_id": store_open,
-                    "as_of": "2026-12-05",
+                    "as_of": today,
                     "notification_status": "not_notified",
                 },
             ).status_code
@@ -298,7 +299,7 @@ def test_corp_viewer_read_only_care_isolation_and_tenant_boundary(
         assert (
             viewer_a.get(
                 f"/api/tenant/staff/{staff_b['id']}/qualifications",
-                params={"as_of": "2026-12-05"},
+                params={"as_of": today},
             ).status_code
             == 404
         )
@@ -434,7 +435,7 @@ def test_corp_viewer_read_only_care_isolation_and_tenant_boundary(
                 json={
                     "patient_id": "patient-a",
                     "event_type_id": "dispensing",
-                    "occurred_at": "2026-12-05T10:00:00+09:00",
+                    "occurred_at": f"{today}T10:00:00+09:00",
                 },
             ).status_code
             == 403
