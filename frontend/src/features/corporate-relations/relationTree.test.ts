@@ -7,6 +7,7 @@ import type { CorporateRelation } from "./schemas";
 function makeCorp(id: string, name: string): Corporation {
   return {
     id,
+    corporation_key: id.slice(0, 6).toUpperCase().padEnd(6, "0"),
     category: "corporation",
     name,
     representative_name: "代表 太郎",

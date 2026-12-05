@@ -139,7 +139,7 @@ export function CorporationsWorkspace({
                 登録済み企業一覧（{totalCount}件）
               </h2>
               <p {...stylex.props(s.sectionDescription)}>
-                キーワード、開設主体区分、存続状態で絞り込み、各企業の詳細・編集・履歴管理画面へ移動できます。
+                法人名・法人Key・代表者などのキーワード、開設主体区分、存続状態で絞り込み、各企業の詳細・編集・履歴管理画面へ移動できます。
               </p>
               <p role="status" {...stylex.props(s.sectionDescription, s.refreshStatus)}>
                 {isFetchingCorporations && !isLoadingCorporations ? "企業一覧を更新中…" : null}
@@ -253,6 +253,9 @@ export function CorporationsWorkspace({
                       法人名
                     </th>
                     <th scope="col" {...stylex.props(s.tableHeadCell)}>
+                      法人Key
+                    </th>
+                    <th scope="col" {...stylex.props(s.tableHeadCell)}>
                       代表者 / 開設者
                     </th>
                     <th scope="col" {...stylex.props(s.tableHeadCell)}>
@@ -278,6 +281,10 @@ export function CorporationsWorkspace({
                           <Badge tone="neutral">{categoryLabel(item.category)}</Badge>
                         </div>
                       </th>
+                      <td {...stylex.props(s.tableCell)}>
+                        <span {...stylex.props(s.mobileCellLabel)}>法人Key:</span>
+                        <code>{item.corporation_key}</code>
+                      </td>
                       <td {...stylex.props(s.tableCell)}>
                         <span {...stylex.props(s.mobileCellLabel)}>
                           {item.category === "individual" ? "開設者:" : "代表者:"}

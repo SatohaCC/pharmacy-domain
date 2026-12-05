@@ -122,7 +122,7 @@ export type AuthLoginPayload =
     }
   | {
       scope_type: "tenant";
-      tenant_id: string;
+      corporation_key: string;
       login_id: string;
       password: string;
     };

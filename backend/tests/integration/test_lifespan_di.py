@@ -66,6 +66,7 @@ def test_dependency_overrides_can_replace_corporation_use_cases_in_tests() -> No
                 items=(
                     CorporationItem(
                         id="stub-corp-1",
+                        corporation_key="STUB01",
                         category="corporation",
                         name="モック薬局株式会社",
                         corporate_number="1234567890123",

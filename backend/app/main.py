@@ -49,7 +49,10 @@ from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyMedicationHistoryUnitOfWork,
     SqlAlchemyStaffUnitOfWork,
 )
-from app.infrastructure.persistence.auth_user_query import SqlAlchemyAuthUserReadGateway
+from app.infrastructure.persistence.auth_user_query import (
+    SqlAlchemyAuthUserReadGateway,
+    SqlAlchemyTenantKeyResolver,
+)
 from app.infrastructure.persistence.corporate_relation_query import (
     SqlAlchemyCorporateRelationQueryPort,
 )
@@ -240,6 +243,8 @@ def create_app(
                 password_hasher=password_hasher,
                 token_hasher=token_hasher,
                 jwt_issuer=jwt_issuer,
+                tenant_key_resolver=SqlAlchemyTenantKeyResolver(engine),
+                require_client_cert=resolved_settings.client_cert_auth_enabled,
             )
             application.state.vendor_user_commands = VendorUserCommandService(
                 uow_factory=auth_uow_factory,

@@ -19,6 +19,7 @@ const vendorUser: AuthUser = {
 
 const parentCorp: Corporation = {
   id: "corp-parent",
+  corporation_key: "PRNT01",
   category: "corporation",
   name: "株式会社親薬局",
   representative_name: "親代表 太郎",

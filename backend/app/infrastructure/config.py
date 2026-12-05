@@ -25,6 +25,8 @@ class Settings:
     jwt_secret_key: str = _DEFAULT_DEV_JWT_SECRET
     jwt_issuer: str = "pharmacy-domain"
     auth_cookie_secure: bool = False
+    client_cert_auth_enabled: bool = False
+    client_cert_tenant_header: str = "X-Client-Cert-Corporation-Key"
 
     @property
     def effective_database_target(self) -> str:
@@ -74,6 +76,8 @@ def load_settings() -> Settings:
     raw_jwt_secret = os.environ.get("JWT_SECRET_KEY")
     raw_jwt_issuer = os.environ.get("JWT_ISSUER", "")
     raw_cookie_secure = os.environ.get("AUTH_COOKIE_SECURE", "")
+    raw_client_cert_enabled = os.environ.get("CLIENT_CERT_AUTH_ENABLED", "")
+    raw_client_cert_header = os.environ.get("CLIENT_CERT_TENANT_HEADER", "")
 
     cors_origins = (
         _parse_cors_origins(raw_cors) if raw_cors.strip() else list(_DEFAULT_CORS_ORIGINS)
@@ -85,6 +89,14 @@ def load_settings() -> Settings:
     jwt_secret_key = _parse_jwt_secret_key(raw_jwt_secret)
     jwt_issuer = raw_jwt_issuer.strip() if raw_jwt_issuer.strip() else "pharmacy-domain"
     auth_cookie_secure = _parse_bool(raw_cookie_secure) if raw_cookie_secure.strip() else False
+    client_cert_auth_enabled = (
+        _parse_bool(raw_client_cert_enabled) if raw_client_cert_enabled.strip() else False
+    )
+    client_cert_tenant_header = (
+        raw_client_cert_header.strip()
+        if raw_client_cert_header.strip()
+        else "X-Client-Cert-Corporation-Key"
+    )
 
     return Settings(
         cors_origins=cors_origins,
@@ -95,4 +107,6 @@ def load_settings() -> Settings:
         jwt_secret_key=jwt_secret_key,
         jwt_issuer=jwt_issuer,
         auth_cookie_secure=auth_cookie_secure,
+        client_cert_auth_enabled=client_cert_auth_enabled,
+        client_cert_tenant_header=client_cert_tenant_header,
     )

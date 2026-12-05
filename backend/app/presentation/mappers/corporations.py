@@ -33,6 +33,7 @@ def to_register_corporation_input(
     """法人登録リクエスト DTO をアプリケーション入力へ変換する。"""
     return RegisterCorporationInput(
         category=dto.category,
+        corporation_key=dto.corporation_key,
         name=dto.name,
         representative_name=dto.representative_name,
         corporate_number=dto.corporate_number,
@@ -144,6 +145,7 @@ def to_corporation_response(item: CorporationItem) -> CorporationResponse:
     """アプリケーション結果項目を公開レスポンス DTO へ変換する。"""
     return CorporationResponse(
         id=item.id,
+        corporation_key=item.corporation_key,
         category=cast(Literal["corporation", "individual"], item.category),
         name=item.name,
         corporate_number=item.corporate_number,

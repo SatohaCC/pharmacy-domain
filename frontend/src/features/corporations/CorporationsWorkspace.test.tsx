@@ -19,6 +19,7 @@ const vendorMember: AuthUser = {
 
 const activeCorporation: Corporation = {
   id: "corp-1",
+  corporation_key: "SAKR01",
   category: "corporation",
   name: "株式会社さくら薬局",
   representative_name: "佐藤 一郎",
@@ -33,6 +34,7 @@ const activeCorporation: Corporation = {
 const dissolvedCorporation: Corporation = {
   ...activeCorporation,
   id: "corp-2",
+  corporation_key: "OLD002",
   name: "株式会社旧薬局",
   status: "dissolved",
   usage_status: "suspended",

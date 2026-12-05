@@ -12,6 +12,7 @@ class RegisterCorporationInput:
     category: str
     name: str
     representative_name: str
+    corporation_key: str | None = None
     corporate_number: str | None = None
     address: str = ""
     valid_from: date | None = None
@@ -70,6 +71,7 @@ class CorporationItem:
     """法人の公開用読み取り結果。"""
 
     id: str
+    corporation_key: str
     category: str
     name: str
     corporate_number: str | None

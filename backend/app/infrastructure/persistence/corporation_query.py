@@ -40,6 +40,7 @@ def _row_to_item(
     raw_number = row["corporate_number"]
     return CorporationItem(
         id=str(row["id"]),
+        corporation_key=str(row["corporation_key"]),
         category=str(row["category"]),
         name=str(row["name"]),
         corporate_number=str(raw_number) if raw_number is not None else None,
@@ -107,6 +108,7 @@ class SqlAlchemyCorporationQueryPort:
                 stmt = stmt.where(
                     or_(
                         func.unicode_contains(corporations_table.c.name, query.query),
+                        func.unicode_contains(corporations_table.c.corporation_key, query.query),
                         func.unicode_contains(
                             corporations_table.c.representative_name, query.query
                         ),
@@ -120,6 +122,7 @@ class SqlAlchemyCorporationQueryPort:
                 stmt = stmt.where(
                     or_(
                         corporations_table.c.name.ilike(pattern, escape="\\"),
+                        corporations_table.c.corporation_key.ilike(pattern, escape="\\"),
                         corporations_table.c.representative_name.ilike(pattern, escape="\\"),
                         corporations_table.c.address.ilike(pattern, escape="\\"),
                         corporations_table.c.corporate_number.ilike(pattern, escape="\\"),

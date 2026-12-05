@@ -10,6 +10,7 @@ class CorporationCreateRequest(BaseModel):
     """法人登録リクエスト DTO。"""
 
     category: Literal["corporation", "individual"]
+    corporation_key: str | None = None
     name: str
     representative_name: str
     corporate_number: str | None = None
@@ -75,6 +76,7 @@ class CorporationResponse(BaseModel):
     """法人レスポンス DTO。"""
 
     id: str
+    corporation_key: str
     category: Literal["corporation", "individual"]
     name: str
     corporate_number: str | None

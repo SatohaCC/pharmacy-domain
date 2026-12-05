@@ -29,6 +29,7 @@ from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
+    DuplicateCorporationKeyError,
     InvalidCorporationTransitionError,
 )
 from app.domain.corporate.history import snapshot_for_revision
@@ -36,8 +37,10 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
+    CorporationKey,
     CorporationName,
     RepresentativeName,
+    derive_corporation_key,
 )
 from app.domain.corporate.value_objects import CorporationSnapshot, CorporationStatus
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
@@ -111,26 +114,48 @@ class CorporationCommandService:
                 if data.corporate_number is not None
                 else None
             )
+            explicit_key = (
+                CorporationKey.parse(data.corporation_key)
+                if data.corporation_key is not None
+                else None
+            )
             resolved_timestamp = AwareDatetime(resolved_now)
             today = resolved_now.astimezone(_JAPAN_TIME).date()
             effective_date = _effective_date(data.valid_from, today)
             audit = _audit_metadata(data.evidence, data.recorded_by)
-            corporation = Corporation.register(
-                id=CorporationId.parse(resolved_id),
-                category=category,
-                name=CorporationName.parse(data.name),
-                representative_name=RepresentativeName.parse(data.representative_name),
-                corporate_number=corporate_number,
-                address=CorporateAddress.parse(data.address),
-                recorded_at=resolved_timestamp,
-                usage_status=usage_status,
-            )
-            revision = corporation.registration(EffectiveDateRange(effective_date, data.valid_to))
             with self._uow_factory() as uow:
                 if corporate_number is not None and uow.corporations.exists_by_corporate_number(
                     corporate_number
                 ):
                     raise DuplicateCorporateNumberError()
+                if explicit_key is not None:
+                    if uow.corporations.exists_by_corporation_key(explicit_key):
+                        raise DuplicateCorporationKeyError()
+                    resolved_key = explicit_key
+                else:
+                    attempt = 0
+                    while True:
+                        seed = resolved_id if attempt == 0 else f"{resolved_id}:{attempt}"
+                        candidate = derive_corporation_key(seed)
+                        if not uow.corporations.exists_by_corporation_key(candidate):
+                            resolved_key = candidate
+                            break
+                        attempt += 1
+
+                corporation = Corporation.register(
+                    id=CorporationId.parse(resolved_id),
+                    corporation_key=resolved_key,
+                    category=category,
+                    name=CorporationName.parse(data.name),
+                    representative_name=RepresentativeName.parse(data.representative_name),
+                    corporate_number=corporate_number,
+                    address=CorporateAddress.parse(data.address),
+                    recorded_at=resolved_timestamp,
+                    usage_status=usage_status,
+                )
+                revision = corporation.registration(
+                    EffectiveDateRange(effective_date, data.valid_to)
+                )
                 uow.set_audit(audit)
                 current_snapshot = uow.corporations.add(corporation, revision)
                 uow.commit()

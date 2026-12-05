@@ -1,5 +1,8 @@
 """共通認証・スコープ付きロール管理のコマンドユースケース。"""
 
+import hmac
+import re
+
 from app.application.auth.contracts import (
     AuthLoginInput,
     AuthPrincipal,
@@ -20,6 +23,7 @@ from app.application.auth.ports import (
     AuthUserReadGateway,
     JwtTokenIssuer,
     PasswordHasher,
+    TenantKeyResolver,
     TokenHasher,
 )
 from app.application.foundation.error_mappers import from_domain_error
@@ -56,6 +60,19 @@ from app.domain.foundation.primitives import AwareDatetime
 _ACCESS_TOKEN_TTL_SECONDS = ACCESS_TOKEN_TTL_MINUTES * 60
 _REFRESH_TOKEN_TTL_SECONDS = REFRESH_TOKEN_TTL_MINUTES * 60
 _INVALID_CREDENTIALS_MESSAGE = "認証情報が正しくありません。"
+_CORPORATION_KEY_PATTERN = re.compile(r"^[A-Z0-9]{6}$")
+
+
+def _normalize_corporation_key(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    normalized = raw.strip().upper()
+    if not _CORPORATION_KEY_PATTERN.fullmatch(normalized):
+        raise ApplicationValidationError(
+            _INVALID_CREDENTIALS_MESSAGE,
+            code="INVALID_CREDENTIALS",
+        )
+    return normalized
 
 
 def _build_scope(scope_type: str, tenant_id: str | None) -> AuthScope:
@@ -91,6 +108,8 @@ class AuthCommandService:
         password_hasher: PasswordHasher,
         token_hasher: TokenHasher,
         jwt_issuer: JwtTokenIssuer,
+        tenant_key_resolver: TenantKeyResolver | None = None,
+        require_client_cert: bool = False,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
@@ -98,6 +117,8 @@ class AuthCommandService:
         self._password_hasher = password_hasher
         self._token_hasher = token_hasher
         self._jwt_issuer = jwt_issuer
+        self._tenant_key_resolver = tenant_key_resolver
+        self._require_client_cert = require_client_cert
 
     def bootstrap_initial_vendor_admin(self, input_data: BootstrapVendorAdminInput) -> AuthUserView:
         """最初のシステムベンダー管理アカウントを発行する（既登録時は拒否）。"""
@@ -150,8 +171,13 @@ class AuthCommandService:
             )
 
         try:
-            scope = _build_scope(input_data.scope_type, input_data.tenant_id)
-            if scope.scope_type == AffiliationType.VENDOR:
+            if input_data.scope_type == AffiliationType.VENDOR.value:
+                if input_data.corporation_key is not None:
+                    raise ApplicationValidationError(
+                        _INVALID_CREDENTIALS_MESSAGE,
+                        code="INVALID_CREDENTIALS",
+                    )
+                scope = _build_scope(input_data.scope_type, input_data.tenant_id)
                 if input_data.login_id is not None or not input_data.email:
                     raise ApplicationValidationError(
                         _INVALID_CREDENTIALS_MESSAGE,
@@ -159,14 +185,65 @@ class AuthCommandService:
                     )
                 email = UserEmail.parse(input_data.email)
                 login_id: UserLoginId | None = None
-            else:
+            elif input_data.scope_type == AffiliationType.TENANT.value:
                 if input_data.email is not None or not input_data.login_id:
                     raise ApplicationValidationError(
                         _INVALID_CREDENTIALS_MESSAGE,
                         code="INVALID_CREDENTIALS",
                     )
+                has_corp_key = input_data.corporation_key is not None
+                has_tenant_id = input_data.tenant_id is not None
+                if has_corp_key == has_tenant_id:
+                    raise ApplicationValidationError(
+                        _INVALID_CREDENTIALS_MESSAGE,
+                        code="INVALID_CREDENTIALS",
+                    )
+                normalized_corp_key = _normalize_corporation_key(input_data.corporation_key)
+                resolved_tenant_id = input_data.tenant_id
+                if normalized_corp_key is not None:
+                    if self._tenant_key_resolver is None:
+                        raise ApplicationValidationError(
+                            _INVALID_CREDENTIALS_MESSAGE,
+                            code="INVALID_CREDENTIALS",
+                        )
+                    resolved_tenant_id = (
+                        self._tenant_key_resolver.resolve_tenant_id_by_corporation_key(
+                            normalized_corp_key
+                        )
+                    )
+                    if not resolved_tenant_id:
+                        raise ApplicationValidationError(
+                            _INVALID_CREDENTIALS_MESSAGE,
+                            code="INVALID_CREDENTIALS",
+                        )
+                if self._require_client_cert:
+                    cert_key = _normalize_corporation_key(input_data.client_cert_corporation_key)
+                    expected_key = normalized_corp_key
+                    if (
+                        expected_key is None
+                        and self._tenant_key_resolver is not None
+                        and resolved_tenant_id
+                    ):
+                        expected_key = self._tenant_key_resolver.get_corporation_key_by_tenant_id(
+                            resolved_tenant_id
+                        )
+                    if (
+                        cert_key is None
+                        or expected_key is None
+                        or not hmac.compare_digest(cert_key, expected_key)
+                    ):
+                        raise ApplicationValidationError(
+                            _INVALID_CREDENTIALS_MESSAGE,
+                            code="INVALID_CREDENTIALS",
+                        )
+                scope = _build_scope(input_data.scope_type, resolved_tenant_id)
                 email = None
                 login_id = UserLoginId.parse(input_data.login_id)
+            else:
+                raise ApplicationValidationError(
+                    _INVALID_CREDENTIALS_MESSAGE,
+                    code="INVALID_CREDENTIALS",
+                )
         except (DomainValidationError, ApplicationValidationError) as exc:
             self._password_hasher.dummy_verify()
             raise ApplicationAuthenticationError(

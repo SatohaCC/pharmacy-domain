@@ -16,7 +16,11 @@ from app.presentation.dto.auth import (
 )
 
 
-def to_auth_login_input(payload: AuthLoginRequest) -> AuthLoginInput:
+def to_auth_login_input(
+    payload: AuthLoginRequest,
+    *,
+    client_cert_corporation_key: str | None = None,
+) -> AuthLoginInput:
     """ログイン DTO をユースケース入力へ変換する。"""
     return AuthLoginInput(
         email=payload.email,
@@ -24,6 +28,8 @@ def to_auth_login_input(payload: AuthLoginRequest) -> AuthLoginInput:
         password=payload.password.get_secret_value(),
         scope_type=payload.scope_type,
         tenant_id=payload.tenant_id,
+        corporation_key=payload.corporation_key,
+        client_cert_corporation_key=client_cert_corporation_key,
     )
 
 

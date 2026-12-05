@@ -570,10 +570,11 @@ def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeo
                 connection.execute(
                     text(
                         "INSERT INTO corporations "
-                        "(id, category, name, address, status, usage_status, "
+                        "(id, corporation_key, category, name, address, status, usage_status, "
                         "created_at, updated_at) "
-                        "VALUES ('invalid-usage', 'corporation', '不正法人', '', 'active', "
-                        "'invalid', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+                        "VALUES ('invalid-usage', 'INVLD1', 'corporation', '不正法人', '', "
+                        "'active', 'invalid', '2026-01-01T00:00:00+00:00', "
+                        "'2026-01-01T00:00:00+00:00')"
                     )
                 )
 

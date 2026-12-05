@@ -48,6 +48,7 @@ def to_corporation_item(
     """法人スナップショットを公開用読み取り結果へ変換する。"""
     return CorporationItem(
         id=snapshot.corporation_id.value,
+        corporation_key=snapshot.corporation_key.value,
         category=snapshot.category.value,
         name=snapshot.name.value,
         corporate_number=(

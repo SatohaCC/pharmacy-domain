@@ -2,6 +2,7 @@
 
 import io
 import sqlite3
+import uuid
 from pathlib import Path
 
 import pytest
@@ -398,3 +399,59 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
         )
         assert forbidden_post.status_code == 403
         assert forbidden_post.json()["code"] == "INSUFFICIENT_ROLE"
+
+
+def test_corporation_key_normalization_uniqueness_and_uuid_pk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-02: 法人Keyの小文字正規化・重複拒否・UUID PK維持・不正形式拒否を検証する。"""
+    db_path = tmp_path / "corp_key_tc02.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/corporations",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            json={
+                "category": "corporation",
+                "corporation_key": "a7k3p9",
+                "name": "法人Key検証薬局",
+                "representative_name": "代表 太郎",
+            },
+        )
+        assert created.status_code == 201, created.text
+        body = created.json()
+        assert body["corporation_key"] == "A7K3P9"
+        # 内部PKはUUID形式を維持する。
+        parsed_uuid = uuid.UUID(body["id"])
+        assert parsed_uuid.version == 4
+
+        # 大文字小文字違いの同一Keyは重複エラー（409）で拒否される。
+        duplicate = client.post(
+            "/api/corporations",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            json={
+                "category": "corporation",
+                "corporation_key": "A7K3P9",
+                "name": "別法人",
+                "representative_name": "別代表",
+            },
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["code"] == "DUPLICATE_CORPORATION_KEY"
+
+        # 6文字以外の不正形式は422で拒否される。
+        invalid = client.post(
+            "/api/corporations",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            json={
+                "category": "corporation",
+                "corporation_key": "SHORT",
+                "name": "不正Key薬局",
+                "representative_name": "代表",
+            },
+        )
+        assert invalid.status_code == 422

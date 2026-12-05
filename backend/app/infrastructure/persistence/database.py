@@ -40,6 +40,7 @@ corporations_table = Table(
     "corporations",
     metadata,
     Column("id", Text, primary_key=True, nullable=False),
+    Column("corporation_key", Text, nullable=False),
     Column("category", Text, nullable=False),
     Column("name", Text, nullable=False),
     Column("representative_name", Text, nullable=False, server_default=""),
@@ -56,6 +57,11 @@ corporations_table = Table(
 )
 
 Index("idx_corporations_created_at", sa.text("created_at DESC"), _table=corporations_table)  # type: ignore[arg-type]
+Index(
+    "uq_corporations_corporation_key",
+    corporations_table.c.corporation_key,
+    unique=True,
+)
 Index(
     "uq_corporations_corporate_number",
     corporations_table.c.corporate_number,

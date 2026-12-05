@@ -15,6 +15,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from httpx import Response
+from sqlalchemy.engine import Engine
 
 from app.application.store.contracts import RegisterStoreInput
 from app.cli.bootstrap_vendor_admin import main as cli_main
@@ -22,7 +23,7 @@ from app.domain.auth.value_objects import TokenType
 from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer
-from app.main import create_app
+from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -696,3 +697,118 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
         assert staff_login.status_code == 200
         assert tenant.post(path, json=body).status_code == 403
         assert tenant.get(f"/api/tenant/stores/{first}/schedule").status_code == 403
+
+
+def test_tenant_login_with_corporation_key_and_client_cert_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-03: 法人Keyログイン成功、不存在/他法人/証明書不一致の同一エラー非開示を検証する。"""
+    from app.infrastructure.persistence.database import corporations_table
+    from tests.integration.test_staff_api import seed_staff_admins
+
+    db_path = tmp_path / "auth_corp_key_tc03.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    seed_staff_admins(str(db_path))
+
+    # クライアント証明書チェック無効時：小文字の法人Keyでログインできること。
+    app_no_cert = create_app(
+        Settings(
+            database_path=str(db_path), jwt_secret_key="x" * 32, client_cert_auth_enabled=False
+        )
+    )
+    with TestClient(app_no_cert) as client:
+        ok = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "corpa1",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["user"]["tenant_id"] == "corp-a"
+
+        unknown_key = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "ZZZZZ9",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        wrong_tenant_key = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPB1",
+                "login_id": "admin",
+                "password": "WrongPassword123!",
+            },
+        )
+        invalid_format = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "BAD",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        # いずれも同一ステータス・エラーコードで法人実在を開示しない。
+        for res in (unknown_key, wrong_tenant_key, invalid_format):
+            assert res.status_code == 401
+            assert res.json()["code"] == "INVALID_CREDENTIALS"
+
+    # クライアント証明書チェック有効時：欠如・不一致は拒否し、一致時のみ成功する。
+    app_with_cert = create_app(
+        Settings(database_path=str(db_path), jwt_secret_key="x" * 32, client_cert_auth_enabled=True)
+    )
+    with TestClient(app_with_cert) as client:
+        missing_cert = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        mismatch_cert = client.post(
+            "/api/auth/login",
+            headers={"X-Client-Cert-Corporation-Key": "CORPB1"},
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        for res in (missing_cert, mismatch_cert):
+            assert res.status_code == 401
+            assert res.json()["code"] == "INVALID_CREDENTIALS"
+
+        matched_cert = client.post(
+            "/api/auth/login",
+            headers={"X-Client-Cert-Corporation-Key": "corpa1"},
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        assert matched_cert.status_code == 200, matched_cert.text
+        assert matched_cert.json()["user"]["tenant_id"] == "corp-a"
+
+        # 既存の DB 側の法人Keyが保持されていることも念のため確認。
+        engine = app_with_cert.state.resources.require(APP_ENGINE_RESOURCE_NAME, Engine)
+        with engine.connect() as conn:
+            key = (
+                conn.execute(corporations_table.select().where(corporations_table.c.id == "corp-a"))
+                .mappings()
+                .one()["corporation_key"]
+            )
+            assert key == "CORPA1"

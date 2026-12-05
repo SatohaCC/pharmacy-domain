@@ -15,6 +15,7 @@ class AuthLoginRequest(BaseModel):
     password: Secret[Annotated[str, Field(min_length=1, max_length=128)]]
     scope_type: Literal["vendor", "tenant"] = "vendor"
     tenant_id: str | None = None
+    corporation_key: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 def _default_vendor_roles() -> list[Literal["vendor_admin", "vendor_member"]]:

@@ -5,7 +5,7 @@ from typing import Protocol
 
 from app.domain.corporate.entities import CorporateRelation, Corporation
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
-from app.domain.corporate.primitives import CorporateNumber
+from app.domain.corporate.primitives import CorporateNumber, CorporationKey
 from app.domain.corporate.value_objects import CorporationRevision, CorporationSnapshot
 from app.domain.foundation.value_objects import EffectiveDateRange
 
@@ -32,6 +32,15 @@ class CorporationRepository(Protocol):
         exclude_id: CorporationId | None = None,
     ) -> bool:
         """同じ 13 桁法人番号を持つ法人が既に存在するかを返す。"""
+        ...
+
+    def exists_by_corporation_key(
+        self,
+        corporation_key: CorporationKey,
+        *,
+        exclude_id: CorporationId | None = None,
+    ) -> bool:
+        """同じ法人 Key を持つ法人が既に存在するかを返す。"""
         ...
 
     def save(

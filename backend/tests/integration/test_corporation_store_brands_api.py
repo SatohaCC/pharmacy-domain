@@ -4,6 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.application.auth.contracts import AuthPrincipal
 from app.application.store.contracts import RegisterStoreInput
 from app.infrastructure.config import Settings
-from app.main import create_app
+from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from app.presentation.dependencies import get_current_auth_principal
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -29,15 +30,21 @@ def test_legacy_brand_and_new_registration_stay_with_the_original_corporation(
         "vendor-1", "admin@example.com", "管理者", "vendor", None, ("vendor_admin",)
     )
     with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
-        operators: list[str] = []
-        for name in ("さくら薬局の開設者", "後継開設者"):
-            company = client.post(
-                "/api/corporations",
-                json={"category": "individual", "name": name, "representative_name": name},
-            )
-            assert company.status_code == 201, company.text
-            operators.append(company.json()["id"])
-        first, second = operators
+        engine = app.state.resources.require(APP_ENGINE_RESOURCE_NAME, sa.Engine)
+        with engine.begin() as conn:
+            for cid, name in (("corp-first", "さくら薬局の開設者"), ("corp-second", "後継開設者")):
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO corporations "
+                        "(id, category, name, representative_name, corporate_number, address, "
+                        "status, usage_status, created_at, updated_at) "
+                        "VALUES (:id, 'individual', :name, :name, NULL, '', "
+                        "'active', 'active', '2025-01-01T00:00:00+00:00', "
+                        "'2025-01-01T00:00:00+00:00')"
+                    ),
+                    {"id": cid, "name": name},
+                )
+        first, second = "corp-first", "corp-second"
         original = app.state.store_commands.register_store(
             RegisterStoreInput(name="旧店舗", corporation_id=first, effective_from=date(2025, 1, 1))
         )

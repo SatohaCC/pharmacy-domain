@@ -128,6 +128,7 @@ export interface CorporationFormPageProps {
   submitUserFacingError: ApiUserFacingError | null;
   onCreateCorporation?: (input: {
     category: CorporationCategory;
+    corporation_key?: string | null;
     name: string;
     representative_name: string;
     corporate_number?: string | null;
@@ -215,6 +216,7 @@ export function CorporationFormPage({
   const [category, setCategory] = useState<CorporationCategory>(
     initialCorporation?.category ?? "corporation",
   );
+  const [corporationKey, setCorporationKey] = useState(initialCorporation?.corporation_key ?? "");
   const [name, setName] = useState(initialCorporation?.name ?? "");
   const [representativeName, setRepresentativeName] = useState(
     initialCorporation?.representative_name ?? "",
@@ -267,6 +269,7 @@ export function CorporationFormPage({
   }
 
   const [nameError, setNameError] = useState<string | undefined>(undefined);
+  const [corporationKeyError, setCorporationKeyError] = useState<string | undefined>(undefined);
   const [representativeNameError, setRepresentativeNameError] = useState<string | undefined>(
     undefined,
   );
@@ -279,6 +282,7 @@ export function CorporationFormPage({
     if (isSubmitting) return;
 
     const trimmedName = name.trim();
+    const trimmedCorporationKey = corporationKey.trim().toUpperCase();
     const trimmedRepresentativeName = representativeName.trim();
     const trimmedNumber = corporateNumber.trim();
     const trimmedAddress = address.trim();
@@ -300,9 +304,17 @@ export function CorporationFormPage({
         : isEdit
           ? "変更後の代表者名を入力してください。"
           : "代表者名を入力してください。";
+    const nextCorporationKeyError = isEdit
+      ? undefined
+      : !trimmedCorporationKey
+        ? "法人Keyを入力してください。"
+        : /^[A-Z0-9]{6}$/.test(trimmedCorporationKey)
+          ? undefined
+          : "法人Keyは半角英数字6文字で入力してください。";
     const nextNumberError = validateCorporateNumber(category, trimmedNumber);
     const nextValidToError = validateValidTo(trimmedValidFrom, trimmedValidTo);
 
+    setCorporationKeyError(nextCorporationKeyError);
     setNameError(nextNameError);
     setRepresentativeNameError(nextRepresentativeNameError);
     setCorporateNumberError(nextNumberError);
@@ -312,7 +324,13 @@ export function CorporationFormPage({
       setIsDetailsOpen(true);
     }
 
-    if (nextNameError || nextRepresentativeNameError || nextNumberError || nextValidToError) {
+    if (
+      nextCorporationKeyError ||
+      nextNameError ||
+      nextRepresentativeNameError ||
+      nextNumberError ||
+      nextValidToError
+    ) {
       return;
     }
 
@@ -320,6 +338,7 @@ export function CorporationFormPage({
       if (!onCreateCorporation) return;
       await onCreateCorporation({
         category,
+        corporation_key: trimmedCorporationKey,
         name: trimmedName,
         representative_name: trimmedRepresentativeName,
         corporate_number: category === "corporation" && trimmedNumber ? trimmedNumber : null,
@@ -457,6 +476,32 @@ export function CorporationFormPage({
             />
 
             <div {...stylex.props(s.formGrid)}>
+              <TextField
+                style={formFieldWidths.referenceCode}
+                label="法人Key（英数字6文字）"
+                name="corporation_key"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={6}
+                placeholder="A7K3P9"
+                description={
+                  isEdit
+                    ? "ログイン用法人Key（発行後は変更不可）"
+                    : "ログイン時に使用する半角英数字6文字の識別キー"
+                }
+                value={isEdit ? (initialCorporation?.corporation_key ?? "") : corporationKey}
+                onValueChange={(value) => {
+                  if (isEdit) return;
+                  setCorporationKey(value.toUpperCase());
+                  if (corporationKeyError) setCorporationKeyError(undefined);
+                  if (formError) setFormError(undefined);
+                }}
+                errorMessage={corporationKeyError}
+                required={!isEdit}
+                disabled={isEdit || isSubmitting}
+              />
+
               <TextField
                 style={formFieldWidths.name}
                 label="法人名（個人の場合は氏名・屋号）"

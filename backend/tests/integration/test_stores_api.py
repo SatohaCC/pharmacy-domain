@@ -379,10 +379,10 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
                 conn.execute(
                     text(
                         "INSERT INTO corporations "
-                        "(id, category, name, representative_name, corporate_number, address, "
-                        "status, usage_status, created_at, updated_at) "
-                        "VALUES (:id, 'corporation', :name, '代表', NULL, '東京都', "
-                        "'active', 'active', '2026-01-01T00:00:00+00:00', "
+                        "(id, category, name, representative_name, "
+                        "corporate_number, address, status, usage_status, created_at, updated_at) "
+                        "VALUES (:id, 'corporation', :name, '代表', NULL, "
+                        "'東京都', 'active', 'active', '2026-01-01T00:00:00+00:00', "
                         "'2026-01-01T00:00:00+00:00')"
                     ),
                     {"id": cid, "name": cname},
