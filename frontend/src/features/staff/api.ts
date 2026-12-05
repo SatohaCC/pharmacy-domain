@@ -473,14 +473,14 @@ const vendorTenantUserSummarySchema = z.object({
 export type VendorTenantUserSummary = z.infer<typeof vendorTenantUserSummarySchema>;
 
 export function fetchVendorTenantUsers(
-  params: { q?: string; corporation_id?: string; store_id?: string },
+  params: { corporation_id: string; q?: string; store_id?: string },
   signal?: AbortSignal,
 ) {
   return authApiRequest("/api/vendor/tenant-users", {
     method: "get",
     query: {
+      corporation_id: params.corporation_id,
       q: params.q || undefined,
-      corporation_id: params.corporation_id || undefined,
       store_id: params.store_id || undefined,
     },
     signal,

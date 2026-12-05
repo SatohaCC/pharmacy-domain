@@ -1,10 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CorporationUsersList } from "@/features/corporations/CorporationUsersList";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { VendorTenantUserDetailContainer } from "./VendorTenantUserDetailContainer";
-import { VendorTenantUsersContainer } from "./VendorTenantUsersContainer";
 
 const replaceMock = vi.fn();
 let currentSearch = "";
@@ -29,7 +27,7 @@ const vendorUser = {
   updated_at: "2026-12-01T00:00:00Z",
 };
 
-describe("TC-15: ベンダー3ルート遷移とパンくず", () => {
+describe("ベンダー法人配下ユーザー詳細遷移とパンくず", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -37,8 +35,7 @@ describe("TC-15: ベンダー3ルート遷移とパンくず", () => {
     currentSearch = "";
   });
 
-  it("横断検索ルートでキーワード検索し、ユーザー詳細リンクとパンくずを表示する", async () => {
-    const user = userEvent.setup();
+  it("店舗経由・法人経由のパンくずを表示し、ナビゲーションに法人ユーザー検索を含めない", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(vendorUser);
@@ -78,22 +75,6 @@ describe("TC-15: ベンダー3ルート遷移とパンくず", () => {
       return Response.json({});
     });
 
-    const searchRender = render(
-      <QueryProvider>
-        <VendorTenantUsersContainer />
-      </QueryProvider>,
-    );
-
-    const link = await screen.findByRole("link", { name: "さくら 太郎（sakura-taro）" });
-    expect(link).toHaveAttribute("href", "/vendor/corporations/corp-a/users/staff-1?from=search");
-
-    await user.type(
-      screen.getByLabelText("キーワード（氏名・ユーザーID・法人名・法人Key）"),
-      "sakura",
-    );
-    await user.click(screen.getByRole("button", { name: "検索" }));
-    searchRender.unmount();
-
     // ルート1: 店舗経由のパンくず
     currentSearch = "from=store&storeId=store-1&storeName=さくら本店";
     const storeRouteRender = render(
@@ -106,20 +87,21 @@ describe("TC-15: ベンダー3ルート遷移とパンくず", () => {
       "/vendor/stores/store-1/edit",
     );
     expect(await screen.findByText("到達元店舗: さくら本店（store-1）")).toBeVisible();
+    const nav = screen.getByRole("navigation", { name: "ベンダーコンソール" });
+    expect(within(nav).queryByRole("link", { name: "法人ユーザー検索" })).toBeNull();
     storeRouteRender.unmount();
 
-    // ルート3: 横断検索経由のパンくず
-    currentSearch = "from=search";
+    // ルート2: 法人経由のパンくず
+    currentSearch = "";
     render(
       <QueryProvider>
         <VendorTenantUserDetailContainer corporationId="corp-a" staffId="staff-1" />
       </QueryProvider>,
     );
     const breadcrumbNav = await screen.findByRole("navigation", { name: "パンくずリスト" });
-    expect(within(breadcrumbNav).getByRole("link", { name: "法人ユーザー検索" })).toHaveAttribute(
-      "href",
-      "/vendor/tenant-users",
-    );
+    expect(
+      await within(breadcrumbNav).findByRole("link", { name: "株式会社さくら薬局" }),
+    ).toHaveAttribute("href", "/vendor/corporations/corp-a/edit");
   });
 
   it("CorporationUsersList は refreshToken 更新時に法人ユーザー一覧を再取得する", async () => {

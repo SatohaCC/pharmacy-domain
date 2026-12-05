@@ -96,35 +96,33 @@ export function VendorTenantUserDetailContainer({
   const staffName = target ? `${target.family_name} ${target.given_name}` : "ユーザー詳細";
 
   const breadcrumbs: ManagementShellBreadcrumb[] =
-    from === "search"
-      ? [{ label: "法人ユーザー検索", href: "/vendor/tenant-users" }, { label: staffName }]
-      : from === "store" && storeId
-        ? [
-            { label: "法人一覧", href: "/vendor/corporations" },
-            {
-              label: corpName,
-              href: `/vendor/corporations/${encodeURIComponent(corporationId)}/edit`,
-            },
-            {
-              label: storeName || "店舗詳細",
-              href: `/vendor/stores/${encodeURIComponent(storeId)}/edit`,
-            },
-            { label: staffName },
-          ]
-        : [
-            { label: "法人一覧", href: "/vendor/corporations" },
-            {
-              label: corpName,
-              href: `/vendor/corporations/${encodeURIComponent(corporationId)}/edit`,
-            },
-            { label: staffName },
-          ];
+    from === "store" && storeId
+      ? [
+          { label: "法人一覧", href: "/vendor/corporations" },
+          {
+            label: corpName,
+            href: `/vendor/corporations/${encodeURIComponent(corporationId)}/edit`,
+          },
+          {
+            label: storeName || "店舗詳細",
+            href: `/vendor/stores/${encodeURIComponent(storeId)}/edit`,
+          },
+          { label: staffName },
+        ]
+      : [
+          { label: "法人一覧", href: "/vendor/corporations" },
+          {
+            label: corpName,
+            href: `/vendor/corporations/${encodeURIComponent(corporationId)}/edit`,
+          },
+          { label: staffName },
+        ];
 
   return (
     <div data-vendor-console="">
       <VendorManagementShell
         title={staffName}
-        activeSection={from === "search" ? "tenant-users" : "corporations"}
+        activeSection="corporations"
         breadcrumbs={breadcrumbs}
         currentUser={user}
         isLoggingOut={logout.isPending}
