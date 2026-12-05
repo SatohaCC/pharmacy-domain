@@ -137,6 +137,7 @@ auth_users_table = Table(
     Column("created_at", Text, nullable=False),
     Column("updated_at", Text, nullable=False),
     Column("valid_until", Date, nullable=True),
+    Column("must_change_password", Boolean, nullable=False, server_default=sa.false()),
     CheckConstraint("affiliation_type IN ('vendor', 'tenant')"),
     CheckConstraint(
         "(affiliation_type = 'vendor' AND tenant_id IS NULL AND "

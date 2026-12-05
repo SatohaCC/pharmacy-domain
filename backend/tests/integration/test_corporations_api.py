@@ -318,6 +318,17 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
             json={"email": "member@vendor.example.com", "password": "VendorMember123!"},
         )
         assert member_login.status_code == 200
+        assert (
+            client.post(
+                "/api/auth/change-password",
+                headers={"X-Requested-With": "XMLHttpRequest"},
+                json={
+                    "current_password": "VendorMember123!",
+                    "new_password": "VendorMember123!Changed",
+                },
+            ).status_code
+            == 200
+        )
 
         created_corp = client.post(
             "/api/corporations",

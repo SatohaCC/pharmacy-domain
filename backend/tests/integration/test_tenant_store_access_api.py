@@ -48,6 +48,7 @@ def store_access_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
                 display_name=UserDisplayName("ベンダー管理者"),
                 password_hash=ScryptPasswordHasher().hash(PlainPassword(_VENDOR_PASSWORD)),
                 now=stamp,
+                must_change_password=False,
             )
             uow.users.add(vendor)
             uow.role_assignments.add(
@@ -69,15 +70,28 @@ def store_access_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _login_tenant(client: TestClient, tenant_id: str, login_id: str) -> int:
-    return client.post(
-        "/api/auth/login",
-        json={
-            "scope_type": "tenant",
-            "tenant_id": tenant_id,
-            "login_id": login_id,
-            "password": _PASSWORD,
-        },
-    ).status_code
+    for pw in (_PASSWORD, f"{_PASSWORD}Changed1"):
+        res = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": tenant_id,
+                "login_id": login_id,
+                "password": pw,
+            },
+        )
+        if res.status_code == 200:
+            if res.json()["user"].get("must_change_password"):
+                changed = client.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": pw,
+                        "new_password": f"{_PASSWORD}Changed1",
+                    },
+                )
+                assert changed.status_code == 200, changed.text
+            return 200
+    return res.status_code
 
 
 def _login_vendor(client: TestClient) -> int:

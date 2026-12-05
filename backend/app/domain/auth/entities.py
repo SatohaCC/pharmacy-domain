@@ -50,6 +50,7 @@ class User:
     created_by: UserId | None = None
     login_id: UserLoginId | None = None
     valid_until: date | None = None
+    must_change_password: bool = False
 
     def __post_init__(self) -> None:
         if self.affiliation.scope_type == AffiliationType.VENDOR:
@@ -118,6 +119,7 @@ class User:
         password_hash: PasswordHash,
         now: AwareDatetime,
         valid_until: date | None = None,
+        must_change_password: bool = True,
     ) -> User:
         """ベンダー管理者が新しいベンダー社員ユーザーを作成する。"""
         return cls(
@@ -131,6 +133,7 @@ class User:
             updated_at=now,
             created_by=actor_id,
             valid_until=valid_until,
+            must_change_password=must_change_password,
         )
 
     @classmethod
@@ -146,6 +149,7 @@ class User:
         password_hash: PasswordHash,
         now: AwareDatetime,
         valid_until: date | None = None,
+        must_change_password: bool = False,
     ) -> User:
         """指定された薬局テナントに所属するユーザーを作成する（1 ユーザー 1 所属）。"""
         return cls(
@@ -160,6 +164,7 @@ class User:
             updated_at=now,
             created_by=actor_id,
             valid_until=valid_until,
+            must_change_password=must_change_password,
         )
 
     def is_expired_at(self, as_of: AwareDatetime) -> bool:
@@ -187,6 +192,18 @@ class User:
     def set_valid_until(self, valid_until: date | None, at: AwareDatetime) -> None:
         """アカウントの利用終了日を設定または解除する。"""
         self.valid_until = valid_until
+        self.updated_at = at
+
+    def change_password(self, new_password_hash: PasswordHash, at: AwareDatetime) -> None:
+        """本人によるパスワード変更を反映し、初回PW変更強制フラグを解除する。"""
+        self.password_hash = new_password_hash
+        self.must_change_password = False
+        self.updated_at = at
+
+    def reset_password(self, new_password_hash: PasswordHash, at: AwareDatetime) -> None:
+        """管理者によるパスワード再設定を反映し、次回ログイン時のPW変更を強制する。"""
+        self.password_hash = new_password_hash
+        self.must_change_password = True
         self.updated_at = at
 
     def disable(self, at: AwareDatetime) -> None:

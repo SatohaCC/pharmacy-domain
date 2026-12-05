@@ -39,7 +39,11 @@ export function TenantLoginContainer() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const loginMutation = useAuthLogin(() => {
+  const loginMutation = useAuthLogin((session) => {
+    if (session.user.must_change_password) {
+      router.replace(`/change-password?next=${encodeURIComponent(targetPath)}`);
+      return;
+    }
     router.replace(targetPath);
   });
 
@@ -51,9 +55,13 @@ export function TenantLoginContainer() {
 
   useEffect(() => {
     if (hasTenantSession) {
+      if (currentUserQuery.data?.must_change_password) {
+        router.replace(`/change-password?next=${encodeURIComponent(targetPath)}`);
+        return;
+      }
       router.replace(targetPath);
     }
-  }, [hasTenantSession, router, targetPath]);
+  }, [currentUserQuery.data?.must_change_password, hasTenantSession, router, targetPath]);
 
   if (isCheckingSession || hasTenantSession) {
     return (

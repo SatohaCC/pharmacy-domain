@@ -17,7 +17,12 @@ export function CorporateRelationCreateContainer() {
   const clearAuthCache = useClearAuthCache();
   const currentUserQuery = useCurrentAuthUser();
 
-  const isVendorUser = currentUserQuery.data?.affiliation_type === "vendor";
+  const requiresPasswordChange = Boolean(
+    currentUserQuery.data?.affiliation_type === "vendor" &&
+      currentUserQuery.data.must_change_password,
+  );
+  const isVendorUser =
+    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
   const corporationsQuery = useCorporations({}, Boolean(isVendorUser));
   const registerMutation = useRegisterCorporateRelation();
   const logoutMutation = useAuthLogout(() => {
@@ -41,6 +46,10 @@ export function CorporateRelationCreateContainer() {
     }
     if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
       router.replace("/vendor/login");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Fvendor%2Fcorporations%2Frelations%2Fnew");
     }
   }, [
     clearAuthCache,
@@ -48,6 +57,7 @@ export function CorporateRelationCreateContainer() {
     currentUserQuery.isLoading,
     hasSessionAuthError,
     isNonVendorUser,
+    requiresPasswordChange,
     router,
   ]);
 
@@ -55,7 +65,8 @@ export function CorporateRelationCreateContainer() {
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
-    isNonVendorUser
+    isNonVendorUser ||
+    requiresPasswordChange
   ) {
     return (
       <div {...stylex.props(s.loadingBox)}>

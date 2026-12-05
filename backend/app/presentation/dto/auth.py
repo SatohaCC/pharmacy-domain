@@ -52,6 +52,16 @@ class AuthUserResponse(BaseModel):
     created_at: AwareDatetime
     updated_at: AwareDatetime
     valid_until: date | None = None
+    must_change_password: bool = False
+
+
+class ChangePasswordRequest(BaseModel):
+    """認証済みユーザー自身によるパスワード変更リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: Secret[Annotated[str, Field(min_length=1, max_length=128)]]
+    new_password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
 
 
 class AuthSessionResponse(BaseModel):

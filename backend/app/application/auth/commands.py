@@ -2,6 +2,7 @@
 
 import hmac
 import re
+from datetime import datetime
 
 from app.application.auth.contracts import (
     AuthLoginInput,
@@ -9,6 +10,7 @@ from app.application.auth.contracts import (
     AuthSessionView,
     AuthUserView,
     BootstrapVendorAdminInput,
+    ChangePasswordInput,
     CreateVendorUserInput,
     LogoutAuthSessionInput,
     RefreshAuthSessionInput,
@@ -19,6 +21,7 @@ from app.application.auth.mappers import (
     to_auth_user_view,
 )
 from app.application.auth.ports import (
+    AuthUnitOfWork,
     AuthUnitOfWorkFactory,
     AuthUserReadGateway,
     JwtTokenIssuer,
@@ -281,44 +284,55 @@ class AuthCommandService:
                 uow.commit()
                 raise from_domain_error(exc) from exc
 
-            assignments = uow.role_assignments.list_active_for_user(user.id, now)
-            role_names = extract_role_names(assignments)
-
-            family_id = RefreshTokenFamilyId(self._id_generator.new_id())
-            session_id = RefreshSessionId(self._id_generator.new_id())
-            access_token = self._jwt_issuer.issue_access_token(
-                user_id=user.id,
-                scope=user.affiliation,
-                roles=role_names,
-                token_id=self._id_generator.new_id(),
-                now=now_dt,
-            )
-            refresh_token = self._jwt_issuer.issue_refresh_token(
-                user_id=user.id,
-                scope=user.affiliation,
-                roles=role_names,
-                session_id=session_id,
-                family_id=family_id,
-                now=now_dt,
-            )
-            session = RefreshSession.issue(
-                session_id=session_id,
-                family_id=family_id,
-                user_id=user.id,
-                scope=user.affiliation,
-                token_hash=self._token_hasher.hash_token(refresh_token),
-                issued_at=now,
-            )
-            uow.refresh_sessions.add(session)
+            session_view = self._issue_session(uow, user=user, now_dt=now_dt, now=now)
             uow.commit()
+            return session_view
 
-            return AuthSessionView(
-                user=to_auth_user_view(user, assignments),
-                access_token=access_token,
-                refresh_token=refresh_token,
-                access_token_expires_in_seconds=_ACCESS_TOKEN_TTL_SECONDS,
-                refresh_token_expires_in_seconds=_REFRESH_TOKEN_TTL_SECONDS,
-            )
+    def _issue_session(
+        self,
+        uow: AuthUnitOfWork,
+        *,
+        user: User,
+        now_dt: datetime,
+        now: AwareDatetime,
+    ) -> AuthSessionView:
+        assignments = uow.role_assignments.list_active_for_user(user.id, now)
+        role_names = extract_role_names(assignments)
+
+        family_id = RefreshTokenFamilyId(self._id_generator.new_id())
+        session_id = RefreshSessionId(self._id_generator.new_id())
+        access_token = self._jwt_issuer.issue_access_token(
+            user_id=user.id,
+            scope=user.affiliation,
+            roles=role_names,
+            token_id=self._id_generator.new_id(),
+            now=now_dt,
+        )
+        refresh_token = self._jwt_issuer.issue_refresh_token(
+            user_id=user.id,
+            scope=user.affiliation,
+            roles=role_names,
+            session_id=session_id,
+            family_id=family_id,
+            now=now_dt,
+        )
+        session = RefreshSession.issue(
+            session_id=session_id,
+            family_id=family_id,
+            user_id=user.id,
+            scope=user.affiliation,
+            token_hash=self._token_hasher.hash_token(refresh_token),
+            issued_at=now,
+        )
+        uow.refresh_sessions.add(session)
+
+        return AuthSessionView(
+            user=to_auth_user_view(user, assignments),
+            access_token=access_token,
+            refresh_token=refresh_token,
+            access_token_expires_in_seconds=_ACCESS_TOKEN_TTL_SECONDS,
+            refresh_token_expires_in_seconds=_REFRESH_TOKEN_TTL_SECONDS,
+        )
 
     def refresh(self, input_data: RefreshAuthSessionInput) -> AuthSessionView:
         """リフレッシュトークンを検証・ローテーションし、再利用時はファミリー全体を失効させる。"""
@@ -447,6 +461,51 @@ class AuthCommandService:
                 uow.refresh_sessions.revoke_family(session.family_id, now)
                 uow.commit()
 
+    def change_password(self, user_id: str, input_data: ChangePasswordInput) -> AuthSessionView:
+        """現在のパスワードを検証して新しいパスワードへ変更し、既存セッションを刷新する。"""
+        try:
+            parsed_user_id = UserId.parse(user_id)
+            new_password = PlainPassword.parse(input_data.new_password)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+        now_dt = self._clock.now()
+        now = AwareDatetime(now_dt)
+
+        with self._uow_factory() as uow:
+            user = uow.users.get_by_id(parsed_user_id)
+            if user is None:
+                raise ApplicationAuthenticationError(
+                    "認証情報が無効です。",
+                    code="UNAUTHORIZED",
+                )
+            try:
+                user.ensure_can_authenticate(now)
+            except DomainError as exc:
+                raise from_domain_error(exc) from exc
+
+            if not self._password_hasher.verify(input_data.current_password, user.password_hash):
+                raise ApplicationValidationError(
+                    "現在のパスワードが正しくありません。",
+                    code="INVALID_CURRENT_PASSWORD",
+                    details={"field": "current_password"},
+                )
+
+            if input_data.new_password == input_data.current_password:
+                raise ApplicationValidationError(
+                    "新しいパスワードは現在のパスワードと異なるものを指定してください。",
+                    code="PASSWORD_REUSE_NOT_ALLOWED",
+                    details={"field": "new_password"},
+                )
+
+            new_hash = self._password_hasher.hash(new_password)
+            user.change_password(new_hash, now)
+            uow.users.save(user)
+            uow.refresh_sessions.revoke_all_for_user(user.id, now)
+            session_view = self._issue_session(uow, user=user, now_dt=now_dt, now=now)
+            uow.commit()
+            return session_view
+
 
 class VendorUserCommandService:
     """ベンダー社員アカウント管理のコマンドユースケース。"""
@@ -539,6 +598,7 @@ class VendorUserCommandService:
                     password_hash=password_hash,
                     now=now,
                     valid_until=input_data.valid_until,
+                    must_change_password=True,
                 )
                 assignments = tuple(
                     RoleAssignment.grant_to_user(

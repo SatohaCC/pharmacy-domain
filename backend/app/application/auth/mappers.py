@@ -38,6 +38,7 @@ def to_auth_user_view(user: User, assignments: Sequence[RoleAssignment]) -> Auth
         created_at=user.created_at.value,
         updated_at=user.updated_at.value,
         valid_until=user.valid_until,
+        must_change_password=user.must_change_password,
     )
 
 
@@ -51,6 +52,7 @@ def to_auth_principal(user: User, assignments: Sequence[RoleAssignment]) -> Auth
         scope_type=user.affiliation.scope_type.value,  # type: ignore[arg-type]
         tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
         roles=_to_role_literals(assignments),
+        must_change_password=user.must_change_password,
     )
 
 

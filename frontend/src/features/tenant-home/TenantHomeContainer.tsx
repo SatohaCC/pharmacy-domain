@@ -28,10 +28,15 @@ export function TenantHomeContainer() {
     Boolean(user && user.affiliation_type !== "tenant") ||
     (!session.isLoading && !session.error && !user);
 
+  const requiresPasswordChange = Boolean(
+    user && user.affiliation_type === "tenant" && user.must_change_password,
+  );
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    enabled: Boolean(user && user.affiliation_type === "tenant" && user.tenant_id),
+    enabled: Boolean(
+      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+    ),
     retry: false,
   });
 
@@ -54,6 +59,10 @@ export function TenantHomeContainer() {
       router.replace("/login?next=%2Ftenant");
       return;
     }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Ftenant");
+      return;
+    }
     if (singleStoreId) {
       router.replace(`/tenant/stores/${singleStoreId}`);
     }
@@ -61,6 +70,7 @@ export function TenantHomeContainer() {
     clearAuthCache,
     isLoggingOut,
     logout.isPending,
+    requiresPasswordChange,
     requiresTenantLogin,
     router,
     session.isAuthError,

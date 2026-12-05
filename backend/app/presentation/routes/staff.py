@@ -11,6 +11,7 @@ from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.staff.contracts import (
     AdminRoleSelection,
     RegisterStaffInput,
+    ResetStaffPasswordInput,
     StaffInitialPermissionInput,
     StaffPort,
     StaffProfileInput,
@@ -93,6 +94,13 @@ class VendorStaffRegistrationRequest(InitialTenantAdminRequest):
     """ベンダーが発行する一般の法人ユーザーの初回情報（権限なし）。"""
 
 
+class ResetStaffPasswordRequest(BaseModel):
+    """法人管理者によるスタッフパスワード再設定リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+    password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
+
+
 def _service(request: Request) -> StaffPort:
     service: StaffPort = request.app.state.staff_service
     return service
@@ -163,6 +171,19 @@ def update_staff(
 def deactivate_staff(staff_id: str, actor: _Admin, service: _Service) -> StaffView:
     """自法人のスタッフを利用停止にする。"""
     return service.deactivate(actor.user_id, _tenant(actor), staff_id)
+
+
+@router.post("/{staff_id}/reset-password", dependencies=[Depends(verify_csrf_origin)])
+def reset_staff_password(
+    staff_id: str, body: ResetStaffPasswordRequest, actor: _Admin, service: _Service
+) -> StaffView:
+    """自法人のスタッフに仮パスワードを再設定し、次回ログイン時の変更を強制する。"""
+    return service.reset_password(
+        actor.user_id,
+        _tenant(actor),
+        staff_id,
+        ResetStaffPasswordInput(password=body.password.get_secret_value()),
+    )
 
 
 _Vendor = Annotated[AuthPrincipal, Depends(require_vendor_user)]

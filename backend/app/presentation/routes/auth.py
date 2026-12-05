@@ -17,19 +17,21 @@ from app.presentation.dependencies import (
     AUTH_REFRESH_COOKIE_NAME,
     get_auth_commands,
     get_auth_user_queries,
-    get_current_auth_principal,
+    get_current_auth_principal_unrestricted,
     verify_csrf_origin,
 )
 from app.presentation.dto.auth import (
     AuthLoginRequest,
     AuthSessionResponse,
     AuthUserResponse,
+    ChangePasswordRequest,
 )
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.mappers.auth import (
     to_auth_login_input,
     to_auth_session_response,
     to_auth_user_response,
+    to_change_password_input,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -151,9 +153,32 @@ def logout_auth(
     responses={401: {"model": ErrorResponse}},
 )
 def get_current_auth_user(
-    principal: Annotated[AuthPrincipal, Depends(get_current_auth_principal)],
+    principal: Annotated[AuthPrincipal, Depends(get_current_auth_principal_unrestricted)],
     queries: Annotated[AuthUserQueryPort, Depends(get_auth_user_queries)],
 ) -> AuthUserResponse:
     """現在ログイン中のユーザー情報と有効ロール一覧を返す。"""
     user = queries.get_current_user(principal.user_id)
     return to_auth_user_response(user)
+
+
+@router.post(
+    "/change-password",
+    response_model=AuthSessionResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def change_auth_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    principal: Annotated[AuthPrincipal, Depends(get_current_auth_principal_unrestricted)],
+    commands: Annotated[AuthCommandPort, Depends(get_auth_commands)],
+) -> AuthSessionResponse:
+    """認証済み自身のパスワードを変更し、新しいセッション Cookie を発行する。"""
+    session = commands.change_password(principal.user_id, to_change_password_input(payload))
+    _set_auth_cookies(response, session=session, secure=_is_cookie_secure(request))
+    return to_auth_session_response(session)

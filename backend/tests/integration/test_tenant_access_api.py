@@ -45,6 +45,15 @@ def _login(client: TestClient, tenant_id: str, login_id: str = "admin") -> int:
             "password": _PASSWORD,
         },
     )
+    if res.status_code == 200 and res.json()["user"].get("must_change_password"):
+        changed = client.post(
+            "/api/auth/change-password",
+            json={
+                "current_password": _PASSWORD,
+                "new_password": f"{_PASSWORD}Changed1",
+            },
+        )
+        assert changed.status_code == 200, changed.text
     return res.status_code
 
 

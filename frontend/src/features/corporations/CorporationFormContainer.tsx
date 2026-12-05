@@ -39,7 +39,12 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     recorded_as_of?: string;
   } | null>(null);
 
-  const isVendorUser = currentUserQuery.data?.affiliation_type === "vendor";
+  const requiresPasswordChange = Boolean(
+    currentUserQuery.data?.affiliation_type === "vendor" &&
+      currentUserQuery.data.must_change_password,
+  );
+  const isVendorUser =
+    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
   const isEditMode = props.mode === "edit";
   const editCorporationId = isEditMode ? props.corporationId : "";
   const corporationQuery = useCorporationAt(
@@ -92,13 +97,24 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     }
     if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
       router.replace("/vendor/login");
+      return;
+    }
+    if (requiresPasswordChange) {
+      const nextTarget =
+        isEditMode && editCorporationId
+          ? `/vendor/corporations/${editCorporationId}/edit`
+          : "/vendor/corporations/new";
+      router.replace(`/change-password?next=${encodeURIComponent(nextTarget)}`);
     }
   }, [
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
+    editCorporationId,
     hasSessionAuthError,
+    isEditMode,
     isNonVendorUser,
+    requiresPasswordChange,
     router,
   ]);
 
@@ -106,7 +122,8 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
-    isNonVendorUser
+    isNonVendorUser ||
+    requiresPasswordChange
   ) {
     return (
       <div {...stylex.props(s.loadingBox)}>

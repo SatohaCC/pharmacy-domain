@@ -172,3 +172,15 @@ export function createVendorUser(input: {
     parse: (data) => parseZodResponse(authUserSchema, data),
   });
 }
+
+export function changeAuthPassword(input: {
+  current_password: string;
+  new_password: string;
+}): Promise<AuthSession> {
+  return authApiRequest("/api/auth/change-password", {
+    method: "post",
+    headers: CSRF_HEADERS,
+    body: input,
+    parse: (data) => parseZodResponse(authSessionSchema, data),
+  });
+}

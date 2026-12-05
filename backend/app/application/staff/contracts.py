@@ -67,6 +67,13 @@ class StaffView:
     valid_until: date | None = None
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class ResetStaffPasswordInput:
+    """管理者によるスタッフパスワード再設定入力。"""
+
+    password: str = field(repr=False)
+
+
 class StaffPort(Protocol):
     """法人管理者向けスタッフ操作。"""
 
@@ -84,6 +91,9 @@ class StaffPort(Protocol):
         self, actor_id: str, tenant_id: str, staff_id: str, data: StaffProfileInput
     ) -> StaffView: ...
     def deactivate(self, actor_id: str, tenant_id: str, staff_id: str) -> StaffView: ...
+    def reset_password(
+        self, actor_id: str, tenant_id: str, staff_id: str, data: ResetStaffPasswordInput
+    ) -> StaffView: ...
 
 
 @dataclass(frozen=True, slots=True)

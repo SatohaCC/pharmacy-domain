@@ -47,17 +47,24 @@ export function StoresContainer({
   const logout = useAuthLogout(() => router.replace("/vendor/login"));
   const expired = useRedirectOnSessionExpiry(session.error);
   const isNonVendorUser = Boolean(session.data && session.data.affiliation_type !== "vendor");
+  const requiresPasswordChange = Boolean(
+    session.data?.affiliation_type === "vendor" && session.data.must_change_password,
+  );
 
   useEffect(() => {
     if (isNonVendorUser) {
       router.replace("/vendor/login");
+      return;
     }
-  }, [isNonVendorUser, router]);
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Fvendor%2Fstores");
+    }
+  }, [isNonVendorUser, requiresPasswordChange, router]);
 
   return (
     <div data-vendor-console {...stylex.props(layout.page)}>
       <div {...stylex.props(layout.container)}>
-        {session.isLoading || expired || isNonVendorUser ? (
+        {session.isLoading || expired || isNonVendorUser || requiresPasswordChange ? (
           <Spinner size="lg" label="認証状態を確認中…" showLabel />
         ) : session.error || !session.data ? (
           <Alert

@@ -267,10 +267,17 @@ test.describe
       await page.goto("/vendor/corporations");
       await page.waitForURL("**/vendor/login");
 
-      // 5. Webで発行したベンダー社員アカウント（vendor_member）でログインし、企業登録ができることを確認。
+      // 5. Webで発行したベンダー社員アカウント（vendor_member）でログインし、初回パスワード変更後に企業登録ができることを確認。
       await page.getByLabel(/メールアドレス/).fill(staffEmail);
       await page.locator('input[name="password"]').fill(generatedPassword);
       await page.getByRole("button", { name: "ログイン" }).click();
+
+      await page.waitForURL("**/change-password**");
+      await expect(page.getByRole("heading", { name: "初回パスワードの変更" })).toBeVisible();
+      await page.locator('input[name="current_password"]').fill(generatedPassword);
+      await page.locator('input[name="new_password"]').fill(`${generatedPassword}New1`);
+      await page.locator('input[name="confirm_password"]').fill(`${generatedPassword}New1`);
+      await page.getByRole("button", { name: "パスワードを変更して続行" }).click();
 
       await page.waitForURL("**/vendor/corporations");
       await expect(
@@ -918,6 +925,14 @@ test.describe
       expect(grant.status()).toBe(204);
 
       await login({ ...tenantLogin, login_id: "schedule-staff" });
+      const changedPw = await request.post("/api/auth/change-password", {
+        headers,
+        data: {
+          current_password: tenantLogin.password,
+          new_password: `${tenantLogin.password}Changed1`,
+        },
+      });
+      expect(changedPw.status()).toBe(200);
       const schedule = `/api/tenant/stores/${storeId}/schedule`;
       const weekly = [{ weekday: 1, intervals: [{ start: "09:00", end: "18:00" }] }];
       const saved = await request.post(schedule, { headers, data: { data: { weekly } } });
@@ -1105,9 +1120,18 @@ test.describe
         ).toBe(200);
       }
 
-      // 3. 店舗0件の一般利用者: 案内＋ログアウト画面
+      const completeForcePasswordChange = async () => {
+        await page.waitForURL("**/change-password**");
+        await page.locator('input[name="current_password"]').fill(password);
+        await page.locator('input[name="new_password"]').fill(`${password}Changed1`);
+        await page.locator('input[name="confirm_password"]').fill(`${password}Changed1`);
+        await page.getByRole("button", { name: "パスワードを変更して続行" }).click();
+      };
+
+      // 3. 店舗0件の一般利用者: 初回PW変更後に案内＋ログアウト画面
       await page.request.post("/api/auth/logout", { headers });
       await loginAsTenant("CORPA1", "route-zero");
+      await completeForcePasswordChange();
       await page.waitForURL("**/tenant");
       await expect(
         page.getByText("利用可能な店舗がありません（管理者に権限設定を依頼してください）"),
@@ -1115,8 +1139,9 @@ test.describe
       await page.getByRole("button", { name: "ログアウト" }).first().click();
       await page.waitForURL("**/login");
 
-      // 4. 店舗1件の店舗管理者: 対象店舗へ自動遷移し、「店舗一覧へ」で一覧へ戻れる
+      // 4. 店舗1件の店舗管理者: 初回PW変更後に対象店舗へ自動遷移し、「店舗一覧へ」で一覧へ戻れる
       await loginAsTenant("CORPA1", "route-one-sa");
+      await completeForcePasswordChange();
       await page.waitForURL(`**/tenant/stores/${store1Id}`);
       await expect(page.getByRole("heading", { name: "遷移店舗1" })).toBeVisible();
       await page.getByRole("link", { name: "店舗一覧へ" }).click();
@@ -1125,8 +1150,9 @@ test.describe
       await page.getByRole("button", { name: "ログアウト" }).click();
       await page.waitForURL("**/login");
 
-      // 5. 店舗2件の一般利用者: 店舗選択一覧を表示し、各店舗へ移動可能
+      // 5. 店舗2件の一般利用者: 初回PW変更後に店舗選択一覧を表示し、各店舗へ移動可能
       await loginAsTenant("CORPA1", "route-two-su");
+      await completeForcePasswordChange();
       await page.waitForURL("**/tenant");
       await expect(page.getByText("遷移店舗1")).toBeVisible();
       await expect(page.getByText("遷移店舗2")).toBeVisible();

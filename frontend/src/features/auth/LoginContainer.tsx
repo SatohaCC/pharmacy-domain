@@ -16,7 +16,11 @@ export function LoginContainer() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const loginMutation = useAuthLogin(() => {
+  const loginMutation = useAuthLogin((session) => {
+    if (session.user.must_change_password) {
+      router.replace("/change-password?next=%2Fvendor%2Fcorporations");
+      return;
+    }
     router.replace("/vendor/corporations");
   });
 
@@ -29,9 +33,13 @@ export function LoginContainer() {
 
   useEffect(() => {
     if (hasVendorSession) {
+      if (currentUserQuery.data?.must_change_password) {
+        router.replace("/change-password?next=%2Fvendor%2Fcorporations");
+        return;
+      }
       router.replace("/vendor/corporations");
     }
-  }, [hasVendorSession, router]);
+  }, [currentUserQuery.data?.must_change_password, hasVendorSession, router]);
 
   if (isCheckingSession || hasVendorSession) {
     return (

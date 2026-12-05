@@ -3,6 +3,37 @@
  */
 
 export interface paths {
+  "/api/auth/change-password": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ChangePasswordRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["AuthSessionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/auth/login": {
     post: {
       requestBody: {
@@ -4169,6 +4200,32 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/reset-password": {
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ResetStaffPasswordRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffView"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/store-schedule-access/{store_id}": {
     put: {
       parameters: {
@@ -4948,11 +5005,16 @@ export interface components {
       email: string | null;
       id: string;
       login_id?: string | null;
+      must_change_password?: boolean;
       roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin">;
       status: "active" | "disabled";
       tenant_id: string | null;
       updated_at: string;
       valid_until?: string | null;
+    };
+    ChangePasswordRequest: {
+      current_password: string;
+      new_password: string;
     };
     CompletePendingDesignation: {
       code: string;
@@ -5424,6 +5486,9 @@ export interface components {
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
+    };
+    ResetStaffPasswordRequest: {
+      password: string;
     };
     ResolvedSettingsView: {
       checklist: Array<string>;

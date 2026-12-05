@@ -6,6 +6,7 @@ import { type AppQueryOptions, useAppQuery } from "@/shared/lib/query/useAppQuer
 import { useRemoveQueries } from "@/shared/lib/query/useRemoveQueries";
 import {
   type AuthLoginPayload,
+  changeAuthPassword,
   createVendorUser,
   fetchCurrentAuthUser,
   fetchVendorUsers,
@@ -13,7 +14,7 @@ import {
   loginAuthUser,
   logoutAuthUser,
 } from "./api";
-import type { VendorAssignableRole } from "./schemas";
+import type { AuthSession, VendorAssignableRole } from "./schemas";
 
 export const authKeys = {
   all: ["auth"] as const,
@@ -49,11 +50,21 @@ export function useClearAuthCache() {
 }
 
 /** 共通ログインを実行する。 */
-export function useAuthLogin(onSuccess?: () => void) {
+export function useAuthLogin(onSuccess?: (session: AuthSession) => void) {
   return useAppMutation({
     mutationFn: (input: AuthLoginPayload) => loginAuthUser(input),
     removeKeys: [authKeys.all],
-    onSuccess: () => onSuccess?.(),
+    onSuccess: (session) => onSuccess?.(session),
+  });
+}
+
+/** 認証済み自身のパスワードを変更する。 */
+export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
+  return useAppMutation({
+    mutationFn: (input: { current_password: string; new_password: string }) =>
+      changeAuthPassword(input),
+    removeKeys: [authKeys.all],
+    onSuccess: (session) => onSuccess?.(session),
   });
 }
 

@@ -147,6 +147,16 @@ export function deactivateStaff(staffId: string) {
   });
 }
 
+export function resetStaffPassword(staffId: string, password: string) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/reset-password", {
+    method: "post",
+    params: { staff_id: staffId },
+    headers: csrf,
+    body: { password },
+    parse: (data) => parseZodResponse(staffSchema, data),
+  });
+}
+
 export function issueInitialTenantAdmin(
   corporationId: string,
   body: components["schemas"]["InitialTenantAdminRequest"],
