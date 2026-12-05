@@ -4,6 +4,7 @@ test("存続状態の初回変更で一覧の再取得中も画面のスクロ�
   const now = "2026-11-26T00:00:00Z";
   const items = Array.from({ length: 12 }, (_, index) => ({
     id: `test-corporation-${index}`,
+    corporation_key: `TEST${String(index).padStart(2, "0")}`,
     category: "corporation",
     name: `検証用企業 ${index + 1}`,
     representative_name: `代表者 ${index + 1}`,
