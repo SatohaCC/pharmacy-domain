@@ -9,6 +9,7 @@ type RoleNameLiteral = Literal[
     "vendor_admin",
     "vendor_member",
     "tenant_admin",
+    "tenant_viewer",
 ]
 type VendorRoleNameLiteral = Literal["vendor_admin", "vendor_member"]
 type UserStatusLiteral = Literal["active", "disabled"]

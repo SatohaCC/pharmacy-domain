@@ -41,8 +41,10 @@ export function TenantHomeContainer() {
   });
 
   const landing = landingQuery.data;
+  const isCorpViewer = Boolean(landing?.is_corporation_viewer);
+  const isCorpScope = Boolean(landing && (landing.is_corporation_admin || isCorpViewer));
   const shouldAutoRedirectSingleStore = Boolean(
-    landing && !landing.is_corporation_admin && landing.stores.length === 1,
+    landing && !isCorpScope && landing.stores.length === 1,
   );
   const singleStoreId = shouldAutoRedirectSingleStore ? landing?.stores[0]?.id : undefined;
 
@@ -80,14 +82,17 @@ export function TenantHomeContainer() {
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
       <header {...stylex.props(s.header)}>
-        <h1>{landing?.is_corporation_admin ? "法人ホーム" : "店舗選択"}</h1>
+        <h1>{isCorpScope ? "法人ホーム" : "店舗選択"}</h1>
         {user && user.affiliation_type === "tenant" && (
           <div {...stylex.props(s.headerActions)}>
-            {landing && (landing.is_corporation_admin || landing.admin_tier === "store_admin") && (
-              <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                スタッフ・権限管理
-              </Link>
-            )}
+            {landing &&
+              (landing.is_corporation_admin ||
+                isCorpViewer ||
+                landing.admin_tier === "store_admin") && (
+                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
+                  スタッフ・権限管理
+                </Link>
+              )}
             <Button
               type="button"
               variant="outlined"
@@ -120,8 +125,11 @@ export function TenantHomeContainer() {
       ) : singleStoreId ? (
         <Spinner size="lg" label="対象店舗へ移動中…" showLabel />
       ) : landing ? (
-        landing.is_corporation_admin ? (
+        isCorpScope ? (
           <>
+            {isCorpViewer && (
+              <Alert tone="info">法人一般者（閲覧専用）として全店舗を閲覧しています。</Alert>
+            )}
             <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
               <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
               <div {...stylex.props(s.headerActions)}>
@@ -130,7 +138,7 @@ export function TenantHomeContainer() {
                 </Link>
               </div>
             </section>
-            {!isLoggingOut && <CareSettingsPanel storeId={null} />}
+            {!isLoggingOut && landing.is_corporation_admin && <CareSettingsPanel storeId={null} />}
             <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
               <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
               {landing.stores.length === 0 ? (

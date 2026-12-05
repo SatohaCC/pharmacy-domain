@@ -11,7 +11,12 @@ from app.application.foundation.errors import ApplicationNotFoundError, Applicat
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import StaffRelationInput, StaffRelationView
 from app.application.staff.ports import StaffRelationsUnitOfWork, StaffRelationsUnitOfWorkFactory
-from app.application.staff.service import _require_admin, _require_staff, _require_vendor
+from app.application.staff.service import (
+    _require_admin,
+    _require_admin_or_viewer,
+    _require_staff,
+    _require_vendor,
+)
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -100,16 +105,23 @@ class StaffRelationsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str, *, vendor: bool = False
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        *,
+        vendor: bool = False,
+        allow_viewer: bool = False,
     ) -> Iterator[tuple[StaffRelationsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = self._recorded_now()
-                actor = (
-                    _require_vendor(uow, actor_id, now)
-                    if vendor
-                    else _require_admin(uow, actor_id, tenant_id, now)
-                )
+                if vendor:
+                    actor = _require_vendor(uow, actor_id, now)
+                elif allow_viewer:
+                    actor = _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                else:
+                    actor = _require_admin(uow, actor_id, tenant_id, now)
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
         except DomainError as exc:
@@ -142,7 +154,9 @@ class StaffRelationsService:
         *,
         vendor: bool,
     ) -> tuple[StaffRelationView, ...]:
-        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (uow, staff, _, _):
+        with self._authorized(
+            actor_id, tenant_id, staff_id, vendor=vendor, allow_viewer=not vendor
+        ) as (uow, staff, _, _):
             cutoff = AwareDatetime(recorded_as_of) if recorded_as_of is not None else None
             return tuple(
                 _view(relation, audit)

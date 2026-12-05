@@ -2561,6 +2561,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/access/accounts/{user_id}/corporation-role": {
+    put: {
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetCorporationRoleRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/access/accounts/{user_id}/job-title": {
     put: {
       parameters: {
@@ -4963,8 +5009,8 @@ export interface components {
       name: string;
       permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
     };
-    AdminRoleSelection: "corporation_admin" | "none";
-    AdminTierLiteral: "corporation_admin" | "store_admin" | "store_user";
+    AdminRoleSelection: "corporation_admin" | "corporation_viewer" | "none";
+    AdminTierLiteral: "corporation_admin" | "corporation_viewer" | "store_admin" | "store_user";
     ApplyJobTitleDefaultsRequest: {
       store_ids?: Array<string>;
       target_user_ids?: Array<string>;
@@ -4980,7 +5026,7 @@ export interface components {
       name: string;
     };
     AuditActionLiteral: "grant" | "revoke";
-    AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "store_admin";
+    AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "corporation_viewer" | "store_admin";
     AuthLoginRequest: {
       corporation_key?: string | null;
       email?: string | null;
@@ -5006,7 +5052,7 @@ export interface components {
       id: string;
       login_id?: string | null;
       must_change_password?: boolean;
-      roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin">;
+      roles: Array<"vendor_admin" | "vendor_member" | "tenant_admin" | "tenant_viewer">;
       status: "active" | "disabled";
       tenant_id: string | null;
       updated_at: string;
@@ -5133,6 +5179,7 @@ export interface components {
       valid_from?: string | null;
       valid_to?: string | null;
     };
+    CorporationRoleLiteral: "corporation_admin" | "corporation_viewer" | "none";
     CorporationStatusChangeRequest: {
       effective_date?: string | null;
       evidence?: string | null;
@@ -5501,6 +5548,9 @@ export interface components {
     };
     SetClosedViewOptionRequest: {
       enabled: boolean;
+    };
+    SetCorporationRoleRequest: {
+      role: components["schemas"]["CorporationRoleLiteral"];
     };
     SettingsInput: {
       checklists: {
@@ -5935,6 +5985,7 @@ export interface components {
       family_name: string | null;
       given_name: string | null;
       is_corporation_admin: boolean;
+      is_corporation_viewer?: boolean;
       job_title_id: string | null;
       job_title_name: string | null;
       login_id: string | null;
@@ -5952,6 +6003,7 @@ export interface components {
       closed_store_view_enabled: boolean;
       id: string;
       is_corporation_admin: boolean;
+      is_corporation_viewer?: boolean;
       is_store_admin: boolean;
       name: string;
       permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
@@ -5960,6 +6012,7 @@ export interface components {
       admin_tier: components["schemas"]["AdminTierLiteral"];
       empty_state_kind: components["schemas"]["LandingEmptyStateKind"];
       is_corporation_admin: boolean;
+      is_corporation_viewer?: boolean;
       recommended_route: string;
       stores: Array<components["schemas"]["AccessibleStoreView"]>;
     };

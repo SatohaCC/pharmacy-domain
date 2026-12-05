@@ -16,6 +16,7 @@ import { TextField } from "@/shared/ui/text-field/TextField";
 import {
   type AppointmentStoreOption,
   deactivateStaff,
+  fetchAccountsAccess,
   fetchAppointmentStores,
   fetchJobTitles,
   fetchMyAccess,
@@ -37,6 +38,7 @@ import { TenantPermissionsPanel } from "./TenantPermissionsPanel";
 
 const ADMIN_ROLE_OPTIONS = [
   { value: "none", label: "一般・店舗管理者（個別権限で指定）" },
+  { value: "corporation_viewer", label: "法人一般者（閲覧専用）" },
   { value: "corporation_admin", label: "法人管理者" },
 ];
 
@@ -105,7 +107,9 @@ function StaffRegistrationForm({
   jobTitles: readonly JobTitle[];
   stores: readonly AppointmentStoreOption[];
 }) {
-  const [adminRole, setAdminRole] = useState<"none" | "corporation_admin">("none");
+  const [adminRole, setAdminRole] = useState<"none" | "corporation_admin" | "corporation_viewer">(
+    "none",
+  );
   const [jobTitleId, setJobTitleId] = useState<string>("");
   const [selectedOps, setSelectedOps] = useState<JobTitleDefaultOperation[]>([]);
   const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
@@ -203,7 +207,13 @@ function StaffRegistrationForm({
         items={ADMIN_ROLE_OPTIONS}
         value={adminRole}
         onValueChange={(val) =>
-          setAdminRole(val === "corporation_admin" ? "corporation_admin" : "none")
+          setAdminRole(
+            val === "corporation_admin"
+              ? "corporation_admin"
+              : val === "corporation_viewer"
+                ? "corporation_viewer"
+                : "none",
+          )
         }
       />
       {jobTitles.length > 0 && (
@@ -378,6 +388,107 @@ function StaffRow({
   );
 }
 
+function CorporationViewerStaffView({ tenantId }: { tenantId: string }) {
+  const list = useAppQuery({
+    queryKey: staffKey(tenantId),
+    queryFn: ({ signal }) => fetchStaff(signal),
+    retry: false,
+  });
+  const jobTitles = useAppQuery({
+    queryKey: ["auth", "access", "job-titles", tenantId],
+    queryFn: ({ signal }) => fetchJobTitles(signal),
+    retry: false,
+  });
+  const accounts = useAppQuery({
+    queryKey: ["auth", "access", "accounts", tenantId, "viewer"],
+    queryFn: ({ signal }) => fetchAccountsAccess(signal),
+    retry: false,
+  });
+
+  return (
+    <>
+      <Alert tone="info">法人一般者（閲覧専用）はスタッフ・権限の変更を行えません。</Alert>
+
+      <section aria-labelledby="viewer-job-titles-heading">
+        <h2 id="viewer-job-titles-heading">職種・既定権限一覧（閲覧専用）</h2>
+        {jobTitles.errorMessage && <Alert tone="error">{jobTitles.errorMessage}</Alert>}
+        {jobTitles.isLoading && <p role="status">職種を読み込み中…</p>}
+        {jobTitles.data && jobTitles.data.length === 0 && <p>登録済みの職種はありません。</p>}
+        {jobTitles.data && jobTitles.data.length > 0 && (
+          <ul {...stylex.props(s.list)}>
+            {jobTitles.data.map((jt) => (
+              <li key={jt.id}>
+                {jt.name}（既定:{" "}
+                {jt.default_operations.length > 0
+                  ? jt.default_operations
+                      .map(
+                        (op) =>
+                          TEMPLATE_OPERATION_OPTIONS.find((opt) => opt.value === op)?.label ?? op,
+                      )
+                      .join("・")
+                  : "なし"}
+                ）
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="viewer-accounts-heading">
+        <h2 id="viewer-accounts-heading">アカウント権限一覧（閲覧専用）</h2>
+        {accounts.errorMessage && <Alert tone="error">{accounts.errorMessage}</Alert>}
+        {accounts.isLoading && <p role="status">権限一覧を読み込み中…</p>}
+        {accounts.data && accounts.data.length === 0 && <p>アカウントがありません。</p>}
+        {accounts.data && accounts.data.length > 0 && (
+          <ul {...stylex.props(s.list)}>
+            {accounts.data.map((acc) => {
+              const fullName =
+                acc.family_name && acc.given_name
+                  ? `${acc.family_name} ${acc.given_name}`
+                  : (acc.login_id ?? acc.user_id);
+              const tierLabel =
+                acc.admin_tier === "corporation_admin"
+                  ? "法人管理者"
+                  : acc.admin_tier === "corporation_viewer"
+                    ? "法人一般者（閲覧専用）"
+                    : acc.admin_tier === "store_admin"
+                      ? "店舗管理者"
+                      : "店舗一般利用者";
+              return (
+                <li key={acc.user_id}>
+                  {fullName}（{tierLabel}
+                  {acc.job_title_name ? `・${acc.job_title_name}` : ""}
+                  {acc.managed_stores.length > 0
+                    ? `・管理店舗: ${acc.managed_stores.map((st) => st.name).join(" / ")}`
+                    : ""}
+                  ）
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="viewer-staff-list-heading">
+        <h2 id="viewer-staff-list-heading">スタッフ一覧（閲覧専用）</h2>
+        {list.errorMessage && <Alert tone="error">{list.errorMessage}</Alert>}
+        {list.isLoading && <p role="status">スタッフを読み込み中…</p>}
+        {list.data && list.data.length === 0 && <p>スタッフは登録されていません。</p>}
+        {list.data && list.data.length > 0 && (
+          <ul {...stylex.props(s.list)}>
+            {list.data.map((staff) => (
+              <li key={staff.id}>
+                {staff.family_name} {staff.given_name}（{staff.active ? "利用中" : "利用停止"}
+                {staff.valid_until ? `・利用終了日: ${staff.valid_until}` : ""}）
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
 function TenantStaff({
   tenantId,
   userId,
@@ -541,6 +652,8 @@ export function StaffWorkspace() {
           <p role="status">権限情報を確認中…</p>
         ) : myAccess.errorMessage ? (
           <Alert tone="error">{myAccess.errorMessage}</Alert>
+        ) : myAccess.data && myAccess.data.admin_tier === "corporation_viewer" ? (
+          <CorporationViewerStaffView tenantId={user.tenant_id} />
         ) : myAccess.data && myAccess.data.admin_tier !== "store_user" ? (
           <TenantStaff
             key={user.id}

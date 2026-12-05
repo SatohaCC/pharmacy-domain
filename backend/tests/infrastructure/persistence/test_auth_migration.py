@@ -348,3 +348,78 @@ def test_migration_0029_to_0030_adds_must_change_password_default_false_and_roun
             assert "token_version" in cols
     finally:
         engine_after.dispose()
+
+
+def test_migration_0030_to_0031_adds_corp_viewer_checks_and_roundtrips(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0030->0031 の CHECK 制約更新と往復マイグレーションを検証する。"""
+    db_path = tmp_path / "migration_0031.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0030_must_change_password")
+    command.upgrade(cfg, "0031_corp_viewer_role")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP01', 'corporation', '法人1', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u1', NULL, 'viewer1', '閲覧者', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, valid_to, "
+                    "revoked_at, granted_by, granted_at) "
+                    "VALUES ('ra-1', 'u1', 'tenant_viewer', 'tenant', 'corp-1', "
+                    "'2026-12-01T00:00:00+00:00', NULL, NULL, NULL, '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO tenant_permission_audit_logs "
+                    "(id, tenant_id, actor_user_id, target_user_id, action, permission, "
+                    "target_scope, store_id, conditions, reason, occurred_at) "
+                    "VALUES ('log-1', 'corp-1', 'u1', 'u1', 'grant', 'corporation_viewer', "
+                    "'corporation', NULL, '{}', 'test', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine.dispose()
+
+    command.downgrade(cfg, "0030_must_change_password")
+    command.upgrade(cfg, "head")
+
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            assert (
+                conn.execute(
+                    sa.text(
+                        "SELECT COUNT(*) FROM auth_role_assignments WHERE role = 'tenant_viewer'"
+                    )
+                ).scalar_one()
+                == 0
+            )
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_after.dispose()

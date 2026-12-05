@@ -300,7 +300,19 @@ class MedicationHistoryService:
     def get_settings(self, actor_id: str, tenant_id: str, store_id: str | None) -> SettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, _):
             store = StoreId.parse(store_id) if store_id is not None else None
-            _require_settings_access(uow, ctx, store)
+            if store is None:
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer):
+                    _require_corp_admin(ctx)
+            elif ctx.is_corp_viewer:
+                record = uow.tenant_access.get_store_access_record(store)
+                if (
+                    record is None
+                    or record.tenant_id != ctx.tenant_id
+                    or _store_access_mode(record) == StoreAccessMode.DENIED
+                ):
+                    raise _deny()
+            else:
+                _require_settings_access(uow, ctx, store)
             return _settings_view(uow, ctx, store)
 
     def set_settings(

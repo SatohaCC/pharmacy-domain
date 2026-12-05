@@ -10,6 +10,7 @@ from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.tenant_access.contracts import (
     ApplyJobTitleDefaultsInput,
     ApplyJobTitleDefaultsResult,
+    CorporationRoleLiteral,
     CreateJobTitleInput,
     DirectPermissionSpec,
     JobTitleDefaultOperationLiteral,
@@ -75,6 +76,14 @@ class SetAccountJobTitleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_title_id: str | None = None
+
+
+class SetCorporationRoleRequest(BaseModel):
+    """法人権限区分（法人管理者・法人一般者・なし）更新リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: CorporationRoleLiteral
 
 
 class DirectPermissionRequest(BaseModel):
@@ -230,6 +239,20 @@ def set_account_job_title(
 ) -> TenantAccountAccessView:
     """アカウントの職種紐付けを更新する（保存済み権限は変更しない）。"""
     return service.set_account_job_title(actor.user_id, _tenant(actor), user_id, body.job_title_id)
+
+
+@router.put(
+    "/accounts/{user_id}/corporation-role",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def set_corporation_role(
+    user_id: str,
+    body: SetCorporationRoleRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """法人管理者が対象アカウントの法人権限区分を更新する。"""
+    return service.set_corporation_role(actor.user_id, _tenant(actor), user_id, body.role)
 
 
 @router.put(

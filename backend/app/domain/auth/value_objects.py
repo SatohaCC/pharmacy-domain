@@ -45,6 +45,7 @@ class RoleName(StrEnum):
     VENDOR_ADMIN = ("vendor_admin", AffiliationType.VENDOR)
     VENDOR_MEMBER = ("vendor_member", AffiliationType.VENDOR)
     TENANT_ADMIN = ("tenant_admin", AffiliationType.TENANT)
+    TENANT_VIEWER = ("tenant_viewer", AffiliationType.TENANT)
 
     def allowed_scope_type(self) -> AffiliationType:
         """このロールを付与可能なスコープ種別を返す。"""

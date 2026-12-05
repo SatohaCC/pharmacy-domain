@@ -10,7 +10,7 @@ from app.application.store.contracts import (
     StoreScheduleData,
 )
 
-type AdminRoleSelection = Literal["corporation_admin", "none"]
+type AdminRoleSelection = Literal["corporation_admin", "corporation_viewer", "none"]
 
 
 @dataclass(frozen=True, slots=True)

@@ -79,11 +79,14 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
             <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
               店舗一覧へ
             </Link>
-            {detail && (detail.is_corporation_admin || detail.is_store_admin) && (
-              <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                スタッフ・権限管理
-              </Link>
-            )}
+            {detail &&
+              (detail.is_corporation_admin ||
+                detail.is_corporation_viewer ||
+                detail.is_store_admin) && (
+                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
+                  スタッフ・権限管理
+                </Link>
+              )}
             <Button
               type="button"
               variant="outlined"
@@ -129,6 +132,7 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
             </Badge>
             {detail.access_mode === "read_only" && <Badge tone="neutral">閲覧専用</Badge>}
             {detail.is_corporation_admin && <Badge tone="neutral">法人管理者</Badge>}
+            {detail.is_corporation_viewer && <Badge tone="neutral">法人一般者（閲覧専用）</Badge>}
             {detail.is_store_admin && <Badge tone="neutral">店舗管理者</Badge>}
           </div>
           {detail.access_mode === "read_only" && (
@@ -146,7 +150,9 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
                     ? detail.can_edit
                       ? "法人管理者として管理可能（業務操作の個別付与なし）"
                       : "閲覧専用（法人管理者であっても編集不可）"
-                    : "個別業務権限なし（店舗管理者管理対象）"}
+                    : detail.is_corporation_viewer
+                      ? "法人一般者（閲覧専用・個別業務操作権限なし）"
+                      : "個別業務権限なし（店舗管理者管理対象）"}
               </p>
             </div>
           </div>

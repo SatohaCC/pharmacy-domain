@@ -18,7 +18,10 @@ from app.application.staff.contracts import (
     StaffView,
 )
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
-from app.application.tenant_access.service import ensure_default_job_titles
+from app.application.tenant_access.service import (
+    ensure_default_job_titles,
+    ensure_not_last_active_corporation_admin,
+)
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.exceptions import DuplicateUserLoginIdError
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
@@ -94,6 +97,25 @@ def _require_admin(uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: Awa
     return actor
 
 
+def _require_admin_or_viewer(
+    uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: AwareDatetime
+) -> User:
+    """所属法人の法人管理者または法人一般者（閲覧専用）であることを検証する。"""
+    actor = uow.users.get_by_id(UserId.parse(actor_id))
+    if (
+        actor is None
+        or not actor.is_active_at(now)
+        or actor.affiliation != AuthScope.tenant(TenantId.parse(tenant_id))
+        or not any(
+            role.role in (RoleName.TENANT_ADMIN, RoleName.TENANT_VIEWER)
+            and role.scope == actor.affiliation
+            for role in uow.role_assignments.list_active_for_user(actor.id, now)
+        )
+    ):
+        raise ApplicationAuthorizationError("所属法人の管理者または閲覧権限が必要です。")
+    return actor
+
+
 def _require_vendor(uow: StaffUnitOfWork, actor_id: str, now: AwareDatetime) -> User:
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     if (
@@ -150,7 +172,7 @@ class StaffService:
         """法人内のスタッフを取得する。"""
         try:
             with self._uow() as uow:
-                _require_admin(uow, actor_id, tenant_id, AwareDatetime(self._clock.now()))
+                _require_admin_or_viewer(uow, actor_id, tenant_id, AwareDatetime(self._clock.now()))
                 items = uow.staff.list_for(CorporationId.parse(tenant_id))
                 users = uow.users.list_by_ids([item.user_id for item in items])
                 return tuple(_view(item, users.get(item.user_id)) for item in items)
@@ -232,6 +254,21 @@ class StaffService:
                 for sid in managed_store_ids:
                     if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant_id, sid):
                         raise ApplicationNotFoundError("指定された店舗が見つかりません。")
+                if (
+                    source == "tenant"
+                    and data.admin_role == "corporation_viewer"
+                    and (
+                        managed_store_ids
+                        or any(
+                            spec.operation == TenantOperation.STORE_SETTINGS_MANAGE.value
+                            for spec in data.initial_permissions
+                        )
+                    )
+                ):
+                    raise ApplicationValidationError(
+                        "法人一般者（閲覧専用）には店舗管理者権限・店舗設定変更権限を付与できません。",
+                        code="INVALID_PERMISSION_TARGET",
+                    )
 
                 user = User.create_tenant_user(
                     actor_id=actor.id,
@@ -283,6 +320,32 @@ class StaffService:
                             reason="bootstrap_admin"
                             if source == "bootstrap"
                             else "staff_registration",
+                            occurred_at=now,
+                        )
+                    )
+                elif source == "tenant" and data.admin_role == "corporation_viewer":
+                    assignment = RoleAssignment.grant_to_user(
+                        assignment_id=RoleAssignmentId(self._ids.new_id()),
+                        user=user,
+                        role=RoleName.TENANT_VIEWER,
+                        scope=user.affiliation,
+                        valid_from=now,
+                        valid_to=None,
+                        granted_at=now,
+                        granted_by=actor.id,
+                    )
+                    uow.role_assignments.add(assignment)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.GRANT,
+                            permission="corporation_viewer",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="staff_registration",
                             occurred_at=now,
                         )
                     )
@@ -391,16 +454,13 @@ class StaffService:
                         role.role == RoleName.TENANT_ADMIN and role.scope == user.affiliation
                         for role in target_roles
                     ):
-                        admin_ids = uow.role_assignments.list_active_user_ids_for_role(
-                            RoleName.TENANT_ADMIN, user.affiliation, now
+                        ensure_not_last_active_corporation_admin(
+                            uow,
+                            TenantId.parse(tenant_id),
+                            user.id,
+                            now,
+                            message="最後の有効な法人管理者を期限切れにすることはできません。",
                         )
-                        other_ids = [uid for uid in admin_ids if uid != user.id]
-                        other_users = uow.users.list_by_ids(other_ids)
-                        if not any(other.is_active_at(now) for other in other_users.values()):
-                            raise ApplicationConflictError(
-                                "最後の有効な法人管理者を期限切れにすることはできません。",
-                                code="LAST_CORPORATION_ADMIN_PROTECTED",
-                            )
                 updated = staff.change_profile(family, given, contact)
                 user.display_name = _display_name(family, given)
                 user.updated_at = now
@@ -422,6 +482,24 @@ class StaffService:
             with self._uow() as uow:
                 actor = _require_admin(uow, actor_id, tenant_id, now)
                 staff, user = _require_staff(uow, tenant_id, staff_id)
+                parsed_tenant_id = TenantId.parse(tenant_id)
+                active_roles = uow.role_assignments.list_active_for_user(user.id, now)
+                has_corp_admin = any(
+                    role.role == RoleName.TENANT_ADMIN and role.scope == user.affiliation
+                    for role in active_roles
+                )
+                has_corp_viewer = any(
+                    role.role == RoleName.TENANT_VIEWER and role.scope == user.affiliation
+                    for role in active_roles
+                )
+                if has_corp_admin and staff.active:
+                    ensure_not_last_active_corporation_admin(
+                        uow,
+                        parsed_tenant_id,
+                        user.id,
+                        now,
+                        message="最後の有効な法人管理者は利用停止できません。",
+                    )
                 if actor.id == user.id:
                     raise ApplicationConflictError("自分のスタッフアカウントは利用停止できません。")
                 if not staff.active:
@@ -429,9 +507,7 @@ class StaffService:
                 inactive = staff.deactivate()
                 user.disable(now)
                 uow.users.save(user)
-                parsed_tenant_id = TenantId.parse(tenant_id)
-                active_roles = uow.role_assignments.list_active_for_user(user.id, now)
-                if any(role.role == RoleName.TENANT_ADMIN for role in active_roles):
+                if has_corp_admin:
                     uow.tenant_access.add_audit_log(
                         PermissionAuditLog(
                             id=PermissionAuditLogId(self._ids.new_id()),
@@ -440,6 +516,21 @@ class StaffService:
                             target_user_id=user.id,
                             action=AuditAction.REVOKE,
                             permission="corporation_admin",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="staff_deactivation",
+                            occurred_at=now,
+                        )
+                    )
+                if has_corp_viewer:
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant_id,
+                            actor_user_id=actor.id,
+                            target_user_id=user.id,
+                            action=AuditAction.REVOKE,
+                            permission="corporation_viewer",
                             target_scope=PermissionTargetScope.CORPORATION,
                             store_id=None,
                             reason="staff_deactivation",

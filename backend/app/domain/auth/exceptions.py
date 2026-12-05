@@ -57,3 +57,9 @@ class RefreshSessionInvalidError(DomainAuthenticationError):
     """リフレッシュセッションが無効・失効済み・期限切れの場合の例外。"""
 
     default_code: ClassVar[str] = "REFRESH_TOKEN_INVALID"
+
+
+class LastCorporationAdminProtectedError(DomainConflictError):
+    """最後の有効な法人管理者を剥奪・降格・停止しようとした場合の例外。"""
+
+    default_code: ClassVar[str] = "LAST_CORPORATION_ADMIN_PROTECTED"

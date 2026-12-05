@@ -1,10 +1,12 @@
 """共通認証コンテキストのエンティティと不変条件（1 ユーザー 1 所属 + スコープ付きロール）。"""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta, timezone
 
 from app.domain.auth.exceptions import (
     InvalidCredentialsError,
+    LastCorporationAdminProtectedError,
     ScopeViolationError,
 )
 from app.domain.auth.identifiers import (
@@ -349,3 +351,14 @@ class RefreshSession:
         """セッションを即時失効させる。"""
         if self.revoked_at is None:
             self.revoked_at = now
+
+
+def ensure_other_active_corporation_admin_exists(
+    other_admins: Sequence[User],
+    *,
+    as_of: AwareDatetime,
+    message: str = "最後の有効な法人管理者は変更・停止できません。",
+) -> None:
+    """対象以外に指定時点で有効かつ期限内の法人管理者が1名以上存在することを検証する。"""
+    if not any(admin.is_active_at(as_of) for admin in other_admins):
+        raise LastCorporationAdminProtectedError(message)

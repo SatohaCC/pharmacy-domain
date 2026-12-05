@@ -205,10 +205,10 @@ class PermissionAuditLog:
                 "監査対象の権限種別が不正です。",
                 code="INVALID_PERMISSION_TARGET",
             )
-        if self.permission == "corporation_admin":
+        if self.permission in ("corporation_admin", "corporation_viewer"):
             if self.target_scope != PermissionTargetScope.CORPORATION or self.store_id is not None:
                 raise InvalidPermissionTargetError(
-                    "法人管理者権限の監査範囲が不正です。",
+                    "法人管理者・法人一般者権限の監査範囲が不正です。",
                     code="INVALID_PERMISSION_TARGET",
                 )
         elif self.permission == "store_admin":

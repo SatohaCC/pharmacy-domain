@@ -72,16 +72,19 @@ export function TenantStoreListContainer() {
         <h1>店舗一覧</h1>
         {user && user.affiliation_type === "tenant" && (
           <div {...stylex.props(s.headerActions)}>
-            {landing?.is_corporation_admin && (
+            {(landing?.is_corporation_admin || landing?.is_corporation_viewer) && (
               <Link href="/tenant" {...stylex.props(s.navLink)}>
                 法人ホームへ
               </Link>
             )}
-            {landing && (landing.is_corporation_admin || landing.admin_tier === "store_admin") && (
-              <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                スタッフ・権限管理
-              </Link>
-            )}
+            {landing &&
+              (landing.is_corporation_admin ||
+                landing.is_corporation_viewer ||
+                landing.admin_tier === "store_admin") && (
+                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
+                  スタッフ・権限管理
+                </Link>
+              )}
             <Button
               type="button"
               variant="outlined"
@@ -115,7 +118,7 @@ export function TenantStoreListContainer() {
         landing.stores.length === 0 ? (
           <section aria-label="利用可能店舗なし" {...stylex.props(s.emptyBox)}>
             <Alert tone="info">
-              {landing.is_corporation_admin
+              {landing.is_corporation_admin || landing.is_corporation_viewer
                 ? "利用可能な店舗はありません。"
                 : "利用可能な店舗がありません（管理者に権限設定を依頼してください）"}
             </Alert>

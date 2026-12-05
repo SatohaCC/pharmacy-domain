@@ -73,8 +73,9 @@ const tenantAccountAccessSchema = z.object({
   family_name: z.string().nullable(),
   given_name: z.string().nullable(),
   active: z.boolean(),
-  admin_tier: z.enum(["corporation_admin", "store_admin", "store_user"]),
+  admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
   is_corporation_admin: z.boolean(),
+  is_corporation_viewer: z.boolean().optional(),
   managed_store_ids: z.array(z.string()),
   managed_stores: z.array(managedStoreSummarySchema),
   job_title_id: z.string().nullable(),
@@ -95,6 +96,7 @@ const permissionAuditLogSchema = z.object({
     "store_settings_manage",
     "personal_settings_manage",
     "corporation_admin",
+    "corporation_viewer",
     "store_admin",
   ]),
   target_scope: z.enum(["corporation", "store", "self"]),
@@ -154,6 +156,19 @@ export function resetStaffPassword(staffId: string, password: string) {
     headers: csrf,
     body: { password },
     parse: (data) => parseZodResponse(staffSchema, data),
+  });
+}
+
+export function setCorporationRole(
+  userId: string,
+  role: "corporation_admin" | "corporation_viewer" | "none",
+) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}/corporation-role", {
+    method: "put",
+    params: { user_id: userId },
+    headers: csrf,
+    body: { role },
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
 }
 

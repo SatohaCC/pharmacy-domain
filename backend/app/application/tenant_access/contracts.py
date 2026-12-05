@@ -20,7 +20,10 @@ type JobTitleDefaultOperationLiteral = Literal[
 ]
 
 type PermissionTargetScopeLiteral = Literal["corporation", "store", "self"]
-type AdminTierLiteral = Literal["corporation_admin", "store_admin", "store_user"]
+type AdminTierLiteral = Literal[
+    "corporation_admin", "corporation_viewer", "store_admin", "store_user"
+]
+type CorporationRoleLiteral = Literal["corporation_admin", "corporation_viewer", "none"]
 type AuditActionLiteral = Literal["grant", "revoke"]
 type AuditPermissionLiteral = Literal[
     "medication_history_read",
@@ -29,6 +32,7 @@ type AuditPermissionLiteral = Literal[
     "store_settings_manage",
     "personal_settings_manage",
     "corporation_admin",
+    "corporation_viewer",
     "store_admin",
 ]
 type StoreBusinessStatusLiteral = Literal[
@@ -138,6 +142,7 @@ class TenantAccountAccessView:
     job_title_id: str | None
     job_title_name: str | None
     permissions: tuple[DirectPermissionView, ...]
+    is_corporation_viewer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +212,7 @@ class TenantStoresLandingView:
     stores: tuple[AccessibleStoreView, ...]
     recommended_route: str
     empty_state_kind: LandingEmptyStateKind
+    is_corporation_viewer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +228,7 @@ class TenantStoreDetailView:
     is_corporation_admin: bool
     is_store_admin: bool
     permissions: tuple[TenantOperationLiteral, ...]
+    is_corporation_viewer: bool = False
 
 
 class TenantAccessPort(Protocol):
@@ -257,6 +264,10 @@ class TenantAccessPort(Protocol):
 
     def set_account_job_title(
         self, actor_id: str, tenant_id: str, target_user_id: str, job_title_id: str | None
+    ) -> TenantAccountAccessView: ...
+
+    def set_corporation_role(
+        self, actor_id: str, tenant_id: str, target_user_id: str, role: CorporationRoleLiteral
     ) -> TenantAccountAccessView: ...
 
     def grant_store_admin(

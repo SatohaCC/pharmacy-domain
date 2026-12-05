@@ -10,7 +10,11 @@ from app.application.foundation.errors import ApplicationNotFoundError, Applicat
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import QualificationInput, QualificationView
 from app.application.staff.ports import StaffQualificationsFactory, StaffQualificationsUnitOfWork
-from app.application.staff.service import _require_admin, _require_staff
+from app.application.staff.service import (
+    _require_admin,
+    _require_admin_or_viewer,
+    _require_staff,
+)
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -45,12 +49,16 @@ class StaffQualificationsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str
+        self, actor_id: str, tenant_id: str, staff_id: str, *, allow_viewer: bool = False
     ) -> Iterator[tuple[StaffQualificationsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
-                actor = _require_admin(uow, actor_id, tenant_id, now)
+                actor = (
+                    _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                    if allow_viewer
+                    else _require_admin(uow, actor_id, tenant_id, now)
+                )
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
         except DomainError as exc:
@@ -65,7 +73,12 @@ class StaffQualificationsService:
         recorded_as_of: datetime | None,
     ) -> tuple[QualificationView, ...]:
         """指定時点に有効な資格を返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
             cutoff = None
             if recorded_as_of is not None:
                 try:
