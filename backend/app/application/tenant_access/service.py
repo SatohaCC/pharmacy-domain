@@ -109,6 +109,31 @@ class _ActorContext:
     admin_tier: AdminTier
 
 
+def _resolve_vendor_actor(
+    uow: StaffUnitOfWork,
+    actor_id: str,
+    corporation_id: str,
+    now: AwareDatetime,
+) -> tuple[User, TenantId]:
+    parsed_actor = UserId.parse(actor_id)
+    actor = uow.users.get_by_id(parsed_actor)
+    if (
+        actor is None
+        or not actor.is_active_at(now)
+        or actor.affiliation != AuthScope.vendor()
+        or not any(
+            role.role in (RoleName.VENDOR_ADMIN, RoleName.VENDOR_MEMBER)
+            and role.scope == actor.affiliation
+            for role in uow.role_assignments.list_active_for_user(actor.id, now)
+        )
+    ):
+        raise ApplicationAuthorizationError("ベンダーユーザー権限が必要です。")
+    parsed_tenant = TenantId.parse(corporation_id)
+    if uow.staff.corporation_status(CorporationId(parsed_tenant.value)) is None:
+        raise ApplicationNotFoundError("対象法人が見つかりません。")
+    return actor, parsed_tenant
+
+
 def ensure_not_last_active_corporation_admin(
     uow: StaffUnitOfWork,
     tenant_id: TenantId,
@@ -781,18 +806,22 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def list_job_titles(self, actor_id: str, tenant_id: str) -> tuple[JobTitleView, ...]:
-        """法人の職種と既定権限テンプレート一覧を返す（初期未登録時は冪等作成）。"""
+    def _list_job_titles(
+        self, actor_id: str, tenant_id: str, *, as_vendor: bool
+    ) -> tuple[JobTitleView, ...]:
         try:
             now = AwareDatetime(self._clock.now())
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_management_reader(ctx)
-                if ctx.is_corp_viewer:
-                    titles = uow.tenant_access.list_job_titles(parsed_tenant)
-                    return tuple(_to_job_title_view(title) for title in titles)
+                if as_vendor:
+                    _, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_management_reader(ctx)
+                    if ctx.is_corp_viewer:
+                        titles = uow.tenant_access.list_job_titles(parsed_tenant)
+                        return tuple(_to_job_title_view(title) for title in titles)
                 titles = ensure_default_job_titles(
                     uow, tenant_id=parsed_tenant, ids=self._ids, now=now
                 )
@@ -801,19 +830,26 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def create_job_title(
-        self, actor_id: str, tenant_id: str, input_data: CreateJobTitleInput
+    def _create_job_title(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        input_data: CreateJobTitleInput,
+        *,
+        as_vendor: bool,
     ) -> JobTitleView:
-        """法人管理者が自法人の新規職種と既定権限を作成する。"""
         try:
             now = AwareDatetime(self._clock.now())
             name = JobTitleName.parse(input_data.name)
             operations = _parse_template_operations(input_data.default_operations)
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_admin(ctx)
+                if as_vendor:
+                    _, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_corp_admin(ctx)
                 ensure_default_job_titles(uow, tenant_id=parsed_tenant, ids=self._ids, now=now)
                 title = JobTitle(
                     id=JobTitleId(self._ids.new_id()),
@@ -830,20 +866,28 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def update_job_title(
-        self, actor_id: str, tenant_id: str, job_title_id: str, input_data: UpdateJobTitleInput
+    def _update_job_title(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        job_title_id: str,
+        input_data: UpdateJobTitleInput,
+        *,
+        as_vendor: bool,
     ) -> JobTitleView:
-        """職種名と既定権限を更新する（既存アカウントの保存済み権限は維持する）。"""
         try:
             now = AwareDatetime(self._clock.now())
             parsed_job_title_id = JobTitleId.parse(job_title_id)
             name = JobTitleName.parse(input_data.name)
             operations = _parse_template_operations(input_data.default_operations)
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_admin(ctx)
+                if as_vendor:
+                    _, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_corp_admin(ctx)
                 title = uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id)
                 if title is None:
                     raise ApplicationNotFoundError("指定された職種が見つかりません。")
@@ -854,22 +898,28 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def apply_job_title_defaults(
+    def _apply_job_title_defaults(
         self,
         actor_id: str,
         tenant_id: str,
         job_title_id: str,
         input_data: ApplyJobTitleDefaultsInput,
+        *,
+        as_vendor: bool,
     ) -> ApplyJobTitleDefaultsResult:
-        """職種の現在の既定権限を、指定または該当する既存アカウントへ明示的に反映する。"""
         try:
             now = AwareDatetime(self._clock.now())
             parsed_job_title_id = JobTitleId.parse(job_title_id)
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_admin(ctx)
+                if as_vendor:
+                    actor, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                    actor_user_id = actor.id
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_corp_admin(ctx)
+                    actor_user_id = ctx.user.id
                 title = uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id)
                 if title is None:
                     raise ApplicationNotFoundError("指定された職種が見つかりません。")
@@ -965,7 +1015,7 @@ class TenantAccessService:
                                     )
                                 if self._grant_permission_internal(
                                     uow,
-                                    actor_id=ctx.user.id,
+                                    actor_id=actor_user_id,
                                     tenant_id=parsed_tenant,
                                     target_user=target,
                                     operation=op,
@@ -979,7 +1029,7 @@ class TenantAccessService:
                                     user_changed = True
                             elif self._revoke_permission_internal(
                                 uow,
-                                actor_id=ctx.user.id,
+                                actor_id=actor_user_id,
                                 tenant_id=parsed_tenant,
                                 target_user_id=target.id,
                                 operation=op,
@@ -994,7 +1044,7 @@ class TenantAccessService:
                     if self_op in desired_ops:
                         if self._grant_permission_internal(
                             uow,
-                            actor_id=ctx.user.id,
+                            actor_id=actor_user_id,
                             tenant_id=parsed_tenant,
                             target_user=target,
                             operation=self_op,
@@ -1008,7 +1058,7 @@ class TenantAccessService:
                             user_changed = True
                     elif self._revoke_permission_internal(
                         uow,
-                        actor_id=ctx.user.id,
+                        actor_id=actor_user_id,
                         tenant_id=parsed_tenant,
                         target_user_id=target.id,
                         operation=self_op,
@@ -1031,6 +1081,72 @@ class TenantAccessService:
                 )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+    def list_job_titles(self, actor_id: str, tenant_id: str) -> tuple[JobTitleView, ...]:
+        """法人の職種と既定権限テンプレート一覧を返す（初期未登録時は冪等作成）。"""
+        return self._list_job_titles(actor_id, tenant_id, as_vendor=False)
+
+    def create_job_title(
+        self, actor_id: str, tenant_id: str, input_data: CreateJobTitleInput
+    ) -> JobTitleView:
+        """法人管理者が自法人の新規職種と既定権限を作成する。"""
+        return self._create_job_title(actor_id, tenant_id, input_data, as_vendor=False)
+
+    def update_job_title(
+        self, actor_id: str, tenant_id: str, job_title_id: str, input_data: UpdateJobTitleInput
+    ) -> JobTitleView:
+        """職種名と既定権限を更新する（既存アカウントの保存済み権限は維持する）。"""
+        return self._update_job_title(
+            actor_id, tenant_id, job_title_id, input_data, as_vendor=False
+        )
+
+    def apply_job_title_defaults(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        job_title_id: str,
+        input_data: ApplyJobTitleDefaultsInput,
+    ) -> ApplyJobTitleDefaultsResult:
+        """職種の現在の既定権限を、指定または該当する既存アカウントへ明示的に反映する。"""
+        return self._apply_job_title_defaults(
+            actor_id, tenant_id, job_title_id, input_data, as_vendor=False
+        )
+
+    def list_vendor_job_titles(
+        self, actor_id: str, corporation_id: str
+    ) -> tuple[JobTitleView, ...]:
+        """ベンダー向けに対象法人の職種と既定権限テンプレート一覧を返す。"""
+        return self._list_job_titles(actor_id, corporation_id, as_vendor=True)
+
+    def create_vendor_job_title(
+        self, actor_id: str, corporation_id: str, input_data: CreateJobTitleInput
+    ) -> JobTitleView:
+        """ベンダーが対象法人の新規職種と既定権限を作成する。"""
+        return self._create_job_title(actor_id, corporation_id, input_data, as_vendor=True)
+
+    def update_vendor_job_title(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        job_title_id: str,
+        input_data: UpdateJobTitleInput,
+    ) -> JobTitleView:
+        """ベンダーが対象法人の職種名と既定権限を更新する。"""
+        return self._update_job_title(
+            actor_id, corporation_id, job_title_id, input_data, as_vendor=True
+        )
+
+    def apply_vendor_job_title_defaults(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        job_title_id: str,
+        input_data: ApplyJobTitleDefaultsInput,
+    ) -> ApplyJobTitleDefaultsResult:
+        """ベンダーが対象法人の職種既定権限を既存アカウントへ明示的に反映する。"""
+        return self._apply_job_title_defaults(
+            actor_id, corporation_id, job_title_id, input_data, as_vendor=True
+        )
 
     def list_accounts_access(
         self, actor_id: str, tenant_id: str
@@ -1094,21 +1210,25 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def get_account_access(
-        self, actor_id: str, tenant_id: str, target_user_id: str
+    def _get_account_access(
+        self, actor_id: str, tenant_id: str, target_user_id: str, *, as_vendor: bool
     ) -> TenantAccountAccessView:
-        """対象アカウントの現在の職種・管理者区分・操作権限を返す。"""
         try:
             now = AwareDatetime(self._clock.now())
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_management_reader(ctx)
+                if as_vendor:
+                    _, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    visible_filter: frozenset[str] | None = None
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_management_reader(ctx)
+                    visible_filter = (
+                        None if (ctx.is_corp_admin or ctx.is_corp_viewer) else ctx.managed_store_ids
+                    )
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
-                visible_filter = (
-                    None if (ctx.is_corp_admin or ctx.is_corp_viewer) else ctx.managed_store_ids
-                )
                 return self._assemble_single_account(
                     uow,
                     tenant_id=parsed_tenant,
@@ -1120,25 +1240,36 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def set_account_job_title(
-        self, actor_id: str, tenant_id: str, target_user_id: str, job_title_id: str | None
+    def _set_account_job_title(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        target_user_id: str,
+        job_title_id: str | None,
+        *,
+        as_vendor: bool,
     ) -> TenantAccountAccessView:
-        """アカウントの職種紐付けを更新する（保存済み権限は変更しない）。"""
         try:
             now = AwareDatetime(self._clock.now())
             parsed_job_title_id = JobTitleId.parse(job_title_id) if job_title_id else None
             with self._uow() as uow:
-                parsed_tenant = TenantId.parse(tenant_id)
-                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_admin(ctx)
+                if as_vendor:
+                    actor, parsed_tenant = _resolve_vendor_actor(uow, actor_id, tenant_id, now)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    actor_user_id = actor.id
+                else:
+                    parsed_tenant = TenantId.parse(tenant_id)
+                    store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    _require_corp_admin(ctx)
+                    actor_user_id = ctx.user.id
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
                 if parsed_job_title_id is not None and (
                     uow.tenant_access.get_job_title(parsed_tenant, parsed_job_title_id) is None
                 ):
                     raise ApplicationNotFoundError("指定された職種が見つかりません。")
                 uow.tenant_access.set_account_job_title(
-                    parsed_tenant, target.id, parsed_job_title_id, ctx.user.id, now
+                    parsed_tenant, target.id, parsed_job_title_id, actor_user_id, now
                 )
                 uow.commit()
                 return self._assemble_single_account(
@@ -1151,6 +1282,34 @@ class TenantAccessService:
                 )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+    def get_account_access(
+        self, actor_id: str, tenant_id: str, target_user_id: str
+    ) -> TenantAccountAccessView:
+        """対象アカウントの現在の職種・管理者区分・操作権限を返す。"""
+        return self._get_account_access(actor_id, tenant_id, target_user_id, as_vendor=False)
+
+    def set_account_job_title(
+        self, actor_id: str, tenant_id: str, target_user_id: str, job_title_id: str | None
+    ) -> TenantAccountAccessView:
+        """アカウントの職種紐付けを更新する（保存済み権限は変更しない）。"""
+        return self._set_account_job_title(
+            actor_id, tenant_id, target_user_id, job_title_id, as_vendor=False
+        )
+
+    def get_vendor_account_access(
+        self, actor_id: str, corporation_id: str, target_user_id: str
+    ) -> TenantAccountAccessView:
+        """ベンダー向けに対象アカウントの職種・管理者区分・操作権限を返す。"""
+        return self._get_account_access(actor_id, corporation_id, target_user_id, as_vendor=True)
+
+    def set_vendor_account_job_title(
+        self, actor_id: str, corporation_id: str, target_user_id: str, job_title_id: str | None
+    ) -> TenantAccountAccessView:
+        """ベンダーが対象アカウントの職種紐付けを更新する。"""
+        return self._set_account_job_title(
+            actor_id, corporation_id, target_user_id, job_title_id, as_vendor=True
+        )
 
     def grant_store_admin(
         self, actor_id: str, tenant_id: str, target_user_id: str, store_id: str

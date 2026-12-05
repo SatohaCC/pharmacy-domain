@@ -242,6 +242,24 @@ class StaffQualificationsPort(Protocol):
         data: QualificationInput,
     ) -> QualificationView: ...
 
+    def list_vendor_qualifications(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+    ) -> tuple[QualificationView, ...]: ...
+
+    def save_vendor_qualification(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        qualification_id: str | None,
+        data: QualificationInput,
+    ) -> QualificationView: ...
+
 
 class StaffSchedulePort(Protocol):
     """店舗単位の営業時間権限と改訂を扱う。"""
@@ -510,6 +528,36 @@ class StatutoryPostPort(Protocol):
         self,
         actor_id: str,
         tenant_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        *,
+        store_id: str | None = None,
+    ) -> None: ...
+
+    def list_vendor_posts(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        *,
+        post_type: StatutoryPostTypeLiteral | None = None,
+        include_history: bool = False,
+    ) -> tuple[StatutoryPostAssignmentView, ...]: ...
+
+    def get_vendor_security_officer(
+        self, actor_id: str, corporation_id: str
+    ) -> StatutoryPostAssignmentView | None: ...
+
+    def assign_vendor_post(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        input_data: AssignStatutoryPostInput,
+    ) -> StatutoryPostAssignmentView: ...
+
+    def clear_vendor_post(
+        self,
+        actor_id: str,
+        corporation_id: str,
         post_type: StatutoryPostTypeLiteral,
         *,
         store_id: str | None = None,

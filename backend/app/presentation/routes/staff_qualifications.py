@@ -14,7 +14,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant
+from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant, _Vendor
 
 
 class QualificationRequest(BaseModel):
@@ -45,6 +45,57 @@ router = APIRouter(
     tags=["staff"],
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
+vendor_router = APIRouter(
+    prefix="/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_router.get("")
+def list_vendor_qualifications(
+    corporation_id: str,
+    staff_id: str,
+    actor: _Vendor,
+    service: _Service,
+    as_of: date,
+    recorded_as_of: AwareDatetime | None = None,
+) -> tuple[QualificationView, ...]:
+    """ベンダーが対象法人のスタッフ資格を有効日・記録日時で照会する。"""
+    return service.list_vendor_qualifications(
+        actor.user_id, corporation_id, staff_id, as_of, recorded_as_of
+    )
+
+
+@vendor_router.post(
+    "", status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_csrf_origin)]
+)
+def register_vendor_qualification(
+    corporation_id: str,
+    staff_id: str,
+    actor: _Vendor,
+    service: _Service,
+    body: QualificationRequest,
+) -> QualificationView:
+    """ベンダーが対象法人のスタッフに資格を登録する。"""
+    return service.save_vendor_qualification(
+        actor.user_id, corporation_id, staff_id, None, body.to_input()
+    )
+
+
+@vendor_router.put("/{qualification_id}", dependencies=[Depends(verify_csrf_origin)])
+def correct_vendor_qualification(
+    corporation_id: str,
+    staff_id: str,
+    qualification_id: str,
+    actor: _Vendor,
+    service: _Service,
+    body: QualificationRequest,
+) -> QualificationView:
+    """ベンダーが対象法人のスタッフ資格情報の訂正を追記する。"""
+    return service.save_vendor_qualification(
+        actor.user_id, corporation_id, staff_id, qualification_id, body.to_input()
+    )
 
 
 @router.get("")

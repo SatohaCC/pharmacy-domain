@@ -17,8 +17,9 @@ from app.application.staff.contracts import (
     StatutoryPostTypeLiteral,
 )
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
-from app.application.staff.service import _require_admin, _require_staff
+from app.application.staff.service import _require_admin, _require_staff, _require_vendor
 from app.application.tenant_access.service import _resolve_actor
+from app.domain.auth.entities import User
 from app.domain.auth.identifiers import TenantId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
@@ -72,6 +73,16 @@ def _require_reader(
     return parsed_tenant
 
 
+def _require_vendor_target(
+    uow: StaffUnitOfWork, actor_id: str, corporation_id: str, now: AwareDatetime
+) -> tuple[User, TenantId]:
+    actor = _require_vendor(uow, actor_id, now)
+    parsed_tenant = TenantId.parse(corporation_id)
+    if uow.staff.corporation_status(CorporationId(parsed_tenant.value)) is None:
+        raise ApplicationNotFoundError("対象法人が見つかりません。")
+    return actor, parsed_tenant
+
+
 class StatutoryPostService:
     """法人・店舗単位の法定・責任者ポストの任命・交代・照会を管理する。"""
 
@@ -80,20 +91,23 @@ class StatutoryPostService:
         self._clock = clock
         self._ids = ids
 
-    def list_posts(
+    def _list_posts(
         self,
         actor_id: str,
         tenant_id: str,
         *,
-        post_type: StatutoryPostTypeLiteral | None = None,
-        include_history: bool = False,
+        post_type: StatutoryPostTypeLiteral | None,
+        include_history: bool,
+        as_vendor: bool,
     ) -> tuple[StatutoryPostAssignmentView, ...]:
-        """自法人の法定・責任者ポスト就任一覧を返す。"""
         try:
             now = AwareDatetime(self._clock.now())
             parsed_type = StatutoryPostType(post_type) if post_type is not None else None
             with self._uow() as uow:
-                parsed_tenant = _require_reader(uow, actor_id, tenant_id, now)
+                if as_vendor:
+                    _, parsed_tenant = _require_vendor_target(uow, actor_id, tenant_id, now)
+                else:
+                    parsed_tenant = _require_reader(uow, actor_id, tenant_id, now)
                 records = uow.statutory_posts.list_for_tenant(
                     parsed_tenant,
                     post_type=parsed_type,
@@ -106,14 +120,16 @@ class StatutoryPostService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def get_security_officer(
-        self, actor_id: str, tenant_id: str
+    def _get_security_officer(
+        self, actor_id: str, tenant_id: str, *, as_vendor: bool
     ) -> StatutoryPostAssignmentView | None:
-        """現在の情報セキュリティ責任者（未設定時は None）を返す。"""
         try:
             now = AwareDatetime(self._clock.now())
             with self._uow() as uow:
-                parsed_tenant = _require_reader(uow, actor_id, tenant_id, now)
+                if as_vendor:
+                    _, parsed_tenant = _require_vendor_target(uow, actor_id, tenant_id, now)
+                else:
+                    parsed_tenant = _require_reader(uow, actor_id, tenant_id, now)
                 current = uow.statutory_posts.get_active(
                     parsed_tenant,
                     StatutoryPostType.SECURITY_OFFICER,
@@ -128,14 +144,15 @@ class StatutoryPostService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def assign_post(
+    def _assign_post(
         self,
         actor_id: str,
         tenant_id: str,
         post_type: StatutoryPostTypeLiteral,
         input_data: AssignStatutoryPostInput,
+        *,
+        as_vendor: bool,
     ) -> StatutoryPostAssignmentView:
-        """法人管理者が法定・責任者ポストを設定または交代する。"""
         try:
             now = AwareDatetime(self._clock.now())
             today = now.value.astimezone(JAPAN_TIME).date()
@@ -150,8 +167,11 @@ class StatutoryPostService:
                 )
 
             with self._uow() as uow:
-                actor = _require_admin(uow, actor_id, tenant_id, now)
-                parsed_tenant = TenantId.parse(tenant_id)
+                if as_vendor:
+                    actor, parsed_tenant = _require_vendor_target(uow, actor_id, tenant_id, now)
+                else:
+                    actor = _require_admin(uow, actor_id, tenant_id, now)
+                    parsed_tenant = TenantId.parse(tenant_id)
                 if store_id is not None and not uow.tenant_access.store_belongs_to_tenant(
                     parsed_tenant, store_id
                 ):
@@ -198,15 +218,15 @@ class StatutoryPostService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def clear_post(
+    def _clear_post(
         self,
         actor_id: str,
         tenant_id: str,
         post_type: StatutoryPostTypeLiteral,
         *,
-        store_id: str | None = None,
+        store_id: str | None,
+        as_vendor: bool,
     ) -> None:
-        """法人管理者が法定・責任者ポストの就任を解除（未設定化）する。"""
         try:
             now = AwareDatetime(self._clock.now())
             today = now.value.astimezone(JAPAN_TIME).date()
@@ -214,8 +234,11 @@ class StatutoryPostService:
             scope_type = parsed_type.allowed_scope()
             parsed_store_id = StoreId.parse(store_id) if store_id else None
             with self._uow() as uow:
-                actor = _require_admin(uow, actor_id, tenant_id, now)
-                parsed_tenant = TenantId.parse(tenant_id)
+                if as_vendor:
+                    actor, parsed_tenant = _require_vendor_target(uow, actor_id, tenant_id, now)
+                else:
+                    actor = _require_admin(uow, actor_id, tenant_id, now)
+                    parsed_tenant = TenantId.parse(tenant_id)
                 existing = uow.statutory_posts.get_active(
                     parsed_tenant,
                     parsed_type,
@@ -229,3 +252,91 @@ class StatutoryPostService:
                     uow.commit()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+    def list_posts(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        *,
+        post_type: StatutoryPostTypeLiteral | None = None,
+        include_history: bool = False,
+    ) -> tuple[StatutoryPostAssignmentView, ...]:
+        """自法人の法定・責任者ポスト就任一覧を返す。"""
+        return self._list_posts(
+            actor_id,
+            tenant_id,
+            post_type=post_type,
+            include_history=include_history,
+            as_vendor=False,
+        )
+
+    def get_security_officer(
+        self, actor_id: str, tenant_id: str
+    ) -> StatutoryPostAssignmentView | None:
+        """現在の情報セキュリティ責任者（未設定時は None）を返す。"""
+        return self._get_security_officer(actor_id, tenant_id, as_vendor=False)
+
+    def assign_post(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        input_data: AssignStatutoryPostInput,
+    ) -> StatutoryPostAssignmentView:
+        """法人管理者が法定・責任者ポストを設定または交代する。"""
+        return self._assign_post(actor_id, tenant_id, post_type, input_data, as_vendor=False)
+
+    def clear_post(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        *,
+        store_id: str | None = None,
+    ) -> None:
+        """法人管理者が法定・責任者ポストの就任を解除（未設定化）する。"""
+        self._clear_post(actor_id, tenant_id, post_type, store_id=store_id, as_vendor=False)
+
+    def list_vendor_posts(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        *,
+        post_type: StatutoryPostTypeLiteral | None = None,
+        include_history: bool = False,
+    ) -> tuple[StatutoryPostAssignmentView, ...]:
+        """ベンダー向けに対象法人の法定・責任者ポスト就任一覧を返す。"""
+        return self._list_posts(
+            actor_id,
+            corporation_id,
+            post_type=post_type,
+            include_history=include_history,
+            as_vendor=True,
+        )
+
+    def get_vendor_security_officer(
+        self, actor_id: str, corporation_id: str
+    ) -> StatutoryPostAssignmentView | None:
+        """ベンダー向けに対象法人の現在の情報セキュリティ責任者を返す。"""
+        return self._get_security_officer(actor_id, corporation_id, as_vendor=True)
+
+    def assign_vendor_post(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        input_data: AssignStatutoryPostInput,
+    ) -> StatutoryPostAssignmentView:
+        """ベンダーが対象法人の法定・責任者ポストを設定または交代する。"""
+        return self._assign_post(actor_id, corporation_id, post_type, input_data, as_vendor=True)
+
+    def clear_vendor_post(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        *,
+        store_id: str | None = None,
+    ) -> None:
+        """ベンダーが対象法人の法定・責任者ポストの就任を解除する。"""
+        self._clear_post(actor_id, corporation_id, post_type, store_id=store_id, as_vendor=True)

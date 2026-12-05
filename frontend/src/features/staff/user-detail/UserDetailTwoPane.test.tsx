@@ -466,4 +466,101 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       ],
     });
   });
+
+  it("Issue #307: ベンダーモードで資格・免許の登録、職種変更、情報セキュリティ責任者の任命・解除を実行できる", async () => {
+    const user = userEvent.setup();
+    const qualSpy = vi.spyOn(staffApi, "registerVendorStaffQualification").mockResolvedValue({
+      id: "qual-1",
+      kind: "pharmacist",
+      identifier: "PH-999",
+      experience_years: "5",
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-01T00:00:00Z",
+      recorded_by: "vendor-1",
+    });
+    const jobTitleSpy = vi.spyOn(staffApi, "setVendorAccountJobTitle").mockResolvedValue({
+      ...sampleAccess,
+      job_title_id: "jt-2",
+      job_title_name: "事務",
+    });
+    const assignSoSpy = vi.spyOn(staffApi, "assignVendorStatutoryPost").mockResolvedValue({
+      id: "so-1",
+      post_type: "security_officer",
+      scope_type: "corporation",
+      store_id: null,
+      staff_id: "staff-1",
+      user_id: "user-1",
+      family_name: "鈴木",
+      given_name: "花子",
+      valid_from: "2026-04-01",
+      valid_to: null,
+      appointed_by: "vendor-1",
+      appointed_at: "2026-04-01T00:00:00Z",
+      ended_by: null,
+      ended_at: null,
+      active: true,
+    });
+
+    render(
+      <UserDetailTwoPane
+        mode="vendor"
+        corporationId="corp-a"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        jobTitles={[
+          {
+            id: "jt-1",
+            name: "薬剤師",
+            system_key: "pharmacist",
+            default_operations: ["medication_history_read"],
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "jt-2",
+            name: "事務",
+            system_key: "clerk",
+            default_operations: ["medication_history_read"],
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        securityOfficer={null}
+      />,
+    );
+
+    // 1. 基本情報・法人権限タブで職種変更・情報セキュリティ責任者任命
+    await user.click(screen.getByRole("tab", { name: "基本情報・法人権限" }));
+    await user.click(screen.getByRole("button", { name: "職種を更新" }));
+    expect(jobTitleSpy).toHaveBeenCalledWith("corp-a", "user-1", "jt-1");
+
+    await user.click(screen.getByRole("button", { name: "情報セキュリティ責任者に任命" }));
+    expect(assignSoSpy).toHaveBeenCalledWith("corp-a", "security_officer", {
+      staff_id: "staff-1",
+    });
+
+    // 2. 資格・免許タブで資格登録
+    await user.click(screen.getByRole("tab", { name: "資格・免許" }));
+    await user.type(screen.getByLabelText(/登録番号/), "PH-999");
+    await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
+    expect(qualSpy).toHaveBeenCalledWith(
+      "corp-a",
+      "staff-1",
+      expect.objectContaining({
+        kind: "pharmacist",
+        identifier: "PH-999",
+      }),
+    );
+  });
 });

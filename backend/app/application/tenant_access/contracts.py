@@ -285,6 +285,38 @@ class TenantAccessPort(Protocol):
         self, actor_id: str, tenant_id: str, target_user_id: str, job_title_id: str | None
     ) -> TenantAccountAccessView: ...
 
+    def list_vendor_job_titles(
+        self, actor_id: str, corporation_id: str
+    ) -> tuple[JobTitleView, ...]: ...
+
+    def create_vendor_job_title(
+        self, actor_id: str, corporation_id: str, input_data: CreateJobTitleInput
+    ) -> JobTitleView: ...
+
+    def update_vendor_job_title(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        job_title_id: str,
+        input_data: UpdateJobTitleInput,
+    ) -> JobTitleView: ...
+
+    def apply_vendor_job_title_defaults(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        job_title_id: str,
+        input_data: ApplyJobTitleDefaultsInput,
+    ) -> ApplyJobTitleDefaultsResult: ...
+
+    def get_vendor_account_access(
+        self, actor_id: str, corporation_id: str, target_user_id: str
+    ) -> TenantAccountAccessView: ...
+
+    def set_vendor_account_job_title(
+        self, actor_id: str, corporation_id: str, target_user_id: str, job_title_id: str | None
+    ) -> TenantAccountAccessView: ...
+
     def set_corporation_role(
         self, actor_id: str, tenant_id: str, target_user_id: str, role: CorporationRoleLiteral
     ) -> TenantAccountAccessView: ...

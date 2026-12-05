@@ -14,6 +14,7 @@ import { Spinner } from "@/shared/ui/spinner/Spinner";
 import {
   fetchAccountAccess,
   fetchAppointmentStores,
+  fetchJobTitles,
   fetchMyAccess,
   fetchPermissionAuditLogs,
   fetchSecurityOfficer,
@@ -98,6 +99,13 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const securityOfficerQuery = useAppQuery({
     queryKey: ["staff", "security-officer", user?.tenant_id ?? ""],
     queryFn: ({ signal }) => fetchSecurityOfficer(signal),
+    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    retry: false,
+  });
+
+  const jobTitlesQuery = useAppQuery({
+    queryKey: ["auth", "access", "job-titles", user?.tenant_id ?? ""],
+    queryFn: ({ signal }) => fetchJobTitles(signal),
     enabled: Boolean(isCorpLevel && !isLoggingOut),
     retry: false,
   });
@@ -228,6 +236,7 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
                   : null
             }
             jobTitleName={target.job_title_name}
+            jobTitles={jobTitlesQuery.data ?? []}
             initialStoreId={storeId}
             targetAccess={target}
             availableStores={
@@ -256,6 +265,8 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
             onMutated={() => {
               void targetAccess.refetch();
               if (isCorpLevel) {
+                void qualificationsQuery.refetch();
+                void securityOfficerQuery.refetch();
                 void appointmentsQuery.refetch();
                 void relationsQuery.refetch();
               }
