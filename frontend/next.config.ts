@@ -18,6 +18,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ["@ui-sdk/react", "@tanstack/react-query", "zod"],
+  },
   async headers() {
     return [
       {
