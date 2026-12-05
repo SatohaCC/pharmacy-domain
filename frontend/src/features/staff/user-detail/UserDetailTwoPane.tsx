@@ -1036,7 +1036,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   type="number"
                   value={qualExpYears}
                   onValueChange={setQualExpYears}
-                  style={formFieldWidths.twoDigits}
+                  style={formFieldWidths.twoDigitsNumber}
                   required
                 />
               </div>
