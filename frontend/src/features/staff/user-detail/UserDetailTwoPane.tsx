@@ -108,9 +108,10 @@ const RELATION_CATEGORY_OPTIONS: readonly SelectOption[] = [
 ];
 
 const QUALIFICATION_KIND_OPTIONS: readonly SelectOption[] = [
-  { value: "pharmacist", label: "薬剤師" },
-  { value: "registered_seller", label: "登録販売者" },
-  { value: "other", label: "その他" },
+  { value: "薬剤師", label: "薬剤師" },
+  { value: "保険薬剤師", label: "保険薬剤師" },
+  { value: "登録販売者", label: "登録販売者" },
+  { value: "その他", label: "その他" },
 ];
 
 const CORP_ROLE_OPTIONS: readonly SelectOption[] = [
@@ -299,7 +300,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   );
 
   const hasPharmacistQualification = useMemo(
-    () => qualifications.some((q) => q.kind === "pharmacist"),
+    () => qualifications.some((q) => q.kind === "薬剤師" || q.kind === "pharmacist"),
     [qualifications],
   );
 
@@ -394,7 +395,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   }, [targetAccess?.job_title_id]);
 
   // 資格・免許登録フォーム
-  const [qualKind, setQualKind] = useState("pharmacist");
+  const [qualKind, setQualKind] = useState("薬剤師");
   const [qualIdentifier, setQualIdentifier] = useState("");
   const [qualExpYears, setQualExpYears] = useState("0");
   const [qualValidFrom, setQualValidFrom] = useState(todayIsoDate);

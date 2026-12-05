@@ -558,7 +558,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       "corp-a",
       "staff-1",
       expect.objectContaining({
-        kind: "pharmacist",
+        kind: "薬剤師",
         identifier: "PH-999",
       }),
     );
