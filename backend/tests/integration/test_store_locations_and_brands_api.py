@@ -4,16 +4,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
-
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def _vendor_principal() -> AuthPrincipal:
@@ -43,8 +40,7 @@ def test_store_locations_and_brands_api_end_to_end(
 ) -> None:
     db_path = tmp_path / "store_loc_brand_api.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    alembic_cfg = Config(str(_ALEMBIC_INI))
-    command.upgrade(alembic_cfg, "head")
+    prepare_head_sqlite_db(db_path)
 
     app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
@@ -266,7 +262,7 @@ def test_store_locations_and_brands_require_vendor_auth_and_csrf(
 ) -> None:
     db_path = tmp_path / "store_loc_brand_auth.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     app = create_app(Settings(database_path=str(db_path)))
 
     with TestClient(app) as client:

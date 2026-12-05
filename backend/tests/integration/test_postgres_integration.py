@@ -65,6 +65,7 @@ def _read_corporation_during_update(
     return response
 
 
+@pytest.mark.xdist_group("postgres")
 def test_postgres_migrations_and_api_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
     """TEST_POSTGRES_URL が指定されている環境で PostgreSQL の移行と API 一連を検証する。"""
     postgres_url = os.environ.get("TEST_POSTGRES_URL", "").strip()
@@ -370,6 +371,7 @@ def _overlap_postgres_corporation_writes(
         event.remove(engine, "before_cursor_execute", observe_write_attempt)
 
 
+@pytest.mark.xdist_group("postgres")
 def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

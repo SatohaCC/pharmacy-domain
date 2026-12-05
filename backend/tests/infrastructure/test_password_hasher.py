@@ -1,9 +1,12 @@
 """ScryptPasswordHasher の単体テスト。"""
 
+import pytest
+
 from app.domain.auth.primitives import PlainPassword
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 
 
+@pytest.mark.real_scrypt
 def test_scrypt_hash_and_verify() -> None:
     hasher = ScryptPasswordHasher()
     password = PlainPassword("VendorSecret123!")

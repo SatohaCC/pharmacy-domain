@@ -11,8 +11,6 @@ from typing import Any, cast
 
 import anyio
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy.engine import Engine
@@ -24,8 +22,7 @@ from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
-
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def _assert_auth_cookie_headers(response: Response, *, cleared: bool = False) -> None:
@@ -53,7 +50,7 @@ def vendor_auth_db(
 ) -> Path:
     db_path = tmp_path / "unified_auth.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
 
     monkeypatch.setattr("sys.stdin", io.StringIO("VendorAdmin123!\n"))
     assert (
@@ -747,7 +744,7 @@ def test_tenant_login_with_corporation_key_and_client_cert_hook(
 
     db_path = tmp_path / "auth_corp_key_tc03.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     seed_staff_admins(str(db_path))
 
     # クライアント証明書チェック無効時：小文字の法人Keyでログインできること。
@@ -870,7 +867,7 @@ def test_account_valid_until_jst_boundary_and_refresh_revocation(
 
     db_path = tmp_path / "auth_valid_until_tc06.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     seed_staff_admins(str(db_path))
 
     app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
@@ -1042,7 +1039,7 @@ def test_tc05_force_password_change_blocks_protected_apis_until_changed(
 
     db_path = tmp_path / "auth_tc05.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     seed_staff_admins(str(db_path))
 
     app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))

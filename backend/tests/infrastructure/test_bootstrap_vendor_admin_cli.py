@@ -4,18 +4,15 @@ import io
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 
 from app.cli.bootstrap_vendor_admin import main as cli_main
-
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def test_bootstrap_vendor_admin_cli_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db_path = tmp_path / "cli.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
 
     monkeypatch.setattr("sys.stdin", io.StringIO("AdminPassword123!\n"))
     exit_code = cli_main(

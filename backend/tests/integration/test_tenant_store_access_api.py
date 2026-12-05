@@ -23,6 +23,7 @@ from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
 from tests.integration.test_staff_api import seed_staff_admins
+from tests.sqlite_template import prepare_head_sqlite_db
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 _PASSWORD = "TenantExample123!"
@@ -35,7 +36,7 @@ def store_access_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     db_path = tmp_path / "store_access.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     seed_staff_admins(str(db_path))
     engine = create_app_engine(str(db_path))
     stamp = AwareDatetime(datetime.now(UTC))

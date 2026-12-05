@@ -3,16 +3,13 @@
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
-
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def test_snapshot_includes_old_code_until_certificate_and_activation(
@@ -20,7 +17,7 @@ def test_snapshot_includes_old_code_until_certificate_and_activation(
 ) -> None:
     database_path = str(tmp_path / "insurance_api.db")
     monkeypatch.setenv("DATABASE_PATH", database_path)
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(database_path)
     app = create_app(Settings(database_path=database_path))
     app.dependency_overrides[get_current_auth_principal] = lambda: AuthPrincipal(
         "vendor-1", "admin@example.com", "管理者", "vendor", None, ("vendor_admin",)

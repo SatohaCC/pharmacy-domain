@@ -6,8 +6,6 @@ import uuid
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
@@ -15,8 +13,7 @@ from app.cli.bootstrap_vendor_admin import main as cli_main
 from app.infrastructure.config import Settings
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
-
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def _vendor_principal() -> AuthPrincipal:
@@ -35,7 +32,7 @@ def test_corporations_api_crud_and_validation_flow(
 ) -> None:
     db_path = tmp_path / "api.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
 
@@ -240,7 +237,7 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
 ) -> None:
     db_path = tmp_path / "corp_auth.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
 
     monkeypatch.setattr("sys.stdin", io.StringIO("VendorAdmin123!\n"))
     assert (
@@ -418,7 +415,7 @@ def test_corporation_key_normalization_uniqueness_and_uuid_pk(
     """TC-02: 法人Keyの小文字正規化・重複拒否・UUID PK維持・不正形式拒否を検証する。"""
     db_path = tmp_path / "corp_key_tc02.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
 
