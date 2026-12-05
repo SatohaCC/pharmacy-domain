@@ -132,7 +132,6 @@ class StaffRelationInput:
     valid_from: date
     valid_to: date | None
     store_id: str | None
-    role: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +145,6 @@ class StaffRelationView:
     recorded_at: datetime
     recorded_by: str | None
     store_id: str | None
-    role: str | None
 
 
 class StaffRelationsPort(Protocol):

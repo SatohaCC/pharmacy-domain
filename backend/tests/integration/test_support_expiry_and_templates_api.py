@@ -90,7 +90,6 @@ def test_support_temporary_permission_date_boundaries_and_intern_category(
                     "kind": "assignment",
                     "category": "intern",
                     "store_id": store_id,
-                    "role": "実習生",
                     "valid_from": "2026-12-01",
                 },
             ).status_code
@@ -402,7 +401,6 @@ def test_corporation_creation_templates_and_store_admin_affiliated_stores_view(
                     "kind": "assignment",
                     "category": "support",
                     "store_id": store_b,
-                    "role": "応援薬剤師",
                     "valid_from": today.isoformat(),
                 },
             ).status_code

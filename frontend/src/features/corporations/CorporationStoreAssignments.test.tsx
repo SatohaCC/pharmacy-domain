@@ -23,7 +23,6 @@ it("選んだ法人のスタッフと店舗で配属を登録し、開始日の�
     id: "assignment-1",
     store_id: "store-1",
     category: "regular",
-    role: "受付",
     recorded_at: "2026-12-02T00:00:00Z",
     recorded_by: "vendor-1",
     valid_from: "2026-12-02",
@@ -63,19 +62,17 @@ it("選んだ法人のスタッフと店舗で配属を登録し、開始日の�
   await user.click(await screen.findByRole("option", { name: /山田 花子/ }));
   await user.click(await screen.findByRole("combobox", { name: /配属先の店舗/ }));
   await user.click(await screen.findByRole("option", { name: "ひかり薬局" }));
-  await user.type(screen.getByLabelText(/店舗での担当役割/), "受付");
   fireEvent.change(screen.getByLabelText(/配属開始日/), { target: { value: "2026-12-02" } });
   await user.click(screen.getByRole("button", { name: "配属を登録" }));
 
   expect(await screen.findByText("店舗配属を登録しました。")).toBeVisible();
-  expect(await screen.findByRole("listitem")).toHaveTextContent(/ひかり薬局 受付.*2026-12-02/);
+  expect(await screen.findByRole("listitem")).toHaveTextContent(/ひかり薬局（通常）.*2026-12-02/);
   expect(fetchVendorStaff).toHaveBeenCalledWith("corp-1", expect.any(AbortSignal));
   expect(fetchStores).toHaveBeenCalledWith("", expect.any(AbortSignal), "corp-1");
   expect(registerVendorAssignment).toHaveBeenCalledWith("corp-1", "staff-1", {
     kind: "assignment",
     store_id: "store-1",
     category: "regular",
-    role: "受付",
     valid_from: "2026-12-02",
     valid_to: null,
   });

@@ -196,9 +196,7 @@ staff_relation_revisions_table = Table(
     Column("valid_from", Text, nullable=False),
     Column("valid_to", Text, nullable=True),
     Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
-    Column("role", Text, nullable=True),
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
-    CheckConstraint("(store_id IS NULL) = (role IS NULL)"),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )

@@ -38,7 +38,6 @@ def _restore(row: RowMapping) -> tuple[StaffRelation, AuditMetadata]:
         ),
         AwareDatetime(datetime.fromisoformat(row["recorded_at"])),
         StoreId(row["store_id"]) if row["store_id"] is not None else None,
-        StaffRelationLabel(row["role"]) if row["role"] is not None else None,
     )
     return revision, AuditMetadata(recorded_by=row["recorded_by"])
 
@@ -79,7 +78,6 @@ class SqlAlchemyStaffRelationsRepository:
                 recorded_at=_time(relation.recorded_at),
                 recorded_by=audit.recorded_by,
                 store_id=relation.store_id.value if relation.store_id else None,
-                role=relation.role.value if relation.role else None,
             )
         )
 

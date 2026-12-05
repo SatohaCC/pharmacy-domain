@@ -79,7 +79,6 @@ export function CorporationStoreAssignments({
       kind: "assignment",
       store_id: storeId,
       category,
-      role: field(form, "role"),
       valid_from: field(form, "valid_from"),
       valid_to: field(form, "valid_to") || null,
     });
@@ -115,13 +114,6 @@ export function CorporationStoreAssignments({
             label="配属区分"
             items={categories}
             defaultValue="regular"
-            required
-          />
-          <TextField
-            name="role"
-            label="店舗での担当役割"
-            style={formFieldWidths.name}
-            maxLength={100}
             required
           />
           <TextField
@@ -162,8 +154,8 @@ export function CorporationStoreAssignments({
               {assignments.data.map((item) => (
                 <li key={item.id}>
                   {storeOptions.find((store) => store.value === item.store_id)?.label ??
-                    item.store_id}{" "}
-                  {item.role}（
+                    item.store_id}
+                  （
                   {categories.find((category) => category.value === item.category)?.label ??
                     item.category}
                   ） {item.valid_from} 〜 {item.valid_to ?? "終了日未定"}

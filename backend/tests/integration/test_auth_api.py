@@ -694,7 +694,6 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
         body = {
             "kind": "assignment",
             "category": "support",
-            "role": "受付",
             "store_id": first,
             "valid_from": today.isoformat(),
         }

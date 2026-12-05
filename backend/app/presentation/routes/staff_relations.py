@@ -36,7 +36,6 @@ class StaffAssignmentRequest(_PeriodRequest):
     kind: Literal["assignment"]
     category: Literal["regular", "support", "intern", "other"]
     store_id: str = Field(min_length=1)
-    role: str = Field(min_length=1, max_length=100)
 
 
 class StaffRelationEndRequest(BaseModel):
@@ -55,7 +54,6 @@ def _input(body: _Body) -> StaffRelationInput:
         body.valid_from,
         body.valid_to,
         body.store_id if isinstance(body, StaffAssignmentRequest) else None,
-        body.role if isinstance(body, StaffAssignmentRequest) else None,
     )
 
 
