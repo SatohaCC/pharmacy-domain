@@ -19,9 +19,7 @@ import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { type TabItem, Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { CorporationHistoryPanel } from "./CorporationHistoryPanel";
-import { CorporationStoreAssignments } from "./CorporationStoreAssignments";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
-import { CorporationUserRegistration } from "./CorporationUserRegistration";
 import type {
   Corporation,
   CorporationCategory,
@@ -124,8 +122,6 @@ export interface CorporationFormPageProps {
   initialCorporation?: Corporation;
   brandManagement?: ReactNode;
   storeManagement?: ReactNode;
-  userListManagement?: ReactNode;
-  onUserCreated?: () => void;
   isSubmitting: boolean;
   submitErrorMessage: string | null;
   submitUserFacingError: ApiUserFacingError | null;
@@ -191,8 +187,6 @@ export function CorporationFormPage({
   initialCorporation,
   brandManagement,
   storeManagement,
-  userListManagement,
-  onUserCreated,
   isSubmitting,
   submitErrorMessage,
   submitUserFacingError,
@@ -721,33 +715,6 @@ export function CorporationFormPage({
           ...(storeManagement
             ? [{ value: "stores", label: "店舗管理", content: storeManagement }]
             : []),
-          {
-            value: "users",
-            label: "ユーザー管理",
-            keepMounted: true,
-            content: (
-              <div {...stylex.props(s.formStack)}>
-                <CorporationUserRegistration
-                  key={initialCorporation.id}
-                  corporationId={initialCorporation.id}
-                  corporationName={initialCorporation.name}
-                  onUserCreated={onUserCreated}
-                />
-                {userListManagement}
-              </div>
-            ),
-          },
-          {
-            value: "staff-assignments",
-            label: "店舗配属",
-            content: (
-              <CorporationStoreAssignments
-                key={`${currentUser.id}:${initialCorporation.id}`}
-                corporationId={initialCorporation.id}
-                userId={currentUser.id}
-              />
-            ),
-          },
           {
             value: "job-titles",
             label: "職種・既定権限",
