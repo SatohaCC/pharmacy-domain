@@ -9,6 +9,12 @@ import { Button } from "@/shared/ui/button/Button";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
 
+export interface CreatedCorporationUser {
+  id: string;
+  family_name: string;
+  given_name: string;
+}
+
 export function CorporationUserRegistration({
   corporationId,
   corporationName,
@@ -16,7 +22,7 @@ export function CorporationUserRegistration({
 }: {
   corporationId: string;
   corporationName: string;
-  onUserCreated?: () => void;
+  onUserCreated?: (user: CreatedCorporationUser) => void;
 }) {
   const [initial, setInitial] = useState(true);
   const [initialIssued, setInitialIssued] = useState(false);
@@ -27,11 +33,11 @@ export function CorporationUserRegistration({
       corporationName={corporationName}
       initial={initial}
       initialIssued={initialIssued}
-      onInitialIssued={() => {
+      onInitialIssued={(user) => {
         setInitialIssued(true);
-        onUserCreated?.();
+        onUserCreated?.(user);
       }}
-      onGeneralCreated={() => onUserCreated?.()}
+      onGeneralCreated={(user) => onUserCreated?.(user)}
       onSwitch={() => setInitial(!initial)}
     />
   );
@@ -50,8 +56,8 @@ function UserRegistrationForm({
   corporationName: string;
   initial: boolean;
   initialIssued: boolean;
-  onInitialIssued: () => void;
-  onGeneralCreated: () => void;
+  onInitialIssued: (user: CreatedCorporationUser) => void;
+  onGeneralCreated: (user: CreatedCorporationUser) => void;
   onSwitch: () => void;
 }) {
   const pending = useRef(false);
@@ -83,12 +89,20 @@ function UserRegistrationForm({
         valid_until: validUntil || null,
       };
       if (initial) {
-        await issueInitialTenantAdmin(corporationId, body);
-        onInitialIssued();
+        const created = await issueInitialTenantAdmin(corporationId, body);
+        onInitialIssued({
+          id: created.id,
+          family_name: created.family_name,
+          given_name: created.given_name,
+        });
       } else {
-        await registerVendorStaff(corporationId, body);
+        const created = await registerVendorStaff(corporationId, body);
         form.reset();
-        onGeneralCreated();
+        onGeneralCreated({
+          id: created.id,
+          family_name: created.family_name,
+          given_name: created.given_name,
+        });
       }
       setState("issued");
     } catch (error) {

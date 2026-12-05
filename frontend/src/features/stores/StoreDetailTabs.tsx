@@ -5,7 +5,10 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { fetchCorporationAt } from "@/features/corporations/api";
-import { CorporationUserRegistration } from "@/features/corporations/CorporationUserRegistration";
+import {
+  CorporationUserRegistration,
+  type CreatedCorporationUser,
+} from "@/features/corporations/CorporationUserRegistration";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import { fetchVendorTenantUsers } from "@/features/staff/api";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
@@ -119,6 +122,7 @@ export function StoreDetailTabs({
     enabled: tab === "snapshot" && snapshotQuery !== null,
     retry: false,
   });
+  const [createdUsers, setCreatedUsers] = useState<CreatedCorporationUser[]>([]);
   const storeUsers = useAppQuery({
     queryKey: [...baseKey, "users", operator.id, storeId],
     queryFn: ({ signal }) =>
@@ -324,8 +328,31 @@ export function StoreDetailTabs({
                     key={operator.id}
                     corporationId={operator.id}
                     corporationName={operator.name}
-                    onUserCreated={() => storeUsers.refetch()}
+                    onUserCreated={(user) => {
+                      setCreatedUsers((prev) =>
+                        prev.some((item) => item.id === user.id) ? prev : [...prev, user],
+                      );
+                      storeUsers.refetch();
+                    }}
                   />
+                  {createdUsers.length > 0 && (
+                    <Alert tone="info">
+                      <div>
+                        <p>登録したユーザーは店舗配属・権限の設定後に下の一覧へ表示されます。</p>
+                        <ul>
+                          {createdUsers.map((u) => (
+                            <li key={u.id}>
+                              <Link
+                                href={`/vendor/corporations/${encodeURIComponent(operator.id)}/users/${encodeURIComponent(u.id)}?from=store&storeId=${encodeURIComponent(storeId)}&storeName=${encodeURIComponent(storeName)}`}
+                              >
+                                {u.family_name} {u.given_name} の詳細画面（店舗配属・権限設定）へ
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </Alert>
+                  )}
                   <p>この店舗に所属・権限を持つユーザーから詳細画面へ遷移できます。</p>
                   {storeUsers.data && storeUsers.data.length === 0 && (
                     <p>この店舗に紐づくユーザーは登録されていません。</p>
