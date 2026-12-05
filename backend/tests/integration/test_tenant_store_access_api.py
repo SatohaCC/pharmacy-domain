@@ -225,7 +225,6 @@ def test_tc01_and_tc03_store_list_filtering_and_direct_access_denial(
             json={
                 "kind": "assignment",
                 "category": "regular",
-                "role": "担当",
                 "store_id": assigned_only_store,
                 "valid_from": today.isoformat(),
             },

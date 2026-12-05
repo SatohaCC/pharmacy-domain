@@ -143,7 +143,6 @@ def test_vendor_search_tenant_users_filters_and_authorization(
                 "kind": "assignment",
                 "store_id": store_ended,
                 "category": "support",
-                "role": "薬剤師",
                 "valid_from": "2025-01-01",
                 "valid_to": "2025-02-01",
             },

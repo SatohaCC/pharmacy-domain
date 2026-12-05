@@ -6399,7 +6399,6 @@ export interface components {
     StaffAssignmentRequest: {
       category: "regular" | "support" | "intern" | "other";
       kind: "assignment";
-      role: string;
       store_id: string;
       valid_from: string;
       valid_to?: string | null;
@@ -6477,7 +6476,6 @@ export interface components {
       id: string;
       recorded_at: string;
       recorded_by: string | null;
-      role: string | null;
       store_id: string | null;
       valid_from: string;
       valid_to: string | null;

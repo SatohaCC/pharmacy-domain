@@ -20,12 +20,12 @@ ASSIGNMENT_CATEGORIES: tuple[str, ...] = ("regular", "support", "intern", "other
 
 
 class StaffRelationLabel(NonEmptyString):
-    """所属区分・配属区分・担当役割に使う業務ラベル。"""
+    """所属区分・配属区分に使う業務ラベル。"""
 
     def validate(self) -> None:
         super().validate()
         if not self.value.isprintable():
-            raise DomainValidationError("区分や役割に制御文字は使用できません。")
+            raise DomainValidationError("区分に制御文字は使用できません。")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +38,8 @@ class StaffRelation:
     period: EffectiveDateRange
     recorded_at: AwareDatetime
     store_id: StoreId | None = None
-    role: StaffRelationLabel | None = None
 
     def __post_init__(self) -> None:
-        if (self.store_id is None) != (self.role is None):
-            raise DomainValidationError("配属には店舗と担当役割が必要です。")
         if self.store_id is not None and self.category.value in {"主配属", "副配属", "主", "副"}:
             raise DomainValidationError(
                 "店舗配属に主・副の区分はありません。", details={"field": "category"}

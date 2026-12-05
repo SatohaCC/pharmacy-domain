@@ -259,7 +259,6 @@ def test_staff_relations_preserve_effective_and_recorded_history(staff_db: Path)
         assignment = {
             "kind": "assignment",
             "category": "regular",
-            "role": "担当",
             "store_id": first,
             "valid_from": "2025-02-01",
         }
@@ -283,21 +282,25 @@ def test_staff_relations_preserve_effective_and_recorded_history(staff_db: Path)
         assert len(client.get(url, params={"as_of": "2025-03-01"}).json()) == 3
 
         route = f"{url}/{before['id']}"
-        corrected = client.put(route, json={**assignment, "role": "窓口"})
+        corrected = client.put(route, json={**assignment, "category": "support"})
         assert corrected.status_code == 200, corrected.text
         assert corrected.json()["id"] == before["id"]
         past = client.get(
             url, params={"as_of": "2025-04-01", "recorded_as_of": before["recorded_at"]}
         )
-        assert [item["role"] for item in past.json()] == ["担当"]
+        assert [item["category"] for item in past.json() if item["id"] == before["id"]] == [
+            "regular"
+        ]
         changed = client.post(
             f"{route}/change",
-            json={**assignment, "valid_from": "2025-04-01", "role": "在庫"},
+            json={**assignment, "valid_from": "2025-04-01", "category": "other"},
         )
         assert changed.status_code == 201, changed.text
         before_change = client.get(url, params={"as_of": "2025-03-31"}).json()
         after_change = client.get(url, params={"as_of": "2025-04-01"}).json()
-        assert any(item["id"] == before["id"] and item["role"] == "窓口" for item in before_change)
+        assert any(
+            item["id"] == before["id"] and item["category"] == "support" for item in before_change
+        )
         assert not any(item["id"] == before["id"] for item in after_change)
         assert any(item["id"] == changed.json()["id"] for item in after_change)
 
@@ -323,7 +326,6 @@ def test_transferred_store_does_not_reactivate_old_assignment(staff_db: Path) ->
         assignment = {
             "kind": "assignment",
             "category": "support",
-            "role": "担当",
             "store_id": store_id,
             "valid_from": "2025-02-01",
         }
@@ -396,7 +398,6 @@ def test_staff_recorded_cutoff_includes_ownership_used_when_recording(
             json={
                 "kind": "assignment",
                 "category": "regular",
-                "role": "担当",
                 "store_id": store.id,
                 "valid_from": "2025-02-01",
             },
@@ -482,7 +483,6 @@ def test_store_schedule_access_is_explicit_and_ends_at_transfer(
         assignment = {
             "kind": "assignment",
             "category": "support",
-            "role": "担当",
             "store_id": store_id,
             "valid_from": today.isoformat(),
             "valid_to": transfer_day.isoformat(),

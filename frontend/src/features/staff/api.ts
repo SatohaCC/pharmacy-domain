@@ -213,7 +213,6 @@ const assignmentSchema = z.object({
   id: z.string(),
   store_id: z.string(),
   category: z.string(),
-  role: z.string(),
   recorded_at: z.string(),
   recorded_by: z.string().nullable(),
   valid_from: z.string(),
@@ -734,7 +733,6 @@ export function fetchStaffAppointments(staffId: string, asOf: string, signal?: A
 const staffRelationSchema = z.object({
   id: z.string(),
   category: z.string(),
-  role: z.string().nullable(),
   store_id: z.string().nullable(),
   valid_from: z.string(),
   valid_to: z.string().nullable(),
@@ -761,7 +759,6 @@ export function registerStaffRelation(
     kind: "assignment";
     store_id: string;
     category: "regular" | "support" | "intern" | "other";
-    role: string;
     valid_from: string;
     valid_to?: string | null;
   },

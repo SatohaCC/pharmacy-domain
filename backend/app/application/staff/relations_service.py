@@ -35,7 +35,6 @@ def _view(relation: StaffRelation, audit: AuditMetadata) -> StaffRelationView:
         relation.recorded_at.value,
         audit.recorded_by,
         relation.store_id.value if relation.store_id else None,
-        relation.role.value if relation.role else None,
     )
 
 
@@ -49,7 +48,6 @@ def _new_revision(
         EffectiveDateRange(data.valid_from, data.valid_to),
         recorded_at,
         StoreId.parse(data.store_id) if data.store_id is not None else None,
-        StaffRelationLabel.parse(data.role) if data.role is not None else None,
     )
 
 

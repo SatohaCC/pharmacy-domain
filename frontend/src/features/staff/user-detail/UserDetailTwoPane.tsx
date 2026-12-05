@@ -55,7 +55,6 @@ export interface UserDetailStoreItem {
   store_name: string;
   store_key?: string | null;
   relationCategory: string | null;
-  relationRole: string | null;
   isStoreAdmin: boolean;
   isManagingPharmacist: boolean;
   isManageable: boolean;
@@ -235,7 +234,6 @@ function buildStoreItems(props: UserDetailTwoPaneProps): UserDetailStoreItem[] {
       store_name: meta?.name ?? storeId,
       store_key: meta?.store_key ?? null,
       relationCategory: rel?.category ?? affiliated?.assignment_categories?.[0] ?? null,
-      relationRole: rel?.role ?? null,
       isStoreAdmin: adminStoreIds.has(storeId),
       isManagingPharmacist: managingPharmacistStoreIds.has(storeId),
       isManageable,
@@ -321,7 +319,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const [addCategory, setAddCategory] = useState<"regular" | "support" | "intern" | "other">(
     "support",
   );
-  const [addRole, setAddRole] = useState("応援薬剤師");
   const [addValidFrom, setAddValidFrom] = useState(todayIsoDate);
   const [addValidTo, setAddValidTo] = useState("");
 
@@ -451,7 +448,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           kind: "assignment",
           store_id: addStoreId,
           category: addCategory,
-          role: addRole.trim() || "薬剤師",
           valid_from: addValidFrom,
           valid_to: addValidTo.trim() || null,
         });
@@ -460,7 +456,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           kind: "assignment",
           store_id: addStoreId,
           category: addCategory,
-          role: addRole.trim() || "薬剤師",
           valid_from: addValidFrom,
           valid_to: addValidTo.trim() || null,
         });
@@ -667,12 +662,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   setAddCategory(val);
                 }
               }}
-            />
-            <TextField
-              label="役割"
-              value={addRole}
-              onValueChange={setAddRole}
-              placeholder="例: 応援薬剤師"
             />
             <div {...stylex.props(s.formRow)}>
               <TextField
@@ -1111,7 +1100,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               <tr>
                 <th {...stylex.props(s.th)}>区分</th>
                 <th {...stylex.props(s.th)}>店舗ID</th>
-                <th {...stylex.props(s.th)}>役割</th>
                 <th {...stylex.props(s.th)}>有効期間</th>
               </tr>
             </thead>
@@ -1120,7 +1108,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                 <tr key={rel.id}>
                   <td {...stylex.props(s.td)}>{formatRelationCategory(rel.category)}</td>
                   <td {...stylex.props(s.td)}>{rel.store_id ?? "未指定"}</td>
-                  <td {...stylex.props(s.td)}>{rel.role ?? "未設定"}</td>
                   <td {...stylex.props(s.td)}>
                     {rel.valid_from} ～ {rel.valid_to ?? "無期限"}
                   </td>

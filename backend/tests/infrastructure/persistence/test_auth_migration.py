@@ -561,3 +561,122 @@ def test_migration_0032_to_0033_perm_dates_and_templates_roundtrips(
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
     finally:
         engine_after.dispose()
+
+
+def test_migration_0033_to_0034_removes_staff_relation_role_and_roundtrips(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0033->0034 で staff_relation_revisions.role 削除と往復マイグレーションを検証する。"""
+    db_path = tmp_path / "migration_0034.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0033_perm_dates_and_templates")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP01', 'corporation', '法人1', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u-1', NULL, 'staff1', '職員1', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff "
+                    "(id, user_id, corporation_id, family_name, given_name, active) "
+                    "VALUES ('st-1', 'u-1', 'corp-1', '山田', '太郎', 1)"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stores "
+                    "(id, corporation_id, name, business_status, system_input_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('store-1', 'corp-1', '本店', 'open', 'enabled', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            # store_id IS NOT NULL（店舗配属）と store_id IS NULL（所属契約）の両方を挿入
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff_relation_revisions "
+                    "(relation_id, recorded_at, staff_id, category, valid_from, valid_to, "
+                    "store_id, role, recorded_by) "
+                    "VALUES "
+                    "('rel-assign', '2026-12-01T00:00:00+00:00', 'st-1', 'regular', '2026-12-01', "
+                    "NULL, 'store-1', '薬剤師', 'u-1'), "
+                    "('rel-contract', '2026-12-01T00:00:00+00:00', 'st-1', 'full_time', "
+                    "'2026-12-01', NULL, NULL, NULL, 'u-1')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "0034_remove_staff_relation_role")
+    engine_mid = create_app_engine(str(db_path))
+    try:
+        with engine_mid.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(staff_relation_revisions)")
+                .mappings()
+                .all()
+            }
+            assert "role" not in cols
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_mid.dispose()
+
+    # downgrade -> upgrade 往復（store_id IS NOT NULL 行があっても失敗しないこと）
+    command.downgrade(cfg, "0033_perm_dates_and_templates")
+    engine_down = create_app_engine(str(db_path))
+    try:
+        with engine_down.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(staff_relation_revisions)")
+                .mappings()
+                .all()
+            }
+            assert "role" in cols
+            roles = {
+                str(row[0]): row[1]
+                for row in conn.execute(
+                    sa.text("SELECT relation_id, role FROM staff_relation_revisions")
+                ).all()
+            }
+            assert roles["rel-assign"] == "未設定"
+            assert roles["rel-contract"] is None
+    finally:
+        engine_down.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(staff_relation_revisions)")
+                .mappings()
+                .all()
+            }
+            assert "role" not in cols
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_after.dispose()
