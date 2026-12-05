@@ -39,6 +39,7 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     as_of?: string;
     recorded_as_of?: string;
   } | null>(null);
+  const [userListRefreshToken, setUserListRefreshToken] = useState(0);
 
   const requiresPasswordChange = Boolean(
     currentUserQuery.data?.affiliation_type === "vendor" &&
@@ -191,7 +192,13 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
             userId={currentUserQuery.data.id}
           />
         }
-        userListManagement={<CorporationUsersList corporationId={corporationQuery.data.id} />}
+        userListManagement={
+          <CorporationUsersList
+            corporationId={corporationQuery.data.id}
+            refreshToken={userListRefreshToken}
+          />
+        }
+        onUserCreated={() => setUserListRefreshToken((prev) => prev + 1)}
         isSubmitting={updateMutation.isPending}
         submitErrorMessage={updateMutation.errorMessage}
         submitUserFacingError={updateUserFacingError}

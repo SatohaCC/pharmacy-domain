@@ -1,6 +1,7 @@
 """スタッフの永続化と認証を同時に確定する境界。"""
 
 from collections.abc import Callable
+from datetime import date
 from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
@@ -34,6 +35,7 @@ class StaffRepository(Protocol):
     def search_vendor_tenant_users(
         self,
         *,
+        as_of_day: date,
         q: str | None = None,
         corporation_id: str | None = None,
         store_id: str | None = None,

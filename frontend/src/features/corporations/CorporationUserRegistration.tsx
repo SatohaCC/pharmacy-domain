@@ -12,9 +12,11 @@ import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles
 export function CorporationUserRegistration({
   corporationId,
   corporationName,
+  onUserCreated,
 }: {
   corporationId: string;
   corporationName: string;
+  onUserCreated?: () => void;
 }) {
   const [initial, setInitial] = useState(true);
   const [initialIssued, setInitialIssued] = useState(false);
@@ -25,7 +27,11 @@ export function CorporationUserRegistration({
       corporationName={corporationName}
       initial={initial}
       initialIssued={initialIssued}
-      onInitialIssued={() => setInitialIssued(true)}
+      onInitialIssued={() => {
+        setInitialIssued(true);
+        onUserCreated?.();
+      }}
+      onGeneralCreated={() => onUserCreated?.()}
       onSwitch={() => setInitial(!initial)}
     />
   );
@@ -37,6 +43,7 @@ function UserRegistrationForm({
   initial,
   initialIssued,
   onInitialIssued,
+  onGeneralCreated,
   onSwitch,
 }: {
   corporationId: string;
@@ -44,6 +51,7 @@ function UserRegistrationForm({
   initial: boolean;
   initialIssued: boolean;
   onInitialIssued: () => void;
+  onGeneralCreated: () => void;
   onSwitch: () => void;
 }) {
   const pending = useRef(false);
@@ -80,6 +88,7 @@ function UserRegistrationForm({
       } else {
         await registerVendorStaff(corporationId, body);
         form.reset();
+        onGeneralCreated();
       }
       setState("issued");
     } catch (error) {

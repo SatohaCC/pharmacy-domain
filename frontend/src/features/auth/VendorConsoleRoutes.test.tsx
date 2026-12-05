@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CorporationUsersList } from "@/features/corporations/CorporationUsersList";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { VendorTenantUserDetailContainer } from "./VendorTenantUserDetailContainer";
 import { VendorTenantUsersContainer } from "./VendorTenantUsersContainer";
@@ -119,5 +120,63 @@ describe("TC-15: ベンダー3ルート遷移とパンくず", () => {
       "href",
       "/vendor/tenant-users",
     );
+  });
+
+  it("CorporationUsersList は refreshToken 更新時に法人ユーザー一覧を再取得する", async () => {
+    let callCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/vendor/corporations/corp-a/staff")) {
+        callCount += 1;
+        return Response.json(
+          callCount === 1
+            ? [
+                {
+                  id: "staff-1",
+                  user_id: "u-1",
+                  family_name: "既存",
+                  given_name: "太郎",
+                  contact: null,
+                  active: true,
+                  valid_until: null,
+                },
+              ]
+            : [
+                {
+                  id: "staff-1",
+                  user_id: "u-1",
+                  family_name: "既存",
+                  given_name: "太郎",
+                  contact: null,
+                  active: true,
+                  valid_until: null,
+                },
+                {
+                  id: "staff-2",
+                  user_id: "u-2",
+                  family_name: "新規",
+                  given_name: "花子",
+                  contact: null,
+                  active: true,
+                  valid_until: null,
+                },
+              ],
+        );
+      }
+      return Response.json({});
+    });
+
+    const queryWrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryProvider>{children}</QueryProvider>
+    );
+    const { rerender } = render(<CorporationUsersList corporationId="corp-a" refreshToken={0} />, {
+      wrapper: queryWrapper,
+    });
+
+    expect(await screen.findByRole("link", { name: "既存 太郎（有効）" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "新規 花子（有効）" })).not.toBeInTheDocument();
+
+    rerender(<CorporationUsersList corporationId="corp-a" refreshToken={1} />);
+    expect(await screen.findByRole("link", { name: "新規 花子（有効）" })).toBeVisible();
   });
 });

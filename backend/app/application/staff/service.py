@@ -203,9 +203,12 @@ class StaffService:
     ) -> tuple[VendorTenantUserSummary, ...]:
         """ベンダー向けに法人ユーザーを横断検索する。"""
         try:
+            now = AwareDatetime(self._clock.now())
+            as_of_day = now.value.astimezone(JAPAN_TIME).date()
             with self._uow() as uow:
-                _require_vendor(uow, actor_id, AwareDatetime(self._clock.now()))
+                _require_vendor(uow, actor_id, now)
                 return uow.staff.search_vendor_tenant_users(
+                    as_of_day=as_of_day,
                     q=q,
                     corporation_id=corporation_id,
                     store_id=store_id,

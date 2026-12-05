@@ -7,6 +7,7 @@ from sqlalchemy import Connection, RowMapping, insert, select, update
 from app.application.staff.contracts import VendorTenantUserSummary
 from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporationId
+from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.primitives import StaffContact, StaffNamePart
@@ -111,6 +112,7 @@ class SqlAlchemyStaffRepository:
     def search_vendor_tenant_users(
         self,
         *,
+        as_of_day: date,
         q: str | None = None,
         corporation_id: str | None = None,
         store_id: str | None = None,
@@ -173,6 +175,8 @@ class SqlAlchemyStaffRepository:
             select(
                 tenant_operation_permissions_table.c.user_id,
                 tenant_operation_permissions_table.c.store_id,
+                tenant_operation_permissions_table.c.valid_from,
+                tenant_operation_permissions_table.c.valid_to,
             ).where(
                 tenant_operation_permissions_table.c.user_id.in_(user_ids),
                 tenant_operation_permissions_table.c.revoked_at.is_(None),
@@ -180,7 +184,19 @@ class SqlAlchemyStaffRepository:
             )
         ).mappings()
         for row in perm_rows:
-            if row["store_id"] is not None:
+            if row["store_id"] is None:
+                continue
+            p_from = (
+                date.fromisoformat(row["valid_from"])
+                if isinstance(row["valid_from"], str)
+                else row["valid_from"]
+            )
+            p_to = (
+                date.fromisoformat(row["valid_to"])
+                if isinstance(row["valid_to"], str)
+                else row["valid_to"]
+            )
+            if (p_from is None or p_from <= as_of_day) and (p_to is None or as_of_day <= p_to):
                 stores_by_user.setdefault(row["user_id"], set()).add(row["store_id"])
 
         relation_rows = self._connection.execute(
@@ -188,6 +204,8 @@ class SqlAlchemyStaffRepository:
                 staff_relation_revisions_table.c.relation_id,
                 staff_relation_revisions_table.c.staff_id,
                 staff_relation_revisions_table.c.store_id,
+                staff_relation_revisions_table.c.valid_from,
+                staff_relation_revisions_table.c.valid_to,
             )
             .where(staff_relation_revisions_table.c.staff_id.in_(staff_ids))
             .order_by(
@@ -195,11 +213,22 @@ class SqlAlchemyStaffRepository:
                 staff_relation_revisions_table.c.recorded_at,
             )
         ).mappings()
-        latest_relation_store: dict[str, tuple[str, str | None]] = {}
+        latest_relation_store: dict[str, tuple[str, str | None, str, str | None]] = {}
         for row in relation_rows:
-            latest_relation_store[row["relation_id"]] = (row["staff_id"], row["store_id"])
-        for rel_staff_id, rel_store_id in latest_relation_store.values():
-            if rel_store_id is not None:
+            latest_relation_store[row["relation_id"]] = (
+                row["staff_id"],
+                row["store_id"],
+                row["valid_from"],
+                row["valid_to"],
+            )
+        for rel_staff_id, rel_store_id, rel_from, rel_to in latest_relation_store.values():
+            if rel_store_id is None:
+                continue
+            period = EffectiveDateRange(
+                date.fromisoformat(rel_from),
+                date.fromisoformat(rel_to) if rel_to is not None else None,
+            )
+            if period.contains(as_of_day):
                 stores_by_staff.setdefault(rel_staff_id, set()).add(rel_store_id)
 
         needle = q.strip().lower() if q else ""

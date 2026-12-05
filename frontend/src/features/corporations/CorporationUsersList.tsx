@@ -8,10 +8,17 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
 
 /** 法人詳細（ユーザータブ）に表示する法人内ユーザー一覧（Route 2）。 */
-export function CorporationUsersList({ corporationId }: { corporationId: string }) {
+export function CorporationUsersList({
+  corporationId,
+  refreshToken = 0,
+}: {
+  corporationId: string;
+  refreshToken?: number;
+}) {
   const staffList = useAppQuery({
-    queryKey: ["vendor", "corporation-staff", corporationId],
+    queryKey: ["vendor", "corporation-staff", corporationId, refreshToken],
     queryFn: ({ signal }) => fetchVendorStaff(corporationId, signal),
+    retainPreviousData: true,
     retry: false,
   });
 

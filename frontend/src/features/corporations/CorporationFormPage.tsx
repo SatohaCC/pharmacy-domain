@@ -124,6 +124,7 @@ export interface CorporationFormPageProps {
   brandManagement?: ReactNode;
   storeManagement?: ReactNode;
   userListManagement?: ReactNode;
+  onUserCreated?: () => void;
   isSubmitting: boolean;
   submitErrorMessage: string | null;
   submitUserFacingError: ApiUserFacingError | null;
@@ -190,6 +191,7 @@ export function CorporationFormPage({
   brandManagement,
   storeManagement,
   userListManagement,
+  onUserCreated,
   isSubmitting,
   submitErrorMessage,
   submitUserFacingError,
@@ -728,6 +730,7 @@ export function CorporationFormPage({
                   key={initialCorporation.id}
                   corporationId={initialCorporation.id}
                   corporationName={initialCorporation.name}
+                  onUserCreated={onUserCreated}
                 />
                 {userListManagement}
               </div>
