@@ -1609,44 +1609,6 @@ class TenantAccessService:
                         "利用停止中のアカウントには操作権限を保存できません。"
                     )
 
-                desired_map: dict[
-                    tuple[TenantOperation, str | None],
-                    tuple[
-                        PermissionTargetScope,
-                        StoreId | None,
-                        dict[str, bool | str],
-                        date | None,
-                        date | None,
-                    ],
-                ] = {}
-                for (
-                    operation,
-                    target_scope,
-                    store_id,
-                    conditions,
-                    valid_from,
-                    valid_to,
-                ) in parsed_specs:
-                    if scope_store is not None and (
-                        target_scope != PermissionTargetScope.STORE or store_id != scope_store
-                    ):
-                        raise ApplicationAuthorizationError(
-                            "指定店舗範囲外の権限は一括変更できません。",
-                            code="INSUFFICIENT_PERMISSION_SCOPE",
-                        )
-                    self._authorize_permission_mutation(
-                        uow,
-                        ctx,
-                        target_user=target,
-                        operation=operation,
-                        store_id=store_id,
-                        is_grant=True,
-                        now=now,
-                        valid_from=valid_from,
-                    )
-                    key = (operation, store_id.value if store_id is not None else None)
-                    desired_map[key] = (target_scope, store_id, conditions, valid_from, valid_to)
-
                 current_perms = uow.tenant_access.list_active_permissions_for_user(
                     parsed_tenant, target.id
                 )
@@ -1663,6 +1625,69 @@ class TenantAccessService:
                     current_map[
                         (perm.operation, perm.store_id.value if perm.store_id else None)
                     ] = perm
+
+                desired_map: dict[
+                    tuple[TenantOperation, str | None],
+                    tuple[
+                        PermissionTargetScope,
+                        StoreId | None,
+                        dict[str, bool | str],
+                        date | None,
+                        date | None,
+                    ],
+                ] = {}
+                for raw_spec, (
+                    operation,
+                    target_scope,
+                    store_id,
+                    conditions,
+                    valid_from,
+                    valid_to,
+                ) in zip(input_data.permissions, parsed_specs, strict=True):
+                    if scope_store is not None and (
+                        target_scope != PermissionTargetScope.STORE or store_id != scope_store
+                    ):
+                        raise ApplicationAuthorizationError(
+                            "指定店舗範囲外の権限は一括変更できません。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                    key = (operation, store_id.value if store_id is not None else None)
+                    existing_for_key = current_map.get(key)
+                    if existing_for_key is not None:
+                        effective_valid_from = (
+                            valid_from if raw_spec.valid_from_set else existing_for_key.valid_from
+                        )
+                        effective_valid_to = (
+                            valid_to if raw_spec.valid_to_set else existing_for_key.valid_to
+                        )
+                    else:
+                        effective_valid_from = valid_from
+                        effective_valid_to = valid_to
+                    if (
+                        effective_valid_from is not None
+                        and effective_valid_to is not None
+                        and effective_valid_from > effective_valid_to
+                    ):
+                        raise ApplicationValidationError(
+                            "操作権限の有効開始日は有効終了日以前の日付を指定してください。"
+                        )
+                    self._authorize_permission_mutation(
+                        uow,
+                        ctx,
+                        target_user=target,
+                        operation=operation,
+                        store_id=store_id,
+                        is_grant=True,
+                        now=now,
+                        valid_from=effective_valid_from,
+                    )
+                    desired_map[key] = (
+                        target_scope,
+                        store_id,
+                        conditions,
+                        effective_valid_from,
+                        effective_valid_to,
+                    )
 
                 changed = False
                 for key, perm in current_map.items():

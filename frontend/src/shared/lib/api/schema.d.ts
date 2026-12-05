@@ -5463,7 +5463,9 @@ export interface components {
       store_name: string | null;
       target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
       valid_from?: string | null;
+      valid_from_set?: boolean;
       valid_to?: string | null;
+      valid_to_set?: boolean;
     };
     DraftRequest: {
       entries: {

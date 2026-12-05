@@ -108,6 +108,8 @@ class DirectPermissionRequest(BaseModel):
             conditions=self.conditions,
             valid_from=self.valid_from,
             valid_to=self.valid_to,
+            valid_from_set="valid_from" in self.model_fields_set,
+            valid_to_set="valid_to" in self.model_fields_set,
         )
 
 
