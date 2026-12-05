@@ -19,6 +19,7 @@ dev = [
     "import-linter>=2.1",
     "mypy>=1.14.0",
     "pytest>=8.3.0",
+    "pytest-xdist>=3.6.0",
     "ruff>=0.8.0",
 ]
 
@@ -62,6 +63,10 @@ indent-style = "space"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
+markers = [
+    "real_scrypt: 本番相当の scrypt パラメータでパスワードハッシュを検証するテスト",
+    "xdist_group: pytest-xdist で同一ワーカーにまとめて実行するグループ",
+]
 
 [tool.mypy]
 cache_dir = "../.cache/mypy"

@@ -13,6 +13,7 @@ from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from app.presentation.dependencies import get_current_auth_principal
+from tests.sqlite_template import prepare_head_sqlite_db
 
 _ALEMBIC = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -30,14 +31,11 @@ def _vendor_principal() -> AuthPrincipal:
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    app = create_app(Settings(database_path=str(tmp_path / "history.sqlite3")))
+    db_path = tmp_path / "history.sqlite3"
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
-    config = Config(str(_ALEMBIC))
     with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
-        engine = app.state.resources.require(APP_ENGINE_RESOURCE_NAME, Engine)
-        with engine.begin() as connection:
-            config.attributes["connection"] = connection
-            command.upgrade(config, "head")
         yield client
 
 

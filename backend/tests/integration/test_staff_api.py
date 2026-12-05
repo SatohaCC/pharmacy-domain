@@ -35,6 +35,7 @@ from app.infrastructure.persistence.database import (
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
+from tests.sqlite_template import prepare_head_sqlite_db
 
 _PASSWORD = "TenantExample123!"
 _HEADERS = {"X-Requested-With": "XMLHttpRequest"}
@@ -97,7 +98,7 @@ def staff_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "staff.db"
     monkeypatch.setenv("DATABASE_PATH", str(path))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    command.upgrade(Config(str(Path(__file__).resolve().parents[2] / "alembic.ini")), "head")
+    prepare_head_sqlite_db(path)
     seed_staff_admins(str(path))
     return path
 

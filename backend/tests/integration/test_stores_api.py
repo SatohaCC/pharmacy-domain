@@ -14,6 +14,7 @@ from app.infrastructure.config import Settings
 from app.infrastructure.persistence.database import create_app_engine
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
+from tests.sqlite_template import prepare_head_sqlite_db
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -223,7 +224,7 @@ def test_stores_api_requires_vendor_auth_and_csrf(
 ) -> None:
     db_path = tmp_path / "auth.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     app = create_app(Settings(database_path=str(db_path)))
 
     with TestClient(app) as client:
@@ -249,7 +250,7 @@ def test_stores_api_bitemporal_backdated_rename_and_corporation_cutoff(
 ) -> None:
     db_path = tmp_path / "bitemporal.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    prepare_head_sqlite_db(db_path)
     app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
 
