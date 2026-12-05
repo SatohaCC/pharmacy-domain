@@ -1,0 +1,1081 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { ApiError } from "../../../shared/lib/api/apiClient";
+import { formatBusinessDateInTokyo } from "../../../shared/lib/date/businessDate";
+import { Alert } from "../../../shared/ui/alert/Alert";
+import { Badge } from "../../../shared/ui/badge/Badge";
+import { Button } from "../../../shared/ui/button/Button";
+import { Checkbox } from "../../../shared/ui/checkbox/Checkbox";
+import { Select, type SelectOption } from "../../../shared/ui/select/Select";
+import { Spinner } from "../../../shared/ui/spinner/Spinner";
+import { type TabItem, Tabs } from "../../../shared/ui/tabs/Tabs";
+import { TextField } from "../../../shared/ui/text-field/TextField";
+import {
+  type DirectPermissionInput,
+  deactivateStaff,
+  grantStoreAdmin,
+  type PermissionAuditLog,
+  type Qualification,
+  registerAppointment,
+  registerStaffRelation,
+  registerVendorAssignment,
+  resetStaffPassword,
+  revokeStoreAdmin,
+  type StaffAppointment,
+  type StaffRelation,
+  type StatutoryPostAssignment,
+  setCorporationRole,
+  syncAccountPermissions,
+  type TenantAccountAccess,
+  type TenantOperation,
+} from "../api";
+import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
+
+export type UserDetailActorMode =
+  | "vendor"
+  | "corporation_admin"
+  | "corporation_viewer"
+  | "store_admin";
+
+type DetailTabKey = "stores" | "profile" | "qualifications" | "history";
+
+export interface UserDetailStoreItem {
+  store_id: string;
+  store_name: string;
+  store_key?: string | null;
+  relationCategory: string | null;
+  relationRole: string | null;
+  isStoreAdmin: boolean;
+  isManagingPharmacist: boolean;
+  isManageable: boolean;
+}
+
+export interface UserDetailTwoPaneProps {
+  mode: UserDetailActorMode;
+  corporationId?: string;
+  userId: string;
+  staffId: string;
+  fullName: string;
+  loginId: string | null;
+  email: string | null;
+  active: boolean;
+  validUntil: string | null;
+  corporationRole: "admin" | "viewer" | null;
+  jobTitleName: string | null;
+  initialStoreId: string | null;
+  targetAccess?: TenantAccountAccess;
+  availableStores?: ReadonlyArray<{ id: string; name: string; store_key?: string | null }>;
+  affiliatedStoreIds?: readonly string[];
+  managedStoreIds?: readonly string[];
+  qualifications?: readonly Qualification[];
+  appointments?: readonly StaffAppointment[];
+  relations?: readonly StaffRelation[];
+  securityOfficer?: StatutoryPostAssignment | null;
+  auditLogs?: readonly PermissionAuditLog[];
+  isSubDataLoading?: boolean;
+  subDataError?: string | null;
+  onMutated?: () => void;
+}
+
+type StoreScopedOperation = Exclude<TenantOperation, "personal_settings_manage">;
+
+const STORE_OPERATION_LABELS: Record<StoreScopedOperation, string> = {
+  medication_history_read: "薬歴閲覧",
+  medication_history_write: "薬歴記載",
+  medication_history_confirm: "薬歴確定",
+  store_settings_manage: "店舗設定管理",
+};
+
+const STORE_OPERATIONS = Object.keys(STORE_OPERATION_LABELS) as StoreScopedOperation[];
+
+const RELATION_CATEGORY_OPTIONS: readonly SelectOption[] = [
+  { value: "regular", label: "常勤・主所属" },
+  { value: "support", label: "応援" },
+  { value: "intern", label: "実習・研修" },
+  { value: "other", label: "その他" },
+];
+
+const CORP_ROLE_OPTIONS: readonly SelectOption[] = [
+  { value: "none", label: "法人権限なし" },
+  { value: "corporation_admin", label: "法人管理者" },
+  { value: "corporation_viewer", label: "法人一般者（閲覧専用）" },
+];
+
+function todayIsoDate(): string {
+  return formatBusinessDateInTokyo();
+}
+
+function formatApiError(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
+function formatRelationCategory(category: string | null): string {
+  switch (category) {
+    case "regular":
+      return "主所属";
+    case "support":
+      return "応援";
+    case "intern":
+      return "実習";
+    case "other":
+      return "その他";
+    default:
+      return category ?? "所属";
+  }
+}
+
+function formatQualificationKind(kind: string): string {
+  switch (kind) {
+    case "pharmacist":
+      return "薬剤師";
+    case "registered_seller":
+      return "登録販売者";
+    default:
+      return kind;
+  }
+}
+
+function formatCorpRoleLabel(role: "admin" | "viewer" | null): string {
+  if (role === "admin") return "法人管理者";
+  if (role === "viewer") return "法人一般者（閲覧専用）";
+  return "法人権限なし";
+}
+
+function buildStoreItems(props: UserDetailTwoPaneProps): UserDetailStoreItem[] {
+  const {
+    mode,
+    targetAccess,
+    availableStores = [],
+    affiliatedStoreIds = [],
+    managedStoreIds = [],
+    appointments = [],
+    relations = [],
+  } = props;
+
+  const storeMetaMap = new Map<string, { name: string; store_key?: string | null }>();
+  for (const store of availableStores) {
+    storeMetaMap.set(store.id, { name: store.name, store_key: store.store_key });
+  }
+  for (const affiliated of targetAccess?.affiliated_stores ?? []) {
+    if (!storeMetaMap.has(affiliated.id)) {
+      storeMetaMap.set(affiliated.id, { name: affiliated.name });
+    }
+  }
+  for (const perm of targetAccess?.permissions ?? []) {
+    if (perm.store_id && !storeMetaMap.has(perm.store_id)) {
+      storeMetaMap.set(perm.store_id, { name: perm.store_name ?? perm.store_id });
+    }
+  }
+
+  const adminStoreIds = new Set(targetAccess?.managed_store_ids ?? []);
+  const managingPharmacistStoreIds = new Set(appointments.map((appt) => appt.data.store_id));
+  const relationByStore = new Map<string, StaffRelation>();
+  for (const rel of relations) {
+    if (rel.store_id) {
+      relationByStore.set(rel.store_id, rel);
+    }
+  }
+  const affiliatedByStore = new Map<
+    string,
+    NonNullable<TenantAccountAccess["affiliated_stores"]>[number]
+  >();
+  for (const affiliated of targetAccess?.affiliated_stores ?? []) {
+    affiliatedByStore.set(affiliated.id, affiliated);
+  }
+
+  const orderedStoreIds: string[] = [];
+  const pushId = (id: string | null | undefined) => {
+    if (id && !orderedStoreIds.includes(id)) {
+      orderedStoreIds.push(id);
+    }
+  };
+
+  for (const affiliated of targetAccess?.affiliated_stores ?? []) pushId(affiliated.id);
+  for (const id of affiliatedStoreIds) pushId(id);
+  for (const perm of targetAccess?.permissions ?? []) pushId(perm.store_id);
+  for (const id of targetAccess?.managed_store_ids ?? []) pushId(id);
+  for (const rel of relations) pushId(rel.store_id);
+  for (const appt of appointments) pushId(appt.data.store_id);
+  if (props.initialStoreId) pushId(props.initialStoreId);
+
+  const managedSet = new Set(managedStoreIds);
+
+  return orderedStoreIds.map((storeId) => {
+    const meta = storeMetaMap.get(storeId);
+    const rel = relationByStore.get(storeId);
+    const affiliated = affiliatedByStore.get(storeId);
+    const isManageable =
+      mode === "corporation_admin" ||
+      mode === "vendor" ||
+      (mode === "store_admin" && (affiliated?.editable ?? managedSet.has(storeId)));
+
+    return {
+      store_id: storeId,
+      store_name: meta?.name ?? storeId,
+      store_key: meta?.store_key ?? null,
+      relationCategory: rel?.category ?? affiliated?.assignment_categories?.[0] ?? null,
+      relationRole: rel?.role ?? null,
+      isStoreAdmin: adminStoreIds.has(storeId),
+      isManagingPharmacist: managingPharmacistStoreIds.has(storeId),
+      isManageable,
+    };
+  });
+}
+
+/** ユーザー詳細の2ペイン設定画面骨格（所属店舗一覧×選択店舗設定）。 */
+export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
+  const {
+    mode,
+    corporationId,
+    userId,
+    staffId,
+    fullName,
+    loginId,
+    email,
+    active,
+    validUntil,
+    corporationRole,
+    jobTitleName,
+    initialStoreId,
+    targetAccess,
+    availableStores = [],
+    qualifications = [],
+    appointments = [],
+    relations = [],
+    securityOfficer,
+    auditLogs = [],
+    isSubDataLoading = false,
+    subDataError = null,
+    onMutated,
+  } = props;
+
+  const isCorpAdmin = mode === "corporation_admin";
+  const isVendor = mode === "vendor";
+  const isViewer = mode === "corporation_viewer";
+  const isStoreAdmin = mode === "store_admin";
+  const canViewQualifications = isCorpAdmin || isViewer;
+
+  const [activeTab, setActiveTab] = useState<DetailTabKey>("stores");
+  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(initialStoreId);
+
+  useEffect(() => {
+    setSelectedStoreId(initialStoreId);
+  }, [initialStoreId]);
+
+  const handleSelectStore = (storeId: string) => {
+    setSelectedStoreId(storeId);
+    setWarningMessages([]);
+    setActionMessage(null);
+    setActionError(null);
+  };
+
+  const storeItems = useMemo(() => buildStoreItems(props), [props]);
+
+  const selectedStore = useMemo(
+    () => storeItems.find((item) => item.store_id === selectedStoreId) ?? null,
+    [storeItems, selectedStoreId],
+  );
+
+  const hasPharmacistQualification = useMemo(
+    () => qualifications.some((q) => q.kind === "pharmacist"),
+    [qualifications],
+  );
+
+  const isSecurityOfficer = Boolean(securityOfficer?.active && securityOfficer.user_id === userId);
+
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [warningMessages, setWarningMessages] = useState<string[]>([]);
+  const [isMutating, setIsMutating] = useState(false);
+
+  // パスワード再設定フォーム
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+
+  // 所属・応援追加フォーム
+  const [showAddStore, setShowAddStore] = useState(false);
+  const [addStoreId, setAddStoreId] = useState<string>(availableStores[0]?.id ?? "");
+  const [addCategory, setAddCategory] = useState<"regular" | "support" | "intern" | "other">(
+    "support",
+  );
+  const [addRole, setAddRole] = useState("応援薬剤師");
+  const [addValidFrom, setAddValidFrom] = useState(todayIsoDate);
+  const [addValidTo, setAddValidTo] = useState("");
+
+  useEffect(() => {
+    if (!addStoreId && availableStores.length > 0) {
+      setAddStoreId(availableStores[0].id);
+    }
+  }, [addStoreId, availableStores]);
+
+  // 管理薬剤師任命フォーム
+  const [appointValidFrom, setAppointValidFrom] = useState(todayIsoDate);
+  const [appointValidTo, setAppointValidTo] = useState("");
+  const [appointWeeklyHours, setAppointWeeklyHours] = useState("40");
+  const [grantAdminWithAppointment, setGrantAdminWithAppointment] = useState(true);
+
+  // 店舗権限編集フォーム（権限ごとの有効期間を保持・変更分のみ更新）
+  const [selectedOps, setSelectedOps] = useState<TenantOperation[]>([]);
+  const [opDates, setOpDates] = useState<
+    Partial<Record<StoreScopedOperation, { valid_from: string; valid_to: string }>>
+  >({});
+  const [dirtyDateOps, setDirtyDateOps] = useState<Set<StoreScopedOperation>>(() => new Set());
+
+  useEffect(() => {
+    if (!selectedStoreId || !targetAccess) {
+      setSelectedOps([]);
+      setOpDates({});
+      setDirtyDateOps(new Set());
+      return;
+    }
+    const existing = targetAccess.permissions.filter((p) => p.store_id === selectedStoreId);
+    setSelectedOps(existing.map((p) => p.operation));
+    const nextDates: Partial<
+      Record<StoreScopedOperation, { valid_from: string; valid_to: string }>
+    > = {};
+    for (const perm of existing) {
+      if (perm.operation !== "personal_settings_manage") {
+        nextDates[perm.operation] = {
+          valid_from: perm.valid_from ?? "",
+          valid_to: perm.valid_to ?? "",
+        };
+      }
+    }
+    setOpDates(nextDates);
+    setDirtyDateOps(new Set());
+  }, [selectedStoreId, targetAccess]);
+
+  // 法人権限変更
+  const [nextCorpRole, setNextCorpRole] = useState<
+    "corporation_admin" | "corporation_viewer" | "none"
+  >(
+    corporationRole === "admin"
+      ? "corporation_admin"
+      : corporationRole === "viewer"
+        ? "corporation_viewer"
+        : "none",
+  );
+  useEffect(() => {
+    setNextCorpRole(
+      corporationRole === "admin"
+        ? "corporation_admin"
+        : corporationRole === "viewer"
+          ? "corporation_viewer"
+          : "none",
+    );
+  }, [corporationRole]);
+
+  const runMutation = async (fn: () => Promise<void>, successText: string) => {
+    setActionError(null);
+    setActionMessage(null);
+    setIsMutating(true);
+    try {
+      await fn();
+      setActionMessage(successText);
+      onMutated?.();
+    } catch (error) {
+      setActionError(formatApiError(error, "更新処理に失敗しました。"));
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleDeactivate = async () => {
+    if (!staffId) return;
+    await runMutation(async () => {
+      await deactivateStaff(staffId);
+    }, "ユーザーを利用停止にしました。");
+  };
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffId || !newPassword.trim()) {
+      setActionError("新しいパスワードを入力してください。");
+      return;
+    }
+    await runMutation(async () => {
+      await resetStaffPassword(staffId, newPassword);
+      setNewPassword("");
+      setShowResetPassword(false);
+    }, "パスワードを再設定しました。");
+  };
+
+  const handleAddStoreRelation = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffId || !addStoreId) {
+      setActionError("追加する店舗を選択してください。");
+      return;
+    }
+    await runMutation(async () => {
+      if (isVendor) {
+        if (!corporationId) {
+          throw new Error("法人IDが不明なため店舗配属を追加できません。");
+        }
+        await registerVendorAssignment(corporationId, staffId, {
+          kind: "assignment",
+          store_id: addStoreId,
+          category: addCategory,
+          role: addRole.trim() || "薬剤師",
+          valid_from: addValidFrom,
+          valid_to: addValidTo.trim() || null,
+        });
+      } else {
+        await registerStaffRelation(staffId, {
+          kind: "assignment",
+          store_id: addStoreId,
+          category: addCategory,
+          role: addRole.trim() || "薬剤師",
+          valid_from: addValidFrom,
+          valid_to: addValidTo.trim() || null,
+        });
+      }
+      setSelectedStoreId(addStoreId);
+      setShowAddStore(false);
+    }, "店舗・応援を追加しました。");
+  };
+
+  const handleToggleStoreAdmin = async () => {
+    if (!selectedStore) return;
+    if (selectedStore.isStoreAdmin) {
+      await runMutation(async () => {
+        await revokeStoreAdmin(userId, selectedStore.store_id);
+      }, `${selectedStore.store_name}の店舗管理者権限を剥奪しました。`);
+    } else {
+      await runMutation(async () => {
+        await grantStoreAdmin(userId, selectedStore.store_id);
+      }, `${selectedStore.store_name}の店舗管理者権限を付与しました。`);
+    }
+  };
+
+  const handleAppointManagingPharmacist = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffId || !selectedStore) return;
+    setWarningMessages([]);
+    await runMutation(async () => {
+      const result = await registerAppointment(staffId, {
+        store_id: selectedStore.store_id,
+        valid_from: appointValidFrom,
+        valid_to: appointValidTo.trim() || null,
+        tenure_from: appointValidFrom,
+        weekly_hours: appointWeeklyHours.trim() || "40",
+        grant_store_admin: grantAdminWithAppointment,
+      });
+      if (result.requirement_warning_messages && result.requirement_warning_messages.length > 0) {
+        setWarningMessages(result.requirement_warning_messages);
+      }
+    }, `${selectedStore.store_name}の管理薬剤師として任命しました。`);
+  };
+
+  const handleSyncStorePermissions = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedStore || !targetAccess) return;
+    await runMutation(async () => {
+      const storeScopedOps = selectedOps.filter(
+        (op): op is StoreScopedOperation =>
+          op !== "personal_settings_manage" && (isCorpAdmin || op !== "store_settings_manage"),
+      );
+      const existingByOp = new Map(
+        targetAccess.permissions
+          .filter((p) => p.store_id === selectedStore.store_id)
+          .map((p) => [p.operation, p] as const),
+      );
+      const nextStorePermissions: DirectPermissionInput[] = storeScopedOps.map((op) => {
+        if (dirtyDateOps.has(op)) {
+          const edited = opDates[op];
+          return {
+            target_scope: "store",
+            store_id: selectedStore.store_id,
+            operation: op,
+            valid_from: edited?.valid_from.trim() || null,
+            valid_to: edited?.valid_to.trim() || null,
+          };
+        }
+        const existing = existingByOp.get(op);
+        return {
+          target_scope: "store",
+          store_id: selectedStore.store_id,
+          operation: op,
+          ...(existing?.valid_from !== undefined ? { valid_from: existing.valid_from } : {}),
+          ...(existing?.valid_to !== undefined ? { valid_to: existing.valid_to } : {}),
+        };
+      });
+      await syncAccountPermissions(userId, {
+        scope_store_id: selectedStore.store_id,
+        permissions: nextStorePermissions,
+      });
+    }, `${selectedStore.store_name}の店舗権限を同期保存しました。`);
+  };
+
+  const handleUpdateCorpRole = async (e: FormEvent) => {
+    e.preventDefault();
+    await runMutation(async () => {
+      await setCorporationRole(userId, nextCorpRole);
+    }, "法人権限を更新しました。");
+  };
+
+  const canManageSelectedStore = Boolean(
+    selectedStore?.isManageable && (isCorpAdmin || isStoreAdmin),
+  );
+
+  const availableStoreOptions: SelectOption[] = availableStores.map((st) => ({
+    value: st.id,
+    label: st.store_key ? `${st.name}（${st.store_key}）` : st.name,
+  }));
+
+  const userAuditLogs = useMemo(
+    () => auditLogs.filter((log) => log.target_user_id === userId),
+    [auditLogs, userId],
+  );
+
+  const storesTabContent = (
+    <div {...stylex.props(s.twoPaneGrid)}>
+      {/* 左ペイン: 所属・利用店舗一覧 */}
+      <section aria-labelledby="user-stores-pane-heading" {...stylex.props(s.pane)}>
+        <div {...stylex.props(s.paneHeader)}>
+          <h3 id="user-stores-pane-heading" {...stylex.props(s.paneHeading)}>
+            所属・利用店舗一覧
+          </h3>
+          {(isCorpAdmin || isVendor) && availableStoreOptions.length > 0 && (
+            <Button variant="outlined" size="sm" onClick={() => setShowAddStore((prev) => !prev)}>
+              {showAddStore ? "閉じる" : "店舗・応援を追加"}
+            </Button>
+          )}
+        </div>
+
+        {showAddStore && (isCorpAdmin || isVendor) && (
+          <form onSubmit={handleAddStoreRelation} {...stylex.props(s.sectionCard)}>
+            <h4 {...stylex.props(s.sectionHeading)}>所属・応援の追加</h4>
+            <Select
+              label="対象店舗"
+              items={availableStoreOptions}
+              value={addStoreId}
+              onValueChange={(val) => {
+                if (typeof val === "string") setAddStoreId(val);
+              }}
+            />
+            <Select
+              label="区分"
+              items={RELATION_CATEGORY_OPTIONS}
+              value={addCategory}
+              onValueChange={(val) => {
+                if (val === "regular" || val === "support" || val === "intern" || val === "other") {
+                  setAddCategory(val);
+                }
+              }}
+            />
+            <TextField
+              label="役割"
+              value={addRole}
+              onValueChange={setAddRole}
+              placeholder="例: 応援薬剤師"
+            />
+            <div {...stylex.props(s.formRow)}>
+              <TextField
+                label="開始日"
+                type="date"
+                value={addValidFrom}
+                onValueChange={setAddValidFrom}
+                required
+              />
+              <TextField
+                label="終了日（任意）"
+                type="date"
+                value={addValidTo}
+                onValueChange={setAddValidTo}
+              />
+            </div>
+            <Button type="submit" disabled={isMutating}>
+              追加を保存
+            </Button>
+          </form>
+        )}
+
+        {storeItems.length === 0 ? (
+          <div {...stylex.props(s.emptyState)}>所属・利用店舗がまだ登録されていません。</div>
+        ) : (
+          <ul {...stylex.props(s.storeList)}>
+            {storeItems.map((item) => {
+              const isSelected = item.store_id === selectedStoreId;
+              return (
+                <li key={item.store_id}>
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectStore(item.store_id)}
+                    {...stylex.props(s.storeButton, isSelected && s.storeButtonSelected)}
+                  >
+                    <div {...stylex.props(s.storeTitleRow)}>
+                      <span>{item.store_name}</span>
+                      {item.store_key && <span>{item.store_key}</span>}
+                    </div>
+                    <div {...stylex.props(s.badgeRow)}>
+                      {item.relationCategory && (
+                        <Badge tone="neutral">
+                          {formatRelationCategory(item.relationCategory)}
+                        </Badge>
+                      )}
+                      {item.isStoreAdmin && <Badge tone="success">店舗管理者</Badge>}
+                      {item.isManagingPharmacist && <Badge tone="success">管理薬剤師</Badge>}
+                      {!item.isManageable && (
+                        <Badge tone="neutral">
+                          {isStoreAdmin ? "管理対象外（閲覧のみ）" : "閲覧のみ"}
+                        </Badge>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* 右ペイン: 選択中店舗の設定 */}
+      <section aria-labelledby="selected-store-pane-heading" {...stylex.props(s.pane)}>
+        <h3 id="selected-store-pane-heading" {...stylex.props(s.paneHeading)}>
+          選択中店舗の設定
+        </h3>
+
+        {!selectedStore ? (
+          <div {...stylex.props(s.emptyState)}>
+            左の一覧から店舗を選択すると、対象店舗の権限・役職を設定できます。
+          </div>
+        ) : (
+          <>
+            <div {...stylex.props(s.paneHeader)}>
+              <div>
+                <strong>{selectedStore.store_name}</strong>{" "}
+                <span {...stylex.props(s.mutedText)}>（{selectedStore.store_id}）</span>
+              </div>
+              <div {...stylex.props(s.badgeRow)}>
+                {selectedStore.isStoreAdmin && <Badge tone="success">店舗管理者</Badge>}
+                {selectedStore.isManagingPharmacist && <Badge tone="success">管理薬剤師</Badge>}
+              </div>
+            </div>
+
+            {isViewer && (
+              <Alert tone="info">
+                法人一般者（閲覧専用）のため、対象店舗の設定変更は行えません。
+              </Alert>
+            )}
+
+            {isStoreAdmin && !selectedStore.isManageable && (
+              <Alert tone="info">
+                この店舗は管理対象外のため閲覧のみです。権限や役職の変更はできません。
+              </Alert>
+            )}
+
+            {isVendor && (
+              <Alert tone="info">
+                Vendorコンソールでは店舗配属の追加・確認を行えます。詳細権限はテナント管理画面で設定します。
+              </Alert>
+            )}
+
+            {/* 店舗管理者権限 */}
+            <div {...stylex.props(s.sectionCard)}>
+              <h4 {...stylex.props(s.sectionHeading)}>店舗管理者権限</h4>
+              <p {...stylex.props(s.mutedText)}>
+                現在の状態: {selectedStore.isStoreAdmin ? "付与済み" : "未付与"}
+              </p>
+              {isCorpAdmin && (
+                <div>
+                  <Button
+                    variant={selectedStore.isStoreAdmin ? "outlined" : "filled"}
+                    disabled={isMutating}
+                    onClick={handleToggleStoreAdmin}
+                  >
+                    {selectedStore.isStoreAdmin ? "店舗管理者を剥奪" : "店舗管理者を付与"}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* 管理薬剤師として指定（法人管理者のみ） */}
+            {isCorpAdmin && staffId && (
+              <form onSubmit={handleAppointManagingPharmacist} {...stylex.props(s.sectionCard)}>
+                <h4 {...stylex.props(s.sectionHeading)}>管理薬剤師として指定</h4>
+                {!hasPharmacistQualification && (
+                  <Alert tone="info">
+                    管理薬剤師の任命には薬剤師資格が必要です。{" "}
+                    <Button variant="text" size="sm" onClick={() => setActiveTab("qualifications")}>
+                      資格・免許タブを開く
+                    </Button>
+                  </Alert>
+                )}
+                {warningMessages.length > 0 && (
+                  <Alert tone="info">要件警告: {warningMessages.join(" / ")}</Alert>
+                )}
+                <div {...stylex.props(s.formRow)}>
+                  <TextField
+                    label="任命開始日"
+                    type="date"
+                    value={appointValidFrom}
+                    onValueChange={setAppointValidFrom}
+                    required
+                  />
+                  <TextField
+                    label="終了日（任意）"
+                    type="date"
+                    value={appointValidTo}
+                    onValueChange={setAppointValidTo}
+                  />
+                  <TextField
+                    label="週所定労働時間"
+                    value={appointWeeklyHours}
+                    onValueChange={setAppointWeeklyHours}
+                    required
+                  />
+                </div>
+                <Checkbox
+                  label="店舗管理者権限も同時付与"
+                  checked={grantAdminWithAppointment}
+                  onCheckedChange={(checked) => setGrantAdminWithAppointment(Boolean(checked))}
+                />
+                <div>
+                  <Button type="submit" disabled={isMutating}>
+                    管理薬剤師に任命
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {/* 店舗権限設定 */}
+            {targetAccess && (
+              <form onSubmit={handleSyncStorePermissions} {...stylex.props(s.sectionCard)}>
+                <h4 {...stylex.props(s.sectionHeading)}>店舗権限設定</h4>
+                {canViewQualifications && !hasPharmacistQualification && (
+                  <Alert tone="info">
+                    「薬歴確定」など資格が必要な業務権限には有効な資格登録が必要です。{" "}
+                    <Button variant="text" size="sm" onClick={() => setActiveTab("qualifications")}>
+                      資格・免許タブを開く
+                    </Button>
+                  </Alert>
+                )}
+                <div {...stylex.props(s.checkboxGrid)}>
+                  {STORE_OPERATIONS.map((op) => {
+                    const checked = selectedOps.includes(op);
+                    const opDisabled =
+                      !canManageSelectedStore ||
+                      isMutating ||
+                      (op === "store_settings_manage" &&
+                        (!isCorpAdmin || !selectedStore.isStoreAdmin));
+                    const range = opDates[op] ?? { valid_from: "", valid_to: "" };
+                    return (
+                      <div key={op} {...stylex.props(s.sectionCard)}>
+                        <Checkbox
+                          label={STORE_OPERATION_LABELS[op]}
+                          checked={checked}
+                          disabled={opDisabled}
+                          onCheckedChange={(next) => {
+                            setSelectedOps((prev) =>
+                              next
+                                ? prev.includes(op)
+                                  ? prev
+                                  : [...prev, op]
+                                : prev.filter((item) => item !== op),
+                            );
+                          }}
+                        />
+                        {checked && (
+                          <div {...stylex.props(s.formRow)}>
+                            <TextField
+                              label={`${STORE_OPERATION_LABELS[op]} 開始日`}
+                              type="date"
+                              value={range.valid_from}
+                              disabled={opDisabled}
+                              onValueChange={(value) => {
+                                setOpDates((prev) => ({
+                                  ...prev,
+                                  [op]: { ...range, valid_from: value },
+                                }));
+                                setDirtyDateOps((prev) => new Set(prev).add(op));
+                              }}
+                            />
+                            <TextField
+                              label={`${STORE_OPERATION_LABELS[op]} 終了日（任意）`}
+                              type="date"
+                              value={range.valid_to}
+                              disabled={opDisabled}
+                              onValueChange={(value) => {
+                                setOpDates((prev) => ({
+                                  ...prev,
+                                  [op]: { ...range, valid_to: value },
+                                }));
+                                setDirtyDateOps((prev) => new Set(prev).add(op));
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {canManageSelectedStore && (
+                  <div>
+                    <Button type="submit" disabled={isMutating}>
+                      店舗権限を同期保存
+                    </Button>
+                  </div>
+                )}
+              </form>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+
+  const profileTabContent = (
+    <div {...stylex.props(s.pane)}>
+      <h3 {...stylex.props(s.paneHeading)}>基本情報・法人権限</h3>
+      <dl>
+        <dt>ユーザーID</dt>
+        <dd>{userId}</dd>
+        <dt>職員ID</dt>
+        <dd>{staffId || "未連携"}</dd>
+        <dt>ログインID / メールアドレス</dt>
+        <dd>
+          {loginId ?? "未設定"} / {email ?? "未設定"}
+        </dd>
+        <dt>職種</dt>
+        <dd>{jobTitleName ?? "未設定"}</dd>
+        <dt>情報セキュリティ責任者</dt>
+        <dd>{isSecurityOfficer ? "任命済み" : "未任命"}</dd>
+      </dl>
+
+      {isCorpAdmin && (
+        <form onSubmit={handleUpdateCorpRole} {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>法人権限設定</h4>
+          <Select
+            label="法人ロール"
+            items={CORP_ROLE_OPTIONS}
+            value={nextCorpRole}
+            onValueChange={(val) => {
+              if (val === "corporation_admin" || val === "corporation_viewer" || val === "none") {
+                setNextCorpRole(val);
+              }
+            }}
+          />
+          <div>
+            <Button type="submit" disabled={isMutating}>
+              法人権限を更新
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+
+  const qualificationsTabContent = (
+    <div {...stylex.props(s.pane)}>
+      <h3 {...stylex.props(s.paneHeading)}>資格・免許</h3>
+      {isVendor || isStoreAdmin ? (
+        <Alert tone="info">資格・免許の詳細管理は法人管理者権限で参照できます。</Alert>
+      ) : qualifications.length === 0 ? (
+        <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
+      ) : (
+        <table {...stylex.props(s.table)}>
+          <thead>
+            <tr>
+              <th {...stylex.props(s.th)}>種別</th>
+              <th {...stylex.props(s.th)}>登録番号</th>
+              <th {...stylex.props(s.th)}>経験年数</th>
+              <th {...stylex.props(s.th)}>有効期間</th>
+            </tr>
+          </thead>
+          <tbody>
+            {qualifications.map((q) => (
+              <tr key={q.id}>
+                <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
+                <td {...stylex.props(s.td)}>{q.identifier}</td>
+                <td {...stylex.props(s.td)}>{q.experience_years}年</td>
+                <td {...stylex.props(s.td)}>
+                  {q.valid_from} ～ {q.valid_to ?? "無期限"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+
+  const historyTabContent = (
+    <div {...stylex.props(s.pane)}>
+      <h3 {...stylex.props(s.paneHeading)}>履歴</h3>
+      {relations.length > 0 && (
+        <div {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>所属・応援履歴</h4>
+          <table {...stylex.props(s.table)}>
+            <thead>
+              <tr>
+                <th {...stylex.props(s.th)}>区分</th>
+                <th {...stylex.props(s.th)}>店舗ID</th>
+                <th {...stylex.props(s.th)}>役割</th>
+                <th {...stylex.props(s.th)}>有効期間</th>
+              </tr>
+            </thead>
+            <tbody>
+              {relations.map((rel) => (
+                <tr key={rel.id}>
+                  <td {...stylex.props(s.td)}>{formatRelationCategory(rel.category)}</td>
+                  <td {...stylex.props(s.td)}>{rel.store_id ?? "未指定"}</td>
+                  <td {...stylex.props(s.td)}>{rel.role ?? "未設定"}</td>
+                  <td {...stylex.props(s.td)}>
+                    {rel.valid_from} ～ {rel.valid_to ?? "無期限"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {appointments.length > 0 && (
+        <div {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>管理薬剤師任命履歴</h4>
+          <table {...stylex.props(s.table)}>
+            <thead>
+              <tr>
+                <th {...stylex.props(s.th)}>店舗ID</th>
+                <th {...stylex.props(s.th)}>有効期間</th>
+                <th {...stylex.props(s.th)}>記録日時</th>
+              </tr>
+            </thead>
+            <tbody>
+              {appointments.map((appt) => (
+                <tr key={appt.id}>
+                  <td {...stylex.props(s.td)}>{appt.data.store_id}</td>
+                  <td {...stylex.props(s.td)}>
+                    {appt.data.valid_from} ～ {appt.data.valid_to ?? "無期限"}
+                  </td>
+                  <td {...stylex.props(s.td)}>{appt.recorded_at}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div {...stylex.props(s.sectionCard)}>
+        <h4 {...stylex.props(s.sectionHeading)}>権限変更監査ログ</h4>
+        {userAuditLogs.length === 0 ? (
+          <p {...stylex.props(s.mutedText)}>該当ユーザーの監査ログはありません。</p>
+        ) : (
+          <table {...stylex.props(s.table)}>
+            <thead>
+              <tr>
+                <th {...stylex.props(s.th)}>操作</th>
+                <th {...stylex.props(s.th)}>権限</th>
+                <th {...stylex.props(s.th)}>対象店舗</th>
+                <th {...stylex.props(s.th)}>日時</th>
+              </tr>
+            </thead>
+            <tbody>
+              {userAuditLogs.map((log) => (
+                <tr key={log.id}>
+                  <td {...stylex.props(s.td)}>{log.action}</td>
+                  <td {...stylex.props(s.td)}>{log.permission}</td>
+                  <td {...stylex.props(s.td)}>{log.store_id ?? "法人全体"}</td>
+                  <td {...stylex.props(s.td)}>{log.occurred_at}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+
+  const tabItems: readonly TabItem[] = [
+    { value: "stores", label: "所属・店舗設定", content: storesTabContent },
+    { value: "profile", label: "基本情報・法人権限", content: profileTabContent },
+    { value: "qualifications", label: "資格・免許", content: qualificationsTabContent },
+    { value: "history", label: "履歴", content: historyTabContent },
+  ];
+
+  return (
+    <div {...stylex.props(s.root)}>
+      {/* 上部サマリー */}
+      <section aria-labelledby="user-summary-heading" {...stylex.props(s.summaryCard)}>
+        <div {...stylex.props(s.summaryHeader)}>
+          <div {...stylex.props(s.summaryTitleGroup)}>
+            <h2 id="user-summary-heading" {...stylex.props(s.summaryName)}>
+              {fullName}
+            </h2>
+            <Badge tone={active ? "success" : "danger"}>{active ? "有効" : "無効"}</Badge>
+            <Badge tone="neutral">{formatCorpRoleLabel(corporationRole)}</Badge>
+            {isSecurityOfficer && <Badge tone="success">情報セキュリティ責任者</Badge>}
+            {canViewQualifications && (
+              <Badge tone={hasPharmacistQualification ? "success" : "neutral"}>
+                {hasPharmacistQualification ? "薬剤師資格あり" : "資格未登録/未取得"}
+              </Badge>
+            )}
+          </div>
+          {isCorpAdmin && staffId && (
+            <div {...stylex.props(s.summaryActions)}>
+              <Button
+                variant="outlined"
+                size="sm"
+                onClick={() => setShowResetPassword((prev) => !prev)}
+              >
+                パスワード再設定
+              </Button>
+              {active && (
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  disabled={isMutating}
+                  onClick={handleDeactivate}
+                >
+                  利用停止
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div {...stylex.props(s.summaryMeta)}>
+          <span>ログインID: {loginId ?? "未設定"}</span>
+          <span>有効期限: {validUntil ?? "無期限"}</span>
+          <span>職種: {jobTitleName ?? "未設定"}</span>
+        </div>
+
+        {showResetPassword && isCorpAdmin && staffId && (
+          <form onSubmit={handleResetPassword} {...stylex.props(s.formRow)}>
+            <TextField
+              label="新しいパスワード"
+              type="password"
+              value={newPassword}
+              onValueChange={setNewPassword}
+              required
+            />
+            <Button type="submit" disabled={isMutating}>
+              再設定を実行
+            </Button>
+          </form>
+        )}
+      </section>
+
+      {isSubDataLoading && <Spinner label="詳細情報を読み込み中…" showLabel />}
+      {subDataError && <Alert tone="error">{subDataError}</Alert>}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+      {actionMessage && <Alert tone="success">{actionMessage}</Alert>}
+
+      <Tabs
+        aria-label="ユーザー詳細設定タブ"
+        items={tabItems}
+        value={activeTab}
+        onValueChange={(next) => {
+          if (typeof next === "string") {
+            setActiveTab(next as DetailTabKey);
+          }
+        }}
+      />
+    </div>
+  );
+}

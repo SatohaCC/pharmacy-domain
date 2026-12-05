@@ -1,0 +1,469 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import * as staffApi from "../api";
+import { TenantUserDetailContainer } from "../TenantUserDetailContainer";
+import { UserDetailTwoPane } from "./UserDetailTwoPane";
+
+let currentSearch = "";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+  useSearchParams: () => new URLSearchParams(currentSearch),
+}));
+
+const sampleAccess: staffApi.TenantAccountAccess = {
+  user_id: "user-1",
+  staff_id: "staff-1",
+  login_id: "suzuki01",
+  family_name: "鈴木",
+  given_name: "花子",
+  active: true,
+  admin_tier: "store_user",
+  is_corporation_admin: false,
+  is_corporation_viewer: false,
+  managed_store_ids: ["store-1"],
+  managed_stores: [{ id: "store-1", name: "渋谷本店" }],
+  job_title_id: "jt-1",
+  job_title_name: "薬剤師",
+  affiliated_stores: [
+    { id: "store-1", name: "渋谷本店", editable: true, assignment_categories: ["regular"] },
+    { id: "store-2", name: "新宿支店", editable: false, assignment_categories: ["support"] },
+  ],
+  permissions: [
+    {
+      id: "perm-1",
+      target_scope: "store",
+      store_id: "store-1",
+      store_name: "渋谷本店",
+      operation: "medication_history_confirm",
+      conditions: {},
+      valid_from: "2026-04-01",
+      valid_to: null,
+      granted_by: "admin-1",
+      granted_at: "2026-04-01T00:00:00Z",
+    },
+    {
+      id: "perm-2",
+      target_scope: "store",
+      store_id: "store-2",
+      store_name: "新宿支店",
+      operation: "medication_history_read",
+      conditions: {},
+      valid_from: "2026-04-01",
+      valid_to: null,
+      granted_by: "admin-1",
+      granted_at: "2026-04-01T00:00:00Z",
+    },
+  ],
+};
+
+const sampleStores = [
+  { id: "store-1", name: "渋谷本店", store_key: "shibuya" },
+  { id: "store-2", name: "新宿支店", store_key: "shinjuku" },
+];
+
+describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    currentSearch = "";
+  });
+
+  it("TC-18: 検索導線（initialStoreId=null）では未選択状態で開き、左ペインの店舗クリックで右ペインが切り替わる", async () => {
+    const user = userEvent.setup();
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+      />,
+    );
+
+    expect(
+      screen.getByText("左の一覧から店舗を選択すると、対象店舗の権限・役職を設定できます。"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /新宿支店/ }));
+    expect(screen.getByText("（store-2）")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "店舗管理者を付与" })).toBeInTheDocument();
+  });
+
+  it("TC-19: 店舗導線（initialStoreId 指定）では対象店舗が初期選択され、店舗権限の同期保存を実行できる", async () => {
+    const user = userEvent.setup();
+    const syncSpy = vi.spyOn(staffApi, "syncAccountPermissions").mockResolvedValue(sampleAccess);
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId="store-2"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[
+          {
+            id: "qual-1",
+            kind: "pharmacist",
+            identifier: "PH-12345",
+            experience_years: "5",
+            valid_from: "2020-04-01",
+            valid_to: null,
+            recorded_at: "2026-04-01T00:00:00Z",
+            recorded_by: "admin-1",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("（store-2）")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+    expect(syncSpy).toHaveBeenCalledWith("user-1", {
+      scope_store_id: "store-2",
+      permissions: [
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_read",
+          valid_from: "2026-04-01",
+          valid_to: null,
+        },
+      ],
+    });
+    expect(await screen.findByText("新宿支店の店舗権限を同期保存しました。")).toBeInTheDocument();
+  });
+
+  it("TC-20: 資格未登録時は資格・免許タブへの誘導を表示し、管理薬剤師任命で店舗管理者同時付与と要件警告を表示する", async () => {
+    const user = userEvent.setup();
+    const appointSpy = vi.spyOn(staffApi, "registerAppointment").mockResolvedValue({
+      id: "appt-1",
+      data: {
+        store_id: "store-2",
+        valid_from: "2026-05-01",
+        valid_to: null,
+        tenure_from: "2026-05-01",
+        tenure_to: null,
+        weekly_hours: "40",
+        declaration: null,
+        grant_store_admin: true,
+      },
+      recorded_at: "2026-05-01T00:00:00Z",
+      recorded_by: "admin-1",
+      requirement_warnings: ["pharmacy_experience"],
+      requirement_warning_messages: ["実務経験年数要件（3年以上）を満たしていません。"],
+      store_admin_granted: true,
+    });
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        initialStoreId="store-2"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[]}
+      />,
+    );
+
+    const openQualButtons = screen.getAllByRole("button", { name: "資格・免許タブを開く" });
+    expect(openQualButtons.length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole("button", { name: "管理薬剤師に任命" }));
+    expect(appointSpy).toHaveBeenCalledWith(
+      "staff-1",
+      expect.objectContaining({
+        store_id: "store-2",
+        grant_store_admin: true,
+      }),
+    );
+    expect(
+      await screen.findByText("要件警告: 実務経験年数要件（3年以上）を満たしていません。"),
+    ).toBeInTheDocument();
+
+    await user.click(openQualButtons[0]);
+    expect(screen.getByText("登録済みの資格・免許はありません。")).toBeInTheDocument();
+  });
+
+  it("TC-21: 店舗管理者は管理対象外店舗が閲覧のみとなり、法人専用APIを呼ばない", async () => {
+    const user = userEvent.setup();
+    currentSearch = "from=store&storeId=store-1&storeName=%E6%B8%8B%E8%B0%B7%E6%9C%AC%E5%BA%97";
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({
+          id: "store-admin-1",
+          email: "sa@example.com",
+          login_id: "sa01",
+          display_name: "渋谷店舗管理者",
+          affiliation_type: "tenant",
+          tenant_id: "corp-1",
+          roles: ["tenant_viewer"],
+          status: "active",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({
+          user_id: "store-admin-1",
+          staff_id: "staff-sa-1",
+          login_id: "sa01",
+          family_name: "渋谷",
+          given_name: "管理者",
+          active: true,
+          admin_tier: "store_admin",
+          is_corporation_admin: false,
+          is_corporation_viewer: false,
+          managed_store_ids: ["store-1"],
+          managed_stores: [{ id: "store-1", name: "渋谷本店" }],
+          job_title_id: null,
+          job_title_name: null,
+          permissions: [],
+        });
+      }
+      if (url.endsWith("/api/tenant/access/accounts/user-1")) {
+        return Response.json(sampleAccess);
+      }
+      if (url.endsWith("/api/tenant/access/accounts/user-1/permissions/sync")) {
+        return Response.json(sampleAccess);
+      }
+      throw new Error(`Unexpected fetch in store_admin mode: ${url}`);
+    });
+
+    render(
+      <QueryProvider>
+        <TenantUserDetailContainer userId="user-1" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("管理対象外（閲覧のみ）")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+    expect(await screen.findByText("渋谷本店の店舗権限を同期保存しました。")).toBeInTheDocument();
+
+    // 管理対象外店舗（store-2）へ切り替えると編集不可・保存ボタン非表示
+    await user.click(screen.getByRole("button", { name: /新宿支店/ }));
+    expect(
+      screen.getByText("この店舗は管理対象外のため閲覧のみです。権限や役職の変更はできません。"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "店舗権限を同期保存" })).not.toBeInTheDocument();
+
+    const calledUrls = fetchSpy.mock.calls.map(([input]) =>
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    expect(calledUrls.some((u) => u.includes("/qualifications"))).toBe(false);
+    expect(calledUrls.some((u) => u.includes("/appointments"))).toBe(false);
+    expect(calledUrls.some((u) => u.includes("/audit-logs"))).toBe(false);
+  });
+
+  it("法人管理者モードでは資格・任命・所属一覧を業務基準日 as_of 付きで取得する", async () => {
+    currentSearch = "from=users";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({
+          id: "corp-admin-1",
+          email: "ca@example.com",
+          login_id: "ca01",
+          display_name: "法人管理者",
+          affiliation_type: "tenant",
+          tenant_id: "corp-1",
+          roles: ["tenant_admin"],
+          status: "active",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({
+          user_id: "corp-admin-1",
+          staff_id: "staff-ca-1",
+          login_id: "ca01",
+          family_name: "法人",
+          given_name: "管理者",
+          active: true,
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          is_corporation_viewer: false,
+          managed_store_ids: [],
+          managed_stores: [],
+          job_title_id: null,
+          job_title_name: null,
+          permissions: [],
+        });
+      }
+      if (url.endsWith("/api/tenant/access/accounts/user-1")) {
+        return Response.json(sampleAccess);
+      }
+      if (url.endsWith("/api/tenant/staff/appointment-stores")) {
+        return Response.json(sampleStores);
+      }
+      if (
+        url.includes("/qualifications") ||
+        url.includes("/appointments") ||
+        url.includes("/relations")
+      ) {
+        return Response.json([]);
+      }
+      if (url.endsWith("/api/tenant/statutory-posts/security-officer")) {
+        return Response.json(null);
+      }
+      if (url.endsWith("/api/tenant/access/audit-logs")) {
+        return Response.json([]);
+      }
+      throw new Error(`Unexpected fetch in corporation_admin mode: ${url}`);
+    });
+
+    render(
+      <QueryProvider>
+        <TenantUserDetailContainer userId="user-1" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "鈴木 花子", level: 2 })).toBeInTheDocument();
+
+    await waitFor(() => {
+      const calledUrls = fetchSpy.mock.calls.map(([input]) =>
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      const qualUrl = calledUrls.find((u) => u.includes("/qualifications"));
+      const apptUrl = calledUrls.find((u) => u.includes("/appointments"));
+      const relUrl = calledUrls.find((u) => u.includes("/relations"));
+
+      expect(qualUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+      expect(apptUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+      expect(relUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+    });
+  });
+
+  it("店舗権限ごとに異なる有効期間を保持し、未編集権限の有効期間を上書きせずに変更分のみ更新する", async () => {
+    const user = userEvent.setup();
+    const syncSpy = vi.spyOn(staffApi, "syncAccountPermissions").mockResolvedValue(sampleAccess);
+
+    const multiDateAccess: staffApi.TenantAccountAccess = {
+      ...sampleAccess,
+      permissions: [
+        {
+          id: "perm-read",
+          target_scope: "store",
+          store_id: "store-2",
+          store_name: "新宿支店",
+          operation: "medication_history_read",
+          conditions: {},
+          valid_from: "2026-04-01",
+          valid_to: null,
+          granted_by: "admin-1",
+          granted_at: "2026-04-01T00:00:00Z",
+        },
+        {
+          id: "perm-write",
+          target_scope: "store",
+          store_id: "store-2",
+          store_name: "新宿支店",
+          operation: "medication_history_write",
+          conditions: {},
+          valid_from: "2026-04-10",
+          valid_to: "2026-04-30",
+          granted_by: "admin-1",
+          granted_at: "2026-04-10T00:00:00Z",
+        },
+      ],
+    };
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId="store-2"
+        targetAccess={multiDateAccess}
+        availableStores={sampleStores}
+      />,
+    );
+
+    // 1. 日付未編集で保存しても各権限の元の有効期間がそのまま保持される
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+      scope_store_id: "store-2",
+      permissions: [
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_read",
+          valid_from: "2026-04-01",
+          valid_to: null,
+        },
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_write",
+          valid_from: "2026-04-10",
+          valid_to: "2026-04-30",
+        },
+      ],
+    });
+
+    // 2. 薬歴記載の終了日だけ変更して保存すると、薬歴閲覧の期間は保持されたまま薬歴記載のみ更新される
+    const writeEndInput = screen.getByLabelText("薬歴記載 終了日（任意）");
+    await user.clear(writeEndInput);
+    await user.type(writeEndInput, "2026-05-15");
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+
+    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+      scope_store_id: "store-2",
+      permissions: [
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_read",
+          valid_from: "2026-04-01",
+          valid_to: null,
+        },
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_write",
+          valid_from: "2026-04-10",
+          valid_to: "2026-05-15",
+        },
+      ],
+    });
+  });
+});
