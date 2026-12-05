@@ -37,6 +37,7 @@ import { TenantPermissionsPanel } from "./TenantPermissionsPanel";
 
 const ADMIN_ROLE_OPTIONS = [
   { value: "none", label: "一般・店舗管理者（個別権限で指定）" },
+  { value: "corporation_viewer", label: "法人一般者（閲覧専用）" },
   { value: "corporation_admin", label: "法人管理者" },
 ];
 
@@ -105,7 +106,9 @@ function StaffRegistrationForm({
   jobTitles: readonly JobTitle[];
   stores: readonly AppointmentStoreOption[];
 }) {
-  const [adminRole, setAdminRole] = useState<"none" | "corporation_admin">("none");
+  const [adminRole, setAdminRole] = useState<"none" | "corporation_admin" | "corporation_viewer">(
+    "none",
+  );
   const [jobTitleId, setJobTitleId] = useState<string>("");
   const [selectedOps, setSelectedOps] = useState<JobTitleDefaultOperation[]>([]);
   const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
@@ -203,7 +206,13 @@ function StaffRegistrationForm({
         items={ADMIN_ROLE_OPTIONS}
         value={adminRole}
         onValueChange={(val) =>
-          setAdminRole(val === "corporation_admin" ? "corporation_admin" : "none")
+          setAdminRole(
+            val === "corporation_admin"
+              ? "corporation_admin"
+              : val === "corporation_viewer"
+                ? "corporation_viewer"
+                : "none",
+          )
         }
       />
       {jobTitles.length > 0 && (
@@ -541,6 +550,8 @@ export function StaffWorkspace() {
           <p role="status">権限情報を確認中…</p>
         ) : myAccess.errorMessage ? (
           <Alert tone="error">{myAccess.errorMessage}</Alert>
+        ) : myAccess.data && myAccess.data.admin_tier === "corporation_viewer" ? (
+          <Alert tone="info">法人一般者（閲覧専用）はスタッフ・権限の変更を行えません。</Alert>
         ) : myAccess.data && myAccess.data.admin_tier !== "store_user" ? (
           <TenantStaff
             key={user.id}

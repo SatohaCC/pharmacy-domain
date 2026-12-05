@@ -15,7 +15,11 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import WorkRecordInput, WorkRecordView, WorkSpanData
 from app.application.staff.ports import StaffAttendanceFactory, StaffAttendanceUnitOfWork
-from app.application.staff.service import _require_admin, _require_staff
+from app.application.staff.service import (
+    _require_admin,
+    _require_admin_or_viewer,
+    _require_staff,
+)
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.attendance import WorkKind, WorkRecord, WorkSpan
@@ -87,11 +91,16 @@ class StaffAttendanceService:
         actor_id: str,
         tenant_id: str,
         staff_id: str,
+        *,
+        allow_viewer: bool = False,
     ) -> Iterator[tuple[StaffAttendanceUnitOfWork, Staff, AwareDatetime]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
-                _require_admin(uow, actor_id, tenant_id, now)
+                if allow_viewer:
+                    _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                else:
+                    _require_admin(uow, actor_id, tenant_id, now)
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now
         except DomainError as exc:
@@ -105,7 +114,11 @@ class StaffAttendanceService:
         recorded_as_of: datetime | None,
     ) -> tuple[WorkRecordView, ...]:
         """指定した記録時点における各勤務の最新改訂を返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _):
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+        ):
             try:
                 cutoff = AwareDatetime(recorded_as_of.astimezone(UTC)) if recorded_as_of else None
             except OverflowError as exc:
@@ -122,7 +135,11 @@ class StaffAttendanceService:
         work_id: str,
     ) -> tuple[WorkRecordView, ...]:
         """元の記録を含む勤務の全改訂を返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _):
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+        ):
             result = uow.attendance.history(staff.id, work_id)
             if not result:
                 raise ApplicationNotFoundError("勤務が見つかりません。")

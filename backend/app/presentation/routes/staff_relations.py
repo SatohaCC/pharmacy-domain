@@ -13,7 +13,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant, _Vendor
+from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant, _Vendor
 
 
 class _PeriodRequest(BaseModel):
@@ -101,7 +101,7 @@ def create_vendor_assignment(
 @router.get("")
 def list_relations(
     staff_id: str,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
     as_of: date,
     recorded_as_of: AwareDatetime | None = None,

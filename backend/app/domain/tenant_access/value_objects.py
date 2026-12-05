@@ -22,6 +22,7 @@ class AdminTier(StrEnum):
     """法人テナント内の管理者区分。"""
 
     CORPORATION_ADMIN = "corporation_admin"
+    CORPORATION_VIEWER = "corporation_viewer"
     STORE_ADMIN = "store_admin"
     STORE_USER = "store_user"
 
@@ -126,6 +127,7 @@ AUDIT_PERMISSION_VALUES: frozenset[str] = frozenset(
     {
         *(operation.value for operation in TenantOperation),
         "corporation_admin",
+        "corporation_viewer",
         "store_admin",
     }
 )

@@ -13,7 +13,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant
 
 
 class WorkSpanRequest(BaseModel):
@@ -72,7 +72,7 @@ router = APIRouter(
 @router.get("")
 def list_work_records(
     staff_id: str,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
     recorded_as_of: AwareDatetime | None = None,
 ) -> tuple[WorkRecordView, ...]:
@@ -84,7 +84,7 @@ def list_work_records(
 def work_history(
     staff_id: str,
     work_id: str,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
 ) -> tuple[WorkRecordView, ...]:
     """訂正前の記録と訂正理由を取得する。"""

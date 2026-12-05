@@ -247,6 +247,7 @@ def test_role_name_requires_explicit_affiliation_and_preserves_strenum_compatibi
         RoleName.VENDOR_ADMIN: AffiliationType.VENDOR,
         RoleName.VENDOR_MEMBER: AffiliationType.VENDOR,
         RoleName.TENANT_ADMIN: AffiliationType.TENANT,
+        RoleName.TENANT_VIEWER: AffiliationType.TENANT,
     }
     assert set(RoleName) == set(expected_scopes)
     for role, expected_scope in expected_scopes.items():

@@ -38,11 +38,13 @@ const PERMISSION_LABELS: Record<PermissionAuditLog["permission"], string> = {
   store_settings_manage: "店舗設定変更",
   personal_settings_manage: "個人設定変更",
   corporation_admin: "法人管理者",
+  corporation_viewer: "法人一般者（閲覧専用）",
   store_admin: "店舗管理者",
 };
 
 const TIER_LABELS: Record<TenantAccountAccess["admin_tier"], string> = {
   corporation_admin: "法人管理者",
+  corporation_viewer: "法人一般者（閲覧専用）",
   store_admin: "店舗管理者",
   store_user: "店舗一般利用者",
 };

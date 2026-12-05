@@ -20,7 +20,11 @@ from app.application.staff.contracts import (
     StaffAppointmentView,
 )
 from app.application.staff.ports import StaffAppointmentsFactory, StaffAppointmentsUnitOfWork
-from app.application.staff.service import _require_admin, _require_staff
+from app.application.staff.service import (
+    _require_admin,
+    _require_admin_or_viewer,
+    _require_staff,
+)
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -97,12 +101,16 @@ class StaffAppointmentsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str
+        self, actor_id: str, tenant_id: str, staff_id: str, *, allow_viewer: bool = False
     ) -> Iterator[tuple[StaffAppointmentsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
-                actor = _require_admin(uow, actor_id, tenant_id, now)
+                actor = (
+                    _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                    if allow_viewer
+                    else _require_admin(uow, actor_id, tenant_id, now)
+                )
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
         except DomainError as exc:
@@ -118,7 +126,12 @@ class StaffAppointmentsService:
     ) -> tuple[StaffAppointmentView, ...]:
         """有効日と記録日時に該当する自法人の就任を返す。"""
         cutoff = _recorded_cutoff(recorded_as_of)
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
             return tuple(
                 _view(item.aggregate, item.audit_for(item.aggregate.recorded_at))
                 for item in uow.appointments.latest(staff.id, cutoff)
@@ -143,7 +156,12 @@ class StaffAppointmentsService:
     ) -> ManagingPharmacistAssessment:
         """施設基準側から受け取った届出状態に従い、指定日で判定する。"""
         cutoff = _recorded_cutoff(recorded_as_of)
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, _):
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
             store = StoreId.parse(store_id)
             ownership = next(
                 (

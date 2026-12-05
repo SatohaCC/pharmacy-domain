@@ -299,7 +299,7 @@ auth_role_assignments_table = Table(
         "(scope_type = 'vendor' AND tenant_id IS NULL AND "
         "role IN ('vendor_admin', 'vendor_member')) "
         "OR (scope_type = 'tenant' AND tenant_id IS NOT NULL AND "
-        "role = 'tenant_admin')"
+        "role IN ('tenant_admin', 'tenant_viewer'))"
     ),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_auth_role_assignments_user_id", "user_id"),
@@ -448,7 +448,7 @@ tenant_permission_audit_logs_table = Table(
     CheckConstraint(
         "permission IN ('medication_history_read', 'medication_history_write', "
         "'medication_history_confirm', 'store_settings_manage', "
-        "'personal_settings_manage', 'corporation_admin', 'store_admin')"
+        "'personal_settings_manage', 'corporation_admin', 'corporation_viewer', 'store_admin')"
     ),
 )
 Index(

@@ -16,7 +16,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant
 
 
 class StaffAppointmentRequest(BaseModel):
@@ -60,7 +60,7 @@ router = APIRouter(
 @router.get("")
 def list_appointments(
     staff_id: str,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
     as_of: date,
     recorded_as_of: AwareDatetime | None = None,
@@ -98,7 +98,7 @@ def assess_appointment(
     store_id: str,
     as_of: date,
     notification_status: FacilityNotificationStatus,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
     recorded_as_of: AwareDatetime | None = None,
 ) -> ManagingPharmacistAssessment:

@@ -29,8 +29,9 @@ export const accessibleStoreSchema = z.object({
 });
 
 export const tenantStoresLandingSchema = z.object({
-  admin_tier: z.enum(["corporation_admin", "store_admin", "store_user"]),
+  admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
   is_corporation_admin: z.boolean(),
+  is_corporation_viewer: z.boolean().optional(),
   stores: z.array(accessibleStoreSchema),
   recommended_route: z.string(),
   empty_state_kind: z.enum(["none", "corporation_admin_empty", "store_user_no_stores"]),
@@ -44,6 +45,7 @@ export const tenantStoreDetailSchema = z.object({
   access_mode: z.enum(["full", "read_only"]),
   can_edit: z.boolean(),
   is_corporation_admin: z.boolean(),
+  is_corporation_viewer: z.boolean().optional(),
   is_store_admin: z.boolean(),
   permissions: z.array(tenantOperationSchema),
 });

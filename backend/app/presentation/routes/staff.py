@@ -20,6 +20,7 @@ from app.application.staff.contracts import (
 from app.application.store.contracts import ListStoresQuery, StoreQueryPort
 from app.presentation.dependencies import (
     get_store_queries,
+    require_any_role,
     require_role,
     require_vendor_user,
     verify_csrf_origin,
@@ -113,6 +114,10 @@ def _tenant(actor: AuthPrincipal) -> str:
 
 
 _Admin = Annotated[AuthPrincipal, Depends(require_role("tenant_admin", scope_type="tenant"))]
+_AdminOrViewer = Annotated[
+    AuthPrincipal,
+    Depends(require_any_role("tenant_admin", "tenant_viewer", scope_type="tenant")),
+]
 _Service = Annotated[StaffPort, Depends(_service)]
 
 router = APIRouter(prefix="/api/tenant/staff", tags=["staff"])
@@ -127,7 +132,7 @@ class AppointmentStoreOption(BaseModel):
 
 @router.get("/appointment-stores")
 def list_appointment_stores(
-    actor: _Admin, queries: Annotated[StoreQueryPort, Depends(get_store_queries)]
+    actor: _AdminOrViewer, queries: Annotated[StoreQueryPort, Depends(get_store_queries)]
 ) -> tuple[AppointmentStoreOption, ...]:
     """認証済みの自法人に所属する店舗を返す。"""
     result = queries.list_stores(ListStoresQuery(corporation_id=_tenant(actor)))
@@ -135,7 +140,7 @@ def list_appointment_stores(
 
 
 @router.get("")
-def list_staff(actor: _Admin, service: _Service) -> tuple[StaffView, ...]:
+def list_staff(actor: _AdminOrViewer, service: _Service) -> tuple[StaffView, ...]:
     """自法人のスタッフ一覧を返す。"""
     return service.list_staff(actor.user_id, _tenant(actor))
 

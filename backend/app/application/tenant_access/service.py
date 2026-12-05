@@ -21,6 +21,7 @@ from app.application.tenant_access.contracts import (
     ApplyJobTitleDefaultsResult,
     AuditActionLiteral,
     AuditPermissionLiteral,
+    CorporationRoleLiteral,
     CreateJobTitleInput,
     DirectPermissionSpec,
     DirectPermissionView,
@@ -42,8 +43,12 @@ from app.application.tenant_access.contracts import (
     UpdateJobTitleInput,
 )
 from app.application.tenant_access.ports import TenantStoreRecord
-from app.domain.auth.entities import User
-from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.auth.entities import (
+    RoleAssignment,
+    User,
+    ensure_other_active_corporation_admin_exists,
+)
+from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
@@ -95,8 +100,30 @@ class _ActorContext:
     user: User
     tenant_id: TenantId
     is_corp_admin: bool
+    is_corp_viewer: bool
     managed_store_ids: frozenset[str]
     admin_tier: AdminTier
+
+
+def ensure_not_last_active_corporation_admin(
+    uow: StaffUnitOfWork,
+    tenant_id: TenantId,
+    target_user_id: UserId,
+    now: AwareDatetime,
+    *,
+    message: str,
+) -> None:
+    """対象ユーザー以外に有効かつ利用期限内の法人管理者が1名以上残ることを検証する。"""
+    admin_ids = uow.role_assignments.list_active_user_ids_for_role(
+        RoleName.TENANT_ADMIN, AuthScope.tenant(tenant_id), now
+    )
+    other_ids = [uid for uid in admin_ids if uid != target_user_id]
+    other_users = uow.users.list_by_ids(other_ids)
+    ensure_other_active_corporation_admin_exists(
+        tuple(other_users.values()),
+        as_of=now,
+        message=message,
+    )
 
 
 def ensure_default_job_titles(
@@ -251,12 +278,17 @@ def _resolve_actor(
     is_corp_admin = any(
         role.role == RoleName.TENANT_ADMIN and role.scope == scope for role in active_roles
     )
+    is_corp_viewer = not is_corp_admin and any(
+        role.role == RoleName.TENANT_VIEWER and role.scope == scope for role in active_roles
+    )
     grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
     managed_store_ids = frozenset(
         grant.store_id.value for grant in grants if grant.store_id.value in store_names
     )
     if is_corp_admin:
         admin_tier = AdminTier.CORPORATION_ADMIN
+    elif is_corp_viewer:
+        admin_tier = AdminTier.CORPORATION_VIEWER
     elif managed_store_ids:
         admin_tier = AdminTier.STORE_ADMIN
     else:
@@ -265,6 +297,7 @@ def _resolve_actor(
         user=actor,
         tenant_id=parsed_tenant,
         is_corp_admin=is_corp_admin,
+        is_corp_viewer=is_corp_viewer,
         managed_store_ids=managed_store_ids,
         admin_tier=admin_tier,
     )
@@ -279,9 +312,17 @@ def _require_corp_admin(ctx: _ActorContext) -> None:
 
 
 def _require_corp_or_store_admin(ctx: _ActorContext) -> None:
-    if ctx.admin_tier == AdminTier.STORE_USER:
+    if ctx.admin_tier not in (AdminTier.CORPORATION_ADMIN, AdminTier.STORE_ADMIN):
         raise ApplicationAuthorizationError(
             "権限管理を行う管理者権限がありません。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+
+
+def _require_management_reader(ctx: _ActorContext) -> None:
+    if ctx.admin_tier == AdminTier.STORE_USER:
+        raise ApplicationAuthorizationError(
+            "管理情報を閲覧する権限がありません。",
             code="INSUFFICIENT_PERMISSION_SCOPE",
         )
 
@@ -360,6 +401,7 @@ def _build_account_view(
     user: User,
     staff: Staff | None,
     is_corp_admin: bool,
+    is_corp_viewer: bool,
     managed_store_ids: Sequence[str],
     store_names: dict[str, str],
     job_title: JobTitle | None,
@@ -376,6 +418,8 @@ def _build_account_view(
     )
     if is_corp_admin:
         tier: AdminTierLiteral = "corporation_admin"
+    elif is_corp_viewer:
+        tier = "corporation_viewer"
     elif any(sid in store_names for sid in managed_store_ids):
         tier = "store_admin"
     else:
@@ -396,6 +440,7 @@ def _build_account_view(
         active=user.status == UserStatus.ACTIVE and (staff.active if staff is not None else True),
         admin_tier=tier,
         is_corporation_admin=is_corp_admin,
+        is_corporation_viewer=is_corp_viewer and not is_corp_admin,
         managed_store_ids=filtered_managed_ids,
         managed_stores=managed_stores,
         job_title_id=job_title.id.value if job_title is not None else None,
@@ -429,6 +474,10 @@ class TenantAccessService:
             r.role == RoleName.TENANT_ADMIN and r.scope == AuthScope.tenant(tenant_id)
             for r in roles
         )
+        is_corp_viewer = not is_corp_admin and any(
+            r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(tenant_id)
+            for r in roles
+        )
         store_admins = uow.tenant_access.list_active_store_admins_for_user(tenant_id, target.id)
         managed_ids = tuple(
             g.store_id.value for g in store_admins if g.store_id.value in store_names
@@ -439,6 +488,7 @@ class TenantAccessService:
             user=target,
             staff=staff,
             is_corp_admin=is_corp_admin,
+            is_corp_viewer=is_corp_viewer,
             managed_store_ids=managed_ids,
             store_names=store_names,
             job_title=job_title,
@@ -611,7 +661,10 @@ class TenantAccessService:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_or_store_admin(ctx)
+                _require_management_reader(ctx)
+                if ctx.is_corp_viewer:
+                    titles = uow.tenant_access.list_job_titles(parsed_tenant)
+                    return tuple(_to_job_title_view(title) for title in titles)
                 titles = ensure_default_job_titles(
                     uow, tenant_id=parsed_tenant, ids=self._ids, now=now
                 )
@@ -854,7 +907,7 @@ class TenantAccessService:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_or_store_admin(ctx)
+                _require_management_reader(ctx)
 
                 users = uow.tenant_access.list_tenant_users(parsed_tenant)
                 corp_id = CorporationId(parsed_tenant.value)
@@ -864,6 +917,12 @@ class TenantAccessService:
                     r.user_id.value
                     for r in roles
                     if r.role == RoleName.TENANT_ADMIN
+                    and r.scope == AuthScope.tenant(parsed_tenant)
+                }
+                corp_viewer_ids = {
+                    r.user_id.value
+                    for r in roles
+                    if r.role == RoleName.TENANT_VIEWER
                     and r.scope == AuthScope.tenant(parsed_tenant)
                 }
                 store_admins_by_user: dict[str, list[str]] = {}
@@ -876,12 +935,15 @@ class TenantAccessService:
                 for perm in uow.tenant_access.list_active_permissions_for_tenant(parsed_tenant):
                     perms_by_user.setdefault(perm.user_id.value, []).append(perm)
 
-                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                visible_filter = (
+                    None if (ctx.is_corp_admin or ctx.is_corp_viewer) else ctx.managed_store_ids
+                )
                 return tuple(
                     _build_account_view(
                         user=user,
                         staff=staff_by_user.get(user.id.value),
                         is_corp_admin=user.id.value in corp_admin_ids,
+                        is_corp_viewer=user.id.value in corp_viewer_ids,
                         managed_store_ids=store_admins_by_user.get(user.id.value, []),
                         store_names=store_names,
                         job_title=job_titles_by_user.get(user.id.value),
@@ -903,9 +965,11 @@ class TenantAccessService:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_or_store_admin(ctx)
+                _require_management_reader(ctx)
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
-                visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
+                visible_filter = (
+                    None if (ctx.is_corp_admin or ctx.is_corp_viewer) else ctx.managed_store_ids
+                )
                 return self._assemble_single_account(
                     uow,
                     tenant_id=parsed_tenant,
@@ -965,6 +1029,15 @@ class TenantAccessService:
                 if target.status != UserStatus.ACTIVE:
                     raise ApplicationConflictError(
                         "利用停止中のアカウントには店舗管理者権限を付与できません。"
+                    )
+                target_roles = uow.role_assignments.list_active_for_user(target.id, now)
+                if any(
+                    r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
+                    for r in target_roles
+                ):
+                    raise ApplicationValidationError(
+                        "法人一般者（閲覧専用）には店舗管理者権限を付与できません。",
+                        code="INVALID_PERMISSION_TARGET",
                     )
                 if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, parsed_store_id):
                     raise ApplicationNotFoundError("対象店舗が見つかりません。")
@@ -1056,6 +1129,189 @@ class TenantAccessService:
                         reason="store_admin_revoked",
                         now=now,
                     )
+                    uow.commit()
+                return self._assemble_single_account(
+                    uow,
+                    tenant_id=parsed_tenant,
+                    target=target,
+                    now=now,
+                    store_names=store_names,
+                    visible_store_filter=None,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def set_corporation_role(
+        self, actor_id: str, tenant_id: str, target_user_id: str, role: CorporationRoleLiteral
+    ) -> TenantAccountAccessView:
+        """法人管理者が対象アカウントの法人権限区分（法人管理者・法人一般者・なし）を更新する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corp_admin(ctx)
+                target = _require_target_user(uow, parsed_tenant, target_user_id)
+                if role != "none" and not target.is_active_at(now):
+                    raise ApplicationConflictError(
+                        "利用停止中または有効期限切れのアカウントには法人権限を付与できません。"
+                    )
+
+                scope = AuthScope.tenant(parsed_tenant)
+                active_roles = uow.role_assignments.list_active_for_user(target.id, now)
+                admin_assignments = [
+                    r for r in active_roles if r.role == RoleName.TENANT_ADMIN and r.scope == scope
+                ]
+                viewer_assignments = [
+                    r for r in active_roles if r.role == RoleName.TENANT_VIEWER and r.scope == scope
+                ]
+
+                changed = False
+                if role != "corporation_admin" and admin_assignments:
+                    ensure_not_last_active_corporation_admin(
+                        uow,
+                        parsed_tenant,
+                        target.id,
+                        now,
+                        message="最後の有効な法人管理者の権限は剥奪・降格できません。",
+                    )
+                    for assignment in admin_assignments:
+                        assignment.revoke(now)
+                        uow.role_assignments.save(assignment)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=ctx.user.id,
+                            target_user_id=target.id,
+                            action=AuditAction.REVOKE,
+                            permission="corporation_admin",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="corporation_role_update",
+                            occurred_at=now,
+                        )
+                    )
+                    changed = True
+
+                if role != "corporation_viewer" and viewer_assignments:
+                    for assignment in viewer_assignments:
+                        assignment.revoke(now)
+                        uow.role_assignments.save(assignment)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=ctx.user.id,
+                            target_user_id=target.id,
+                            action=AuditAction.REVOKE,
+                            permission="corporation_viewer",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="corporation_role_update",
+                            occurred_at=now,
+                        )
+                    )
+                    changed = True
+
+                if role == "corporation_admin" and not admin_assignments:
+                    uow.role_assignments.add(
+                        RoleAssignment.grant_to_user(
+                            assignment_id=RoleAssignmentId(self._ids.new_id()),
+                            user=target,
+                            role=RoleName.TENANT_ADMIN,
+                            scope=scope,
+                            valid_from=now,
+                            valid_to=None,
+                            granted_at=now,
+                            granted_by=ctx.user.id,
+                        )
+                    )
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=ctx.user.id,
+                            target_user_id=target.id,
+                            action=AuditAction.GRANT,
+                            permission="corporation_admin",
+                            target_scope=PermissionTargetScope.CORPORATION,
+                            store_id=None,
+                            reason="corporation_role_update",
+                            occurred_at=now,
+                        )
+                    )
+                    changed = True
+
+                if role == "corporation_viewer":
+                    if not viewer_assignments:
+                        uow.role_assignments.add(
+                            RoleAssignment.grant_to_user(
+                                assignment_id=RoleAssignmentId(self._ids.new_id()),
+                                user=target,
+                                role=RoleName.TENANT_VIEWER,
+                                scope=scope,
+                                valid_from=now,
+                                valid_to=None,
+                                granted_at=now,
+                                granted_by=ctx.user.id,
+                            )
+                        )
+                        uow.tenant_access.add_audit_log(
+                            PermissionAuditLog(
+                                id=PermissionAuditLogId(self._ids.new_id()),
+                                tenant_id=parsed_tenant,
+                                actor_user_id=ctx.user.id,
+                                target_user_id=target.id,
+                                action=AuditAction.GRANT,
+                                permission="corporation_viewer",
+                                target_scope=PermissionTargetScope.CORPORATION,
+                                store_id=None,
+                                reason="corporation_role_update",
+                                occurred_at=now,
+                            )
+                        )
+                        changed = True
+                    # 法人一般者（閲覧専用）へ変更時は店舗管理者・店舗設定変更権限を失効させる。
+                    for revoked_grant in uow.tenant_access.revoke_all_store_admins_for_user(
+                        parsed_tenant, target.id, ctx.user.id, now
+                    ):
+                        uow.tenant_access.add_audit_log(
+                            PermissionAuditLog(
+                                id=PermissionAuditLogId(self._ids.new_id()),
+                                tenant_id=parsed_tenant,
+                                actor_user_id=ctx.user.id,
+                                target_user_id=target.id,
+                                action=AuditAction.REVOKE,
+                                permission="store_admin",
+                                target_scope=PermissionTargetScope.STORE,
+                                store_id=revoked_grant.store_id,
+                                reason="corporation_viewer_assigned",
+                                occurred_at=now,
+                            )
+                        )
+                        changed = True
+                    for perm in uow.tenant_access.list_active_permissions_for_user(
+                        parsed_tenant, target.id
+                    ):
+                        if (
+                            perm.operation == TenantOperation.STORE_SETTINGS_MANAGE
+                            and perm.store_id is not None
+                            and self._revoke_permission_internal(
+                                uow,
+                                actor_id=ctx.user.id,
+                                tenant_id=parsed_tenant,
+                                target_user_id=target.id,
+                                operation=TenantOperation.STORE_SETTINGS_MANAGE,
+                                store_id=perm.store_id,
+                                reason="corporation_viewer_assigned",
+                                now=now,
+                            )
+                        ):
+                            changed = True
+
+                if changed:
                     uow.commit()
                 return self._assemble_single_account(
                     uow,
@@ -1338,10 +1594,10 @@ class TenantAccessService:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                _require_corp_or_store_admin(ctx)
+                _require_management_reader(ctx)
 
                 allowed_store_ids: tuple[StoreId, ...] | None = None
-                if not ctx.is_corp_admin:
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer):
                     if store_id is not None and store_id.value not in ctx.managed_store_ids:
                         raise ApplicationAuthorizationError(
                             "管理対象外の店舗の監査記録は照会できません。",
@@ -1435,13 +1691,14 @@ class TenantAccessService:
                         for op in raw_ops
                         if op.is_allowed_in_store_mode(mode)
                     )
-                    if not ctx.is_corp_admin:
+                    if not (ctx.is_corp_admin or ctx.is_corp_viewer):
                         if mode == StoreAccessMode.READ_ONLY:
                             if TenantOperation.MEDICATION_HISTORY_READ.value not in effective_ops:
                                 continue
                         elif not is_store_admin and not effective_ops:
                             continue
 
+                    store_access_mode = StoreAccessMode.READ_ONLY if ctx.is_corp_viewer else mode
                     accessible.append(
                         AccessibleStoreView(
                             id=sid,
@@ -1450,14 +1707,16 @@ class TenantAccessService:
                                 StoreBusinessStatusLiteral, rec.business_status.value
                             ),
                             closed_store_view_enabled=rec.closed_store_view_enabled,
-                            access_mode=cast(AccessibleStoreAccessModeLiteral, mode.value),
+                            access_mode=cast(
+                                AccessibleStoreAccessModeLiteral, store_access_mode.value
+                            ),
                             is_store_admin=is_store_admin,
                             permissions=effective_ops,
                         )
                     )
 
                 stores_tuple = tuple(accessible)
-                if ctx.is_corp_admin:
+                if ctx.is_corp_admin or ctx.is_corp_viewer:
                     recommended_route = "/tenant"
                     empty_kind: LandingEmptyStateKind = (
                         "corporation_admin_empty" if not stores_tuple else "none"
@@ -1475,6 +1734,7 @@ class TenantAccessService:
                 return TenantStoresLandingView(
                     admin_tier=cast(AdminTierLiteral, ctx.admin_tier.value),
                     is_corporation_admin=ctx.is_corp_admin,
+                    is_corporation_viewer=ctx.is_corp_viewer,
                     stores=stores_tuple,
                     recommended_route=recommended_route,
                     empty_state_kind=empty_kind,
@@ -1520,7 +1780,7 @@ class TenantAccessService:
                     if op.is_allowed_in_store_mode(mode)
                 )
                 is_store_admin = parsed_store_id.value in ctx.managed_store_ids
-                if not ctx.is_corp_admin:
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer):
                     if mode == StoreAccessMode.READ_ONLY:
                         if TenantOperation.MEDICATION_HISTORY_READ.value not in effective_ops:
                             raise ApplicationAuthorizationError(
@@ -1533,14 +1793,16 @@ class TenantAccessService:
                             code="STORE_ACCESS_DENIED",
                         )
 
+                detail_access_mode = StoreAccessMode.READ_ONLY if ctx.is_corp_viewer else mode
                 return TenantStoreDetailView(
                     id=record.store_id.value,
                     name=record.name,
                     business_status=cast(StoreBusinessStatusLiteral, record.business_status.value),
                     closed_store_view_enabled=record.closed_store_view_enabled,
-                    access_mode=cast(AccessibleStoreAccessModeLiteral, mode.value),
-                    can_edit=(mode == StoreAccessMode.FULL),
+                    access_mode=cast(AccessibleStoreAccessModeLiteral, detail_access_mode.value),
+                    can_edit=(mode == StoreAccessMode.FULL and not ctx.is_corp_viewer),
                     is_corporation_admin=ctx.is_corp_admin,
+                    is_corporation_viewer=ctx.is_corp_viewer,
                     is_store_admin=is_store_admin,
                     permissions=effective_ops,
                 )
