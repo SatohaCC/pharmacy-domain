@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from app.domain.auth.primitives import PlainPassword
 from app.infrastructure.config import Settings
@@ -418,6 +420,84 @@ def test_migration_0030_to_0031_adds_corp_viewer_checks_and_roundtrips(
                         "SELECT COUNT(*) FROM auth_role_assignments WHERE role = 'tenant_viewer'"
                     )
                 ).scalar_one()
+                == 0
+            )
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_after.dispose()
+
+
+def test_migration_0031_to_0032_statutory_posts_unique_and_roundtrips(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0031->0032 で tenant_statutory_posts の部分一意制約と往復マイグレーションを検証する。"""
+    db_path = tmp_path / "migration_0032.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0031_corp_viewer_role")
+    command.upgrade(cfg, "0032_statutory_posts")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP01', 'corporation', '法人1', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u1', NULL, 'user1', '職員1', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff (id, corporation_id, user_id, family_name, given_name, "
+                    "contact, active) VALUES ('s1', 'corp-1', 'u1', '職員', '一', NULL, 1)"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO tenant_statutory_posts "
+                    "(id, tenant_id, post_type, scope_type, store_id, staff_id, user_id, "
+                    "valid_from, valid_to, appointed_by, appointed_at, ended_by, ended_at) "
+                    "VALUES ('p1', 'corp-1', 'security_officer', 'corporation', NULL, 's1', 'u1', "
+                    "'2026-12-01', NULL, 'u1', '2026-12-01T00:00:00+00:00', NULL, NULL)"
+                )
+            )
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO tenant_statutory_posts "
+                        "(id, tenant_id, post_type, scope_type, store_id, staff_id, user_id, "
+                        "valid_from, valid_to, appointed_by, appointed_at, ended_by, ended_at) "
+                        "VALUES ('p2', 'corp-1', 'security_officer', 'corporation', NULL, "
+                        "'s1', 'u1', '2026-12-02', NULL, 'u1', '2026-12-02T00:00:00+00:00', "
+                        "NULL, NULL)"
+                    )
+                )
+    finally:
+        engine.dispose()
+
+    command.downgrade(cfg, "0031_corp_viewer_role")
+    command.upgrade(cfg, "head")
+
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            assert (
+                conn.execute(sa.text("SELECT COUNT(*) FROM tenant_statutory_posts")).scalar_one()
                 == 0
             )
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []

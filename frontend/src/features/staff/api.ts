@@ -251,6 +251,11 @@ export function registerVendorAssignment(
 }
 
 const appointmentStoreSchema = z.object({ id: z.string(), name: z.string() });
+const appointmentWarningCodeSchema = z.enum([
+  "pharmacy_experience",
+  "weekly_hours",
+  "continuous_tenure",
+]);
 const appointmentSchema = z.object({
   id: z.string(),
   recorded_at: z.string(),
@@ -263,8 +268,31 @@ const appointmentSchema = z.object({
     tenure_to: z.string().nullable(),
     weekly_hours: z.string(),
     declaration: z.enum(["unreported", "declared", "confirmed"]).nullable(),
+    grant_store_admin: z.boolean().optional(),
   }),
+  requirement_warnings: z.array(appointmentWarningCodeSchema).optional(),
+  requirement_warning_messages: z.array(z.string()).optional(),
+  store_admin_granted: z.boolean().optional(),
 });
+
+const statutoryPostAssignmentSchema = z.object({
+  id: z.string(),
+  post_type: z.enum(["security_officer"]),
+  scope_type: z.enum(["corporation", "store"]),
+  store_id: z.string().nullable(),
+  staff_id: z.string(),
+  user_id: z.string(),
+  family_name: z.string().nullable(),
+  given_name: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  appointed_by: z.string(),
+  appointed_at: z.string(),
+  ended_by: z.string().nullable(),
+  ended_at: z.string().nullable(),
+  active: z.boolean(),
+});
+export type StatutoryPostAssignment = z.infer<typeof statutoryPostAssignmentSchema>;
 
 export type StaffAppointmentRequest = components["schemas"]["StaffAppointmentRequest"];
 
@@ -283,6 +311,48 @@ export function registerAppointment(staffId: string, body: StaffAppointmentReque
     headers: csrf,
     body,
     parse: (data) => parseZodResponse(appointmentSchema, data),
+  });
+}
+
+export function fetchStatutoryPosts(
+  signal: AbortSignal,
+  options?: { post_type?: "security_officer"; include_history?: boolean },
+) {
+  return authApiRequest("/api/tenant/statutory-posts", {
+    method: "get",
+    query: options,
+    signal,
+    parse: (data) => parseZodResponse(z.array(statutoryPostAssignmentSchema), data),
+  });
+}
+
+export function fetchSecurityOfficer(signal: AbortSignal) {
+  return authApiRequest("/api/tenant/statutory-posts/security-officer", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(statutoryPostAssignmentSchema.nullable(), data),
+  });
+}
+
+export function assignStatutoryPost(
+  postType: "security_officer",
+  body: components["schemas"]["AssignStatutoryPostRequest"],
+) {
+  return authApiRequest("/api/tenant/statutory-posts/{post_type}", {
+    method: "put",
+    params: { post_type: postType },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(statutoryPostAssignmentSchema, data),
+  });
+}
+
+export function clearStatutoryPost(postType: "security_officer", storeId?: string) {
+  return authApiRequest("/api/tenant/statutory-posts/{post_type}", {
+    method: "delete",
+    params: { post_type: postType },
+    query: storeId ? { store_id: storeId } : undefined,
+    headers: csrf,
   });
 }
 

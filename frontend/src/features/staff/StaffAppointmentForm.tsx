@@ -7,6 +7,7 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { Select } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import {
@@ -35,12 +36,14 @@ export function StaffAppointmentForm({
   });
   const [staffId, setStaffId] = useState("");
   const [storeId, setStoreId] = useState("");
+  const [grantStoreAdmin, setGrantStoreAdmin] = useState(false);
   const save = useAppMutation({
     mutationFn: ({ personId, data }: { personId: string; data: StaffAppointmentRequest }) =>
       registerAppointment(personId, data),
     onSuccess: () => {
       setStaffId("");
       setStoreId("");
+      setGrantStoreAdmin(false);
     },
   });
   const staffOptions = staff
@@ -63,6 +66,7 @@ export function StaffAppointmentForm({
         tenure_from: field(values, "tenure_from"),
         tenure_to: field(values, "tenure_to") || null,
         weekly_hours: field(values, "weekly_hours"),
+        ...(grantStoreAdmin ? { grant_store_admin: true } : {}),
       },
     });
   }
@@ -78,6 +82,12 @@ export function StaffAppointmentForm({
         <form aria-label="管理薬剤師の就任登録" onSubmit={submit} {...stylex.props(s.form)}>
           {save.errorMessage && <Alert tone="error">{save.errorMessage}</Alert>}
           {save.data && <Alert tone="success">管理薬剤師の就任を登録しました。</Alert>}
+          {save.data?.requirement_warning_messages &&
+            save.data.requirement_warning_messages.length > 0 && (
+              <Alert tone="info">
+                施設基準要件のアラート: {save.data.requirement_warning_messages.join(" / ")}
+              </Alert>
+            )}
           <Select
             label="就任するスタッフ"
             items={staffOptions}
@@ -124,6 +134,11 @@ export function StaffAppointmentForm({
             type="text"
             style={formFieldWidths.date}
             required
+          />
+          <Checkbox
+            label="対象店舗の店舗管理者権限も同時に付与する"
+            checked={grantStoreAdmin}
+            onCheckedChange={(checked) => setGrantStoreAdmin(checked === true)}
           />
           <div>
             <Button type="submit" disabled={save.isPending || !hasStaff || !hasStore}>

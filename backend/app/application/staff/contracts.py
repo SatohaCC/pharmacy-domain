@@ -235,6 +235,11 @@ class StaffSchedulePort(Protocol):
     ) -> StoreOperationRevisionInfo: ...
 
 
+type ManagingPharmacistRequirementWarning = Literal[
+    "pharmacy_experience", "weekly_hours", "continuous_tenure"
+]
+
+
 @dataclass(frozen=True, slots=True)
 class StaffAppointmentInput:
     """就任期間と勤務条件を指定する。"""
@@ -246,6 +251,7 @@ class StaffAppointmentInput:
     tenure_to: date | None
     weekly_hours: Decimal
     declaration: Literal["unreported", "declared", "confirmed"] | None
+    grant_store_admin: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +262,9 @@ class StaffAppointmentView:
     data: StaffAppointmentInput
     recorded_at: datetime
     recorded_by: str | None
+    requirement_warnings: tuple[ManagingPharmacistRequirementWarning, ...] = ()
+    requirement_warning_messages: tuple[str, ...] = ()
+    store_admin_granted: bool = False
 
 
 class StaffAppointmentsPort(Protocol):
@@ -409,3 +418,71 @@ class StaffFtePort(Protocol):
         store_id: str,
         data: StaffFteInput,
     ) -> StaffFteResult: ...
+
+
+type StatutoryPostTypeLiteral = Literal["security_officer"]
+type StatutoryPostScopeLiteral = Literal["corporation", "store"]
+
+
+@dataclass(frozen=True, slots=True)
+class AssignStatutoryPostInput:
+    """法定・責任者ポスト就任・交代の入力契約。"""
+
+    staff_id: str
+    valid_from: date | None = None
+    store_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StatutoryPostAssignmentView:
+    """法定・責任者ポスト就任の公開表現。"""
+
+    id: str
+    post_type: StatutoryPostTypeLiteral
+    scope_type: StatutoryPostScopeLiteral
+    store_id: str | None
+    staff_id: str
+    user_id: str
+    family_name: str | None
+    given_name: str | None
+    valid_from: date
+    valid_to: date | None
+    appointed_by: str
+    appointed_at: datetime
+    ended_by: str | None
+    ended_at: datetime | None
+    active: bool
+
+
+class StatutoryPostPort(Protocol):
+    """汎用の法定・責任者ポスト管理の Inbound Port。"""
+
+    def list_posts(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        *,
+        post_type: StatutoryPostTypeLiteral | None = None,
+        include_history: bool = False,
+    ) -> tuple[StatutoryPostAssignmentView, ...]: ...
+
+    def get_security_officer(
+        self, actor_id: str, tenant_id: str
+    ) -> StatutoryPostAssignmentView | None: ...
+
+    def assign_post(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        input_data: AssignStatutoryPostInput,
+    ) -> StatutoryPostAssignmentView: ...
+
+    def clear_post(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        post_type: StatutoryPostTypeLiteral,
+        *,
+        store_id: str | None = None,
+    ) -> None: ...

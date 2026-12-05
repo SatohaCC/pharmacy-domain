@@ -26,6 +26,7 @@ from app.application.staff.qualification_service import StaffQualificationsServi
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.staff.schedule_service import StaffScheduleService
 from app.application.staff.service import StaffService
+from app.application.staff.statutory_post_service import StatutoryPostService
 from app.application.store.brand_commands import StoreBrandCommandService
 from app.application.store.brand_queries import StoreBrandQueryService
 from app.application.store.commands import StoreCommandService
@@ -92,6 +93,7 @@ from app.presentation.routes.staff_qualifications import router as staff_qualifi
 from app.presentation.routes.staff_relations import router as staff_relations_router
 from app.presentation.routes.staff_relations import vendor_router as vendor_staff_relations_router
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
+from app.presentation.routes.statutory_posts import router as statutory_posts_router
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.tenant_access import router as tenant_access_router
@@ -231,6 +233,9 @@ def create_app(
             application.state.tenant_access_service = TenantAccessService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.statutory_post_service = StatutoryPostService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+            )
             token_hasher = Sha256TokenHasher()
             jwt_issuer = Hs256JwtTokenIssuer(
                 secret_key=resolved_settings.jwt_secret_key,
@@ -311,6 +316,7 @@ def create_app(
     application.include_router(staff_qualifications_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
+    application.include_router(statutory_posts_router)
     application.include_router(staff_attendance_router)
     application.include_router(staff_fte_router)
     application.include_router(medication_history_router)
