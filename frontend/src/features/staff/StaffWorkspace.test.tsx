@@ -629,4 +629,78 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
     expect(screen.queryByRole("button", { name: "スタッフを登録" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "基本情報を保存" })).not.toBeInTheDocument();
   });
+
+  it("一括権限保存時に一時権限の valid_from / valid_to を保持して送信する", async () => {
+    const user = userEvent.setup();
+    const syncBodies: unknown[] = [];
+    const targetAccount = {
+      ...corpAdminAccess,
+      user_id: "user-temp",
+      staff_id: "staff-temp",
+      login_id: "temp-staff",
+      family_name: "応援",
+      given_name: "花子",
+      admin_tier: "store_user" as const,
+      is_corporation_admin: false,
+      permissions: [
+        {
+          id: "perm-temp",
+          operation: "medication_history_read" as const,
+          target_scope: "store" as const,
+          store_id: "store-1",
+          store_name: "さくら本店",
+          conditions: {},
+          valid_from: "2027-01-10",
+          valid_to: "2027-01-20",
+          granted_by: "user-admin",
+          granted_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAdminUser);
+      if (url.endsWith("/api/tenant/access/me")) return Response.json(corpAdminAccess);
+      if (url.endsWith("/api/tenant/access/job-titles")) return Response.json(sampleJobTitles);
+      if (url.endsWith("/api/tenant/access/accounts")) return Response.json([targetAccount]);
+      if (url.endsWith("/api/tenant/access/audit-logs")) return Response.json([]);
+      if (url.endsWith("/api/tenant/staff/appointment-stores")) {
+        return Response.json([{ id: "store-1", name: "さくら本店" }]);
+      }
+      if (url.endsWith("/api/tenant/staff")) return Response.json([]);
+      if (
+        url.endsWith("/api/tenant/access/accounts/user-temp/permissions/sync") &&
+        method === "POST"
+      ) {
+        syncBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return Response.json(targetAccount);
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    await user.click(await screen.findByText(/応援 花子（店舗一般利用者）/));
+    await user.click(screen.getByRole("button", { name: "確認して操作権限を保存" }));
+
+    await waitFor(() => expect(syncBodies).toHaveLength(1));
+    expect(syncBodies[0]).toEqual({
+      permissions: [
+        {
+          operation: "medication_history_read",
+          target_scope: "store",
+          store_id: "store-1",
+          valid_from: "2027-01-10",
+          valid_to: "2027-01-20",
+        },
+      ],
+      scope_store_id: null,
+    });
+  });
 });

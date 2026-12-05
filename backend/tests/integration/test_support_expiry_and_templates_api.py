@@ -446,3 +446,70 @@ def test_corporation_creation_templates_and_store_admin_affiliated_stores_view(
             == 200
         )
         assert sa_staff["id"]
+
+        # sync_permissions で valid_from / valid_to を省略した場合は既存の期間限定権限を保持し、
+        # 明示的に null を渡した場合のみ無期限化する（#4810002002）
+        future_from = "2027-01-10"
+        future_to = "2027-01-20"
+        granted = new_corp_admin.post(
+            f"/api/tenant/access/accounts/{multi_staff['user_id']}/permissions/grant",
+            headers=_HEADERS,
+            json={
+                "operation": "medication_history_read",
+                "target_scope": "store",
+                "store_id": store_b,
+                "valid_from": future_from,
+                "valid_to": future_to,
+            },
+        )
+        assert granted.status_code == 200, granted.text
+
+        synced_omit = new_corp_admin.post(
+            f"/api/tenant/access/accounts/{multi_staff['user_id']}/permissions/sync",
+            headers=_HEADERS,
+            json={
+                "scope_store_id": store_b,
+                "permissions": [
+                    {
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store_b,
+                    }
+                ],
+            },
+        )
+        assert synced_omit.status_code == 200, synced_omit.text
+        b_perms = [
+            p
+            for p in synced_omit.json()["permissions"]
+            if p["store_id"] == store_b and p["operation"] == "medication_history_read"
+        ]
+        assert len(b_perms) == 1
+        assert b_perms[0]["valid_from"] == future_from
+        assert b_perms[0]["valid_to"] == future_to
+
+        synced_clear = new_corp_admin.post(
+            f"/api/tenant/access/accounts/{multi_staff['user_id']}/permissions/sync",
+            headers=_HEADERS,
+            json={
+                "scope_store_id": store_b,
+                "permissions": [
+                    {
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store_b,
+                        "valid_from": None,
+                        "valid_to": None,
+                    }
+                ],
+            },
+        )
+        assert synced_clear.status_code == 200, synced_clear.text
+        b_perms_cleared = [
+            p
+            for p in synced_clear.json()["permissions"]
+            if p["store_id"] == store_b and p["operation"] == "medication_history_read"
+        ]
+        assert len(b_perms_cleared) == 1
+        assert b_perms_cleared[0]["valid_from"] is None
+        assert b_perms_cleared[0]["valid_to"] is None

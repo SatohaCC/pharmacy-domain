@@ -103,6 +103,8 @@ class DirectPermissionSpec:
     conditions: dict[str, bool | str] | None = None
     valid_from: date | None = None
     valid_to: date | None = None
+    valid_from_set: bool = True
+    valid_to_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +121,8 @@ class DirectPermissionView:
     granted_at: datetime
     valid_from: date | None = None
     valid_to: date | None = None
+    valid_from_set: bool = True
+    valid_to_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
