@@ -1,0 +1,276 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StaffWorkspace } from "@/features/staff/StaffWorkspace";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { TenantHomeContainer } from "./TenantHomeContainer";
+import { TenantManageStoreDetailContainer } from "./TenantManageStoreDetailContainer";
+import { TenantManageStoresContainer } from "./TenantManageStoresContainer";
+import { TenantStoreDetailContainer } from "./TenantStoreDetailContainer";
+
+const replaceMock = vi.fn();
+const pushMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: replaceMock,
+    push: pushMock,
+  }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const baseUser = {
+  id: "user-1",
+  email: null,
+  login_id: "user-001",
+  display_name: "テスト ユーザー",
+  affiliation_type: "tenant" as const,
+  tenant_id: "corp-a",
+  roles: [],
+  status: "active" as const,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
+describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般者・店舗管理者制御", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    replaceMock.mockReset();
+    pushMock.mockReset();
+  });
+
+  it("TC-14: 法人一般者（閲覧専用）は法人ホームで閲覧専用バッジが表示され業務画面へ切替でき、店舗一般者は管理導線が出ない", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...baseUser, roles: ["tenant_viewer"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_viewer",
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+          stores: [
+            {
+              id: "store-1",
+              name: "さくら本店",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "read_only",
+              is_store_admin: false,
+              permissions: [],
+            },
+          ],
+          recommended_route: "/tenant",
+          empty_state_kind: "none",
+        });
+      }
+      return Response.json({});
+    });
+
+    const viewerRender = render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
+    expect(screen.getAllByText("法人一般者（閲覧専用）").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("navigation", { name: "パンくずリスト" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "業務画面へ切替" })).toHaveAttribute(
+      "href",
+      "/tenant/stores",
+    );
+    expect(screen.getByRole("link", { name: "店舗管理を開く" })).toHaveAttribute(
+      "href",
+      "/tenant/manage/stores",
+    );
+    viewerRender.unmount();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseUser);
+      if (url.endsWith("/api/tenant/stores/store-1")) {
+        return Response.json({
+          id: "store-1",
+          name: "さくら本店",
+          business_status: "open",
+          closed_store_view_enabled: false,
+          access_mode: "full",
+          can_edit: false,
+          is_corporation_admin: false,
+          is_corporation_viewer: false,
+          is_store_admin: false,
+          permissions: ["medication_history_read"],
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantStoreDetailContainer storeId="store-1" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { level: 1, name: "さくら本店" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "管理画面へ切替" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /サイドメニュー/ })).not.toBeInTheDocument();
+  });
+
+  it("TC-16: 法人一般者は全社ユーザー管理・店舗管理詳細で編集UIが非表示になる", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...baseUser, roles: ["tenant_viewer"] });
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({
+          user_id: "user-1",
+          staff_id: "staff-1",
+          login_id: "viewer",
+          family_name: "閲覧",
+          given_name: "太郎",
+          active: true,
+          admin_tier: "corporation_viewer",
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+          managed_store_ids: [],
+          managed_stores: [],
+          job_title_id: null,
+          job_title_name: null,
+          permissions: [],
+        });
+      }
+      if (url.endsWith("/api/tenant/access/accounts")) {
+        return Response.json([
+          {
+            user_id: "user-2",
+            staff_id: "staff-2",
+            login_id: "staff-002",
+            family_name: "山田",
+            given_name: "花子",
+            active: true,
+            admin_tier: "store_user",
+            is_corporation_admin: false,
+            is_corporation_viewer: false,
+            managed_store_ids: [],
+            managed_stores: [],
+            job_title_id: null,
+            job_title_name: "薬剤師",
+            permissions: [
+              {
+                id: "perm-1",
+                operation: "medication_history_read",
+                target_scope: "store",
+                store_id: "store-1",
+                store_name: "さくら本店",
+                conditions: {},
+                valid_from: null,
+                valid_to: null,
+                granted_by: "user-1",
+                granted_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+        ]);
+      }
+      if (url.endsWith("/api/tenant/stores/store-1")) {
+        return Response.json({
+          id: "store-1",
+          name: "さくら本店",
+          business_status: "open",
+          closed_store_view_enabled: false,
+          access_mode: "read_only",
+          can_edit: false,
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+          is_store_admin: false,
+          permissions: [],
+        });
+      }
+      return Response.json({});
+    });
+
+    const staffRender = render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    expect(
+      await screen.findByText("法人一般者（閲覧専用）はスタッフ・権限の変更を行えません。"),
+    ).toBeVisible();
+    expect(await screen.findByRole("link", { name: "山田 花子" })).toHaveAttribute(
+      "href",
+      "/tenant/staff/user-2?from=users",
+    );
+    expect(screen.queryByRole("button", { name: "スタッフを登録" })).not.toBeInTheDocument();
+    staffRender.unmount();
+
+    render(
+      <QueryProvider>
+        <TenantManageStoreDetailContainer storeId="store-1" />
+      </QueryProvider>,
+    );
+
+    expect(
+      await screen.findByText("法人一般者（閲覧専用）のため、この店舗の設定変更は行えません。"),
+    ).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "この店舗のユーザー" }));
+    expect(await screen.findByRole("link", { name: "詳細を開く" })).toHaveAttribute(
+      "href",
+      "/tenant/staff/user-2?from=store&storeId=store-1&storeName=%E3%81%95%E3%81%8F%E3%82%89%E6%9C%AC%E5%BA%97",
+    );
+  });
+
+  it("TC-16: 店舗管理者は管理対象店舗のみ編集可・管理対象外店舗は閲覧のみと表示される", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "store_admin",
+          is_corporation_admin: false,
+          is_corporation_viewer: false,
+          stores: [
+            {
+              id: "store-1",
+              name: "管理対象店",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "full",
+              is_store_admin: true,
+              permissions: ["store_settings_manage"],
+            },
+            {
+              id: "store-2",
+              name: "対象外店",
+              business_status: "open",
+              closed_store_view_enabled: false,
+              access_mode: "full",
+              is_store_admin: false,
+              permissions: ["medication_history_read"],
+            },
+          ],
+          recommended_route: "/tenant",
+          empty_state_kind: "none",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantManageStoresContainer />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("管理対象（編集可）")).toBeVisible();
+      expect(screen.getByText("管理対象外（閲覧のみ）")).toBeVisible();
+    });
+  });
+});

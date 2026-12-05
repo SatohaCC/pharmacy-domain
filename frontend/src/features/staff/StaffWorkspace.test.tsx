@@ -622,7 +622,11 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
       await screen.findByText("法人一般者（閲覧専用）はスタッフ・権限の変更を行えません。"),
     ).toBeVisible();
     expect(await screen.findByText(/閲覧対象 花子（利用中）/)).toBeVisible();
-    expect(await screen.findByText(/閲覧対象 花子（店舗一般利用者・薬剤師）/)).toBeVisible();
+    expect(await screen.findByRole("link", { name: "閲覧対象 花子" })).toHaveAttribute(
+      "href",
+      "/tenant/staff/user-2?from=users",
+    );
+    expect(screen.getByText(/（店舗一般利用者・薬剤師）/)).toBeVisible();
     expect(
       await screen.findByText(/薬剤師（既定: 薬歴閲覧・薬歴記載・個人設定変更）/),
     ).toBeVisible();

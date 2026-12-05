@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
@@ -327,6 +328,9 @@ function StaffRow({
             <Alert tone="error">{update.errorMessage ?? deactivate.errorMessage}</Alert>
           )}
           <div {...stylex.props(s.actions)}>
+            <Link href={`/tenant/staff/${encodeURIComponent(staff.user_id)}?from=users`}>
+              詳細を開く
+            </Link>
             <Button type="submit" disabled={busy}>
               基本情報を保存
             </Button>
@@ -456,7 +460,10 @@ function CorporationViewerStaffView({ tenantId }: { tenantId: string }) {
                       : "店舗一般利用者";
               return (
                 <li key={acc.user_id}>
-                  {fullName}（{tierLabel}
+                  <Link href={`/tenant/staff/${encodeURIComponent(acc.user_id)}?from=users`}>
+                    {fullName}
+                  </Link>
+                  （{tierLabel}
                   {acc.job_title_name ? `・${acc.job_title_name}` : ""}
                   {acc.managed_stores.length > 0
                     ? `・管理店舗: ${acc.managed_stores.map((st) => st.name).join(" / ")}`
@@ -619,6 +626,49 @@ export function StaffWorkspace() {
     session.isAuthError,
   ]);
 
+  const handleLogout = () => {
+    setIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+  };
+
+  if (
+    !requiresTenantLogin &&
+    !requiresPasswordChange &&
+    user?.tenant_id &&
+    myAccess.data &&
+    myAccess.data.admin_tier !== "store_user"
+  ) {
+    const adminTier = myAccess.data.admin_tier;
+    const isCorpScope = adminTier === "corporation_admin" || adminTier === "corporation_viewer";
+    const breadcrumbs = isCorpScope
+      ? [{ label: "管理ホーム", href: "/tenant" }, { label: "全社ユーザー管理" }]
+      : [{ label: "店舗管理", href: "/tenant/manage/stores" }, { label: "全社ユーザー管理" }];
+
+    return (
+      <TenantManagementShell
+        title="スタッフ・権限管理"
+        user={user}
+        adminTier={adminTier}
+        activeSection="staff"
+        breadcrumbs={breadcrumbs}
+        isLoggingOut={logout.isPending}
+        onLogout={handleLogout}
+      >
+        {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+        {adminTier === "corporation_viewer" ? (
+          <CorporationViewerStaffView tenantId={user.tenant_id} />
+        ) : (
+          <TenantStaff
+            key={user.id}
+            tenantId={user.tenant_id}
+            userId={user.id}
+            actorAccess={myAccess.data}
+          />
+        )}
+      </TenantManagementShell>
+    );
+  }
+
   return (
     <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
       <header {...stylex.props(s.header)}>
@@ -630,10 +680,7 @@ export function StaffWorkspace() {
               type="button"
               variant="outlined"
               disabled={logout.isPending}
-              onClick={() => {
-                setIsLoggingOut(true);
-                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
-              }}
+              onClick={handleLogout}
             >
               ログアウト
             </Button>
@@ -652,15 +699,6 @@ export function StaffWorkspace() {
           <p role="status">権限情報を確認中…</p>
         ) : myAccess.errorMessage ? (
           <Alert tone="error">{myAccess.errorMessage}</Alert>
-        ) : myAccess.data && myAccess.data.admin_tier === "corporation_viewer" ? (
-          <CorporationViewerStaffView tenantId={user.tenant_id} />
-        ) : myAccess.data && myAccess.data.admin_tier !== "store_user" ? (
-          <TenantStaff
-            key={user.id}
-            tenantId={user.tenant_id}
-            userId={user.id}
-            actorAccess={myAccess.data}
-          />
         ) : (
           <Alert tone="info">
             スタッフ・権限管理には法人管理者または店舗管理者権限が必要です。

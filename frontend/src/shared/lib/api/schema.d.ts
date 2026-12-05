@@ -5104,6 +5104,39 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/tenant-users": {
+    get: {
+      parameters: {
+        query: {
+          corporation_id?: string | null;
+          q?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["VendorTenantUserSummary"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/users": {
     get: {
       responses: {
@@ -6249,6 +6282,20 @@ export interface components {
       login_id: string;
       password: string;
       valid_until?: string | null;
+    };
+    VendorTenantUserSummary: {
+      active: boolean;
+      corporation_id: string;
+      corporation_key: string;
+      corporation_name: string;
+      email: string | null;
+      family_name: string;
+      given_name: string;
+      login_id: string | null;
+      staff_id: string;
+      store_ids: Array<string>;
+      user_id: string;
+      valid_until: string | null;
     };
     WeeklyOpeningHoursData: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;

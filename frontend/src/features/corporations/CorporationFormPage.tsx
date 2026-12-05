@@ -4,8 +4,8 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
@@ -123,6 +123,8 @@ export interface CorporationFormPageProps {
   initialCorporation?: Corporation;
   brandManagement?: ReactNode;
   storeManagement?: ReactNode;
+  userListManagement?: ReactNode;
+  onUserCreated?: () => void;
   isSubmitting: boolean;
   submitErrorMessage: string | null;
   submitUserFacingError: ApiUserFacingError | null;
@@ -188,6 +190,8 @@ export function CorporationFormPage({
   initialCorporation,
   brandManagement,
   storeManagement,
+  userListManagement,
+  onUserCreated,
   isSubmitting,
   submitErrorMessage,
   submitUserFacingError,
@@ -721,11 +725,15 @@ export function CorporationFormPage({
             label: "ユーザー管理",
             keepMounted: true,
             content: (
-              <CorporationUserRegistration
-                key={initialCorporation.id}
-                corporationId={initialCorporation.id}
-                corporationName={initialCorporation.name}
-              />
+              <div {...stylex.props(s.formStack)}>
+                <CorporationUserRegistration
+                  key={initialCorporation.id}
+                  corporationId={initialCorporation.id}
+                  corporationName={initialCorporation.name}
+                  onUserCreated={onUserCreated}
+                />
+                {userListManagement}
+              </div>
             ),
           },
           {
@@ -857,16 +865,22 @@ export function CorporationFormPage({
       : [];
 
   return (
-    <div data-vendor-console="" {...stylex.props(layout.page)}>
-      <div {...stylex.props(layout.container)}>
-        <VendorConsoleHeader
-          title={pageTitle}
-          activeSection="corporations"
-          currentUser={currentUser}
-          isLoggingOut={isLoggingOut}
-          onLogout={onLogout}
-        />
-
+    <div data-vendor-console="">
+      <VendorManagementShell
+        title={pageTitle}
+        activeSection="corporations"
+        breadcrumbs={
+          isEdit && initialCorporation
+            ? [
+                { label: "法人一覧", href: "/vendor/corporations" },
+                { label: initialCorporation.name },
+              ]
+            : [{ label: "法人一覧", href: "/vendor/corporations" }, { label: "新規登録" }]
+        }
+        currentUser={currentUser}
+        isLoggingOut={isLoggingOut}
+        onLogout={onLogout}
+      >
         <section aria-labelledby="corporation-form-heading" {...stylex.props(layout.panel)}>
           <div {...stylex.props(s.listHeaderRow)}>
             <div {...stylex.props(s.sectionHeader)}>
@@ -911,7 +925,7 @@ export function CorporationFormPage({
             basicFormContent
           )}
         </section>
-      </div>
+      </VendorManagementShell>
     </div>
   );
 }

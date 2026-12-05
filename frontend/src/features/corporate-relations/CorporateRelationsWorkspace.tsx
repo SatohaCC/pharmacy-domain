@@ -4,8 +4,8 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import type { Corporation } from "@/features/corporations/schemas";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
@@ -375,16 +375,15 @@ export function CorporateRelationsWorkspace({
   ];
 
   return (
-    <div data-vendor-console="" {...stylex.props(layout.page)}>
-      <div {...stylex.props(layout.container)}>
-        <VendorConsoleHeader
-          title="法人間関係管理"
-          activeSection="relations"
-          currentUser={currentUser}
-          isLoggingOut={isLoggingOut}
-          onLogout={onLogout}
-        />
-
+    <div data-vendor-console="">
+      <VendorManagementShell
+        title="法人間関係管理"
+        activeSection="relations"
+        breadcrumbs={[{ label: "法人間関係" }]}
+        currentUser={currentUser}
+        isLoggingOut={isLoggingOut}
+        onLogout={onLogout}
+      >
         <section aria-labelledby="relation-list-heading" {...stylex.props(layout.panel)}>
           <div {...stylex.props(s.listHeaderRow)}>
             <div {...stylex.props(s.sectionHeader)}>
@@ -479,7 +478,7 @@ export function CorporateRelationsWorkspace({
             />
           )}
         </section>
-      </div>
+      </VendorManagementShell>
     </div>
   );
 }

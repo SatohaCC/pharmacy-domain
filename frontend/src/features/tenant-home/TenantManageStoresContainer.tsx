@@ -1,0 +1,162 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { fetchTenantStoresLanding, STORE_STATUS_LABELS } from "./api";
+import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantManagementShell } from "./TenantManagementShell";
+
+/** 法人・店舗管理コンソールの「店舗管理」一覧コンテナ。 */
+export function TenantManageStoresContainer() {
+  const router = useRouter();
+  const clearAuthCache = useClearAuthCache();
+  const session = useCurrentAuthUser();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const logout = useAuthLogout(() => router.replace("/login"));
+  const user = session.data;
+  const requiresTenantLogin =
+    session.isAuthError ||
+    Boolean(user && user.affiliation_type !== "tenant") ||
+    (!session.isLoading && !session.error && !user);
+  const requiresPasswordChange = Boolean(
+    user && user.affiliation_type === "tenant" && user.must_change_password,
+  );
+
+  const landingQuery = useAppQuery({
+    queryKey: ["tenant", "stores", "manage-list", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    enabled: Boolean(
+      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+    ),
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (logout.isPending || isLoggingOut) return;
+    if (session.isAuthError || requiresTenantLogin) {
+      if (session.isAuthError) clearAuthCache();
+      router.replace("/login?next=%2Ftenant%2Fmanage%2Fstores");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Ftenant%2Fmanage%2Fstores");
+    }
+  }, [
+    clearAuthCache,
+    isLoggingOut,
+    logout.isPending,
+    requiresPasswordChange,
+    requiresTenantLogin,
+    router,
+    session.isAuthError,
+  ]);
+
+  if (requiresTenantLogin || !user || landingQuery.isLoading) {
+    return (
+      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+        <Spinner size="lg" label="店舗管理情報を読み込み中…" showLabel />
+      </main>
+    );
+  }
+
+  if (landingQuery.errorMessage || !landingQuery.data) {
+    return (
+      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+        <Alert tone="error">
+          {landingQuery.errorMessage ?? "店舗情報を取得できませんでした。"}
+        </Alert>
+      </main>
+    );
+  }
+
+  const landing = landingQuery.data;
+  const isViewer = landing.is_corporation_viewer || landing.admin_tier === "corporation_viewer";
+  const isCorpAdmin = landing.is_corporation_admin;
+  const isStoreAdmin = landing.admin_tier === "store_admin";
+
+  if (!isCorpAdmin && !isViewer && !isStoreAdmin) {
+    return (
+      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+        <Alert tone="info">店舗管理には法人管理者または店舗管理者権限が必要です。</Alert>
+        <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
+          業務画面へ戻る
+        </Link>
+      </main>
+    );
+  }
+
+  const breadcrumbs =
+    isCorpAdmin || isViewer
+      ? [{ label: "管理ホーム", href: "/tenant" }, { label: "店舗管理" }]
+      : [{ label: "店舗管理" }];
+
+  return (
+    <TenantManagementShell
+      title="店舗管理"
+      user={user}
+      adminTier={landing.admin_tier}
+      activeSection="stores"
+      breadcrumbs={breadcrumbs}
+      isLoggingOut={logout.isPending}
+      onLogout={() => {
+        setIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+      }}
+    >
+      {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+      {isViewer && (
+        <Alert tone="info">
+          法人一般者（閲覧専用）として閲覧しています。店舗設定やユーザー権限の変更は行えません。
+        </Alert>
+      )}
+      <section aria-labelledby="manage-stores-heading" {...stylex.props(s.section)}>
+        <h2 id="manage-stores-heading">管理対象店舗一覧</h2>
+        {landing.stores.length === 0 ? (
+          <Alert tone="info">表示できる店舗はありません。</Alert>
+        ) : (
+          <ul {...stylex.props(s.list)}>
+            {landing.stores.map((store) => {
+              const editable =
+                store.access_mode === "full" &&
+                (isCorpAdmin || (isStoreAdmin && store.is_store_admin));
+              return (
+                <li key={store.id} {...stylex.props(s.card)}>
+                  <div {...stylex.props(s.cardInfo)}>
+                    <strong>{store.name}</strong>
+                    <div {...stylex.props(s.badgeRow)}>
+                      <Badge tone={store.access_mode === "full" ? "success" : "neutral"}>
+                        {STORE_STATUS_LABELS[store.business_status]}
+                      </Badge>
+                      {isViewer && <Badge tone="neutral">閲覧専用</Badge>}
+                      {isStoreAdmin && !isCorpAdmin && (
+                        <Badge tone={editable ? "success" : "neutral"}>
+                          {editable ? "管理対象（編集可）" : "管理対象外（閲覧のみ）"}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                  {isCorpAdmin || isViewer || store.is_store_admin ? (
+                    <Link href={`/tenant/manage/stores/${encodeURIComponent(store.id)}`}>
+                      店舗管理を開く
+                    </Link>
+                  ) : (
+                    <Link href={`/tenant/stores/${encodeURIComponent(store.id)}`}>
+                      業務画面を開く
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </TenantManagementShell>
+  );
+}

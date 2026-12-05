@@ -1,17 +1,16 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
-import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoresLanding } from "./api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantStoreCards } from "./TenantStoreCards";
+import { TenantWorkShell } from "./TenantWorkShell";
 
 /** 店舗一覧画面コンテナ。1件の場合でも自動遷移せず一覧を表示する。 */
 export function TenantStoreListContainer() {
@@ -65,41 +64,26 @@ export function TenantStoreListContainer() {
   ]);
 
   const landing = landingQuery.data;
+  const isViewer = Boolean(landing?.is_corporation_viewer);
+  const managementHref =
+    landing?.is_corporation_admin || isViewer
+      ? "/tenant"
+      : landing?.admin_tier === "store_admin"
+        ? "/tenant/manage/stores"
+        : null;
 
   return (
-    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
-      <header {...stylex.props(s.header)}>
-        <h1>店舗一覧</h1>
-        {user && user.affiliation_type === "tenant" && (
-          <div {...stylex.props(s.headerActions)}>
-            {(landing?.is_corporation_admin || landing?.is_corporation_viewer) && (
-              <Link href="/tenant" {...stylex.props(s.navLink)}>
-                法人ホームへ
-              </Link>
-            )}
-            {landing &&
-              (landing.is_corporation_admin ||
-                landing.is_corporation_viewer ||
-                landing.admin_tier === "store_admin") && (
-                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                  スタッフ・権限管理
-                </Link>
-              )}
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={logout.isPending}
-              onClick={() => {
-                setIsLoggingOut(true);
-                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
-              }}
-            >
-              ログアウト
-            </Button>
-          </div>
-        )}
-      </header>
-
+    <TenantWorkShell
+      title="店舗一覧"
+      roleBadges={isViewer ? [{ label: "法人一般者（閲覧専用）", tone: "neutral" }] : []}
+      managementHref={managementHref}
+      showLogout={Boolean(user && user.affiliation_type === "tenant")}
+      isLoggingOut={logout.isPending}
+      onLogout={() => {
+        setIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+      }}
+    >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
 
       {requiresTenantLogin ? (
@@ -130,6 +114,6 @@ export function TenantStoreListContainer() {
           </section>
         )
       ) : null}
-    </main>
+    </TenantWorkShell>
   );
 }

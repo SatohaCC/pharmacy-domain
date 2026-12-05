@@ -13,7 +13,9 @@ import { fetchTenantStoresLanding } from "./api";
 import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantStoreCards } from "./TenantStoreCards";
+import { TenantWorkShell } from "./TenantWorkShell";
 
 /** 法人ログイン直後のランディングコンテナ。ロール・利用可能店舗数に応じて遷移またはホーム表示を行う。 */
 export function TenantHomeContainer() {
@@ -79,35 +81,62 @@ export function TenantHomeContainer() {
     singleStoreId,
   ]);
 
-  return (
-    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
-      <header {...stylex.props(s.header)}>
-        <h1>{isCorpScope ? "法人ホーム" : "店舗選択"}</h1>
-        {user && user.affiliation_type === "tenant" && (
-          <div {...stylex.props(s.headerActions)}>
-            {landing &&
-              (landing.is_corporation_admin ||
-                isCorpViewer ||
-                landing.admin_tier === "store_admin") && (
-                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                  スタッフ・権限管理
-                </Link>
-              )}
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={logout.isPending}
-              onClick={() => {
-                setIsLoggingOut(true);
-                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
-              }}
-            >
-              ログアウト
-            </Button>
-          </div>
-        )}
-      </header>
+  const handleLogout = () => {
+    setIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+  };
 
+  if (landing && isCorpScope && user && !singleStoreId) {
+    return (
+      <TenantManagementShell
+        title="法人ホーム"
+        user={user}
+        adminTier={landing.admin_tier}
+        activeSection="home"
+        breadcrumbs={[{ label: "管理ホーム" }]}
+        isLoggingOut={logout.isPending}
+        onLogout={handleLogout}
+      >
+        {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+        {isCorpViewer && (
+          <Alert tone="info">法人一般者（閲覧専用）として全店舗を閲覧しています。</Alert>
+        )}
+        <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
+          <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
+          <div {...stylex.props(s.headerActions)}>
+            <Link href="/tenant/manage/stores" {...stylex.props(s.primaryLink)}>
+              店舗管理を開く
+            </Link>
+            <Link href="/tenant/staff" {...stylex.props(s.primaryLink)}>
+              スタッフ・権限管理を開く
+            </Link>
+          </div>
+        </section>
+        {!isLoggingOut && landing.is_corporation_admin && <CareSettingsPanel storeId={null} />}
+        <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
+          <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
+          {landing.stores.length === 0 ? (
+            <div {...stylex.props(s.emptyBox)}>
+              <p>利用可能な店舗はありません。</p>
+              <p>ベンダーによる店舗登録後にここから各店舗へ移動できます。</p>
+            </div>
+          ) : (
+            <TenantStoreCards stores={landing.stores} />
+          )}
+        </section>
+        {!isLoggingOut && !landingQuery.error && <CarePersonalSettingsPanel />}
+      </TenantManagementShell>
+    );
+  }
+
+  return (
+    <TenantWorkShell
+      title="店舗選択"
+      managementHref={landing?.admin_tier === "store_admin" ? "/tenant/manage/stores" : null}
+      showLogout={Boolean(user && user.affiliation_type === "tenant")}
+      isLoggingOut={logout.isPending}
+      onLogout={handleLogout}
+    >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
 
       {requiresTenantLogin ? (
@@ -125,33 +154,7 @@ export function TenantHomeContainer() {
       ) : singleStoreId ? (
         <Spinner size="lg" label="対象店舗へ移動中…" showLabel />
       ) : landing ? (
-        isCorpScope ? (
-          <>
-            {isCorpViewer && (
-              <Alert tone="info">法人一般者（閲覧専用）として全店舗を閲覧しています。</Alert>
-            )}
-            <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
-              <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
-              <div {...stylex.props(s.headerActions)}>
-                <Link href="/tenant/staff" {...stylex.props(s.primaryLink)}>
-                  スタッフ・権限管理を開く
-                </Link>
-              </div>
-            </section>
-            {!isLoggingOut && landing.is_corporation_admin && <CareSettingsPanel storeId={null} />}
-            <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
-              <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
-              {landing.stores.length === 0 ? (
-                <div {...stylex.props(s.emptyBox)}>
-                  <p>利用可能な店舗はありません。</p>
-                  <p>ベンダーによる店舗登録後にここから各店舗へ移動できます。</p>
-                </div>
-              ) : (
-                <TenantStoreCards stores={landing.stores} />
-              )}
-            </section>
-          </>
-        ) : landing.stores.length === 0 ? (
+        landing.stores.length === 0 ? (
           <section aria-label="利用可能店舗なし" {...stylex.props(s.emptyBox)}>
             <Alert tone="info">
               利用可能な店舗がありません（管理者に権限設定を依頼してください）
@@ -161,10 +164,7 @@ export function TenantHomeContainer() {
                 type="button"
                 variant="outlined"
                 disabled={logout.isPending}
-                onClick={() => {
-                  setIsLoggingOut(true);
-                  logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
-                }}
+                onClick={handleLogout}
               >
                 ログアウト
               </Button>
@@ -182,6 +182,6 @@ export function TenantHomeContainer() {
         !requiresTenantLogin &&
         !isLoggingOut &&
         !landingQuery.error && <CarePersonalSettingsPanel />}
-    </main>
+    </TenantWorkShell>
   );
 }

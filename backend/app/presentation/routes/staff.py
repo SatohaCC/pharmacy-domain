@@ -16,6 +16,7 @@ from app.application.staff.contracts import (
     StaffPort,
     StaffProfileInput,
     StaffView,
+    VendorTenantUserSummary,
 )
 from app.application.store.contracts import ListStoresQuery, StoreQueryPort
 from app.presentation.dependencies import (
@@ -249,4 +250,27 @@ def bootstrap_tenant_admin(
             email=body.email,
             admin_role="corporation_admin",
         ),
+    )
+
+
+vendor_tenant_users_router = APIRouter(prefix="/api/vendor/tenant-users", tags=["staff"])
+
+
+@vendor_tenant_users_router.get(
+    "",
+    responses={code: {"model": ErrorResponse} for code in (401, 403)},
+)
+def search_vendor_tenant_users(
+    actor: _Vendor,
+    service: _Service,
+    q: str | None = None,
+    corporation_id: str | None = None,
+    store_id: str | None = None,
+) -> tuple[VendorTenantUserSummary, ...]:
+    """ベンダー向けに法人ユーザーを横断検索する。"""
+    return service.search_vendor_tenant_users(
+        actor.user_id,
+        q=q,
+        corporation_id=corporation_id,
+        store_id=store_id,
     )

@@ -466,6 +466,47 @@ export function syncAccountPermissions(
   });
 }
 
+export function fetchAccountAccess(userId: string, signal: AbortSignal) {
+  return authApiRequest("/api/tenant/access/accounts/{user_id}", {
+    method: "get",
+    params: { user_id: userId },
+    signal,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+const vendorTenantUserSummarySchema = z.object({
+  staff_id: z.string(),
+  user_id: z.string(),
+  corporation_id: z.string(),
+  corporation_name: z.string(),
+  corporation_key: z.string(),
+  login_id: z.string().nullable(),
+  email: z.string().nullable(),
+  family_name: z.string(),
+  given_name: z.string(),
+  active: z.boolean(),
+  valid_until: z.string().nullable(),
+  store_ids: z.array(z.string()),
+});
+export type VendorTenantUserSummary = z.infer<typeof vendorTenantUserSummarySchema>;
+
+export function fetchVendorTenantUsers(
+  params: { q?: string; corporation_id?: string; store_id?: string },
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/vendor/tenant-users", {
+    method: "get",
+    query: {
+      q: params.q || undefined,
+      corporation_id: params.corporation_id || undefined,
+      store_id: params.store_id || undefined,
+    },
+    signal,
+    parse: (data) => parseZodResponse(z.array(vendorTenantUserSummarySchema), data),
+  });
+}
+
 export function fetchPermissionAuditLogs(signal: AbortSignal) {
   return authApiRequest("/api/tenant/access/audit-logs", {
     method: "get",

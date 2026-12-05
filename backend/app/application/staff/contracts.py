@@ -69,6 +69,24 @@ class StaffView:
     valid_until: date | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class VendorTenantUserSummary:
+    """ベンダー横断検索で返す法人ユーザー概要。"""
+
+    staff_id: str
+    user_id: str
+    corporation_id: str
+    corporation_name: str
+    corporation_key: str
+    login_id: str | None
+    email: str | None
+    family_name: str
+    given_name: str
+    active: bool
+    valid_until: date | None
+    store_ids: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class ResetStaffPasswordInput:
     """管理者によるスタッフパスワード再設定入力。"""
@@ -85,6 +103,14 @@ class StaffPort(Protocol):
 
     def list_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
     def list_vendor_staff(self, actor_id: str, tenant_id: str) -> tuple[StaffView, ...]: ...
+    def search_vendor_tenant_users(
+        self,
+        actor_id: str,
+        *,
+        q: str | None = None,
+        corporation_id: str | None = None,
+        store_id: str | None = None,
+    ) -> tuple[VendorTenantUserSummary, ...]: ...
     def register_vendor_staff(
         self, actor_id: str, tenant_id: str, data: RegisterStaffInput
     ) -> StaffView: ...

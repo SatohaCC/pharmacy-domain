@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { fetchCorporationAt, fetchCorporations } from "@/features/corporations/api";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import { useCorporationStoreBrands } from "@/features/corporations/useCorporationStoreBrands";
+import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
@@ -37,10 +38,12 @@ export function StoresContainer({
   title,
   children,
   activeSection,
+  breadcrumbs,
 }: {
   title: string;
   children: (user: AuthUser) => ReactNode;
   activeSection?: "corporations";
+  breadcrumbs?: readonly ManagementShellBreadcrumb[];
 }) {
   const router = useRouter();
   const session = useCurrentAuthUser();
@@ -62,31 +65,37 @@ export function StoresContainer({
   }, [isNonVendorUser, requiresPasswordChange, router]);
 
   return (
-    <div data-vendor-console {...stylex.props(layout.page)}>
-      <div {...stylex.props(layout.container)}>
-        {session.isLoading || expired || isNonVendorUser || requiresPasswordChange ? (
-          <Spinner size="lg" label="認証状態を確認中…" showLabel />
-        ) : session.error || !session.data ? (
-          <Alert
-            tone="error"
-            action={<Button onClick={() => void session.refetch()}>再試行</Button>}
-          >
-            {session.errorMessage ?? "認証情報を取得できませんでした。"}
-          </Alert>
-        ) : (
-          <>
-            <VendorConsoleHeader
-              title={title}
-              activeSection={activeSection}
-              currentUser={session.data}
-              isLoggingOut={logout.isPending}
-              onLogout={() => logout.mutate()}
-            />
-            {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-            <div key={session.data.id}>{children(session.data)}</div>
-          </>
-        )}
-      </div>
+    <div data-vendor-console>
+      {session.isLoading || expired || isNonVendorUser || requiresPasswordChange ? (
+        <div {...stylex.props(layout.page)}>
+          <div {...stylex.props(layout.container)}>
+            <Spinner size="lg" label="認証状態を確認中…" showLabel />
+          </div>
+        </div>
+      ) : session.error || !session.data ? (
+        <div {...stylex.props(layout.page)}>
+          <div {...stylex.props(layout.container)}>
+            <Alert
+              tone="error"
+              action={<Button onClick={() => void session.refetch()}>再試行</Button>}
+            >
+              {session.errorMessage ?? "認証情報を取得できませんでした。"}
+            </Alert>
+          </div>
+        </div>
+      ) : (
+        <VendorManagementShell
+          title={title}
+          activeSection={activeSection}
+          breadcrumbs={breadcrumbs}
+          currentUser={session.data}
+          isLoggingOut={logout.isPending}
+          onLogout={() => logout.mutate()}
+        >
+          {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+          <div key={session.data.id}>{children(session.data)}</div>
+        </VendorManagementShell>
+      )}
     </div>
   );
 }
@@ -181,7 +190,19 @@ function StoreCreateContent({ corporationId, userId }: { corporationId: string; 
   );
 }
 
-function StoreEditContent({ id, userId }: { id: string; userId: string }) {
+function StoreEditContent({
+  id,
+  userId,
+  onMetaChange,
+}: {
+  id: string;
+  userId: string;
+  onMetaChange?: (meta: {
+    corporationId: string;
+    corporationName: string;
+    storeName: string;
+  }) => void;
+}) {
   const day = formatBusinessDateInTokyo();
   const [brandDate, setBrandDate] = useState("");
   const { query: operators, choices } = useStoreOperators(userId);
@@ -221,6 +242,19 @@ function StoreEditContent({ id, userId }: { id: string; userId: string }) {
     brandCatalog.error,
     save.error,
   );
+  const loadedStore = query.data?.store;
+  const loadedOperatorName = loadedStore
+    ? (choices.find((item) => item.value === loadedStore.corporation_id)?.label ??
+      "所属法人名を取得できませんでした")
+    : null;
+  useEffect(() => {
+    if (!loadedStore || !loadedOperatorName) return;
+    onMetaChange?.({
+      corporationId: loadedStore.corporation_id,
+      corporationName: loadedOperatorName,
+      storeName: loadedStore.name,
+    });
+  }, [loadedOperatorName, loadedStore, onMetaChange]);
   if (expired) return null;
   if (query.isLoading || operators.isLoading)
     return <Spinner label="店舗情報を読み込み中…" showLabel />;
@@ -305,9 +339,25 @@ export function VendorStoreCreate({ corporationId }: { corporationId: string }) 
 }
 
 export function VendorStoreEdit({ id }: { id: string }) {
+  const [meta, setMeta] = useState<{
+    corporationId: string;
+    corporationName: string;
+    storeName: string;
+  } | null>(null);
+  const breadcrumbs: readonly ManagementShellBreadcrumb[] = meta
+    ? [
+        { label: "法人一覧", href: "/vendor/corporations" },
+        {
+          label: meta.corporationName,
+          href: `/vendor/corporations/${encodeURIComponent(meta.corporationId)}/edit`,
+        },
+        { label: meta.storeName },
+      ]
+    : [{ label: "法人一覧", href: "/vendor/corporations" }, { label: "店舗詳細" }];
+
   return (
-    <StoresContainer title="店舗管理">
-      {(user) => <StoreEditContent key={id} id={id} userId={user.id} />}
+    <StoresContainer title="店舗管理" activeSection="corporations" breadcrumbs={breadcrumbs}>
+      {(user) => <StoreEditContent key={id} id={id} userId={user.id} onMetaChange={setMeta} />}
     </StoresContainer>
   );
 }

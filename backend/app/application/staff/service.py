@@ -16,6 +16,7 @@ from app.application.staff.contracts import (
     ResetStaffPasswordInput,
     StaffProfileInput,
     StaffView,
+    VendorTenantUserSummary,
 )
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.application.tenant_access.service import (
@@ -189,6 +190,29 @@ class StaffService:
                 items = uow.staff.list_for(CorporationId.parse(tenant_id))
                 users = uow.users.list_by_ids([item.user_id for item in items])
                 return tuple(_view(item, users.get(item.user_id)) for item in items)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def search_vendor_tenant_users(
+        self,
+        actor_id: str,
+        *,
+        q: str | None = None,
+        corporation_id: str | None = None,
+        store_id: str | None = None,
+    ) -> tuple[VendorTenantUserSummary, ...]:
+        """ベンダー向けに法人ユーザーを横断検索する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            as_of_day = now.value.astimezone(JAPAN_TIME).date()
+            with self._uow() as uow:
+                _require_vendor(uow, actor_id, now)
+                return uow.staff.search_vendor_tenant_users(
+                    as_of_day=as_of_day,
+                    q=q,
+                    corporation_id=corporation_id,
+                    store_id=store_id,
+                )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
