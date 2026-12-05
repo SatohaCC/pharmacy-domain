@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import NonEmptyString
@@ -106,7 +107,11 @@ JOB_TITLE_TEMPLATE_OPERATIONS: frozenset[TenantOperation] = frozenset(
 )
 
 # 法人作成直後または初回参照時に用意する初期職種テンプレート。
-INITIAL_JOB_TITLE_TEMPLATES: tuple[tuple[str, str, tuple[TenantOperation, ...]], ...] = (
+type SystemJobTitleKey = Literal["pharmacist", "clerk", "dietitian", "dispensing_assistant"]
+
+INITIAL_JOB_TITLE_TEMPLATES: tuple[
+    tuple[SystemJobTitleKey, str, tuple[TenantOperation, ...]], ...
+] = (
     (
         "pharmacist",
         "薬剤師",
@@ -119,6 +124,19 @@ INITIAL_JOB_TITLE_TEMPLATES: tuple[tuple[str, str, tuple[TenantOperation, ...]],
     (
         "clerk",
         "事務",
+        (TenantOperation.MEDICATION_HISTORY_READ,),
+    ),
+    (
+        "dietitian",
+        "栄養士",
+        (
+            TenantOperation.MEDICATION_HISTORY_READ,
+            TenantOperation.PERSONAL_SETTINGS_MANAGE,
+        ),
+    ),
+    (
+        "dispensing_assistant",
+        "調剤アシスタント",
         (TenantOperation.MEDICATION_HISTORY_READ,),
     ),
 )

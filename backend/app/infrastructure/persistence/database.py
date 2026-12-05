@@ -316,7 +316,10 @@ tenant_job_titles_table = Table(
     Column("default_operations", sa.JSON, nullable=False),
     Column("created_at", Text, nullable=False),
     Column("updated_at", Text, nullable=False),
-    CheckConstraint("system_key IS NULL OR system_key IN ('pharmacist', 'clerk')"),
+    CheckConstraint(
+        "system_key IS NULL OR system_key IN "
+        "('pharmacist', 'clerk', 'dietitian', 'dispensing_assistant')"
+    ),
     sa.UniqueConstraint("tenant_id", "name", name="uq_tenant_job_titles_name"),
     sa.UniqueConstraint("id", "tenant_id", name="uq_tenant_job_titles_id_tenant"),
     Index("idx_tenant_job_titles_tenant", "tenant_id"),
@@ -389,6 +392,8 @@ tenant_operation_permissions_table = Table(
     Column("target_scope", Text, nullable=False),
     Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
     Column("conditions", sa.JSON, nullable=False),
+    Column("valid_from", Date, nullable=True),
+    Column("valid_to", Date, nullable=True),
     Column("granted_by", Text, ForeignKey("auth_users.id"), nullable=False),
     Column("granted_at", Text, nullable=False),
     Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=True),
@@ -407,6 +412,7 @@ tenant_operation_permissions_table = Table(
         "OR (operation <> 'personal_settings_manage' AND target_scope = 'store' "
         "AND store_id IS NOT NULL)"
     ),
+    CheckConstraint("valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to"),
     Index("idx_tenant_op_perms_user", "user_id", "revoked_at"),
 )
 Index(

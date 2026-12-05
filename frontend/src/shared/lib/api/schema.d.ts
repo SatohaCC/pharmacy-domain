@@ -5175,6 +5175,12 @@ export interface components {
     };
     AdminRoleSelection: "corporation_admin" | "corporation_viewer" | "none";
     AdminTierLiteral: "corporation_admin" | "corporation_viewer" | "store_admin" | "store_user";
+    AffiliatedStoreSummary: {
+      assignment_categories?: Array<string>;
+      editable: boolean;
+      id: string;
+      name: string;
+    };
     ApplyJobTitleDefaultsRequest: {
       store_ids?: Array<string>;
       target_user_ids?: Array<string>;
@@ -5409,6 +5415,8 @@ export interface components {
       operation: components["schemas"]["TenantOperationLiteral"];
       store_id?: string | null;
       target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
+      valid_from?: string | null;
+      valid_to?: string | null;
     };
     DirectPermissionView: {
       conditions: {
@@ -5421,6 +5429,10 @@ export interface components {
       store_id: string | null;
       store_name: string | null;
       target_scope: components["schemas"]["PermissionTargetScopeLiteral"];
+      valid_from?: string | null;
+      valid_from_set?: boolean;
+      valid_to?: string | null;
+      valid_to_set?: boolean;
     };
     DraftRequest: {
       entries: {
@@ -5578,7 +5590,7 @@ export interface components {
       default_operations: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       id: string;
       name: string;
-      system_key: "pharmacist" | "clerk" | null;
+      system_key: "pharmacist" | "clerk" | "dietitian" | "dispensing_assistant" | null;
       updated_at: string;
     };
     LandingEmptyStateKind: "none" | "corporation_admin_empty" | "store_user_no_stores";
@@ -5771,7 +5783,7 @@ export interface components {
       store_admin_granted?: boolean;
     };
     StaffAssignmentRequest: {
-      category: "regular" | "support" | "other";
+      category: "regular" | "support" | "intern" | "other";
       kind: "assignment";
       role: string;
       store_id: string;
@@ -5821,6 +5833,8 @@ export interface components {
       operation: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
       store_id?: string | null;
       target_scope: "corporation" | "store" | "self";
+      valid_from?: string | null;
+      valid_to?: string | null;
     };
     StaffProfileRequest: {
       contact?: string | null;
@@ -6176,6 +6190,7 @@ export interface components {
     TenantAccountAccessView: {
       active: boolean;
       admin_tier: components["schemas"]["AdminTierLiteral"];
+      affiliated_stores?: Array<components["schemas"]["AffiliatedStoreSummary"]>;
       family_name: string | null;
       given_name: string | null;
       is_corporation_admin: boolean;

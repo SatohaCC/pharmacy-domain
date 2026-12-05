@@ -1,8 +1,9 @@
 """法人職種・既定権限・管理者区分・直接操作権限・監査記録のアプリケーションサービス。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast
+from datetime import date
+from typing import cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -17,6 +18,7 @@ from app.application.tenant_access.contracts import (
     AccessibleStoreAccessModeLiteral,
     AccessibleStoreView,
     AdminTierLiteral,
+    AffiliatedStoreSummary,
     ApplyJobTitleDefaultsInput,
     ApplyJobTitleDefaultsResult,
     AuditActionLiteral,
@@ -55,6 +57,7 @@ from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.entities import Staff
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
     JobTitle,
     OperationPermission,
@@ -77,6 +80,7 @@ from app.domain.tenant_access.value_objects import (
     PermissionTargetScope,
     StoreAccessMode,
     StoreBusinessState,
+    SystemJobTitleKey,
     TenantOperation,
     evaluate_store_access_mode,
 )
@@ -133,14 +137,14 @@ def ensure_default_job_titles(
     ids: IdGenerator,
     now: AwareDatetime,
 ) -> tuple[JobTitle, ...]:
-    """法人に初期職種（薬剤師・事務）が未登録であれば冪等に登録し、最新一覧を返す。"""
+    """法人に初期職種（薬剤師・事務・栄養士・調剤アシスタント）が未登録であれば冪等に登録する。"""
     existing = uow.tenant_access.list_job_titles(tenant_id)
     by_sys_key = {item.system_key for item in existing if item.system_key is not None}
     created = False
     for raw_key, raw_name, ops in INITIAL_JOB_TITLE_TEMPLATES:
         if raw_key in by_sys_key:
             continue
-        sys_key = cast(Literal["pharmacist", "clerk"], raw_key)
+        sys_key = cast(SystemJobTitleKey, raw_key)
         name = JobTitleName(raw_name)
         if uow.tenant_access.get_job_title_by_name(tenant_id, name) is not None:
             continue
@@ -156,6 +160,28 @@ def ensure_default_job_titles(
         uow.tenant_access.add_job_title(title)
         created = True
     return uow.tenant_access.list_job_titles(tenant_id) if created else existing
+
+
+def require_valid_insurance_pharmacist(
+    uow: StaffUnitOfWork,
+    tenant_id: TenantId,
+    target_user_id: UserId,
+    now: AwareDatetime,
+    *,
+    check_date: date | None = None,
+) -> None:
+    """薬歴確定権限の付与対象が指定時点で有効な保険薬剤師資格を保有していることを検証する。"""
+    effective_day = check_date or now.value.astimezone(JAPAN_TIME).date()
+    staff = uow.staff.get_by_user(CorporationId(tenant_id.value), target_user_id)
+    has_valid = staff is not None and any(
+        row.aggregate.kind.value == "保険薬剤師" and row.aggregate.period.contains(effective_day)
+        for row in uow.qualifications.latest(staff.id, None)
+    )
+    if not has_valid:
+        raise ApplicationValidationError(
+            "薬歴確定権限の付与には有効な保険薬剤師資格が必要です。",
+            code="INSURANCE_PHARMACIST_QUALIFICATION_REQUIRED",
+        )
 
 
 def _parse_template_operations(
@@ -182,7 +208,14 @@ def _parse_template_operations(
 
 def _parse_spec(
     spec: DirectPermissionSpec,
-) -> tuple[TenantOperation, PermissionTargetScope, StoreId | None, dict[str, bool | str]]:
+) -> tuple[
+    TenantOperation,
+    PermissionTargetScope,
+    StoreId | None,
+    dict[str, bool | str],
+    date | None,
+    date | None,
+]:
     try:
         operation = TenantOperation(spec.operation)
         target_scope = PermissionTargetScope(spec.target_scope)
@@ -210,8 +243,17 @@ def _parse_spec(
                 code="INVALID_PERMISSION_TARGET",
             )
         store_id = None
+    if (
+        spec.valid_from is not None
+        and spec.valid_to is not None
+        and spec.valid_from > spec.valid_to
+    ):
+        raise ApplicationValidationError(
+            "有効期間の終了日は開始日以降で指定してください。",
+            code="INVALID_PERMISSION_TARGET",
+        )
     conditions = dict(spec.conditions) if spec.conditions else {}
-    return operation, target_scope, store_id, conditions
+    return operation, target_scope, store_id, conditions, spec.valid_from, spec.valid_to
 
 
 def _to_job_title_view(title: JobTitle) -> JobTitleView:
@@ -239,6 +281,8 @@ def _to_permission_view(
         store_id=store_id,
         store_name=store_names.get(store_id) if store_id is not None else None,
         conditions=dict(perm.conditions),
+        valid_from=perm.valid_from,
+        valid_to=perm.valid_to,
         granted_by=perm.granted_by.value,
         granted_at=perm.granted_at.value,
     )
@@ -407,6 +451,7 @@ def _build_account_view(
     job_title: JobTitle | None,
     permissions: Sequence[OperationPermission],
     visible_store_filter: frozenset[str] | None = None,
+    assignment_categories_by_store: Mapping[str, Sequence[str]] | None = None,
 ) -> TenantAccountAccessView:
     filtered_managed_ids = tuple(
         sid
@@ -431,6 +476,30 @@ def _build_account_view(
         if visible_store_filter is None
         or (perm.store_id is not None and perm.store_id.value in visible_store_filter)
     )
+
+    cats_map = assignment_categories_by_store or {}
+    affiliated_ids: list[str] = []
+    for sid in cats_map:
+        if sid in store_names and sid not in affiliated_ids:
+            affiliated_ids.append(sid)
+    for sid in managed_store_ids:
+        if sid in store_names and sid not in affiliated_ids:
+            affiliated_ids.append(sid)
+    for perm in permissions:
+        if perm.store_id is not None:
+            sid = perm.store_id.value
+            if sid in store_names and sid not in affiliated_ids:
+                affiliated_ids.append(sid)
+    affiliated_stores = tuple(
+        AffiliatedStoreSummary(
+            id=sid,
+            name=store_names[sid],
+            editable=(visible_store_filter is None or sid in visible_store_filter),
+            assignment_categories=tuple(dict.fromkeys(cats_map.get(sid, ()))),
+        )
+        for sid in affiliated_ids
+    )
+
     return TenantAccountAccessView(
         user_id=user.id.value,
         staff_id=staff.id.value if staff is not None else None,
@@ -446,7 +515,22 @@ def _build_account_view(
         job_title_id=job_title.id.value if job_title is not None else None,
         job_title_name=job_title.name.value if job_title is not None else None,
         permissions=filtered_perms,
+        affiliated_stores=affiliated_stores,
     )
+
+
+def _staff_assignment_categories(
+    uow: StaffUnitOfWork,
+    staff: Staff | None,
+    as_of_day: date,
+) -> dict[str, list[str]]:
+    if staff is None:
+        return {}
+    result: dict[str, list[str]] = {}
+    for relation, _ in uow.relations.latest(staff.id, None):
+        if relation.store_id is not None and relation.period.contains(as_of_day):
+            result.setdefault(relation.store_id.value, []).append(relation.category.value)
+    return result
 
 
 class TenantAccessService:
@@ -484,6 +568,8 @@ class TenantAccessService:
         )
         job_title = uow.tenant_access.get_account_job_title(tenant_id, target.id)
         permissions = uow.tenant_access.list_active_permissions_for_user(tenant_id, target.id)
+        today = now.value.astimezone(JAPAN_TIME).date()
+        assignment_categories = _staff_assignment_categories(uow, staff, today)
         return _build_account_view(
             user=target,
             staff=staff,
@@ -494,6 +580,7 @@ class TenantAccessService:
             job_title=job_title,
             permissions=permissions,
             visible_store_filter=visible_store_filter,
+            assignment_categories_by_store=assignment_categories,
         )
 
     def _grant_permission_internal(
@@ -509,12 +596,30 @@ class TenantAccessService:
         conditions: dict[str, bool | str] | None,
         reason: str | None,
         now: AwareDatetime,
+        valid_from: date | None = None,
+        valid_to: date | None = None,
     ) -> bool:
         existing = uow.tenant_access.get_active_permission(
             tenant_id, target_user.id, operation, store_id
         )
+        normalized_conditions = normalize_permission_conditions(operation, conditions)
         if existing is not None:
-            return False
+            if (
+                existing.conditions == normalized_conditions
+                and existing.valid_from == valid_from
+                and existing.valid_to == valid_to
+            ):
+                return False
+            self._revoke_permission_internal(
+                uow,
+                actor_id=actor_id,
+                tenant_id=tenant_id,
+                target_user_id=target_user.id,
+                operation=operation,
+                store_id=store_id,
+                reason=reason,
+                now=now,
+            )
         permission = OperationPermission(
             id=OperationPermissionId(self._ids.new_id()),
             tenant_id=tenant_id,
@@ -523,6 +628,8 @@ class TenantAccessService:
             target_scope=target_scope,
             store_id=store_id,
             conditions=conditions or {},
+            valid_from=valid_from,
+            valid_to=valid_to,
             granted_by=actor_id,
             granted_at=now,
         )
@@ -589,6 +696,8 @@ class TenantAccessService:
         operation: TenantOperation,
         store_id: StoreId | None,
         is_grant: bool,
+        now: AwareDatetime,
+        valid_from: date | None = None,
     ) -> None:
         if operation == TenantOperation.STORE_SETTINGS_MANAGE:
             if not ctx.is_corp_admin:
@@ -633,6 +742,25 @@ class TenantAccessService:
             raise ApplicationNotFoundError("対象店舗が見つかりません。")
         if is_grant:
             _require_operation_allowed_for_store_state(uow, store_id, operation)
+            if operation == TenantOperation.MEDICATION_HISTORY_CONFIRM:
+                require_valid_insurance_pharmacist(
+                    uow,
+                    ctx.tenant_id,
+                    target_user.id,
+                    now,
+                    check_date=valid_from,
+                )
+
+    def initialize_for_corporation(self, corporation_id: str, now: AwareDatetime) -> None:
+        """法人作成時に全法人共通の標準操作権限・初期職種テンプレートを自動適用する。"""
+        with self._uow() as uow:
+            ensure_default_job_titles(
+                uow,
+                tenant_id=TenantId.parse(corporation_id),
+                ids=self._ids,
+                now=now,
+            )
+            uow.commit()
 
     def get_my_access(self, actor_id: str, tenant_id: str) -> TenantAccountAccessView:
         """ログイン中ユーザー自身の管理者区分・職種・有効操作権限を返す。"""
@@ -828,6 +956,13 @@ class TenantAccessService:
                             continue
                         for op in _STORE_TEMPLATE_OPERATIONS:
                             if op in desired_ops and op.is_allowed_in_store_mode(mode):
+                                if op == TenantOperation.MEDICATION_HISTORY_CONFIRM:
+                                    require_valid_insurance_pharmacist(
+                                        uow,
+                                        parsed_tenant,
+                                        target.id,
+                                        now,
+                                    )
                                 if self._grant_permission_internal(
                                     uow,
                                     actor_id=ctx.user.id,
@@ -938,6 +1073,7 @@ class TenantAccessService:
                 visible_filter = (
                     None if (ctx.is_corp_admin or ctx.is_corp_viewer) else ctx.managed_store_ids
                 )
+                today = now.value.astimezone(JAPAN_TIME).date()
                 return tuple(
                     _build_account_view(
                         user=user,
@@ -949,6 +1085,9 @@ class TenantAccessService:
                         job_title=job_titles_by_user.get(user.id.value),
                         permissions=perms_by_user.get(user.id.value, []),
                         visible_store_filter=visible_filter,
+                        assignment_categories_by_store=_staff_assignment_categories(
+                            uow, staff_by_user.get(user.id.value), today
+                        ),
                     )
                     for user in users
                 )
@@ -1334,7 +1473,7 @@ class TenantAccessService:
         """許可された範囲内で個人アカウントへ直接操作権限を付与し監査記録を残す。"""
         try:
             now = AwareDatetime(self._clock.now())
-            operation, target_scope, store_id, conditions = _parse_spec(spec)
+            operation, target_scope, store_id, conditions, valid_from, valid_to = _parse_spec(spec)
             with self._uow() as uow:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
@@ -1352,6 +1491,8 @@ class TenantAccessService:
                     operation=operation,
                     store_id=store_id,
                     is_grant=True,
+                    now=now,
+                    valid_from=valid_from,
                 )
                 if self._grant_permission_internal(
                     uow,
@@ -1364,6 +1505,8 @@ class TenantAccessService:
                     conditions=conditions,
                     reason="manual_grant",
                     now=now,
+                    valid_from=valid_from,
+                    valid_to=valid_to,
                 ):
                     uow.commit()
                 visible_filter = None if ctx.is_corp_admin else ctx.managed_store_ids
@@ -1388,7 +1531,7 @@ class TenantAccessService:
         """許可された範囲内で個人アカウントの直接操作権限を取り消し監査記録を残す。"""
         try:
             now = AwareDatetime(self._clock.now())
-            operation, _, store_id, _ = _parse_spec(spec)
+            operation, _, store_id, _, _, _ = _parse_spec(spec)
             with self._uow() as uow:
                 parsed_tenant = TenantId.parse(tenant_id)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
@@ -1402,6 +1545,7 @@ class TenantAccessService:
                     operation=operation,
                     store_id=store_id,
                     is_grant=False,
+                    now=now,
                 )
                 if self._revoke_permission_internal(
                     uow,
@@ -1465,29 +1609,6 @@ class TenantAccessService:
                         "利用停止中のアカウントには操作権限を保存できません。"
                     )
 
-                desired_map: dict[
-                    tuple[TenantOperation, str | None],
-                    tuple[PermissionTargetScope, StoreId | None, dict[str, bool | str]],
-                ] = {}
-                for operation, target_scope, store_id, conditions in parsed_specs:
-                    if scope_store is not None and (
-                        target_scope != PermissionTargetScope.STORE or store_id != scope_store
-                    ):
-                        raise ApplicationAuthorizationError(
-                            "指定店舗範囲外の権限は一括変更できません。",
-                            code="INSUFFICIENT_PERMISSION_SCOPE",
-                        )
-                    self._authorize_permission_mutation(
-                        uow,
-                        ctx,
-                        target_user=target,
-                        operation=operation,
-                        store_id=store_id,
-                        is_grant=True,
-                    )
-                    key = (operation, store_id.value if store_id is not None else None)
-                    desired_map[key] = (target_scope, store_id, conditions)
-
                 current_perms = uow.tenant_access.list_active_permissions_for_user(
                     parsed_tenant, target.id
                 )
@@ -1505,6 +1626,69 @@ class TenantAccessService:
                         (perm.operation, perm.store_id.value if perm.store_id else None)
                     ] = perm
 
+                desired_map: dict[
+                    tuple[TenantOperation, str | None],
+                    tuple[
+                        PermissionTargetScope,
+                        StoreId | None,
+                        dict[str, bool | str],
+                        date | None,
+                        date | None,
+                    ],
+                ] = {}
+                for raw_spec, (
+                    operation,
+                    target_scope,
+                    store_id,
+                    conditions,
+                    valid_from,
+                    valid_to,
+                ) in zip(input_data.permissions, parsed_specs, strict=True):
+                    if scope_store is not None and (
+                        target_scope != PermissionTargetScope.STORE or store_id != scope_store
+                    ):
+                        raise ApplicationAuthorizationError(
+                            "指定店舗範囲外の権限は一括変更できません。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                    key = (operation, store_id.value if store_id is not None else None)
+                    existing_for_key = current_map.get(key)
+                    if existing_for_key is not None:
+                        effective_valid_from = (
+                            valid_from if raw_spec.valid_from_set else existing_for_key.valid_from
+                        )
+                        effective_valid_to = (
+                            valid_to if raw_spec.valid_to_set else existing_for_key.valid_to
+                        )
+                    else:
+                        effective_valid_from = valid_from
+                        effective_valid_to = valid_to
+                    if (
+                        effective_valid_from is not None
+                        and effective_valid_to is not None
+                        and effective_valid_from > effective_valid_to
+                    ):
+                        raise ApplicationValidationError(
+                            "操作権限の有効開始日は有効終了日以前の日付を指定してください。"
+                        )
+                    self._authorize_permission_mutation(
+                        uow,
+                        ctx,
+                        target_user=target,
+                        operation=operation,
+                        store_id=store_id,
+                        is_grant=True,
+                        now=now,
+                        valid_from=effective_valid_from,
+                    )
+                    desired_map[key] = (
+                        target_scope,
+                        store_id,
+                        conditions,
+                        effective_valid_from,
+                        effective_valid_to,
+                    )
+
                 changed = False
                 for key, perm in current_map.items():
                     if key not in desired_map and self._revoke_permission_internal(
@@ -1519,7 +1703,13 @@ class TenantAccessService:
                     ):
                         changed = True
 
-                for key, (target_scope, store_id, conditions) in desired_map.items():
+                for key, (
+                    target_scope,
+                    store_id,
+                    conditions,
+                    valid_from,
+                    valid_to,
+                ) in desired_map.items():
                     operation, _ = key
                     existing_perm = current_map.get(key)
                     if existing_perm is None:
@@ -1534,12 +1724,18 @@ class TenantAccessService:
                             conditions=conditions,
                             reason="admin_sync",
                             now=now,
+                            valid_from=valid_from,
+                            valid_to=valid_to,
                         ):
                             changed = True
                         continue
 
                     desired_normalized = normalize_permission_conditions(operation, conditions)
-                    if existing_perm.conditions != desired_normalized:
+                    if (
+                        existing_perm.conditions != desired_normalized
+                        or existing_perm.valid_from != valid_from
+                        or existing_perm.valid_to != valid_to
+                    ):
                         if self._revoke_permission_internal(
                             uow,
                             actor_id=ctx.user.id,
@@ -1562,6 +1758,8 @@ class TenantAccessService:
                             conditions=conditions,
                             reason="admin_sync",
                             now=now,
+                            valid_from=valid_from,
+                            valid_to=valid_to,
                         ):
                             changed = True
 
@@ -1673,7 +1871,8 @@ class TenantAccessService:
                 perms_by_store: dict[str, list[TenantOperation]] = {}
                 for perm in user_perms:
                     if (
-                        perm.target_scope == PermissionTargetScope.STORE
+                        perm.is_active_at(now)
+                        and perm.target_scope == PermissionTargetScope.STORE
                         and perm.store_id is not None
                     ):
                         perms_by_store.setdefault(perm.store_id.value, []).append(perm.operation)
@@ -1771,7 +1970,8 @@ class TenantAccessService:
                 raw_ops = [
                     perm.operation
                     for perm in user_perms
-                    if perm.target_scope == PermissionTargetScope.STORE
+                    if perm.is_active_at(now)
+                    and perm.target_scope == PermissionTargetScope.STORE
                     and perm.store_id == parsed_store_id
                 ]
                 effective_ops = tuple(

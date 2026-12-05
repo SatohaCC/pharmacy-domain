@@ -2,8 +2,8 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta, timezone
 from types import MappingProxyType
-from typing import Literal
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
@@ -21,8 +21,11 @@ from app.domain.tenant_access.value_objects import (
     AuditAction,
     JobTitleName,
     PermissionTargetScope,
+    SystemJobTitleKey,
     TenantOperation,
 )
+
+_JAPAN_TIME = timezone(timedelta(hours=9))
 
 
 def _normalize_template_operations(
@@ -78,13 +81,19 @@ class JobTitle:
     id: JobTitleId
     tenant_id: TenantId
     name: JobTitleName
-    system_key: Literal["pharmacist", "clerk"] | None
+    system_key: SystemJobTitleKey | None
     default_operations: tuple[TenantOperation, ...]
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
     def __post_init__(self) -> None:
-        if self.system_key not in (None, "pharmacist", "clerk"):
+        if self.system_key not in (
+            None,
+            "pharmacist",
+            "clerk",
+            "dietitian",
+            "dispensing_assistant",
+        ):
             raise InvalidPermissionTargetError(
                 "既定職種キーの指定が不正です。",
                 code="INVALID_PERMISSION_TARGET",
@@ -145,10 +154,21 @@ class OperationPermission:
     granted_by: UserId
     granted_at: AwareDatetime
     conditions: Mapping[str, bool | str] = field(default_factory=lambda: MappingProxyType({}))
+    valid_from: date | None = None
+    valid_to: date | None = None
     revoked_by: UserId | None = None
     revoked_at: AwareDatetime | None = None
 
     def __post_init__(self) -> None:
+        if (
+            self.valid_from is not None
+            and self.valid_to is not None
+            and self.valid_from > self.valid_to
+        ):
+            raise InvalidPermissionTargetError(
+                "有効期間の終了日は開始日以降で指定してください。",
+                code="INVALID_PERMISSION_TARGET",
+            )
         expected_scope = self.operation.allowed_target_scope()
         if self.target_scope != expected_scope:
             raise InvalidPermissionTargetError(
@@ -175,6 +195,18 @@ class OperationPermission:
     def is_active(self) -> bool:
         """未取消で有効な操作権限かどうかを返す。"""
         return self.revoked_at is None
+
+    def is_effective_on(self, day: date) -> bool:
+        """未取消かつ指定暦日に有効期間内（両端含む）かを返す。"""
+        if self.revoked_at is not None:
+            return False
+        if self.valid_from is not None and day < self.valid_from:
+            return False
+        return self.valid_to is None or day <= self.valid_to
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool:
+        """日本標準時の暦日基準で指定時点に有効かを返す。"""
+        return self.is_effective_on(as_of.value.astimezone(_JAPAN_TIME).date())
 
     def revoke(self, *, actor_id: UserId, at: AwareDatetime) -> OperationPermission:
         """直接付与された操作権限を取消済みに遷移する。"""

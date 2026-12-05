@@ -983,31 +983,33 @@ test.describe
       await page.getByRole("link", { name: "スタッフ・権限管理を開く" }).click();
       await page.waitForURL("**/tenant/staff");
 
-      // 初期職種（薬剤師・事務）が表示されていることを確認し、新規職種「栄養士」を追加する。
+      // 初期職種（薬剤師・事務・栄養士・調剤アシスタント）が表示されていることを確認し、新規職種「登録販売者」を追加する。
       await expect(page.getByText(/薬剤師（既定:.*薬歴閲覧/)).toBeVisible();
       await expect(page.getByText(/事務（既定:.*薬歴閲覧/)).toBeVisible();
+      await expect(page.getByText(/栄養士（既定:.*薬歴閲覧/)).toBeVisible();
+      await expect(page.getByText(/調剤アシスタント（既定:.*薬歴閲覧/)).toBeVisible();
 
       const jobTitleForm = page.getByRole("form", { name: "職種追加" });
-      await jobTitleForm.getByLabel(/新規職種名/).fill("栄養士");
+      await jobTitleForm.getByLabel(/新規職種名/).fill("登録販売者");
       await jobTitleForm.getByRole("checkbox", { name: "個人設定変更" }).check();
       await jobTitleForm.getByRole("button", { name: "職種を追加" }).click();
-      await expect(jobTitleForm.getByText("職種「栄養士」を追加しました。")).toBeVisible();
+      await expect(jobTitleForm.getByText("職種「登録販売者」を追加しました。")).toBeVisible();
 
-      // スタッフ登録フォームで「栄養士」を選ぶと既定権限が初期選択表示され、店舗選択後に保存できる。
+      // スタッフ登録フォームで「登録販売者」を選ぶと既定権限が初期選択表示され、店舗選択後に保存できる。
       const staffForm = page.getByRole("form", { name: "スタッフ登録" });
       await staffForm.getByLabel(/名字/).fill("高橋");
       await staffForm.getByLabel(/名前/).fill("美咲");
       await staffForm.getByLabel(/ユーザーID/).fill("dietitian-e2e");
       await staffForm.getByLabel(/初期パスワード/).fill("TenantExample123!");
       await staffForm.getByRole("combobox", { name: "職種" }).click();
-      await page.getByRole("option", { name: "栄養士" }).click();
+      await page.getByRole("option", { name: "登録販売者" }).click();
       await expect(staffForm.getByRole("checkbox", { name: "薬歴閲覧" })).toBeChecked();
       await expect(staffForm.getByRole("checkbox", { name: "個人設定変更" })).toBeChecked();
       await staffForm.getByRole("checkbox", { name: "検証店舗A" }).check();
       await staffForm.getByRole("button", { name: "スタッフを登録" }).click();
 
       await expect(staffForm.getByText("スタッフを登録しました。")).toBeVisible();
-      await expect(page.getByText(/高橋 美咲（店舗一般利用者・栄養士）/)).toBeVisible();
+      await expect(page.getByText(/高橋 美咲（店舗一般利用者・登録販売者）/)).toBeVisible();
       await expect(page.getByRole("heading", { name: "権限変更監査記録" })).toBeVisible();
     });
 

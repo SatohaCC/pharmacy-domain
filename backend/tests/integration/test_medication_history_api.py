@@ -256,6 +256,17 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
     manager_id, staff_id = _staff(care.admin, "manager")
     grant = care.admin.put(f"{_ACCESS}/{manager_id}/store-admins/{care.store_a}")
     assert grant.status_code == 200
+    today = datetime.now(JAPAN_TIME).date()
+    qualification_url = f"/api/tenant/staff/{staff_id}/qualifications"
+    qualification = {
+        "kind": "保険薬剤師",
+        "identifier": "検証用資格番号",
+        "experience_years": "1",
+        "valid_from": (today - timedelta(days=2)).isoformat(),
+        "valid_to": None,
+    }
+    saved = care.admin.post(qualification_url, json=qualification)
+    assert saved.status_code == 201
     with TestClient(care.app, headers=_HEADERS) as manager:
         _login(manager, "corp-a", "manager")
         assert _read(manager, care.store_a).status_code == 403
@@ -271,17 +282,12 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
             == 200
         )
 
-        today = datetime.now(JAPAN_TIME).date()
-        qualification_url = f"/api/tenant/staff/{staff_id}/qualifications"
-        qualification = {
-            "kind": "保険薬剤師",
-            "identifier": "検証用資格番号",
-            "experience_years": "1",
-            "valid_from": (today - timedelta(days=2)).isoformat(),
-            "valid_to": today.isoformat(),
-        }
-        saved = care.admin.post(qualification_url, json=qualification)
-        assert saved.status_code == 201
+        # 資格が期限切れになると確定実行は 403 で拒否される。
+        expired = care.admin.put(
+            f"{qualification_url}/{saved.json()['id']}",
+            json={**qualification, "valid_to": today.isoformat()},
+        )
+        assert expired.status_code == 200
         assert _confirm(manager, care.store_a, event, 2).status_code == 403
         record = _read(care.writer, care.store_a).json()["events"][0]
         assert record["version"] == 2

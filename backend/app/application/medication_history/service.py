@@ -63,7 +63,11 @@ def _deny() -> ApplicationAuthorizationError:
 
 
 def _require_store(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId, operation: TenantOperation
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext,
+    store: StoreId,
+    operation: TenantOperation,
+    now: AwareDatetime,
 ) -> None:
     record = uow.tenant_access.get_store_access_record(store)
     if (
@@ -77,7 +81,7 @@ def _require_store(
             return
         if store.value not in ctx.managed_store_ids:
             raise _deny()
-    _require_permission(uow, ctx, operation, store)
+    _require_permission(uow, ctx, operation, store, now)
 
 
 def _require_permission(
@@ -85,11 +89,10 @@ def _require_permission(
     ctx: _ActorContext,
     operation: TenantOperation,
     store: StoreId | None,
+    now: AwareDatetime,
 ) -> None:
-    if (
-        uow.tenant_access.get_active_permission(ctx.tenant_id, ctx.user.id, operation, store)
-        is None
-    ):
+    perm = uow.tenant_access.get_active_permission(ctx.tenant_id, ctx.user.id, operation, store)
+    if perm is None or not perm.is_active_at(now):
         raise _deny()
 
 
@@ -158,12 +161,15 @@ def _settings_view(
 
 
 def _require_settings_access(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId | None
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext,
+    store: StoreId | None,
+    now: AwareDatetime,
 ) -> None:
     if store is None:
         _require_corp_admin(ctx)
     else:
-        _require_store(uow, ctx, store, TenantOperation.STORE_SETTINGS_MANAGE)
+        _require_store(uow, ctx, store, TenantOperation.STORE_SETTINGS_MANAGE, now)
 
 
 def _require_event(
@@ -199,9 +205,9 @@ class MedicationHistoryService:
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _):
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
             patient = CarePatientId.parse(patient_id)
             repo = uow.medication_history
             profile = repo.get_profile(ctx.tenant_id, patient)
@@ -229,7 +235,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
             patient = CarePatientId.parse(data.patient_id)
             repo = uow.medication_history
             if repo.get_profile(ctx.tenant_id, patient) is None:
@@ -266,9 +272,9 @@ class MedicationHistoryService:
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
     ) -> EventVersion:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _):
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
             event = _require_event(uow, ctx, store, event_id)
             entries = {CheckItem(item): text for item, text in data.entries.items()}
             event = event.record_draft(
@@ -289,7 +295,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM, now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             event = event.confirm(ctx.user.id, now, version, acknowledge_missing)
@@ -298,7 +304,7 @@ class MedicationHistoryService:
             return EventVersion(event.id.value, event.version)
 
     def get_settings(self, actor_id: str, tenant_id: str, store_id: str | None) -> SettingsView:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _):
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id) if store_id is not None else None
             if store is None:
                 if not (ctx.is_corp_admin or ctx.is_corp_viewer):
@@ -312,7 +318,7 @@ class MedicationHistoryService:
                 ):
                     raise _deny()
             else:
-                _require_settings_access(uow, ctx, store)
+                _require_settings_access(uow, ctx, store, now)
             return _settings_view(uow, ctx, store)
 
     def set_settings(
@@ -320,7 +326,7 @@ class MedicationHistoryService:
     ) -> SettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id) if store_id is not None else None
-            _require_settings_access(uow, ctx, store)
+            _require_settings_access(uow, ctx, store, now)
             current = uow.medication_history.get_settings(ctx.tenant_id, store)
             if current.version != data.version:
                 raise ApplicationConflictError(
@@ -375,8 +381,8 @@ class MedicationHistoryService:
                 uow.commit()
 
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _):
-            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None)
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
             return PersonalSettingsView(
                 uow.medication_history.get_personal_order(ctx.tenant_id, ctx.user.id).value
             )
@@ -384,8 +390,8 @@ class MedicationHistoryService:
     def set_personal(
         self, actor_id: str, tenant_id: str, order: PersonalOrder
     ) -> PersonalSettingsView:
-        with self._operation(actor_id, tenant_id) as (uow, ctx, _):
-            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None)
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
             uow.medication_history.set_personal_order(
                 ctx.tenant_id, ctx.user.id, HistoryOrder(order)
             )

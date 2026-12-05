@@ -114,6 +114,16 @@ function AccountAccessRow({
       if (!storesReady) {
         return Promise.reject(new Error("店舗一覧の読み込み完了後に保存してください。"));
       }
+      const findPermDates = (storeId: string | null, operation: TenantOperation) => {
+        const existing = account.permissions.find(
+          (perm) => perm.operation === operation && (perm.store_id ?? null) === storeId,
+        );
+        if (!existing) return {};
+        return {
+          ...(existing.valid_from !== undefined ? { valid_from: existing.valid_from } : {}),
+          ...(existing.valid_to !== undefined ? { valid_to: existing.valid_to } : {}),
+        };
+      };
       const permissions: DirectPermissionInput[] = [];
       for (const store of editableStores) {
         if (scopeStoreId && store.id !== scopeStoreId) continue;
@@ -124,6 +134,7 @@ function AccountAccessRow({
             operation: op,
             target_scope: "store",
             store_id: store.id,
+            ...findPermDates(store.id, op),
           });
         }
       }
@@ -131,6 +142,7 @@ function AccountAccessRow({
         permissions.push({
           operation: "personal_settings_manage",
           target_scope: "self",
+          ...findPermDates(null, "personal_settings_manage"),
         });
       }
       return syncAccountPermissions(account.user_id, {
@@ -236,25 +248,34 @@ function AccountAccessRow({
                   {STORE_OPERATION_LABELS.filter(
                     (item) =>
                       item.value !== "store_settings_manage" || (isCorpAdmin && isTargetStoreAdmin),
-                  ).map((item) => (
-                    <Checkbox
-                      key={item.value}
-                      label={item.label}
-                      checked={selectedOps.includes(item.value)}
-                      disabled={!account.active}
-                      onCheckedChange={(checked) =>
-                        setCheckedStoreOps((prev) => {
-                          const current = prev[store.id] ?? [];
-                          const next = checked
-                            ? current.includes(item.value)
-                              ? current
-                              : [...current, item.value]
-                            : current.filter((op) => op !== item.value);
-                          return { ...prev, [store.id]: next };
-                        })
-                      }
-                    />
-                  ))}
+                  ).map((item) => {
+                    const existingPerm = account.permissions.find(
+                      (perm) => perm.operation === item.value && perm.store_id === store.id,
+                    );
+                    const dateSuffix =
+                      existingPerm && (existingPerm.valid_from || existingPerm.valid_to)
+                        ? `（${existingPerm.valid_from ?? ""}〜${existingPerm.valid_to ?? ""}）`
+                        : "";
+                    return (
+                      <Checkbox
+                        key={item.value}
+                        label={`${item.label}${dateSuffix}`}
+                        checked={selectedOps.includes(item.value)}
+                        disabled={!account.active}
+                        onCheckedChange={(checked) =>
+                          setCheckedStoreOps((prev) => {
+                            const current = prev[store.id] ?? [];
+                            const next = checked
+                              ? current.includes(item.value)
+                                ? current
+                                : [...current, item.value]
+                              : current.filter((op) => op !== item.value);
+                            return { ...prev, [store.id]: next };
+                          })
+                        }
+                      />
+                    );
+                  })}
                 </div>
                 {!isCorpAdmin && (
                   <div>

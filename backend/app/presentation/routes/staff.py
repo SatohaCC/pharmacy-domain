@@ -71,6 +71,8 @@ class StaffInitialPermissionRequest(BaseModel):
     target_scope: Literal["corporation", "store", "self"]
     store_id: str | None = None
     conditions: dict[str, bool | str] | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
 
     def to_input(self) -> StaffInitialPermissionInput:
         """公開入力契約へ変換する。"""
@@ -79,6 +81,8 @@ class StaffInitialPermissionRequest(BaseModel):
             target_scope=self.target_scope,
             store_id=self.store_id,
             conditions=self.conditions,
+            valid_from=self.valid_from,
+            valid_to=self.valid_to,
         )
 
 

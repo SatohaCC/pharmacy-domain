@@ -35,7 +35,7 @@ export type TenantOperation = z.infer<typeof tenantOperationSchema>;
 const jobTitleSchema = z.object({
   id: z.string(),
   name: z.string(),
-  system_key: z.enum(["pharmacist", "clerk"]).nullable(),
+  system_key: z.enum(["pharmacist", "clerk", "dietitian", "dispensing_assistant"]).nullable(),
   default_operations: z.array(jobTitleDefaultOperationSchema),
   created_at: z.string(),
   updated_at: z.string(),
@@ -57,6 +57,8 @@ const directPermissionSchema = z.object({
   store_id: z.string().nullable(),
   store_name: z.string().nullable(),
   conditions: z.record(z.string(), z.union([z.boolean(), z.string()])),
+  valid_from: z.string().nullable().optional(),
+  valid_to: z.string().nullable().optional(),
   granted_by: z.string(),
   granted_at: z.string(),
 });
@@ -64,6 +66,13 @@ const directPermissionSchema = z.object({
 const managedStoreSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
+});
+
+const affiliatedStoreSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  editable: z.boolean(),
+  assignment_categories: z.array(z.string()).optional(),
 });
 
 const tenantAccountAccessSchema = z.object({
@@ -81,6 +90,7 @@ const tenantAccountAccessSchema = z.object({
   job_title_id: z.string().nullable(),
   job_title_name: z.string().nullable(),
   permissions: z.array(directPermissionSchema),
+  affiliated_stores: z.array(affiliatedStoreSummarySchema).optional(),
 });
 export type TenantAccountAccess = z.infer<typeof tenantAccountAccessSchema>;
 

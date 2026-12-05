@@ -1,7 +1,7 @@
 """法人職種・管理者区分・直接操作権限の公開入出力契約および Inbound Port 定義。"""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 type TenantOperationLiteral = Literal[
@@ -53,7 +53,7 @@ class JobTitleView:
 
     id: str
     name: str
-    system_key: Literal["pharmacist", "clerk"] | None
+    system_key: Literal["pharmacist", "clerk", "dietitian", "dispensing_assistant"] | None
     default_operations: tuple[JobTitleDefaultOperationLiteral, ...]
     created_at: datetime
     updated_at: datetime
@@ -101,6 +101,10 @@ class DirectPermissionSpec:
     target_scope: PermissionTargetScopeLiteral
     store_id: str | None = None
     conditions: dict[str, bool | str] | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
+    valid_from_set: bool = True
+    valid_to_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +119,10 @@ class DirectPermissionView:
     conditions: dict[str, bool | str]
     granted_by: str
     granted_at: datetime
+    valid_from: date | None = None
+    valid_to: date | None = None
+    valid_from_set: bool = True
+    valid_to_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +131,16 @@ class ManagedStoreSummary:
 
     id: str
     name: str
+
+
+@dataclass(frozen=True, slots=True)
+class AffiliatedStoreSummary:
+    """スタッフが所属・権限を持つ店舗サマリ（店舗管理者向けの他店舗事実可視化用）。"""
+
+    id: str
+    name: str
+    editable: bool
+    assignment_categories: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +161,7 @@ class TenantAccountAccessView:
     job_title_name: str | None
     permissions: tuple[DirectPermissionView, ...]
     is_corporation_viewer: bool = False
+    affiliated_stores: tuple[AffiliatedStoreSummary, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

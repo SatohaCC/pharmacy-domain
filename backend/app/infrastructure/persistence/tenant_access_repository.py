@@ -1,8 +1,8 @@
 """法人アクセス管理（職種・店舗管理者・直接操作権限・監査記録）の SQLAlchemy 実装。"""
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC
-from typing import Literal, cast
+from datetime import UTC, date
+from typing import cast
 
 from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +30,7 @@ from app.domain.tenant_access.value_objects import (
     JobTitleName,
     PermissionTargetScope,
     StoreBusinessState,
+    SystemJobTitleKey,
     TenantOperation,
 )
 from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
@@ -63,9 +64,7 @@ def _row_to_job_title(row: RowMapping) -> JobTitle:
     raw_ops = row["default_operations"]
     ops = tuple(TenantOperation(str(item)) for item in raw_ops) if isinstance(raw_ops, list) else ()
     sys_key_raw = row["system_key"]
-    sys_key = (
-        cast(Literal["pharmacist", "clerk"], str(sys_key_raw)) if sys_key_raw is not None else None
-    )
+    sys_key = cast(SystemJobTitleKey, str(sys_key_raw)) if sys_key_raw is not None else None
     return JobTitle(
         id=JobTitleId(str(row["id"])),
         tenant_id=TenantId(str(row["tenant_id"])),
@@ -92,6 +91,14 @@ def _row_to_store_admin(row: RowMapping) -> StoreAdminGrant:
     )
 
 
+def _parse_optional_date(raw: object) -> date | None:
+    if raw is None:
+        return None
+    if isinstance(raw, date):
+        return raw
+    return date.fromisoformat(str(raw))
+
+
 def _row_to_permission(row: RowMapping) -> OperationPermission:
     store_raw = row["store_id"]
     revoked_by_raw = row["revoked_by"]
@@ -104,6 +111,8 @@ def _row_to_permission(row: RowMapping) -> OperationPermission:
         target_scope=PermissionTargetScope(str(row["target_scope"])),
         store_id=StoreId(str(store_raw)) if store_raw is not None else None,
         conditions=_parse_conditions(row["conditions"]),
+        valid_from=_parse_optional_date(row["valid_from"]),
+        valid_to=_parse_optional_date(row["valid_to"]),
         granted_by=UserId(str(row["granted_by"])),
         granted_at=AwareDatetime.parse(str(row["granted_at"])),
         revoked_by=UserId(str(revoked_by_raw)) if revoked_by_raw is not None else None,
@@ -594,6 +603,8 @@ class SqlAlchemyTenantAccessRepository:
                 target_scope=permission.target_scope.value,
                 store_id=permission.store_id.value if permission.store_id else None,
                 conditions=dict(permission.conditions),
+                valid_from=permission.valid_from,
+                valid_to=permission.valid_to,
                 granted_by=permission.granted_by.value,
                 granted_at=_iso_utc(permission.granted_at),
                 revoked_by=permission.revoked_by.value if permission.revoked_by else None,

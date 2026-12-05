@@ -34,7 +34,7 @@ class StaffAssignmentRequest(_PeriodRequest):
     """主・副の指定を持たない店舗配属。"""
 
     kind: Literal["assignment"]
-    category: Literal["regular", "support", "other"]
+    category: Literal["regular", "support", "intern", "other"]
     store_id: str = Field(min_length=1)
     role: str = Field(min_length=1, max_length=100)
 
