@@ -27,6 +27,7 @@ def test_vendor_user_starts_with_must_change_password_and_clears_on_change() -> 
 
     # Assert
     assert user.must_change_password is False
+    assert user.token_version == 1
     assert user.password_hash == PasswordHash("scrypt$new")
     assert user.updated_at == changed_at
 
@@ -52,5 +53,6 @@ def test_tenant_user_reset_password_sets_must_change_password() -> None:
 
     # Assert
     assert user.must_change_password is True
+    assert user.token_version == 1
     assert user.password_hash == PasswordHash("scrypt$reset")
     assert user.updated_at == reset_at

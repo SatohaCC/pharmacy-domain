@@ -277,6 +277,7 @@ def test_migration_0028_to_0029_adds_nullable_valid_until_and_roundtrips(
             }
             assert "valid_until" in cols
             assert "must_change_password" in cols
+            assert "token_version" in cols
     finally:
         engine_after.dispose()
 
@@ -318,12 +319,16 @@ def test_migration_0029_to_0030_adds_must_change_password_default_false_and_roun
         with engine_mid.connect() as conn:
             row = (
                 conn.execute(
-                    sa.text("SELECT id, must_change_password FROM auth_users WHERE id = 'v1'")
+                    sa.text(
+                        "SELECT id, must_change_password, token_version "
+                        "FROM auth_users WHERE id = 'v1'"
+                    )
                 )
                 .mappings()
                 .one()
             )
             assert bool(row["must_change_password"]) is False
+            assert int(row["token_version"]) == 0
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
     finally:
         engine_mid.dispose()
@@ -340,5 +345,6 @@ def test_migration_0029_to_0030_adds_must_change_password_default_false_and_roun
                 for row in conn.exec_driver_sql("PRAGMA table_info(auth_users)").mappings().all()
             }
             assert "must_change_password" in cols
+            assert "token_version" in cols
     finally:
         engine_after.dispose()

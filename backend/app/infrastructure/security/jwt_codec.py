@@ -70,6 +70,7 @@ class Hs256JwtTokenIssuer:
         roles: Sequence[RoleName],
         token_id: str,
         now: datetime,
+        token_version: int = 0,
     ) -> str:
         """有効期限 30 分のアクセストークンを発行する。"""
         expires_at = now + timedelta(minutes=ACCESS_TOKEN_TTL_MINUTES)
@@ -83,6 +84,7 @@ class Hs256JwtTokenIssuer:
             "scope_type": scope.scope_type.value,
             "tenant_id": scope.tenant_id.value if scope.tenant_id else None,
             "roles": [role.value for role in roles],
+            "ver": token_version,
         }
         return self._encode(payload)
 
@@ -173,6 +175,7 @@ class Hs256JwtTokenIssuer:
         iat_raw = payload.get("iat")
         exp_raw = payload.get("exp")
         family_raw = payload.get("family_id")
+        ver_raw = payload.get("ver", 0)
 
         if (
             not isinstance(sub, str)
@@ -186,6 +189,9 @@ class Hs256JwtTokenIssuer:
             or not isinstance(iat_raw, int)
             or isinstance(exp_raw, bool)
             or not isinstance(exp_raw, int)
+            or isinstance(ver_raw, bool)
+            or not isinstance(ver_raw, int)
+            or ver_raw < 0
         ):
             raise ApplicationAuthenticationError("トークンクレームが不正です。", code=invalid_code)
 
@@ -223,6 +229,7 @@ class Hs256JwtTokenIssuer:
             family_id=family_raw if isinstance(family_raw, str) else None,
             issued_at=datetime.fromtimestamp(iat_raw, tz=UTC),
             expires_at=datetime.fromtimestamp(exp_raw, tz=UTC),
+            token_version=ver_raw,
         )
 
     def _encode(self, payload: dict[str, object]) -> str:

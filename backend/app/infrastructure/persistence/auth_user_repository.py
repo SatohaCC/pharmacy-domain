@@ -50,6 +50,7 @@ def row_to_auth_user(row: RowMapping) -> User:
         created_by=UserId(str(created_by_raw)) if created_by_raw is not None else None,
         valid_until=_parse_valid_until(row["valid_until"]),
         must_change_password=bool(row["must_change_password"]),
+        token_version=int(row["token_version"]),
     )
 
 
@@ -130,6 +131,7 @@ class SqlAlchemyAuthUserRepository:
             updated_at=user.updated_at.value.isoformat(),
             valid_until=user.valid_until,
             must_change_password=user.must_change_password,
+            token_version=user.token_version,
         )
         try:
             self._connection.execute(stmt)
@@ -158,6 +160,7 @@ class SqlAlchemyAuthUserRepository:
                 updated_at=user.updated_at.value.isoformat(),
                 valid_until=user.valid_until,
                 must_change_password=user.must_change_password,
+                token_version=user.token_version,
             )
         )
         self._connection.execute(stmt)

@@ -307,6 +307,7 @@ class AuthCommandService:
             roles=role_names,
             token_id=self._id_generator.new_id(),
             now=now_dt,
+            token_version=user.token_version,
         )
         refresh_token = self._jwt_issuer.issue_refresh_token(
             user_id=user.id,
@@ -407,6 +408,7 @@ class AuthCommandService:
                 roles=role_names,
                 token_id=self._id_generator.new_id(),
                 now=now_dt,
+                token_version=user.token_version,
             )
             next_refresh_token = self._jwt_issuer.issue_refresh_token(
                 user_id=user.id,
@@ -660,6 +662,12 @@ class AuthTokenVerifierService:
             user.ensure_can_authenticate(AwareDatetime(now_dt))
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+        if claims.token_version != user.token_version:
+            raise ApplicationAuthenticationError(
+                "認証情報が無効化されました。再度ログインしてください。",
+                code="AUTH_TOKEN_INVALID",
+            )
 
         assignments = self._read_gateway.list_active_roles_for_user(user.id.value, now_dt)
         return to_auth_principal(user, assignments)

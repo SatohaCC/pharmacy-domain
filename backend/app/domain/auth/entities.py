@@ -51,6 +51,7 @@ class User:
     login_id: UserLoginId | None = None
     valid_until: date | None = None
     must_change_password: bool = False
+    token_version: int = 0
 
     def __post_init__(self) -> None:
         if self.affiliation.scope_type == AffiliationType.VENDOR:
@@ -195,15 +196,17 @@ class User:
         self.updated_at = at
 
     def change_password(self, new_password_hash: PasswordHash, at: AwareDatetime) -> None:
-        """本人によるパスワード変更を反映し、初回PW変更強制フラグを解除する。"""
+        """本人によるパスワード変更を反映し、初回PW変更強制フラグ解除とトークン世代更新を行う。"""
         self.password_hash = new_password_hash
         self.must_change_password = False
+        self.token_version += 1
         self.updated_at = at
 
     def reset_password(self, new_password_hash: PasswordHash, at: AwareDatetime) -> None:
-        """管理者によるパスワード再設定を反映し、次回ログイン時のPW変更を強制する。"""
+        """管理者によるパスワード再設定を反映し、次回変更強制とトークン世代更新を行う。"""
         self.password_hash = new_password_hash
         self.must_change_password = True
+        self.token_version += 1
         self.updated_at = at
 
     def disable(self, at: AwareDatetime) -> None:

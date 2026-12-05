@@ -10,7 +10,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """auth_users.must_change_password カラムを追加する（既存行は False）。"""
+    """auth_users.must_change_password と token_version カラムを追加する。"""
     op.add_column(
         "auth_users",
         sa.Column(
@@ -20,8 +20,18 @@ def upgrade() -> None:
             server_default=sa.false(),
         ),
     )
+    op.add_column(
+        "auth_users",
+        sa.Column(
+            "token_version",
+            sa.Integer(),
+            nullable=False,
+            server_default="0",
+        ),
+    )
 
 
 def downgrade() -> None:
-    """auth_users.must_change_password カラムを削除する。"""
+    """auth_users.token_version と must_change_password カラムを削除する。"""
+    op.drop_column("auth_users", "token_version")
     op.drop_column("auth_users", "must_change_password")

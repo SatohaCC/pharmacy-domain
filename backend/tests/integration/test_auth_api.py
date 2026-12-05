@@ -1095,7 +1095,9 @@ def test_tc05_force_password_change_blocks_protected_apis_until_changed(
         assert blocked.status_code == 403
         assert blocked.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
 
+        old_access = user_client.cookies.get("auth_access_token")
         old_refresh = user_client.cookies.get("auth_refresh_token")
+        assert old_access
         assert old_refresh
 
         # Act: 誤った現在パスワードと同一パスワードは 422 で拒否される
@@ -1136,5 +1138,12 @@ def test_tc05_force_password_change_blocks_protected_apis_until_changed(
             == 401
         )
         with TestClient(app, headers=csrf) as stale_client:
+            stale_client.cookies.set("auth_access_token", old_access)
+            stale_me = stale_client.get("/api/auth/me")
+            assert stale_me.status_code == 401
+            assert stale_me.json()["code"] == "AUTH_TOKEN_INVALID"
+            stale_staff = stale_client.get("/api/tenant/staff")
+            assert stale_staff.status_code == 401
+            assert stale_staff.json()["code"] == "AUTH_TOKEN_INVALID"
             stale_client.cookies.set("auth_refresh_token", old_refresh)
             assert stale_client.post("/api/auth/refresh").status_code == 401

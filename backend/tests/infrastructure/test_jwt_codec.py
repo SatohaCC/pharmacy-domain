@@ -56,11 +56,13 @@ def test_jwt_issue_verify_and_expiration() -> None:
         roles=(RoleName.TENANT_ADMIN,),
         token_id="jti-2",
         now=now,
+        token_version=3,
     )
     tenant_claims = issuer.verify_token(tenant_token, expected_type=TokenType.ACCESS, now=now)
     assert tenant_claims.scope.scope_type == AffiliationType.TENANT
     assert tenant_claims.scope.tenant_id == TenantId("corp-1")
     assert tenant_claims.roles == (RoleName.TENANT_ADMIN,)
+    assert tenant_claims.token_version == 3
 
     with pytest.raises(ApplicationAuthenticationError) as exp_exc:
         issuer.verify_token(
