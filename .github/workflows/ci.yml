@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_heavy: ${{ steps.filter.outputs.run_heavy }}
+      run_storybook: ${{ steps.filter.outputs.run_storybook }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,11 +31,13 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           if [ -z "$CHANGED" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
@@ -42,6 +45,13 @@ jobs:
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
+          fi
+          # バックエンドや compose のみの変更時は Storybook をスキップする
+          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$)' || true)
+          if [ -n "$FRONTEND_OR_ROOT" ]; then
+            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_storybook=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -224,7 +234,7 @@ jobs:
   storybook:
     name: Storybook Browser Test
     needs: changes
-    if: needs.changes.outputs.run_heavy == 'true'
+    if: needs.changes.outputs.run_storybook == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -267,6 +277,14 @@ jobs:
       - name: Install Playwright system deps (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter frontend exec playwright install-deps chromium
+
+      - name: Cache Storybook Vite build cache
+        uses: actions/cache@v6
+        with:
+          path: frontend/node_modules/.cache/storybook
+          key: storybook-cache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            storybook-cache-${{ runner.os }}-
 
       - name: Storybook build and browser test
         run: pnpm test:storybook

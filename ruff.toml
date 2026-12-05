@@ -1,0 +1,3 @@
+# リポジトリルートやエディタ拡張から Ruff を実行した場合も .cache/ruff へ出力先を統一する
+extend = "backend/pyproject.toml"
+cache-dir = ".cache/ruff"
