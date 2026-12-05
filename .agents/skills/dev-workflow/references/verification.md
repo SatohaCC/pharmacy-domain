@@ -25,3 +25,4 @@
 - **認証付き API の 401 ユニットテスト**: `authApiRequest` は 401 応答時に `POST /api/auth/refresh` を 1 回試行する。ログアウト後や認証失効（`isAuthError`）の経路を `fetch` モックで検証する場合は、`/api/auth/refresh` にも 401 応答をモックし、フォールバック応答による `INVALID_RESPONSE` 化を防ぐ。
 - **E2E での事前セットアップ後の UI ログイン**: `page.request.post("/api/auth/login", ...)` でシード用セッションを作った後にブラウザ UI の `/login`（または `/vendor/login`）から別ユーザーでログインする場合は、事前に `page.request.post("/api/auth/logout", ...)` でブラウザコンテキストの Cookie をクリアする。
 - **ブランチ切替後の `next typegen` エラー**: 存在しないルートを `frontend/.next/dev/types/validator.ts` が参照して `tsc --noEmit` が失敗する場合は、`frontend/.next` を削除してから `pnpm check` を再実行する。
+- **バックエンド並列テスト（`pytest-xdist`）の隔離**: 各テストは共有 DB やプロセス外状態を持たず `tmp_path` 配下の独立 SQLite DB（`prepare_head_sqlite_db`）を使う。ハッシュ計算の本番強度自体を検証するテストに限り `@pytest.mark.real_scrypt` を付与する。
