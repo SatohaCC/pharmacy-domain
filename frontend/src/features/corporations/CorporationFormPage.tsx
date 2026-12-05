@@ -7,6 +7,7 @@ import type { AuthUser } from "@/features/auth/schemas";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
+import { VendorCorporationJobTitlesPanel } from "@/features/staff/TenantJobTitlesPanel";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -744,6 +745,16 @@ export function CorporationFormPage({
                 key={`${currentUser.id}:${initialCorporation.id}`}
                 corporationId={initialCorporation.id}
                 userId={currentUser.id}
+              />
+            ),
+          },
+          {
+            value: "job-titles",
+            label: "職種・既定権限",
+            content: (
+              <VendorCorporationJobTitlesPanel
+                key={initialCorporation.id}
+                corporationId={initialCorporation.id}
               />
             ),
           },

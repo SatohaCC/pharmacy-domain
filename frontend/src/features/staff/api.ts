@@ -519,6 +519,205 @@ export function fetchStaffQualifications(staffId: string, asOf: string, signal?:
   });
 }
 
+/** 職員の資格を登録する。 */
+export function registerStaffQualification(
+  staffId: string,
+  body: components["schemas"]["QualificationRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/qualifications", {
+    method: "post",
+    params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(qualificationSchema, data),
+  });
+}
+
+/** ベンダーが対象法人の職員資格一覧を取得する。 */
+export function fetchVendorStaffQualifications(
+  corporationId: string,
+  staffId: string,
+  asOf: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      query: { as_of: asOf },
+      signal,
+      parse: (data) => parseZodResponse(z.array(qualificationSchema), data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の職員資格を登録する。 */
+export function registerVendorStaffQualification(
+  corporationId: string,
+  staffId: string,
+  body: components["schemas"]["QualificationRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications",
+    {
+      method: "post",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      body,
+      parse: (data) => parseZodResponse(qualificationSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の職員資格を訂正する。 */
+export function correctVendorStaffQualification(
+  corporationId: string,
+  staffId: string,
+  qualificationId: string,
+  body: components["schemas"]["QualificationRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications/{qualification_id}",
+    {
+      method: "put",
+      params: {
+        corporation_id: corporationId,
+        staff_id: staffId,
+        qualification_id: qualificationId,
+      },
+      body,
+      parse: (data) => parseZodResponse(qualificationSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の職種一覧を取得する。 */
+export function fetchVendorJobTitles(corporationId: string, signal?: AbortSignal) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/access/job-titles", {
+    method: "get",
+    params: { corporation_id: corporationId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(jobTitleSchema), data),
+  });
+}
+
+/** ベンダーが対象法人の職種を作成する。 */
+export function createVendorJobTitle(
+  corporationId: string,
+  body: components["schemas"]["CreateJobTitleRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/access/job-titles", {
+    method: "post",
+    params: { corporation_id: corporationId },
+    body,
+    parse: (data) => parseZodResponse(jobTitleSchema, data),
+  });
+}
+
+/** ベンダーが対象法人の職種を更新する。 */
+export function updateVendorJobTitle(
+  corporationId: string,
+  jobTitleId: string,
+  body: components["schemas"]["UpdateJobTitleRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/access/job-titles/{job_title_id}",
+    {
+      method: "patch",
+      params: { corporation_id: corporationId, job_title_id: jobTitleId },
+      body,
+      parse: (data) => parseZodResponse(jobTitleSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の職種既定権限を既存アカウントへ反映する。 */
+export function applyVendorJobTitleDefaults(
+  corporationId: string,
+  jobTitleId: string,
+  body: components["schemas"]["ApplyJobTitleDefaultsRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/access/job-titles/{job_title_id}/apply-defaults",
+    {
+      method: "post",
+      params: { corporation_id: corporationId, job_title_id: jobTitleId },
+      body,
+      parse: (data) => parseZodResponse(applyJobTitleDefaultsResultSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人アカウントのアクセス情報を取得する。 */
+export function fetchVendorAccountAccess(
+  corporationId: string,
+  userId: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/access/accounts/{user_id}", {
+    method: "get",
+    params: { corporation_id: corporationId, user_id: userId },
+    signal,
+    parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+  });
+}
+
+/** ベンダーが対象法人アカウントの職種紐付けを更新する。 */
+export function setVendorAccountJobTitle(
+  corporationId: string,
+  userId: string,
+  jobTitleId: string | null,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/access/accounts/{user_id}/job-title",
+    {
+      method: "put",
+      params: { corporation_id: corporationId, user_id: userId },
+      body: { job_title_id: jobTitleId },
+      parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の情報セキュリティ責任者を取得する。 */
+export function fetchVendorSecurityOfficer(corporationId: string, signal?: AbortSignal) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/statutory-posts/security-officer",
+    {
+      method: "get",
+      params: { corporation_id: corporationId },
+      signal,
+      parse: (data) => parseZodResponse(statutoryPostAssignmentSchema.nullable(), data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の法定・責任者ポストを任命する。 */
+export function assignVendorStatutoryPost(
+  corporationId: string,
+  postType: "security_officer",
+  body: components["schemas"]["AssignStatutoryPostRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/statutory-posts/{post_type}", {
+    method: "put",
+    params: { corporation_id: corporationId, post_type: postType },
+    body,
+    parse: (data) => parseZodResponse(statutoryPostAssignmentSchema, data),
+  });
+}
+
+/** ベンダーが対象法人の法定・責任者ポストを解除する。 */
+export function clearVendorStatutoryPost(
+  corporationId: string,
+  postType: "security_officer",
+  storeId?: string,
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/statutory-posts/{post_type}", {
+    method: "delete",
+    params: { corporation_id: corporationId, post_type: postType },
+    query: storeId ? { store_id: storeId } : undefined,
+  });
+}
+
 export type StaffAppointment = z.infer<typeof appointmentSchema>;
 
 /** 職員の管理薬剤師任命履歴を取得する。 */

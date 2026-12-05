@@ -93,15 +93,24 @@ from app.presentation.routes.staff_appointments import router as staff_appointme
 from app.presentation.routes.staff_attendance import router as staff_attendance_router
 from app.presentation.routes.staff_fte import router as staff_fte_router
 from app.presentation.routes.staff_qualifications import router as staff_qualifications_router
+from app.presentation.routes.staff_qualifications import (
+    vendor_router as vendor_staff_qualifications_router,
+)
 from app.presentation.routes.staff_relations import router as staff_relations_router
 from app.presentation.routes.staff_relations import vendor_router as vendor_staff_relations_router
 from app.presentation.routes.staff_schedule import router as staff_schedule_router
 from app.presentation.routes.statutory_posts import router as statutory_posts_router
+from app.presentation.routes.statutory_posts import (
+    vendor_router as vendor_statutory_posts_router,
+)
 from app.presentation.routes.store_operations import router as store_operations_router
 from app.presentation.routes.stores import router as stores_router
 from app.presentation.routes.tenant_access import router as tenant_access_router
 from app.presentation.routes.tenant_access import (
     tenant_stores_router as tenant_accessible_stores_router,
+)
+from app.presentation.routes.tenant_access import (
+    vendor_access_router as vendor_tenant_access_router,
 )
 from app.presentation.routes.tenant_access import (
     vendor_router as vendor_store_view_option_router,
@@ -320,13 +329,16 @@ def create_app(
     application.include_router(staff_relations_router)
     application.include_router(vendor_staff_relations_router)
     application.include_router(staff_qualifications_router)
+    application.include_router(vendor_staff_qualifications_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
     application.include_router(statutory_posts_router)
+    application.include_router(vendor_statutory_posts_router)
     application.include_router(staff_attendance_router)
     application.include_router(staff_fte_router)
     application.include_router(medication_history_router)
     application.include_router(tenant_access_router)
+    application.include_router(vendor_tenant_access_router)
     application.include_router(tenant_accessible_stores_router)
     application.include_router(vendor_store_view_option_router)
     application.include_router(vendor_users_router)

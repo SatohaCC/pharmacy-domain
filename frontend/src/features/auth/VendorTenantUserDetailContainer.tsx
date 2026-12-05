@@ -3,12 +3,19 @@
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { fetchCorporationAt } from "@/features/corporations/api";
-import { fetchVendorTenantUsers } from "@/features/staff/api";
+import {
+  fetchVendorAccountAccess,
+  fetchVendorJobTitles,
+  fetchVendorSecurityOfficer,
+  fetchVendorStaffQualifications,
+  fetchVendorTenantUsers,
+} from "@/features/staff/api";
 import { UserDetailTwoPane } from "@/features/staff/user-detail/UserDetailTwoPane";
 import { fetchStores } from "@/features/stores/api";
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -50,24 +57,60 @@ export function VendorTenantUserDetailContainer({
     }
   }, [isNonVendorUser, logout.isPending, requiresLogin, requiresPasswordChange, router]);
 
+  const [businessDate] = useState(() => formatBusinessDateInTokyo());
+  const vendorReady = Boolean(
+    user && user.affiliation_type === "vendor" && !user.must_change_password,
+  );
+
   const corpQuery = useAppQuery({
     queryKey: ["vendor", "corporation", corporationId],
     queryFn: ({ signal }) => fetchCorporationAt(corporationId, {}, signal),
-    enabled: Boolean(user && user.affiliation_type === "vendor" && !user.must_change_password),
+    enabled: vendorReady,
     retry: false,
   });
 
   const usersQuery = useAppQuery({
     queryKey: ["vendor", "tenant-users", corporationId, staffId],
     queryFn: ({ signal }) => fetchVendorTenantUsers({ corporation_id: corporationId }, signal),
-    enabled: Boolean(user && user.affiliation_type === "vendor" && !user.must_change_password),
+    enabled: vendorReady,
     retry: false,
   });
 
   const storesQuery = useAppQuery({
     queryKey: ["vendor", "corporation-stores", corporationId],
     queryFn: ({ signal }) => fetchStores("", signal, corporationId),
-    enabled: Boolean(user && user.affiliation_type === "vendor" && !user.must_change_password),
+    enabled: vendorReady,
+    retry: false,
+  });
+
+  const target = usersQuery.data?.find((item) => item.staff_id === staffId) ?? null;
+
+  const jobTitlesQuery = useAppQuery({
+    queryKey: ["vendor", "job-titles", corporationId],
+    queryFn: ({ signal }) => fetchVendorJobTitles(corporationId, signal),
+    enabled: vendorReady,
+    retry: false,
+  });
+
+  const targetAccessQuery = useAppQuery({
+    queryKey: ["vendor", "account-access", corporationId, target?.user_id ?? ""],
+    queryFn: ({ signal }) => fetchVendorAccountAccess(corporationId, target?.user_id ?? "", signal),
+    enabled: Boolean(vendorReady && target?.user_id),
+    retry: false,
+  });
+
+  const qualificationsQuery = useAppQuery({
+    queryKey: ["vendor", "qualifications", corporationId, staffId, businessDate],
+    queryFn: ({ signal }) =>
+      fetchVendorStaffQualifications(corporationId, staffId, businessDate, signal),
+    enabled: Boolean(vendorReady && staffId),
+    retry: false,
+  });
+
+  const securityOfficerQuery = useAppQuery({
+    queryKey: ["vendor", "security-officer", corporationId],
+    queryFn: ({ signal }) => fetchVendorSecurityOfficer(corporationId, signal),
+    enabled: vendorReady,
     retry: false,
   });
 
@@ -91,7 +134,6 @@ export function VendorTenantUserDetailContainer({
     );
   }
 
-  const target = usersQuery.data?.find((item) => item.staff_id === staffId) ?? null;
   const corpName = corpQuery.data?.name ?? target?.corporation_name ?? corporationId;
   const staffName = target ? `${target.family_name} ${target.given_name}` : "ユーザー詳細";
 
@@ -150,15 +192,35 @@ export function VendorTenantUserDetailContainer({
                 active={target.active}
                 validUntil={target.valid_until}
                 corporationRole={null}
-                jobTitleName={null}
+                jobTitleName={targetAccessQuery.data?.job_title_name ?? null}
+                jobTitles={jobTitlesQuery.data ?? []}
                 initialStoreId={storeId}
+                targetAccess={targetAccessQuery.data ?? undefined}
                 availableStores={storesQuery.data?.items.map((st) => ({
                   id: st.id,
                   name: st.name,
                 }))}
                 affiliatedStoreIds={target.store_ids}
+                qualifications={qualificationsQuery.data ?? []}
+                securityOfficer={securityOfficerQuery.data ?? null}
+                isSubDataLoading={
+                  qualificationsQuery.isLoading ||
+                  jobTitlesQuery.isLoading ||
+                  targetAccessQuery.isLoading ||
+                  securityOfficerQuery.isLoading
+                }
+                subDataError={
+                  qualificationsQuery.errorMessage ??
+                  jobTitlesQuery.errorMessage ??
+                  targetAccessQuery.errorMessage ??
+                  securityOfficerQuery.errorMessage ??
+                  null
+                }
                 onMutated={() => {
                   void usersQuery.refetch();
+                  void targetAccessQuery.refetch();
+                  void qualificationsQuery.refetch();
+                  void securityOfficerQuery.refetch();
                 }}
               />
               {storeId && <p>到達元店舗: {storeName ? `${storeName}（${storeId}）` : storeId}</p>}

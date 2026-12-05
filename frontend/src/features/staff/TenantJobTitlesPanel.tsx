@@ -2,19 +2,26 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, useEffect, useState } from "react";
+import { fetchStores } from "@/features/stores/api";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import {
   type AppointmentStoreOption,
   applyJobTitleDefaults,
+  applyVendorJobTitleDefaults,
   createJobTitle,
+  createVendorJobTitle,
+  fetchVendorJobTitles,
   type JobTitle,
   type JobTitleDefaultOperation,
   updateJobTitle,
+  updateVendorJobTitle,
 } from "./api";
 import { staffStyles as s } from "./StaffWorkspace.styles";
 
@@ -40,10 +47,12 @@ function toggleOp(
 }
 
 function JobTitleRow({
+  corporationId,
   jobTitle,
   stores,
   invalidateKeys,
 }: {
+  corporationId?: string;
   jobTitle: JobTitle;
   stores: readonly AppointmentStoreOption[];
   invalidateKeys: readonly (readonly unknown[])[];
@@ -58,15 +67,26 @@ function JobTitleRow({
   }, [jobTitle]);
 
   const update = useAppMutation({
-    mutationFn: () => updateJobTitle(jobTitle.id, { name: name.trim(), default_operations: ops }),
+    mutationFn: () =>
+      corporationId
+        ? updateVendorJobTitle(corporationId, jobTitle.id, {
+            name: name.trim(),
+            default_operations: ops,
+          })
+        : updateJobTitle(jobTitle.id, { name: name.trim(), default_operations: ops }),
     invalidateKeys,
   });
   const apply = useAppMutation({
     mutationFn: () =>
-      applyJobTitleDefaults(jobTitle.id, {
-        target_user_ids: [],
-        store_ids: stores.length > 0 ? selectedStoreIds : [],
-      }),
+      corporationId
+        ? applyVendorJobTitleDefaults(corporationId, jobTitle.id, {
+            target_user_ids: [],
+            store_ids: stores.length > 0 ? selectedStoreIds : [],
+          })
+        : applyJobTitleDefaults(jobTitle.id, {
+            target_user_ids: [],
+            store_ids: stores.length > 0 ? selectedStoreIds : [],
+          }),
     invalidateKeys,
   });
 
@@ -176,29 +196,41 @@ function JobTitleRow({
 
 export function TenantJobTitlesPanel({
   tenantId,
+  corporationId,
   jobTitles,
   stores,
 }: {
   tenantId: string;
+  corporationId?: string;
   jobTitles: readonly JobTitle[];
   stores: readonly AppointmentStoreOption[];
 }) {
   const [newName, setNewName] = useState("");
   const [newOps, setNewOps] = useState<JobTitleDefaultOperation[]>(["medication_history_read"]);
 
-  const invalidateKeys = [
-    ["auth", "access", "job-titles", tenantId],
-    ["auth", "access", "accounts", tenantId],
-    ["auth", "access", "audit-logs", tenantId],
-    ["auth", "access", "me"],
-  ] as const;
+  const invalidateKeys = corporationId
+    ? ([
+        ["vendor", "job-titles", corporationId],
+        ["vendor", "account-access", corporationId],
+      ] as const)
+    : ([
+        ["auth", "access", "job-titles", tenantId],
+        ["auth", "access", "accounts", tenantId],
+        ["auth", "access", "audit-logs", tenantId],
+        ["auth", "access", "me"],
+      ] as const);
 
   const create = useAppMutation({
     mutationFn: () =>
-      createJobTitle({
-        name: newName.trim(),
-        default_operations: newOps,
-      }),
+      corporationId
+        ? createVendorJobTitle(corporationId, {
+            name: newName.trim(),
+            default_operations: newOps,
+          })
+        : createJobTitle({
+            name: newName.trim(),
+            default_operations: newOps,
+          }),
     invalidateKeys,
     onSuccess: () => {
       setNewName("");
@@ -254,9 +286,45 @@ export function TenantJobTitlesPanel({
 
       <ul {...stylex.props(s.cardList)}>
         {jobTitles.map((jt) => (
-          <JobTitleRow key={jt.id} jobTitle={jt} stores={stores} invalidateKeys={invalidateKeys} />
+          <JobTitleRow
+            key={jt.id}
+            corporationId={corporationId}
+            jobTitle={jt}
+            stores={stores}
+            invalidateKeys={invalidateKeys}
+          />
         ))}
       </ul>
     </section>
+  );
+}
+
+/** ベンダー管理コンソールの法人詳細向け職種・既定権限パネル。 */
+export function VendorCorporationJobTitlesPanel({ corporationId }: { corporationId: string }) {
+  const jobTitlesQuery = useAppQuery({
+    queryKey: ["vendor", "job-titles", corporationId],
+    queryFn: ({ signal }) => fetchVendorJobTitles(corporationId, signal),
+    retry: false,
+  });
+  const storesQuery = useAppQuery({
+    queryKey: ["vendor", "corporation-stores", corporationId],
+    queryFn: ({ signal }) => fetchStores("", signal, corporationId),
+    retry: false,
+  });
+
+  if (jobTitlesQuery.isLoading || storesQuery.isLoading) {
+    return <Spinner label="職種情報を読み込み中…" showLabel />;
+  }
+  if (jobTitlesQuery.errorMessage) {
+    return <Alert tone="error">{jobTitlesQuery.errorMessage}</Alert>;
+  }
+
+  return (
+    <TenantJobTitlesPanel
+      tenantId={corporationId}
+      corporationId={corporationId}
+      jobTitles={jobTitlesQuery.data ?? []}
+      stores={(storesQuery.data?.items ?? []).map((st) => ({ id: st.id, name: st.name }))}
+    />
   );
 }

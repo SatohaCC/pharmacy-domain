@@ -13,20 +13,29 @@ import { Spinner } from "../../../shared/ui/spinner/Spinner";
 import { type TabItem, Tabs } from "../../../shared/ui/tabs/Tabs";
 import { TextField } from "../../../shared/ui/text-field/TextField";
 import {
+  assignStatutoryPost,
+  assignVendorStatutoryPost,
+  clearStatutoryPost,
+  clearVendorStatutoryPost,
   type DirectPermissionInput,
   deactivateStaff,
   grantStoreAdmin,
+  type JobTitle,
   type PermissionAuditLog,
   type Qualification,
   registerAppointment,
+  registerStaffQualification,
   registerStaffRelation,
   registerVendorAssignment,
+  registerVendorStaffQualification,
   resetStaffPassword,
   revokeStoreAdmin,
   type StaffAppointment,
   type StaffRelation,
   type StatutoryPostAssignment,
+  setAccountJobTitle,
   setCorporationRole,
+  setVendorAccountJobTitle,
   syncAccountPermissions,
   type TenantAccountAccess,
   type TenantOperation,
@@ -64,6 +73,7 @@ export interface UserDetailTwoPaneProps {
   validUntil: string | null;
   corporationRole: "admin" | "viewer" | null;
   jobTitleName: string | null;
+  jobTitles?: readonly JobTitle[];
   initialStoreId: string | null;
   targetAccess?: TenantAccountAccess;
   availableStores?: ReadonlyArray<{ id: string; name: string; store_key?: string | null }>;
@@ -95,6 +105,13 @@ const RELATION_CATEGORY_OPTIONS: readonly SelectOption[] = [
   { value: "support", label: "応援" },
   { value: "intern", label: "実習・研修" },
   { value: "other", label: "その他" },
+];
+
+const QUALIFICATION_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: "薬剤師", label: "薬剤師" },
+  { value: "保険薬剤師", label: "保険薬剤師" },
+  { value: "登録販売者", label: "登録販売者" },
+  { value: "その他", label: "その他" },
 ];
 
 const CORP_ROLE_OPTIONS: readonly SelectOption[] = [
@@ -240,6 +257,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     validUntil,
     corporationRole,
     jobTitleName,
+    jobTitles = [],
     initialStoreId,
     targetAccess,
     availableStores = [],
@@ -257,7 +275,8 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const isVendor = mode === "vendor";
   const isViewer = mode === "corporation_viewer";
   const isStoreAdmin = mode === "store_admin";
-  const canViewQualifications = isCorpAdmin || isViewer;
+  const canViewQualifications = isCorpAdmin || isViewer || isVendor;
+  const canManageVendorOrCorp = isCorpAdmin || isVendor;
 
   const [activeTab, setActiveTab] = useState<DetailTabKey>("stores");
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(initialStoreId);
@@ -281,7 +300,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   );
 
   const hasPharmacistQualification = useMemo(
-    () => qualifications.some((q) => q.kind === "pharmacist"),
+    () => qualifications.some((q) => q.kind === "薬剤師" || q.kind === "pharmacist"),
     [qualifications],
   );
 
@@ -368,6 +387,19 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           : "none",
     );
   }, [corporationRole]);
+
+  // 職種変更
+  const [nextJobTitleId, setNextJobTitleId] = useState<string>(targetAccess?.job_title_id ?? "");
+  useEffect(() => {
+    setNextJobTitleId(targetAccess?.job_title_id ?? "");
+  }, [targetAccess?.job_title_id]);
+
+  // 資格・免許登録フォーム
+  const [qualKind, setQualKind] = useState("薬剤師");
+  const [qualIdentifier, setQualIdentifier] = useState("");
+  const [qualExpYears, setQualExpYears] = useState("0");
+  const [qualValidFrom, setQualValidFrom] = useState(todayIsoDate);
+  const [qualValidTo, setQualValidTo] = useState("");
 
   const runMutation = async (fn: () => Promise<void>, successText: string) => {
     setActionError(null);
@@ -515,6 +547,75 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     await runMutation(async () => {
       await setCorporationRole(userId, nextCorpRole);
     }, "法人権限を更新しました。");
+  };
+
+  const handleUpdateJobTitle = async (e: FormEvent) => {
+    e.preventDefault();
+    await runMutation(async () => {
+      const value = nextJobTitleId || null;
+      if (isVendor) {
+        if (!corporationId) {
+          throw new Error("法人IDが不明なため職種を更新できません。");
+        }
+        await setVendorAccountJobTitle(corporationId, userId, value);
+      } else {
+        await setAccountJobTitle(userId, value);
+      }
+    }, "職種を更新しました。");
+  };
+
+  const handleToggleSecurityOfficer = async () => {
+    if (!staffId) return;
+    if (isSecurityOfficer) {
+      await runMutation(async () => {
+        if (isVendor) {
+          if (!corporationId) {
+            throw new Error("法人IDが不明なため情報セキュリティ責任者を解除できません。");
+          }
+          await clearVendorStatutoryPost(corporationId, "security_officer");
+        } else {
+          await clearStatutoryPost("security_officer");
+        }
+      }, "情報セキュリティ責任者の任命を解除しました。");
+    } else {
+      await runMutation(async () => {
+        if (isVendor) {
+          if (!corporationId) {
+            throw new Error("法人IDが不明なため情報セキュリティ責任者を任命できません。");
+          }
+          await assignVendorStatutoryPost(corporationId, "security_officer", { staff_id: staffId });
+        } else {
+          await assignStatutoryPost("security_officer", { staff_id: staffId });
+        }
+      }, "情報セキュリティ責任者に任命しました。");
+    }
+  };
+
+  const handleRegisterQualification = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffId || !qualIdentifier.trim()) {
+      setActionError("登録番号を入力してください。");
+      return;
+    }
+    await runMutation(async () => {
+      const payload = {
+        kind: qualKind,
+        identifier: qualIdentifier.trim(),
+        experience_years: Number(qualExpYears) || 0,
+        valid_from: qualValidFrom,
+        valid_to: qualValidTo.trim() || null,
+      };
+      if (isVendor) {
+        if (!corporationId) {
+          throw new Error("法人IDが不明なため資格・免許を登録できません。");
+        }
+        await registerVendorStaffQualification(corporationId, staffId, payload);
+      } else {
+        await registerStaffQualification(staffId, payload);
+      }
+      setQualIdentifier("");
+      setQualValidTo("");
+    }, "資格・免許を登録しました。");
   };
 
   const canManageSelectedStore = Boolean(
@@ -847,6 +948,47 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
         <dd>{isSecurityOfficer ? "任命済み" : "未任命"}</dd>
       </dl>
 
+      {canManageVendorOrCorp && jobTitles.length > 0 && (
+        <form onSubmit={handleUpdateJobTitle} {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>職種設定</h4>
+          <Select
+            label="職種"
+            items={[
+              { value: "", label: "未設定" },
+              ...jobTitles.map((jt) => ({ value: jt.id, label: jt.name })),
+            ]}
+            value={nextJobTitleId}
+            onValueChange={(val) => {
+              if (typeof val === "string") setNextJobTitleId(val);
+            }}
+          />
+          <div>
+            <Button type="submit" disabled={isMutating}>
+              職種を更新
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {canManageVendorOrCorp && staffId && (
+        <div {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>情報セキュリティ責任者</h4>
+          <p {...stylex.props(s.mutedText)}>
+            現在の状態: {isSecurityOfficer ? "任命済み" : "未任命"}
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant={isSecurityOfficer ? "outlined" : "filled"}
+              disabled={isMutating}
+              onClick={handleToggleSecurityOfficer}
+            >
+              {isSecurityOfficer ? "情報セキュリティ責任者を解除" : "情報セキュリティ責任者に任命"}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {isCorpAdmin && (
         <form onSubmit={handleUpdateCorpRole} {...stylex.props(s.sectionCard)}>
           <h4 {...stylex.props(s.sectionHeading)}>法人権限設定</h4>
@@ -873,33 +1015,87 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const qualificationsTabContent = (
     <div {...stylex.props(s.pane)}>
       <h3 {...stylex.props(s.paneHeading)}>資格・免許</h3>
-      {isVendor || isStoreAdmin ? (
-        <Alert tone="info">資格・免許の詳細管理は法人管理者権限で参照できます。</Alert>
-      ) : qualifications.length === 0 ? (
-        <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
+      {isStoreAdmin ? (
+        <Alert tone="info">
+          資格・免許の詳細管理は法人管理者またはベンダー権限で参照できます。
+        </Alert>
       ) : (
-        <table {...stylex.props(s.table)}>
-          <thead>
-            <tr>
-              <th {...stylex.props(s.th)}>種別</th>
-              <th {...stylex.props(s.th)}>登録番号</th>
-              <th {...stylex.props(s.th)}>経験年数</th>
-              <th {...stylex.props(s.th)}>有効期間</th>
-            </tr>
-          </thead>
-          <tbody>
-            {qualifications.map((q) => (
-              <tr key={q.id}>
-                <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
-                <td {...stylex.props(s.td)}>{q.identifier}</td>
-                <td {...stylex.props(s.td)}>{q.experience_years}年</td>
-                <td {...stylex.props(s.td)}>
-                  {q.valid_from} ～ {q.valid_to ?? "無期限"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {canManageVendorOrCorp && staffId && (
+            <form onSubmit={handleRegisterQualification} {...stylex.props(s.sectionCard)}>
+              <h4 {...stylex.props(s.sectionHeading)}>資格・免許を登録</h4>
+              <div {...stylex.props(s.formRow)}>
+                <Select
+                  label="資格種別"
+                  items={QUALIFICATION_KIND_OPTIONS}
+                  value={qualKind}
+                  onValueChange={(val) => {
+                    if (typeof val === "string") setQualKind(val);
+                  }}
+                />
+                <TextField
+                  label="登録番号"
+                  value={qualIdentifier}
+                  onValueChange={setQualIdentifier}
+                  required
+                />
+                <TextField
+                  label="経験年数"
+                  type="number"
+                  value={qualExpYears}
+                  onValueChange={setQualExpYears}
+                  required
+                />
+              </div>
+              <div {...stylex.props(s.formRow)}>
+                <TextField
+                  label="有効開始日"
+                  type="date"
+                  value={qualValidFrom}
+                  onValueChange={setQualValidFrom}
+                  required
+                />
+                <TextField
+                  label="有効終了日（任意）"
+                  type="date"
+                  value={qualValidTo}
+                  onValueChange={setQualValidTo}
+                />
+              </div>
+              <div>
+                <Button type="submit" disabled={isMutating}>
+                  資格・免許を登録
+                </Button>
+              </div>
+            </form>
+          )}
+          {qualifications.length === 0 ? (
+            <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
+          ) : (
+            <table {...stylex.props(s.table)}>
+              <thead>
+                <tr>
+                  <th {...stylex.props(s.th)}>種別</th>
+                  <th {...stylex.props(s.th)}>登録番号</th>
+                  <th {...stylex.props(s.th)}>経験年数</th>
+                  <th {...stylex.props(s.th)}>有効期間</th>
+                </tr>
+              </thead>
+              <tbody>
+                {qualifications.map((q) => (
+                  <tr key={q.id}>
+                    <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
+                    <td {...stylex.props(s.td)}>{q.identifier}</td>
+                    <td {...stylex.props(s.td)}>{q.experience_years}年</td>
+                    <td {...stylex.props(s.td)}>
+                      {q.valid_from} ～ {q.valid_to ?? "無期限"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
     </div>
   );

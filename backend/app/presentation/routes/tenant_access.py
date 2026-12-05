@@ -134,6 +134,7 @@ def _tenant(actor: AuthPrincipal) -> str:
 
 
 _TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
+_VendorUser = Annotated[AuthPrincipal, Depends(require_vendor_user)]
 _Service = Annotated[TenantAccessPort, Depends(_service)]
 
 router = APIRouter(
@@ -401,3 +402,111 @@ def get_accessible_store(
 ) -> TenantStoreDetailView:
     """対象店舗へのアクセス権限・営業状態・閲覧オプションを検証し詳細を返す。"""
     return service.get_accessible_store(actor.user_id, _tenant(actor), store_id)
+
+
+vendor_access_router = APIRouter(
+    prefix="/api/vendor/corporations/{corporation_id}/access",
+    tags=["tenant-access"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_access_router.get("/job-titles")
+def list_vendor_job_titles(
+    corporation_id: str, actor: _VendorUser, service: _Service
+) -> tuple[JobTitleView, ...]:
+    """ベンダーが対象法人の職種と既定権限テンプレート一覧を返す。"""
+    return service.list_vendor_job_titles(actor.user_id, corporation_id)
+
+
+@vendor_access_router.post(
+    "/job-titles",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def create_vendor_job_title(
+    corporation_id: str,
+    body: CreateJobTitleRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> JobTitleView:
+    """ベンダーが対象法人の新規職種を作成する。"""
+    return service.create_vendor_job_title(
+        actor.user_id,
+        corporation_id,
+        CreateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@vendor_access_router.patch(
+    "/job-titles/{job_title_id}",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def update_vendor_job_title(
+    corporation_id: str,
+    job_title_id: str,
+    body: UpdateJobTitleRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> JobTitleView:
+    """ベンダーが対象法人の職種名・既定権限を更新する。"""
+    return service.update_vendor_job_title(
+        actor.user_id,
+        corporation_id,
+        job_title_id,
+        UpdateJobTitleInput(
+            name=body.name,
+            default_operations=tuple(body.default_operations),
+        ),
+    )
+
+
+@vendor_access_router.post(
+    "/job-titles/{job_title_id}/apply-defaults",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def apply_vendor_job_title_defaults(
+    corporation_id: str,
+    job_title_id: str,
+    body: ApplyJobTitleDefaultsRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> ApplyJobTitleDefaultsResult:
+    """ベンダーが対象法人の職種既定権限を既存アカウントへ反映する。"""
+    return service.apply_vendor_job_title_defaults(
+        actor.user_id,
+        corporation_id,
+        job_title_id,
+        ApplyJobTitleDefaultsInput(
+            target_user_ids=tuple(body.target_user_ids),
+            store_ids=tuple(body.store_ids),
+        ),
+    )
+
+
+@vendor_access_router.get("/accounts/{user_id}")
+def get_vendor_account_access(
+    corporation_id: str, user_id: str, actor: _VendorUser, service: _Service
+) -> TenantAccountAccessView:
+    """ベンダーが対象法人アカウントの職種・管理者区分・操作権限を返す。"""
+    return service.get_vendor_account_access(actor.user_id, corporation_id, user_id)
+
+
+@vendor_access_router.put(
+    "/accounts/{user_id}/job-title",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def set_vendor_account_job_title(
+    corporation_id: str,
+    user_id: str,
+    body: SetAccountJobTitleRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> TenantAccountAccessView:
+    """ベンダーが対象法人アカウントの職種紐付けを更新する。"""
+    return service.set_vendor_account_job_title(
+        actor.user_id, corporation_id, user_id, body.job_title_id
+    )

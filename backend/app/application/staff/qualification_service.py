@@ -14,7 +14,9 @@ from app.application.staff.service import (
     _require_admin,
     _require_admin_or_viewer,
     _require_staff,
+    _require_vendor,
 )
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -49,36 +51,45 @@ class StaffQualificationsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str, *, allow_viewer: bool = False
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        *,
+        allow_viewer: bool = False,
+        as_vendor: bool = False,
     ) -> Iterator[tuple[StaffQualificationsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
-                actor = (
-                    _require_admin_or_viewer(uow, actor_id, tenant_id, now)
-                    if allow_viewer
-                    else _require_admin(uow, actor_id, tenant_id, now)
-                )
+                if as_vendor:
+                    actor = _require_vendor(uow, actor_id, now)
+                    if uow.staff.corporation_status(CorporationId(tenant_id)) is None:
+                        raise ApplicationNotFoundError("対象法人が見つかりません。")
+                else:
+                    actor = (
+                        _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                        if allow_viewer
+                        else _require_admin(uow, actor_id, tenant_id, now)
+                    )
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
                 yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def list_qualifications(
+    def _list(
         self,
         actor_id: str,
         tenant_id: str,
         staff_id: str,
         as_of: date,
         recorded_as_of: datetime | None,
+        *,
+        as_vendor: bool,
     ) -> tuple[QualificationView, ...]:
-        """指定時点に有効な資格を返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
-            uow,
-            staff,
-            _,
-            _,
-        ):
+        with self._authorized(
+            actor_id, tenant_id, staff_id, allow_viewer=True, as_vendor=as_vendor
+        ) as (uow, staff, _, _):
             cutoff = None
             if recorded_as_of is not None:
                 try:
@@ -94,16 +105,22 @@ class StaffQualificationsService:
                 if item.aggregate.period.contains(as_of)
             )
 
-    def save(
+    def _save(
         self,
         actor_id: str,
         tenant_id: str,
         staff_id: str,
         qualification_id: str | None,
         data: QualificationInput,
+        *,
+        as_vendor: bool,
     ) -> QualificationView:
-        """初回の資格または過去を保持する訂正版を追加する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        with self._authorized(actor_id, tenant_id, staff_id, as_vendor=as_vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             latest = uow.qualifications.latest(staff.id, None)
             if qualification_id is not None and not any(
                 item.aggregate.id == qualification_id for item in latest
@@ -125,3 +142,49 @@ class StaffQualificationsService:
             uow.qualifications.append(item)
             uow.commit()
             return _view(item, audit)
+
+    def list_qualifications(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+    ) -> tuple[QualificationView, ...]:
+        """指定時点に有効な資格を返す。"""
+        return self._list(actor_id, tenant_id, staff_id, as_of, recorded_as_of, as_vendor=False)
+
+    def save(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        qualification_id: str | None,
+        data: QualificationInput,
+    ) -> QualificationView:
+        """初回の資格または過去を保持する訂正版を追加する。"""
+        return self._save(actor_id, tenant_id, staff_id, qualification_id, data, as_vendor=False)
+
+    def list_vendor_qualifications(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        as_of: date,
+        recorded_as_of: datetime | None,
+    ) -> tuple[QualificationView, ...]:
+        """ベンダー向けに指定時点に有効な資格を返す。"""
+        return self._list(actor_id, corporation_id, staff_id, as_of, recorded_as_of, as_vendor=True)
+
+    def save_vendor_qualification(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        qualification_id: str | None,
+        data: QualificationInput,
+    ) -> QualificationView:
+        """ベンダー向けに初回の資格または訂正版を追加する。"""
+        return self._save(
+            actor_id, corporation_id, staff_id, qualification_id, data, as_vendor=True
+        )

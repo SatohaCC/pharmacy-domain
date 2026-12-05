@@ -15,7 +15,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _Admin, _tenant, _Vendor
 
 
 class AssignStatutoryPostRequest(BaseModel):
@@ -41,6 +41,75 @@ router = APIRouter(
     tags=["staff"],
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
+vendor_router = APIRouter(
+    prefix="/api/vendor/corporations/{corporation_id}/statutory-posts",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_router.get("")
+def list_vendor_statutory_posts(
+    corporation_id: str,
+    actor: _Vendor,
+    service: _Service,
+    post_type: StatutoryPostTypeLiteral | None = None,
+    include_history: bool = False,
+) -> tuple[StatutoryPostAssignmentView, ...]:
+    """ベンダーが対象法人の法定・責任者ポスト就任一覧を返す。"""
+    return service.list_vendor_posts(
+        actor.user_id,
+        corporation_id,
+        post_type=post_type,
+        include_history=include_history,
+    )
+
+
+@vendor_router.get("/security-officer")
+def get_vendor_security_officer(
+    corporation_id: str,
+    actor: _Vendor,
+    service: _Service,
+) -> StatutoryPostAssignmentView | None:
+    """ベンダーが対象法人の現在の情報セキュリティ責任者を照会する。"""
+    return service.get_vendor_security_officer(actor.user_id, corporation_id)
+
+
+@vendor_router.put("/{post_type}", dependencies=[Depends(verify_csrf_origin)])
+def assign_vendor_statutory_post(
+    corporation_id: str,
+    post_type: StatutoryPostTypeLiteral,
+    body: AssignStatutoryPostRequest,
+    actor: _Vendor,
+    service: _Service,
+) -> StatutoryPostAssignmentView:
+    """ベンダーが対象法人の法定・責任者ポストを設定または交代する。"""
+    return service.assign_vendor_post(
+        actor.user_id,
+        corporation_id,
+        post_type,
+        AssignStatutoryPostInput(
+            staff_id=body.staff_id,
+            valid_from=body.valid_from,
+            store_id=body.store_id,
+        ),
+    )
+
+
+@vendor_router.delete(
+    "/{post_type}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def clear_vendor_statutory_post(
+    corporation_id: str,
+    post_type: StatutoryPostTypeLiteral,
+    actor: _Vendor,
+    service: _Service,
+    store_id: str | None = None,
+) -> None:
+    """ベンダーが対象法人の法定・責任者ポストの就任を解除する。"""
+    service.clear_vendor_post(actor.user_id, corporation_id, post_type, store_id=store_id)
 
 
 @router.get("")
