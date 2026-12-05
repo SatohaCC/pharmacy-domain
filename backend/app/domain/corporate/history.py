@@ -128,6 +128,7 @@ def snapshot_for_revision(
     """一件の改訂を履歴表示に変換する。"""
     return CorporationSnapshot(
         corporation_id=corporation.id,
+        corporation_key=corporation.corporation_key,
         category=corporation.category,
         name=rev.name,
         representative_name=rev.representative_name,
@@ -192,6 +193,7 @@ def _project(
             merged_time = max(selected.recorded_at, status_change.recorded_at)
             return CorporationSnapshot(
                 corporation_id=corporation.id,
+                corporation_key=corporation.corporation_key,
                 category=corporation.category,
                 name=selected.name,
                 representative_name=selected.representative_name,

@@ -45,6 +45,7 @@ def test_revisions_are_read_from_a_new_engine_after_commit(tmp_path: Path) -> No
                 connection.execute(
                     insert(corporations_table).values(
                         id=identifier,
+                        corporation_key=f"KEY00{identifier.upper()}",
                         category="corporation",
                         name=identifier,
                         address="",

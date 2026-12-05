@@ -35,6 +35,7 @@ export function fetchCorporations(
 /** 新しい企業（法人・個人開設者）を登録する。 */
 export function createCorporation(input: {
   category: CorporationCategory;
+  corporation_key?: string | null;
   name: string;
   representative_name: string;
   corporate_number?: string | null;

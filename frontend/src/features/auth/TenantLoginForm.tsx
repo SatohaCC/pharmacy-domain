@@ -1,23 +1,50 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FormErrorAlert } from "@/features/form-error/FormErrorAlert";
 import type { ApiUserFacingError } from "@/shared/lib/api/apiClient";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { loginFormStyles as s } from "./LoginForm.styles";
+
+export const TENANT_CORPORATION_KEY_STORAGE_KEY = "tenant_remembered_corporation_key";
+const CORPORATION_KEY_PATTERN = /^[A-Z0-9]{6}$/;
+
+function readRememberedCorporationKey(): string {
+  try {
+    const raw = globalThis.localStorage?.getItem(TENANT_CORPORATION_KEY_STORAGE_KEY);
+    if (!raw) return "";
+    const normalized = raw.trim().toUpperCase();
+    return CORPORATION_KEY_PATTERN.test(normalized) ? normalized : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeRememberedCorporationKey(normalizedKey: string | null): void {
+  try {
+    if (normalizedKey) {
+      globalThis.localStorage?.setItem(TENANT_CORPORATION_KEY_STORAGE_KEY, normalizedKey);
+    } else {
+      globalThis.localStorage?.removeItem(TENANT_CORPORATION_KEY_STORAGE_KEY);
+    }
+  } catch {
+    // プライベートブラウズ等で localStorage が利用不可の場合は無視する。
+  }
+}
 
 export interface TenantLoginFormProps {
   isSubmitting: boolean;
   errorMessage: string | null;
   userFacingError: ApiUserFacingError | null;
-  onSubmit: (values: { tenant_id: string; login_id: string; password: string }) => void;
+  onSubmit: (values: { corporation_key: string; login_id: string; password: string }) => void;
   onNavigateHome?: () => void;
 }
 
-/** 法人ユーザー専用のログインフォーム（法人ID・ユーザーID・パスワード）。 */
+/** 法人ユーザー専用のログインフォーム（法人Key・ユーザーID・パスワード）。 */
 export function TenantLoginForm({
   isSubmitting,
   errorMessage,
@@ -25,31 +52,45 @@ export function TenantLoginForm({
   onSubmit,
   onNavigateHome,
 }: TenantLoginFormProps) {
-  const [tenantId, setTenantId] = useState("");
+  const [corporationKey, setCorporationKey] = useState("");
+  const [rememberCorporationKey, setRememberCorporationKey] = useState(false);
+
+  useEffect(() => {
+    const saved = readRememberedCorporationKey();
+    if (saved) {
+      setCorporationKey(saved);
+      setRememberCorporationKey(true);
+    }
+  }, []);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [tenantIdError, setTenantIdError] = useState<string | undefined>(undefined);
+  const [corporationKeyError, setCorporationKeyError] = useState<string | undefined>(undefined);
   const [loginIdError, setLoginIdError] = useState<string | undefined>(undefined);
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmedTenantId = tenantId.trim();
+    const normalizedKey = corporationKey.trim().toUpperCase();
     const trimmedLoginId = loginId.trim();
-    const nextTenantIdError = trimmedTenantId ? undefined : "法人IDを入力してください。";
+    const nextKeyError = !normalizedKey
+      ? "法人Keyを入力してください。"
+      : CORPORATION_KEY_PATTERN.test(normalizedKey)
+        ? undefined
+        : "法人Keyは半角英数字6文字で入力してください。";
     const nextLoginIdError = trimmedLoginId ? undefined : "ユーザーIDを入力してください。";
     const nextPasswordError = password ? undefined : "パスワードを入力してください。";
-    setTenantIdError(nextTenantIdError);
+    setCorporationKeyError(nextKeyError);
     setLoginIdError(nextLoginIdError);
     setPasswordError(nextPasswordError);
 
-    if (nextTenantIdError || nextLoginIdError || nextPasswordError) {
+    if (nextKeyError || nextLoginIdError || nextPasswordError) {
       return;
     }
 
+    writeRememberedCorporationKey(rememberCorporationKey ? normalizedKey : null);
     onSubmit({
-      tenant_id: trimmedTenantId,
+      corporation_key: normalizedKey,
       login_id: trimmedLoginId,
       password,
     });
@@ -63,7 +104,7 @@ export function TenantLoginForm({
             法人ユーザーログイン
           </h1>
           <p {...stylex.props(s.subtitle)}>
-            法人から発行された法人ID・ユーザーID・パスワードでログインしてください。
+            法人から発行された法人Key（6文字）・ユーザーID・パスワードでログインしてください。
           </p>
         </header>
 
@@ -87,17 +128,35 @@ export function TenantLoginForm({
             {...stylex.props(s.form)}
           >
             <TextField
-              style={formFieldWidths.name}
-              label="法人ID"
-              name="tenant_id"
+              style={formFieldWidths.referenceCode}
+              label="法人Key"
+              name="corporation_key"
               autoComplete="organization"
-              value={tenantId}
+              autoCorrect="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={6}
+              placeholder="A7K3P9"
+              value={corporationKey}
               onValueChange={(value) => {
-                setTenantId(value);
-                if (tenantIdError) setTenantIdError(undefined);
+                setCorporationKey(value.toUpperCase());
+                if (corporationKeyError) setCorporationKeyError(undefined);
               }}
-              errorMessage={tenantIdError}
+              errorMessage={corporationKeyError}
               required
+              disabled={isSubmitting}
+            />
+
+            <Checkbox
+              label="この端末に法人Keyを記憶する"
+              checked={rememberCorporationKey}
+              onCheckedChange={(checked) => {
+                const next = checked === true;
+                setRememberCorporationKey(next);
+                if (!next) {
+                  writeRememberedCorporationKey(null);
+                }
+              }}
               disabled={isSubmitting}
             />
 

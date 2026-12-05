@@ -31,7 +31,7 @@ from app.domain.corporate.history import (
     snapshot_for_revision,
 )
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.primitives import CorporateNumber
+from app.domain.corporate.primitives import CorporateNumber, CorporationKey
 from app.domain.corporate.value_objects import (
     CorporationChangeKind,
     CorporationRevision,
@@ -81,6 +81,15 @@ class _FakeCorporationRepository:
         return any(
             history.corporation.id != exclude_id
             and history.corporation.corporate_number == corporate_number
+            for history in self._working.values()
+        )
+
+    def exists_by_corporation_key(
+        self, corporation_key: CorporationKey, *, exclude_id: CorporationId | None = None
+    ) -> bool:
+        return any(
+            history.corporation.id != exclude_id
+            and history.corporation.corporation_key == corporation_key
             for history in self._working.values()
         )
 

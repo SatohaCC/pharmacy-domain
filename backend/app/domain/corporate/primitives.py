@@ -1,5 +1,6 @@
 """法人コンテキストの Domain Primitive。"""
 
+import hashlib
 import re
 from dataclasses import dataclass
 from typing import Self
@@ -10,6 +11,8 @@ from app.domain.foundation.primitives import NonEmptyString, StringPrimitive
 _MAX_NAME_LENGTH = 200
 _MAX_ADDRESS_LENGTH = 500
 _CORPORATE_NUMBER_PATTERN = re.compile(r"[0-9]{13}")
+_CORPORATION_KEY_PATTERN = re.compile(r"^[A-Z0-9]{6}$")
+_CORPORATION_KEY_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -133,3 +136,45 @@ class CorporateAddress(StringPrimitive):
     def parse(cls, raw: str) -> Self:
         """外部入力文字列の前後空白を除去して CorporateAddress を生成する。"""
         return cls(_require_str(raw, label="所在地", field="address").strip())
+
+
+@dataclass(frozen=True, slots=True)
+class CorporationKey(NonEmptyString):
+    """ログインおよび顧客識別用の英数字 6 文字（大文字正規化）の法人 Key。"""
+
+    def validate(self) -> None:
+        _require_str(self.value, label="法人Key", field="corporation_key")
+        if not self.value or self.value != self.value.strip():
+            raise DomainValidationError(
+                "法人Keyは半角英数字 6 文字で指定してください。",
+                details={"field": "corporation_key"},
+            )
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "法人Keyに制御文字は使用できません。",
+                details={"field": "corporation_key"},
+            )
+        if not _CORPORATION_KEY_PATTERN.fullmatch(self.value):
+            raise DomainValidationError(
+                "法人Keyは半角英数字 6 文字で指定してください。",
+                details={"field": "corporation_key"},
+            )
+
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        """前後空白を除去し大文字正規化して CorporationKey を生成する。"""
+        normalized = _require_str(raw, label="法人Key", field="corporation_key").strip().upper()
+        return cls(normalized)
+
+
+def derive_corporation_key(seed: str) -> CorporationKey:
+    """シード文字列から決定論的に英数字 6 文字の法人 Key を生成する。"""
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    number = int.from_bytes(digest[:8], "big")
+    chars: list[str] = []
+    base = len(_CORPORATION_KEY_ALPHABET)
+    for _ in range(6):
+        chars.append(_CORPORATION_KEY_ALPHABET[number % base])
+        number //= base
+    return CorporationKey("".join(chars))

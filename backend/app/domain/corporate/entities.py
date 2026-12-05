@@ -13,8 +13,10 @@ from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
+    CorporationKey,
     CorporationName,
     RepresentativeName,
+    derive_corporation_key,
 )
 from app.domain.corporate.value_objects import (
     CorporateRelationType,
@@ -36,6 +38,7 @@ class Corporation:
     """現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。"""
 
     id: CorporationId
+    corporation_key: CorporationKey
     category: CorporationCategory
     name: CorporationName
     representative_name: RepresentativeName | None
@@ -71,13 +74,18 @@ class Corporation:
         name: CorporationName,
         address: CorporateAddress,
         recorded_at: AwareDatetime,
+        corporation_key: CorporationKey | None = None,
         representative_name: RepresentativeName | None = None,
         corporate_number: CorporateNumber | None = None,
         usage_status: CorporationUsageStatus = CorporationUsageStatus.NOT_STARTED,
     ) -> Corporation:
         """新規法人（または個人開設者）集約を生成する。"""
+        resolved_key = (
+            corporation_key if corporation_key is not None else derive_corporation_key(id.value)
+        )
         return cls(
             id=id,
+            corporation_key=resolved_key,
             category=category,
             created_at=recorded_at,
             usage_status=usage_status,

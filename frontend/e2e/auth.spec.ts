@@ -199,6 +199,7 @@ test.describe
       // 2. 法人一覧から登録画面（/vendor/corporations/new）へ遷移して新しい薬局法人を登録し、編集画面で更新する。
       await page.getByRole("link", { name: "新規企業を登録" }).click();
       await page.waitForURL("**/vendor/corporations/new");
+      await page.locator('input[name="corporation_key"]').fill("SAKR01");
       await page.locator('input[name="name"]').fill("株式会社さくら薬局");
       await page.locator('input[name="representative_name"]').fill("佐藤 一郎");
       await page.locator('input[name="corporate_number"]').fill("1234567890123");
@@ -280,6 +281,7 @@ test.describe
 
       await page.getByRole("link", { name: "新規企業を登録" }).click();
       await page.waitForURL("**/vendor/corporations/new");
+      await page.locator('input[name="corporation_key"]').fill("AOZR01");
       await page.locator('input[name="name"]').fill("株式会社あおぞら薬局");
       await page.locator('input[name="representative_name"]').fill("鈴木 花子");
       await page.locator('input[name="corporate_number"]').fill("9876543210123");
@@ -826,7 +828,7 @@ test.describe
 
       // 誤ったパスワード時の案内文がメール固定でなくユーザーIDにも整合していること。
       const login = page.getByRole("form", { name: "法人ログイン" });
-      await login.getByLabel("法人ID").fill("corp-a");
+      await login.getByRole("textbox", { name: /法人Key/ }).fill("CORPA1");
       await login.getByLabel("ユーザーID").fill("admin");
       await login.locator('input[name="password"]').fill("WrongPassword123!");
       await login.getByRole("button", { name: "ログイン" }).click();
@@ -957,7 +959,7 @@ test.describe
 
       await page.goto("/login");
       const login = page.getByRole("form", { name: "法人ログイン" });
-      await login.getByLabel("法人ID").fill("corp-a");
+      await login.getByRole("textbox", { name: /法人Key/ }).fill("CORPA1");
       await login.getByLabel("ユーザーID").fill("admin");
       await login.locator('input[name="password"]').fill("TenantExample123!");
       await login.getByRole("button", { name: "ログイン" }).click();
@@ -1000,17 +1002,17 @@ test.describe
       const headers = { "X-Requested-With": "XMLHttpRequest" };
       const password = "TenantExample123!";
 
-      const loginAsTenant = async (tenantId: string, loginId: string) => {
+      const loginAsTenant = async (corporationKey: string, loginId: string) => {
         await page.goto("/login");
         const login = page.getByRole("form", { name: "法人ログイン" });
-        await login.getByLabel("法人ID").fill(tenantId);
+        await login.getByRole("textbox", { name: /法人Key/ }).fill(corporationKey);
         await login.getByLabel("ユーザーID").fill(loginId);
         await login.locator('input[name="password"]').fill(password);
         await login.getByRole("button", { name: "ログイン" }).click();
       };
 
       // 1. 店舗0件の法人（corp-b）: 法人管理者は管理メニュー付き空状態画面
-      await loginAsTenant("corp-b", "admin");
+      await loginAsTenant("CORPB1", "admin");
       await page.waitForURL("**/tenant");
       await expect(page.getByRole("heading", { name: "法人ホーム" })).toBeVisible();
       await expect(page.getByText("利用可能な店舗はありません。")).toBeVisible();
@@ -1105,7 +1107,7 @@ test.describe
 
       // 3. 店舗0件の一般利用者: 案内＋ログアウト画面
       await page.request.post("/api/auth/logout", { headers });
-      await loginAsTenant("corp-a", "route-zero");
+      await loginAsTenant("CORPA1", "route-zero");
       await page.waitForURL("**/tenant");
       await expect(
         page.getByText("利用可能な店舗がありません（管理者に権限設定を依頼してください）"),
@@ -1114,7 +1116,7 @@ test.describe
       await page.waitForURL("**/login");
 
       // 4. 店舗1件の店舗管理者: 対象店舗へ自動遷移し、「店舗一覧へ」で一覧へ戻れる
-      await loginAsTenant("corp-a", "route-one-sa");
+      await loginAsTenant("CORPA1", "route-one-sa");
       await page.waitForURL(`**/tenant/stores/${store1Id}`);
       await expect(page.getByRole("heading", { name: "遷移店舗1" })).toBeVisible();
       await page.getByRole("link", { name: "店舗一覧へ" }).click();
@@ -1124,7 +1126,7 @@ test.describe
       await page.waitForURL("**/login");
 
       // 5. 店舗2件の一般利用者: 店舗選択一覧を表示し、各店舗へ移動可能
-      await loginAsTenant("corp-a", "route-two-su");
+      await loginAsTenant("CORPA1", "route-two-su");
       await page.waitForURL("**/tenant");
       await expect(page.getByText("遷移店舗1")).toBeVisible();
       await expect(page.getByText("遷移店舗2")).toBeVisible();

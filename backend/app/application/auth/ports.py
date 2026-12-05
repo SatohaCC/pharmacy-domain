@@ -114,6 +114,18 @@ class TokenHasher(Protocol):
         ...
 
 
+class TenantKeyResolver(Protocol):
+    """法人 Key と内部テナント ID を相互解決する読み取り専用ポート。"""
+
+    def resolve_tenant_id_by_corporation_key(self, normalized_corporation_key: str) -> str | None:
+        """正規化済み法人 Key（英数字 6 文字大文字）から内部テナント ID を解決する。"""
+        ...
+
+    def get_corporation_key_by_tenant_id(self, tenant_id: str) -> str | None:
+        """内部テナント ID から正規化済み法人 Key を取得する。"""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class VerifiedTokenClaims:
     """検証済み JWT クレーム。"""

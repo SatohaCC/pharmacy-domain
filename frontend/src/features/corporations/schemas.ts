@@ -11,6 +11,7 @@ export type CorporationUsageStatus = z.infer<typeof corporationUsageStatusSchema
 
 export const corporationSchema = z.object({
   id: z.string().min(1),
+  corporation_key: z.string().min(1),
   category: corporationCategorySchema,
   name: z.string().min(1),
   representative_name: z.string().default(""),

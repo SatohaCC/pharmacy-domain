@@ -72,6 +72,8 @@ class AuthLoginInput:
     login_id: str | None = None
     scope_type: AffiliationTypeLiteral = "vendor"
     tenant_id: str | None = None
+    corporation_key: str | None = None
+    client_cert_corporation_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)

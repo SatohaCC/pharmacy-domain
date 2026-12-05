@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -19,7 +20,7 @@ from app.infrastructure.config import Settings
 from app.infrastructure.persistence.store_operation_repository import (
     SqlAlchemyStoreOperationRepository,
 )
-from app.main import create_app
+from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from app.presentation.dependencies import get_current_auth_principal
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -59,23 +60,25 @@ def registered_store(
     app = create_app(Settings(database_path=db_path))
     app.dependency_overrides[get_current_auth_principal] = _vendor
     with TestClient(app, headers=_CSRF_HEADERS) as client:
-        corporation = client.post(
-            "/api/corporations",
-            json={
-                "category": "individual",
-                "name": "ひかり薬局",
-                "representative_name": "薬局花子",
-                "valid_from": "2025-01-01",
-            },
-        )
-        assert corporation.status_code == 201, corporation.text
+        engine = app.state.resources.require(APP_ENGINE_RESOURCE_NAME, sa.Engine)
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, category, name, representative_name, corporate_number, address, "
+                    "status, usage_status, created_at, updated_at) "
+                    "VALUES ('corp-ops-1', 'individual', 'ひかり薬局', '薬局花子', NULL, '', "
+                    "'active', 'active', '2025-01-01T00:00:00+00:00', "
+                    "'2025-01-01T00:00:00+00:00')"
+                )
+            )
 
         stores = []
         for name in ("ひかり薬局本店", "ひかり薬局支店"):
             store = app.state.store_commands.register_store(
                 RegisterStoreInput(
                     name=name,
-                    corporation_id=corporation.json()["id"],
+                    corporation_id="corp-ops-1",
                     business_status="open",
                     effective_from=date(2025, 1, 1),
                 )

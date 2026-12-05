@@ -25,6 +25,7 @@ const vendorMember: AuthUser = {
 
 const sampleCorporation: Corporation = {
   id: "corp-1",
+  corporation_key: "SAKR01",
   category: "corporation",
   name: "株式会社さくら薬局",
   representative_name: "佐藤 一郎",
@@ -59,6 +60,7 @@ describe("CorporationFormPage", () => {
       "/vendor/corporations",
     );
 
+    const keyInput = screen.getByLabelText(/法人Key（英数字6文字）/, { selector: "input" });
     const nameInput = screen.getByLabelText(/法人名（個人の場合は氏名・屋号）/, {
       selector: "input",
     });
@@ -68,6 +70,7 @@ describe("CorporationFormPage", () => {
       selector: "input",
     });
 
+    await user.type(keyInput, "hmw001");
     await user.type(nameInput, "株式会社ひまわり薬局");
     await user.type(repInput, "山田 太郎");
     await user.type(numberInput, "12345");
@@ -83,6 +86,7 @@ describe("CorporationFormPage", () => {
 
     expect(onCreateCorporation).toHaveBeenCalledWith({
       category: "corporation",
+      corporation_key: "HMW001",
       name: "株式会社ひまわり薬局",
       representative_name: "山田 太郎",
       corporate_number: "9876543210123",

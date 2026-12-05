@@ -36,6 +36,19 @@ class DuplicateCorporateNumberError(DomainConflictError):
         )
 
 
+class DuplicateCorporationKeyError(DomainConflictError):
+    """法人 Key が既に別の法人に割り当てられていることを表す例外。"""
+
+    default_code: ClassVar[str] = "DUPLICATE_CORPORATION_KEY"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "同じ法人Keyの法人が既に存在します。",
+            code=self.default_code,
+            details={"field": "corporation_key"},
+        )
+
+
 class EmptyCorporationUpdateError(DomainValidationError):
     """更新対象フィールドが 1 つも指定されていないことを表す例外。"""
 

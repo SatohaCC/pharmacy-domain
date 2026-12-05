@@ -4925,6 +4925,7 @@ export interface components {
     AuditActionLiteral: "grant" | "revoke";
     AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "store_admin";
     AuthLoginRequest: {
+      corporation_key?: string | null;
       email?: string | null;
       login_id?: string | null;
       password: string;
@@ -5017,6 +5018,7 @@ export interface components {
       address?: string;
       category: "corporation" | "individual";
       corporate_number?: string | null;
+      corporation_key?: string | null;
       evidence?: string | null;
       name: string;
       representative_name: string;
@@ -5057,6 +5059,7 @@ export interface components {
       address: string;
       category: "corporation" | "individual";
       corporate_number: string | null;
+      corporation_key: string;
       created_at: string;
       id: string;
       name: string;

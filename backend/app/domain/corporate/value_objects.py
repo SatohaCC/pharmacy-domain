@@ -9,6 +9,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
+    CorporationKey,
     CorporationName,
     RepresentativeName,
 )
@@ -182,6 +183,7 @@ class CorporationSnapshot:
     """指定日・指定記録時点または現在時点における法人の投影スナップショット。"""
 
     corporation_id: CorporationId
+    corporation_key: CorporationKey
     category: CorporationCategory
     name: CorporationName
     representative_name: RepresentativeName | None

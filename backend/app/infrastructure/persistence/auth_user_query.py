@@ -13,6 +13,7 @@ from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
 from app.infrastructure.persistence.database import (
     auth_role_assignments_table,
     auth_users_table,
+    corporations_table,
 )
 
 
@@ -87,3 +88,28 @@ class SqlAlchemyAuthUserReadGateway:
             for assignment in (row_to_role_assignment(row) for row in rows)
             if assignment.is_active_at(now_vo)
         )
+
+
+class SqlAlchemyTenantKeyResolver:
+    """TenantKeyResolver の SQLAlchemy 実装。"""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def resolve_tenant_id_by_corporation_key(self, normalized_corporation_key: str) -> str | None:
+        """正規化済み法人 Key から内部テナント ID を解決する。"""
+        stmt = select(corporations_table.c.id).where(
+            corporations_table.c.corporation_key == normalized_corporation_key
+        )
+        with self._engine.connect() as connection:
+            value = connection.execute(stmt).scalar_one_or_none()
+            return str(value) if value is not None else None
+
+    def get_corporation_key_by_tenant_id(self, tenant_id: str) -> str | None:
+        """内部テナント ID から正規化済み法人 Key を取得する。"""
+        stmt = select(corporations_table.c.corporation_key).where(
+            corporations_table.c.id == tenant_id
+        )
+        with self._engine.connect() as connection:
+            value = connection.execute(stmt).scalar_one_or_none()
+            return str(value) if value is not None else None

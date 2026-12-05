@@ -11,6 +11,7 @@ from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
+    DuplicateCorporationKeyError,
 )
 from app.domain.corporate.history import (
     CorporationHistory,
@@ -22,6 +23,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
+    CorporationKey,
     CorporationName,
     RepresentativeName,
 )
@@ -83,6 +85,7 @@ def _build_corporation(row: RowMapping) -> Corporation:
     number = row["corporate_number"]
     return Corporation(
         id=CorporationId(str(row["id"])),
+        corporation_key=CorporationKey(str(row["corporation_key"])),
         category=CorporationCategory(str(row["category"])),
         name=CorporationName(str(row["name"])),
         representative_name=RepresentativeName(representative) if representative else None,
@@ -208,6 +211,7 @@ class SqlAlchemyCorporationRepository:
         current_snapshot = snapshot_for_revision(corporation, revision)
         stmt = insert(corporations_table).values(
             id=corporation.id.value,
+            corporation_key=corporation.corporation_key.value,
             category=corporation.category.value,
             name=current_snapshot.name.value,
             representative_name=(
@@ -229,7 +233,10 @@ class SqlAlchemyCorporationRepository:
         try:
             self._connection.execute(stmt)
         except IntegrityError as exc:
-            if current_snapshot.corporate_number is not None and "corporate_number" in str(exc):
+            err_text = str(exc.orig) if exc.orig is not None else str(exc)
+            if "corporation_key" in err_text:
+                raise DuplicateCorporationKeyError() from exc
+            if current_snapshot.corporate_number is not None and "corporate_number" in err_text:
                 raise DuplicateCorporateNumberError() from exc
             raise DomainConflictError(
                 "法人データの登録が競合しました。",
@@ -287,6 +294,20 @@ class SqlAlchemyCorporationRepository:
         """同じ 13 桁法人番号を持つ法人が存在するかを返す。"""
         stmt = select(corporations_table.c.id).where(
             corporations_table.c.corporate_number == corporate_number.value
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(corporations_table.c.id != exclude_id.value)
+        return self._connection.execute(stmt).first() is not None
+
+    def exists_by_corporation_key(
+        self,
+        corporation_key: CorporationKey,
+        *,
+        exclude_id: CorporationId | None = None,
+    ) -> bool:
+        """同じ法人 Key を持つ法人が存在するかを返す。"""
+        stmt = select(corporations_table.c.id).where(
+            corporations_table.c.corporation_key == corporation_key.value
         )
         if exclude_id is not None:
             stmt = stmt.where(corporations_table.c.id != exclude_id.value)
@@ -356,7 +377,10 @@ class SqlAlchemyCorporationRepository:
         try:
             result = self._connection.execute(stmt)
         except IntegrityError as exc:
-            if current_snapshot.corporate_number is not None and "corporate_number" in str(exc):
+            err_text = str(exc.orig) if exc.orig is not None else str(exc)
+            if "corporation_key" in err_text:
+                raise DuplicateCorporationKeyError() from exc
+            if current_snapshot.corporate_number is not None and "corporate_number" in err_text:
                 raise DuplicateCorporateNumberError() from exc
             raise DomainConflictError(
                 "法人データの更新が競合しました。",

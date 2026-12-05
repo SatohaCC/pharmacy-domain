@@ -47,10 +47,11 @@ def seed_staff_admins(database_target: str) -> None:
     stamp = AwareDatetime(datetime.now(UTC))
     try:
         with engine.begin() as connection:
-            for tenant in ("corp-a", "corp-b"):
+            for tenant, corp_key in (("corp-a", "CORPA1"), ("corp-b", "CORPB1")):
                 connection.execute(
                     corporations_table.insert().values(
                         id=tenant,
+                        corporation_key=corp_key,
                         category="individual",
                         name=tenant,
                         representative_name="管理者",

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { resolveSafeTenantRedirect, TenantLoginContainer } from "./TenantLoginContainer";
-import { TenantLoginForm } from "./TenantLoginForm";
+import { TENANT_CORPORATION_KEY_STORAGE_KEY, TenantLoginForm } from "./TenantLoginForm";
 
 const replaceMock = vi.fn();
 const pushMock = vi.fn();
@@ -49,13 +49,14 @@ describe("resolveSafeTenantRedirect", () => {
 describe("TenantLoginForm / TenantLoginContainer", () => {
   afterEach(() => {
     cleanup();
+    globalThis.localStorage?.clear();
     vi.restoreAllMocks();
     replaceMock.mockReset();
     pushMock.mockReset();
     mockNextParam = null;
   });
 
-  it("必須項目が空なら送信せず、入力後に法人ID・ユーザーID・パスワードをトリムして送信する", async () => {
+  it("TC-04: 必須項目と法人Key形式を検証し、大文字正規化した法人Key・ユーザーID・パスワードを送信する", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
 
@@ -69,21 +70,70 @@ describe("TenantLoginForm / TenantLoginContainer", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "ログイン" }));
-    expect(screen.getByText("法人IDを入力してください。")).toBeVisible();
+    expect(screen.getByText("法人Keyを入力してください。")).toBeVisible();
     expect(screen.getByText("ユーザーIDを入力してください。")).toBeVisible();
     expect(screen.getByText("パスワードを入力してください。")).toBeVisible();
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText(/法人ID/), "  corp-a ");
+    await user.type(screen.getByRole("textbox", { name: /法人Key/ }), "bad");
+    await user.click(screen.getByRole("button", { name: "ログイン" }));
+    expect(screen.getByText("法人Keyは半角英数字6文字で入力してください。")).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByRole("textbox", { name: /法人Key/ }));
+    await user.type(screen.getByRole("textbox", { name: /法人Key/ }), "a7k3p9");
     await user.type(screen.getByLabelText(/ユーザーID/), "  STAFF-001 ");
     await user.type(screen.getByLabelText(/パスワード/, { selector: "input" }), "TenantPass123!");
     await user.click(screen.getByRole("button", { name: "ログイン" }));
 
     expect(onSubmit).toHaveBeenCalledWith({
-      tenant_id: "corp-a",
+      corporation_key: "A7K3P9",
       login_id: "STAFF-001",
       password: "TenantPass123!",
     });
+    expect(globalThis.localStorage?.getItem(TENANT_CORPORATION_KEY_STORAGE_KEY)).toBeNull();
+  });
+
+  it("TC-04: 法人Key記憶ONで再描画時に復元され、OFF時は保存されない", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    const firstRender = render(
+      <TenantLoginForm
+        isSubmitting={false}
+        errorMessage={null}
+        userFacingError={null}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: /法人Key/ }), "a7k3p9");
+    await user.click(screen.getByRole("checkbox", { name: "この端末に法人Keyを記憶する" }));
+    await user.type(screen.getByLabelText(/ユーザーID/), "staff-001");
+    await user.type(screen.getByLabelText(/パスワード/, { selector: "input" }), "TenantPass123!");
+    await user.click(screen.getByRole("button", { name: "ログイン" }));
+
+    expect(globalThis.localStorage?.getItem(TENANT_CORPORATION_KEY_STORAGE_KEY)).toBe("A7K3P9");
+    firstRender.unmount();
+
+    const secondRender = render(
+      <TenantLoginForm
+        isSubmitting={false}
+        errorMessage={null}
+        userFacingError={null}
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: /法人Key/ })).toHaveValue("A7K3P9");
+    expect(screen.getByRole("checkbox", { name: "この端末に法人Keyを記憶する" })).toBeChecked();
+
+    await user.click(screen.getByRole("checkbox", { name: "この端末に法人Keyを記憶する" }));
+    await user.type(screen.getByLabelText(/ユーザーID/), "staff-001");
+    await user.type(screen.getByLabelText(/パスワード/, { selector: "input" }), "TenantPass123!");
+    await user.click(screen.getByRole("button", { name: "ログイン" }));
+
+    expect(globalThis.localStorage?.getItem(TENANT_CORPORATION_KEY_STORAGE_KEY)).toBeNull();
+    secondRender.unmount();
   });
 
   it("既に法人セッションが有効なら即座に遷移し、ベンダーセッション時は法人ログインフォームを表示する", async () => {
