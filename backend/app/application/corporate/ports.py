@@ -18,6 +18,12 @@ from app.domain.corporate.value_objects import CorporateRelationRevision, Corpor
 from app.domain.foundation.primitives import AwareDatetime
 
 
+class TenantTemplateInitializer(Protocol):
+    """法人作成時に初期職種・標準操作権限テンプレートを自動適用するポート。"""
+
+    def initialize_for_corporation(self, corporation_id: str, now: AwareDatetime) -> None: ...
+
+
 class CorporationUnitOfWork(Protocol):
     """法人更新の原子性境界を表す Unit of Work 契約。"""
 

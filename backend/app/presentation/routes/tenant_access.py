@@ -1,5 +1,6 @@
 """法人職種・管理者区分・直接操作権限・監査記録 API ルーター。"""
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -95,6 +96,8 @@ class DirectPermissionRequest(BaseModel):
     target_scope: PermissionTargetScopeLiteral
     store_id: str | None = None
     conditions: dict[str, bool | str] | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
 
     def to_spec(self) -> DirectPermissionSpec:
         """公開入力契約へ変換する。"""
@@ -103,6 +106,8 @@ class DirectPermissionRequest(BaseModel):
             target_scope=self.target_scope,
             store_id=self.store_id,
             conditions=self.conditions,
+            valid_from=self.valid_from,
+            valid_to=self.valid_to,
         )
 
 

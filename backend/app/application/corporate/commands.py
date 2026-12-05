@@ -18,7 +18,7 @@ from app.application.corporate.mappers import (
     to_corporation_history_item,
     to_corporation_item,
 )
-from app.application.corporate.ports import CorporationUnitOfWorkFactory
+from app.application.corporate.ports import CorporationUnitOfWorkFactory, TenantTemplateInitializer
 from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.errors import (
     ApplicationBadRequestError,
@@ -90,10 +90,12 @@ class CorporationCommandService:
         uow_factory: CorporationUnitOfWorkFactory,
         clock: Clock,
         id_generator: IdGenerator,
+        template_initializer: TenantTemplateInitializer | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._clock = clock
         self._id_generator = id_generator
+        self._template_initializer = template_initializer
 
     def register_corporation(
         self,
@@ -161,6 +163,11 @@ class CorporationCommandService:
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc
+
+        if self._template_initializer is not None:
+            self._template_initializer.initialize_for_corporation(
+                corporation.id.value, resolved_timestamp
+            )
 
         return to_corporation_item(current_snapshot)
 

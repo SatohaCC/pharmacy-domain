@@ -21,6 +21,7 @@ from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.application.tenant_access.service import (
     ensure_default_job_titles,
     ensure_not_last_active_corporation_admin,
+    require_valid_insurance_pharmacist,
 )
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.exceptions import DuplicateUserLoginIdError
@@ -397,6 +398,14 @@ class StaffService:
                                 "店舗設定変更権限は対象店舗の店舗管理者にのみ付与できます。",
                                 code="INVALID_PERMISSION_TARGET",
                             )
+                        if op == TenantOperation.MEDICATION_HISTORY_CONFIRM:
+                            require_valid_insurance_pharmacist(
+                                uow,
+                                parsed_tenant_id,
+                                user.id,
+                                now,
+                                check_date=spec.valid_from,
+                            )
                         key = (op, perm_store.value if perm_store else None)
                         if key in seen_perm_keys:
                             continue
@@ -409,6 +418,8 @@ class StaffService:
                             target_scope=target_scope,
                             store_id=perm_store,
                             conditions=dict(spec.conditions) if spec.conditions else {},
+                            valid_from=spec.valid_from,
+                            valid_to=spec.valid_to,
                             granted_by=actor.id,
                             granted_at=now,
                         )

@@ -142,10 +142,14 @@ def create_app(
             uow_factory = SqlAlchemyCorporationUnitOfWorkFactory(engine)
             clock = SystemClock()
             id_generator = Uuid4Generator()
+            tenant_access_service = TenantAccessService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+            )
             application.state.corporation_commands = CorporationCommandService(
                 uow_factory=uow_factory,
                 clock=clock,
                 id_generator=id_generator,
+                template_initializer=tenant_access_service,
             )
             application.state.corporation_queries = CorporationQueryService(
                 query_gateway=SqlAlchemyCorporationQueryPort(engine),
@@ -230,9 +234,7 @@ def create_app(
             application.state.medication_history_service = MedicationHistoryService(
                 lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine), clock, id_generator
             )
-            application.state.tenant_access_service = TenantAccessService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
-            )
+            application.state.tenant_access_service = tenant_access_service
             application.state.statutory_post_service = StatutoryPostService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )

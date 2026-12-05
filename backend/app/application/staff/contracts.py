@@ -27,6 +27,8 @@ class StaffInitialPermissionInput:
     target_scope: Literal["corporation", "store", "self"]
     store_id: str | None = None
     conditions: dict[str, bool | str] | None = None
+    valid_from: date | None = None
+    valid_to: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

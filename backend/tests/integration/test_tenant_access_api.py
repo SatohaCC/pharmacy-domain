@@ -78,11 +78,13 @@ def test_tc01_job_titles_defaults_and_staff_registration_confirmation(access_db:
         ]
         assert by_key["clerk"]["name"] == "事務"
         assert by_key["clerk"]["default_operations"] == ["medication_history_read"]
+        assert by_key["dietitian"]["name"] == "栄養士"
+        assert by_key["dispensing_assistant"]["name"] == "調剤アシスタント"
 
         created_jt = client.post(
             "/api/tenant/access/job-titles",
             json={
-                "name": "栄養士",
+                "name": "登録販売者",
                 "default_operations": ["medication_history_read", "personal_settings_manage"],
             },
         )
@@ -92,7 +94,7 @@ def test_tc01_job_titles_defaults_and_staff_registration_confirmation(access_db:
         # 同名職種は重複エラー。
         dup = client.post(
             "/api/tenant/access/job-titles",
-            json={"name": "栄養士", "default_operations": ["medication_history_read"]},
+            json={"name": "登録販売者", "default_operations": ["medication_history_read"]},
         )
         assert dup.status_code == 409
         assert dup.json()["code"] == "DUPLICATE_JOB_TITLE_NAME"
@@ -103,7 +105,7 @@ def test_tc01_job_titles_defaults_and_staff_registration_confirmation(access_db:
             json={
                 "family_name": "高橋",
                 "given_name": "美咲",
-                "login_id": "dietitian-01",
+                "login_id": "seller-01",
                 "password": _PASSWORD,
                 "admin_role": "none",
                 "job_title_id": jt_id,
@@ -127,7 +129,7 @@ def test_tc01_job_titles_defaults_and_staff_registration_confirmation(access_db:
         assert account.status_code == 200
         body = account.json()
         assert body["job_title_id"] == jt_id
-        assert body["job_title_name"] == "栄養士"
+        assert body["job_title_name"] == "登録販売者"
         perm_tuples = {
             (p["operation"], p["target_scope"], p["store_id"]) for p in body["permissions"]
         }
@@ -170,6 +172,18 @@ def test_tc02_job_title_default_update_preserves_saved_permissions_and_applies_e
         )
         assert staff.status_code == 201
         user_id = staff.json()["user_id"]
+        assert (
+            client.post(
+                f"/api/tenant/staff/{staff.json()['id']}/qualifications",
+                json={
+                    "kind": "保険薬剤師",
+                    "identifier": "INS-SYNC",
+                    "experience_years": "3",
+                    "valid_from": "2020-01-01",
+                },
+            ).status_code
+            == 201
+        )
 
         # 職種の既定権限を変更する。
         updated_jt = client.patch(
@@ -237,6 +251,19 @@ def test_tc03_corp_and_store_admin_grant_revoke_and_audit_logs(access_db: Path) 
         )
         assert user_res.status_code == 201
         general_uid = user_res.json()["user_id"]
+        general_sid = user_res.json()["id"]
+        assert (
+            corp_admin.post(
+                f"/api/tenant/staff/{general_sid}/qualifications",
+                json={
+                    "kind": "保険薬剤師",
+                    "identifier": "INS-TC03",
+                    "experience_years": "3",
+                    "valid_from": "2020-01-01",
+                },
+            ).status_code
+            == 201
+        )
 
         grant_sa = corp_admin.put(f"/api/tenant/access/accounts/{sa_uid}/store-admins/{store_a}")
         assert grant_sa.status_code == 200
@@ -501,6 +528,18 @@ def test_sync_account_permissions_persists_condition_changes_with_audit(
         )
         assert staff.status_code == 201
         user_id = staff.json()["user_id"]
+        assert (
+            client.post(
+                f"/api/tenant/staff/{staff.json()['id']}/qualifications",
+                json={
+                    "kind": "保険薬剤師",
+                    "identifier": "INS-SYNC",
+                    "experience_years": "3",
+                    "valid_from": "2020-01-01",
+                },
+            ).status_code
+            == 201
+        )
 
         first_sync = client.post(
             f"/api/tenant/access/accounts/{user_id}/permissions/sync",

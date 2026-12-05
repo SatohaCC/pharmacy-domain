@@ -9,6 +9,15 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
 
+STANDARD_EMPLOYMENT_CATEGORIES: tuple[str, ...] = (
+    "full_time",
+    "part_time",
+    "dispatch",
+    "outsourced",
+    "intern",
+)
+ASSIGNMENT_CATEGORIES: tuple[str, ...] = ("regular", "support", "intern", "other")
+
 
 class StaffRelationLabel(NonEmptyString):
     """所属区分・配属区分・担当役割に使う業務ラベル。"""
