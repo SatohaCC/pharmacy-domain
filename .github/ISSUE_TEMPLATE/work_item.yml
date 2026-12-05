@@ -1,20 +1,45 @@
 name: 作業タスク
 description: 実装・検証など、個別に完了判定できる作業を記録します
 body:
-  - type: textarea
-    id: problem
+  - type: markdown
     attributes:
-      label: 解決したい問題
-      description: 誰がどの場面で何に困っているか、放置すると何が問題になるかを記載してください。
+      value: |
+        ### 1. Business（業務・目的）
+        利用者・業務の視点で記述し、実装ファイルや型・API などの技術詳細は次の「技術」欄へ分けて記載してください。
+  - type: textarea
+    id: business_problem
+    attributes:
+      label: 解決したい業務課題・背景
+      description: 誰がどの業務場面で何に困っているか、放置すると利用者・業務にどのような影響があるかを記載してください（技術詳細は記載しない）。
     validations:
       required: true
   - type: textarea
-    id: scope
+    id: business_goal
     attributes:
-      label: 解決すること・対象範囲
-      description: この作業で解決すること、変更する範囲、PR で確認できる成果物を記載してください。
+      label: 業務上のゴール（期待する価値）
+      description: この作業が完了すると、利用者・業務・運用視点で何ができるようになるか、または何を防げるようになるかを記載してください。
     validations:
       required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### 2. 技術（設計・実装範囲）
+  - type: textarea
+    id: technical_scope
+    attributes:
+      label: 技術方針・変更範囲・成果物
+      description: 設計方針、変更するレイヤー・API・ファイル、PR で確認できる技術的な成果物を記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: technical_dependencies
+    attributes:
+      label: 依存関係・技術的制約・未決事項
+      description: 先に完了する必要がある作業、既存機能・後続作業への影響、技術的な制約や判断待ち事項があれば記載してください。
+  - type: markdown
+    attributes:
+      value: |
+        ### 3. 受け入れ（完了判定・検証）
   - type: textarea
     id: business_acceptance
     attributes:
@@ -25,7 +50,7 @@ body:
     validations:
       required: true
   - type: textarea
-    id: acceptance
+    id: system_acceptance
     attributes:
       label: System / Security 受入条件・テストケース案
       description: システム・認可・境界条件の完了条件（AC-xx）と、テストケース案（TC-xx）や検証方法を記載してください。
@@ -38,8 +63,3 @@ body:
     attributes:
       label: 親 Issue・参照先
       description: 親 Issue があればその URL を記載してください。合意した要求や仕様へのリンク、担当 AC ID も添えてください。
-  - type: textarea
-    id: dependencies
-    attributes:
-      label: 依存関係・後続への影響・未決事項
-      description: 先に完了する必要がある作業、後続作業への影響、判断待ちの事項があれば記載してください。

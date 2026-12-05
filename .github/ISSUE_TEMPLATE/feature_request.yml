@@ -3,25 +3,43 @@ description: 新機能や改善の目的、実現したいこと、受入条件�
 title: "feat: "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 1. Business（業務・目的）
+        利用者・業務の視点で記述し、実現方法や技術的制約は次の「技術」欄へ分けて記載してください。
   - type: textarea
     id: background
     attributes:
-      label: 背景・課題
-      description: 誰がどの場面で何に困っているか、何が改善すると価値があるかを記載してください。
+      label: 背景・業務課題
+      description: 誰がどの業務場面で何に困っているか、何が改善すると価値があるかを記載してください（技術詳細は記載しない）。
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 提案内容
-      description: 利用者が何をできるようになってほしいかを記載してください。実現方法の案があれば添えてください。
+      label: 実現したいこと（利用者・業務視点）
+      description: 利用者や運用担当者が何をできるようになってほしいかを記載してください。
     validations:
       required: true
   - type: textarea
-    id: scope
+    id: business_scope
     attributes:
-      label: 対象範囲・制約
-      description: 対象にする利用者・業務・機能と、対象外や守るべき制約が分かれば記載してください。
+      label: 対象範囲・業務制約
+      description: 対象にする利用者・業務・機能と、対象外や業務上守るべき制約が分かれば記載してください。
+  - type: markdown
+    attributes:
+      value: |
+        ### 2. 技術（任意）
+  - type: textarea
+    id: technical_notes
+    attributes:
+      label: 技術メモ・実現方法の案・技術的制約
+      description: 想定する実現方法の案、影響するシステム境界や技術的制約があれば記載してください（未定なら空欄で構いません）。
+  - type: markdown
+    attributes:
+      value: |
+        ### 3. 受け入れ（完了判定）
   - type: textarea
     id: acceptance
     attributes:

@@ -7,8 +7,8 @@
 GitHub Issue を新規起票する直前に、目的に合うテンプレートを開いて必須項目と既定ラベルを確認し、起票後は GitHub 上の本文とラベルを確認する。
 
 - **バグ報告**: [bug_report.yml](../../../../.github/ISSUE_TEMPLATE/bug_report.yml) — 再現手順、期待する動作、実際の動作を記録する。
-- **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — 依頼全体の課題、実現したいこと、対象範囲、受入条件、根拠、未決事項を記録する。
-- **作業タスク**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — 解決したい問題、解決すること・対象範囲・成果物、Business 受入条件、System / Security 受入条件・テストケース案、依存関係・後続への影響を記録する。サブ Issue に分ける場合は、対応する親 Issue や合意済みの要求を参照する。
+- **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — Business（背景・業務課題、実現したいこと、対象範囲・業務制約）→ 技術（技術メモ・実現方法の案・技術的制約）→ 受け入れ（受入条件、根拠・参照先、未決事項）の順で分離して記録する。
+- **作業タスク**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — Business（解決したい業務課題・背景、業務上のゴール）→ 技術（技術方針・変更範囲・成果物、依存関係・技術的制約・未決事項）→ 受け入れ（Business 受入条件、System / Security 受入条件・テストケース案、親 Issue・参照先）の順で分離して記録する。サブ Issue に分ける場合は、対応する親 Issue や合意済みの要求を参照する。
 - 既存 Issue をテンプレート刷新や分割で書き換える場合は、元の受入条件・テストケース案を削減・省略せず、すべての項目がいずれかの Issue へ引き継がれていることを対応表で確認する。
 
 ### ラベル運用
