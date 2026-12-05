@@ -4,6 +4,9 @@
 
 ## UI SDK の部品選定と操作確認
 
+- `TextField` / `Select` / `Button` / `Dialog` / `Tabs` / `DataTable` などの共通 UI は `@/shared/ui` を優先して使う。
+- フォームの入力枠（`TextField` / `Select` 等）はコンテナ幅いっぱいに広げず、登録内容と同じくらいの幅にする。`@/shared/styles/formFieldWidths.styles` の `formFieldWidths`（`oneDigit` / `twoDigits` / `date` / `compactSelect` / `referenceCode` / `name` / `email` / `longText` 等）を `style` prop に指定して統一する。
+
 1. [既存の共有部品](../../../../frontend/src/shared/ui/) を確認する。追加・拡張が必要なら、インストール済みの `frontend/node_modules/@ui-sdk/react/docs/llms.txt` から対象部品の構成・API を読む。公開された部品ごとのエントリを使う。必要な振る舞いを既存部品で組めない場合は、インストール済みの `frontend/node_modules/@ui-sdk/core/docs/core.md` から該当する振る舞いを探す。[UI SDK 公式ドキュメント](https://ui-sdk.dev/docs)
 2. 役割とアクセシブルな名前、開閉・選択、キーボード操作、フォーカスの移動・復帰から、その部品の契約に関わる項目を確認する。例えばダイアログでは、開いたときのフォーカス、Escape で閉じた場合のフォーカス復帰を確認する。画面上でしか観測できないフォーカス表示やコントラストはブラウザで確認する。[WAI-ARIA Authoring Practices の部品別パターン](https://www.w3.org/WAI/ARIA/apg/patterns/)
 
