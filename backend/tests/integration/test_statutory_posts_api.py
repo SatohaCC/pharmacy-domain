@@ -307,3 +307,69 @@ def test_managing_pharmacist_qualification_guard_warnings_and_store_admin_assist
         assert overlap.status_code == 409, overlap.text
         access_after = admin.get(f"/api/tenant/access/accounts/{staff['user_id']}").json()
         assert store2 not in access_after["managed_store_ids"]
+
+        # 4. list_appointments の as_of に応じて要件警告が評価されること（#4809931000）
+        at_start = admin.get(appt_url, params={"as_of": today.isoformat()}).json()
+        assert len(at_start) == 1
+        assert "continuous_tenure" in at_start[0]["requirement_warnings"]
+
+        at_later = admin.get(
+            appt_url, params={"as_of": (today + timedelta(days=400)).isoformat()}
+        ).json()
+        assert len(at_later) == 1
+        assert "continuous_tenure" not in at_later[0]["requirement_warnings"]
+
+
+def test_security_officer_rejects_future_valid_from(
+    store_access_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PR #295 レビュー対応 (#4809930995): 未来日の交代指定を 422 で拒否し現任者を維持する。"""
+    monkeypatch.setenv("DATABASE_PATH", str(store_access_db))
+    app = create_app(Settings(database_path=str(store_access_db)))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app))
+        _login_tenant(admin, "corp-a", "admin")
+
+        staff_a = admin.post(
+            "/api/tenant/staff",
+            headers=_HEADERS,
+            json={
+                "family_name": "現任",
+                "given_name": "責任者",
+                "login_id": "officer-current",
+                "password": _PASSWORD,
+                "admin_role": "none",
+            },
+        ).json()
+        staff_b = admin.post(
+            "/api/tenant/staff",
+            headers=_HEADERS,
+            json={
+                "family_name": "未来",
+                "given_name": "候補者",
+                "login_id": "officer-future",
+                "password": _PASSWORD,
+                "admin_role": "none",
+            },
+        ).json()
+
+        first = admin.put(
+            "/api/tenant/statutory-posts/security_officer",
+            headers=_HEADERS,
+            json={"staff_id": staff_a["id"]},
+        )
+        assert first.status_code == 200, first.text
+
+        future_day = (datetime.now(tz=JAPAN_TIME).date() + timedelta(days=30)).isoformat()
+        rejected = admin.put(
+            "/api/tenant/statutory-posts/security_officer",
+            headers=_HEADERS,
+            json={"staff_id": staff_b["id"], "valid_from": future_day},
+        )
+        assert rejected.status_code == 422, rejected.text
+
+        current = admin.get("/api/tenant/statutory-posts/security-officer")
+        assert current.status_code == 200
+        assert current.json()["staff_id"] == staff_a["id"]

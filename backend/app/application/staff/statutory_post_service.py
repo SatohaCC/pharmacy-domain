@@ -7,6 +7,7 @@ from app.application.foundation.errors import (
     ApplicationAuthorizationError,
     ApplicationConflictError,
     ApplicationNotFoundError,
+    ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import (
@@ -142,6 +143,11 @@ class StatutoryPostService:
             scope_type = parsed_type.allowed_scope()
             store_id = StoreId.parse(input_data.store_id) if input_data.store_id else None
             valid_from = input_data.valid_from or today
+            if valid_from > today:
+                raise ApplicationValidationError(
+                    "就任開始日には未来の日付を指定できません。",
+                    details={"field": "valid_from"},
+                )
 
             with self._uow() as uow:
                 actor = _require_admin(uow, actor_id, tenant_id, now)
@@ -165,6 +171,11 @@ class StatutoryPostService:
                 if existing is not None:
                     if existing.staff_id == staff.id:
                         return _to_view(existing, {staff.id.value: staff})
+                    if valid_from < existing.valid_from:
+                        raise ApplicationValidationError(
+                            "交代開始日は現在の責任者の就任開始日以降の日付を指定してください。",
+                            details={"field": "valid_from"},
+                        )
                     closed = existing.end(actor_id=actor.id, at=now, end_date=valid_from)
                     uow.statutory_posts.save(closed)
 
