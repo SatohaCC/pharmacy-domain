@@ -2240,6 +2240,18 @@ class TenantAccessService:
         try:
             with self._uow() as uow:
                 rows = uow.tenant_access.list_vendor_default_job_titles()
+                if not rows:
+                    now = AwareDatetime(self._clock.now())
+                    for system_key, name, default_operations in INITIAL_JOB_TITLE_TEMPLATES:
+                        uow.tenant_access.insert_vendor_default_job_title(
+                            default_job_title_id=self._ids.new_id(),
+                            name=name,
+                            system_key=system_key,
+                            default_operations=[op.value for op in default_operations],
+                            now=now,
+                        )
+                    uow.commit()
+                    rows = uow.tenant_access.list_vendor_default_job_titles()
                 return tuple(self._to_vendor_default_job_title_view(row) for row in rows)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
