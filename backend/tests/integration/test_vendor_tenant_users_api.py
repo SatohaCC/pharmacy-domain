@@ -1,4 +1,4 @@
-"""ベンダー横断法人ユーザー検索 API の統合テスト。"""
+"""ベンダー向け法人配下ユーザー検索 API の統合テスト。"""
 
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta
@@ -23,7 +23,7 @@ def test_vendor_search_tenant_users_filters_and_authorization(
     store_access_db: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ベンダー横断・法人・店舗検索と法人ユーザーの 403 拒否を検証する。"""
+    """法人配下限定のユーザー検索・横断検索(corporation_id未指定)の422拒否と403拒否を検証する。"""
     monkeypatch.setenv("DATABASE_PATH", str(store_access_db))
     app = create_app(Settings(database_path=str(store_access_db)))
 
@@ -62,8 +62,14 @@ def test_vendor_search_tenant_users_filters_and_authorization(
         )
         assert created_staff.status_code == 201, created_staff.text
 
-        # 全件検索
-        all_res = vendor.get("/api/vendor/tenant-users")
+        # corporation_id 未指定・空文字は 422 拒否（全法人横断検索不可）
+        assert vendor.get("/api/vendor/tenant-users").status_code == 422
+        assert (
+            vendor.get("/api/vendor/tenant-users", params={"corporation_id": ""}).status_code == 422
+        )
+
+        # 法人配下での全件検索
+        all_res = vendor.get("/api/vendor/tenant-users", params={"corporation_id": "corp-a"})
         assert all_res.status_code == 200
         items = all_res.json()
         target = next((item for item in items if item["login_id"] == "search-target-1"), None)
@@ -72,7 +78,10 @@ def test_vendor_search_tenant_users_filters_and_authorization(
         assert set(target["store_ids"]) == {store_a, store_b}
 
         # キーワード検索（login_id / 氏名）
-        q_res = vendor.get("/api/vendor/tenant-users", params={"q": "対象者"})
+        q_res = vendor.get(
+            "/api/vendor/tenant-users",
+            params={"corporation_id": "corp-a", "q": "対象者"},
+        )
         assert q_res.status_code == 200
         assert [item["login_id"] for item in q_res.json()] == ["search-target-1"]
 
@@ -85,12 +94,18 @@ def test_vendor_search_tenant_users_filters_and_authorization(
         assert any(item["login_id"] == "search-target-1" for item in store_res.json())
 
         # 法人ユーザーは 403
-        forbidden = tenant_admin.get("/api/vendor/tenant-users")
+        forbidden = tenant_admin.get(
+            "/api/vendor/tenant-users",
+            params={"corporation_id": "corp-a"},
+        )
         assert forbidden.status_code == 403
 
         # 未認証は 401
         unauth = stack.enter_context(TestClient(app))
-        assert unauth.get("/api/vendor/tenant-users").status_code == 401
+        assert (
+            unauth.get("/api/vendor/tenant-users", params={"corporation_id": "corp-a"}).status_code
+            == 401
+        )
 
         # 期間外の配属や権限は store_ids・store_id 絞り込みに含まれない（#4810098855）
         today = datetime.now(JAPAN_TIME).date()

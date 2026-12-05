@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, Secret
 
 from app.application.auth.contracts import AuthPrincipal
@@ -258,16 +258,16 @@ vendor_tenant_users_router = APIRouter(prefix="/api/vendor/tenant-users", tags=[
 
 @vendor_tenant_users_router.get(
     "",
-    responses={code: {"model": ErrorResponse} for code in (401, 403)},
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 422)},
 )
 def search_vendor_tenant_users(
     actor: _Vendor,
     service: _Service,
+    corporation_id: Annotated[str, Query(min_length=1)],
     q: str | None = None,
-    corporation_id: str | None = None,
     store_id: str | None = None,
 ) -> tuple[VendorTenantUserSummary, ...]:
-    """ベンダー向けに法人ユーザーを横断検索する。"""
+    """ベンダー向けに指定法人配下のユーザーを検索する。"""
     return service.search_vendor_tenant_users(
         actor.user_id,
         q=q,

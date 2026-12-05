@@ -5108,7 +5108,7 @@ export interface paths {
     get: {
       parameters: {
         query: {
-          corporation_id?: string | null;
+          corporation_id: string;
           q?: string | null;
           store_id?: string | null;
         };
@@ -5131,7 +5131,7 @@ export interface paths {
         };
         422: {
           content: {
-            "application/json": components["schemas"]["HTTPValidationError"];
+            "application/json": components["schemas"]["ErrorResponse"];
           };
         };
       };

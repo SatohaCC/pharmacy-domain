@@ -11,7 +11,7 @@ import { Button } from "@/shared/ui/button/Button";
 import type { AuthUser } from "./schemas";
 import { formatAuthRoleLabel } from "./VendorConsoleHeader";
 
-export type VendorSection = "corporations" | "tenant-users" | "relations" | "users";
+export type VendorSection = "corporations" | "relations" | "users";
 
 export interface VendorManagementShellProps {
   title: string;
@@ -41,12 +41,6 @@ export function VendorManagementShell({
       label: "法人管理",
       href: "/vendor/corporations",
       active: activeSection === "corporations",
-    },
-    {
-      id: "tenant-users",
-      label: "法人ユーザー検索",
-      href: "/vendor/tenant-users",
-      active: activeSection === "tenant-users",
     },
     {
       id: "relations",
