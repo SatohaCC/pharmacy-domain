@@ -23,6 +23,7 @@ export const authUserSchema = z.object({
   status: authUserStatusSchema,
   created_at: z.string(),
   updated_at: z.string(),
+  valid_until: z.string().nullable().optional(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 

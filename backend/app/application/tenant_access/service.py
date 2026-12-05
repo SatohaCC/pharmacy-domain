@@ -242,7 +242,7 @@ def _resolve_actor(
     parsed_tenant = TenantId.parse(tenant_id)
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     scope = AuthScope.tenant(parsed_tenant)
-    if actor is None or actor.status != UserStatus.ACTIVE or actor.affiliation != scope:
+    if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
         raise ApplicationAuthorizationError(
             "有効な法人アカウントが必要です。",
             code="INSUFFICIENT_PERMISSION_SCOPE",

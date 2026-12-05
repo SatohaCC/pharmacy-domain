@@ -26,6 +26,10 @@ class AuthUserRepository(Protocol):
         """ID でユーザーを取得する。"""
         ...
 
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]:
+        """複数 ID のユーザーを一括取得する。"""
+        ...
+
     def get_by_email_in_scope(self, email: UserEmail, scope: AuthScope) -> User | None:
         """指定スコープ内でメールアドレスが一致するユーザーを取得する。"""
         ...

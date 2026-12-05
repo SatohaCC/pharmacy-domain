@@ -275,7 +275,7 @@ class AuthCommandService:
                 )
 
             try:
-                user.ensure_can_authenticate()
+                user.ensure_can_authenticate(now)
             except DomainError as exc:
                 raise from_domain_error(exc) from exc
 
@@ -372,12 +372,12 @@ class AuthCommandService:
                 )
 
             try:
-                user.ensure_can_authenticate()
+                user.ensure_can_authenticate(now)
             except DomainError as exc:
                 uow.refresh_sessions.revoke_family(session.family_id, now)
                 uow.commit()
                 raise ApplicationAuthenticationError(
-                    "アカウントが無効化されているためセッションを継続できません。",
+                    "アカウントが無効または有効期限切れのためセッションを継続できません。",
                     code="REFRESH_TOKEN_REVOKED",
                 ) from exc
 
@@ -515,7 +515,7 @@ class VendorUserCommandService:
                         code="VENDOR_ADMIN_REQUIRED",
                     )
                 try:
-                    actor.ensure_can_authenticate()
+                    actor.ensure_can_authenticate(now)
                 except DomainError as exc:
                     raise ApplicationAuthorizationError(
                         "この操作にはシステムベンダー管理者権限が必要です。",
@@ -536,6 +536,7 @@ class VendorUserCommandService:
                     display_name=display_name,
                     password_hash=password_hash,
                     now=now,
+                    valid_until=input_data.valid_until,
                 )
                 assignments = tuple(
                     RoleAssignment.grant_to_user(
@@ -594,7 +595,7 @@ class AuthTokenVerifierService:
                 code="AUTH_TOKEN_INVALID",
             )
         try:
-            user.ensure_can_authenticate()
+            user.ensure_can_authenticate(AwareDatetime(now_dt))
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 

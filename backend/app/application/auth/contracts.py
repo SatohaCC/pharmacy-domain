@@ -1,7 +1,7 @@
 """共通認証・スコープ付きロールの公開入出力契約および Inbound Port 定義。"""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 type AffiliationTypeLiteral = Literal["vendor", "tenant"]
@@ -28,6 +28,7 @@ class AuthUserView:
     created_at: datetime
     updated_at: datetime
     login_id: str | None = None
+    valid_until: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +99,7 @@ class CreateVendorUserInput:
     display_name: str
     roles: tuple[VendorRoleNameLiteral, ...]
     password: str
+    valid_until: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,6 +36,8 @@ class StaffProfileInput:
     family_name: str
     given_name: str
     contact: str | None = field(repr=False)
+    valid_until: date | None = None
+    update_valid_until: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +64,7 @@ class StaffView:
     given_name: str
     contact: str | None
     active: bool
+    valid_until: date | None = None
 
 
 class StaffPort(Protocol):

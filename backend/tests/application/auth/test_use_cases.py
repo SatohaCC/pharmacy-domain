@@ -69,6 +69,9 @@ class _InMemoryUserRepo:
     def get_by_id(self, user_id: UserId) -> User | None:
         return self._store.get(user_id.value)
 
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]:
+        return {uid: self._store[uid.value] for uid in user_ids if uid.value in self._store}
+
     def get_by_email_in_scope(self, email: UserEmail, scope: AuthScope) -> User | None:
         for user in self._store.values():
             if user.affiliation == scope and user.email == email:

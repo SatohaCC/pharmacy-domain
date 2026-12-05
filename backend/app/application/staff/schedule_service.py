@@ -171,7 +171,7 @@ class StaffScheduleService:
                 effective = day if day is not None else today
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
                 scope = AuthScope.tenant(TenantId.parse(tenant_id))
-                if actor is None or actor.affiliation != scope or actor.status != UserStatus.ACTIVE:
+                if actor is None or actor.affiliation != scope or not actor.is_active_at(now):
                     raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
                 staff = uow.staff.get_by_user(CorporationId.parse(tenant_id), actor.id)
                 if (

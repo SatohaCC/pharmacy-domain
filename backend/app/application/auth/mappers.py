@@ -37,6 +37,7 @@ def to_auth_user_view(user: User, assignments: Sequence[RoleAssignment]) -> Auth
         status=user.status.value,  # type: ignore[arg-type]
         created_at=user.created_at.value,
         updated_at=user.updated_at.value,
+        valid_until=user.valid_until,
     )
 
 

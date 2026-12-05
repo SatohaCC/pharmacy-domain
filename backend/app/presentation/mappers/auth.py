@@ -40,6 +40,7 @@ def to_create_vendor_user_v2_input(payload: CreateVendorUserV2Request) -> Create
         display_name=payload.display_name,
         roles=tuple(payload.roles),
         password=payload.password.get_secret_value(),
+        valid_until=payload.valid_until,
     )
 
 
@@ -56,6 +57,7 @@ def to_auth_user_response(view: AuthUserView) -> AuthUserResponse:
         status=view.status,
         created_at=view.created_at,
         updated_at=view.updated_at,
+        valid_until=view.valid_until,
     )
 
 

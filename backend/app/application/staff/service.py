@@ -18,7 +18,7 @@ from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.exceptions import DuplicateUserLoginIdError
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
-from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
+from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -44,7 +44,7 @@ from app.domain.tenant_access.value_objects import (
 )
 
 
-def _view(staff: Staff) -> StaffView:
+def _view(staff: Staff, user: User | None = None) -> StaffView:
     return StaffView(
         staff.id.value,
         staff.user_id.value,
@@ -52,6 +52,7 @@ def _view(staff: Staff) -> StaffView:
         staff.given_name.value,
         staff.contact.value if staff.contact else None,
         staff.active,
+        valid_until=user.valid_until if user is not None else None,
     )
 
 
@@ -77,7 +78,7 @@ def _require_admin(uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: Awa
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     if (
         actor is None
-        or actor.status != UserStatus.ACTIVE
+        or not actor.is_active_at(now)
         or actor.affiliation != AuthScope.tenant(TenantId.parse(tenant_id))
         or not any(
             role.role == RoleName.TENANT_ADMIN and role.scope == actor.affiliation
@@ -92,7 +93,7 @@ def _require_vendor(uow: StaffUnitOfWork, actor_id: str, now: AwareDatetime) -> 
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     if (
         actor is None
-        or actor.status != UserStatus.ACTIVE
+        or not actor.is_active_at(now)
         or actor.affiliation != AuthScope.vendor()
         or not any(
             role.role in (RoleName.VENDOR_ADMIN, RoleName.VENDOR_MEMBER)
@@ -145,7 +146,9 @@ class StaffService:
         try:
             with self._uow() as uow:
                 _require_admin(uow, actor_id, tenant_id, AwareDatetime(self._clock.now()))
-                return tuple(map(_view, uow.staff.list_for(CorporationId.parse(tenant_id))))
+                items = uow.staff.list_for(CorporationId.parse(tenant_id))
+                users = uow.users.list_by_ids([item.user_id for item in items])
+                return tuple(_view(item, users.get(item.user_id)) for item in items)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -154,7 +157,9 @@ class StaffService:
         try:
             with self._uow() as uow:
                 _require_vendor(uow, actor_id, AwareDatetime(self._clock.now()))
-                return tuple(map(_view, uow.staff.list_for(CorporationId.parse(tenant_id))))
+                items = uow.staff.list_for(CorporationId.parse(tenant_id))
+                users = uow.users.list_by_ids([item.user_id for item in items])
+                return tuple(_view(item, users.get(item.user_id)) for item in items)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -232,6 +237,7 @@ class StaffService:
                     display_name=display_name,
                     password_hash=password_hash,
                     now=now,
+                    valid_until=data.profile.valid_until,
                 )
                 staff = Staff(
                     StaffId(self._ids.new_id()),
@@ -353,14 +359,14 @@ class StaffService:
                             )
                         )
                 uow.commit()
-            return _view(staff)
+            return _view(staff, user)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
     def update(
         self, actor_id: str, tenant_id: str, staff_id: str, data: StaffProfileInput
     ) -> StaffView:
-        """ログイン用ユーザーIDを維持し、人物情報と表示名を更新する。"""
+        """ログイン用ユーザーIDを維持し、人物情報・表示名・利用終了日を更新する。"""
         try:
             family, given, contact = _profile(data)
             now = AwareDatetime(self._clock.now())
@@ -370,10 +376,14 @@ class StaffService:
                 updated = staff.change_profile(family, given, contact)
                 user.display_name = _display_name(family, given)
                 user.updated_at = now
+                if data.update_valid_until:
+                    user.set_valid_until(data.valid_until, now)
+                    if user.is_expired_at(now):
+                        uow.refresh_sessions.revoke_all_for_user(user.id, now)
                 uow.users.save(user)
                 uow.staff.save(updated)
                 uow.commit()
-            return _view(updated)
+            return _view(updated, user)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -387,7 +397,7 @@ class StaffService:
                 if actor.id == user.id:
                     raise ApplicationConflictError("自分のスタッフアカウントは利用停止できません。")
                 if not staff.active:
-                    return _view(staff)
+                    return _view(staff, user)
                 inactive = staff.deactivate()
                 user.disable(now)
                 uow.users.save(user)
@@ -447,6 +457,6 @@ class StaffService:
                 uow.refresh_sessions.revoke_all_for_user(user.id, now)
                 uow.staff.save(inactive)
                 uow.commit()
-            return _view(inactive)
+            return _view(inactive, user)
         except DomainError as exc:
             raise from_domain_error(exc) from exc

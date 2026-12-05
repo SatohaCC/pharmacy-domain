@@ -1,5 +1,6 @@
 """共通認証 API の Pydantic DTO 定義。"""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, Secret
@@ -34,6 +35,7 @@ class CreateVendorUserV2Request(BaseModel):
         min_length=1,
     )
     password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]
+    valid_until: date | None = None
 
 
 class AuthUserResponse(BaseModel):
@@ -49,6 +51,7 @@ class AuthUserResponse(BaseModel):
     status: Literal["active", "disabled"]
     created_at: AwareDatetime
     updated_at: AwareDatetime
+    valid_until: date | None = None
 
 
 class AuthSessionResponse(BaseModel):

@@ -217,3 +217,64 @@ def test_migration_0023_to_0024_migrates_tenant_email_to_login_id_and_allows_nul
         assert bang_res.status_code == 200, bang_res.text
         assert bang_res.json()["user"]["id"] == "t_bang"
         assert bang_res.json()["user"]["login_id"] == "alice!billing@example.com"
+
+
+def test_migration_0028_to_0029_adds_nullable_valid_until_and_roundtrips(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0028->0029 で auth_users.valid_until を追加し、既存行が NULL で往復できることを検証する。"""
+    db_path = tmp_path / "migration_0029.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    # Arrange: 0028 時点で既存ユーザーを作成
+    command.upgrade(cfg, "0028_corporation_key")
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('v1', 'vendor@example.com', NULL, 'ベンダー', 'vendor', NULL, "
+                    "'active', 'scrypt$dummy', '2026-11-26T00:00:00+00:00', "
+                    "'2026-11-26T00:00:00+00:00')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    # Act: 0029 へアップグレード
+    command.upgrade(cfg, "0029_auth_user_valid_until")
+
+    # Assert: 既存レコードは valid_until IS NULL で FK 整合性を保つ
+    engine_mid = create_app_engine(str(db_path))
+    try:
+        with engine_mid.connect() as conn:
+            row = (
+                conn.execute(sa.text("SELECT id, valid_until FROM auth_users WHERE id = 'v1'"))
+                .mappings()
+                .one()
+            )
+            assert row["valid_until"] is None
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_mid.dispose()
+
+    # Act: downgrade -> head 往復
+    command.downgrade(cfg, "0028_corporation_key")
+    command.upgrade(cfg, "head")
+
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(auth_users)").mappings().all()
+            }
+            assert "valid_until" in cols
+    finally:
+        engine_after.dispose()

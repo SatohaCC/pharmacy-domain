@@ -517,6 +517,7 @@ describe("ユーザー管理タブ", () => {
       login_id: "staff-001",
       email: null,
       password: "InitialExample123!",
+      valid_until: null,
     });
     expect(screen.getByLabelText(/初期パスワード/)).toHaveValue("");
   });
@@ -548,6 +549,7 @@ describe("ユーザー管理タブ", () => {
         login_id: "admin-001",
         email: null,
         password: "InitialExample123!",
+        valid_until: null,
       });
       await user.click(screen.getByRole("tab", { name: "基本情報" }));
       await user.click(screen.getByRole("tab", { name: "ユーザー管理" }));

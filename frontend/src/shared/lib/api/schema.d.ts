@@ -4952,6 +4952,7 @@ export interface components {
       status: "active" | "disabled";
       tenant_id: string | null;
       updated_at: string;
+      valid_until?: string | null;
     };
     CompletePendingDesignation: {
       code: string;
@@ -5117,6 +5118,7 @@ export interface components {
       email: string;
       password: string;
       roles?: Array<"vendor_admin" | "vendor_member">;
+      valid_until?: string | null;
     };
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
     DesignationAuditRequest: {
@@ -5261,6 +5263,7 @@ export interface components {
       given_name: string;
       login_id: string;
       password: string;
+      valid_until?: string | null;
     };
     InsuranceDesignationItem: {
       activated_at: string | null;
@@ -5533,6 +5536,7 @@ export interface components {
       contact?: string | null;
       family_name: string;
       given_name: string;
+      valid_until?: string | null;
     };
     StaffRegistrationRequest: {
       admin_role?: components["schemas"]["AdminRoleSelection"];
@@ -5545,6 +5549,7 @@ export interface components {
       login_id: string;
       managed_store_ids?: Array<string>;
       password: string;
+      valid_until?: string | null;
     };
     StaffRelationEndRequest: {
       end_date: string;
@@ -5566,6 +5571,7 @@ export interface components {
       given_name: string;
       id: string;
       user_id: string;
+      valid_until?: string | null;
     };
     StoreAccessModeLiteral: "full" | "read_only" | "denied";
     StoreBasicOperationsRequest: {
@@ -5915,6 +5921,7 @@ export interface components {
       given_name: string;
       login_id: string;
       password: string;
+      valid_until?: string | null;
     };
     WeeklyOpeningHoursData: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;
