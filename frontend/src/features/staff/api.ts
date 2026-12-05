@@ -770,3 +770,48 @@ export function registerStaffRelation(
     parse: (data) => parseZodResponse(staffRelationSchema, data),
   });
 }
+
+/** ベンダー管理のデフォルト職種・既定権限一覧を取得する。 */
+export function fetchVendorDefaultJobTitles(signal: AbortSignal) {
+  return authApiRequest("/api/vendor/default-job-titles", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(z.array(jobTitleSchema), data),
+  });
+}
+
+/** ベンダー管理のデフォルト職種・既定権限を作成する。 */
+export function createVendorDefaultJobTitle(body: {
+  name: string;
+  default_operations: JobTitleDefaultOperation[];
+}) {
+  return authApiRequest("/api/vendor/default-job-titles", {
+    method: "post",
+    body,
+    parse: (data) => parseZodResponse(jobTitleSchema, data),
+  });
+}
+
+/** ベンダー管理のデフォルト職種・既定権限を更新する。 */
+export function updateVendorDefaultJobTitle(
+  defaultJobTitleId: string,
+  body: {
+    name: string;
+    default_operations: JobTitleDefaultOperation[];
+  },
+) {
+  return authApiRequest("/api/vendor/default-job-titles/{default_job_title_id}", {
+    method: "patch",
+    params: { default_job_title_id: defaultJobTitleId },
+    body,
+    parse: (data) => parseZodResponse(jobTitleSchema, data),
+  });
+}
+
+/** ベンダー管理のデフォルト職種・既定権限を削除する。 */
+export function deleteVendorDefaultJobTitle(defaultJobTitleId: string) {
+  return authApiRequest("/api/vendor/default-job-titles/{default_job_title_id}", {
+    method: "delete",
+    params: { default_job_title_id: defaultJobTitleId },
+  });
+}

@@ -113,6 +113,9 @@ from app.presentation.routes.tenant_access import (
     vendor_access_router as vendor_tenant_access_router,
 )
 from app.presentation.routes.tenant_access import (
+    vendor_default_job_titles_router,
+)
+from app.presentation.routes.tenant_access import (
     vendor_router as vendor_store_view_option_router,
 )
 from app.presentation.routes.vendor_users import router as vendor_users_router
@@ -339,6 +342,7 @@ def create_app(
     application.include_router(medication_history_router)
     application.include_router(tenant_access_router)
     application.include_router(vendor_tenant_access_router)
+    application.include_router(vendor_default_job_titles_router)
     application.include_router(tenant_accessible_stores_router)
     application.include_router(vendor_store_view_option_router)
     application.include_router(vendor_users_router)

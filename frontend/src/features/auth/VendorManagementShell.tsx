@@ -11,7 +11,7 @@ import { Button } from "@/shared/ui/button/Button";
 import type { AuthUser } from "./schemas";
 import { formatAuthRoleLabel } from "./VendorConsoleHeader";
 
-export type VendorSection = "corporations" | "relations" | "users";
+export type VendorSection = "corporations" | "relations" | "users" | "default-job-titles";
 
 export interface VendorManagementShellProps {
   title: string;
@@ -53,6 +53,12 @@ export function VendorManagementShell({
       label: "ベンダー社員管理",
       href: "/vendor/users",
       active: activeSection === "users",
+    },
+    {
+      id: "default-job-titles",
+      label: "デフォルト職種・既定権限",
+      href: "/vendor/default-job-titles",
+      active: activeSection === "default-job-titles",
     },
   ];
 
