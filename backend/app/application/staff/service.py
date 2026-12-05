@@ -371,14 +371,36 @@ class StaffService:
             family, given, contact = _profile(data)
             now = AwareDatetime(self._clock.now())
             with self._uow() as uow:
-                _require_admin(uow, actor_id, tenant_id, now)
+                actor = _require_admin(uow, actor_id, tenant_id, now)
                 staff, user = _require_staff(uow, tenant_id, staff_id)
+                was_expired = user.is_expired_at(now)
+                if data.update_valid_until and user.would_be_expired_with(data.valid_until, now):
+                    if actor.id == user.id:
+                        raise ApplicationConflictError(
+                            "自分のアカウントに過去の利用終了日は設定できません。",
+                            code="LAST_CORPORATION_ADMIN_PROTECTED",
+                        )
+                    target_roles = uow.role_assignments.list_active_for_user(user.id, now)
+                    if any(
+                        role.role == RoleName.TENANT_ADMIN and role.scope == user.affiliation
+                        for role in target_roles
+                    ):
+                        admin_ids = uow.role_assignments.list_active_user_ids_for_role(
+                            RoleName.TENANT_ADMIN, user.affiliation, now
+                        )
+                        other_ids = [uid for uid in admin_ids if uid != user.id]
+                        other_users = uow.users.list_by_ids(other_ids)
+                        if not any(other.is_active_at(now) for other in other_users.values()):
+                            raise ApplicationConflictError(
+                                "最後の有効な法人管理者を期限切れにすることはできません。",
+                                code="LAST_CORPORATION_ADMIN_PROTECTED",
+                            )
                 updated = staff.change_profile(family, given, contact)
                 user.display_name = _display_name(family, given)
                 user.updated_at = now
                 if data.update_valid_until:
                     user.set_valid_until(data.valid_until, now)
-                    if user.is_expired_at(now):
+                    if was_expired or user.is_expired_at(now):
                         uow.refresh_sessions.revoke_all_for_user(user.id, now)
                 uow.users.save(user)
                 uow.staff.save(updated)

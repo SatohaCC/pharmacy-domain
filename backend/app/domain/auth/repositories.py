@@ -11,7 +11,7 @@ from app.domain.auth.identifiers import (
     UserId,
 )
 from app.domain.auth.primitives import UserEmail, UserLoginId
-from app.domain.auth.value_objects import AffiliationType, AuthScope
+from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName
 from app.domain.foundation.primitives import AwareDatetime
 
 
@@ -58,6 +58,12 @@ class RoleAssignmentRepository(Protocol):
         self, user_ids: Sequence[UserId], now: AwareDatetime
     ) -> Sequence[RoleAssignment]:
         """複数ユーザーの指定時点で有効なロール付与一覧を返す。"""
+        ...
+
+    def list_active_user_ids_for_role(
+        self, role: RoleName, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]:
+        """指定スコープ・ロールの有効なロール付与を持つユーザーID一覧を返す。"""
         ...
 
     def add(self, assignment: RoleAssignment) -> None:

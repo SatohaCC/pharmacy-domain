@@ -73,6 +73,28 @@ class SqlAlchemyRoleAssignmentRepository:
         assignments = [row_to_role_assignment(row) for row in rows]
         return tuple(item for item in assignments if item.is_active_at(now))
 
+    def list_active_user_ids_for_role(
+        self, role: RoleName, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]:
+        """指定スコープ・ロールの有効なロール付与を持つユーザーID一覧を返す。"""
+        conditions = [
+            auth_role_assignments_table.c.role == role.value,
+            auth_role_assignments_table.c.scope_type == scope.scope_type.value,
+            auth_role_assignments_table.c.revoked_at.is_(None),
+        ]
+        if scope.tenant_id is None:
+            conditions.append(auth_role_assignments_table.c.tenant_id.is_(None))
+        else:
+            conditions.append(auth_role_assignments_table.c.tenant_id == scope.tenant_id.value)
+        stmt = select(auth_role_assignments_table).where(*conditions)
+        rows = self._connection.execute(stmt).mappings().all()
+        seen: list[UserId] = []
+        for row in rows:
+            assignment = row_to_role_assignment(row)
+            if assignment.is_active_at(now) and assignment.user_id not in seen:
+                seen.append(assignment.user_id)
+        return tuple(seen)
+
     def add(self, assignment: RoleAssignment) -> None:
         """新しいロール付与を INSERT する。"""
         stmt = insert(auth_role_assignments_table).values(

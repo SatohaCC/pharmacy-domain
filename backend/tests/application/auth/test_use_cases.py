@@ -124,6 +124,20 @@ class _InMemoryRoleRepo:
             if item.user_id in id_set and item.is_active_at(now)
         )
 
+    def list_active_user_ids_for_role(
+        self, role: object, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]:
+        seen: list[UserId] = []
+        for item in self._store.values():
+            if (
+                item.role == role
+                and item.scope == scope
+                and item.is_active_at(now)
+                and item.user_id not in seen
+            ):
+                seen.append(item.user_id)
+        return tuple(seen)
+
     def add(self, assignment: RoleAssignment) -> None:
         self._store[assignment.id.value] = assignment
 

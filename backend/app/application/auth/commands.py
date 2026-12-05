@@ -277,6 +277,8 @@ class AuthCommandService:
             try:
                 user.ensure_can_authenticate(now)
             except DomainError as exc:
+                uow.refresh_sessions.revoke_all_for_user(user.id, now)
+                uow.commit()
                 raise from_domain_error(exc) from exc
 
             assignments = uow.role_assignments.list_active_for_user(user.id, now)
@@ -374,7 +376,7 @@ class AuthCommandService:
             try:
                 user.ensure_can_authenticate(now)
             except DomainError as exc:
-                uow.refresh_sessions.revoke_family(session.family_id, now)
+                uow.refresh_sessions.revoke_all_for_user(user.id, now)
                 uow.commit()
                 raise ApplicationAuthenticationError(
                     "アカウントが無効または有効期限切れのためセッションを継続できません。",

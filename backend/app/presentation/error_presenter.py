@@ -201,6 +201,11 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
         how_to_fix="店舗の営業状態をご確認のうえ、対象となる店舗を選択してください。",
         actions=_INPUT_ACTIONS,
     ),
+    "LAST_CORPORATION_ADMIN_PROTECTED": ErrorPresentationSpec(
+        title="最後の法人管理者は期限切れにできません",
+        how_to_fix="別の有効な法人管理者を指定してから、このアカウントの利用終了日を設定してください。",
+        actions=_CONFLICT_ACTIONS,
+    ),
 }
 
 _HTTP_STATUS_TITLES: dict[int, str] = {

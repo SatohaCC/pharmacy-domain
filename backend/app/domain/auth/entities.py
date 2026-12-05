@@ -164,9 +164,13 @@ class User:
 
     def is_expired_at(self, as_of: AwareDatetime) -> bool:
         """指定時点（日本標準時の暦日基準）で利用終了日を過ぎているかを返す。"""
-        if self.valid_until is None:
+        return self.would_be_expired_with(self.valid_until, as_of)
+
+    def would_be_expired_with(self, valid_until: date | None, as_of: AwareDatetime) -> bool:
+        """指定した利用終了日を適用した場合に as_of 時点で期限切れとなるかを返す。"""
+        if valid_until is None:
             return False
-        return as_of.value.astimezone(_JAPAN_TIME).date() > self.valid_until
+        return as_of.value.astimezone(_JAPAN_TIME).date() > valid_until
 
     def is_active_at(self, as_of: AwareDatetime) -> bool:
         """指定時点でアカウントが有効かつ利用期限内であるかを返す。"""
