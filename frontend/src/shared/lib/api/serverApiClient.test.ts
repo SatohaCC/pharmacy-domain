@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ApiJsonResponse } from "./apiClient";
 import {
   buildBackendUrl,
   pickForwardHeaders,
@@ -85,5 +86,53 @@ describe("serverApiRequest", () => {
     const sentHeaders = new Headers(init?.headers);
     expect(sentHeaders.get("x-request-id")).toBe("req-rsc-1");
     expect(sentHeaders.has("host")).toBe(false);
+    expect(sentHeaders.has("x-requested-with")).toBe(false);
+  });
+
+  it("状態変更メソッドでは CSRF ヘッダーを自動付与し、明示指定時は上書きしない", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+
+    await serverApiRequest("/api/auth/logout", {
+      method: "post",
+      baseOrigin: "http://127.0.0.1:8000",
+    });
+    await serverApiRequest("/api/auth/logout", {
+      method: "post",
+      baseOrigin: "http://127.0.0.1:8000",
+      headers: { "X-Requested-With": "CustomServerClient" },
+    });
+
+    const firstHeaders = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    const secondHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(firstHeaders.get("X-Requested-With")).toBe("XMLHttpRequest");
+    expect(secondHeaders.get("X-Requested-With")).toBe("CustomServerClient");
+  });
+
+  it("ServerApiRequestOptions でも OpenAPI のクエリ必須・未定義制約が維持される", () => {
+    type VendorAssignmentsRes = ApiJsonResponse<
+      "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments",
+      "get"
+    >;
+    const verifyTypeConstraints = () => {
+      void serverApiRequest(
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments",
+        // @ts-expect-error 必須クエリ (as_of) 欠落は serverApiRequest でも許可しない
+        {
+          method: "get",
+          params: { corporation_id: "corp-1", staff_id: "staff-1" },
+          parse: (raw) => raw as VendorAssignmentsRes,
+        },
+      );
+      void serverApiRequest("/api/health", {
+        method: "get",
+        // @ts-expect-error クエリ未定義エンドポイントへの query 指定は許可しない
+        query: { check: true },
+        parse: (raw) => raw as { status: "ok"; service: string },
+      });
+    };
+
+    expect(typeof verifyTypeConstraints).toBe("function");
   });
 });

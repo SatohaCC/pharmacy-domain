@@ -17,10 +17,6 @@ import {
   type VendorAssignableRole,
 } from "./schemas";
 
-const CSRF_HEADERS: HeadersInit = {
-  "X-Requested-With": "XMLHttpRequest",
-};
-
 export const AUTH_LAST_REFRESH_KEY = "auth_last_refresh_at";
 export const AUTH_REFRESH_LOCK_NAME = "auth-refresh-lock";
 
@@ -58,7 +54,6 @@ async function runCrossTabRefresh(requestStartedAt: number): Promise<AuthSession
     }
     const session = await apiRequest("/api/auth/refresh", {
       method: "post",
-      headers: CSRF_HEADERS,
       parse: (data) => parseZodResponse(authSessionSchema, data),
     });
     writeLastRefreshTimestamp(Date.now());
@@ -91,24 +86,13 @@ export async function authApiRequest<P extends ApiPath, M extends ApiMethodForPa
   path: P,
   options: ApiRequestOptions<P, M>,
 ): Promise<ApiJsonResponse<P, M>> {
-  const mergedHeaders = new Headers(options.headers);
-  if (options.method.toLowerCase() !== "get" && !mergedHeaders.has("X-Requested-With")) {
-    mergedHeaders.set("X-Requested-With", "XMLHttpRequest");
-  }
-
   const requestStartedAt = Date.now();
   try {
-    return await apiRequest(path, {
-      ...options,
-      headers: mergedHeaders,
-    } as ApiRequestOptions<P, M>);
+    return await apiRequest(path, options);
   } catch (error) {
     if (isAuthenticationError(error)) {
       await refreshAuthSessionSingleFlight(requestStartedAt);
-      return apiRequest(path, {
-        ...options,
-        headers: mergedHeaders,
-      } as ApiRequestOptions<P, M>);
+      return apiRequest(path, options);
     }
     throw error;
   }
@@ -130,7 +114,6 @@ export type AuthLoginPayload =
 export function loginAuthUser(input: AuthLoginPayload): Promise<AuthSession> {
   return apiRequest("/api/auth/login", {
     method: "post",
-    headers: CSRF_HEADERS,
     body: input,
     parse: (data) => parseZodResponse(authSessionSchema, data),
   });
@@ -139,7 +122,6 @@ export function loginAuthUser(input: AuthLoginPayload): Promise<AuthSession> {
 export function logoutAuthUser(): Promise<void> {
   return apiRequest("/api/auth/logout", {
     method: "post",
-    headers: CSRF_HEADERS,
   });
 }
 
@@ -167,7 +149,6 @@ export function createVendorUser(input: {
 }): Promise<AuthUser> {
   return authApiRequest("/api/vendor/users", {
     method: "post",
-    headers: CSRF_HEADERS,
     body: input,
     parse: (data) => parseZodResponse(authUserSchema, data),
   });
@@ -179,7 +160,6 @@ export function changeAuthPassword(input: {
 }): Promise<AuthSession> {
   return authApiRequest("/api/auth/change-password", {
     method: "post",
-    headers: CSRF_HEADERS,
     body: input,
     parse: (data) => parseZodResponse(authSessionSchema, data),
   });
