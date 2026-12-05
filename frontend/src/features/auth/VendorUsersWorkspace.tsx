@@ -13,8 +13,9 @@ import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { evaluatePasswordPolicy, generateSecurePassword } from "./passwordGenerator";
 import type { AuthUser, VendorAssignableRole } from "./schemas";
-import { formatAuthRoleLabel, VendorConsoleHeader } from "./VendorConsoleHeader";
+import { formatAuthRoleLabel } from "./VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "./VendorConsoleLayout.styles";
+import { VendorManagementShell } from "./VendorManagementShell";
 import { vendorUsersWorkspaceStyles as s } from "./VendorUsersWorkspace.styles";
 
 const ROLE_OPTIONS: readonly SelectOption[] = [
@@ -121,16 +122,15 @@ export function VendorUsersWorkspace({
   }
 
   return (
-    <div data-vendor-console="" {...stylex.props(layout.page)}>
-      <div {...stylex.props(layout.container)}>
-        <VendorConsoleHeader
-          title="ベンダーアカウント管理"
-          activeSection="users"
-          currentUser={currentUser}
-          isLoggingOut={isLoggingOut}
-          onLogout={onLogout}
-        />
-
+    <div data-vendor-console="">
+      <VendorManagementShell
+        title="ベンダーアカウント管理"
+        activeSection="users"
+        breadcrumbs={[{ label: "ベンダー社員管理" }]}
+        currentUser={currentUser}
+        isLoggingOut={isLoggingOut}
+        onLogout={onLogout}
+      >
         {!isAdmin ? (
           <Alert tone="info" title="一般社員アカウントでログインしています">
             ベンダー社員アカウントの発行および全アカウント一覧の閲覧は、システムベンダー管理者（vendor_admin）のみ操作できます。
@@ -337,7 +337,7 @@ export function VendorUsersWorkspace({
             </section>
           </div>
         )}
-      </div>
+      </VendorManagementShell>
     </div>
   );
 }

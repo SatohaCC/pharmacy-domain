@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { fetchCorporationAt } from "@/features/corporations/api";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
+import { fetchVendorTenantUsers } from "@/features/staff/api";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
@@ -115,6 +116,13 @@ export function StoreDetailTabs({
     queryKey: [...baseKey, "snapshot", snapshotQuery],
     queryFn: ({ signal }) => fetchStoreSnapshot(storeId, snapshotQuery ?? { as_of: today }, signal),
     enabled: tab === "snapshot" && snapshotQuery !== null,
+    retry: false,
+  });
+  const storeUsers = useAppQuery({
+    queryKey: [...baseKey, "users", operator.id, storeId],
+    queryFn: ({ signal }) =>
+      fetchVendorTenantUsers({ corporation_id: operator.id, store_id: storeId }, signal),
+    enabled: tab === "users",
     retry: false,
   });
   const snapshotData = snapshot.data;
@@ -298,6 +306,38 @@ export function StoreDetailTabs({
                     onSave={mutation.mutate}
                   />
                 )}
+              </QueryContent>
+            ),
+          },
+          {
+            value: "users",
+            label: "この店舗のユーザー",
+            content: (
+              <QueryContent
+                loading={storeUsers.isLoading}
+                error={storeUsers.errorMessage}
+                onRetry={storeUsers.refetch}
+              >
+                <div {...stylex.props(s.form)}>
+                  <p>この店舗に所属・権限を持つユーザーから詳細画面へ遷移できます。</p>
+                  {storeUsers.data && storeUsers.data.length === 0 && (
+                    <p>この店舗に紐づくユーザーは登録されていません。</p>
+                  )}
+                  {storeUsers.data && storeUsers.data.length > 0 && (
+                    <ul>
+                      {storeUsers.data.map((u) => (
+                        <li key={u.staff_id}>
+                          <Link
+                            href={`/vendor/corporations/${encodeURIComponent(operator.id)}/users/${encodeURIComponent(u.staff_id)}?from=store&storeId=${encodeURIComponent(storeId)}&storeName=${encodeURIComponent(storeName)}`}
+                          >
+                            {u.family_name} {u.given_name}
+                            {u.login_id ? `（${u.login_id}）` : ""}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </QueryContent>
             ),
           },

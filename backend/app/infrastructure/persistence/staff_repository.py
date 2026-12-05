@@ -1,7 +1,10 @@
 """スタッフの SQLAlchemy 永続化。"""
 
+from datetime import date
+
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
+from app.application.staff.contracts import VendorTenantUserSummary
 from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.staff.entities import Staff
@@ -10,7 +13,10 @@ from app.domain.staff.primitives import StaffContact, StaffNamePart
 from app.infrastructure.persistence.database import (
     auth_users_table,
     corporations_table,
+    staff_relation_revisions_table,
     staff_table,
+    tenant_operation_permissions_table,
+    tenant_store_admins_table,
 )
 
 
@@ -101,3 +107,144 @@ class SqlAlchemyStaffRepository:
             )
             .values(**_profile(staff))
         )
+
+    def search_vendor_tenant_users(
+        self,
+        *,
+        q: str | None = None,
+        corporation_id: str | None = None,
+        store_id: str | None = None,
+    ) -> tuple[VendorTenantUserSummary, ...]:
+        stmt = (
+            select(
+                staff_table.c.id.label("staff_id"),
+                staff_table.c.user_id,
+                staff_table.c.corporation_id,
+                corporations_table.c.name.label("corporation_name"),
+                corporations_table.c.corporation_key,
+                auth_users_table.c.login_id,
+                auth_users_table.c.email,
+                staff_table.c.family_name,
+                staff_table.c.given_name,
+                staff_table.c.active,
+                auth_users_table.c.valid_until,
+            )
+            .select_from(
+                staff_table.join(
+                    auth_users_table,
+                    staff_table.c.user_id == auth_users_table.c.id,
+                ).join(
+                    corporations_table,
+                    staff_table.c.corporation_id == corporations_table.c.id,
+                )
+            )
+            .order_by(
+                corporations_table.c.name,
+                staff_table.c.family_name,
+                staff_table.c.given_name,
+                staff_table.c.id,
+            )
+        )
+        if corporation_id:
+            stmt = stmt.where(staff_table.c.corporation_id == corporation_id)
+
+        rows = list(self._connection.execute(stmt).mappings())
+        if not rows:
+            return ()
+
+        staff_ids = [row["staff_id"] for row in rows]
+        user_ids = [row["user_id"] for row in rows]
+        stores_by_user: dict[str, set[str]] = {uid: set() for uid in user_ids}
+        stores_by_staff: dict[str, set[str]] = {sid: set() for sid in staff_ids}
+
+        admin_rows = self._connection.execute(
+            select(
+                tenant_store_admins_table.c.user_id,
+                tenant_store_admins_table.c.store_id,
+            ).where(
+                tenant_store_admins_table.c.user_id.in_(user_ids),
+                tenant_store_admins_table.c.revoked_at.is_(None),
+            )
+        ).mappings()
+        for row in admin_rows:
+            stores_by_user.setdefault(row["user_id"], set()).add(row["store_id"])
+
+        perm_rows = self._connection.execute(
+            select(
+                tenant_operation_permissions_table.c.user_id,
+                tenant_operation_permissions_table.c.store_id,
+            ).where(
+                tenant_operation_permissions_table.c.user_id.in_(user_ids),
+                tenant_operation_permissions_table.c.revoked_at.is_(None),
+                tenant_operation_permissions_table.c.store_id.is_not(None),
+            )
+        ).mappings()
+        for row in perm_rows:
+            if row["store_id"] is not None:
+                stores_by_user.setdefault(row["user_id"], set()).add(row["store_id"])
+
+        relation_rows = self._connection.execute(
+            select(
+                staff_relation_revisions_table.c.relation_id,
+                staff_relation_revisions_table.c.staff_id,
+                staff_relation_revisions_table.c.store_id,
+            )
+            .where(staff_relation_revisions_table.c.staff_id.in_(staff_ids))
+            .order_by(
+                staff_relation_revisions_table.c.relation_id,
+                staff_relation_revisions_table.c.recorded_at,
+            )
+        ).mappings()
+        latest_relation_store: dict[str, tuple[str, str | None]] = {}
+        for row in relation_rows:
+            latest_relation_store[row["relation_id"]] = (row["staff_id"], row["store_id"])
+        for rel_staff_id, rel_store_id in latest_relation_store.values():
+            if rel_store_id is not None:
+                stores_by_staff.setdefault(rel_staff_id, set()).add(rel_store_id)
+
+        needle = q.strip().lower() if q else ""
+        results: list[VendorTenantUserSummary] = []
+        for row in rows:
+            combined_stores = tuple(
+                sorted(
+                    stores_by_user.get(row["user_id"], set())
+                    | stores_by_staff.get(row["staff_id"], set())
+                )
+            )
+            if store_id and store_id not in combined_stores:
+                continue
+            if needle:
+                haystacks = (
+                    row["family_name"] or "",
+                    row["given_name"] or "",
+                    f"{row['family_name'] or ''} {row['given_name'] or ''}",
+                    row["login_id"] or "",
+                    row["email"] or "",
+                    row["corporation_name"] or "",
+                    row["corporation_key"] or "",
+                )
+                if not any(needle in value.lower() for value in haystacks):
+                    continue
+            raw_valid_until = row["valid_until"]
+            valid_until: date | None = (
+                date.fromisoformat(raw_valid_until)
+                if isinstance(raw_valid_until, str)
+                else raw_valid_until
+            )
+            results.append(
+                VendorTenantUserSummary(
+                    staff_id=row["staff_id"],
+                    user_id=row["user_id"],
+                    corporation_id=row["corporation_id"],
+                    corporation_name=row["corporation_name"],
+                    corporation_key=row["corporation_key"],
+                    login_id=row["login_id"],
+                    email=row["email"],
+                    family_name=row["family_name"],
+                    given_name=row["given_name"],
+                    active=bool(row["active"]),
+                    valid_until=valid_until,
+                    store_ids=combined_stores,
+                )
+            )
+        return tuple(results)

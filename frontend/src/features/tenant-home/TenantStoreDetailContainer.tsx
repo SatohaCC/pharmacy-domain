@@ -8,14 +8,14 @@ import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
-import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoreDetail, STORE_OPERATION_LABELS, STORE_STATUS_LABELS } from "./api";
 import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantWorkShell } from "./TenantWorkShell";
 
-/** 店舗詳細画面コンテナ。サーバー側アクセス判定が拒否の場合は保護データを表示しない。 */
+/** 店舗詳細画面コンテナ（業務シェル）。サーバー側アクセス判定が拒否の場合は保護データを表示しない。 */
 export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
@@ -69,39 +69,28 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   ]);
 
   const detail = detailQuery.data;
+  const managementHref =
+    detail?.is_corporation_admin || detail?.is_corporation_viewer
+      ? "/tenant"
+      : detail?.is_store_admin
+        ? `/tenant/manage/stores/${encodeURIComponent(storeId)}`
+        : null;
 
   return (
-    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
-      <header {...stylex.props(s.header)}>
-        <h1>{detail ? detail.name : "店舗画面"}</h1>
-        {user && user.affiliation_type === "tenant" && (
-          <div {...stylex.props(s.headerActions)}>
-            <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
-              店舗一覧へ
-            </Link>
-            {detail &&
-              (detail.is_corporation_admin ||
-                detail.is_corporation_viewer ||
-                detail.is_store_admin) && (
-                <Link href="/tenant/staff" {...stylex.props(s.navLink)}>
-                  スタッフ・権限管理
-                </Link>
-              )}
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={logout.isPending}
-              onClick={() => {
-                setIsLoggingOut(true);
-                logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
-              }}
-            >
-              ログアウト
-            </Button>
-          </div>
-        )}
-      </header>
-
+    <TenantWorkShell
+      title={detail ? detail.name : "店舗画面"}
+      roleBadges={
+        detail?.is_corporation_viewer ? [{ label: "法人一般者（閲覧専用）", tone: "neutral" }] : []
+      }
+      showStoreSwitch={Boolean(user && user.affiliation_type === "tenant")}
+      managementHref={managementHref}
+      showLogout={Boolean(user && user.affiliation_type === "tenant")}
+      isLoggingOut={logout.isPending}
+      onLogout={() => {
+        setIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+      }}
+    >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
 
       {requiresTenantLogin ? (
@@ -169,6 +158,6 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
       {!requiresTenantLogin && !isLoggingOut && user?.affiliation_type === "tenant" && (
         <CarePersonalSettingsPanel />
       )}
-    </main>
+    </TenantWorkShell>
   );
 }

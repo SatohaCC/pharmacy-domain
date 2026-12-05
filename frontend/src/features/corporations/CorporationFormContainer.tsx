@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { StoresListContent } from "@/features/stores/StoresContainer";
 import { ApiError } from "@/shared/lib/api/apiClient";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -15,6 +15,7 @@ import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { CorporationFormPage } from "./CorporationFormPage";
 import { CorporationStoreBrands } from "./CorporationStoreBrands";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
+import { CorporationUsersList } from "./CorporationUsersList";
 import {
   useChangeCorporationStatus,
   useChangeCorporationUsageStatus,
@@ -143,15 +144,15 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
 
     if (corporationQuery.errorMessage || !corporationQuery.data) {
       return (
-        <div data-vendor-console="" {...stylex.props(layout.page)}>
-          <div {...stylex.props(layout.container)}>
-            <VendorConsoleHeader
-              title="導入企業（法人・個人開設者）の編集・管理"
-              activeSection="corporations"
-              currentUser={currentUserQuery.data}
-              isLoggingOut={logoutMutation.isPending}
-              onLogout={() => logoutMutation.mutate()}
-            />
+        <div data-vendor-console="">
+          <VendorManagementShell
+            title="導入企業（法人・個人開設者）の編集・管理"
+            activeSection="corporations"
+            breadcrumbs={[{ label: "法人一覧", href: "/vendor/corporations" }, { label: "詳細" }]}
+            currentUser={currentUserQuery.data}
+            isLoggingOut={logoutMutation.isPending}
+            onLogout={() => logoutMutation.mutate()}
+          >
             <section {...stylex.props(layout.panel)}>
               <Alert tone="error" title="企業情報を取得できませんでした" role="alert">
                 <p>{corporationQuery.errorMessage ?? "指定された企業が見つかりませんでした。"}</p>
@@ -162,7 +163,7 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
                 </Link>
               </div>
             </section>
-          </div>
+          </VendorManagementShell>
         </div>
       );
     }
@@ -190,6 +191,7 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
             userId={currentUserQuery.data.id}
           />
         }
+        userListManagement={<CorporationUsersList corporationId={corporationQuery.data.id} />}
         isSubmitting={updateMutation.isPending}
         submitErrorMessage={updateMutation.errorMessage}
         submitUserFacingError={updateUserFacingError}

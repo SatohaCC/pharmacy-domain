@@ -3,8 +3,8 @@
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import type { AuthUser } from "@/features/auth/schemas";
-import { VendorConsoleHeader } from "@/features/auth/VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
+import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
@@ -123,15 +123,15 @@ export function CorporationsWorkspace({
   onLogout,
 }: CorporationsWorkspaceProps) {
   return (
-    <div data-vendor-console="" {...stylex.props(layout.page)}>
-      <div {...stylex.props(layout.container)}>
-        <VendorConsoleHeader
-          title="導入企業（法人・個人開設者）管理"
-          activeSection="corporations"
-          currentUser={currentUser}
-          isLoggingOut={isLoggingOut}
-          onLogout={onLogout}
-        />
+    <div data-vendor-console="">
+      <VendorManagementShell
+        title="導入企業（法人・個人開設者）管理"
+        activeSection="corporations"
+        breadcrumbs={[{ label: "法人一覧" }]}
+        currentUser={currentUser}
+        isLoggingOut={isLoggingOut}
+        onLogout={onLogout}
+      >
         <section aria-labelledby="corporation-list-heading" {...stylex.props(layout.panel)}>
           <div {...stylex.props(s.listHeaderRow)}>
             <div {...stylex.props(s.sectionHeader)}>
@@ -320,7 +320,7 @@ export function CorporationsWorkspace({
             </div>
           )}
         </section>
-      </div>
+      </VendorManagementShell>
     </div>
   );
 }

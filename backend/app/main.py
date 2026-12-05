@@ -86,6 +86,9 @@ from app.presentation.routes.insurance_designations import router as insurance_d
 from app.presentation.routes.medication_history import router as medication_history_router
 from app.presentation.routes.staff import router as staff_router
 from app.presentation.routes.staff import vendor_router as tenant_admin_router
+from app.presentation.routes.staff import (
+    vendor_tenant_users_router,
+)
 from app.presentation.routes.staff_appointments import router as staff_appointments_router
 from app.presentation.routes.staff_attendance import router as staff_attendance_router
 from app.presentation.routes.staff_fte import router as staff_fte_router
@@ -313,6 +316,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(staff_router)
     application.include_router(tenant_admin_router)
+    application.include_router(vendor_tenant_users_router)
     application.include_router(staff_relations_router)
     application.include_router(vendor_staff_relations_router)
     application.include_router(staff_qualifications_router)
