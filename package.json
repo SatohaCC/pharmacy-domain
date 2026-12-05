@@ -30,6 +30,7 @@
     "test": "concurrently --group -n scripts,frontend,backend \"pnpm test:scripts\" \"pnpm test:frontend\" \"pnpm test:backend\"",
     "test:scripts": "node --test scripts/*.test.mts",
     "test:frontend": "pnpm --filter frontend test",
+    "test:frontend:changed": "pnpm --filter frontend test:changed",
     "test:backend": "pnpm -C backend exec python -B -m pytest",
     "test:e2e": "pnpm --filter frontend test:e2e",
     "storybook": "pnpm --filter frontend storybook",
