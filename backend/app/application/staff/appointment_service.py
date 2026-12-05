@@ -79,8 +79,9 @@ def _evaluate_requirement_warnings(
     staff_id: StaffId,
     appointment: StaffAppointment,
     cutoff: AwareDatetime | None,
+    *,
+    as_of: date,
 ) -> tuple[tuple[ManagingPharmacistRequirementWarning, ...], tuple[str, ...]]:
-    as_of = appointment.period.valid_from
     experience = max(
         (
             row.aggregate.experience_years
@@ -217,7 +218,7 @@ class StaffAppointmentsService:
                     )
                 ):
                     warnings, warning_messages = _evaluate_requirement_warnings(
-                        uow, staff.id, item.aggregate, cutoff
+                        uow, staff.id, item.aggregate, cutoff, as_of=as_of
                     )
                     views.append(
                         _view(
@@ -422,7 +423,7 @@ class StaffAppointmentsService:
                 store_admin_granted = True
 
             warnings, warning_messages = _evaluate_requirement_warnings(
-                uow, staff.id, appointment, None
+                uow, staff.id, appointment, None, as_of=appointment.period.valid_from
             )
             uow.commit()
             return _view(

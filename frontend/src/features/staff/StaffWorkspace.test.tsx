@@ -562,4 +562,71 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
     await waitFor(() => expect(patchBodies).toHaveLength(1));
     expect(patchBodies[0]).toMatchObject({ valid_until: "2026-09-15" });
   });
+
+  it("法人一般者（閲覧専用）ではスタッフ・職種・権限を閲覧専用で表示し編集UIを出さない", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...tenantAdminUser, roles: ["tenant_viewer"] });
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({
+          ...corpAdminAccess,
+          admin_tier: "corporation_viewer",
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+        });
+      }
+      if (url.endsWith("/api/tenant/access/job-titles")) {
+        return Response.json(sampleJobTitles);
+      }
+      if (url.endsWith("/api/tenant/access/accounts")) {
+        return Response.json([
+          {
+            ...corpAdminAccess,
+            user_id: "user-2",
+            staff_id: "staff-2",
+            login_id: "viewer-target",
+            family_name: "閲覧対象",
+            given_name: "花子",
+            admin_tier: "store_user",
+            is_corporation_admin: false,
+            job_title_id: "jt-pharm",
+            job_title_name: "薬剤師",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/tenant/staff")) {
+        return Response.json([
+          {
+            id: "staff-2",
+            user_id: "user-2",
+            family_name: "閲覧対象",
+            given_name: "花子",
+            contact: null,
+            active: true,
+            valid_until: null,
+          },
+        ]);
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    expect(
+      await screen.findByText("法人一般者（閲覧専用）はスタッフ・権限の変更を行えません。"),
+    ).toBeVisible();
+    expect(await screen.findByText(/閲覧対象 花子（利用中）/)).toBeVisible();
+    expect(await screen.findByText(/閲覧対象 花子（店舗一般利用者・薬剤師）/)).toBeVisible();
+    expect(
+      await screen.findByText(/薬剤師（既定: 薬歴閲覧・薬歴記載・個人設定変更）/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "スタッフを登録" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "基本情報を保存" })).not.toBeInTheDocument();
+  });
 });
