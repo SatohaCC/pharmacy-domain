@@ -29,7 +29,7 @@
     "test": "pnpm test:scripts && pnpm test:frontend && pnpm test:backend",
     "test:scripts": "node --test scripts/*.test.mts",
     "test:frontend": "pnpm --filter frontend test",
-    "test:backend": "pnpm -C backend exec python -B -m pytest -n auto --dist loadgroup",
+    "test:backend": "pnpm -C backend exec python -B -m pytest",
     "test:e2e": "pnpm --filter frontend test:e2e",
     "storybook": "pnpm --filter frontend storybook",
     "build-storybook": "pnpm --filter frontend build-storybook",

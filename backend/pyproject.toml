@@ -62,7 +62,7 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-p no:cacheprovider"
+addopts = "-p no:cacheprovider -n auto --dist loadgroup"
 markers = [
     "real_scrypt: 本番相当の scrypt パラメータでパスワードハッシュを検証するテスト",
     "xdist_group: pytest-xdist で同一ワーカーにまとめて実行するグループ",
