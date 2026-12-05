@@ -12,10 +12,7 @@
 
 ## 2. 依存方向と資源寿命
 
-- `presentation` → `application` の公開契約（`foundation.errors` / `*.contracts`）のみ（`domain` / `infrastructure` / `main` / `application` 内部実装は禁止）
-- `application` → `domain`（`infrastructure` / `presentation` / `main` / Web・DB フレームワークは禁止）
-- `domain` → `domain` 内のみ（外層・フレームワークは禁止）
-- `infrastructure` → `application` / `domain`（`presentation` / `main` / `fastapi` は禁止）
+- 層間依存方向と禁止 API（`datetime.now` / `date.today` / `uuid.uuid4` 等）は `pyproject.toml` の `import-linter` 6 契約・Ruff `TID251`（`pnpm check`）で強制する。
 - Engine 等の共有資源は起動時に `app.state.resources`（`ResourceRegistry`）へ登録し、終了時の `lifespan` で `aclose_all()` により逆順で解放する。
 - DB 接続・トランザクション（`UnitOfWork`）は操作単位で生成し、並行操作間で共有しない。
 
@@ -23,6 +20,7 @@
 
 - **履歴を持つ集約**: 集約は変更の可否と状態遷移を所有する。履歴を正本とし、集約が履歴列を持つ方式と、必要な時点の状態や直近の変更日を取得して判断する方式を選べる。後者では通常取得に現在投影を使う。バイテンポラル管理では効力日と記録日時を指定して時点照会できるようにする。
 - **追記専用（append-only）の徹底**: 履歴・改訂テーブルの過去行（`valid_to`・`recorded_at` 等）を上書き更新しない。期間終了や訂正も新規行の追記で表現する。
+- **有効期間と基準日（`as_of`）の評価一貫性**: 有効期間（`valid_from` / `valid_to`）を持つレコードの有効判定・所属フィルタ・要件チェックは、`ended_at is None` や最新改訂のキー存在だけで判定せず、リクエストの基準日 `as_of` に対して `period.contains(as_of)` で評価する。未来日開始の予約交代を扱わない操作では未来日指定を明示的に拒否する。
 - **集約単位の永続化**: Repository は集約単位で操作し、現在投影の更新と未保存履歴の追記を同じ UnitOfWork トランザクションで行う。競合時にはロックまたは更新前の版の照合により、変更判断と保存を通じて整合性を守る。
 - **コンテキスト間参照**: 他コンテキストの `domain` からは所有元の公開 ID（`identifiers.py`、例: `store` → `app.domain.corporate.identifiers.CorporationId`）のみ直接参照可とし、エンティティ・リポジトリ・VO 等への直接依存は禁止する。別概念として切り離す場合（例: `auth` の `TenantId`）のみ自コンテキスト固有の ID 型を定義し、データ照会・連携は Application 層 Port を介して行う。
 - **時刻・ID 生成**: `app/domain/**`・`app/application/**` では `datetime.now` / `date.today` / `uuid.uuid4` を直接呼ばず、`Clock` / `IdGenerator` Port または明示引数を使う（Ruff `TID251` 準拠）。
@@ -39,10 +37,3 @@
 - `tests/integration/`: Composition Root（`create_app()`）経由の HTTP API フロー、並行制御、lifespan / DI、可観測性、層境界チェックなど複数層をまたぐ統合テスト
 
 `tests/` 配下の各サブディレクトリには `__init__.py` を配置し、`pytest` / `mypy` のモジュール名衝突を防ぐ。
-
-## 5. 検証
-
-変更後は以下を実行して通過を確認する。
-
-- `pnpm check`（Ruff lint / format check + import-linter + mypy + OpenAPI 型整合）
-- `pnpm test`（pytest）

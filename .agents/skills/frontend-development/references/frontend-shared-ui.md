@@ -4,18 +4,11 @@
 
 ## 1. レイヤーと依存方向
 
-- `shared/ui`: アトミックな最小部品。`@ui-sdk/react` などのヘッドレス UI ライブラリの import はここに閉じ込める。
-- `shared/components`: `shared/ui` を組み合わせた複合 Presentational 部品。`shared/ui` と `shared/styles` のみに依存する。
-- `shared/lib`: 非 UI 系の外部ライブラリ（`@tanstack/react-query` など）のアダプタ・ラッパーを閉じ込める層。`features/*` や `app/*` から外部ライブラリを直接 import しない（スキーマ定義に使う `zod` は例外として直接 import を許可する）。
-- `features/*` / `app/*`: データ取得・状態管理・ルーティングを担う。基本部品は `shared/ui`、複合部品は `shared/components`、非 UI 系ライブラリは `shared/lib` のアダプタを使う（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）。`@ui-sdk/*` は直接 import しない。
+層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `biome.json` と `check-source-boundaries.mts`（`pnpm check`）で強制する。`features/*` / `app/*` では UI 基本部品を `@/shared/ui`、複合部品を `@/shared/components`、非 UI アダプタを `@/shared/lib`（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）から参照する。
 
 ## 2. 移植性（禁止事項）
 
-`shared/ui` および `shared/components` 内では以下を禁止する。
-
-- 画面から渡すデータ、表示を制御する値、アプリ側の操作ハンドラは **Props** で受け取る（`fetch`、API クライアント、グローバルストアの参照禁止）。
-- アプリ固有のドメイン型・ドメイン文言のハードコード禁止（文言やラベルも Props で受け取る）。
-- Next.js 固有 API（`next/navigation` 等）への直接依存禁止（遷移等が必要な場合はコールバックや `render` Prop で外から注入する）。
+`shared/ui`・`shared/components` では、データ・操作ハンドラ・遷移コールバック・アプリ固有のドメイン型や文言をハードコードせずすべて Props で受け取る。
 
 ## 3. React の責務とコンポーネント合成
 
@@ -26,31 +19,13 @@
 
 ## 4. ファイル構成と StyleX 分離
 
-1 部品につき 1 ディレクトリを作成し、以下を揃える。
+- 共有部品は 1 部品 1 ディレクトリに `<Name>.tsx` / `<Name>.styles.ts` / `<Name>.stories.tsx` / `<Name>.test.tsx` を揃える（`stylex.create` 分離と `*.stylex.ts` 相対パスは `pnpm check` で強制）。
+- 色・角丸などは `shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生のカラーコードを直書きしない。画面では既存 `@/shared/ui` を優先し、UI SDK 選定や StyleX 診断は [フロントエンド作業の資料](frontend.md) を参照する。
 
-```text
-<component-name>/
-├── <ComponentName>.tsx          # 描画と Props 受け渡しのみ
-├── <ComponentName>.styles.ts    # stylex.create の定義専用
-├── <ComponentName>.stories.tsx  # Storybook（主要バリアント・状態）
-└── <ComponentName>.test.tsx     # Vitest + Testing Library
-```
+## 5. データ取得・更新時の同期契約
 
-- `stylex.create(...)` は必ず `*.styles.ts` に分離し、コンポーネントファイル内に直書きしない。
-- 色・角丸などのデザイン値は `shared/styles/tokens.stylex.ts` のセマンティックトークンを参照し、生のカラーコードを直書きしない。
-- `*.stylex.ts` の import は StyleX コンパイラ（Babel）で確実に解決できるよう **相対パス**（例: `../../styles/tokens.stylex`）を使う。
-
-## 5. 検証
-
-部品の追加・変更後は以下を実行して通過を確認する。
-
-- `pnpm check`（Biome + TypeScript + Ruff）
-- `pnpm test`（Vitest + pytest）
-- `pnpm build`（Next.js ビルド）
-
-UI SDK の部品選定・キーボード操作や StyleX のビルド診断が必要なときは、[フロントエンド作業の資料](frontend.md) の該当項目を参照する。
-
-外部 UI ライブラリのサンプルを使う場合も、この規約に沿って部品の置き場所と import 元を決める。画面では既存の `@/shared/ui` の部品を優先し、新しい基本部品が必要なら `src/shared/ui/` で追加・拡張する。
+- 権限や条件で `enabled: false` にしている `useAppQuery` に対して更新後に手動 `refetch()` を呼ぶ場合は、必ず同一の権限・条件ガードの内側で実行する（TanStack Query の手動 `refetch()` は `enabled: false` を無視して通信するため）。
+- 隣接コンポーネントや `keepMounted: true` タブ内で登録・更新操作を行う場合、関連する一覧クエリの再取得（`refetch` / 通知コールバック）を必ず接続し、操作直後に最新状態が反映されるようにする。
 
 ## 入力欄のサイズ
 
