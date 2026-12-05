@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { ApiError } from "../../../shared/lib/api/apiClient";
 import { formatBusinessDateInTokyo } from "../../../shared/lib/date/businessDate";
 import { Alert } from "../../../shared/ui/alert/Alert";
@@ -1021,11 +1022,13 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   onValueChange={(val) => {
                     if (typeof val === "string") setQualKind(val);
                   }}
+                  style={formFieldWidths.compactSelect}
                 />
                 <TextField
                   label="登録番号"
                   value={qualIdentifier}
                   onValueChange={setQualIdentifier}
+                  style={formFieldWidths.referenceCode}
                   required
                 />
                 <TextField
@@ -1033,6 +1036,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   type="number"
                   value={qualExpYears}
                   onValueChange={setQualExpYears}
+                  style={formFieldWidths.twoDigits}
                   required
                 />
               </div>
@@ -1042,6 +1046,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   type="date"
                   value={qualValidFrom}
                   onValueChange={setQualValidFrom}
+                  style={formFieldWidths.date}
                   required
                 />
                 <TextField
@@ -1049,6 +1054,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   type="date"
                   value={qualValidTo}
                   onValueChange={setQualValidTo}
+                  style={formFieldWidths.date}
                 />
               </div>
               <div>
