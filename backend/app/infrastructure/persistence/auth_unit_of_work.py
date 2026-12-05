@@ -39,6 +39,9 @@ from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepos
 from app.infrastructure.persistence.staff_schedule_repository import (
     SqlAlchemyStaffScheduleRepository,
 )
+from app.infrastructure.persistence.statutory_post_repository import (
+    SqlAlchemyStatutoryPostRepository,
+)
 from app.infrastructure.persistence.tenant_access_repository import (
     SqlAlchemyTenantAccessRepository,
 )
@@ -175,6 +178,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
     def schedule(self) -> SqlAlchemyStaffScheduleRepository:
         assert self._connection is not None
         return SqlAlchemyStaffScheduleRepository(self._connection)
+
+    @property
+    def statutory_posts(self) -> SqlAlchemyStatutoryPostRepository:
+        """同一トランザクション内の汎用法定ポストリポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStatutoryPostRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyStaffUnitOfWork:
         self._audit_context = AuditContext()

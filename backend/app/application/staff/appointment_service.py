@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
@@ -16,6 +17,7 @@ from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import (
     FacilityNotificationStatus,
     ManagingPharmacistAssessment,
+    ManagingPharmacistRequirementWarning,
     StaffAppointmentInput,
     StaffAppointmentView,
 )
@@ -25,16 +27,34 @@ from app.application.staff.service import (
     _require_admin_or_viewer,
     _require_staff,
 )
+from app.application.tenant_access.service import _require_full_store_mode
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.appointment_assessment import missing_managing_pharmacist_requirements
+from app.domain.staff.appointment_assessment import (
+    format_managing_pharmacist_warnings,
+    missing_managing_pharmacist_requirements,
+)
 from app.domain.staff.appointments import DeclarationState, StaffAppointment
 from app.domain.staff.entities import Staff
+from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import JAPAN_TIME
+from app.domain.tenant_access.entities import PermissionAuditLog, StoreAdminGrant
+from app.domain.tenant_access.identifiers import PermissionAuditLogId, StoreAdminGrantId
+from app.domain.tenant_access.value_objects import AuditAction, PermissionTargetScope
 
 
-def _view(item: StaffAppointment, audit: AuditMetadata) -> StaffAppointmentView:
+def _view(
+    item: StaffAppointment,
+    audit: AuditMetadata,
+    *,
+    warnings: tuple[ManagingPharmacistRequirementWarning, ...] = (),
+    warning_messages: tuple[str, ...] = (),
+    store_admin_granted: bool = False,
+) -> StaffAppointmentView:
     return StaffAppointmentView(
         item.id,
         StaffAppointmentInput(
@@ -48,7 +68,64 @@ def _view(item: StaffAppointment, audit: AuditMetadata) -> StaffAppointmentView:
         ),
         item.recorded_at.value,
         audit.recorded_by,
+        requirement_warnings=warnings,
+        requirement_warning_messages=warning_messages,
+        store_admin_granted=store_admin_granted,
     )
+
+
+def _evaluate_requirement_warnings(
+    uow: StaffAppointmentsUnitOfWork,
+    staff_id: StaffId,
+    appointment: StaffAppointment,
+    cutoff: AwareDatetime | None,
+    *,
+    as_of: date,
+) -> tuple[tuple[ManagingPharmacistRequirementWarning, ...], tuple[str, ...]]:
+    experience = max(
+        (
+            row.aggregate.experience_years
+            for row in uow.qualifications.latest(staff_id, cutoff)
+            if row.aggregate.kind.value == "保険薬剤師" and row.aggregate.period.contains(as_of)
+        ),
+        default=None,
+    )
+    missing = missing_managing_pharmacist_requirements(
+        as_of,
+        experience,
+        appointment.weekly_hours,
+        appointment.tenure.valid_from,
+    )
+    warnings = tuple(
+        cast(ManagingPharmacistRequirementWarning, code)
+        for code in missing
+        if code != "appointment"
+    )
+    return warnings, format_managing_pharmacist_warnings(warnings)
+
+
+def _has_valid_pharmacist_qualification(
+    uow: StaffAppointmentsUnitOfWork,
+    staff_id: StaffId,
+    *,
+    valid_from: date,
+    valid_to: date | None,
+    today: date,
+) -> bool:
+    for row in uow.qualifications.latest(staff_id, None):
+        qual = row.aggregate
+        if qual.kind.value != "薬剤師":
+            continue
+        if not qual.period.contains(valid_from):
+            continue
+        if (
+            (valid_to is None or valid_to > today)
+            and today >= valid_from
+            and not qual.period.contains(today)
+        ):
+            continue
+        return True
+    return False
 
 
 def _within(period: EffectiveDateRange, ownership: EffectiveDateRange) -> bool:
@@ -132,17 +209,26 @@ class StaffAppointmentsService:
             _,
             _,
         ):
-            return tuple(
-                _view(item.aggregate, item.audit_for(item.aggregate.recorded_at))
-                for item in uow.appointments.latest(staff.id, cutoff)
-                if item.aggregate.period.contains(as_of)
-                and any(
+            views: list[StaffAppointmentView] = []
+            for item in uow.appointments.latest(staff.id, cutoff):
+                if item.aggregate.period.contains(as_of) and any(
                     period.contains(item.aggregate.period.valid_from) and period.contains(as_of)
                     for period, _ in uow.relations.ownership_periods(
                         item.aggregate.store_id, staff.corporation_id, cutoff
                     )
-                )
-            )
+                ):
+                    warnings, warning_messages = _evaluate_requirement_warnings(
+                        uow, staff.id, item.aggregate, cutoff, as_of=as_of
+                    )
+                    views.append(
+                        _view(
+                            item.aggregate,
+                            item.audit_for(item.aggregate.recorded_at),
+                            warnings=warnings,
+                            warning_messages=warning_messages,
+                        )
+                    )
+            return tuple(views)
 
     def assess_requirements(
         self,
@@ -216,7 +302,20 @@ class StaffAppointmentsService:
         data: StaffAppointmentInput,
     ) -> StaffAppointmentView:
         """就任または訂正を追記し、法人をまたぐ申告は管理者が確認する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _, audit):
+        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+            today = now.value.astimezone(JAPAN_TIME).date()
+            if not _has_valid_pharmacist_qualification(
+                uow,
+                staff.id,
+                valid_from=data.valid_from,
+                valid_to=data.valid_to,
+                today=today,
+            ):
+                raise ApplicationValidationError(
+                    "管理薬剤師の就任には有効な薬剤師資格が必要です。",
+                    code="PHARMACIST_QUALIFICATION_REQUIRED",
+                    details={"field": "staff_id"},
+                )
             current = {
                 row.aggregate.id: row.aggregate for row in uow.appointments.latest(staff.id, None)
             }
@@ -274,5 +373,63 @@ class StaffAppointmentsService:
             appointment = replace(appointment, recorded_at=AwareDatetime(stamp))
             uow.set_audit(audit)
             uow.appointments.append(appointment)
+
+            store_admin_granted = False
+            if data.grant_store_admin:
+                parsed_tenant = TenantId.parse(tenant_id)
+                target_user = uow.users.get_by_id(staff.user_id)
+                if target_user is None or not target_user.is_active_at(now):
+                    raise ApplicationConflictError(
+                        "利用停止中または有効期限切れのアカウントには店舗管理者権限を付与できません。"
+                    )
+                target_roles = uow.role_assignments.list_active_for_user(target_user.id, now)
+                if any(
+                    r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
+                    for r in target_roles
+                ):
+                    raise ApplicationValidationError(
+                        "法人一般者（閲覧専用）には店舗管理者権限を付与できません。",
+                        code="INVALID_PERMISSION_TARGET",
+                    )
+                _require_full_store_mode(uow, store)
+                actor_uid = UserId(audit.recorded_by or actor_id)
+                if (
+                    uow.tenant_access.get_active_store_admin(parsed_tenant, staff.user_id, store)
+                    is None
+                ):
+                    grant = StoreAdminGrant(
+                        id=StoreAdminGrantId(self._ids.new_id()),
+                        tenant_id=parsed_tenant,
+                        user_id=staff.user_id,
+                        store_id=store,
+                        granted_by=actor_uid,
+                        granted_at=now,
+                    )
+                    uow.tenant_access.add_store_admin(grant)
+                    uow.tenant_access.add_audit_log(
+                        PermissionAuditLog(
+                            id=PermissionAuditLogId(self._ids.new_id()),
+                            tenant_id=parsed_tenant,
+                            actor_user_id=actor_uid,
+                            target_user_id=staff.user_id,
+                            action=AuditAction.GRANT,
+                            permission="store_admin",
+                            target_scope=PermissionTargetScope.STORE,
+                            store_id=store,
+                            reason="managing_pharmacist_appointment",
+                            occurred_at=now,
+                        )
+                    )
+                store_admin_granted = True
+
+            warnings, warning_messages = _evaluate_requirement_warnings(
+                uow, staff.id, appointment, None, as_of=appointment.period.valid_from
+            )
             uow.commit()
-            return _view(appointment, audit)
+            return _view(
+                appointment,
+                audit,
+                warnings=warnings,
+                warning_messages=warning_messages,
+                store_admin_granted=store_admin_granted,
+            )

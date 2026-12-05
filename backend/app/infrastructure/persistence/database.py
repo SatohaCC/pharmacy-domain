@@ -467,6 +467,53 @@ tenant_store_view_options_table = Table(
     Column("updated_at", Text, nullable=False),
 )
 
+tenant_statutory_posts_table = Table(
+    "tenant_statutory_posts",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("post_type", Text, nullable=False),
+    Column("scope_type", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("user_id", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("appointed_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("appointed_at", Text, nullable=False),
+    Column("ended_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("ended_at", Text, nullable=True),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_tenant_statutory_posts_user",
+    ),
+    CheckConstraint("scope_type IN ('corporation', 'store')"),
+    CheckConstraint(
+        "(scope_type = 'corporation' AND store_id IS NULL) OR "
+        "(scope_type = 'store' AND store_id IS NOT NULL)"
+    ),
+    CheckConstraint("valid_to IS NULL OR valid_from <= valid_to"),
+    Index("idx_tenant_statutory_posts_tenant", "tenant_id", "post_type", "ended_at"),
+)
+Index(
+    "uq_tenant_statutory_posts_active_corp",
+    tenant_statutory_posts_table.c.tenant_id,
+    tenant_statutory_posts_table.c.post_type,
+    unique=True,
+    sqlite_where=sa.text("ended_at IS NULL AND store_id IS NULL"),
+    postgresql_where=sa.text("ended_at IS NULL AND store_id IS NULL"),
+)
+Index(
+    "uq_tenant_statutory_posts_active_store",
+    tenant_statutory_posts_table.c.tenant_id,
+    tenant_statutory_posts_table.c.post_type,
+    tenant_statutory_posts_table.c.store_id,
+    unique=True,
+    sqlite_where=sa.text("ended_at IS NULL AND store_id IS NOT NULL"),
+    postgresql_where=sa.text("ended_at IS NULL AND store_id IS NOT NULL"),
+)
+
 auth_refresh_sessions_table = Table(
     "auth_refresh_sessions",
     metadata,

@@ -34,6 +34,7 @@ from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.primitives import StaffContact, StaffNamePart
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
     OperationPermission,
     PermissionAuditLog,
@@ -574,6 +575,9 @@ class StaffService:
                         )
                     )
                 uow.refresh_sessions.revoke_all_for_user(user.id, now)
+                today = now.value.astimezone(JAPAN_TIME).date()
+                for post in uow.statutory_posts.list_active_for_staff(parsed_tenant_id, staff.id):
+                    uow.statutory_posts.save(post.end(actor_id=actor.id, at=now, end_date=today))
                 uow.staff.save(inactive)
                 uow.commit()
             return _view(inactive, user)

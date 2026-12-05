@@ -30,6 +30,7 @@ class StaffAppointmentRequest(BaseModel):
     tenure_to: date | None = None
     weekly_hours: Decimal = Field(ge=0, le=168)
     declaration: Literal["unreported", "declared", "confirmed"] | None = None
+    grant_store_admin: bool = False
 
     def to_input(self) -> StaffAppointmentInput:
         """アプリケーション入力へ変換する。"""
@@ -41,6 +42,7 @@ class StaffAppointmentRequest(BaseModel):
             self.tenure_to,
             self.weekly_hours,
             self.declaration,
+            grant_store_admin=self.grant_store_admin,
         )
 
 

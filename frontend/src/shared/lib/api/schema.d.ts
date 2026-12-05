@@ -4538,6 +4538,170 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/statutory-posts": {
+    get: {
+      parameters: {
+        query: {
+          include_history?: boolean;
+          post_type?: components["schemas"]["StatutoryPostTypeLiteral"] | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StatutoryPostAssignmentView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/statutory-posts/{post_type}": {
+    put: {
+      parameters: {
+        path: {
+          post_type: "security_officer";
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AssignStatutoryPostRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StatutoryPostAssignmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    delete: {
+      parameters: {
+        query: {
+          store_id?: string | null;
+        };
+        path: {
+          post_type: "security_officer";
+        };
+      };
+      responses: {
+        204: {
+          content?: never;
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/statutory-posts/security-officer": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StatutoryPostAssignmentView"] | null;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores": {
     get: {
       responses: {
@@ -5025,6 +5189,11 @@ export interface components {
       id: string;
       name: string;
     };
+    AssignStatutoryPostRequest: {
+      staff_id: string;
+      store_id?: string | null;
+      valid_from?: string | null;
+    };
     AuditActionLiteral: "grant" | "revoke";
     AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "corporation_viewer" | "store_admin";
     AuthLoginRequest: {
@@ -5423,6 +5592,7 @@ export interface components {
       status: "not_applicable" | "compliant" | "non_compliant";
       store_id: string;
     };
+    ManagingPharmacistRequirementWarning: "pharmacy_experience" | "weekly_hours" | "continuous_tenure";
     NarcoticsRetailLicenseCheck: {
       allowed: boolean;
       as_of: string;
@@ -5573,6 +5743,7 @@ export interface components {
     };
     StaffAppointmentInput: {
       declaration: "unreported" | "declared" | "confirmed" | null;
+      grant_store_admin?: boolean;
       store_id: string;
       tenure_from: string;
       tenure_to: string | null;
@@ -5582,6 +5753,7 @@ export interface components {
     };
     StaffAppointmentRequest: {
       declaration?: "unreported" | "declared" | "confirmed" | null;
+      grant_store_admin?: boolean;
       store_id: string;
       tenure_from: string;
       tenure_to?: string | null;
@@ -5594,6 +5766,9 @@ export interface components {
       id: string;
       recorded_at: string;
       recorded_by: string | null;
+      requirement_warning_messages?: Array<string>;
+      requirement_warnings?: Array<components["schemas"]["ManagingPharmacistRequirementWarning"]>;
+      store_admin_granted?: boolean;
     };
     StaffAssignmentRequest: {
       category: "regular" | "support" | "other";
@@ -5688,6 +5863,25 @@ export interface components {
       user_id: string;
       valid_until?: string | null;
     };
+    StatutoryPostAssignmentView: {
+      active: boolean;
+      appointed_at: string;
+      appointed_by: string;
+      ended_at: string | null;
+      ended_by: string | null;
+      family_name: string | null;
+      given_name: string | null;
+      id: string;
+      post_type: components["schemas"]["StatutoryPostTypeLiteral"];
+      scope_type: components["schemas"]["StatutoryPostScopeLiteral"];
+      staff_id: string;
+      store_id: string | null;
+      user_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    };
+    StatutoryPostScopeLiteral: "corporation" | "store";
+    StatutoryPostTypeLiteral: "security_officer";
     StoreAccessModeLiteral: "full" | "read_only" | "denied";
     StoreBasicOperationsRequest: {
       contact?: components["schemas"]["StoreContactData-Input"] | null;

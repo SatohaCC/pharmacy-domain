@@ -582,6 +582,16 @@ def test_staff_appointment_remains_effective_across_license_renewal(staff_db: Pa
         assert {item["id"] for item in candidates.json()} == {a, b}
         staff = client.post("/api/tenant/staff", json=_REGISTRATION)
         assert staff.status_code == 201, staff.text
+        qual = client.post(
+            f"/api/tenant/staff/{staff.json()['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-TEST-1",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+            },
+        )
+        assert qual.status_code == 201, qual.text
         url = f"/api/tenant/staff/{staff.json()['id']}/appointments"
         data = {
             "store_id": a,
@@ -653,6 +663,16 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
         assert _login(client, "corp-a") == 200
         person = client.post("/api/tenant/staff", json=_REGISTRATION)
         assert person.status_code == 201, person.text
+        qual = client.post(
+            f"/api/tenant/staff/{person.json()['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-TEST-2",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+            },
+        )
+        assert qual.status_code == 201, qual.text
         path = f"/api/tenant/staff/{person.json()['id']}/appointments"
         data = {
             "store_id": original,
@@ -798,6 +818,16 @@ def test_managing_pharmacist_assessment_uses_notification_and_effective_records(
         person = client.post("/api/tenant/staff", json=_REGISTRATION)
         assert person.status_code == 201, person.text
         staff = f"/api/tenant/staff/{person.json()['id']}"
+        ph_qual = client.post(
+            f"{staff}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-TEST-3",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+            },
+        )
+        assert ph_qual.status_code == 201, ph_qual.text
         assessment = f"{staff}/appointments/assessment"
         params = {"store_id": store, "as_of": "2025-04-01", "notification_status": "notified"}
         unavailable = client.get(

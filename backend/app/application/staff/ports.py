@@ -6,7 +6,7 @@ from typing import Protocol, Self
 from app.application.auth.ports import AuthUnitOfWork
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.tenant_access.ports import TenantAccessRepository
-from app.domain.auth.identifiers import UserId
+from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -16,6 +16,11 @@ from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.qualifications import StaffQualification
 from app.domain.staff.relations import StaffRelation
+from app.domain.staff.statutory_posts import (
+    StatutoryPostAssignment,
+    StatutoryPostScope,
+    StatutoryPostType,
+)
 from app.domain.store.identifiers import StoreId
 
 
@@ -31,6 +36,35 @@ class StaffRepository(Protocol):
     def save(self, staff: Staff) -> None: ...
 
 
+class StatutoryPostRepository(Protocol):
+    """汎用の法定・責任者ポスト就任の永続化抽象。"""
+
+    def list_for_tenant(
+        self,
+        tenant_id: TenantId,
+        *,
+        post_type: StatutoryPostType | None = None,
+        include_history: bool = False,
+    ) -> tuple[StatutoryPostAssignment, ...]: ...
+
+    def get_active(
+        self,
+        tenant_id: TenantId,
+        post_type: StatutoryPostType,
+        *,
+        scope_type: StatutoryPostScope,
+        store_id: StoreId | None = None,
+    ) -> StatutoryPostAssignment | None: ...
+
+    def list_active_for_staff(
+        self, tenant_id: TenantId, staff_id: StaffId
+    ) -> tuple[StatutoryPostAssignment, ...]: ...
+
+    def add(self, assignment: StatutoryPostAssignment) -> None: ...
+
+    def save(self, assignment: StatutoryPostAssignment) -> None: ...
+
+
 class StaffUnitOfWork(AuthUnitOfWork, Protocol):
     """認証とスタッフ・アクセス権限を同一トランザクションで扱う。"""
 
@@ -39,6 +73,9 @@ class StaffUnitOfWork(AuthUnitOfWork, Protocol):
 
     @property
     def tenant_access(self) -> TenantAccessRepository: ...
+
+    @property
+    def statutory_posts(self) -> StatutoryPostRepository: ...
 
     def __enter__(self) -> Self: ...
 
