@@ -13,7 +13,8 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
-    "incremental": false,
+    "incremental": true,
+    "tsBuildInfoFile": "../.cache/tsconfig.frontend.tsbuildinfo",
     "plugins": [
       {
         "name": "next"
