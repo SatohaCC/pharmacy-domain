@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { fetchCorporationAt } from "@/features/corporations/api";
+import { CorporationUserRegistration } from "@/features/corporations/CorporationUserRegistration";
 import { formatCorporationOptionLabel } from "@/features/corporations/formatCorporationLabel";
 import { fetchVendorTenantUsers } from "@/features/staff/api";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
@@ -319,6 +320,12 @@ export function StoreDetailTabs({
                 onRetry={storeUsers.refetch}
               >
                 <div {...stylex.props(s.form)}>
+                  <CorporationUserRegistration
+                    key={operator.id}
+                    corporationId={operator.id}
+                    corporationName={operator.name}
+                    onUserCreated={() => storeUsers.refetch()}
+                  />
                   <p>この店舗に所属・権限を持つユーザーから詳細画面へ遷移できます。</p>
                   {storeUsers.data && storeUsers.data.length === 0 && (
                     <p>この店舗に紐づくユーザーは登録されていません。</p>
