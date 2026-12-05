@@ -243,11 +243,11 @@ def verify_csrf_origin(request: Request) -> None:
     )
 
 
-def get_current_auth_principal(
+def get_current_auth_principal_unrestricted(
     request: Request,
     verifier: Annotated[AuthTokenVerifierPort, Depends(get_auth_token_verifier)],
 ) -> AuthPrincipal:
-    """HttpOnly Cookie のアクセストークンを検証して認証主体を返す。"""
+    """HttpOnly Cookie のアクセストークンを検証して認証主体を返す（初回PW未変更ユーザーも許容）。"""
     raw_token = request.cookies.get(AUTH_ACCESS_COOKIE_NAME)
     if not raw_token:
         raise ApplicationAuthenticationError(
@@ -255,6 +255,18 @@ def get_current_auth_principal(
             code="UNAUTHORIZED",
         )
     return verifier.verify_access_token(raw_token)
+
+
+def get_current_auth_principal(
+    principal: Annotated[AuthPrincipal, Depends(get_current_auth_principal_unrestricted)],
+) -> AuthPrincipal:
+    """初回パスワード変更が完了済みの認証主体であることを検証して返す。"""
+    if principal.must_change_password:
+        raise ApplicationAuthorizationError(
+            "初回ログイン時のパスワード変更が完了するまでこの操作は実行できません。",
+            code="PASSWORD_CHANGE_REQUIRED",
+        )
+    return principal
 
 
 def require_any_role(

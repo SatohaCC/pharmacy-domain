@@ -22,7 +22,13 @@ export function VendorUsersContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
   const currentUserQuery = useCurrentAuthUser();
-  const isAdmin = Boolean(currentUserQuery.data?.roles.includes("vendor_admin"));
+  const requiresPasswordChange = Boolean(
+    currentUserQuery.data?.affiliation_type === "vendor" &&
+      currentUserQuery.data.must_change_password,
+  );
+  const isAdmin = Boolean(
+    currentUserQuery.data?.roles.includes("vendor_admin") && !requiresPasswordChange,
+  );
   const usersQuery = useVendorUsers(isAdmin);
   const createUserMutation = useCreateVendorUser();
   const logoutMutation = useAuthLogout(() => {
@@ -51,6 +57,10 @@ export function VendorUsersContainer() {
     }
     if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
       router.replace("/vendor/login");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Fvendor%2Fusers");
     }
   }, [
     clearAuthCache,
@@ -58,6 +68,7 @@ export function VendorUsersContainer() {
     currentUserQuery.isLoading,
     hasSessionAuthError,
     isNonVendorUser,
+    requiresPasswordChange,
     router,
   ]);
 
@@ -65,7 +76,8 @@ export function VendorUsersContainer() {
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
-    isNonVendorUser
+    isNonVendorUser ||
+    requiresPasswordChange
   ) {
     return (
       <div {...stylex.props(s.loadingBox)}>

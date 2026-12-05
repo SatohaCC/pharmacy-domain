@@ -41,15 +41,27 @@ class CareScenario:
 
 
 def _login(client: TestClient, tenant: str, user: str = "admin") -> None:
-    response = client.post(
-        "/api/auth/login",
-        json={
-            "scope_type": "tenant",
-            "tenant_id": tenant,
-            "login_id": user,
-            "password": _PASSWORD,
-        },
-    )
+    for pw in (_PASSWORD, f"{_PASSWORD}Changed1"):
+        response = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": tenant,
+                "login_id": user,
+                "password": pw,
+            },
+        )
+        if response.status_code == 200:
+            if response.json()["user"].get("must_change_password"):
+                changed = client.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": pw,
+                        "new_password": f"{_PASSWORD}Changed1",
+                    },
+                )
+                assert changed.status_code == 200, changed.text
+            return
     assert response.status_code == 200, response.text
 
 

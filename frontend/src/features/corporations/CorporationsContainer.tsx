@@ -19,7 +19,12 @@ export function CorporationsContainer() {
   const currentUserQuery = useCurrentAuthUser();
   const [filter, setFilter] = useState<CorporationListFilter>({});
 
-  const isVendorUser = currentUserQuery.data?.affiliation_type === "vendor";
+  const requiresPasswordChange = Boolean(
+    currentUserQuery.data?.affiliation_type === "vendor" &&
+      currentUserQuery.data.must_change_password,
+  );
+  const isVendorUser =
+    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
   const corporationsQuery = useCorporations(filter, Boolean(isVendorUser));
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");
@@ -43,6 +48,10 @@ export function CorporationsContainer() {
     }
     if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
       router.replace("/vendor/login");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Fvendor%2Fcorporations");
     }
   }, [
     clearAuthCache,
@@ -50,6 +59,7 @@ export function CorporationsContainer() {
     currentUserQuery.isLoading,
     hasSessionAuthError,
     isNonVendorUser,
+    requiresPasswordChange,
     router,
   ]);
 
@@ -57,7 +67,8 @@ export function CorporationsContainer() {
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
-    isNonVendorUser
+    isNonVendorUser ||
+    requiresPasswordChange
   ) {
     return (
       <div {...stylex.props(s.loadingBox)}>

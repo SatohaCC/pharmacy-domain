@@ -5,6 +5,7 @@ from app.application.auth.contracts import (
     AuthSessionView,
     AuthUserListResult,
     AuthUserView,
+    ChangePasswordInput,
     CreateVendorUserInput,
 )
 from app.presentation.dto.auth import (
@@ -12,6 +13,7 @@ from app.presentation.dto.auth import (
     AuthSessionResponse,
     AuthUserListResponse,
     AuthUserResponse,
+    ChangePasswordRequest,
     CreateVendorUserV2Request,
 )
 
@@ -58,6 +60,15 @@ def to_auth_user_response(view: AuthUserView) -> AuthUserResponse:
         created_at=view.created_at,
         updated_at=view.updated_at,
         valid_until=view.valid_until,
+        must_change_password=view.must_change_password,
+    )
+
+
+def to_change_password_input(payload: ChangePasswordRequest) -> ChangePasswordInput:
+    """パスワード変更 DTO をユースケース入力へ変換する。"""
+    return ChangePasswordInput(
+        current_password=payload.current_password.get_secret_value(),
+        new_password=payload.new_password.get_secret_value(),
     )
 
 

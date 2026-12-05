@@ -138,6 +138,7 @@ class VerifiedTokenClaims:
     family_id: str | None
     issued_at: datetime
     expires_at: datetime
+    token_version: int = 0
 
 
 class JwtTokenIssuer(Protocol):
@@ -151,6 +152,7 @@ class JwtTokenIssuer(Protocol):
         roles: Sequence[RoleName],
         token_id: str,
         now: datetime,
+        token_version: int = 0,
     ) -> str:
         """有効期限 30 分のアクセストークンを発行する。"""
         ...

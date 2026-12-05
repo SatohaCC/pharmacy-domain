@@ -206,6 +206,21 @@ _ERROR_SPECS: dict[str, ErrorPresentationSpec] = {
         how_to_fix="別の有効な法人管理者を指定してから、このアカウントの利用終了日を設定してください。",
         actions=_CONFLICT_ACTIONS,
     ),
+    "PASSWORD_CHANGE_REQUIRED": ErrorPresentationSpec(
+        title="初回パスワードの変更が必要です",
+        how_to_fix="新しいパスワードを設定してから、操作をやり直してください。",
+        actions=_FORBIDDEN_ACTIONS,
+    ),
+    "INVALID_CURRENT_PASSWORD": ErrorPresentationSpec(
+        title="現在のパスワードを確認できませんでした",
+        how_to_fix="入力した現在のパスワードをご確認のうえ、もう一度お試しください。",
+        actions=_INPUT_ACTIONS,
+    ),
+    "PASSWORD_REUSE_NOT_ALLOWED": ErrorPresentationSpec(
+        title="新しいパスワードを変更してください",
+        how_to_fix="現在のパスワードとは異なる新しいパスワードを入力してください。",
+        actions=_INPUT_ACTIONS,
+    ),
 }
 
 _HTTP_STATUS_TITLES: dict[int, str] = {

@@ -23,6 +23,7 @@ import {
   type JobTitle,
   type JobTitleDefaultOperation,
   registerStaff,
+  resetStaffPassword,
   type Staff,
   type StaffProfile,
   type StaffRegistration,
@@ -291,7 +292,10 @@ function StaffRow({
       ["auth", "access", "audit-logs", tenantId],
     ],
   });
-  const busy = update.isPending || deactivate.isPending;
+  const resetPassword = useAppMutation({
+    mutationFn: (password: string) => resetStaffPassword(staff.id, password),
+  });
+  const busy = update.isPending || deactivate.isPending || resetPassword.isPending;
   const fullName = `${staff.family_name} ${staff.given_name}`;
   return (
     <li>
@@ -328,6 +332,47 @@ function StaffRow({
             )}
           </div>
         </form>
+        {staff.active && staff.user_id !== currentUserId && (
+          <details>
+            <summary {...stylex.props(s.summary)}>パスワード再設定</summary>
+            <form
+              aria-label={`${fullName}のパスワード再設定`}
+              {...stylex.props(s.form)}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const formEl = event.currentTarget;
+                const nextPassword = value(new FormData(formEl), "reset_password");
+                resetPassword.mutate(nextPassword, {
+                  onSuccess: () => formEl.reset(),
+                });
+              }}
+            >
+              {resetPassword.errorMessage && (
+                <Alert tone="error">{resetPassword.errorMessage}</Alert>
+              )}
+              {resetPassword.data && (
+                <Alert tone="success">
+                  仮パスワードを再設定しました。次回ログイン時に本人の変更が必要になります。
+                </Alert>
+              )}
+              <TextField
+                name="reset_password"
+                label="新しい仮パスワード"
+                type="password"
+                style={formFieldWidths.name}
+                autoComplete="new-password"
+                maxLength={128}
+                description="13文字以上128文字以下。設定後、対象アカウントの既存セッションは失効します。"
+                required
+              />
+              <div>
+                <Button type="submit" variant="outlined" disabled={busy}>
+                  仮パスワードを再設定
+                </Button>
+              </div>
+            </form>
+          </details>
+        )}
       </details>
     </li>
   );
@@ -424,11 +469,16 @@ export function StaffWorkspace() {
     session.isAuthError ||
     Boolean(user && user.affiliation_type !== "tenant") ||
     (!session.isLoading && !session.error && !user);
+  const requiresPasswordChange = Boolean(
+    user && user.affiliation_type === "tenant" && user.must_change_password,
+  );
 
   const myAccess = useAppQuery({
     queryKey: ["auth", "access", "me", user?.id ?? ""],
     queryFn: ({ signal }) => fetchMyAccess(signal),
-    enabled: Boolean(user && user.affiliation_type === "tenant" && user.tenant_id),
+    enabled: Boolean(
+      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+    ),
     retry: false,
   });
 
@@ -443,11 +493,16 @@ export function StaffWorkspace() {
     }
     if (requiresTenantLogin) {
       router.replace("/login?next=%2Ftenant%2Fstaff");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace("/change-password?next=%2Ftenant%2Fstaff");
     }
   }, [
     clearAuthCache,
     isLoggingOut,
     logout.isPending,
+    requiresPasswordChange,
     requiresTenantLogin,
     router,
     session.isAuthError,
@@ -477,6 +532,8 @@ export function StaffWorkspace() {
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
       {requiresTenantLogin ? (
         <p role="status">ログイン画面に移動中…</p>
+      ) : requiresPasswordChange ? (
+        <p role="status">パスワード変更画面に移動中…</p>
       ) : user ? (
         !user.tenant_id ? (
           <Alert tone="info">スタッフ・権限管理には法人所属が必要です。</Alert>

@@ -1,6 +1,6 @@
 """共通認証・スコープ付きロールの公開入出力契約および Inbound Port 定義。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal, Protocol
 
@@ -29,6 +29,7 @@ class AuthUserView:
     updated_at: datetime
     login_id: str | None = None
     valid_until: date | None = None
+    must_change_password: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,7 @@ class AuthPrincipal:
     tenant_id: str | None
     roles: tuple[RoleNameLiteral, ...]
     login_id: str | None = None
+    must_change_password: bool = False
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -102,6 +104,14 @@ class CreateVendorUserInput:
     valid_until: date | None = None
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class ChangePasswordInput:
+    """認証済みユーザー自身によるパスワード変更コマンド入力。"""
+
+    current_password: str = field(repr=False)
+    new_password: str = field(repr=False)
+
+
 @dataclass(frozen=True, slots=True)
 class AuthUserListResult:
     """認証ユーザー一覧取得結果。"""
@@ -127,6 +137,10 @@ class AuthCommandPort(Protocol):
 
     def logout(self, input_data: LogoutAuthSessionInput) -> None:
         """リフレッシュセッションファミリーを即時失効させる。"""
+        ...
+
+    def change_password(self, user_id: str, input_data: ChangePasswordInput) -> AuthSessionView:
+        """現在のパスワードを検証して新しいパスワードへ変更し、新しいセッションを発行する。"""
         ...
 
 

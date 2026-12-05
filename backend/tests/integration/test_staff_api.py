@@ -103,15 +103,28 @@ def staff_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _login(client: TestClient, tenant: str, login_id: str = "admin") -> int:
-    return client.post(
-        "/api/auth/login",
-        json={
-            "scope_type": "tenant",
-            "tenant_id": tenant,
-            "login_id": login_id,
-            "password": _PASSWORD,
-        },
-    ).status_code
+    for pw in (_PASSWORD, f"{_PASSWORD}Changed1"):
+        res = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": tenant,
+                "login_id": login_id,
+                "password": pw,
+            },
+        )
+        if res.status_code == 200:
+            if res.json()["user"].get("must_change_password"):
+                changed = client.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": pw,
+                        "new_password": f"{_PASSWORD}Changed1",
+                    },
+                )
+                assert changed.status_code == 200, changed.text
+            return 200
+    return res.status_code
 
 
 def test_staff_lifecycle_and_tenant_boundary(staff_db: Path) -> None:
@@ -1047,3 +1060,75 @@ def test_last_corporation_admin_cannot_be_expired_and_pre_expiry_sessions_stay_r
         )
         assert last_self_expire.status_code == 409
         assert last_self_expire.json()["code"] == "LAST_CORPORATION_ADMIN_PROTECTED"
+
+
+def test_admin_reset_password_sets_force_change_and_revokes_sessions(staff_db: Path) -> None:
+    """管理者によるパスワード再設定で既存セッションが失効し、次回ログイン時変更強制になる。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as admin, TestClient(app, headers=_HEADERS) as staff:
+        assert _login(admin, "corp-a") == 200
+        created = admin.post("/api/tenant/staff", json=_REGISTRATION).json()
+        staff_id = created["id"]
+
+        # 対象スタッフが初期パスワードを変更して通常セッションを得る
+        assert _login(staff, "corp-a", "staff-001") == 200
+        assert staff.get("/api/auth/me").json()["must_change_password"] is False
+        pre_reset_access = staff.cookies.get("auth_access_token")
+        assert pre_reset_access
+
+        # 管理者がスタッフの仮パスワードを再設定
+        reset_res = admin.post(
+            f"/api/tenant/staff/{staff_id}/reset-password",
+            json={"password": "ResetTempPass123!"},
+        )
+        assert reset_res.status_code == 200, reset_res.text
+
+        # 既存リフレッシュ・アクセストークンは即座に失効する
+        assert staff.post("/api/auth/refresh").status_code == 401
+        stale_me = staff.get("/api/auth/me")
+        assert stale_me.status_code == 401
+        assert stale_me.json()["code"] == "AUTH_TOKEN_INVALID"
+
+        # 仮パスワードでログインすると must_change_password=True となり保護APIが拒否される
+        relogin = staff.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": "corp-a",
+                "login_id": "staff-001",
+                "password": "ResetTempPass123!",
+            },
+        )
+        assert relogin.status_code == 200
+        assert relogin.json()["user"]["must_change_password"] is True
+        assert staff.get("/api/tenant/stores").status_code == 403
+
+        # パスワード変更後に回復
+        assert (
+            staff.post(
+                "/api/auth/change-password",
+                json={
+                    "current_password": "ResetTempPass123!",
+                    "new_password": "StaffOwnFinal123!",
+                },
+            ).status_code
+            == 200
+        )
+        assert staff.get("/api/tenant/stores").status_code == 200
+
+        # 再設定前の旧アクセストークンは強制パスワード変更完了後も復活しない
+        with TestClient(app, headers=_HEADERS) as stale_staff:
+            stale_staff.cookies.set("auth_access_token", pre_reset_access)
+            revived = stale_staff.get("/api/auth/me")
+            assert revived.status_code == 401
+            assert revived.json()["code"] == "AUTH_TOKEN_INVALID"
+
+        # 利用停止済みスタッフへのパスワード再設定は 409
+        assert admin.post(f"/api/tenant/staff/{staff_id}/deactivate").status_code == 200
+        assert (
+            admin.post(
+                f"/api/tenant/staff/{staff_id}/reset-password",
+                json={"password": "AnotherReset123!"},
+            ).status_code
+            == 409
+        )

@@ -448,6 +448,18 @@ def test_vendor_users_api_roles_rbac_and_csrf(vendor_auth_db: Path) -> None:
         )
         assert staff_login.status_code == 200
         assert staff_login.json()["user"]["roles"] == ["vendor_member"]
+        assert staff_login.json()["user"]["must_change_password"] is True
+        assert (
+            client.post(
+                "/api/auth/change-password",
+                headers={"X-Requested-With": "XMLHttpRequest"},
+                json={
+                    "current_password": "StaffUser1234!",
+                    "new_password": "StaffUser1234!New",
+                },
+            ).status_code
+            == 200
+        )
 
         forbidden_list = client.get("/api/vendor/users")
         assert forbidden_list.status_code == 403
@@ -516,6 +528,16 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
             json={"email": "member@example.com", "password": "VendorMember123!"},
         )
         assert member_login.status_code == 200
+        assert (
+            member.post(
+                "/api/auth/change-password",
+                json={
+                    "current_password": "VendorMember123!",
+                    "new_password": "VendorMember123!New",
+                },
+            ).status_code
+            == 200
+        )
         issuer, issuer_login = (
             (vendor, login) if issuer_role == "vendor_admin" else (member, member_login)
         )
@@ -545,6 +567,13 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         )
         assert logged_in.status_code == 200
         assert logged_in.json()["user"]["roles"] == ["tenant_admin"]
+        assert (
+            tenant.post(
+                "/api/auth/change-password",
+                json={"current_password": password, "new_password": f"{password}New1"},
+            ).status_code
+            == 200
+        )
         assert tenant.get("/api/tenant/staff").json() == [created.json()]
         # TC-03: ベンダーセッションで /api/tenant/staff へアクセスすると 403 で保護データ非開示。
         assert issuer.get("/api/tenant/staff").status_code == 403
@@ -625,6 +654,16 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
                 json={"email": "member@example.com", "password": "VendorMember123!"},
             )
             assert login.status_code == 200
+            assert (
+                vendor.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": "VendorMember123!",
+                        "new_password": "VendorMember123!New",
+                    },
+                ).status_code
+                == 200
+            )
         actor_id = login.json()["user"]["id"]
         corporations = []
         for name in ("開設者A", "開設者B"):
@@ -993,3 +1032,118 @@ def test_account_valid_until_jst_boundary_and_refresh_revocation(
             )
             assert unblock.status_code == 200
             assert dev_b.post("/api/auth/refresh").status_code == 401
+
+
+def test_tc05_force_password_change_blocks_protected_apis_until_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-05: 初期発行直後は保護APIが 403 PASSWORD_CHANGE_REQUIRED となり、変更後に成功する。"""
+    from tests.integration.test_staff_api import seed_staff_admins
+
+    db_path = tmp_path / "auth_tc05.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    seed_staff_admins(str(db_path))
+
+    app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+
+    with TestClient(app, headers=csrf) as admin, TestClient(app, headers=csrf) as user_client:
+        assert (
+            admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "tenant_id": "corp-a",
+                    "login_id": "admin",
+                    "password": "TenantExample123!",
+                },
+            ).status_code
+            == 200
+        )
+        created = admin.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "初回",
+                "given_name": "太郎",
+                "login_id": "first-login-01",
+                "password": "InitialPass123!",
+                "admin_role": "corporation_admin",
+            },
+        )
+        assert created.status_code == 201, created.text
+
+        # Act: 初期パスワードでログイン
+        login_res = user_client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "first-login-01",
+                "password": "InitialPass123!",
+            },
+        )
+        assert login_res.status_code == 200, login_res.text
+        assert login_res.json()["user"]["must_change_password"] is True
+
+        # Assert: /api/auth/me と /api/auth/refresh は許可されるが、保護 API は 403
+        me_res = user_client.get("/api/auth/me")
+        assert me_res.status_code == 200
+        assert me_res.json()["must_change_password"] is True
+
+        blocked = user_client.get("/api/tenant/staff")
+        assert blocked.status_code == 403
+        assert blocked.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
+
+        old_access = user_client.cookies.get("auth_access_token")
+        old_refresh = user_client.cookies.get("auth_refresh_token")
+        assert old_access
+        assert old_refresh
+
+        # Act: 誤った現在パスワードと同一パスワードは 422 で拒否される
+        wrong_cur = user_client.post(
+            "/api/auth/change-password",
+            json={"current_password": "WrongPassword123!", "new_password": "NewSecurePass123!"},
+        )
+        assert wrong_cur.status_code == 422
+        assert wrong_cur.json()["code"] == "INVALID_CURRENT_PASSWORD"
+
+        same_pw = user_client.post(
+            "/api/auth/change-password",
+            json={"current_password": "InitialPass123!", "new_password": "InitialPass123!"},
+        )
+        assert same_pw.status_code == 422
+        assert same_pw.json()["code"] == "PASSWORD_REUSE_NOT_ALLOWED"
+
+        # Act: 正しい変更実行
+        changed = user_client.post(
+            "/api/auth/change-password",
+            json={"current_password": "InitialPass123!", "new_password": "NewSecurePass123!"},
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["user"]["must_change_password"] is False
+
+        # Assert: 保護 API が成功し、旧リフレッシュトークンは失効している
+        assert user_client.get("/api/tenant/staff").status_code == 200
+        assert (
+            user_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPA1",
+                    "login_id": "first-login-01",
+                    "password": "InitialPass123!",
+                },
+            ).status_code
+            == 401
+        )
+        with TestClient(app, headers=csrf) as stale_client:
+            stale_client.cookies.set("auth_access_token", old_access)
+            stale_me = stale_client.get("/api/auth/me")
+            assert stale_me.status_code == 401
+            assert stale_me.json()["code"] == "AUTH_TOKEN_INVALID"
+            stale_staff = stale_client.get("/api/tenant/staff")
+            assert stale_staff.status_code == 401
+            assert stale_staff.json()["code"] == "AUTH_TOKEN_INVALID"
+            stale_client.cookies.set("auth_refresh_token", old_refresh)
+            assert stale_client.post("/api/auth/refresh").status_code == 401

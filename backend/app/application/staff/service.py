@@ -11,7 +11,12 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.staff.contracts import RegisterStaffInput, StaffProfileInput, StaffView
+from app.application.staff.contracts import (
+    RegisterStaffInput,
+    ResetStaffPasswordInput,
+    StaffProfileInput,
+    StaffView,
+)
 from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.application.tenant_access.service import ensure_default_job_titles
 from app.domain.auth.entities import RoleAssignment, User
@@ -238,6 +243,7 @@ class StaffService:
                     password_hash=password_hash,
                     now=now,
                     valid_until=data.profile.valid_until,
+                    must_change_password=True,
                 )
                 staff = Staff(
                     StaffId(self._ids.new_id()),
@@ -480,5 +486,31 @@ class StaffService:
                 uow.staff.save(inactive)
                 uow.commit()
             return _view(inactive, user)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def reset_password(
+        self, actor_id: str, tenant_id: str, staff_id: str, data: ResetStaffPasswordInput
+    ) -> StaffView:
+        """管理者権限で対象スタッフの仮パスワードを再設定し、既存セッションを失効させる。"""
+        try:
+            password_hash = self._hasher.hash(PlainPassword.parse(data.password))
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                actor = _require_admin(uow, actor_id, tenant_id, now)
+                staff, user = _require_staff(uow, tenant_id, staff_id)
+                if actor.id == user.id:
+                    raise ApplicationConflictError(
+                        "自分のパスワードはパスワード変更画面から変更してください。"
+                    )
+                if not staff.active:
+                    raise ApplicationConflictError(
+                        "利用停止中のスタッフのパスワードは再設定できません。"
+                    )
+                user.reset_password(password_hash, now)
+                uow.users.save(user)
+                uow.refresh_sessions.revoke_all_for_user(user.id, now)
+                uow.commit()
+            return _view(staff, user)
         except DomainError as exc:
             raise from_domain_error(exc) from exc

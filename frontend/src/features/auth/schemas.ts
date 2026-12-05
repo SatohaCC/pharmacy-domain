@@ -24,6 +24,7 @@ export const authUserSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   valid_until: z.string().nullable().optional(),
+  must_change_password: z.boolean().optional(),
 });
 export type AuthUser = z.infer<typeof authUserSchema>;
 
