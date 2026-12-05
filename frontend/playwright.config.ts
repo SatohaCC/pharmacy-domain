@@ -13,7 +13,23 @@ export default defineConfig({
   },
   projects: [
     {
+      // 空 DB での初期管理者発行と基本フローを最初に開始し、他ワーカーで standalone を並行実行する
+      name: "bootstrap",
+      testMatch: /(?:^|[/\\])auth-bootstrap\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      // DB 変更を伴わない検証は bootstrap の完了を待たずに並行実行する
+      name: "standalone",
+      testMatch: /(?:^|[/\\])(health|corporation-filters)\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      // 初期管理者発行後の各シナリオを独立データで並列実行する
       name: "chromium",
+      testMatch: /\.spec\.ts$/,
+      testIgnore: /(?:^|[/\\])(health|corporation-filters|auth-bootstrap)\.spec\.ts$/,
+      dependencies: ["bootstrap"],
       use: { ...devices["Desktop Chrome"] },
     },
   ],
