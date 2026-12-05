@@ -8,7 +8,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 
 - **バグ報告**: [bug_report.yml](../../../../.github/ISSUE_TEMPLATE/bug_report.yml) — 再現手順、期待する動作、実際の動作を記録する。
 - **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — 依頼全体の課題、実現したいこと、対象範囲、受入条件、根拠、未決事項を記録する。
-- **作業タスク**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — 個別にレビューする作業の範囲、成果物、完了条件と検証方法、必要な依存関係を記録する。サブ Issue に分ける場合は、対応する親 Issue や合意済みの要求を参照する。
+- **作業タスク**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — 解決したい問題、解決すること・対象範囲・成果物、Business 受入条件、System / Security 受入条件・テストケース案、依存関係・後続への影響を記録する。サブ Issue に分ける場合は、対応する親 Issue や合意済みの要求を参照する。
 
 ### ラベル運用
 
