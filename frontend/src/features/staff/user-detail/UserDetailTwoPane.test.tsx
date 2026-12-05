@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
@@ -284,5 +284,186 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(calledUrls.some((u) => u.includes("/qualifications"))).toBe(false);
     expect(calledUrls.some((u) => u.includes("/appointments"))).toBe(false);
     expect(calledUrls.some((u) => u.includes("/audit-logs"))).toBe(false);
+  });
+
+  it("法人管理者モードでは資格・任命・所属一覧を業務基準日 as_of 付きで取得する", async () => {
+    currentSearch = "from=users";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({
+          id: "corp-admin-1",
+          email: "ca@example.com",
+          login_id: "ca01",
+          display_name: "法人管理者",
+          affiliation_type: "tenant",
+          tenant_id: "corp-1",
+          roles: ["tenant_admin"],
+          status: "active",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({
+          user_id: "corp-admin-1",
+          staff_id: "staff-ca-1",
+          login_id: "ca01",
+          family_name: "法人",
+          given_name: "管理者",
+          active: true,
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          is_corporation_viewer: false,
+          managed_store_ids: [],
+          managed_stores: [],
+          job_title_id: null,
+          job_title_name: null,
+          permissions: [],
+        });
+      }
+      if (url.endsWith("/api/tenant/access/accounts/user-1")) {
+        return Response.json(sampleAccess);
+      }
+      if (url.endsWith("/api/tenant/staff/appointment-stores")) {
+        return Response.json(sampleStores);
+      }
+      if (
+        url.includes("/qualifications") ||
+        url.includes("/appointments") ||
+        url.includes("/relations")
+      ) {
+        return Response.json([]);
+      }
+      if (url.endsWith("/api/tenant/statutory-posts/security-officer")) {
+        return Response.json(null);
+      }
+      if (url.endsWith("/api/tenant/access/audit-logs")) {
+        return Response.json([]);
+      }
+      throw new Error(`Unexpected fetch in corporation_admin mode: ${url}`);
+    });
+
+    render(
+      <QueryProvider>
+        <TenantUserDetailContainer userId="user-1" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "鈴木 花子", level: 2 })).toBeInTheDocument();
+
+    await waitFor(() => {
+      const calledUrls = fetchSpy.mock.calls.map(([input]) =>
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      const qualUrl = calledUrls.find((u) => u.includes("/qualifications"));
+      const apptUrl = calledUrls.find((u) => u.includes("/appointments"));
+      const relUrl = calledUrls.find((u) => u.includes("/relations"));
+
+      expect(qualUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+      expect(apptUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+      expect(relUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
+    });
+  });
+
+  it("店舗権限ごとに異なる有効期間を保持し、未編集権限の有効期間を上書きせずに変更分のみ更新する", async () => {
+    const user = userEvent.setup();
+    const syncSpy = vi.spyOn(staffApi, "syncAccountPermissions").mockResolvedValue(sampleAccess);
+
+    const multiDateAccess: staffApi.TenantAccountAccess = {
+      ...sampleAccess,
+      permissions: [
+        {
+          id: "perm-read",
+          target_scope: "store",
+          store_id: "store-2",
+          store_name: "新宿支店",
+          operation: "medication_history_read",
+          conditions: {},
+          valid_from: "2026-04-01",
+          valid_to: null,
+          granted_by: "admin-1",
+          granted_at: "2026-04-01T00:00:00Z",
+        },
+        {
+          id: "perm-write",
+          target_scope: "store",
+          store_id: "store-2",
+          store_name: "新宿支店",
+          operation: "medication_history_write",
+          conditions: {},
+          valid_from: "2026-04-10",
+          valid_to: "2026-04-30",
+          granted_by: "admin-1",
+          granted_at: "2026-04-10T00:00:00Z",
+        },
+      ],
+    };
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email="suzuki@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId="store-2"
+        targetAccess={multiDateAccess}
+        availableStores={sampleStores}
+      />,
+    );
+
+    // 1. 日付未編集で保存しても各権限の元の有効期間がそのまま保持される
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+      scope_store_id: "store-2",
+      permissions: [
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_read",
+          valid_from: "2026-04-01",
+          valid_to: null,
+        },
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_write",
+          valid_from: "2026-04-10",
+          valid_to: "2026-04-30",
+        },
+      ],
+    });
+
+    // 2. 薬歴記載の終了日だけ変更して保存すると、薬歴閲覧の期間は保持されたまま薬歴記載のみ更新される
+    const writeEndInput = screen.getByLabelText("薬歴記載 終了日（任意）");
+    await user.clear(writeEndInput);
+    await user.type(writeEndInput, "2026-05-15");
+    await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
+
+    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+      scope_store_id: "store-2",
+      permissions: [
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_read",
+          valid_from: "2026-04-01",
+          valid_to: null,
+        },
+        {
+          target_scope: "store",
+          store_id: "store-2",
+          operation: "medication_history_write",
+          valid_from: "2026-04-10",
+          valid_to: "2026-05-15",
+        },
+      ],
+    });
   });
 });

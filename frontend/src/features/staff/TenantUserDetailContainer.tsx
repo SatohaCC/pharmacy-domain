@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -64,6 +65,7 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
     myAccess.data?.admin_tier === "corporation_admin" ||
     myAccess.data?.admin_tier === "corporation_viewer";
   const targetStaffId = targetAccess.data?.staff_id ?? "";
+  const [businessDate] = useState(() => formatBusinessDateInTokyo());
 
   const storesQuery = useAppQuery({
     queryKey: ["staff", "appointment-stores", user?.tenant_id ?? ""],
@@ -73,22 +75,22 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   });
 
   const qualificationsQuery = useAppQuery({
-    queryKey: ["staff", "qualifications", targetStaffId],
-    queryFn: ({ signal }) => fetchStaffQualifications(targetStaffId, undefined, signal),
+    queryKey: ["staff", "qualifications", targetStaffId, businessDate],
+    queryFn: ({ signal }) => fetchStaffQualifications(targetStaffId, businessDate, signal),
     enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
     retry: false,
   });
 
   const appointmentsQuery = useAppQuery({
-    queryKey: ["staff", "appointments", targetStaffId],
-    queryFn: ({ signal }) => fetchStaffAppointments(targetStaffId, undefined, signal),
+    queryKey: ["staff", "appointments", targetStaffId, businessDate],
+    queryFn: ({ signal }) => fetchStaffAppointments(targetStaffId, businessDate, signal),
     enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
     retry: false,
   });
 
   const relationsQuery = useAppQuery({
-    queryKey: ["staff", "relations", targetStaffId],
-    queryFn: ({ signal }) => fetchStaffRelations(targetStaffId, undefined, signal),
+    queryKey: ["staff", "relations", targetStaffId, businessDate],
+    queryFn: ({ signal }) => fetchStaffRelations(targetStaffId, businessDate, signal),
     enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
     retry: false,
   });

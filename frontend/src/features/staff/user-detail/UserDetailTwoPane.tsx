@@ -318,21 +318,35 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const [appointWeeklyHours, setAppointWeeklyHours] = useState("40");
   const [grantAdminWithAppointment, setGrantAdminWithAppointment] = useState(true);
 
-  // 店舗権限編集フォーム
+  // 店舗権限編集フォーム（権限ごとの有効期間を保持・変更分のみ更新）
   const [selectedOps, setSelectedOps] = useState<TenantOperation[]>([]);
-  const [permValidFrom, setPermValidFrom] = useState(todayIsoDate);
-  const [permValidTo, setPermValidTo] = useState("");
+  const [opDates, setOpDates] = useState<
+    Partial<Record<StoreScopedOperation, { valid_from: string; valid_to: string }>>
+  >({});
+  const [dirtyDateOps, setDirtyDateOps] = useState<Set<StoreScopedOperation>>(() => new Set());
 
   useEffect(() => {
     if (!selectedStoreId || !targetAccess) {
       setSelectedOps([]);
+      setOpDates({});
+      setDirtyDateOps(new Set());
       return;
     }
     const existing = targetAccess.permissions.filter((p) => p.store_id === selectedStoreId);
     setSelectedOps(existing.map((p) => p.operation));
-    const firstWithDates = existing[0];
-    setPermValidFrom(firstWithDates?.valid_from ?? todayIsoDate());
-    setPermValidTo(firstWithDates?.valid_to ?? "");
+    const nextDates: Partial<
+      Record<StoreScopedOperation, { valid_from: string; valid_to: string }>
+    > = {};
+    for (const perm of existing) {
+      if (perm.operation !== "personal_settings_manage") {
+        nextDates[perm.operation] = {
+          valid_from: perm.valid_from ?? "",
+          valid_to: perm.valid_to ?? "",
+        };
+      }
+    }
+    setOpDates(nextDates);
+    setDirtyDateOps(new Set());
   }, [selectedStoreId, targetAccess]);
 
   // 法人権限変更
@@ -464,13 +478,31 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
         (op): op is StoreScopedOperation =>
           op !== "personal_settings_manage" && (isCorpAdmin || op !== "store_settings_manage"),
       );
-      const nextStorePermissions: DirectPermissionInput[] = storeScopedOps.map((op) => ({
-        target_scope: "store",
-        store_id: selectedStore.store_id,
-        operation: op,
-        valid_from: permValidFrom || todayIsoDate(),
-        valid_to: permValidTo.trim() || null,
-      }));
+      const existingByOp = new Map(
+        targetAccess.permissions
+          .filter((p) => p.store_id === selectedStore.store_id)
+          .map((p) => [p.operation, p] as const),
+      );
+      const nextStorePermissions: DirectPermissionInput[] = storeScopedOps.map((op) => {
+        if (dirtyDateOps.has(op)) {
+          const edited = opDates[op];
+          return {
+            target_scope: "store",
+            store_id: selectedStore.store_id,
+            operation: op,
+            valid_from: edited?.valid_from.trim() || null,
+            valid_to: edited?.valid_to.trim() || null,
+          };
+        }
+        const existing = existingByOp.get(op);
+        return {
+          target_scope: "store",
+          store_id: selectedStore.store_id,
+          operation: op,
+          ...(existing?.valid_from !== undefined ? { valid_from: existing.valid_from } : {}),
+          ...(existing?.valid_to !== undefined ? { valid_to: existing.valid_to } : {}),
+        };
+      });
       await syncAccountPermissions(userId, {
         scope_store_id: selectedStore.store_id,
         permissions: nextStorePermissions,
@@ -731,40 +763,56 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                       isMutating ||
                       (op === "store_settings_manage" &&
                         (!isCorpAdmin || !selectedStore.isStoreAdmin));
+                    const range = opDates[op] ?? { valid_from: "", valid_to: "" };
                     return (
-                      <Checkbox
-                        key={op}
-                        label={STORE_OPERATION_LABELS[op]}
-                        checked={checked}
-                        disabled={opDisabled}
-                        onCheckedChange={(next) => {
-                          setSelectedOps((prev) =>
-                            next
-                              ? prev.includes(op)
-                                ? prev
-                                : [...prev, op]
-                              : prev.filter((item) => item !== op),
-                          );
-                        }}
-                      />
+                      <div key={op} {...stylex.props(s.sectionCard)}>
+                        <Checkbox
+                          label={STORE_OPERATION_LABELS[op]}
+                          checked={checked}
+                          disabled={opDisabled}
+                          onCheckedChange={(next) => {
+                            setSelectedOps((prev) =>
+                              next
+                                ? prev.includes(op)
+                                  ? prev
+                                  : [...prev, op]
+                                : prev.filter((item) => item !== op),
+                            );
+                          }}
+                        />
+                        {checked && (
+                          <div {...stylex.props(s.formRow)}>
+                            <TextField
+                              label={`${STORE_OPERATION_LABELS[op]} 開始日`}
+                              type="date"
+                              value={range.valid_from}
+                              disabled={opDisabled}
+                              onValueChange={(value) => {
+                                setOpDates((prev) => ({
+                                  ...prev,
+                                  [op]: { ...range, valid_from: value },
+                                }));
+                                setDirtyDateOps((prev) => new Set(prev).add(op));
+                              }}
+                            />
+                            <TextField
+                              label={`${STORE_OPERATION_LABELS[op]} 終了日（任意）`}
+                              type="date"
+                              value={range.valid_to}
+                              disabled={opDisabled}
+                              onValueChange={(value) => {
+                                setOpDates((prev) => ({
+                                  ...prev,
+                                  [op]: { ...range, valid_to: value },
+                                }));
+                                setDirtyDateOps((prev) => new Set(prev).add(op));
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
-                </div>
-                <div {...stylex.props(s.formRow)}>
-                  <TextField
-                    label="権限開始日"
-                    type="date"
-                    value={permValidFrom}
-                    onValueChange={setPermValidFrom}
-                    disabled={!canManageSelectedStore || isMutating}
-                  />
-                  <TextField
-                    label="権限終了日（任意）"
-                    type="date"
-                    value={permValidTo}
-                    onValueChange={setPermValidTo}
-                    disabled={!canManageSelectedStore || isMutating}
-                  />
                 </div>
                 {canManageSelectedStore && (
                   <div>
