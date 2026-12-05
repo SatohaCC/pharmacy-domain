@@ -28,10 +28,15 @@ def test_vendor_default_job_titles_crud_and_auto_apply_on_corporation_create(
         vendor_client = stack.enter_context(TestClient(app))
         _login_vendor(vendor_client)
 
-        # 初期状態は空
-        res_empty = vendor_client.get("/api/vendor/default-job-titles")
-        assert res_empty.status_code == 200
-        assert res_empty.json() == []
+        # 初期状態で標準4職種が登録されている
+        res_initial = vendor_client.get("/api/vendor/default-job-titles")
+        assert res_initial.status_code == 200
+        assert {item["name"] for item in res_initial.json()} == {
+            "事務",
+            "薬剤師",
+            "調剤アシスタント",
+            "栄養士",
+        }
 
         # デフォルト職種を作成
         res_create = vendor_client.post(
@@ -93,7 +98,10 @@ def test_vendor_default_job_titles_crud_and_auto_apply_on_corporation_create(
             headers=_HEADERS,
         )
         assert res_del.status_code == 204
-        assert vendor_client.get("/api/vendor/default-job-titles").json() == []
+        assert all(
+            item["id"] != created["id"]
+            for item in vendor_client.get("/api/vendor/default-job-titles").json()
+        )
 
         # 法人アカウントからは 403 になる
         res_admin = vendor_client.post(

@@ -29,6 +29,59 @@ def upgrade() -> None:
         sa.UniqueConstraint("name", name="uq_vendor_default_job_titles_name"),
     )
 
+    vendor_default_job_titles = sa.table(
+        "vendor_default_job_titles",
+        sa.column("id", sa.Text()),
+        sa.column("name", sa.Text()),
+        sa.column("system_key", sa.Text()),
+        sa.column("default_operations", sa.JSON()),
+        sa.column("created_at", sa.Text()),
+        sa.column("updated_at", sa.Text()),
+    )
+    seed_now = "2026-01-01T00:00:00+00:00"
+    op.bulk_insert(
+        vendor_default_job_titles,
+        [
+            {
+                "id": "default-job-title-clerk",
+                "name": "事務",
+                "system_key": "clerk",
+                "default_operations": ["medication_history_read"],
+                "created_at": seed_now,
+                "updated_at": seed_now,
+            },
+            {
+                "id": "default-job-title-pharmacist",
+                "name": "薬剤師",
+                "system_key": "pharmacist",
+                "default_operations": [
+                    "medication_history_read",
+                    "medication_history_write",
+                    "personal_settings_manage",
+                    "medication_history_confirm",
+                ],
+                "created_at": seed_now,
+                "updated_at": seed_now,
+            },
+            {
+                "id": "default-job-title-dispensing-assistant",
+                "name": "調剤アシスタント",
+                "system_key": "dispensing_assistant",
+                "default_operations": ["medication_history_read"],
+                "created_at": seed_now,
+                "updated_at": seed_now,
+            },
+            {
+                "id": "default-job-title-dietitian",
+                "name": "栄養士",
+                "system_key": "dietitian",
+                "default_operations": ["medication_history_read"],
+                "created_at": seed_now,
+                "updated_at": seed_now,
+            },
+        ],
+    )
+
 
 def downgrade() -> None:
     """vendor_default_job_titles テーブルを削除する。"""
