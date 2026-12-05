@@ -919,3 +919,131 @@ def test_fte_uses_confirmed_store_hours_and_replays_original_revision(
         assert client.post(fte, json=empty.json()["input"]).json() == empty.json()
         assert _login(client, "corp-b") == 200
         assert client.post(fte, json=report).status_code == 404
+
+
+def test_staff_valid_until_lifecycle_and_session_revocation(staff_db: Path) -> None:
+    """スタッフ登録・更新時の valid_until 保存・省略時保持・過去日更新による失効を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    today = datetime.now(JAPAN_TIME).date()
+    future_date = (today + timedelta(days=30)).isoformat()
+    past_date = (today - timedelta(days=1)).isoformat()
+
+    with TestClient(app, headers=_HEADERS) as admin, TestClient(app, headers=_HEADERS) as staff:
+        assert _login(admin, "corp-a") == 200
+
+        # Arrange & Act: 利用終了日付きでスタッフを登録
+        created = admin.post(
+            "/api/tenant/staff",
+            json={**_REGISTRATION, "valid_until": future_date},
+        )
+        assert created.status_code == 201, created.text
+        created_data = created.json()
+        assert created_data["valid_until"] == future_date
+        staff_id = created_data["id"]
+
+        listed = admin.get("/api/tenant/staff").json()
+        assert listed[0]["valid_until"] == future_date
+
+        # Act: valid_until を省略して基本情報だけ更新した場合、既存の valid_until が保持される
+        patched_omit = admin.patch(
+            f"/api/tenant/staff/{staff_id}",
+            json={**_PROFILE, "given_name": "次郎"},
+        )
+        assert patched_omit.status_code == 200, patched_omit.text
+        assert patched_omit.json()["given_name"] == "次郎"
+        assert patched_omit.json()["valid_until"] == future_date
+
+        # 対象スタッフでログインしておく
+        assert _login(staff, "corp-a", "staff-001") == 200
+        assert staff.get("/api/auth/me").status_code == 200
+
+        # Act: valid_until を過去日に変更すると既存セッションが即座に失効する
+        patched_past = admin.patch(
+            f"/api/tenant/staff/{staff_id}",
+            json={**_PROFILE, "given_name": "次郎", "valid_until": past_date},
+        )
+        assert patched_past.status_code == 200, patched_past.text
+        assert patched_past.json()["valid_until"] == past_date
+        assert staff.get("/api/auth/me").status_code == 401
+        assert staff.post("/api/auth/refresh").status_code == 401
+        assert _login(staff, "corp-a", "staff-001") == 401
+
+        # Act: valid_until を null で解除すると無期限になり再びログイン可能になる
+        patched_clear = admin.patch(
+            f"/api/tenant/staff/{staff_id}",
+            json={**_PROFILE, "given_name": "次郎", "valid_until": None},
+        )
+        assert patched_clear.status_code == 200, patched_clear.text
+        assert patched_clear.json()["valid_until"] is None
+        assert _login(staff, "corp-a", "staff-001") == 200
+
+
+def test_last_corporation_admin_cannot_be_expired_and_pre_expiry_sessions_stay_revoked(
+    staff_db: Path,
+) -> None:
+    """最後の有効な法人管理者の期限切れロックアウトを拒否し、解除後も旧セッションは復活しない。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    today = datetime.now(JAPAN_TIME).date()
+    past_date = (today - timedelta(days=1)).isoformat()
+
+    with (
+        TestClient(app, headers=_HEADERS) as primary_admin,
+        TestClient(app, headers=_HEADERS) as second_admin,
+    ):
+        assert _login(primary_admin, "corp-a") == 200
+
+        # 法人管理者として 1 人目のスタッフを登録し、自身を期限切れにできないことと
+        # 唯一の有効管理者になった際も期限切れにできないことを検証する
+        first_admin = primary_admin.post(
+            "/api/tenant/staff",
+            json={
+                **_REGISTRATION,
+                "login_id": "corp-admin-1",
+                "admin_role": "corporation_admin",
+            },
+        )
+        assert first_admin.status_code == 201, first_admin.text
+        first_id = first_admin.json()["id"]
+
+        # 本人が自分自身に過去日を設定することは拒否される
+        assert _login(second_admin, "corp-a", "corp-admin-1") == 200
+        self_expire = second_admin.patch(
+            f"/api/tenant/staff/{first_id}",
+            json={**_PROFILE, "valid_until": past_date},
+        )
+        assert self_expire.status_code == 409
+        assert self_expire.json()["code"] == "LAST_CORPORATION_ADMIN_PROTECTED"
+        assert second_admin.get("/api/auth/me").status_code == 200
+
+        # 他管理者が別管理者を期限切れにする操作は、他に有効な法人管理者がいる間は許可される
+        expire_first = primary_admin.patch(
+            f"/api/tenant/staff/{first_id}",
+            json={**_PROFILE, "valid_until": past_date},
+        )
+        assert expire_first.status_code == 200
+        assert second_admin.post("/api/auth/refresh").status_code == 401
+
+        # 期限切れ状態から valid_until=None へ解除しても、期限切れ前のトークンは復活しない
+        restore_first = primary_admin.patch(
+            f"/api/tenant/staff/{first_id}",
+            json={**_PROFILE, "valid_until": None},
+        )
+        assert restore_first.status_code == 200
+        assert second_admin.post("/api/auth/refresh").status_code == 401
+        assert _login(second_admin, "corp-a", "corp-admin-1") == 200
+
+        # seed 側 admin-corp-a を無効化して corp-admin-1 が最後の有効な法人管理者になった場合、
+        # 別経路で更新されても最後の1名は期限切れにできない
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(staff_db)) as db, db:
+            db.execute("UPDATE auth_users SET status = 'disabled' WHERE id = 'admin-corp-a'")
+
+        # 別の法人管理者 corp-admin-2 を一旦追加する代わりに、corp-admin-1 自身への更新は 409
+        last_self_expire = second_admin.patch(
+            f"/api/tenant/staff/{first_id}",
+            json={**_PROFILE, "valid_until": past_date},
+        )
+        assert last_self_expire.status_code == 409
+        assert last_self_expire.json()["code"] == "LAST_CORPORATION_ADMIN_PROTECTED"

@@ -1,7 +1,7 @@
 """共通認証コンテキストのエンティティと不変条件（1 ユーザー 1 所属 + スコープ付きロール）。"""
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta, timezone
 
 from app.domain.auth.exceptions import (
     InvalidCredentialsError,
@@ -32,6 +32,7 @@ from app.domain.foundation.primitives import AwareDatetime
 
 ACCESS_TOKEN_TTL_MINUTES = 30
 REFRESH_TOKEN_TTL_MINUTES = 480
+_JAPAN_TIME = timezone(timedelta(hours=9))
 
 
 @dataclass(slots=True)
@@ -48,6 +49,7 @@ class User:
     updated_at: AwareDatetime
     created_by: UserId | None = None
     login_id: UserLoginId | None = None
+    valid_until: date | None = None
 
     def __post_init__(self) -> None:
         if self.affiliation.scope_type == AffiliationType.VENDOR:
@@ -115,6 +117,7 @@ class User:
         display_name: UserDisplayName,
         password_hash: PasswordHash,
         now: AwareDatetime,
+        valid_until: date | None = None,
     ) -> User:
         """ベンダー管理者が新しいベンダー社員ユーザーを作成する。"""
         return cls(
@@ -127,6 +130,7 @@ class User:
             created_at=now,
             updated_at=now,
             created_by=actor_id,
+            valid_until=valid_until,
         )
 
     @classmethod
@@ -141,6 +145,7 @@ class User:
         display_name: UserDisplayName,
         password_hash: PasswordHash,
         now: AwareDatetime,
+        valid_until: date | None = None,
     ) -> User:
         """指定された薬局テナントに所属するユーザーを作成する（1 ユーザー 1 所属）。"""
         return cls(
@@ -154,15 +159,35 @@ class User:
             created_at=now,
             updated_at=now,
             created_by=actor_id,
+            valid_until=valid_until,
         )
 
-    def ensure_can_authenticate(self) -> None:
+    def is_expired_at(self, as_of: AwareDatetime) -> bool:
+        """指定時点（日本標準時の暦日基準）で利用終了日を過ぎているかを返す。"""
+        return self.would_be_expired_with(self.valid_until, as_of)
+
+    def would_be_expired_with(self, valid_until: date | None, as_of: AwareDatetime) -> bool:
+        """指定した利用終了日を適用した場合に as_of 時点で期限切れとなるかを返す。"""
+        if valid_until is None:
+            return False
+        return as_of.value.astimezone(_JAPAN_TIME).date() > valid_until
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool:
+        """指定時点でアカウントが有効かつ利用期限内であるかを返す。"""
+        return self.status == UserStatus.ACTIVE and not self.is_expired_at(as_of)
+
+    def ensure_can_authenticate(self, as_of: AwareDatetime | None = None) -> None:
         """アカウントが認証・トークン更新可能な有効状態であることを検証する。"""
-        if self.status != UserStatus.ACTIVE:
+        if self.status != UserStatus.ACTIVE or (as_of is not None and self.is_expired_at(as_of)):
             raise InvalidCredentialsError(
                 "認証情報が正しくありません。",
                 code="INVALID_CREDENTIALS",
             )
+
+    def set_valid_until(self, valid_until: date | None, at: AwareDatetime) -> None:
+        """アカウントの利用終了日を設定または解除する。"""
+        self.valid_until = valid_until
+        self.updated_at = at
 
     def disable(self, at: AwareDatetime) -> None:
         """アカウントを無効化する。"""

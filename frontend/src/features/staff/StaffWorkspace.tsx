@@ -48,6 +48,7 @@ function profile(form: FormData): StaffProfile {
     family_name: value(form, "family_name"),
     given_name: value(form, "given_name"),
     contact: value(form, "contact").trim() || null,
+    valid_until: value(form, "valid_until").trim() || null,
   };
 }
 
@@ -77,6 +78,14 @@ function ProfileFields({ staff }: { staff?: Staff }) {
         style={formFieldWidths.longText}
         defaultValue={staff?.contact ?? ""}
         maxLength={254}
+      />
+      <TextField
+        name="valid_until"
+        label="利用終了日（任意）"
+        type="date"
+        style={formFieldWidths.date}
+        defaultValue={staff?.valid_until ?? ""}
+        description="未設定の場合は無期限で利用できます。設定した日付の翌日からログインできなくなります。"
       />
     </>
   );
@@ -288,7 +297,8 @@ function StaffRow({
     <li>
       <details>
         <summary {...stylex.props(s.summary)}>
-          {fullName}（{staff.active ? "利用中" : "利用停止"}）
+          {fullName}（{staff.active ? "利用中" : "利用停止"}
+          {staff.valid_until ? `・利用終了日: ${staff.valid_until}` : ""}）
         </summary>
         <form
           aria-label={`${fullName}の基本情報`}

@@ -812,3 +812,184 @@ def test_tenant_login_with_corporation_key_and_client_cert_hook(
                 .one()["corporation_key"]
             )
             assert key == "CORPA1"
+
+
+def test_account_valid_until_jst_boundary_and_refresh_revocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TC-06: valid_until 当日境界の成功、翌日（期限切れ）での拒否とセッション失効を検証する。"""
+    from tests.integration.test_staff_api import seed_staff_admins
+
+    # Arrange: 5日後の JST 23:59:50 から開始（seed の valid_from より後）
+    target_date = datetime.now(JAPAN_TIME).date() + timedelta(days=5)
+    same_day_last_dt = datetime(
+        target_date.year, target_date.month, target_date.day, 23, 59, 50, tzinfo=JAPAN_TIME
+    ).astimezone(UTC)
+    next_day_first_dt = same_day_last_dt + timedelta(seconds=10)
+    current_now = [same_day_last_dt]
+    monkeypatch.setattr("app.infrastructure.clock.SystemClock.now", lambda _self: current_now[0])
+
+    db_path = tmp_path / "auth_valid_until_tc06.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    command.upgrade(Config(str(_ALEMBIC_INI)), "head")
+    seed_staff_admins(str(db_path))
+
+    app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+
+    with TestClient(app, headers=csrf) as admin, TestClient(app, headers=csrf) as staff_client:
+        admin_login = admin.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": "corp-a",
+                "login_id": "admin",
+                "password": "TenantExample123!",
+            },
+        )
+        assert admin_login.status_code == 200
+
+        created = admin.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "実習",
+                "given_name": "花子",
+                "login_id": "intern-tc06",
+                "password": "TenantExample123!",
+                "valid_until": target_date.isoformat(),
+            },
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["valid_until"] == target_date.isoformat()
+        user_id = created.json()["user_id"]
+
+        # Act & Assert: 当日（JST 23:59:50）はログイン・me・refresh がすべて成功する
+        login_ok = staff_client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "intern-tc06",
+                "password": "TenantExample123!",
+            },
+        )
+        assert login_ok.status_code == 200, login_ok.text
+        assert login_ok.json()["user"]["valid_until"] == target_date.isoformat()
+
+        me_ok = staff_client.get("/api/auth/me")
+        assert me_ok.status_code == 200
+        assert me_ok.json()["valid_until"] == target_date.isoformat()
+
+        refresh_ok = staff_client.post("/api/auth/refresh")
+        assert refresh_ok.status_code == 200
+
+        # Act: JST 翌日 00:00:00 へ進める
+        current_now[0] = next_day_first_dt
+
+        # Assert: 期限切れ後は me・refresh・再ログインがすべて拒否される
+        assert staff_client.get("/api/auth/me").status_code == 401
+        refresh_expired = staff_client.post("/api/auth/refresh")
+        assert refresh_expired.status_code == 401
+        assert refresh_expired.json()["code"] == "REFRESH_TOKEN_REVOKED"
+
+        relogin_expired = staff_client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "corporation_key": "CORPA1",
+                "login_id": "intern-tc06",
+                "password": "TenantExample123!",
+            },
+        )
+        assert relogin_expired.status_code == 401
+        assert relogin_expired.json()["code"] == "INVALID_CREDENTIALS"
+
+        # DB のリフレッシュセッションファミリーがすべて失効していること
+        with closing(sqlite3.connect(db_path)) as db:
+            active_sessions = db.execute(
+                "SELECT COUNT(*) FROM auth_refresh_sessions "
+                "WHERE user_id = ? AND revoked_at IS NULL",
+                (user_id,),
+            ).fetchone()[0]
+            assert active_sessions == 0
+
+        # 無期限アカウント（法人管理者）は翌日に進んでも継続してログインできること
+        admin_me = admin.get("/api/auth/me")
+        assert admin_me.status_code == 200
+        assert admin_me.json()["valid_until"] is None
+
+        # 2 端末セッションで期限切れ検知時に全デバイスのセッションが失効し、延長後も復活しないこと
+        second_valid_until = target_date + timedelta(days=1)
+        current_now[0] = datetime(
+            second_valid_until.year,
+            second_valid_until.month,
+            second_valid_until.day,
+            23,
+            59,
+            0,
+            tzinfo=JAPAN_TIME,
+        ).astimezone(UTC)
+        assert (
+            admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "tenant_id": "corp-a",
+                    "login_id": "admin",
+                    "password": "TenantExample123!",
+                },
+            ).status_code
+            == 200
+        )
+        second_staff = admin.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "複数",
+                "given_name": "端末",
+                "login_id": "multi-device-tc06",
+                "password": "TenantExample123!",
+                "valid_until": second_valid_until.isoformat(),
+            },
+        )
+        assert second_staff.status_code == 201
+        second_staff_id = second_staff.json()["id"]
+        second_uid = second_staff.json()["user_id"]
+
+        with (
+            TestClient(app, headers=csrf) as dev_a,
+            TestClient(app, headers=csrf) as dev_b,
+        ):
+            for client in (dev_a, dev_b):
+                assert (
+                    client.post(
+                        "/api/auth/login",
+                        json={
+                            "scope_type": "tenant",
+                            "corporation_key": "CORPA1",
+                            "login_id": "multi-device-tc06",
+                            "password": "TenantExample123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+
+            # リフレッシュトークン有効期限（480分）内のまま、JST 翌日 00:01:00 へ進める
+            current_now[0] = current_now[0] + timedelta(minutes=2)
+            assert dev_a.post("/api/auth/refresh").status_code == 401
+
+            # 端末 A のリフレッシュ失敗時点で、端末 B を含む全セッションが失効している
+            with closing(sqlite3.connect(db_path)) as db:
+                rem = db.execute(
+                    "SELECT COUNT(*) FROM auth_refresh_sessions "
+                    "WHERE user_id = ? AND revoked_at IS NULL",
+                    (second_uid,),
+                ).fetchone()[0]
+                assert rem == 0
+
+            # 管理者が利用終了日を無期限へ解除しても、端末 B の旧リフレッシュトークンは復活しない
+            unblock = admin.patch(
+                f"/api/tenant/staff/{second_staff_id}",
+                json={"family_name": "複数", "given_name": "端末", "valid_until": None},
+            )
+            assert unblock.status_code == 200
+            assert dev_b.post("/api/auth/refresh").status_code == 401

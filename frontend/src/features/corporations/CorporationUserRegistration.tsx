@@ -65,12 +65,14 @@ function UserRegistrationForm({
     setMessage(null);
     try {
       const email = String(fields.get("email") ?? "").trim();
+      const validUntil = String(fields.get("valid_until") ?? "").trim();
       const body = {
         family_name: String(fields.get("family_name") ?? "").trim(),
         given_name: String(fields.get("given_name") ?? "").trim(),
         login_id: String(fields.get("login_id") ?? "").trim(),
         email: email || null,
         password: String(fields.get("password") ?? ""),
+        valid_until: validUntil || null,
       };
       if (initial) {
         await issueInitialTenantAdmin(corporationId, body);
@@ -139,6 +141,13 @@ function UserRegistrationForm({
             maxLength={128}
             description="設定したパスワードは既存の安全な経路で本人に渡してください。"
             required
+          />
+          <TextField
+            name="valid_until"
+            label="利用終了日（任意）"
+            type="date"
+            style={formFieldWidths.date}
+            description="未設定の場合は無期限で利用できます。"
           />
           <div>
             <Button type="submit" disabled={state === "pending"}>

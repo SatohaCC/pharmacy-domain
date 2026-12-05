@@ -136,6 +136,7 @@ auth_users_table = Table(
     Column("created_by", Text, ForeignKey("auth_users.id"), nullable=True),
     Column("created_at", Text, nullable=False),
     Column("updated_at", Text, nullable=False),
+    Column("valid_until", Date, nullable=True),
     CheckConstraint("affiliation_type IN ('vendor', 'tenant')"),
     CheckConstraint(
         "(affiliation_type = 'vendor' AND tenant_id IS NULL AND "

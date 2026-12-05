@@ -1,5 +1,8 @@
 """SQLAlchemy を用いた AuthUserRepository 実装。"""
 
+from collections.abc import Sequence
+from datetime import date, datetime
+
 from sqlalchemy import Connection, and_, func, insert, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +14,16 @@ from app.domain.auth.primitives import PasswordHash, UserDisplayName, UserEmail,
 from app.domain.auth.value_objects import AffiliationType, AuthScope, UserStatus
 from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.persistence.database import auth_users_table
+
+
+def _parse_valid_until(raw: object) -> date | None:
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    return date.fromisoformat(str(raw))
 
 
 def row_to_auth_user(row: RowMapping) -> User:
@@ -35,6 +48,7 @@ def row_to_auth_user(row: RowMapping) -> User:
         created_at=AwareDatetime.parse(str(row["created_at"])),
         updated_at=AwareDatetime.parse(str(row["updated_at"])),
         created_by=UserId(str(created_by_raw)) if created_by_raw is not None else None,
+        valid_until=_parse_valid_until(row["valid_until"]),
     )
 
 
@@ -58,6 +72,16 @@ class SqlAlchemyAuthUserRepository:
         stmt = select(auth_users_table).where(auth_users_table.c.id == user_id.value)
         row = self._connection.execute(stmt).mappings().first()
         return row_to_auth_user(row) if row is not None else None
+
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]:
+        """複数 ID のユーザーを一括取得する。"""
+        if not user_ids:
+            return {}
+        stmt = select(auth_users_table).where(
+            auth_users_table.c.id.in_([uid.value for uid in user_ids])
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return {user.id: user for user in (row_to_auth_user(row) for row in rows)}
 
     def get_by_email_in_scope(self, email: UserEmail, scope: AuthScope) -> User | None:
         """指定スコープ内でメールアドレスが一致するユーザーを取得する。"""
@@ -103,6 +127,7 @@ class SqlAlchemyAuthUserRepository:
             created_by=user.created_by.value if user.created_by is not None else None,
             created_at=user.created_at.value.isoformat(),
             updated_at=user.updated_at.value.isoformat(),
+            valid_until=user.valid_until,
         )
         try:
             self._connection.execute(stmt)
@@ -129,6 +154,7 @@ class SqlAlchemyAuthUserRepository:
                 status=user.status.value,
                 password_hash=user.password_hash.value,
                 updated_at=user.updated_at.value.isoformat(),
+                valid_until=user.valid_until,
             )
         )
         self._connection.execute(stmt)

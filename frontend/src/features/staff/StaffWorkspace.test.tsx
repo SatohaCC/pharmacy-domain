@@ -144,6 +144,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
             given_name: "花子",
             contact: null,
             active: true,
+            valid_until: null,
           },
           { status: 201 },
         );
@@ -475,5 +476,90 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
 
     await waitFor(() => expect(applyBodies).toHaveLength(1));
     expect(applyBodies[0]).toEqual({ target_user_ids: [], store_ids: [] });
+  });
+
+  it("スタッフ登録・編集で利用終了日を入力・送信でき、一覧に利用終了日が表示される", async () => {
+    const user = userEvent.setup();
+    const postBodies: unknown[] = [];
+    const patchBodies: unknown[] = [];
+    let staffList = [
+      {
+        id: "staff-1",
+        user_id: "user-1",
+        family_name: "既存",
+        given_name: "太郎",
+        contact: null,
+        active: true,
+        valid_until: "2026-07-31",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAdminUser);
+      if (url.endsWith("/api/tenant/access/me")) return Response.json(corpAdminAccess);
+      if (url.endsWith("/api/tenant/access/job-titles")) return Response.json(sampleJobTitles);
+      if (url.endsWith("/api/tenant/access/accounts")) return Response.json([corpAdminAccess]);
+      if (url.endsWith("/api/tenant/access/audit-logs")) return Response.json([]);
+      if (url.endsWith("/api/tenant/staff/appointment-stores")) return Response.json([]);
+      if (url.endsWith("/api/tenant/staff") && method === "GET") return Response.json(staffList);
+      if (url.endsWith("/api/tenant/staff") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        postBodies.push(parsed);
+        const created = {
+          id: "staff-2",
+          user_id: "user-2",
+          family_name: parsed.family_name,
+          given_name: parsed.given_name,
+          contact: parsed.contact,
+          active: true,
+          valid_until: parsed.valid_until,
+        };
+        staffList = [...staffList, created];
+        return Response.json(created, { status: 201 });
+      }
+      if (url.endsWith("/api/tenant/staff/staff-1") && method === "PATCH") {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        patchBodies.push(parsed);
+        const updated = { ...staffList[0], valid_until: parsed.valid_until };
+        staffList = [updated, ...staffList.slice(1)];
+        return Response.json(updated);
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText(/既存 太郎（利用中・利用終了日: 2026-07-31）/)).toBeVisible();
+
+    const regForm = screen.getByRole("form", { name: "スタッフ登録" });
+    await user.type(within(regForm).getByLabelText(/名字/), "実習");
+    await user.type(within(regForm).getByLabelText(/名前/), "花子");
+    await user.type(within(regForm).getByLabelText(/ユーザーID/), "intern-01");
+    await user.type(within(regForm).getByLabelText(/初期パスワード/), "TenantExample123!");
+    await user.type(within(regForm).getByLabelText(/利用終了日/), "2026-08-31");
+    await user.click(within(regForm).getByRole("button", { name: "スタッフを登録" }));
+
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    expect(postBodies[0]).toMatchObject({
+      login_id: "intern-01",
+      valid_until: "2026-08-31",
+    });
+
+    const editSummary = screen.getByText(/既存 太郎（利用中・利用終了日: 2026-07-31）/);
+    await user.click(editSummary);
+    const editForm = screen.getByRole("form", { name: "既存 太郎の基本情報" });
+    const editDateInput = within(editForm).getByLabelText(/利用終了日/);
+    await user.clear(editDateInput);
+    await user.type(editDateInput, "2026-09-15");
+    await user.click(within(editForm).getByRole("button", { name: "基本情報を保存" }));
+
+    await waitFor(() => expect(patchBodies).toHaveLength(1));
+    expect(patchBodies[0]).toMatchObject({ valid_until: "2026-09-15" });
   });
 });

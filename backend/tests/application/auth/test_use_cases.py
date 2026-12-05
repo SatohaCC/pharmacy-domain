@@ -69,6 +69,9 @@ class _InMemoryUserRepo:
     def get_by_id(self, user_id: UserId) -> User | None:
         return self._store.get(user_id.value)
 
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]:
+        return {uid: self._store[uid.value] for uid in user_ids if uid.value in self._store}
+
     def get_by_email_in_scope(self, email: UserEmail, scope: AuthScope) -> User | None:
         for user in self._store.values():
             if user.affiliation == scope and user.email == email:
@@ -120,6 +123,20 @@ class _InMemoryRoleRepo:
             for item in self._store.values()
             if item.user_id in id_set and item.is_active_at(now)
         )
+
+    def list_active_user_ids_for_role(
+        self, role: object, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]:
+        seen: list[UserId] = []
+        for item in self._store.values():
+            if (
+                item.role == role
+                and item.scope == scope
+                and item.is_active_at(now)
+                and item.user_id not in seen
+            ):
+                seen.append(item.user_id)
+        return tuple(seen)
 
     def add(self, assignment: RoleAssignment) -> None:
         self._store[assignment.id.value] = assignment

@@ -1,5 +1,6 @@
 """法人管理者向けスタッフ管理 API。"""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
@@ -32,10 +33,17 @@ class StaffProfileRequest(BaseModel):
     family_name: str = Field(min_length=1, max_length=99)
     given_name: str = Field(min_length=1, max_length=99)
     contact: str | None = Field(default=None, max_length=254)
+    valid_until: date | None = None
 
     def to_input(self) -> StaffProfileInput:
         """公開入力契約に変換する。"""
-        return StaffProfileInput(self.family_name, self.given_name, self.contact)
+        return StaffProfileInput(
+            self.family_name,
+            self.given_name,
+            self.contact,
+            valid_until=self.valid_until,
+            update_valid_until="valid_until" in self.model_fields_set,
+        )
 
 
 class InitialTenantAdminRequest(StaffProfileRequest):

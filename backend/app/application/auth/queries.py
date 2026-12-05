@@ -13,6 +13,7 @@ from app.domain.auth.entities import RoleAssignment
 from app.domain.auth.identifiers import UserId
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainError
+from app.domain.foundation.primitives import AwareDatetime
 
 
 class AuthUserQueryService:
@@ -32,8 +33,8 @@ class AuthUserQueryService:
                     "認証情報が無効です。",
                     code="UNAUTHORIZED",
                 )
-            user.ensure_can_authenticate()
             now_dt = self._clock.now()
+            user.ensure_can_authenticate(AwareDatetime(now_dt))
             assignments = self._read_gateway.list_active_roles_for_user(user.id.value, now_dt)
             return to_auth_user_view(user, assignments)
         except DomainError as exc:
@@ -49,15 +50,15 @@ class AuthUserQueryService:
                     "認証情報が無効です。",
                     code="UNAUTHORIZED",
                 )
+            now_dt = self._clock.now()
             try:
-                actor.ensure_can_authenticate()
+                actor.ensure_can_authenticate(AwareDatetime(now_dt))
             except DomainError as exc:
                 raise ApplicationAuthorizationError(
                     "この操作にはシステムベンダー管理者権限が必要です。",
                     code="VENDOR_ADMIN_REQUIRED",
                 ) from exc
 
-            now_dt = self._clock.now()
             actor_roles = self._read_gateway.list_active_roles_for_user(actor.id.value, now_dt)
             if (
                 actor.affiliation != AuthScope.vendor()

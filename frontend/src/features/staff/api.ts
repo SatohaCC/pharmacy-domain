@@ -10,6 +10,7 @@ const staffSchema = z.object({
   given_name: z.string(),
   contact: z.string().nullable(),
   active: z.boolean(),
+  valid_until: z.string().nullable().optional(),
 });
 const staffListSchema = z.array(staffSchema);
 const csrf = { "X-Requested-With": "XMLHttpRequest" };
