@@ -514,3 +514,83 @@ export function fetchPermissionAuditLogs(signal: AbortSignal) {
     parse: (data) => parseZodResponse(z.array(permissionAuditLogSchema), data),
   });
 }
+
+const qualificationSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  identifier: z.string(),
+  experience_years: z.string(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type Qualification = z.infer<typeof qualificationSchema>;
+
+/** 職員の資格一覧を取得する。 */
+export function fetchStaffQualifications(staffId: string, asOf?: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/qualifications", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: asOf ? { as_of: asOf } : undefined,
+    signal,
+    parse: (data) => parseZodResponse(z.array(qualificationSchema), data),
+  });
+}
+
+export type StaffAppointment = z.infer<typeof appointmentSchema>;
+
+/** 職員の管理薬剤師任命履歴を取得する。 */
+export function fetchStaffAppointments(staffId: string, asOf?: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/appointments", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: asOf ? { as_of: asOf } : undefined,
+    signal,
+    parse: (data) => parseZodResponse(z.array(appointmentSchema), data),
+  });
+}
+
+const staffRelationSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  role: z.string().nullable(),
+  store_id: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type StaffRelation = z.infer<typeof staffRelationSchema>;
+
+/** 職員の所属・応援関係一覧を取得する。 */
+export function fetchStaffRelations(staffId: string, asOf?: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: asOf ? { as_of: asOf } : undefined,
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffRelationSchema), data),
+  });
+}
+
+/** 職員の所属・応援関係を登録する。 */
+export function registerStaffRelation(
+  staffId: string,
+  body: {
+    kind: "assignment";
+    store_id: string;
+    category: "regular" | "support" | "intern" | "other";
+    role: string;
+    valid_from: string;
+    valid_to?: string | null;
+  },
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations", {
+    method: "post",
+    params: { staff_id: staffId },
+    headers: csrf,
+    body,
+    parse: (data) => parseZodResponse(staffRelationSchema, data),
+  });
+}

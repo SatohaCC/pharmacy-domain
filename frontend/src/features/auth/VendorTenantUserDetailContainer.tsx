@@ -6,10 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { fetchCorporationAt } from "@/features/corporations/api";
 import { fetchVendorTenantUsers } from "@/features/staff/api";
+import { UserDetailTwoPane } from "@/features/staff/user-detail/UserDetailTwoPane";
+import { fetchStores } from "@/features/stores/api";
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
-import { Badge } from "@/shared/ui/badge/Badge";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { useAuthLogout, useCurrentAuthUser } from "./useAuth";
 import { vendorConsoleLayoutStyles as layout } from "./VendorConsoleLayout.styles";
@@ -59,6 +60,13 @@ export function VendorTenantUserDetailContainer({
   const usersQuery = useAppQuery({
     queryKey: ["vendor", "tenant-users", corporationId, staffId],
     queryFn: ({ signal }) => fetchVendorTenantUsers({ corporation_id: corporationId }, signal),
+    enabled: Boolean(user && user.affiliation_type === "vendor" && !user.must_change_password),
+    retry: false,
+  });
+
+  const storesQuery = useAppQuery({
+    queryKey: ["vendor", "corporation-stores", corporationId],
+    queryFn: ({ signal }) => fetchStores("", signal, corporationId),
     enabled: Boolean(user && user.affiliation_type === "vendor" && !user.must_change_password),
     retry: false,
   });
@@ -133,20 +141,28 @@ export function VendorTenantUserDetailContainer({
           )}
           {target && (
             <div>
-              <p>
-                氏名: {target.family_name} {target.given_name}
-              </p>
-              <p>ユーザーID: {target.login_id ?? "未設定"}</p>
-              <p>
-                所属法人: {target.corporation_name}（{target.corporation_key}）
-              </p>
-              <p>
-                状態:{" "}
-                <Badge tone={target.active ? "success" : "danger"}>
-                  {target.active ? "有効" : "停止"}
-                </Badge>
-                {target.valid_until ? `（有効期限: ${target.valid_until}）` : ""}
-              </p>
+              <UserDetailTwoPane
+                mode="vendor"
+                corporationId={corporationId}
+                userId={target.user_id}
+                staffId={target.staff_id}
+                fullName={`${target.family_name} ${target.given_name}`}
+                loginId={target.login_id}
+                email={target.email}
+                active={target.active}
+                validUntil={target.valid_until}
+                corporationRole={null}
+                jobTitleName={null}
+                initialStoreId={storeId}
+                availableStores={storesQuery.data?.items.map((st) => ({
+                  id: st.id,
+                  name: st.name,
+                }))}
+                affiliatedStoreIds={target.store_ids}
+                onMutated={() => {
+                  void usersQuery.refetch();
+                }}
+              />
               {storeId && <p>到達元店舗: {storeName ? `${storeName}（${storeId}）` : storeId}</p>}
               <p>
                 <Link href={`/vendor/corporations/${encodeURIComponent(corporationId)}/edit`}>

@@ -9,12 +9,21 @@ import { TenantManagementShell } from "@/features/tenant-home/TenantManagementSh
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
-import { Badge } from "@/shared/ui/badge/Badge";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { fetchAccountAccess, fetchMyAccess } from "./api";
+import {
+  fetchAccountAccess,
+  fetchAppointmentStores,
+  fetchMyAccess,
+  fetchPermissionAuditLogs,
+  fetchSecurityOfficer,
+  fetchStaffAppointments,
+  fetchStaffQualifications,
+  fetchStaffRelations,
+} from "./api";
 import { staffStyles as s } from "./StaffWorkspace.styles";
+import { UserDetailTwoPane } from "./user-detail/UserDetailTwoPane";
 
-/** 法人・店舗管理コンソール用ユーザー詳細骨格画面（#283 で 2ペイン編集UIを接続する前提骨格）。 */
+/** 法人・店舗管理コンソール用ユーザー詳細画面（所属店舗一覧×選択店舗設定の2ペインUI）。 */
 export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -48,6 +57,55 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
     queryKey: ["auth", "access", "account", user?.tenant_id ?? "", userId],
     queryFn: ({ signal }) => fetchAccountAccess(userId, signal),
     enabled: Boolean(myAccess.data && myAccess.data.admin_tier !== "store_user" && !isLoggingOut),
+    retry: false,
+  });
+
+  const isCorpLevel =
+    myAccess.data?.admin_tier === "corporation_admin" ||
+    myAccess.data?.admin_tier === "corporation_viewer";
+  const targetStaffId = targetAccess.data?.staff_id ?? "";
+
+  const storesQuery = useAppQuery({
+    queryKey: ["staff", "appointment-stores", user?.tenant_id ?? ""],
+    queryFn: ({ signal }) => fetchAppointmentStores(signal),
+    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    retry: false,
+  });
+
+  const qualificationsQuery = useAppQuery({
+    queryKey: ["staff", "qualifications", targetStaffId],
+    queryFn: ({ signal }) => fetchStaffQualifications(targetStaffId, undefined, signal),
+    enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
+    retry: false,
+  });
+
+  const appointmentsQuery = useAppQuery({
+    queryKey: ["staff", "appointments", targetStaffId],
+    queryFn: ({ signal }) => fetchStaffAppointments(targetStaffId, undefined, signal),
+    enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
+    retry: false,
+  });
+
+  const relationsQuery = useAppQuery({
+    queryKey: ["staff", "relations", targetStaffId],
+    queryFn: ({ signal }) => fetchStaffRelations(targetStaffId, undefined, signal),
+    enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
+    retry: false,
+  });
+
+  const securityOfficerQuery = useAppQuery({
+    queryKey: ["staff", "security-officer", user?.tenant_id ?? ""],
+    queryFn: ({ signal }) => fetchSecurityOfficer(signal),
+    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    retry: false,
+  });
+
+  const auditLogsQuery = useAppQuery({
+    queryKey: ["auth", "access", "audit-logs", user?.tenant_id ?? ""],
+    queryFn: ({ signal }) => fetchPermissionAuditLogs(signal),
+    enabled: Boolean(
+      myAccess.data?.admin_tier === "corporation_admin" && targetStaffId && !isLoggingOut,
+    ),
     retry: false,
   });
 
@@ -143,16 +201,67 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
       {target && (
         <section aria-labelledby="tenant-user-detail-heading">
           <h2 id="tenant-user-detail-heading">ユーザー基本情報</h2>
-          <p>
-            氏名: {targetName} / ユーザーID: {target.login_id ?? "未設定"}
-          </p>
-          <p>
-            状態:{" "}
-            <Badge tone={target.active ? "success" : "danger"}>
-              {target.active ? "利用中" : "利用停止"}
-            </Badge>
-            {target.job_title_name ? ` / 職種: ${target.job_title_name}` : ""}
-          </p>
+          <UserDetailTwoPane
+            mode={
+              adminTier === "corporation_admin"
+                ? "corporation_admin"
+                : adminTier === "corporation_viewer"
+                  ? "corporation_viewer"
+                  : "store_admin"
+            }
+            userId={target.user_id}
+            staffId={target.staff_id ?? ""}
+            fullName={
+              `${target.family_name ?? ""} ${target.given_name ?? ""}`.trim() || target.user_id
+            }
+            loginId={target.login_id}
+            email={null}
+            active={target.active}
+            validUntil={null}
+            corporationRole={
+              target.admin_tier === "corporation_admin"
+                ? "admin"
+                : target.admin_tier === "corporation_viewer"
+                  ? "viewer"
+                  : null
+            }
+            jobTitleName={target.job_title_name}
+            initialStoreId={storeId}
+            targetAccess={target}
+            availableStores={
+              isCorpLevel ? (storesQuery.data ?? undefined) : myAccess.data.managed_stores
+            }
+            managedStoreIds={myAccess.data.managed_store_ids}
+            qualifications={qualificationsQuery.data ?? undefined}
+            appointments={appointmentsQuery.data ?? undefined}
+            relations={relationsQuery.data ?? undefined}
+            securityOfficer={securityOfficerQuery.data ?? null}
+            auditLogs={auditLogsQuery.data ?? undefined}
+            isSubDataLoading={
+              isCorpLevel &&
+              (storesQuery.isLoading ||
+                qualificationsQuery.isLoading ||
+                appointmentsQuery.isLoading ||
+                relationsQuery.isLoading)
+            }
+            subDataError={
+              storesQuery.errorMessage ??
+              qualificationsQuery.errorMessage ??
+              appointmentsQuery.errorMessage ??
+              relationsQuery.errorMessage ??
+              null
+            }
+            onMutated={() => {
+              void targetAccess.refetch();
+              if (isCorpLevel) {
+                void appointmentsQuery.refetch();
+                void relationsQuery.refetch();
+              }
+              if (adminTier === "corporation_admin") {
+                void auditLogsQuery.refetch();
+              }
+            }}
+          />
           {storeId && <p>到達元店舗: {storeName ? `${storeName}（${storeId}）` : storeId}</p>}
           <p>
             {from === "store" && storeId ? (
