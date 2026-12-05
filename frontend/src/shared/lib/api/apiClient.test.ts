@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiFetchJson, apiFetchVoid, apiRequest } from "./apiClient";
+import {
+  ApiError,
+  type ApiJsonResponse,
+  apiFetchJson,
+  apiFetchVoid,
+  apiRequest,
+  buildRequestUrl,
+} from "./apiClient";
 import type { components } from "./schema";
 
 describe("apiFetchJson", () => {
@@ -24,6 +31,55 @@ describe("apiFetchJson", () => {
       "/api/sample",
       expect.objectContaining({ method: "GET", cache: "no-store" }),
     );
+    const sentHeaders = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(sentHeaders.has("X-Requested-With")).toBe(false);
+  });
+
+  it("状態変更メソッドには CSRF ヘッダーを自動付与し、安全メソッドには付与しない", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    for (const method of ["post", "PUT", "patch", "DELETE"]) {
+      await apiFetchJson("/api/sample", {
+        method,
+        parse: (data) => data as { ok: boolean },
+      });
+    }
+    for (const method of ["get", "HEAD", "options"]) {
+      await apiFetchJson("/api/sample", {
+        method,
+        parse: (data) => data as { ok: boolean },
+      });
+    }
+
+    const expectedMethods = ["POST", "PUT", "PATCH", "DELETE", "GET", "HEAD", "OPTIONS"];
+    expect(fetchMock).toHaveBeenCalledTimes(expectedMethods.length);
+    for (let i = 0; i < 4; i += 1) {
+      expect(fetchMock.mock.calls[i]?.[1]?.method).toBe(expectedMethods[i]);
+      const headers = new Headers(fetchMock.mock.calls[i]?.[1]?.headers);
+      expect(headers.get("X-Requested-With")).toBe("XMLHttpRequest");
+    }
+    for (let i = 4; i < expectedMethods.length; i += 1) {
+      expect(fetchMock.mock.calls[i]?.[1]?.method).toBe(expectedMethods[i]);
+      const headers = new Headers(fetchMock.mock.calls[i]?.[1]?.headers);
+      expect(headers.has("X-Requested-With")).toBe(false);
+    }
+  });
+
+  it("呼び出し元が X-Requested-With を明示指定した場合は上書きしない", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    await apiFetchJson("/api/sample", {
+      method: "POST",
+      headers: { "x-requested-with": "CustomClient" },
+      parse: (data) => data as { ok: boolean },
+    });
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("X-Requested-With")).toBe("CustomClient");
   });
 
   it("従来の HTTP エラー（code なし）時はステータス付きの ApiError を投げる", async () => {
@@ -194,6 +250,8 @@ describe("apiFetchVoid", () => {
       "/api/items/1",
       expect.objectContaining({ method: "DELETE", cache: "no-store" }),
     );
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("X-Requested-With")).toBe("XMLHttpRequest");
   });
 
   it("エラー応答時は Backend 構造化エラーと X-Request-ID を含む ApiError を投げる", async () => {
@@ -229,15 +287,84 @@ describe("apiRequest", () => {
 
     const data = await apiRequest("/api/health", {
       method: "get",
-      query: { check: true, empty: null },
       parse: (raw) => raw as { status: "ok"; service: string },
     });
 
     expect(data).toEqual({ status: "ok", service: "template-backend" });
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/health?check=true",
+      "/api/health",
       expect.objectContaining({ method: "GET" }),
     );
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.has("X-Requested-With")).toBe(false);
+  });
+
+  it("任意・必須クエリパラメータを OpenAPI 型に従って URL へシリアライズする", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify([]), { status: 200 }));
+
+    await apiRequest("/api/corporations", {
+      method: "get",
+      query: { q: "hikari", status: null, usage_status: "active" },
+      parse: (raw) => raw as ApiJsonResponse<"/api/corporations", "get">,
+    });
+    await apiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments", {
+      method: "get",
+      params: { corporation_id: "corp-1", staff_id: "staff-1" },
+      query: { as_of: "2026-12-05" },
+      parse: (raw) =>
+        raw as ApiJsonResponse<
+          "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments",
+          "get"
+        >,
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/corporations?q=hikari&usage_status=active",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/vendor/corporations/corp-1/staff/staff-1/assignments?as_of=2026-12-05",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("buildRequestUrl が配列クエリの繰り返しキー展開と空・null 除外を正しく処理する", () => {
+    expect(
+      buildRequestUrl("/api/items", undefined, undefined, {
+        tag: ["a", null, undefined, 0, false, "b"],
+        empty: [],
+        omitted: null,
+      }),
+    ).toBe("/api/items?tag=a&tag=0&tag=false&tag=b");
+
+    expect(
+      buildRequestUrl("/api/items", undefined, undefined, {
+        empty: [],
+        onlyNulls: [null, undefined],
+        skipped: undefined,
+      }),
+    ).toBe("/api/items");
+  });
+
+  it("apiRequest の状態変更メソッドでは CSRF ヘッダーを自動付与する", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+
+    await apiRequest("/api/auth/logout", {
+      method: "post",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/logout",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("X-Requested-With")).toBe("XMLHttpRequest");
   });
 
   it("パスパラメータ付き OpenAPI パスを展開・URL エンコードして呼び出せる", async () => {
@@ -260,7 +387,7 @@ describe("apiRequest", () => {
     );
   });
 
-  it("存在しないパス・未定義メソッド・パスパラメータ不整合を型レベルで検知できる", () => {
+  it("存在しないパス・未定義メソッド・パス/クエリパラメータ不整合を型レベルで検知できる", () => {
     const verifyTypeConstraints = () => {
       // @ts-expect-error OpenAPI schema に存在しないパスは許可しない
       void apiRequest("/api/non-existent", { method: "get", parse: (raw) => raw });
@@ -273,6 +400,98 @@ describe("apiRequest", () => {
       });
       // @ts-expect-error パスパラメータのないパスで params 指定は許可しない
       void apiRequest("/api/health", { method: "get", params: { id: "1" }, parse: (raw) => raw });
+      void apiRequest("/api/health", {
+        method: "get",
+        // @ts-expect-error クエリパラメータ未定義のパスで query 指定は許可しない
+        query: { check: true },
+        parse: (raw) => raw as { status: "ok"; service: string },
+      });
+
+      // 任意クエリのみのパスでは query の省略・有効キー指定の両方を許可する
+      void apiRequest("/api/corporations", {
+        method: "get",
+        parse: (raw) => raw as ApiJsonResponse<"/api/corporations", "get">,
+      });
+      void apiRequest("/api/corporations", {
+        method: "get",
+        query: { q: "薬局", status: "active" },
+        parse: (raw) => raw as ApiJsonResponse<"/api/corporations", "get">,
+      });
+      void apiRequest("/api/corporations", {
+        method: "get",
+        // @ts-expect-error 任意クエリ対象でも未定義のクエリキーは許可しない
+        query: { unknown_key: "x" },
+        parse: (raw) => raw as ApiJsonResponse<"/api/corporations", "get">,
+      });
+      void apiRequest("/api/corporations", {
+        method: "get",
+        // @ts-expect-error OpenAPI 列挙型に存在しないクエリ値は許可しない
+        query: { status: "invalid_status" },
+        parse: (raw) => raw as ApiJsonResponse<"/api/corporations", "get">,
+      });
+
+      // 必須クエリありのパスでは正しい query 指定を許可し、省略・欠落・型不一致を拒否する
+      type VendorAssignmentsRes = ApiJsonResponse<
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments",
+        "get"
+      >;
+      void apiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments", {
+        method: "get",
+        params: { corporation_id: "corp-1", staff_id: "staff-1" },
+        query: { as_of: "2026-12-05" },
+        parse: (raw) => raw as VendorAssignmentsRes,
+      });
+      // @ts-expect-error 必須クエリ (as_of) があるパスで query 自体の省略は許可しない
+      void apiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments", {
+        method: "get",
+        params: { corporation_id: "corp-1", staff_id: "staff-1" },
+        parse: (raw) => raw as VendorAssignmentsRes,
+      });
+      void apiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments", {
+        method: "get",
+        params: { corporation_id: "corp-1", staff_id: "staff-1" },
+        // @ts-expect-error 必須クエリキー as_of の欠落は許可しない
+        query: {},
+        parse: (raw) => raw as VendorAssignmentsRes,
+      });
+      void apiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments", {
+        method: "get",
+        params: { corporation_id: "corp-1", staff_id: "staff-1" },
+        // @ts-expect-error 必須クエリキー as_of の型不一致は許可しない
+        query: { as_of: 20261205 },
+        parse: (raw) => raw as VendorAssignmentsRes,
+      });
+      void apiRequest("/api/tenant/staff/{staff_id}/appointments/assessment", {
+        method: "get",
+        params: { staff_id: "staff-1" },
+        query: {
+          as_of: "2026-12-05",
+          notification_status: "notified",
+          store_id: "store-1",
+        },
+        parse: (raw) => raw as components["schemas"]["ManagingPharmacistAssessment"],
+      });
+      void apiRequest("/api/tenant/staff/{staff_id}/appointments/assessment", {
+        method: "get",
+        params: { staff_id: "staff-1" },
+        // @ts-expect-error 複数必須クエリのうち store_id が欠落している場合は許可しない
+        query: {
+          as_of: "2026-12-05",
+          notification_status: "notified",
+        },
+        parse: (raw) => raw as components["schemas"]["ManagingPharmacistAssessment"],
+      });
+      void apiRequest("/api/tenant/staff/{staff_id}/appointments/assessment", {
+        method: "get",
+        params: { staff_id: "staff-1" },
+        query: {
+          as_of: "2026-12-05",
+          // @ts-expect-error notification_status の列挙型外リテラルは許可しない
+          notification_status: "invalid",
+          store_id: "store-1",
+        },
+        parse: (raw) => raw as components["schemas"]["ManagingPharmacistAssessment"],
+      });
     };
 
     expect(typeof verifyTypeConstraints).toBe("function");

@@ -239,17 +239,24 @@ async function buildHttpApiError(response: Response): Promise<ApiError> {
   });
 }
 
+const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 async function executeFetch(
   path: string,
   { signal, method = "GET", body, headers, cache = "no-store" }: ApiFetchBaseOptions,
 ): Promise<Response> {
   const requestHeaders = new Headers(headers);
+  const normalizedMethod = method.toUpperCase();
+  // Cookie 認証を伴う状態変更 API に対して CSRF 検証ヘッダーを既定で付与する。
+  if (!SAFE_HTTP_METHODS.has(normalizedMethod) && !requestHeaders.has("X-Requested-With")) {
+    requestHeaders.set("X-Requested-With", "XMLHttpRequest");
+  }
   if (body !== undefined && !requestHeaders.has("Content-Type")) {
     requestHeaders.set("Content-Type", "application/json");
   }
 
   const response = await fetch(path, {
-    method,
+    method: normalizedMethod,
     signal,
     cache,
     credentials: "same-origin",
@@ -364,8 +371,26 @@ type RequestBodyOption<TBody> = [TBody] extends [undefined]
     ? { body?: Exclude<TBody, undefined> }
     : { body: TBody };
 
-export type ApiQueryParams = Record<string, string | number | boolean | null | undefined>;
+export type ApiQueryScalar = string | number | boolean | null | undefined;
+export type ApiQueryParams = Record<string, ApiQueryScalar | readonly ApiQueryScalar[]>;
 export type ApiPathParams = Record<string, string | number>;
+
+export type ApiQueryForOperation<P extends ApiPath, M extends ApiMethodForPath<P>> =
+  OperationOf<P, M> extends { parameters: { query: infer TQuery } } ? TQuery : never;
+
+type HasRequiredProperty<T> = [
+  {
+    [K in keyof T]-?: Record<never, never> extends Pick<T, K> ? never : K;
+  }[keyof T],
+] extends [never]
+  ? false
+  : true;
+
+type QueryParamsOption<TQuery> = [TQuery] extends [never]
+  ? { query?: never }
+  : HasRequiredProperty<TQuery> extends true
+    ? { query: TQuery }
+    : { query?: TQuery };
 
 type ExtractPathParamNames<P extends string> = P extends `${string}{${infer Param}}${infer Rest}`
   ? Param | ExtractPathParamNames<Rest>
@@ -380,9 +405,9 @@ export type ApiRequestOptions<P extends ApiPath, M extends ApiMethodForPath<P>> 
   signal?: AbortSignal;
   headers?: HeadersInit;
   cache?: RequestCache;
-  query?: ApiQueryParams;
   baseUrl?: string;
 } & PathParamsOption<P> &
+  QueryParamsOption<ApiQueryForOperation<P, M>> &
   RequestBodyOption<ApiJsonRequestBody<P, M>> &
   ([ApiJsonResponse<P, M>] extends [undefined]
     ? { parse?: never }
@@ -398,7 +423,8 @@ function interpolatePathParams(path: string, pathParams?: ApiPathParams): string
   });
 }
 
-function buildRequestUrl(
+/** パスパラメータとクエリパラメータを展開してリクエスト URL を組み立てる。 */
+export function buildRequestUrl(
   path: string,
   baseUrl?: string,
   pathParams?: ApiPathParams,
@@ -413,7 +439,13 @@ function buildRequestUrl(
   }
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== null) {
+          params.append(key, String(item));
+        }
+      }
+    } else if (value !== undefined && value !== null) {
       params.set(key, String(value));
     }
   }

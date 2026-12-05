@@ -13,7 +13,6 @@ const staffSchema = z.object({
   valid_until: z.string().nullable().optional(),
 });
 const staffListSchema = z.array(staffSchema);
-const csrf = { "X-Requested-With": "XMLHttpRequest" };
 
 export const jobTitleDefaultOperationSchema = z.enum([
   "medication_history_read",
@@ -134,7 +133,6 @@ export function fetchStaff(signal: AbortSignal) {
 export function registerStaff(body: StaffRegistration) {
   return authApiRequest("/api/tenant/staff", {
     method: "post",
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(staffSchema, data),
   });
@@ -144,7 +142,6 @@ export function updateStaff(staffId: string, body: StaffProfile) {
   return authApiRequest("/api/tenant/staff/{staff_id}", {
     method: "patch",
     params: { staff_id: staffId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(staffSchema, data),
   });
@@ -154,7 +151,6 @@ export function deactivateStaff(staffId: string) {
   return authApiRequest("/api/tenant/staff/{staff_id}/deactivate", {
     method: "post",
     params: { staff_id: staffId },
-    headers: csrf,
     parse: (data) => parseZodResponse(staffSchema, data),
   });
 }
@@ -163,7 +159,6 @@ export function resetStaffPassword(staffId: string, password: string) {
   return authApiRequest("/api/tenant/staff/{staff_id}/reset-password", {
     method: "post",
     params: { staff_id: staffId },
-    headers: csrf,
     body: { password },
     parse: (data) => parseZodResponse(staffSchema, data),
   });
@@ -176,7 +171,6 @@ export function setCorporationRole(
   return authApiRequest("/api/tenant/access/accounts/{user_id}/corporation-role", {
     method: "put",
     params: { user_id: userId },
-    headers: csrf,
     body: { role },
     parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
@@ -189,7 +183,6 @@ export function issueInitialTenantAdmin(
   return authApiRequest("/api/vendor/corporations/{corporation_id}/initial-admin", {
     method: "post",
     params: { corporation_id: corporationId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(staffSchema, data),
   });
@@ -202,7 +195,6 @@ export function registerVendorStaff(
   return authApiRequest("/api/vendor/corporations/{corporation_id}/staff", {
     method: "post",
     params: { corporation_id: corporationId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(staffSchema, data),
   });
@@ -254,7 +246,6 @@ export function registerVendorAssignment(
   return authApiRequest(assignmentPath, {
     method: "post",
     params: { corporation_id: corporationId, staff_id: staffId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(assignmentSchema, data),
   });
@@ -318,7 +309,6 @@ export function registerAppointment(staffId: string, body: StaffAppointmentReque
   return authApiRequest("/api/tenant/staff/{staff_id}/appointments", {
     method: "post",
     params: { staff_id: staffId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(appointmentSchema, data),
   });
@@ -351,7 +341,6 @@ export function assignStatutoryPost(
   return authApiRequest("/api/tenant/statutory-posts/{post_type}", {
     method: "put",
     params: { post_type: postType },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(statutoryPostAssignmentSchema, data),
   });
@@ -362,7 +351,6 @@ export function clearStatutoryPost(postType: "security_officer", storeId?: strin
     method: "delete",
     params: { post_type: postType },
     query: storeId ? { store_id: storeId } : undefined,
-    headers: csrf,
   });
 }
 
@@ -385,7 +373,6 @@ export function fetchJobTitles(signal: AbortSignal) {
 export function createJobTitle(body: components["schemas"]["CreateJobTitleRequest"]) {
   return authApiRequest("/api/tenant/access/job-titles", {
     method: "post",
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(jobTitleSchema, data),
   });
@@ -398,7 +385,6 @@ export function updateJobTitle(
   return authApiRequest("/api/tenant/access/job-titles/{job_title_id}", {
     method: "patch",
     params: { job_title_id: jobTitleId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(jobTitleSchema, data),
   });
@@ -411,7 +397,6 @@ export function applyJobTitleDefaults(
   return authApiRequest("/api/tenant/access/job-titles/{job_title_id}/apply-defaults", {
     method: "post",
     params: { job_title_id: jobTitleId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(applyJobTitleDefaultsResultSchema, data),
   });
@@ -429,7 +414,6 @@ export function setAccountJobTitle(userId: string, jobTitleId: string | null) {
   return authApiRequest("/api/tenant/access/accounts/{user_id}/job-title", {
     method: "put",
     params: { user_id: userId },
-    headers: csrf,
     body: { job_title_id: jobTitleId },
     parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
@@ -439,7 +423,6 @@ export function grantStoreAdmin(userId: string, storeId: string) {
   return authApiRequest("/api/tenant/access/accounts/{user_id}/store-admins/{store_id}", {
     method: "put",
     params: { user_id: userId, store_id: storeId },
-    headers: csrf,
     parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
 }
@@ -448,7 +431,6 @@ export function revokeStoreAdmin(userId: string, storeId: string) {
   return authApiRequest("/api/tenant/access/accounts/{user_id}/store-admins/{store_id}", {
     method: "delete",
     params: { user_id: userId, store_id: storeId },
-    headers: csrf,
     parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
 }
@@ -460,7 +442,6 @@ export function syncAccountPermissions(
   return authApiRequest("/api/tenant/access/accounts/{user_id}/permissions/sync", {
     method: "post",
     params: { user_id: userId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(tenantAccountAccessSchema, data),
   });
@@ -589,7 +570,6 @@ export function registerStaffRelation(
   return authApiRequest("/api/tenant/staff/{staff_id}/relations", {
     method: "post",
     params: { staff_id: staffId },
-    headers: csrf,
     body,
     parse: (data) => parseZodResponse(staffRelationSchema, data),
   });
