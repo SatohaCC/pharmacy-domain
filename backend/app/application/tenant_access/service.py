@@ -530,6 +530,8 @@ def _build_account_view(
         user_id=user.id.value,
         staff_id=staff.id.value if staff is not None else None,
         login_id=user.login_id.value if user.login_id is not None else None,
+        email=user.email.value if user.email is not None else None,
+        valid_until=user.valid_until,
         family_name=staff.family_name.value if staff is not None else None,
         given_name=staff.given_name.value if staff is not None else None,
         active=user.status == UserStatus.ACTIVE and (staff.active if staff is not None else True),

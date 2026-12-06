@@ -619,6 +619,8 @@ def test_sync_account_permissions_persists_condition_changes_with_audit(
 
         fetched = client.get(f"/api/tenant/access/accounts/{user_id}")
         assert fetched.status_code == 200
+        assert "email" in fetched.json()
+        assert "valid_until" in fetched.json()
         fetched_perms = {p["operation"]: p["conditions"] for p in fetched.json()["permissions"]}
         assert fetched_perms["medication_history_read"] == {"channel": "mobile"}
 

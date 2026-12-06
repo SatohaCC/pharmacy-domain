@@ -162,6 +162,8 @@ class TenantAccountAccessView:
     permissions: tuple[DirectPermissionView, ...]
     is_corporation_viewer: bool = False
     affiliated_stores: tuple[AffiliatedStoreSummary, ...] = ()
+    email: str | None = None
+    valid_until: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

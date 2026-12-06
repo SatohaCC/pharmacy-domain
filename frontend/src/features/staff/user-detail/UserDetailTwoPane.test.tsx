@@ -563,4 +563,132 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       }),
     );
   });
+
+  it("AC-01-1 / AC-01-2 / AC-01-3: 通常配属ラベル・資格ガード分離・当該店舗在籍開始日入力が正しく動作する", async () => {
+    const user = userEvent.setup();
+    const appointSpy = vi.spyOn(staffApi, "registerAppointment").mockResolvedValue({
+      id: "appt-1",
+      data: {
+        store_id: "store-1",
+        valid_from: "2026-12-06",
+        valid_to: null,
+        tenure_from: "2025-01-01",
+        tenure_to: null,
+        weekly_hours: "40",
+        declaration: null,
+        grant_store_admin: true,
+      },
+      recorded_at: "2026-12-06T00:00:00Z",
+      recorded_by: "admin-1",
+      requirement_warnings: [],
+      requirement_warning_messages: [],
+      store_admin_granted: true,
+    });
+
+    const pharmacistOnlyView = render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="山田 花子"
+        loginId="yamada"
+        email="yamada@example.com"
+        active={true}
+        validUntil="2027-03-31"
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        jobTitles={[]}
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[
+          {
+            id: "q-1",
+            kind: "薬剤師",
+            identifier: "PH-001",
+            experience_years: "3",
+            valid_from: "2020-01-01",
+            valid_to: null,
+            recorded_at: "2026-01-01T00:00:00Z",
+            recorded_by: "admin-1",
+          },
+        ]}
+        relations={[
+          {
+            id: "rel-1",
+            store_id: "store-1",
+            category: "regular",
+            valid_from: "2020-01-01",
+            valid_to: null,
+            recorded_at: "2026-01-01T00:00:00Z",
+            recorded_by: "admin-1",
+          },
+        ]}
+        securityOfficer={null}
+      />,
+    );
+
+    // AC-01-1: regular 配属が「通常配属」と表示され、「主所属」「常勤」は表示されない
+    expect(screen.getAllByText("通常配属").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/主所属/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/常勤/)).not.toBeInTheDocument();
+    expect(screen.getByText(/yamada@example\.com/)).toBeVisible();
+    expect(screen.getByText(/2027-03-31/)).toBeVisible();
+
+    // AC-01-2: 薬剤師のみ保有時は管理薬剤師ガード通過、薬歴確定(保険薬剤師)案内は表示
+    expect(document.body.textContent).not.toContain("管理薬剤師の任命には薬剤師資格が必要です");
+    expect(document.body.textContent).toContain("有効な保険薬剤師の資格登録が必要です");
+    expect(screen.getByText("薬剤師資格あり")).toBeVisible();
+
+    // AC-01-3: 当該店舗在籍開始日を入力して送信すると tenure_from に反映される
+    const tenureInput = screen.getByLabelText(/当該店舗在籍開始日/);
+    await user.clear(tenureInput);
+    await user.type(tenureInput, "2025-01-01");
+    await user.click(screen.getByRole("button", { name: "管理薬剤師に任命" }));
+    expect(appointSpy).toHaveBeenCalledWith(
+      "staff-1",
+      expect.objectContaining({
+        store_id: "store-1",
+        tenure_from: "2025-01-01",
+      }),
+    );
+    pharmacistOnlyView.unmount();
+
+    // AC-01-2 (逆パターン): 保険薬剤師のみ保有時は薬歴確定案内なし・管理薬剤師案内あり
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="山田 花子"
+        loginId="yamada"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        jobTitles={[]}
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[
+          {
+            id: "q-2",
+            kind: "保険薬剤師",
+            identifier: "IP-001",
+            experience_years: "3",
+            valid_from: "2020-01-01",
+            valid_to: null,
+            recorded_at: "2026-01-01T00:00:00Z",
+            recorded_by: "admin-1",
+          },
+        ]}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(document.body.textContent).toContain("管理薬剤師の任命には薬剤師資格が必要です");
+    expect(document.body.textContent).not.toContain("有効な保険薬剤師の資格登録が必要です");
+    expect(screen.getByText("保険薬剤師資格あり")).toBeVisible();
+  });
 });

@@ -225,9 +225,9 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
               `${target.family_name ?? ""} ${target.given_name ?? ""}`.trim() || target.user_id
             }
             loginId={target.login_id}
-            email={null}
+            email={target.email ?? null}
             active={target.active}
-            validUntil={null}
+            validUntil={target.valid_until ?? null}
             corporationRole={
               target.admin_tier === "corporation_admin"
                 ? "admin"

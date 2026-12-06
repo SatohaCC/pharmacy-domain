@@ -191,7 +191,13 @@ export function VendorTenantUserDetailContainer({
                 email={target.email}
                 active={target.active}
                 validUntil={target.valid_until}
-                corporationRole={null}
+                corporationRole={
+                  targetAccessQuery.data?.admin_tier === "corporation_admin"
+                    ? "admin"
+                    : targetAccessQuery.data?.admin_tier === "corporation_viewer"
+                      ? "viewer"
+                      : null
+                }
                 jobTitleName={targetAccessQuery.data?.job_title_name ?? null}
                 jobTitles={jobTitlesQuery.data ?? []}
                 initialStoreId={storeId}
