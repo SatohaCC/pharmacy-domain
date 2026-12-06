@@ -1,7 +1,9 @@
 """SQLAlchemy を用いた StoreBrandQueryGateway 実装。"""
 
+from collections.abc import Sequence
 from datetime import UTC, date
 
+import sqlalchemy as sa
 from sqlalchemy import Engine, func, or_, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
@@ -32,6 +34,46 @@ from app.infrastructure.persistence.store_brand_repository import (
     row_to_store_brand,
 )
 from app.infrastructure.persistence.store_location_repository import parse_iso_utc, stored_time
+
+
+def load_effective_brand_names_by_store_id(
+    connection: sa.Connection,
+    store_ids: Sequence[str],
+    *,
+    as_of: date,
+    recorded_as_of: AwareDatetime | None = None,
+) -> dict[str, str]:
+    """指定日・記録時点で有効な屋号名を店舗 ID ごとに返す。"""
+    if not store_ids:
+        return {}
+    latest = select(
+        revs.c.assignment_id,
+        func.max(revs.c.recorded_at).label("recorded_at"),
+    ).group_by(revs.c.assignment_id)
+    if recorded_as_of is not None:
+        latest = latest.where(revs.c.recorded_at <= stored_time(recorded_as_of))
+    ranked = latest.subquery()
+    stmt = (
+        select(assigns.c.store_id, revs.c.brand_name)
+        .select_from(assigns.join(revs, revs.c.assignment_id == assigns.c.id))
+        .join(
+            ranked,
+            (ranked.c.assignment_id == revs.c.assignment_id)
+            & (ranked.c.recorded_at == revs.c.recorded_at),
+        )
+        .where(
+            assigns.c.store_id.in_(list(store_ids)),
+            revs.c.valid_from <= as_of,
+            or_(revs.c.valid_to.is_(None), revs.c.valid_to > as_of),
+        )
+        .order_by(revs.c.valid_from.desc(), revs.c.recorded_at.desc())
+    )
+    result: dict[str, str] = {}
+    for row in connection.execute(stmt).mappings():
+        sid = str(row["store_id"])
+        if sid not in result:
+            result[sid] = str(row["brand_name"])
+    return result
 
 
 class SqlAlchemyStoreBrandQueryGateway:

@@ -91,6 +91,8 @@ class StoreResponse(BaseModel):
     updated_at: datetime
     valid_from: date | None = None
     valid_to: date | None = None
+    brand_name: str | None = None
+    pharmacy_name: str = ""
 
 
 class StoreListResponse(BaseModel):

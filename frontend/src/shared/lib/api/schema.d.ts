@@ -5938,12 +5938,14 @@ export interface components {
     AccessibleStoreAccessModeLiteral: "full" | "read_only";
     AccessibleStoreView: {
       access_mode: components["schemas"]["AccessibleStoreAccessModeLiteral"];
+      brand_name?: string | null;
       business_status: components["schemas"]["StoreBusinessStatusLiteral"];
       closed_store_view_enabled: boolean;
       id: string;
       is_store_admin: boolean;
       name: string;
       permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
+      pharmacy_name?: string;
     };
     AdminRoleSelection: "corporation_admin" | "corporation_viewer" | "none";
     AdminTierLiteral: "corporation_admin" | "corporation_viewer" | "store_admin" | "store_user";
@@ -6774,11 +6776,13 @@ export interface components {
       valid_to: string | null;
     };
     StoreItem: {
+      brand_name?: string | null;
       business_status: string;
       corporation_id: string;
       created_at: string;
       id: string;
       name: string;
+      pharmacy_name?: string;
       system_input_status: string;
       updated_at: string;
       valid_from?: string | null;
@@ -6855,11 +6859,13 @@ export interface components {
     };
     StoreOperationalSnapshot: {
       as_of: string;
+      brand_name?: string | null;
       facility_licenses: Array<components["schemas"]["FacilityLicenseItem"]>;
       insurance_designation: components["schemas"]["InsuranceDesignationItem"] | null;
       location: components["schemas"]["StoreLocationItem"] | null;
       narcotics_retail_license: components["schemas"]["NarcoticsRetailLicenseCheck"];
       opening_hours: components["schemas"]["StoreDayHoursView"] | null;
+      pharmacy_name?: string;
       recorded_as_of: string | null;
       store: components["schemas"]["StoreItem"];
     };
@@ -6920,11 +6926,13 @@ export interface components {
       name: string;
     };
     StoreResponse: {
+      brand_name?: string | null;
       business_status: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed";
       corporation_id: string;
       created_at: string;
       id: string;
       name: string;
+      pharmacy_name?: string;
       system_input_status: "enabled" | "read_only";
       updated_at: string;
       valid_from?: string | null;
@@ -6980,6 +6988,7 @@ export interface components {
     TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
     TenantStoreDetailView: {
       access_mode: components["schemas"]["AccessibleStoreAccessModeLiteral"];
+      brand_name?: string | null;
       business_status: components["schemas"]["StoreBusinessStatusLiteral"];
       can_edit: boolean;
       closed_store_view_enabled: boolean;
@@ -6989,6 +6998,7 @@ export interface components {
       is_store_admin: boolean;
       name: string;
       permissions: Array<components["schemas"]["TenantOperationLiteral"]>;
+      pharmacy_name?: string;
     };
     TenantStoresLandingView: {
       admin_tier: components["schemas"]["AdminTierLiteral"];

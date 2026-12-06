@@ -2094,6 +2094,7 @@ class TenantAccessService:
                         AccessibleStoreView(
                             id=sid,
                             name=rec.name,
+                            brand_name=rec.brand_name,
                             business_status=cast(
                                 StoreBusinessStatusLiteral, rec.business_status.value
                             ),
@@ -2189,6 +2190,7 @@ class TenantAccessService:
                 return TenantStoreDetailView(
                     id=record.store_id.value,
                     name=record.name,
+                    brand_name=record.brand_name,
                     business_status=cast(StoreBusinessStatusLiteral, record.business_status.value),
                     closed_store_view_enabled=record.closed_store_view_enabled,
                     access_mode=cast(AccessibleStoreAccessModeLiteral, detail_access_mode.value),

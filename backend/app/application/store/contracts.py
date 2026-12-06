@@ -107,6 +107,11 @@ class StoreCorporationPeriodItem:
     recorded_by: str | None = None
 
 
+def format_pharmacy_name(brand_name: str | None, store_name: str) -> str:
+    """屋号と店舗名から薬局名を組み立てる。"""
+    return f"{brand_name} {store_name}" if brand_name else store_name
+
+
 @dataclass(frozen=True, slots=True)
 class StoreItem:
     """店舗の公開用読み取り結果。"""
@@ -120,6 +125,16 @@ class StoreItem:
     updated_at: datetime
     valid_from: date | None = None
     valid_to: date | None = None
+    brand_name: str | None = None
+    pharmacy_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.pharmacy_name:
+            object.__setattr__(
+                self,
+                "pharmacy_name",
+                format_pharmacy_name(self.brand_name, self.name),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -716,6 +731,16 @@ class StoreOperationalSnapshot:
     facility_licenses: tuple[FacilityLicenseItem, ...]
     narcotics_retail_license: NarcoticsRetailLicenseCheck
     insurance_designation: InsuranceDesignationItem | None
+    brand_name: str | None = None
+    pharmacy_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.pharmacy_name:
+            object.__setattr__(
+                self,
+                "pharmacy_name",
+                format_pharmacy_name(self.brand_name, self.store.name),
+            )
 
 
 class InsuranceDesignationPort(Protocol):

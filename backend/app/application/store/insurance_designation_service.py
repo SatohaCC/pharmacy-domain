@@ -1,6 +1,7 @@
 """保険薬局指定の登録・確認・適用と店舗スナップショットのユースケース。"""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 from app.application.foundation.ports import Clock, IdGenerator
@@ -10,6 +11,7 @@ from app.application.store.contracts import (
     RegisterInsuranceDesignationInput,
     StoreDayHoursView,
     StoreOperationalSnapshot,
+    format_pharmacy_name,
 )
 from app.application.store.facility_license_service import to_facility_license_item
 from app.application.store.insurance_designation_ports import (
@@ -326,10 +328,17 @@ class InsuranceDesignationService:
         designation = next(
             (item for item in data.designations if item[0].is_applicable_on(as_of)), None
         )
+        store_item = replace(
+            to_store_item(data.store),
+            brand_name=data.brand_name,
+            pharmacy_name=format_pharmacy_name(data.brand_name, data.store.name.value),
+        )
         return StoreOperationalSnapshot(
             as_of=as_of,
             recorded_as_of=cutoff.value.astimezone(UTC) if cutoff is not None else None,
-            store=to_store_item(data.store),
+            store=store_item,
+            brand_name=data.brand_name,
+            pharmacy_name=store_item.pharmacy_name,
             location=(
                 to_store_location_item(
                     data.location.aggregate,

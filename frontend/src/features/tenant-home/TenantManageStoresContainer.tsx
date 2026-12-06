@@ -129,7 +129,7 @@ export function TenantManageStoresContainer() {
               return (
                 <li key={store.id} {...stylex.props(s.card)}>
                   <div {...stylex.props(s.cardInfo)}>
-                    <strong>{store.name}</strong>
+                    <strong>{store.pharmacy_name ?? store.name}</strong>
                     <div {...stylex.props(s.badgeRow)}>
                       <Badge tone={store.access_mode === "full" ? "success" : "neutral"}>
                         {STORE_STATUS_LABELS[store.business_status]}

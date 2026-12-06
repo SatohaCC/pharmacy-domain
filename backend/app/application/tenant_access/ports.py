@@ -35,6 +35,7 @@ class TenantStoreRecord:
     option_updated_by: UserId | None
     option_updated_at: AwareDatetime | None
     system_input_status: StoreSystemInputState = StoreSystemInputState.ENABLED
+    brand_name: str | None = None
 
 
 class TenantAccessRepository(Protocol):

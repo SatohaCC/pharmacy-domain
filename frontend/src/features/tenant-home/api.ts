@@ -26,6 +26,8 @@ export const accessibleStoreSchema = z.object({
   access_mode: z.enum(["full", "read_only"]),
   is_store_admin: z.boolean(),
   permissions: z.array(tenantOperationSchema),
+  brand_name: z.string().nullish(),
+  pharmacy_name: z.string().optional(),
 });
 
 export const tenantStoresLandingSchema = z.object({
@@ -48,6 +50,8 @@ export const tenantStoreDetailSchema = z.object({
   is_corporation_viewer: z.boolean().optional(),
   is_store_admin: z.boolean(),
   permissions: z.array(tenantOperationSchema),
+  brand_name: z.string().nullish(),
+  pharmacy_name: z.string().optional(),
 });
 
 export type StoreBusinessStatus = z.infer<typeof storeBusinessStatusSchema>;

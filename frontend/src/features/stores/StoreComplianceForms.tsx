@@ -478,7 +478,7 @@ export function StoreSnapshotView({
           )}
           <dl>
             <dt>店舗</dt>
-            <dd>{snapshot.store.name}</dd>
+            <dd>{snapshot.pharmacy_name || snapshot.store.name}</dd>
             <dt>所属法人</dt>
             <dd>{operatorName ?? `ID: ${snapshot.store.corporation_id}`}</dd>
             <dt>営業状態</dt>
