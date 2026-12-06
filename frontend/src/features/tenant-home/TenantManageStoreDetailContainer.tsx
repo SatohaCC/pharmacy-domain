@@ -169,9 +169,12 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
             content: (
               <div {...stylex.props(s.section)}>
                 {isViewer ? (
-                  <Alert tone="info">
-                    法人一般者（閲覧専用）のため、この店舗の設定変更は行えません。
-                  </Alert>
+                  <>
+                    <Alert tone="info">
+                      法人一般者（閲覧専用）のため、この店舗の設定変更は行えません。
+                    </Alert>
+                    <CareSettingsPanel key={storeId} storeId={storeId} readOnly />
+                  </>
                 ) : !canEditStoreSettings ? (
                   <Alert tone="info">
                     この店舗の設定変更権限がありません（閲覧のみ、または閉店・休止店舗です）。

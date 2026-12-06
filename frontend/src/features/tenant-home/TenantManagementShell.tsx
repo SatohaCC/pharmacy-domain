@@ -26,6 +26,7 @@ export interface TenantManagementShellProps {
   adminTier: TenantAdminTier;
   activeSection: TenantManagementSection;
   breadcrumbs?: readonly ManagementShellBreadcrumb[];
+  showWorkSwitch?: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
   children: ReactNode;
@@ -38,6 +39,7 @@ export function TenantManagementShell({
   adminTier,
   activeSection,
   breadcrumbs = [],
+  showWorkSwitch = true,
   isLoggingOut,
   onLogout,
   children,
@@ -94,9 +96,11 @@ export function TenantManagementShell({
       )}
       headerActions={
         <>
-          <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
-            業務画面へ切替
-          </Link>
+          {showWorkSwitch && (
+            <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
+              業務画面へ切替
+            </Link>
+          )}
           <Button type="button" variant="outlined" disabled={isLoggingOut} onClick={onLogout}>
             {isLoggingOut ? "ログアウト中…" : "ログアウト"}
           </Button>

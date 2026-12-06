@@ -1163,3 +1163,61 @@ def test_admin_reset_password_sets_force_change_and_revokes_sessions(staff_db: P
             ).status_code
             == 409
         )
+
+
+def test_fte_allows_tenant_viewer_and_denies_store_user_and_other_tenant(
+    staff_db: Path,
+) -> None:
+    """AC-01-5c / TC-05c: 常勤換算 API の tenant_viewer 許可と権限外拒否を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as admin:
+        store = app.state.store_commands.register_store(
+            RegisterStoreInput("FTE権限確認店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(admin, "corp-a") == 200
+        viewer_res = admin.post(
+            "/api/tenant/staff",
+            json={**_REGISTRATION, "login_id": "viewer-01"},
+        )
+        assert viewer_res.status_code == 201
+        viewer_id = viewer_res.json()["user_id"]
+        assert (
+            admin.put(
+                f"/api/tenant/access/accounts/{viewer_id}/corporation-role",
+                json={"role": "corporation_viewer"},
+            ).status_code
+            == 200
+        )
+
+        staff_res = admin.post(
+            "/api/tenant/staff",
+            json={**_REGISTRATION, "login_id": "store-user-01"},
+        )
+        assert staff_res.status_code == 201
+        staff_id = staff_res.json()["user_id"]
+        assert (
+            admin.put(f"/api/tenant/access/accounts/{staff_id}/store-admins/{store}").status_code
+            == 200
+        )
+
+    fte_url = f"/api/tenant/stores/{store}/full-time-equivalents"
+    payload = {
+        "purpose": "施設基準集計",
+        "rule_version": "example-2025-1",
+        "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-01T17:00+09:00"},
+        "denominator_hours": "4",
+        "decimal_places": 2,
+        "rounding": "half_up",
+    }
+
+    with TestClient(app, headers=_HEADERS) as viewer_client:
+        assert _login(viewer_client, "corp-a", login_id="viewer-01") == 200
+        assert viewer_client.post(fte_url, json=payload).status_code == 200
+
+    with TestClient(app, headers=_HEADERS) as store_admin_client:
+        assert _login(store_admin_client, "corp-a", login_id="store-user-01") == 200
+        assert store_admin_client.post(fte_url, json=payload).status_code == 403
+
+    with TestClient(app, headers=_HEADERS) as other_corp:
+        assert _login(other_corp, "corp-b") == 200
+        assert other_corp.post(fte_url, json=payload).status_code in (403, 404)
