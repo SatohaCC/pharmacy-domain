@@ -104,7 +104,15 @@ class CorporationHistoryResponse(BaseModel):
     valid_from: date
     valid_to: date | None
     recorded_at: datetime
-    kind: Literal["legacy", "registration", "profile", "correction", "dissolution", "merger"]
+    kind: Literal[
+        "legacy",
+        "registration",
+        "profile",
+        "correction",
+        "usage_status",
+        "dissolution",
+        "merger",
+    ]
     evidence: str | None
     surviving_corporation_id: str | None
     recorded_by: str | None = None

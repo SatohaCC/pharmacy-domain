@@ -121,6 +121,7 @@ class CorporationChangeKind(StrEnum):
     REGISTRATION = ("registration", False)
     PROFILE = ("profile", False)
     CORRECTION = ("correction", False)
+    USAGE_STATUS = ("usage_status", False)
     DISSOLUTION = ("dissolution", True)
     MERGER = ("merger", True)
 
