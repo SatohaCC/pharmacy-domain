@@ -27,7 +27,13 @@ const nsipsOptions = [
   { value: "keep_completed", label: "完了を維持して変更を表示" },
 ];
 
-export function CareSettingsPanel({ storeId }: { storeId: string | null }) {
+export function CareSettingsPanel({
+  storeId,
+  readOnly = false,
+}: {
+  storeId: string | null;
+  readOnly?: boolean;
+}) {
   const [opened, setOpened] = useState(false);
   return (
     <details
@@ -37,12 +43,12 @@ export function CareSettingsPanel({ storeId }: { storeId: string | null }) {
       }}
     >
       <summary>{storeId === null ? "法人の薬歴設定" : "店舗の薬歴設定"}</summary>
-      {opened && <CareSettingsEditor key={storeId} storeId={storeId} />}
+      {opened && <CareSettingsEditor key={storeId} storeId={storeId} readOnly={readOnly} />}
     </details>
   );
 }
 
-function CareSettingsEditor({ storeId }: { storeId: string | null }) {
+function CareSettingsEditor({ storeId, readOnly }: { storeId: string | null; readOnly: boolean }) {
   const query = useAppQuery({
     queryKey: [...careSettingsKey, storeId],
     queryFn: ({ signal }) => fetchCareSettings(storeId, signal),
@@ -57,8 +63,13 @@ function CareSettingsEditor({ storeId }: { storeId: string | null }) {
 
   return (
     <div {...stylex.props(s.section)}>
-      <CareSettingsForm data={query.data} storeId={storeId} onReload={query.refetch} />
-      {storeId === null && <EventTypesEditor types={query.data.event_types} />}
+      <CareSettingsForm
+        data={query.data}
+        storeId={storeId}
+        readOnly={readOnly}
+        onReload={query.refetch}
+      />
+      {storeId === null && <EventTypesEditor types={query.data.event_types} readOnly={readOnly} />}
     </div>
   );
 }
@@ -66,10 +77,12 @@ function CareSettingsEditor({ storeId }: { storeId: string | null }) {
 function CareSettingsForm({
   data,
   storeId,
+  readOnly,
   onReload,
 }: {
   data: CareSettings;
   storeId: string | null;
+  readOnly: boolean;
   onReload: () => void;
 }) {
   const [eventTypeId, setEventTypeId] = useState(data.event_types[0]?.id ?? "");
@@ -118,7 +131,7 @@ function CareSettingsForm({
       {...stylex.props(s.section)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!changes || stale) return;
+        if (readOnly || !changes || stale) return;
         save.mutate({
           version: current.version,
           checklists: Object.fromEntries(
@@ -153,6 +166,7 @@ function CareSettingsForm({
               { value: "override", label: "店舗独自の項目を設定" },
             ]}
             value={localChecklist ? "override" : "inherit"}
+            disabled={readOnly || save.isPending}
             onValueChange={(value) => {
               if (value === "override") {
                 setChecklist(inheritedChecklist.join("\n"));
@@ -168,6 +182,7 @@ function CareSettingsForm({
             description="1行に1項目を入力してください。"
             rows={4}
             value={checklists[eventTypeId] ?? ""}
+            disabled={readOnly || save.isPending}
             onValueChange={setChecklist}
           />
         ) : (
@@ -183,26 +198,28 @@ function CareSettingsForm({
           save.reset();
           setChanges({ ...current, policy: nsipsChangePolicy.safeParse(value).data ?? null });
         }}
-        disabled={save.isPending}
+        disabled={readOnly || save.isPending}
       />
-      <div {...stylex.props(s.headerActions)}>
-        <Button type="submit" disabled={!changes || stale || save.isPending}>
-          薬歴設定を保存
-        </Button>
-        {(stale || save.errorMessage) && (
-          <Button
-            type="button"
-            variant="outlined"
-            onClick={() => {
-              setChanges(null);
-              save.reset();
-              onReload();
-            }}
-          >
-            編集を破棄して再読込
+      {!readOnly && (
+        <div {...stylex.props(s.headerActions)}>
+          <Button type="submit" disabled={!changes || stale || save.isPending}>
+            薬歴設定を保存
           </Button>
-        )}
-      </div>
+          {(stale || save.errorMessage) && (
+            <Button
+              type="button"
+              variant="outlined"
+              onClick={() => {
+                setChanges(null);
+                save.reset();
+                onReload();
+              }}
+            >
+              編集を破棄して再読込
+            </Button>
+          )}
+        </div>
+      )}
       {stale && !save.isPending && (
         <Alert tone="error">設定が更新されています。再読込してください。</Alert>
       )}
@@ -212,7 +229,13 @@ function CareSettingsForm({
   );
 }
 
-function EventTypesEditor({ types }: { types: CareSettings["event_types"] }) {
+function EventTypesEditor({
+  types,
+  readOnly,
+}: {
+  types: CareSettings["event_types"];
+  readOnly: boolean;
+}) {
   const [name, setName] = useState("");
   const add = useAppMutation({
     mutationFn: addCareEventType,
@@ -225,38 +248,42 @@ function EventTypesEditor({ types }: { types: CareSettings["event_types"] }) {
   return (
     <section {...stylex.props(s.section)}>
       <h3>法人独自のイベント種別</h3>
-      <form
-        {...stylex.props(s.headerActions)}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim()) add.mutate(name.trim());
-        }}
-      >
-        <TextField
-          label="イベント種別名"
-          value={name}
-          onValueChange={setName}
-          maxLength={60}
-          required
-        />
-        <Button type="submit" disabled={!name.trim() || pending}>
-          追加
-        </Button>
-      </form>
+      {!readOnly && (
+        <form
+          {...stylex.props(s.headerActions)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (name.trim()) add.mutate(name.trim());
+          }}
+        >
+          <TextField
+            label="イベント種別名"
+            value={name}
+            onValueChange={setName}
+            maxLength={60}
+            required
+          />
+          <Button type="submit" disabled={!name.trim() || pending}>
+            追加
+          </Button>
+        </form>
+      )}
       {customTypes.length > 0 && (
         <ul {...stylex.props(s.list)}>
           {customTypes.map((type) => (
             <li key={type.id} {...stylex.props(s.card)}>
               <span>{type.name}</span>
               {type.active ? (
-                <Button
-                  type="button"
-                  variant="outlined"
-                  disabled={pending}
-                  onClick={() => stop.mutate(type.id)}
-                >
-                  {type.name}を利用停止
-                </Button>
+                !readOnly && (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    disabled={pending}
+                    onClick={() => stop.mutate(type.id)}
+                  >
+                    {type.name}を利用停止
+                  </Button>
+                )
               ) : (
                 <span>利用停止</span>
               )}

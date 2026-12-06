@@ -15,7 +15,7 @@ from app.application.staff.contracts import (
     WorkSpanData,
 )
 from app.application.staff.ports import StaffAttendanceFactory
-from app.application.staff.service import _require_admin
+from app.application.staff.service import _require_admin_or_viewer
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -55,7 +55,7 @@ class StaffFteService:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
-                _require_admin(uow, actor_id, tenant_id, now)
+                _require_admin_or_viewer(uow, actor_id, tenant_id, now)
                 corp = CorporationId.parse(tenant_id)
                 store = StoreId.parse(store_id)
                 period = WorkSpan(data.period.start, data.period.end)

@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, Str
 from app.application.staff.contracts import StaffFteInput, StaffFtePort, StaffFteResult
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _AdminOrViewer, _tenant
 from app.presentation.routes.staff_attendance import WorkSpanRequest
 
 _RuleLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -56,7 +56,7 @@ router = APIRouter(
 @router.post("", dependencies=[Depends(verify_csrf_origin)])
 def calculate_fte(
     store_id: str,
-    actor: _Admin,
+    actor: _AdminOrViewer,
     service: _Service,
     body: StaffFteRequest,
 ) -> StaffFteResult:

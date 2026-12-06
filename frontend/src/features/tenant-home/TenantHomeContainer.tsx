@@ -94,6 +94,7 @@ export function TenantHomeContainer() {
         adminTier={landing.admin_tier}
         activeSection="home"
         breadcrumbs={[{ label: "管理ホーム" }]}
+        showWorkSwitch={landing.stores.length > 0}
         isLoggingOut={logout.isPending}
         onLogout={handleLogout}
       >
@@ -112,7 +113,9 @@ export function TenantHomeContainer() {
             </Link>
           </div>
         </section>
-        {!isLoggingOut && landing.is_corporation_admin && <CareSettingsPanel storeId={null} />}
+        {!isLoggingOut && isCorpScope && (
+          <CareSettingsPanel storeId={null} readOnly={isCorpViewer} />
+        )}
         <section aria-labelledby="corp-stores-heading" {...stylex.props(s.section)}>
           <h2 id="corp-stores-heading">利用可能な店舗一覧</h2>
           {landing.stores.length === 0 ? (
