@@ -370,6 +370,8 @@ class StaffAppointmentsService:
             )
             stamp = _recorded_boundary(uow, staff, appointment, current.values())
             for row in uow.appointments.latest_for_store(store, None):
+                if uow.staff.get(staff.corporation_id, row.aggregate.staff_id) is None:
+                    continue
                 if owned_period.contains(row.aggregate.period.valid_from) and (
                     appointment.conflicts_on_store(row.aggregate)
                 ):

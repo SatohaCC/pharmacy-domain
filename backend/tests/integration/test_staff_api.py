@@ -698,6 +698,37 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
             path, json={**data, "store_id": replacement, "valid_from": as_of}
         )
         assert after_transfer.status_code == 201, after_transfer.text
+
+        # 遡及譲渡後、譲受法人 corp-b 側は譲渡前の旧就任と期間が重なっても競合せず任命できる
+        if transfer_day == date(2025, 1, 15):
+            with TestClient(app, headers=_HEADERS) as corp_b_client:
+                assert _login(corp_b_client, "corp-b") == 200
+                b_person = corp_b_client.post(
+                    "/api/tenant/staff",
+                    json={**_REGISTRATION, "login_id": "corp-b-mgr"},
+                )
+                assert b_person.status_code == 201, b_person.text
+                b_staff_id = b_person.json()["id"]
+                b_qual = corp_b_client.post(
+                    f"/api/tenant/staff/{b_staff_id}/qualifications",
+                    json={
+                        "kind": "薬剤師",
+                        "identifier": "PH-CORPB-1",
+                        "experience_years": "5",
+                        "valid_from": "2020-01-01",
+                    },
+                )
+                assert b_qual.status_code == 201, b_qual.text
+                b_appt = corp_b_client.post(
+                    f"/api/tenant/staff/{b_staff_id}/appointments",
+                    json={
+                        "store_id": original,
+                        "valid_from": "2025-01-20",
+                        "tenure_from": "2025-01-20",
+                        "weekly_hours": "40",
+                    },
+                )
+                assert b_appt.status_code == 201, b_appt.text
         assert datetime.fromisoformat(after_transfer.json()["recorded_at"]) >= transfer_time
         assert client.get(
             path,
