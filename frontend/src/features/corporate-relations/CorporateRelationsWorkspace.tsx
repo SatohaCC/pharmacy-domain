@@ -67,7 +67,7 @@ export interface CorporateRelationsWorkspaceProps {
   ) => Promise<boolean>;
   isEnding: boolean;
   endErrorMessage: string | null;
-  onEndRelation: (relationId: string, validTo: string) => Promise<boolean>;
+  onEndRelation: (relationId: string, validTo: string, evidence: string) => Promise<boolean>;
   selectedHistoryRelationId: string | null;
   onSelectHistoryRelation: (relationId: string | null) => void;
   revisions: readonly CorporateRelationRevision[];
@@ -113,6 +113,7 @@ export function CorporateRelationsWorkspace({
 
   const [endingRelationId, setEndingRelationId] = useState<string | null>(null);
   const [endValidTo, setEndValidTo] = useState("");
+  const [endEvidence, setEndEvidence] = useState("");
 
   const corporationNameById = new Map(corporations.map((corp) => [corp.id, corp.name]));
   const corpFilterOptions: readonly SelectOption[] = [
@@ -146,6 +147,7 @@ export function CorporateRelationsWorkspace({
     }
     setEndingRelationId(isEndingThis ? null : rel.id);
     setEndValidTo("");
+    setEndEvidence("");
   }
 
   async function handleCorrectSubmit(
@@ -180,13 +182,14 @@ export function CorporateRelationsWorkspace({
 
   async function handleEndSubmit(event: React.FormEvent<HTMLFormElement>, relId: string) {
     event.preventDefault();
-    if (!endValidTo.trim()) {
+    if (!endValidTo.trim() || !endEvidence.trim()) {
       return;
     }
-    const ok = await onEndRelation(relId, endValidTo.trim());
+    const ok = await onEndRelation(relId, endValidTo.trim(), endEvidence.trim());
     if (ok) {
       setEndingRelationId(null);
       setEndValidTo("");
+      setEndEvidence("");
       if (editingRelationId === relId) {
         setEditingRelationId(null);
       }
@@ -313,6 +316,8 @@ export function CorporateRelationsWorkspace({
                         isEndingThis={isEndingThis}
                         endValidTo={endValidTo}
                         onEndValidToChange={setEndValidTo}
+                        endEvidence={endEvidence}
+                        onEndEvidenceChange={setEndEvidence}
                         isEnding={isEnding}
                         endErrorMessage={endErrorMessage}
                         onSubmitEnd={(e, id) => void handleEndSubmit(e, id)}
@@ -355,6 +360,8 @@ export function CorporateRelationsWorkspace({
             endingRelationId={endingRelationId}
             endValidTo={endValidTo}
             onEndValidToChange={setEndValidTo}
+            endEvidence={endEvidence}
+            onEndEvidenceChange={setEndEvidence}
             isEnding={isEnding}
             endErrorMessage={endErrorMessage}
             onToggleEnd={toggleEndPanel}

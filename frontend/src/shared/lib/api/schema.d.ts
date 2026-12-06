@@ -6046,6 +6046,7 @@ export interface components {
       valid_to?: string | null;
     };
     CorporateRelationEndRequest: {
+      evidence: string;
       valid_to: string;
     };
     CorporateRelationListResponse: {

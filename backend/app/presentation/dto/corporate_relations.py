@@ -34,11 +34,12 @@ class CorporateRelationCorrectionRequest(BaseModel):
 
 
 class CorporateRelationEndRequest(BaseModel):
-    """効力終了日を指定して法人間関係を終了する。"""
+    """効力終了日と根拠を指定して法人間関係を終了する。"""
 
     model_config = ConfigDict(extra="forbid")
 
     valid_to: date
+    evidence: str
 
 
 class CorporateRelationRevisionResponse(BaseModel):

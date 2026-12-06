@@ -262,11 +262,14 @@ describe("CorporateRelationsWorkspace", () => {
       evidence: "登記簿再確認",
     });
 
-    // 関係終了を実行する
+    // 関係終了を実行する（根拠未入力では送信されず、入力後に送信される）
     await user.click(screen.getByRole("button", { name: "関係を終了" }));
     await user.type(screen.getByLabelText(/終了日/), "2026-12-31");
     await user.click(screen.getByRole("button", { name: "この日で終了" }));
-    expect(onEndRelation).toHaveBeenCalledWith("rel-1", "2026-12-31");
+    expect(onEndRelation).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(/終了根拠メモ/), "契約期間満了");
+    await user.click(screen.getByRole("button", { name: "この日で終了" }));
+    expect(onEndRelation).toHaveBeenCalledWith("rel-1", "2026-12-31", "契約期間満了");
   });
 
   it("一覧テーブルタブに切り替えると役割ラベルと終了バッジ付きで表示され、テーブル上から終了操作できる", async () => {
@@ -299,7 +302,8 @@ describe("CorporateRelationsWorkspace", () => {
 
     await user.click(within(table).getByRole("button", { name: "関係を終了" }));
     await user.type(screen.getByLabelText(/終了日/), "2026-12-31");
+    await user.type(screen.getByLabelText(/終了根拠メモ/), "合意解除");
     await user.click(screen.getByRole("button", { name: "この日で終了" }));
-    expect(onEndRelation).toHaveBeenCalledWith("rel-ended", "2026-12-31");
+    expect(onEndRelation).toHaveBeenCalledWith("rel-ended", "2026-12-31", "合意解除");
   });
 });

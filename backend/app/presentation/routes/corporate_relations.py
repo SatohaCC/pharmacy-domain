@@ -106,7 +106,7 @@ def correct_relation(
     principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
     commands: Annotated[CorporateRelationCommandPort, Depends(get_corporate_relation_commands)],
 ) -> CorporateRelationResponse:
-    """関係の期間・根拠・確認状態を訂正する。"""
+    """関係の期間・根拠を訂正する。"""
     return to_relation_response(
         commands.correct_relation(
             relation_id,
@@ -124,7 +124,12 @@ def end_relation(
 ) -> CorporateRelationResponse:
     """指定日で法人間関係の有効期間を終了する。"""
     return to_relation_response(
-        commands.end_relation(relation_id, body.valid_to, recorded_by=principal.user_id)
+        commands.end_relation(
+            relation_id,
+            body.valid_to,
+            evidence=body.evidence,
+            recorded_by=principal.user_id,
+        )
     )
 
 
