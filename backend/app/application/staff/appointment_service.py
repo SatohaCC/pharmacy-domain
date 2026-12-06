@@ -340,9 +340,9 @@ class StaffAppointmentsService:
                     "就任先の店舗は変更できません。", details={"field": "store_id"}
                 )
             period = EffectiveDateRange(data.valid_from, data.valid_to)
-            ownership = next(
+            ownership_match = next(
                 (
-                    recorded
+                    (owned, recorded)
                     for owned, recorded in uow.relations.ownership_periods(
                         store, staff.corporation_id, None
                     )
@@ -350,11 +350,12 @@ class StaffAppointmentsService:
                 ),
                 None,
             )
-            if ownership is None:
+            if ownership_match is None:
                 raise ApplicationValidationError(
                     "就任期間は自法人の店舗所属期間内で指定してください。",
                     details={"field": "store_id"},
                 )
+            owned_period, ownership = ownership_match
             recorded = max((item.recorded_at.value for item in current.values()), default=None)
             stamp = max(self._clock.now().astimezone(UTC), ownership.value)
             appointment = StaffAppointment(
@@ -368,6 +369,13 @@ class StaffAppointmentsService:
                 AwareDatetime(stamp),
             )
             stamp = _recorded_boundary(uow, staff, appointment, current.values())
+            for row in uow.appointments.latest_for_store(store, None):
+                if owned_period.contains(row.aggregate.period.valid_from) and (
+                    appointment.conflicts_on_store(row.aggregate)
+                ):
+                    raise ApplicationConflictError(
+                        "同じ店舗への管理薬剤師の就任期間が重複しています。"
+                    )
             if recorded is not None and recorded >= stamp:
                 stamp = recorded + timedelta(microseconds=1)
             appointment = replace(appointment, recorded_at=AwareDatetime(stamp))

@@ -154,6 +154,10 @@ class StaffAppointmentsRepository(Protocol):
         self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
     ) -> tuple[AuditedAggregate[StaffAppointment], ...]: ...
 
+    def latest_for_store(
+        self, store_id: StoreId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffAppointment], ...]: ...
+
     def append(self, appointment: StaffAppointment) -> None: ...
 
 
