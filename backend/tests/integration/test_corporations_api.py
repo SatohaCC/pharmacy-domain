@@ -208,15 +208,27 @@ def test_corporations_api_crud_and_validation_flow(
         assert dup_patch_res.status_code == 409
         assert dup_patch_res.json()["code"] == "DUPLICATE_CORPORATE_NUMBER"
 
-        # 存続状態変更（合併消滅）。
-        status_res = client.patch(
-            f"/api/corporations/{corp_id}/status",
-            json={"status": "merged_out"},
+        # 汎用ステータスAPIからの merged_out / active 遷移は 422 で拒否される。
+        for invalid_status in ("merged_out", "active"):
+            rejected = client.patch(
+                f"/api/corporations/{corp_id}/status",
+                json={"status": invalid_status},
+            )
+            assert rejected.status_code == 422
+
+        # 存続状態変更（合併消滅は専用 /merge 経由で実行）。
+        status_res = client.post(
+            f"/api/corporations/{corp_id}/merge",
+            json={
+                "surviving_corporation_id": other_res.json()["id"],
+                "effective_date": created["valid_from"],
+                "evidence": "吸収合併契約",
+            },
         )
         assert status_res.status_code == 200
         assert status_res.json()["status"] == "merged_out"
 
-        # 合併消滅後の基本情報更新・再遷移は 400。
+        # 合併消滅後の基本情報更新は 400。
         update_after_merge = client.patch(
             f"/api/corporations/{corp_id}",
             json={"name": "消滅後変更"},
@@ -224,12 +236,17 @@ def test_corporations_api_crud_and_validation_flow(
         assert update_after_merge.status_code == 400
         assert update_after_merge.json()["code"] == "INVALID_UPDATE"
 
-        re_transition = client.patch(
-            f"/api/corporations/{corp_id}/status",
-            json={"status": "active"},
+        # 合併消滅後の過去履歴訂正でも他法人の法人番号との重複は 409 拒否される。
+        dup_history_res = client.patch(
+            f"/api/corporations/{corp_id}/history",
+            json={
+                "as_of": created["valid_from"],
+                "corporate_number": "9999999999999",
+                "evidence": "重複法人番号の訂正検証",
+            },
         )
-        assert re_transition.status_code == 400
-        assert re_transition.json()["code"] == "INVALID_CORPORATION_TRANSITION"
+        assert dup_history_res.status_code == 409
+        assert dup_history_res.json()["code"] == "DUPLICATE_CORPORATE_NUMBER"
 
 
 def test_corporations_and_relations_require_vendor_auth_and_csrf(
