@@ -336,6 +336,7 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
                 "representative_name": "あおぞら代表",
                 "corporate_number": "1111222233334",
                 "address": "東京都千代田区1-1",
+                "usage_status": "active",
             },
         )
         assert created_corp.status_code == 201
@@ -463,3 +464,42 @@ def test_corporation_key_normalization_uniqueness_and_uuid_pk(
             },
         )
         assert invalid.status_code == 422
+
+
+def test_change_usage_status_records_history_and_recorded_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-04-2 / TC-02: PATCH /usage-status の変更履歴と recorded_by が記録される。"""
+    db_path = tmp_path / "corp_usage_history.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp_res = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "履歴検証薬局",
+                "representative_name": "履歴 太郎",
+                "usage_status": "not_started",
+            },
+        )
+        assert corp_res.status_code == 201
+        corp_id = corp_res.json()["id"]
+
+        patch_res = client.patch(
+            f"/api/corporations/{corp_id}/usage-status",
+            json={"usage_status": "active"},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["usage_status"] == "active"
+
+        history_res = client.get(f"/api/corporations/{corp_id}/history")
+        assert history_res.status_code == 200
+        items = history_res.json()
+        assert len(items) == 2
+        assert items[-1]["kind"] == "usage_status"
+        assert items[-1]["corporation"]["usage_status"] == "active"
+        assert items[-1]["recorded_by"] == "vendor-admin-1"

@@ -6095,7 +6095,7 @@ export interface components {
     CorporationHistoryResponse: {
       corporation: components["schemas"]["CorporationResponse"];
       evidence: string | null;
-      kind: "legacy" | "registration" | "profile" | "correction" | "dissolution" | "merger";
+      kind: "legacy" | "registration" | "profile" | "correction" | "usage_status" | "dissolution" | "merger";
       recorded_at: string;
       recorded_by?: string | null;
       surviving_corporation_id: string | null;

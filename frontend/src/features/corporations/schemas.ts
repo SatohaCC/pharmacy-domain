@@ -38,6 +38,7 @@ export const corporationChangeKindSchema = z.enum([
   "dissolution",
   "merger",
   "correction",
+  "usage_status",
   "legacy",
 ]);
 export type CorporationChangeKind = z.infer<typeof corporationChangeKindSchema>;

@@ -250,6 +250,7 @@ def test_tenant_login_issues_unified_auth_cookies(vendor_auth_db: Path) -> None:
                 "name": "さくら薬局",
                 "representative_name": "さくら代表",
                 "address": "東京都新宿区",
+                "usage_status": "active",
             },
         )
         assert corporation.status_code == 201
@@ -501,7 +502,12 @@ def test_vendor_user_issues_initial_admin_and_regular_staff(
         assert login.status_code == 200
         corporation = vendor.post(
             "/api/corporations",
-            json={"category": "individual", "name": "開設者", "representative_name": "佐藤 花子"},
+            json={
+                "category": "individual",
+                "name": "開設者",
+                "representative_name": "佐藤 花子",
+                "usage_status": "active",
+            },
         )
         assert corporation.status_code == 201, corporation.text
         corporation_id = corporation.json()["id"]
@@ -666,7 +672,12 @@ def test_vendor_assigns_staff_to_own_corporation_stores_without_granting_access(
         for name in ("開設者A", "開設者B"):
             corporation = vendor.post(
                 "/api/corporations",
-                json={"category": "individual", "name": name, "representative_name": name},
+                json={
+                    "category": "individual",
+                    "name": name,
+                    "representative_name": name,
+                    "usage_status": "active",
+                },
             )
             assert corporation.status_code == 201, corporation.text
             corporations.append(corporation.json()["id"])
@@ -1143,3 +1154,153 @@ def test_tc05_force_password_change_blocks_protected_apis_until_changed(
             assert stale_staff.json()["code"] == "AUTH_TOKEN_INVALID"
             stale_client.cookies.set("auth_refresh_token", old_refresh)
             assert stale_client.post("/api/auth/refresh").status_code == 401
+
+
+def test_inactive_or_terminated_corporation_blocks_tenant_login_refresh_and_api(
+    vendor_auth_db: Path,
+) -> None:
+    """AC-04-1 / TC-01: 利用未開始・利用停止・解散法人のログイン/リフレッシュ/API を遮断する。"""
+    app = create_app(Settings(database_path=str(vendor_auth_db)))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+
+    with TestClient(app, headers=csrf) as vendor:
+        assert (
+            vendor.post(
+                "/api/auth/login",
+                json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
+            ).status_code
+            == 200
+        )
+        corp_res = vendor.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "corporation_key": "CORPNS",
+                "name": "停止検証薬局",
+                "representative_name": "検証 太郎",
+                "usage_status": "not_started",
+            },
+        )
+        assert corp_res.status_code == 201
+        corp_id = corp_res.json()["id"]
+
+        admin_res = vendor.post(
+            f"/api/vendor/corporations/{corp_id}/initial-admin",
+            json={
+                "family_name": "検証",
+                "given_name": "管理者",
+                "login_id": "ns-admin",
+                "password": "TenantPass123!",
+            },
+        )
+        assert admin_res.status_code == 201
+
+        with TestClient(app, headers=csrf) as tenant_client:
+            # 1. not_started 法人でのログインは不正パスワードと同じ INVALID_CREDENTIALS (401)
+            wrong_pw = tenant_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPNS",
+                    "login_id": "ns-admin",
+                    "password": "WrongPassword123!",
+                },
+            )
+            ns_login = tenant_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPNS",
+                    "login_id": "ns-admin",
+                    "password": "TenantPass123!",
+                },
+            )
+            assert wrong_pw.status_code == 401
+            assert ns_login.status_code == 401
+            assert ns_login.json()["code"] == wrong_pw.json()["code"] == "INVALID_CREDENTIALS"
+
+        # 2. active へ切り替えるとログイン・保護 API が成功する
+        assert (
+            vendor.patch(
+                f"/api/corporations/{corp_id}/usage-status",
+                json={"usage_status": "active"},
+            ).status_code
+            == 200
+        )
+
+        with TestClient(app, headers=csrf) as tenant_client:
+            ok_login = tenant_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPNS",
+                    "login_id": "ns-admin",
+                    "password": "TenantPass123!",
+                },
+            )
+            assert ok_login.status_code == 200
+            assert tenant_client.get("/api/auth/me").status_code == 200
+
+            # 3. suspended へ切り替えると既存セッションの保護 API / リフレッシュ / 再ログインが 401
+            assert (
+                vendor.patch(
+                    f"/api/corporations/{corp_id}/usage-status",
+                    json={"usage_status": "suspended"},
+                ).status_code
+                == 200
+            )
+            assert tenant_client.get("/api/auth/me").status_code == 401
+            assert tenant_client.post("/api/auth/refresh").status_code == 401
+            suspended_login = tenant_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPNS",
+                    "login_id": "ns-admin",
+                    "password": "TenantPass123!",
+                },
+            )
+            assert suspended_login.status_code == 401
+            assert suspended_login.json()["code"] == "INVALID_CREDENTIALS"
+
+        # 4. active に戻して再ログイン後、dissolved へ遷移しても同様に 401 遮断される
+        assert (
+            vendor.patch(
+                f"/api/corporations/{corp_id}/usage-status",
+                json={"usage_status": "active"},
+            ).status_code
+            == 200
+        )
+        with TestClient(app, headers=csrf) as tenant_client:
+            assert (
+                tenant_client.post(
+                    "/api/auth/login",
+                    json={
+                        "scope_type": "tenant",
+                        "corporation_key": "CORPNS",
+                        "login_id": "ns-admin",
+                        "password": "TenantPass123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                vendor.patch(
+                    f"/api/corporations/{corp_id}/status",
+                    json={"status": "dissolved"},
+                ).status_code
+                == 200
+            )
+            assert tenant_client.get("/api/auth/me").status_code == 401
+            assert tenant_client.post("/api/auth/refresh").status_code == 401
+            dissolved_login = tenant_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "tenant",
+                    "corporation_key": "CORPNS",
+                    "login_id": "ns-admin",
+                    "password": "TenantPass123!",
+                },
+            )
+            assert dissolved_login.status_code == 401
+            assert dissolved_login.json()["code"] == "INVALID_CREDENTIALS"

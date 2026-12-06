@@ -76,6 +76,7 @@ def test_vendor_default_job_titles_crud_and_auto_apply_on_corporation_create(
                 "name": "株式会社デフォルト検証",
                 "representative_name": "代表 太郎",
                 "address": "東京都千代田区1-1",
+                "usage_status": "active",
             },
         )
         assert res_corp.status_code == 201
