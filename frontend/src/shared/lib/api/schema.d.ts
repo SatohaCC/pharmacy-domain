@@ -6961,6 +6961,7 @@ export interface components {
       active: boolean;
       admin_tier: components["schemas"]["AdminTierLiteral"];
       affiliated_stores?: Array<components["schemas"]["AffiliatedStoreSummary"]>;
+      email?: string | null;
       family_name: string | null;
       given_name: string | null;
       is_corporation_admin: boolean;
@@ -6973,6 +6974,7 @@ export interface components {
       permissions: Array<components["schemas"]["DirectPermissionView"]>;
       staff_id: string | null;
       user_id: string;
+      valid_until?: string | null;
     };
     TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
     TenantStoreDetailView: {

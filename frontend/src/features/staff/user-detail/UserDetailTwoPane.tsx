@@ -101,7 +101,7 @@ const STORE_OPERATION_LABELS: Record<StoreScopedOperation, string> = {
 const STORE_OPERATIONS = Object.keys(STORE_OPERATION_LABELS) as StoreScopedOperation[];
 
 const RELATION_CATEGORY_OPTIONS: readonly SelectOption[] = [
-  { value: "regular", label: "常勤・主所属" },
+  { value: "regular", label: "通常配属" },
   { value: "support", label: "応援" },
   { value: "intern", label: "実習・研修" },
   { value: "other", label: "その他" },
@@ -133,7 +133,7 @@ function formatApiError(error: unknown, fallback: string): string {
 function formatRelationCategory(category: string | null): string {
   switch (category) {
     case "regular":
-      return "主所属";
+      return "通常配属";
     case "support":
       return "応援";
     case "intern":
@@ -302,6 +302,10 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     () => qualifications.some((q) => q.kind === "薬剤師" || q.kind === "pharmacist"),
     [qualifications],
   );
+  const hasInsurancePharmacistQualification = useMemo(
+    () => qualifications.some((q) => q.kind === "保険薬剤師" || q.kind === "insurance_pharmacist"),
+    [qualifications],
+  );
 
   const isSecurityOfficer = Boolean(securityOfficer?.active && securityOfficer.user_id === userId);
 
@@ -332,6 +336,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   // 管理薬剤師任命フォーム
   const [appointValidFrom, setAppointValidFrom] = useState(todayIsoDate);
   const [appointValidTo, setAppointValidTo] = useState("");
+  const [appointTenureFrom, setAppointTenureFrom] = useState(todayIsoDate);
   const [appointWeeklyHours, setAppointWeeklyHours] = useState("40");
   const [grantAdminWithAppointment, setGrantAdminWithAppointment] = useState(true);
 
@@ -488,7 +493,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
         store_id: selectedStore.store_id,
         valid_from: appointValidFrom,
         valid_to: appointValidTo.trim() || null,
-        tenure_from: appointValidFrom,
+        tenure_from: appointTenureFrom,
         weekly_hours: appointWeeklyHours.trim() || "40",
         grant_store_admin: grantAdminWithAppointment,
       });
@@ -809,6 +814,13 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                     required
                   />
                   <TextField
+                    label="当該店舗在籍開始日"
+                    type="date"
+                    value={appointTenureFrom}
+                    onValueChange={setAppointTenureFrom}
+                    required
+                  />
+                  <TextField
                     label="終了日（任意）"
                     type="date"
                     value={appointValidTo}
@@ -838,9 +850,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             {targetAccess && (
               <form onSubmit={handleSyncStorePermissions} {...stylex.props(s.sectionCard)}>
                 <h4 {...stylex.props(s.sectionHeading)}>店舗権限設定</h4>
-                {canViewQualifications && !hasPharmacistQualification && (
+                {canViewQualifications && !hasInsurancePharmacistQualification && (
                   <Alert tone="info">
-                    「薬歴確定」など資格が必要な業務権限には有効な資格登録が必要です。{" "}
+                    「薬歴確定」など保険薬剤師資格が必要な業務権限には有効な保険薬剤師の資格登録が必要です。{" "}
                     <Button variant="text" size="sm" onClick={() => setActiveTab("qualifications")}>
                       資格・免許タブを開く
                     </Button>
@@ -1200,9 +1212,15 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             <Badge tone="neutral">{formatCorpRoleLabel(corporationRole)}</Badge>
             {isSecurityOfficer && <Badge tone="success">情報セキュリティ責任者</Badge>}
             {canViewQualifications && (
-              <Badge tone={hasPharmacistQualification ? "success" : "neutral"}>
-                {hasPharmacistQualification ? "薬剤師資格あり" : "資格未登録/未取得"}
-              </Badge>
+              <>
+                {hasPharmacistQualification && <Badge tone="success">薬剤師資格あり</Badge>}
+                {hasInsurancePharmacistQualification && (
+                  <Badge tone="success">保険薬剤師資格あり</Badge>
+                )}
+                {!hasPharmacistQualification && !hasInsurancePharmacistQualification && (
+                  <Badge tone="neutral">資格未登録/未取得</Badge>
+                )}
+              </>
             )}
           </div>
           {isCorpAdmin && staffId && (
@@ -1230,6 +1248,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
 
         <div {...stylex.props(s.summaryMeta)}>
           <span>ログインID: {loginId ?? "未設定"}</span>
+          <span>メール: {email ?? "未設定"}</span>
           <span>有効期限: {validUntil ?? "無期限"}</span>
           <span>職種: {jobTitleName ?? "未設定"}</span>
         </div>
