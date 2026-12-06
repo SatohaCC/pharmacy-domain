@@ -24,6 +24,8 @@ export interface CorporateRelationActionPanelsProps {
   isEndingThis: boolean;
   endValidTo: string;
   onEndValidToChange: (value: string) => void;
+  endEvidence: string;
+  onEndEvidenceChange: (value: string) => void;
   isEnding: boolean;
   endErrorMessage: string | null;
   onSubmitEnd: (event: React.FormEvent<HTMLFormElement>, relId: string) => void;
@@ -49,6 +51,8 @@ export function CorporateRelationActionPanels({
   isEndingThis,
   endValidTo,
   onEndValidToChange,
+  endEvidence,
+  onEndEvidenceChange,
   isEnding,
   endErrorMessage,
   onSubmitEnd,
@@ -123,16 +127,27 @@ export function CorporateRelationActionPanels({
               {endErrorMessage}
             </Alert>
           ) : null}
-          <TextField
-            style={formFieldWidths.date}
-            label="終了日"
-            name={`end_valid_to_${relation.id}`}
-            type="date"
-            value={endValidTo}
-            onValueChange={onEndValidToChange}
-            required
-            disabled={isEnding}
-          />
+          <div {...stylex.props(s.formGrid)}>
+            <TextField
+              style={formFieldWidths.date}
+              label="終了日"
+              name={`end_valid_to_${relation.id}`}
+              type="date"
+              value={endValidTo}
+              onValueChange={onEndValidToChange}
+              required
+              disabled={isEnding}
+            />
+            <TextField
+              style={formFieldWidths.longText}
+              label="終了根拠メモ"
+              name={`end_evidence_${relation.id}`}
+              value={endEvidence}
+              onValueChange={onEndEvidenceChange}
+              required
+              disabled={isEnding}
+            />
+          </div>
           <div {...stylex.props(s.submitRow)}>
             <Button type="submit" variant="filled" size="sm" disabled={isEnding}>
               {isEnding ? "終了処理中…" : "この日で終了"}

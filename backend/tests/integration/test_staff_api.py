@@ -698,6 +698,37 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
             path, json={**data, "store_id": replacement, "valid_from": as_of}
         )
         assert after_transfer.status_code == 201, after_transfer.text
+
+        # 遡及譲渡後、譲受法人 corp-b 側は譲渡前の旧就任と期間が重なっても競合せず任命できる
+        if transfer_day == date(2025, 1, 15):
+            with TestClient(app, headers=_HEADERS) as corp_b_client:
+                assert _login(corp_b_client, "corp-b") == 200
+                b_person = corp_b_client.post(
+                    "/api/tenant/staff",
+                    json={**_REGISTRATION, "login_id": "corp-b-mgr"},
+                )
+                assert b_person.status_code == 201, b_person.text
+                b_staff_id = b_person.json()["id"]
+                b_qual = corp_b_client.post(
+                    f"/api/tenant/staff/{b_staff_id}/qualifications",
+                    json={
+                        "kind": "薬剤師",
+                        "identifier": "PH-CORPB-1",
+                        "experience_years": "5",
+                        "valid_from": "2020-01-01",
+                    },
+                )
+                assert b_qual.status_code == 201, b_qual.text
+                b_appt = corp_b_client.post(
+                    f"/api/tenant/staff/{b_staff_id}/appointments",
+                    json={
+                        "store_id": original,
+                        "valid_from": "2025-01-20",
+                        "tenure_from": "2025-01-20",
+                        "weekly_hours": "40",
+                    },
+                )
+                assert b_appt.status_code == 201, b_appt.text
         assert datetime.fromisoformat(after_transfer.json()["recorded_at"]) >= transfer_time
         assert client.get(
             path,
@@ -713,6 +744,124 @@ def test_appointment_cutoff_includes_transfer_ending_previous_appointment(
                 "recorded_as_of": before_transfer.json()["recorded_at"],
             },
         ).json() == [before_transfer.json()]
+
+
+def test_appointment_enforces_single_managing_pharmacist_per_store(staff_db: Path) -> None:
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store_a = stores.register_store(
+            RegisterStoreInput("専任検証店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+
+        staff_1 = client.post("/api/tenant/staff", json={**_REGISTRATION, "login_id": "mp-staff-1"})
+        staff_2 = client.post("/api/tenant/staff", json={**_REGISTRATION, "login_id": "mp-staff-2"})
+        assert staff_1.status_code == 201 and staff_2.status_code == 201
+        id_1 = staff_1.json()["id"]
+        id_2 = staff_2.json()["id"]
+
+        for sid, ident in ((id_1, "PH-EX-1"), (id_2, "PH-EX-2")):
+            qual = client.post(
+                f"/api/tenant/staff/{sid}/qualifications",
+                json={
+                    "kind": "薬剤師",
+                    "identifier": ident,
+                    "experience_years": "5",
+                    "valid_from": "2020-01-01",
+                },
+            )
+            assert qual.status_code == 201, qual.text
+
+        url_1 = f"/api/tenant/staff/{id_1}/appointments"
+        url_2 = f"/api/tenant/staff/{id_2}/appointments"
+        first = client.post(
+            url_1,
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-04-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert first.status_code == 201, first.text
+
+        # AC-03-1 / TC-01: 同一店舗・重複期間の別スタッフ就任は 409 拒否される。
+        overlap_other = client.post(
+            url_2,
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert overlap_other.status_code == 409
+        assert client.get(url_2, params={"as_of": "2026-05-01"}).json() == []
+
+        # AC-03-3 / TC-03: 同一スタッフ・同一店舗での重複新規就任も 409 拒否される。
+        overlap_same = client.post(
+            url_1,
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert overlap_same.status_code == 409
+
+        # AC-03-2 / TC-02: 前任者を 2026-05-01 で終了させれば、同日開始で後任者が登録できる。
+        ended = client.put(
+            f"{url_1}/{first.json()['id']}",
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-04-01",
+                "valid_to": "2026-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert ended.status_code == 200, ended.text
+
+        handover = client.post(
+            url_2,
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert handover.status_code == 201, handover.text
+
+        # 店舗譲渡後は旧法人の就任記録（valid_to=None）と衝突せず、譲渡先法人で新規就任できる。
+        stores.transfer_corporation(
+            store_a, TransferStoreCorporationInput("corp-b", effective_date=date(2026, 6, 1))
+        )
+        assert _login(client, "corp-b") == 200
+        staff_b = client.post("/api/tenant/staff", json={**_REGISTRATION, "login_id": "mp-staff-b"})
+        assert staff_b.status_code == 201, staff_b.text
+        qual_b = client.post(
+            f"/api/tenant/staff/{staff_b.json()['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-EX-B",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+            },
+        )
+        assert qual_b.status_code == 201, qual_b.text
+        transferred = client.post(
+            f"/api/tenant/staff/{staff_b.json()['id']}/appointments",
+            json={
+                "store_id": store_a,
+                "valid_from": "2026-06-01",
+                "tenure_from": "2026-06-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert transferred.status_code == 201, transferred.text
 
 
 def test_staff_work_rejects_concurrent_overlap_and_retains_corrections(staff_db: Path) -> None:
@@ -1163,3 +1312,61 @@ def test_admin_reset_password_sets_force_change_and_revokes_sessions(staff_db: P
             ).status_code
             == 409
         )
+
+
+def test_fte_allows_tenant_viewer_and_denies_store_user_and_other_tenant(
+    staff_db: Path,
+) -> None:
+    """AC-01-5c / TC-05c: 常勤換算 API の tenant_viewer 許可と権限外拒否を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as admin:
+        store = app.state.store_commands.register_store(
+            RegisterStoreInput("FTE権限確認店", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(admin, "corp-a") == 200
+        viewer_res = admin.post(
+            "/api/tenant/staff",
+            json={**_REGISTRATION, "login_id": "viewer-01"},
+        )
+        assert viewer_res.status_code == 201
+        viewer_id = viewer_res.json()["user_id"]
+        assert (
+            admin.put(
+                f"/api/tenant/access/accounts/{viewer_id}/corporation-role",
+                json={"role": "corporation_viewer"},
+            ).status_code
+            == 200
+        )
+
+        staff_res = admin.post(
+            "/api/tenant/staff",
+            json={**_REGISTRATION, "login_id": "store-user-01"},
+        )
+        assert staff_res.status_code == 201
+        staff_id = staff_res.json()["user_id"]
+        assert (
+            admin.put(f"/api/tenant/access/accounts/{staff_id}/store-admins/{store}").status_code
+            == 200
+        )
+
+    fte_url = f"/api/tenant/stores/{store}/full-time-equivalents"
+    payload = {
+        "purpose": "施設基準集計",
+        "rule_version": "example-2025-1",
+        "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-01T17:00+09:00"},
+        "denominator_hours": "4",
+        "decimal_places": 2,
+        "rounding": "half_up",
+    }
+
+    with TestClient(app, headers=_HEADERS) as viewer_client:
+        assert _login(viewer_client, "corp-a", login_id="viewer-01") == 200
+        assert viewer_client.post(fte_url, json=payload).status_code == 200
+
+    with TestClient(app, headers=_HEADERS) as store_admin_client:
+        assert _login(store_admin_client, "corp-a", login_id="store-user-01") == 200
+        assert store_admin_client.post(fte_url, json=payload).status_code == 403
+
+    with TestClient(app, headers=_HEADERS) as other_corp:
+        assert _login(other_corp, "corp-b") == 200
+        assert other_corp.post(fte_url, json=payload).status_code in (403, 404)

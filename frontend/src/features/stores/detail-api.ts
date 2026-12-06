@@ -110,6 +110,8 @@ const snapshot = z.object({
   as_of: z.string(),
   recorded_as_of: nullableText,
   store: storeSchema,
+  brand_name: nullableText.optional(),
+  pharmacy_name: z.string().optional(),
   location: revision
     .extend({
       id: z.string(),

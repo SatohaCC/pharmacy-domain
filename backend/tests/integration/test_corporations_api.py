@@ -208,15 +208,27 @@ def test_corporations_api_crud_and_validation_flow(
         assert dup_patch_res.status_code == 409
         assert dup_patch_res.json()["code"] == "DUPLICATE_CORPORATE_NUMBER"
 
-        # 存続状態変更（合併消滅）。
-        status_res = client.patch(
-            f"/api/corporations/{corp_id}/status",
-            json={"status": "merged_out"},
+        # 汎用ステータスAPIからの merged_out / active 遷移は 422 で拒否される。
+        for invalid_status in ("merged_out", "active"):
+            rejected = client.patch(
+                f"/api/corporations/{corp_id}/status",
+                json={"status": invalid_status},
+            )
+            assert rejected.status_code == 422
+
+        # 存続状態変更（合併消滅は専用 /merge 経由で実行）。
+        status_res = client.post(
+            f"/api/corporations/{corp_id}/merge",
+            json={
+                "surviving_corporation_id": other_res.json()["id"],
+                "effective_date": created["valid_from"],
+                "evidence": "吸収合併契約",
+            },
         )
         assert status_res.status_code == 200
         assert status_res.json()["status"] == "merged_out"
 
-        # 合併消滅後の基本情報更新・再遷移は 400。
+        # 合併消滅後の基本情報更新は 400。
         update_after_merge = client.patch(
             f"/api/corporations/{corp_id}",
             json={"name": "消滅後変更"},
@@ -224,12 +236,17 @@ def test_corporations_api_crud_and_validation_flow(
         assert update_after_merge.status_code == 400
         assert update_after_merge.json()["code"] == "INVALID_UPDATE"
 
-        re_transition = client.patch(
-            f"/api/corporations/{corp_id}/status",
-            json={"status": "active"},
+        # 合併消滅後の過去履歴訂正でも他法人の法人番号との重複は 409 拒否される。
+        dup_history_res = client.patch(
+            f"/api/corporations/{corp_id}/history",
+            json={
+                "as_of": created["valid_from"],
+                "corporate_number": "9999999999999",
+                "evidence": "重複法人番号の訂正検証",
+            },
         )
-        assert re_transition.status_code == 400
-        assert re_transition.json()["code"] == "INVALID_CORPORATION_TRANSITION"
+        assert dup_history_res.status_code == 409
+        assert dup_history_res.json()["code"] == "DUPLICATE_CORPORATE_NUMBER"
 
 
 def test_corporations_and_relations_require_vendor_auth_and_csrf(
@@ -336,6 +353,7 @@ def test_corporations_and_relations_require_vendor_auth_and_csrf(
                 "representative_name": "あおぞら代表",
                 "corporate_number": "1111222233334",
                 "address": "東京都千代田区1-1",
+                "usage_status": "active",
             },
         )
         assert created_corp.status_code == 201
@@ -463,3 +481,73 @@ def test_corporation_key_normalization_uniqueness_and_uuid_pk(
             },
         )
         assert invalid.status_code == 422
+
+
+def test_change_usage_status_records_history_and_recorded_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-04-2 / TC-02: PATCH /usage-status の変更履歴と recorded_by が記録される。"""
+    db_path = tmp_path / "corp_usage_history.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp_res = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "履歴検証薬局",
+                "representative_name": "履歴 太郎",
+                "usage_status": "not_started",
+            },
+        )
+        assert corp_res.status_code == 201
+        corp_id = corp_res.json()["id"]
+
+        patch_res = client.patch(
+            f"/api/corporations/{corp_id}/usage-status",
+            json={"usage_status": "active"},
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["usage_status"] == "active"
+
+        history_res = client.get(f"/api/corporations/{corp_id}/history")
+        assert history_res.status_code == 200
+        items = history_res.json()
+        assert len(items) == 2
+        assert items[-1]["kind"] == "usage_status"
+        assert items[-1]["corporation"]["usage_status"] == "active"
+        assert items[-1]["recorded_by"] == "vendor-admin-1"
+
+        # valid_to を持つ法人でも利用状態変更時に終了日境界が保持されること
+        bounded_res = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "期間限定薬局",
+                "representative_name": "期間 太郎",
+                "valid_from": "2026-01-01",
+                "valid_to": "2027-01-01",
+                "usage_status": "not_started",
+            },
+        )
+        assert bounded_res.status_code == 201
+        bounded_id = bounded_res.json()["id"]
+
+        bounded_patch = client.patch(
+            f"/api/corporations/{bounded_id}/usage-status",
+            json={"usage_status": "active"},
+        )
+        assert bounded_patch.status_code == 200
+        bounded_history = client.get(f"/api/corporations/{bounded_id}/history").json()
+        assert bounded_history[-1]["kind"] == "usage_status"
+        assert bounded_history[-1]["valid_to"] == "2027-01-01"
+        assert (
+            client.get(
+                f"/api/corporations/{bounded_id}",
+                params={"as_of": "2027-02-01"},
+            ).status_code
+            == 404
+        )

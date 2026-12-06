@@ -30,6 +30,7 @@ from app.domain.tenant_access.value_objects import (
     JobTitleName,
     PermissionTargetScope,
     StoreBusinessState,
+    StoreSystemInputState,
     SystemJobTitleKey,
     TenantOperation,
 )
@@ -153,6 +154,7 @@ def _row_to_store_record(row: RowMapping, *, brand_name: str | None = None) -> T
         tenant_id=TenantId(str(row["corporation_id"])),
         name=str(row["name"]),
         business_status=StoreBusinessState(str(row["business_status"])),
+        system_input_status=StoreSystemInputState(str(row["system_input_status"])),
         closed_store_view_enabled=bool(row["closed_store_view_enabled"] or False),
         option_updated_by=UserId(str(updated_by_raw)) if updated_by_raw is not None else None,
         option_updated_at=(
@@ -197,6 +199,7 @@ class SqlAlchemyTenantAccessRepository:
                 stores_table.c.corporation_id,
                 stores_table.c.name,
                 stores_table.c.business_status,
+                stores_table.c.system_input_status,
                 tenant_store_view_options_table.c.closed_store_view_enabled,
                 tenant_store_view_options_table.c.updated_by.label("option_updated_by"),
                 tenant_store_view_options_table.c.updated_at.label("option_updated_at"),
@@ -227,6 +230,7 @@ class SqlAlchemyTenantAccessRepository:
                 stores_table.c.corporation_id,
                 stores_table.c.name,
                 stores_table.c.business_status,
+                stores_table.c.system_input_status,
                 tenant_store_view_options_table.c.closed_store_view_enabled,
                 tenant_store_view_options_table.c.updated_by.label("option_updated_by"),
                 tenant_store_view_options_table.c.updated_at.label("option_updated_at"),

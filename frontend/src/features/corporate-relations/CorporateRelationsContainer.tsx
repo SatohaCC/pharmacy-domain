@@ -119,9 +119,9 @@ export function CorporateRelationsContainer() {
       }}
       isEnding={endMutation.isPending}
       endErrorMessage={endMutation.errorMessage}
-      onEndRelation={async (relationId, validTo) => {
+      onEndRelation={async (relationId, validTo, evidence) => {
         try {
-          await endMutation.mutateAsync({ relationId, validTo });
+          await endMutation.mutateAsync({ relationId, validTo, evidence });
           return true;
         } catch {
           return false;

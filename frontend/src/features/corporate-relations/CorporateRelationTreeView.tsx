@@ -32,6 +32,8 @@ export interface CorporateRelationTreeViewProps {
   endingRelationId: string | null;
   endValidTo: string;
   onEndValidToChange: (value: string) => void;
+  endEvidence: string;
+  onEndEvidenceChange: (value: string) => void;
   isEnding: boolean;
   endErrorMessage: string | null;
   onToggleEnd: (rel: CorporateRelation) => void;
@@ -67,6 +69,8 @@ export function CorporateRelationTreeView({
   endingRelationId,
   endValidTo,
   onEndValidToChange,
+  endEvidence,
+  onEndEvidenceChange,
   isEnding,
   endErrorMessage,
   onToggleEnd,
@@ -145,6 +149,8 @@ export function CorporateRelationTreeView({
           isEndingThis={isEndingThis}
           endValidTo={endValidTo}
           onEndValidToChange={onEndValidToChange}
+          endEvidence={endEvidence}
+          onEndEvidenceChange={onEndEvidenceChange}
           isEnding={isEnding}
           endErrorMessage={endErrorMessage}
           onSubmitEnd={onSubmitEnd}

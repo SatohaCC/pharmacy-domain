@@ -129,16 +129,23 @@ class CorporateRelationCommandService:
         relation_id: str,
         end_date: date,
         *,
+        evidence: str,
         recorded_by: str | None = None,
     ) -> CorporateRelationItem:
-        """最新の関係を切替日で終了する。"""
-        return self._update(
-            relation_id,
-            lambda relation, now, previous_audit: (
-                relation.end(end_date=end_date, recorded_at=now),
-                AuditMetadata(evidence=previous_audit.evidence, recorded_by=recorded_by),
-            ),
-        )
+        """最新の関係を切替日と根拠で終了する。"""
+
+        def end(
+            relation: CorporateRelation,
+            now: AwareDatetime,
+            _previous_audit: AuditMetadata,
+        ) -> tuple[CorporateRelation, AuditMetadata]:
+            next_audit = AuditMetadata(
+                evidence=normalize_evidence(evidence, required=True),
+                recorded_by=recorded_by,
+            )
+            return relation.end(end_date=end_date, recorded_at=now), next_audit
+
+        return self._update(relation_id, end)
 
     def _update(
         self,

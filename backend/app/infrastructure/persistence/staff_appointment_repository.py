@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Connection, RowMapping, func, insert, select
+from sqlalchemy import ColumnElement, Connection, RowMapping, func, insert, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
@@ -41,15 +41,17 @@ class SqlAlchemyStaffAppointmentsRepository:
         self._connection = connection
         self._audit_context = audit_context
 
-    def latest(
-        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    def _latest_where(
+        self,
+        predicate: ColumnElement[bool],
+        recorded_as_of: AwareDatetime | None,
     ) -> tuple[AuditedAggregate[StaffAppointment], ...]:
         query = select(
             *revisions.c,
             func.row_number()
             .over(partition_by=revisions.c.appointment_id, order_by=revisions.c.recorded_at.desc())
             .label("revision_rank"),
-        ).where(revisions.c.staff_id == staff_id.value)
+        ).where(predicate)
         if recorded_as_of is not None:
             query = query.where(revisions.c.recorded_at <= _time(recorded_as_of))
         ranked = query.subquery()
@@ -59,6 +61,17 @@ class SqlAlchemyStaffAppointmentsRepository:
             .order_by(ranked.c.valid_from, ranked.c.appointment_id)
         )
         return tuple(map(_restore, self._connection.execute(stmt).mappings()))
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffAppointment], ...]:
+        return self._latest_where(revisions.c.staff_id == staff_id.value, recorded_as_of)
+
+    def latest_for_store(
+        self, store_id: StoreId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffAppointment], ...]:
+        """対象店舗に紐づく全スタッフの最新就任改訂を返す。"""
+        return self._latest_where(revisions.c.store_id == store_id.value, recorded_as_of)
 
     def append(self, item: StaffAppointment) -> None:
         self._connection.execute(

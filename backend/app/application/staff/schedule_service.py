@@ -80,6 +80,7 @@ def _store_mode_for_schedule(uow: StaffScheduleUnitOfWork, store: StoreId) -> St
     return evaluate_store_access_mode(
         record.business_status,
         closed_view_option_enabled=record.closed_store_view_enabled,
+        system_input_status=record.system_input_status,
     )
 
 
@@ -94,7 +95,7 @@ def _require_store_mode_allowed(
         )
     if require_write and mode != StoreAccessMode.FULL:
         raise ApplicationAuthorizationError(
-            "閲覧オプション有効の閉店・休止店舗では編集操作を行えません。",
+            "読み取り専用モードの店舗では編集操作を行えません。",
             code="STORE_READ_ONLY",
         )
 

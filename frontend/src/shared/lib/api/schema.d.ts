@@ -6048,6 +6048,7 @@ export interface components {
       valid_to?: string | null;
     };
     CorporateRelationEndRequest: {
+      evidence: string;
       valid_to: string;
     };
     CorporateRelationListResponse: {
@@ -6097,7 +6098,7 @@ export interface components {
     CorporationHistoryResponse: {
       corporation: components["schemas"]["CorporationResponse"];
       evidence: string | null;
-      kind: "legacy" | "registration" | "profile" | "correction" | "dissolution" | "merger";
+      kind: "legacy" | "registration" | "profile" | "correction" | "usage_status" | "dissolution" | "merger";
       recorded_at: string;
       recorded_by?: string | null;
       surviving_corporation_id: string | null;
@@ -6132,7 +6133,7 @@ export interface components {
     CorporationStatusChangeRequest: {
       effective_date?: string | null;
       evidence?: string | null;
-      status: "active" | "dissolved" | "merged_out";
+      status: "dissolved";
     };
     CorporationStoreBrandItem: {
       corporation_id: string;
@@ -6969,6 +6970,7 @@ export interface components {
       active: boolean;
       admin_tier: components["schemas"]["AdminTierLiteral"];
       affiliated_stores?: Array<components["schemas"]["AffiliatedStoreSummary"]>;
+      email?: string | null;
       family_name: string | null;
       given_name: string | null;
       is_corporation_admin: boolean;
@@ -6981,6 +6983,7 @@ export interface components {
       permissions: Array<components["schemas"]["DirectPermissionView"]>;
       staff_id: string | null;
       user_id: string;
+      valid_until?: string | null;
     };
     TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
     TenantStoreDetailView: {

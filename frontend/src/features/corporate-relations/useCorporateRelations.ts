@@ -78,8 +78,11 @@ export function useCorrectCorporateRelation() {
 /** 法人間関係を終了する。 */
 export function useEndCorporateRelation() {
   return useAppMutation({
-    mutationFn: (input: { relationId: string; validTo: string }) =>
-      endCorporateRelation(input.relationId, input.validTo),
+    mutationFn: (input: { relationId: string; validTo: string; evidence: string }) =>
+      endCorporateRelation(input.relationId, {
+        valid_to: input.validTo,
+        evidence: input.evidence,
+      }),
     invalidateKeys: [corporateRelationKeys.all],
   });
 }

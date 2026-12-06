@@ -61,15 +61,15 @@ export function correctCorporateRelation(
   });
 }
 
-/** 法人間関係を有効終了日で終了する。 */
+/** 法人間関係を有効終了日と根拠で終了する。 */
 export function endCorporateRelation(
   relationId: string,
-  validTo: string,
+  input: { valid_to: string; evidence: string },
 ): Promise<CorporateRelation> {
   return authApiRequest("/api/corporate-relations/{relation_id}/end", {
     method: "post",
     params: { relation_id: relationId },
-    body: { valid_to: validTo },
+    body: input,
     parse: (data) => parseZodResponse(corporateRelationSchema, data),
   });
 }

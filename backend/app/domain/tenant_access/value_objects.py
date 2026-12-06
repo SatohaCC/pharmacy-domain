@@ -45,8 +45,15 @@ class StoreBusinessState(StrEnum):
     CLOSED = "closed"
 
 
+class StoreSystemInputState(StrEnum):
+    """店舗マスタのシステム入力状態（店舗コンテキストとの結合を避ける値）。"""
+
+    ENABLED = "enabled"
+    READ_ONLY = "read_only"
+
+
 class StoreAccessMode(StrEnum):
-    """営業状態と閲覧オプションに基づく店舗へのアクセス許可モード。"""
+    """営業状態・システム入力状態と閲覧オプションに基づく店舗へのアクセス許可モード。"""
 
     FULL = "full"
     READ_ONLY = "read_only"
@@ -57,9 +64,12 @@ def evaluate_store_access_mode(
     business_status: StoreBusinessState,
     *,
     closed_view_option_enabled: bool,
+    system_input_status: StoreSystemInputState = StoreSystemInputState.ENABLED,
 ) -> StoreAccessMode:
-    """営業状態と閉店・休止店舗閲覧オプションからアクセス許可モードを判定する。"""
+    """営業状態・システム入力状態と閉店・休止店舗閲覧オプションからアクセス許可モードを判定する。"""
     if business_status in (StoreBusinessState.OPEN, StoreBusinessState.PREPARING):
+        if system_input_status == StoreSystemInputState.READ_ONLY:
+            return StoreAccessMode.READ_ONLY
         return StoreAccessMode.FULL
     if business_status in (StoreBusinessState.CLOSED, StoreBusinessState.SUSPENDED):
         return StoreAccessMode.READ_ONLY if closed_view_option_enabled else StoreAccessMode.DENIED

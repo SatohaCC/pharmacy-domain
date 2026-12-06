@@ -17,6 +17,16 @@ from app.infrastructure.persistence.database import (
 )
 
 
+def _is_tenant_active(engine: Engine, tenant_id: str) -> bool:
+    """法人の存続状態・利用状態がともに active であるかを返す。"""
+    stmt = select(corporations_table.c.status, corporations_table.c.usage_status).where(
+        corporations_table.c.id == tenant_id
+    )
+    with engine.connect() as connection:
+        row = connection.execute(stmt).first()
+    return row is not None and row[0] == "active" and row[1] == "active"
+
+
 class SqlAlchemyAuthUserReadGateway:
     """AuthUserReadGateway の SQLAlchemy 実装。"""
 
@@ -89,6 +99,10 @@ class SqlAlchemyAuthUserReadGateway:
             if assignment.is_active_at(now_vo)
         )
 
+    def is_tenant_active(self, tenant_id: str) -> bool:
+        """所属法人が存続中（active）かつ利用中（active）であるかを返す。"""
+        return _is_tenant_active(self._engine, tenant_id)
+
 
 class SqlAlchemyTenantKeyResolver:
     """TenantKeyResolver の SQLAlchemy 実装。"""
@@ -113,3 +127,7 @@ class SqlAlchemyTenantKeyResolver:
         with self._engine.connect() as connection:
             value = connection.execute(stmt).scalar_one_or_none()
             return str(value) if value is not None else None
+
+    def is_tenant_active(self, tenant_id: str) -> bool:
+        """所属法人が存続中（active）かつ利用中（active）であるかを返す。"""
+        return _is_tenant_active(self._engine, tenant_id)

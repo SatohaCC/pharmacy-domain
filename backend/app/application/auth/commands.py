@@ -277,6 +277,17 @@ class AuthCommandService:
                     code="INVALID_CREDENTIALS",
                 )
 
+            if (
+                scope.scope_type == AffiliationType.TENANT
+                and scope.tenant_id is not None
+                and self._tenant_key_resolver is not None
+                and not self._tenant_key_resolver.is_tenant_active(scope.tenant_id.value)
+            ):
+                raise ApplicationAuthenticationError(
+                    _INVALID_CREDENTIALS_MESSAGE,
+                    code="INVALID_CREDENTIALS",
+                )
+
             try:
                 user.ensure_can_authenticate(now)
             except DomainError as exc:
@@ -397,6 +408,17 @@ class AuthCommandService:
                     "アカウントが無効または有効期限切れのためセッションを継続できません。",
                     code="REFRESH_TOKEN_REVOKED",
                 ) from exc
+
+            if (
+                user.affiliation.scope_type == AffiliationType.TENANT
+                and user.affiliation.tenant_id is not None
+                and self._tenant_key_resolver is not None
+                and not self._tenant_key_resolver.is_tenant_active(user.affiliation.tenant_id.value)
+            ):
+                raise ApplicationAuthenticationError(
+                    "所属法人が利用可能ではありません。再度ログインしてください。",
+                    code="REFRESH_TOKEN_REVOKED",
+                )
 
             assignments = uow.role_assignments.list_active_for_user(user.id, now)
             role_names = extract_role_names(assignments)
@@ -666,6 +688,16 @@ class AuthTokenVerifierService:
         if claims.token_version != user.token_version:
             raise ApplicationAuthenticationError(
                 "認証情報が無効化されました。再度ログインしてください。",
+                code="AUTH_TOKEN_INVALID",
+            )
+
+        if (
+            user.affiliation.scope_type == AffiliationType.TENANT
+            and user.affiliation.tenant_id is not None
+            and not self._read_gateway.is_tenant_active(user.affiliation.tenant_id.value)
+        ):
+            raise ApplicationAuthenticationError(
+                "所属法人が利用可能ではありません。再度ログインしてください。",
                 code="AUTH_TOKEN_INVALID",
             )
 

@@ -275,4 +275,86 @@ describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般�
       expect(screen.getByText("管理対象外（閲覧のみ）")).toBeVisible();
     });
   });
+
+  it("AC-01-5a / AC-01-5b: 法人一般者は薬歴設定を閲覧専用で確認でき、店舗0件時は業務画面切替リンクが非表示になる", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...baseUser, roles: ["tenant_viewer"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_viewer",
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+          stores: [],
+          recommended_route: "/tenant",
+          empty_state_kind: "corporation_admin_empty",
+        });
+      }
+      if (url.endsWith("/api/tenant/stores/store-1")) {
+        return Response.json({
+          id: "store-1",
+          name: "さくら本店",
+          business_status: "open",
+          closed_store_view_enabled: false,
+          access_mode: "read_only",
+          can_edit: false,
+          is_corporation_admin: false,
+          is_corporation_viewer: true,
+          is_store_admin: false,
+          permissions: [],
+        });
+      }
+      if (url.endsWith("/api/tenant/access/accounts")) {
+        return Response.json([]);
+      }
+      if (url.includes("/api/tenant/medication-history/settings")) {
+        return Response.json({
+          local: {
+            version: "v1",
+            checklists: { counseling: ["確認"] },
+            nsips_change_policy: "reopen",
+          },
+          inherited: {
+            version: "v1",
+            checklists: { counseling: ["確認"] },
+            nsips_change_policy: "reopen",
+          },
+          event_types: [{ id: "counseling", name: "服薬指導", active: true, custom: false }],
+        });
+      }
+      return Response.json({});
+    });
+
+    const homeRender = render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "業務画面へ切替" })).not.toBeInTheDocument();
+    const corpSummary = screen.getByText("法人の薬歴設定");
+    await user.click(corpSummary);
+    expect(await screen.findByLabelText("チェック項目")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "薬歴設定を保存" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "追加" })).not.toBeInTheDocument();
+    homeRender.unmount();
+
+    render(
+      <QueryProvider>
+        <TenantManageStoreDetailContainer storeId="store-1" />
+      </QueryProvider>,
+    );
+
+    expect(
+      await screen.findByText("法人一般者（閲覧専用）のため、この店舗の設定変更は行えません。"),
+    ).toBeVisible();
+    const storeSummary = screen.getByText("店舗の薬歴設定");
+    await user.click(storeSummary);
+    expect(await screen.findByLabelText("完了後にNSIPSが変更されたとき")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "薬歴設定を保存" })).not.toBeInTheDocument();
+  });
 });

@@ -411,6 +411,7 @@ def _store_access_mode(record: TenantStoreRecord) -> StoreAccessMode:
     return evaluate_store_access_mode(
         record.business_status,
         closed_view_option_enabled=record.closed_store_view_enabled,
+        system_input_status=record.system_input_status,
     )
 
 
@@ -430,7 +431,7 @@ def _require_operation_allowed_for_store_state(
         )
     if not operation.is_allowed_in_store_mode(mode):
         raise ApplicationAuthorizationError(
-            "閲覧オプション有効の閉店・休止店舗には閲覧権限のみ設定できます。",
+            "読み取り専用モードの店舗には閲覧権限のみ設定できます。",
             code="STORE_READ_ONLY",
         )
     return mode
@@ -448,7 +449,7 @@ def _require_full_store_mode(uow: StaffUnitOfWork, store_id: StoreId) -> None:
         )
     if mode == StoreAccessMode.READ_ONLY:
         raise ApplicationAuthorizationError(
-            "閲覧オプション有効の閉店・休止店舗には店舗管理者権限を付与できません。",
+            "読み取り専用モードの店舗には店舗管理者権限を付与できません。",
             code="STORE_READ_ONLY",
         )
 
@@ -529,6 +530,8 @@ def _build_account_view(
         user_id=user.id.value,
         staff_id=staff.id.value if staff is not None else None,
         login_id=user.login_id.value if user.login_id is not None else None,
+        email=user.email.value if user.email is not None else None,
+        valid_until=user.valid_until,
         family_name=staff.family_name.value if staff is not None else None,
         given_name=staff.given_name.value if staff is not None else None,
         active=user.status == UserStatus.ACTIVE and (staff.active if staff is not None else True),
@@ -1004,7 +1007,7 @@ class TenantAccessService:
                             if op in _STORE_TEMPLATE_OPERATIONS
                         ):
                             raise ApplicationAuthorizationError(
-                                "閲覧オプション有効の閉店・休止店舗には閲覧権限のみ設定できます。",
+                                "読み取り専用モードの店舗には閲覧権限のみ設定できます。",
                                 code="STORE_READ_ONLY",
                             )
 

@@ -130,6 +130,13 @@ class Corporation:
                 usage_status=revision.usage_status,
                 updated_at=revision.recorded_at,
             )
+        if revision.kind == CorporationChangeKind.USAGE_STATUS:
+            self._ensure_usage_status_allowed(revision.usage_status)
+            return replace(
+                self,
+                usage_status=revision.usage_status,
+                updated_at=revision.recorded_at,
+            )
         return replace(self, updated_at=revision.recorded_at)
 
     def validate_revision(self, revision: CorporationRevision) -> None:
@@ -378,6 +385,33 @@ class Corporation:
                 details={"field": "updated_at"},
             )
         return replace(self, usage_status=next_usage_status, updated_at=updated_at)
+
+    def record_usage_status_change(
+        self,
+        next_usage_status: CorporationUsageStatus,
+        *,
+        effective_date: date,
+        recorded_at: AwareDatetime,
+        baseline: CorporationSnapshot | None,
+    ) -> CorporationRevision:
+        """効力日時点の値からシステム利用状態の変更記録を生成する。"""
+        self._ensure_usage_status_allowed(next_usage_status)
+        self._ensure_recorded_after_update(recorded_at)
+        if baseline is None:
+            raise DomainValidationError("効力日が確認済みの法人情報より前です。")
+        revision = CorporationRevision(
+            name=baseline.name,
+            representative_name=baseline.representative_name,
+            corporate_number=baseline.corporate_number,
+            address=baseline.address,
+            status=baseline.status,
+            usage_status=next_usage_status,
+            period=EffectiveDateRange(effective_date, baseline.period.valid_to),
+            recorded_at=recorded_at,
+            kind=CorporationChangeKind.USAGE_STATUS,
+        )
+        self.validate_revision(revision)
+        return revision
 
     def _ensure_usage_status_allowed(self, next_usage_status: CorporationUsageStatus) -> None:
         if (

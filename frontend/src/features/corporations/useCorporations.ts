@@ -46,6 +46,7 @@ export function useCreateCorporation() {
   return useAppMutation({
     mutationFn: (input: {
       category: CorporationCategory;
+      corporation_key?: string | null;
       name: string;
       representative_name: string;
       corporate_number?: string | null;

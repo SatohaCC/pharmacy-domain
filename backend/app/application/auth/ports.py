@@ -89,6 +89,10 @@ class AuthUserReadGateway(Protocol):
         """複数ユーザーの指定時点で有効なロール付与一覧を取得する。"""
         ...
 
+    def is_tenant_active(self, tenant_id: str) -> bool:
+        """所属法人が存続中（active）かつ利用中（active）であるかを返す。"""
+        ...
+
 
 class PasswordHasher(Protocol):
     """パスワードのハッシュ化と検証ポート。"""
@@ -123,6 +127,10 @@ class TenantKeyResolver(Protocol):
 
     def get_corporation_key_by_tenant_id(self, tenant_id: str) -> str | None:
         """内部テナント ID から正規化済み法人 Key を取得する。"""
+        ...
+
+    def is_tenant_active(self, tenant_id: str) -> bool:
+        """所属法人が存続中（active）かつ利用中（active）であるかを返す。"""
         ...
 
 

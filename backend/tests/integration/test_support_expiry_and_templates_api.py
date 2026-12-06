@@ -308,6 +308,7 @@ def test_corporation_creation_templates_and_store_admin_affiliated_stores_view(
                 "representative_name": "検証代表",
                 "corporate_number": "9988776655443",
                 "address": "東京都千代田区1-1",
+                "usage_status": "active",
             },
         )
         assert created_corp.status_code == 201, created_corp.text

@@ -680,3 +680,156 @@ def test_migration_0033_to_0034_removes_staff_relation_role_and_roundtrips(
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
     finally:
         engine_after.dispose()
+
+
+def test_migration_0035_to_0036_upgrade_and_downgrade(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    db_path = tmp_path / "migration_0036.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0035_vendor_default_job_titles")
+    engine_before = create_app_engine(str(db_path))
+    try:
+        with engine_before.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, address, status, usage_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('c1', 'corp-c1', 'corporation', '法人A', '東京都', "
+                    "'active', 'active', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, "
+                    "status, password_hash, created_at, updated_at) VALUES "
+                    "('u-vendor', 'v@example.com', NULL, 'V', 'vendor', NULL, "
+                    "'active', 'scrypt$d', '2026-12-01T00:00:00+00:00', "
+                    "'2026-12-01T00:00:00+00:00'), "
+                    "('u-tenant', NULL, 't1', 'T', 'tenant', 'c1', "
+                    "'active', 'scrypt$d', '2026-12-01T00:00:00+00:00', "
+                    "'2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) VALUES "
+                    "('r1', 'u-vendor', 'vendor_admin', 'vendor', NULL, "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00'), "
+                    "('r2', 'u-tenant', 'tenant_admin', 'tenant', 'c1', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+    finally:
+        engine_before.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+            rows = conn.execute(
+                sa.text("SELECT id FROM auth_role_assignments ORDER BY id")
+            ).fetchall()
+            assert [r[0] for r in rows] == ["r1", "r2"]
+    finally:
+        engine_after.dispose()
+
+    command.downgrade(cfg, "0035_vendor_default_job_titles")
+    command.upgrade(cfg, "head")
+
+
+def test_auth_role_assignments_enforces_single_affiliation_composite_fk(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """TC-04: DB 直接 INSERT でも所属スコープ・所属テナント不一致のロール付与を拒否する。"""
+    db_path = tmp_path / "composite_fk.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+    command.upgrade(cfg, "head")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, address, status, usage_status, "
+                    "created_at, updated_at) VALUES "
+                    "('c1', 'corp-c1', 'corporation', '法人A', '東京都', 'active', 'active', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00'), "
+                    "('c2', 'corp-c2', 'corporation', '法人B', '大阪府', 'active', 'active', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, "
+                    "status, password_hash, created_at, updated_at) VALUES "
+                    "('u-vendor', 'v@example.com', NULL, 'V', 'vendor', NULL, "
+                    "'active', 'scrypt$d', '2026-12-01T00:00:00+00:00', "
+                    "'2026-12-01T00:00:00+00:00'), "
+                    "('u-tenant', NULL, 't1', 'T', 'tenant', 'c1', "
+                    "'active', 'scrypt$d', '2026-12-01T00:00:00+00:00', "
+                    "'2026-12-01T00:00:00+00:00')"
+                )
+            )
+
+        # 1. vendor ユーザーへ tenant ロール付与は拒否される
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) VALUES "
+                    "('bad-1', 'u-vendor', 'tenant_admin', 'tenant', 'c1', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+
+        # 2. tenant ユーザーへ vendor ロール付与は拒否される
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) VALUES "
+                    "('bad-2', 'u-tenant', 'vendor_member', 'vendor', NULL, "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+
+        # 3. 別テナントのロール付与は拒否される
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) VALUES "
+                    "('bad-3', 'u-tenant', 'tenant_viewer', 'tenant', 'c2', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+
+        # 4. 所属一致のロール付与は成功する
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_role_assignments "
+                    "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) VALUES "
+                    "('ok-1', 'u-vendor', 'vendor_admin', 'vendor', NULL, "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00'), "
+                    "('ok-2', 'u-tenant', 'tenant_admin', 'tenant', 'c1', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+    finally:
+        engine.dispose()

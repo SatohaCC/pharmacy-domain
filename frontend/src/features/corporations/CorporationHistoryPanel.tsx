@@ -30,6 +30,8 @@ function changeKindLabel(kind: CorporationChangeKind): string {
       return "吸収合併";
     case "correction":
       return "履歴訂正";
+    case "usage_status":
+      return "利用状態変更";
     case "legacy":
       return "移行データ";
   }

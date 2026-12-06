@@ -166,6 +166,12 @@ Index(
 )
 
 Index("uq_auth_users_id_tenant", auth_users_table.c.id, auth_users_table.c.tenant_id, unique=True)
+Index(
+    "uq_auth_users_id_affiliation",
+    auth_users_table.c.id,
+    auth_users_table.c.affiliation_type,
+    unique=True,
+)
 
 staff_table = Table(
     "staff",
@@ -300,6 +306,16 @@ auth_role_assignments_table = Table(
         "role IN ('tenant_admin', 'tenant_viewer'))"
     ),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    sa.ForeignKeyConstraint(
+        ["user_id", "scope_type"],
+        ["auth_users.id", "auth_users.affiliation_type"],
+        name="fk_auth_role_assignments_user_scope",
+    ),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_auth_role_assignments_user_tenant",
+    ),
     Index("idx_auth_role_assignments_user_id", "user_id"),
 )
 

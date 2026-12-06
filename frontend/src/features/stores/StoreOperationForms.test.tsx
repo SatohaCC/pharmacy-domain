@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { StoreOperations } from "./detail-api";
+import { fetchStoreSnapshot, type StoreOperations } from "./detail-api";
 import { StoreOperatingHours, StorePostingForm } from "./StoreOperationForms";
 
 test("連絡先と、通常と輪番の時間帯を一度に保存する", async () => {
@@ -229,4 +229,39 @@ test("再取得時に編集中のFAX番号を保持し、未編集の電話番�
       contact: { phone: "03-2222-2222", fax: "03-3333-3333", email: null },
     },
   });
+});
+
+test("fetchStoreSnapshot がトップレベルの brand_name と pharmacy_name を保持する", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({
+      as_of: "2026-03-15",
+      recorded_as_of: null,
+      brand_name: "さくら薬局",
+      pharmacy_name: "さくら薬局 鎌倉店",
+      store: {
+        id: "store-1",
+        corporation_id: "corp-1",
+        name: "鎌倉店",
+        business_status: "open",
+        system_input_status: "enabled",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        brand_name: "さくら薬局",
+        pharmacy_name: "さくら薬局 鎌倉店",
+      },
+      location: null,
+      opening_hours: null,
+      facility_licenses: [],
+      narcotics_retail_license: { as_of: "2026-03-15", allowed: false, license_number: null },
+      insurance_designation: null,
+    }),
+  );
+
+  const parsed = await fetchStoreSnapshot(
+    "store-1",
+    { as_of: "2026-03-15" },
+    new AbortController().signal,
+  );
+  expect(parsed.brand_name).toBe("さくら薬局");
+  expect(parsed.pharmacy_name).toBe("さくら薬局 鎌倉店");
 });

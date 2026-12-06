@@ -249,6 +249,13 @@ class CorporationCommandService:
                 current = uow.corporations.get(parsed_id)
                 if current is None:
                     raise CorporationNotFoundError()
+                if (
+                    next_corporate_number is not None
+                    and uow.corporations.exists_by_corporate_number(
+                        next_corporate_number, exclude_id=parsed_id
+                    )
+                ):
+                    raise DuplicateCorporateNumberError()
                 clock_time = AwareDatetime(now or self._clock.now())
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
@@ -359,11 +366,12 @@ class CorporationCommandService:
         *,
         now: datetime | None = None,
     ) -> CorporationItem:
-        """法人のシステム利用状態を変更する。"""
+        """法人のシステム利用状態を変更し、変更履歴と記録者を保存する。"""
         next_usage_status = parse_usage_status(data.usage_status)
 
         try:
             parsed_id = CorporationId.parse(corporation_id)
+            audit = _audit_metadata(None, data.recorded_by)
             with self._uow_factory() as uow:
                 current = uow.corporations.get(parsed_id)
                 if current is None:
@@ -371,8 +379,17 @@ class CorporationCommandService:
                 clock_time = AwareDatetime(now or self._clock.now())
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)
-                updated = current.change_usage_status(next_usage_status, updated_at=resolved_now)
-                current_snapshot = uow.corporations.save(updated, as_of_today=today)
+                effective_date = today
+                revision = current.record_usage_status_change(
+                    next_usage_status,
+                    baseline=uow.corporations.get_at(current, effective_date),
+                    effective_date=effective_date,
+                    recorded_at=resolved_now,
+                )
+                uow.set_audit(audit)
+                current_snapshot = uow.corporations.save(
+                    current, as_of_today=today, revision=revision
+                )
                 uow.commit()
         except DomainError as exc:
             raise to_application_error(exc) from exc

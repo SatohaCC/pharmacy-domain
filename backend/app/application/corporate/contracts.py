@@ -252,9 +252,10 @@ class CorporateRelationCommandPort(Protocol):
         relation_id: str,
         end_date: date,
         *,
+        evidence: str,
         recorded_by: str | None = None,
     ) -> CorporateRelationItem:
-        """指定の関係を有効終了日で終了する。"""
+        """指定の関係を有効終了日と根拠で終了する。"""
         ...
 
 

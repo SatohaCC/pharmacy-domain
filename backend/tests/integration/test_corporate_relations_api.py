@@ -95,7 +95,10 @@ def test_revision_history_and_business_date_filters_survive_migration(
             "valid_from": "2026-01-02",
         },
     )
-    ended = client.post(f"{path}/end", json={"valid_to": "2026-02-01"})
+    ended = client.post(
+        f"{path}/end",
+        json={"valid_to": "2026-02-01", "evidence": "期間終了合意"},
+    )
     prior = client.get(path, params={"recorded_as_of": initial["recorded_at"]})
     history = client.get(f"{path}/history")
     before_end = client.get(_RELATIONS, params={"corporation_id": child, "as_of": "2026-01-31"})
@@ -110,7 +113,7 @@ def test_revision_history_and_business_date_filters_survive_migration(
     assert [record["evidence"] for record in history.json()] == [
         "契約書を確認",
         "原契約を確認",
-        "原契約を確認",
+        "期間終了合意",
     ]
     assert [record["valid_to"] for record in history.json()] == [None, None, "2026-02-01"]
     assert [record["valid_from"] for record in history.json()] == [
@@ -171,7 +174,17 @@ def test_reopening_an_ended_relation_checks_the_new_parent(
     created = _register(client, parent, child)
     assert created.status_code == 201
     path = f"{_RELATIONS}/{created.json()['id']}"
-    assert client.post(f"{path}/end", json={"valid_to": "2026-02-01"}).status_code == 200
+    assert client.post(f"{path}/end", json={"valid_to": "2026-02-01"}).status_code == 422
+    assert (
+        client.post(f"{path}/end", json={"valid_to": "2026-02-01", "evidence": "   "}).status_code
+        == 422
+    )
+    ended = client.post(
+        f"{path}/end",
+        json={"valid_to": "2026-02-01", "evidence": "グループ再編による終了"},
+    )
+    assert ended.status_code == 200
+    assert ended.json()["evidence"] == "グループ再編による終了"
     next_parent = client.post(
         _RELATIONS,
         json={
