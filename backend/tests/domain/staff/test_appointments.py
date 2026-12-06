@@ -29,3 +29,31 @@ def test_only_another_store_in_an_overlapping_period_conflicts() -> None:
     assert not initial.conflicts_with(adjacent)
     assert not initial.conflicts_with(replace(another, staff_id=StaffId("other")))
     assert not initial.conflicts_with(replace(initial, id="same-location"))
+
+
+def test_only_same_store_with_different_id_in_overlapping_period_conflicts_on_store() -> None:
+    initial = StaffAppointment(
+        "appointment-1",
+        StaffId("staff-1"),
+        StoreId("store-a"),
+        EffectiveDateRange(date(2025, 1, 1), date(2025, 6, 1)),
+        EffectiveDateRange(date(2025, 1, 1)),
+        Decimal("32.5"),
+        DeclarationState.UNREPORTED,
+        AwareDatetime(datetime(2025, 1, 1, tzinfo=UTC)),
+    )
+    other_staff_same_store = replace(initial, id="appointment-2", staff_id=StaffId("staff-2"))
+    same_staff_same_store_dup = replace(initial, id="appointment-3")
+    adjacent_handover = replace(
+        initial,
+        id="appointment-4",
+        staff_id=StaffId("staff-2"),
+        period=EffectiveDateRange(date(2025, 6, 1)),
+    )
+    other_store = replace(initial, id="appointment-5", store_id=StoreId("store-b"))
+
+    assert initial.conflicts_on_store(other_staff_same_store)
+    assert initial.conflicts_on_store(same_staff_same_store_dup)
+    assert not initial.conflicts_on_store(initial)
+    assert not initial.conflicts_on_store(adjacent_handover)
+    assert not initial.conflicts_on_store(other_store)

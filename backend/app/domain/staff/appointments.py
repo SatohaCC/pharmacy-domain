@@ -54,3 +54,11 @@ class StaffAppointment:
             and self.store_id != other.store_id
             and self.period.overlaps(other.period)
         )
+
+    def conflicts_on_store(self, other: StaffAppointment) -> bool:
+        """同じ店舗での重複就任（1店舗1名専任違反）に該当するかを判定する。"""
+        return (
+            self.id != other.id
+            and self.store_id == other.store_id
+            and self.period.overlaps(other.period)
+        )
