@@ -15,7 +15,12 @@ from app.domain.tenant_access.entities import (
     StoreAdminGrant,
 )
 from app.domain.tenant_access.identifiers import JobTitleId
-from app.domain.tenant_access.value_objects import JobTitleName, StoreBusinessState, TenantOperation
+from app.domain.tenant_access.value_objects import (
+    JobTitleName,
+    StoreBusinessState,
+    StoreSystemInputState,
+    TenantOperation,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +34,7 @@ class TenantStoreRecord:
     closed_store_view_enabled: bool
     option_updated_by: UserId | None
     option_updated_at: AwareDatetime | None
+    system_input_status: StoreSystemInputState = StoreSystemInputState.ENABLED
 
 
 class TenantAccessRepository(Protocol):

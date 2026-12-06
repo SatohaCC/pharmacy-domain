@@ -25,6 +25,7 @@ from app.domain.tenant_access.value_objects import (
     PermissionTargetScope,
     StoreAccessMode,
     StoreBusinessState,
+    StoreSystemInputState,
     TenantOperation,
     evaluate_store_access_mode,
 )
@@ -145,6 +146,22 @@ def test_evaluate_store_access_mode(
     expected: StoreAccessMode,
 ) -> None:
     assert evaluate_store_access_mode(status, closed_view_option_enabled=option_enabled) == expected
+    assert (
+        evaluate_store_access_mode(
+            StoreBusinessState.OPEN,
+            closed_view_option_enabled=False,
+            system_input_status=StoreSystemInputState.READ_ONLY,
+        )
+        == StoreAccessMode.READ_ONLY
+    )
+    assert (
+        evaluate_store_access_mode(
+            StoreBusinessState.PREPARING,
+            closed_view_option_enabled=False,
+            system_input_status=StoreSystemInputState.READ_ONLY,
+        )
+        == StoreAccessMode.READ_ONLY
+    )
 
 
 def test_operation_allowed_in_store_mode() -> None:
