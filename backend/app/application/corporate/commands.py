@@ -249,6 +249,13 @@ class CorporationCommandService:
                 current = uow.corporations.get(parsed_id)
                 if current is None:
                     raise CorporationNotFoundError()
+                if (
+                    next_corporate_number is not None
+                    and uow.corporations.exists_by_corporate_number(
+                        next_corporate_number, exclude_id=parsed_id
+                    )
+                ):
+                    raise DuplicateCorporateNumberError()
                 clock_time = AwareDatetime(now or self._clock.now())
                 today = clock_time.value.astimezone(_JAPAN_TIME).date()
                 resolved_now = _next_recorded_time(clock_time, current)

@@ -152,10 +152,23 @@ def test_corrects_a_known_terminal_snapshot_without_restoring_active_status(
     terminal_status: str,
 ) -> None:
     path = _register(client, "当初の法人名")
-    transition = client.patch(
-        f"{path}/status",
-        json={"status": terminal_status, "effective_date": "2025-02-01"},
-    )
+    surviving_id: str | None = None
+    if terminal_status == "dissolved":
+        transition = client.patch(
+            f"{path}/status",
+            json={"status": "dissolved", "effective_date": "2025-02-01"},
+        )
+    else:
+        surviving_path = _register(client, "存続法人")
+        surviving_id = surviving_path.rsplit("/", 1)[1]
+        transition = client.post(
+            f"{path}/merge",
+            json={
+                "surviving_corporation_id": surviving_id,
+                "effective_date": "2025-02-01",
+                "evidence": "吸収合併による消滅",
+            },
+        )
     assert transition.status_code == 200, transition.text
 
     correction = client.patch(
@@ -174,7 +187,7 @@ def test_corrects_a_known_terminal_snapshot_without_restoring_active_status(
     earlier = client.get(path, params={"as_of": "2025-01-31"})
     assert earlier.json()["status"] == "active"
     assert earlier.json()["corporate_number"] is None
-    assert client.get(f"{path}/history").json()[1]["surviving_corporation_id"] is None
+    assert client.get(f"{path}/history").json()[1]["surviving_corporation_id"] == surviving_id
 
 
 def test_migration_keeps_legacy_rows_and_leaves_unknown_past_unfilled(tmp_path: Path) -> None:

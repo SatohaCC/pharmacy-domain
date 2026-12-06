@@ -6130,7 +6130,7 @@ export interface components {
     CorporationStatusChangeRequest: {
       effective_date?: string | null;
       evidence?: string | null;
-      status: "active" | "dissolved" | "merged_out";
+      status: "dissolved";
     };
     CorporationStoreBrandItem: {
       corporation_id: string;

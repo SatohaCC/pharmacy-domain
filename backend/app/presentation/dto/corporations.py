@@ -36,7 +36,7 @@ class CorporationUpdateRequest(BaseModel):
 class CorporationStatusChangeRequest(BaseModel):
     """法人存続状態変更リクエスト DTO。"""
 
-    status: Literal["active", "dissolved", "merged_out"]
+    status: Literal["dissolved"]
     effective_date: date | None = None
     evidence: str | None = None
 
