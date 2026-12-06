@@ -10,7 +10,11 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from app.application.store.contracts import ChangeStoreBusinessStatusInput, RegisterStoreInput
+from app.application.store.contracts import (
+    ChangeStoreBusinessStatusInput,
+    ChangeStoreSystemInputStatusInput,
+    RegisterStoreInput,
+)
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.identifiers import RoleAssignmentId, UserId
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
@@ -501,3 +505,67 @@ def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
             ).status_code
             == 403
         )
+
+
+def test_open_store_with_read_only_system_input_status_blocks_writes(
+    store_access_db: Path,
+) -> None:
+    app = create_app(Settings(database_path=str(store_access_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        store_commands = app.state.store_commands
+        today = datetime.now(JAPAN_TIME).date()
+        open_store = store_commands.register_store(
+            RegisterStoreInput("入力制限テスト店", "corp-a", effective_from=today)
+        ).id
+        store_commands.change_business_status(
+            open_store,
+            ChangeStoreBusinessStatusInput(business_status="open", effective_date=today),
+        )
+        store_commands.change_system_input_status(
+            open_store,
+            ChangeStoreSystemInputStatusInput(
+                system_input_status="read_only",
+                effective_date=today,
+            ),
+        )
+
+        # 法人管理者であっても read_only 店舗のアクセスモードは read_only になり、
+        # 書き込み系操作が 403 拒否される。
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        stores_res = client.get("/api/tenant/stores")
+        assert stores_res.status_code == 200
+        assert stores_res.json()["stores"][0]["access_mode"] == "read_only"
+
+        detail_res = client.get(f"/api/tenant/stores/{open_store}")
+        assert detail_res.status_code == 200
+        assert detail_res.json()["access_mode"] == "read_only"
+        assert detail_res.json()["can_edit"] is False
+
+        accounts_res = client.get("/api/tenant/access/accounts")
+        assert accounts_res.status_code == 200
+        target_uid = accounts_res.json()[0]["user_id"]
+
+        grant_read = client.post(
+            f"/api/tenant/access/accounts/{target_uid}/permissions/grant",
+            json={
+                "operation": "medication_history_read",
+                "target_scope": "store",
+                "store_id": open_store,
+            },
+        )
+        assert grant_read.status_code == 200
+
+        grant_write = client.post(
+            f"/api/tenant/access/accounts/{target_uid}/permissions/grant",
+            json={
+                "operation": "store_settings_manage",
+                "target_scope": "store",
+                "store_id": open_store,
+            },
+        )
+        assert grant_write.status_code == 403
+        assert grant_write.json()["code"] == "STORE_READ_ONLY"
+
+        sa_res = client.put(f"/api/tenant/access/accounts/{target_uid}/store-admins/{open_store}")
+        assert sa_res.status_code == 403
+        assert sa_res.json()["code"] == "STORE_READ_ONLY"
