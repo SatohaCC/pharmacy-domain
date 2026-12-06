@@ -503,3 +503,34 @@ def test_change_usage_status_records_history_and_recorded_by(
         assert items[-1]["kind"] == "usage_status"
         assert items[-1]["corporation"]["usage_status"] == "active"
         assert items[-1]["recorded_by"] == "vendor-admin-1"
+
+        # valid_to を持つ法人でも利用状態変更時に終了日境界が保持されること
+        bounded_res = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "期間限定薬局",
+                "representative_name": "期間 太郎",
+                "valid_from": "2026-01-01",
+                "valid_to": "2027-01-01",
+                "usage_status": "not_started",
+            },
+        )
+        assert bounded_res.status_code == 201
+        bounded_id = bounded_res.json()["id"]
+
+        bounded_patch = client.patch(
+            f"/api/corporations/{bounded_id}/usage-status",
+            json={"usage_status": "active"},
+        )
+        assert bounded_patch.status_code == 200
+        bounded_history = client.get(f"/api/corporations/{bounded_id}/history").json()
+        assert bounded_history[-1]["kind"] == "usage_status"
+        assert bounded_history[-1]["valid_to"] == "2027-01-01"
+        assert (
+            client.get(
+                f"/api/corporations/{bounded_id}",
+                params={"as_of": "2027-02-01"},
+            ).status_code
+            == 404
+        )

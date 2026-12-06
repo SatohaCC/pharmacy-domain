@@ -406,7 +406,7 @@ class Corporation:
             address=baseline.address,
             status=baseline.status,
             usage_status=next_usage_status,
-            period=EffectiveDateRange(effective_date),
+            period=EffectiveDateRange(effective_date, baseline.period.valid_to),
             recorded_at=recorded_at,
             kind=CorporationChangeKind.USAGE_STATUS,
         )
