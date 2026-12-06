@@ -239,6 +239,7 @@ describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般�
             {
               id: "store-1",
               name: "管理対象店",
+              pharmacy_name: "さくら薬局 管理対象店",
               business_status: "open",
               closed_store_view_enabled: false,
               access_mode: "full",
@@ -269,6 +270,7 @@ describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般�
     );
 
     await waitFor(() => {
+      expect(screen.getByText("さくら薬局 管理対象店")).toBeVisible();
       expect(screen.getByText("管理対象（編集可）")).toBeVisible();
       expect(screen.getByText("管理対象外（閲覧のみ）")).toBeVisible();
     });

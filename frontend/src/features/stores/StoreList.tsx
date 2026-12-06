@@ -79,7 +79,7 @@ export function StoreList({
                 {stores.map((store) => (
                   <tr key={store.id}>
                     <th scope="row" {...stylex.props(s.cell)}>
-                      {store.name}
+                      {store.pharmacy_name ?? store.name}
                     </th>
                     <td {...stylex.props(s.cell)}>{businessStatusLabels[store.business_status]}</td>
                     <td {...stylex.props(s.cell)}>

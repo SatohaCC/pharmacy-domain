@@ -54,6 +54,7 @@ class StoreOperationalSnapshotData:
     schedule: StoreSchedule | None
     licenses: tuple[AuditedFacilityLicense, ...]
     designations: tuple[AuditedDesignation, ...]
+    brand_name: str | None = None
 
 
 class InsuranceDesignationQueryGateway(Protocol):

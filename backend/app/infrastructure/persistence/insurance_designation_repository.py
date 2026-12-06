@@ -24,6 +24,9 @@ from app.infrastructure.persistence.database import insurance_designation_revisi
 from app.infrastructure.persistence.facility_license_repository import (
     SqlAlchemyFacilityLicenseRepository,
 )
+from app.infrastructure.persistence.store_brand_query import (
+    load_effective_brand_names_by_store_id,
+)
 from app.infrastructure.persistence.store_location_query import load_store_locations
 from app.infrastructure.persistence.store_location_repository import parse_iso_utc, stored_time
 from app.infrastructure.persistence.store_operation_repository import load_effective_operations
@@ -176,4 +179,7 @@ class SqlAlchemyInsuranceDesignationQueryGateway:
                 designations=SqlAlchemyInsuranceDesignationRepository(connection).list_for_store(
                     store_id, recorded_as_of=recorded_as_of
                 ),
+                brand_name=load_effective_brand_names_by_store_id(
+                    connection, [store_id.value], as_of=as_of, recorded_as_of=recorded_as_of
+                ).get(store_id.value),
             )

@@ -220,6 +220,16 @@ class AccessibleStoreView:
     access_mode: AccessibleStoreAccessModeLiteral
     is_store_admin: bool
     permissions: tuple[TenantOperationLiteral, ...]
+    brand_name: str | None = None
+    pharmacy_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.pharmacy_name:
+            object.__setattr__(
+                self,
+                "pharmacy_name",
+                f"{self.brand_name} {self.name}" if self.brand_name else self.name,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +258,16 @@ class TenantStoreDetailView:
     is_store_admin: bool
     permissions: tuple[TenantOperationLiteral, ...]
     is_corporation_viewer: bool = False
+    brand_name: str | None = None
+    pharmacy_name: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.pharmacy_name:
+            object.__setattr__(
+                self,
+                "pharmacy_name",
+                f"{self.brand_name} {self.name}" if self.brand_name else self.name,
+            )
 
 
 class TenantAccessPort(Protocol):

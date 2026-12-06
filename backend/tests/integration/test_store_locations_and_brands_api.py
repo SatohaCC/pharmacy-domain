@@ -284,3 +284,108 @@ def test_store_locations_and_brands_require_vendor_auth_and_csrf(
             client.post("/api/stores/store-1/brands", json={"brand_name": "さくら"}).status_code
             == 403
         )
+
+
+def test_store_snapshot_and_lists_include_brand_and_pharmacy_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-02-1 / AC-02-2: 時点スナップショット・店舗一覧で基準日時点の屋号と薬局名を返す。"""
+    db_path = tmp_path / "store_pharmacy_name.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "テスト法人株式会社",
+                "representative_name": "代表 太郎",
+                "valid_from": "2026-01-01",
+                "usage_status": "active",
+            },
+        )
+        assert corp.status_code == 201
+        corp_id = corp.json()["id"]
+
+        initial_brand = client.post(
+            f"/api/corporations/{corp_id}/store-brands",
+            json={"name": "ひかり薬局"},
+        )
+        assert initial_brand.status_code == 201
+
+        store = client.post(
+            "/api/stores",
+            json={
+                "brand_id": initial_brand.json()["id"],
+                "corporation_id": corp_id,
+                "name": "鎌倉店",
+                "business_status": "open",
+                "effective_from": "2026-01-01",
+            },
+        )
+        assert store.status_code == 201
+        store_id = store.json()["id"]
+
+        snap_init = client.get(f"/api/stores/{store_id}/snapshot", params={"as_of": "2026-01-15"})
+        assert snap_init.status_code == 200
+        assert snap_init.json()["brand_name"] == "ひかり薬局"
+        assert snap_init.json()["pharmacy_name"] == "ひかり薬局 鎌倉店"
+
+        # 初期屋号を 2026-02-01 で終了すると、未割当の基準日では
+        # brand_name=None, pharmacy_name="鎌倉店" になる。
+        init_brand_id = client.get(f"/api/stores/{store_id}/brands").json()[0]["id"]
+        assert (
+            client.post(
+                f"/api/stores/{store_id}/brands/{init_brand_id}/end",
+                json={"valid_to": "2026-02-01"},
+            ).status_code
+            == 200
+        )
+        snap_before = client.get(f"/api/stores/{store_id}/snapshot", params={"as_of": "2026-02-15"})
+        assert snap_before.status_code == 200
+        assert snap_before.json()["brand_name"] is None
+        assert snap_before.json()["pharmacy_name"] == "鎌倉店"
+
+        # 屋号1 (2026-03-01..2026-05-01) -> 屋号2 (2026-05-01..2026-06-01)
+        b1 = client.post(
+            f"/api/stores/{store_id}/brands",
+            json={"brand_name": "さくら薬局", "valid_from": "2026-03-01"},
+        )
+        assert b1.status_code == 201
+        b2 = client.post(
+            f"/api/stores/{store_id}/brands/switch",
+            json={"brand_name": "あおば薬局", "effective_date": "2026-05-01"},
+        )
+        assert b2.status_code == 201
+        b2_id = b2.json()["id"]
+        assert (
+            client.post(
+                f"/api/stores/{store_id}/brands/{b2_id}/end",
+                json={"valid_to": "2026-06-01"},
+            ).status_code
+            == 200
+        )
+
+        snap_mar = client.get(f"/api/stores/{store_id}/snapshot", params={"as_of": "2026-03-15"})
+        assert snap_mar.status_code == 200
+        assert snap_mar.json()["brand_name"] == "さくら薬局"
+        assert snap_mar.json()["pharmacy_name"] == "さくら薬局 鎌倉店"
+
+        snap_may = client.get(f"/api/stores/{store_id}/snapshot", params={"as_of": "2026-05-15"})
+        assert snap_may.status_code == 200
+        assert snap_may.json()["brand_name"] == "あおば薬局"
+        assert snap_may.json()["pharmacy_name"] == "あおば薬局 鎌倉店"
+
+        # 半開区間終端 2026-06-01 では屋号なしへ戻る
+        snap_jun = client.get(f"/api/stores/{store_id}/snapshot", params={"as_of": "2026-06-01"})
+        assert snap_jun.status_code == 200
+        assert snap_jun.json()["brand_name"] is None
+        assert snap_jun.json()["pharmacy_name"] == "鎌倉店"
+
+        # 店舗一覧・詳細でも pharmacy_name フィールドが返る
+        stores_list = client.get("/api/stores", params={"corporation_id": corp_id})
+        assert stores_list.status_code == 200
+        assert stores_list.json()["items"][0]["pharmacy_name"] == "鎌倉店"

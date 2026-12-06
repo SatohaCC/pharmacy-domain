@@ -13,6 +13,9 @@ from app.infrastructure.persistence.database import (
     store_events_table,
     stores_table,
 )
+from app.infrastructure.persistence.store_brand_query import (
+    load_effective_brand_names_by_store_id,
+)
 from app.infrastructure.persistence.store_repository import load_store_history
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
@@ -30,6 +33,7 @@ def _row_to_item(
     *,
     valid_from: date | None = None,
     valid_to: date | None = None,
+    brand_name: str | None = None,
 ) -> StoreItem:
     return StoreItem(
         id=str(row["id"]),
@@ -41,6 +45,7 @@ def _row_to_item(
         updated_at=_parse_iso_utc(str(row["updated_at"])),
         valid_from=valid_from,
         valid_to=valid_to,
+        brand_name=brand_name,
     )
 
 
@@ -88,8 +93,14 @@ class SqlAlchemyStoreQueryGateway:
             if row is None:
                 return None
             periods = _current_periods_by_store_id(connection, [store_id], today)
+            brands = load_effective_brand_names_by_store_id(connection, [store_id], as_of=today)
         valid_from, valid_to = periods.get(store_id, (None, None))
-        return _row_to_item(row, valid_from=valid_from, valid_to=valid_to)
+        return _row_to_item(
+            row,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            brand_name=brands.get(store_id),
+        )
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """検索条件に一致する店舗投影一覧を作成日時降順で返す。"""
@@ -116,12 +127,14 @@ class SqlAlchemyStoreQueryGateway:
             rows = connection.execute(stmt).mappings().all()
             store_ids = [str(row["id"]) for row in rows]
             periods = _current_periods_by_store_id(connection, store_ids, today)
+            brands = load_effective_brand_names_by_store_id(connection, store_ids, as_of=today)
 
         items = tuple(
             _row_to_item(
                 row,
                 valid_from=periods.get(str(row["id"]), (None, None))[0],
                 valid_to=periods.get(str(row["id"]), (None, None))[1],
+                brand_name=brands.get(str(row["id"])),
             )
             for row in rows
         )

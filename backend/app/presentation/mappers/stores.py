@@ -138,6 +138,8 @@ def to_store_response(item: StoreItem) -> StoreResponse:
         updated_at=item.updated_at,
         valid_from=item.valid_from,
         valid_to=item.valid_to,
+        brand_name=item.brand_name,
+        pharmacy_name=item.pharmacy_name,
     )
 
 

@@ -29,6 +29,7 @@ class TenantStoreRecord:
     closed_store_view_enabled: bool
     option_updated_by: UserId | None
     option_updated_at: AwareDatetime | None
+    brand_name: str | None = None
 
 
 class TenantAccessRepository(Protocol):

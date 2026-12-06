@@ -19,6 +19,8 @@ export const storeSchema = z.object({
   updated_at: z.string(),
   valid_from: z.string().nullish(),
   valid_to: z.string().nullish(),
+  brand_name: z.string().nullish(),
+  pharmacy_name: z.string().optional(),
 });
 export const storeListSchema = z.object({ items: z.array(storeSchema), total: z.number() });
 export type Store = z.infer<typeof storeSchema>;

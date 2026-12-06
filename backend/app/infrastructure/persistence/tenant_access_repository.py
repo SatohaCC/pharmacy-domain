@@ -1,7 +1,7 @@
 """法人アクセス管理（職種・店舗管理者・直接操作権限・監査記録）の SQLAlchemy 実装。"""
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import cast
 
 from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
@@ -44,6 +44,9 @@ from app.infrastructure.persistence.database import (
     tenant_store_admins_table,
     tenant_store_view_options_table,
     vendor_default_job_titles_table,
+)
+from app.infrastructure.persistence.store_brand_query import (
+    load_effective_brand_names_by_store_id,
 )
 
 
@@ -139,7 +142,10 @@ def _row_to_audit_log(row: RowMapping) -> PermissionAuditLog:
     )
 
 
-def _row_to_store_record(row: RowMapping) -> TenantStoreRecord:
+_JAPAN_TIME = timezone(timedelta(hours=9))
+
+
+def _row_to_store_record(row: RowMapping, *, brand_name: str | None = None) -> TenantStoreRecord:
     updated_by_raw = row["option_updated_by"]
     updated_at_raw = row["option_updated_at"]
     return TenantStoreRecord(
@@ -152,6 +158,7 @@ def _row_to_store_record(row: RowMapping) -> TenantStoreRecord:
         option_updated_at=(
             AwareDatetime.parse(str(updated_at_raw)) if updated_at_raw is not None else None
         ),
+        brand_name=brand_name,
     )
 
 
@@ -204,7 +211,13 @@ class SqlAlchemyTenantAccessRepository:
             .order_by(stores_table.c.created_at.asc(), stores_table.c.id.asc())
         )
         rows = self._connection.execute(stmt).mappings().all()
-        return tuple(_row_to_store_record(row) for row in rows)
+        today = datetime.now(_JAPAN_TIME).date()
+        brands = load_effective_brand_names_by_store_id(
+            self._connection, [str(row["id"]) for row in rows], as_of=today
+        )
+        return tuple(
+            _row_to_store_record(row, brand_name=brands.get(str(row["id"]))) for row in rows
+        )
 
     def get_store_access_record(self, store_id: StoreId) -> TenantStoreRecord | None:
         """店舗の営業状態・閲覧オプションレコードを取得する。"""
@@ -227,7 +240,13 @@ class SqlAlchemyTenantAccessRepository:
             .where(stores_table.c.id == store_id.value)
         )
         row = self._connection.execute(stmt).mappings().one_or_none()
-        return _row_to_store_record(row) if row is not None else None
+        if row is None:
+            return None
+        today = datetime.now(_JAPAN_TIME).date()
+        brands = load_effective_brand_names_by_store_id(
+            self._connection, [store_id.value], as_of=today
+        )
+        return _row_to_store_record(row, brand_name=brands.get(store_id.value))
 
     def upsert_closed_view_option(
         self,

@@ -78,7 +78,7 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
 
   return (
     <TenantWorkShell
-      title={detail ? detail.name : "店舗画面"}
+      title={detail ? (detail.pharmacy_name ?? detail.name) : "店舗画面"}
       roleBadges={
         detail?.is_corporation_viewer ? [{ label: "法人一般者（閲覧専用）", tone: "neutral" }] : []
       }
