@@ -15,7 +15,7 @@ from app.presentation.dto.store_operations import (
     StoreOperationRevisionResponse,
     StoreScheduleRequestData,
 )
-from app.presentation.routes.staff import _Admin, _tenant
+from app.presentation.routes.staff import _tenant
 
 
 def _service(request: Request) -> StaffSchedulePort:
@@ -30,26 +30,6 @@ router = APIRouter(
     tags=["staff"],
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
-
-
-@router.put(
-    "/staff/{staff_id}/store-schedule-access/{store_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(verify_csrf_origin)],
-)
-def grant_access(staff_id: str, store_id: str, actor: _Admin, service: _Service) -> None:
-    """法人管理者が営業時間更新権限を付与する。"""
-    service.set_access(actor.user_id, _tenant(actor), staff_id, store_id, enabled=True)
-
-
-@router.delete(
-    "/staff/{staff_id}/store-schedule-access/{store_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(verify_csrf_origin)],
-)
-def revoke_access(staff_id: str, store_id: str, actor: _Admin, service: _Service) -> None:
-    """法人管理者が営業時間更新権限を取り消す。"""
-    service.set_access(actor.user_id, _tenant(actor), staff_id, store_id, enabled=False)
 
 
 @router.get("/stores/{store_id}/schedule")

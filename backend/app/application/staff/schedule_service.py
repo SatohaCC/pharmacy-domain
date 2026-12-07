@@ -1,4 +1,4 @@
-"""店舗の営業時間更新権限と、その権限による営業時間の登録。"""
+"""4層権限モデルに基づく店舗営業時間の参照・改訂サービス。"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -7,9 +7,8 @@ from typing import Protocol, Self
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationAuthorizationError
-from app.application.foundation.ports import Clock, IdGenerator
+from app.application.foundation.ports import Clock
 from app.application.staff.ports import StaffRelationsUnitOfWork
-from app.application.staff.service import _require_admin, _require_staff
 from app.application.store.contracts import (
     StoreOperationRevisionInfo,
     StoreScheduleData,
@@ -23,37 +22,29 @@ from app.application.store.operation_mappers import (
 from app.application.store.operation_ports import AuditedStoreOperation, StoreOperationRepository
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, UserStatus
+from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.identifiers import StaffId
 from app.domain.store.history import StoreOperationRevision
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME, StoreSchedule
-from app.domain.tenant_access.value_objects import StoreAccessMode, evaluate_store_access_mode
+from app.domain.tenant_access.value_objects import (
+    StoreAccessMode,
+    TenantOperation,
+    evaluate_store_access_mode,
+)
 
 
 class StaffScheduleRepository(StoreOperationRepository, Protocol):
-    """権限と営業時間改訂を永続化する。"""
+    """店舗営業時間改訂を永続化する。"""
 
-    def active_grant(self, staff_id: StaffId, store_id: StoreId, start: date) -> str | None: ...
-    def grant(
-        self,
-        grant_id: str,
-        staff_id: StaffId,
-        store_id: StoreId,
-        start: date,
-        actor_id: UserId,
-        at: AwareDatetime,
-    ) -> None: ...
-    def revoke(self, grant_id: str, actor_id: UserId, at: AwareDatetime) -> None: ...
     def get_effective(self, store_id: StoreId, day: date) -> tuple[AuditedStoreOperation, ...]: ...
 
 
 class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
-    """認証・店舗所属・営業時間を同じトランザクションで扱う。"""
+    """認証・店舗所属・4層権限・営業時間を同じトランザクションで扱う。"""
 
     @property
     def schedule(self) -> StaffScheduleRepository: ...
@@ -112,40 +103,11 @@ def _ownership(
 
 
 class StaffScheduleService:
-    """店舗ごとの明示的な権限で営業時間だけを操作する。"""
+    """4層権限モデル（法人管理者・法人一般者・店舗設定変更権限）で営業時間を操作する。"""
 
-    def __init__(self, uow: StaffScheduleUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
+    def __init__(self, uow: StaffScheduleUnitOfWorkFactory, clock: Clock) -> None:
         self._uow = uow
         self._clock = clock
-        self._ids = ids
-
-    def set_access(
-        self, actor_id: str, tenant_id: str, staff_id: str, store_id: str, *, enabled: bool
-    ) -> None:
-        """現在の店舗所属期間に対して権限を付与または取り消す。"""
-        try:
-            with self._uow() as uow:
-                store = StoreId.parse(store_id)
-                # 店舗所属の読み取りで、譲渡の書き込みと同じロックを取得する。
-                now = AwareDatetime(self._clock.now())
-                actor = _require_admin(uow, actor_id, tenant_id, now)
-                staff, user = _require_staff(uow, tenant_id, staff_id)
-                today = now.value.astimezone(JAPAN_TIME).date()
-                period, _ = _ownership(uow, store, tenant_id, today)
-                if enabled:
-                    _require_store_mode_allowed(uow, store, require_write=True)
-                if enabled and (not staff.active or user.status != UserStatus.ACTIVE):
-                    raise ApplicationAuthorizationError("有効なスタッフに権限を付与してください。")
-                grant_id = uow.schedule.active_grant(staff.id, store, period.valid_from)
-                if enabled and grant_id is None:
-                    uow.schedule.grant(
-                        self._ids.new_id(), staff.id, store, period.valid_from, actor.id, now
-                    )
-                if not enabled and grant_id is not None:
-                    uow.schedule.revoke(grant_id, actor.id, now)
-                uow.commit()
-        except DomainError as exc:
-            raise from_domain_error(exc) from exc
 
     @contextmanager
     def _authorized(
@@ -170,18 +132,50 @@ class StaffScheduleService:
                     period, owner_recorded = _ownership(uow, store, tenant_id, today)
                 _require_store_mode_allowed(uow, store, require_write=require_write)
                 effective = day if day is not None else today
+                if not period.contains(effective):
+                    raise ApplicationAuthorizationError("店舗の営業時間更新権限が必要です。")
+
+                parsed_tenant_id = TenantId.parse(tenant_id)
+                scope = AuthScope.tenant(parsed_tenant_id)
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
-                scope = AuthScope.tenant(TenantId.parse(tenant_id))
                 if actor is None or actor.affiliation != scope or not actor.is_active_at(now):
                     raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
+
                 staff = uow.staff.get_by_user(CorporationId.parse(tenant_id), actor.id)
-                if (
-                    not period.contains(effective)
-                    or staff is None
-                    or not staff.active
-                    or uow.schedule.active_grant(staff.id, store, period.valid_from) is None
-                ):
-                    raise ApplicationAuthorizationError("店舗の営業時間更新権限が必要です。")
+                if staff is not None and not staff.active:
+                    raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
+
+                roles = {
+                    assignment.role
+                    for assignment in uow.role_assignments.list_active_for_user(actor.id, now)
+                    if assignment.scope == scope
+                }
+                is_corp_admin = RoleName.TENANT_ADMIN in roles
+                is_corp_viewer = RoleName.TENANT_VIEWER in roles
+
+                store_admin = uow.tenant_access.get_active_store_admin(
+                    parsed_tenant_id, actor.id, store
+                )
+                settings_perm = uow.tenant_access.get_active_permission(
+                    parsed_tenant_id,
+                    actor.id,
+                    TenantOperation.STORE_SETTINGS_MANAGE,
+                    store,
+                )
+                # 店舗が他法人へ譲渡・再取得された場合は旧所属期間中の権限を失効扱いにする。
+                has_store_settings = (
+                    store_admin is not None
+                    and settings_perm is not None
+                    and settings_perm.is_active_at(now)
+                    and settings_perm.granted_at.value >= owner_recorded.value
+                )
+
+                if require_write:
+                    if not (is_corp_admin or has_store_settings):
+                        raise ApplicationAuthorizationError("店舗の営業時間更新権限が必要です。")
+                elif not (is_corp_admin or is_corp_viewer or has_store_settings):
+                    raise ApplicationAuthorizationError("店舗の営業時間参照権限が必要です。")
+
                 yield uow, store, effective, now, owner_recorded
         except DomainError as exc:
             raise from_domain_error(exc) from exc

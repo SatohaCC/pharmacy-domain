@@ -833,3 +833,33 @@ def test_auth_role_assignments_enforces_single_affiliation_composite_fk(
             )
     finally:
         engine.dispose()
+
+
+def test_migration_0036_to_0037_drops_staff_schedule_grants(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0037 マイグレーションで staff_schedule_grants / revocations が削除されること。"""
+    db_path = tmp_path / "migration_0037.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0036_auth_role_assignments_composite_fk")
+    engine_before = create_app_engine(str(db_path))
+    try:
+        with engine_before.connect() as conn:
+            tables_before = set(sa.inspect(conn).get_table_names())
+            assert "staff_schedule_grants" in tables_before
+            assert "staff_schedule_revocations" in tables_before
+    finally:
+        engine_before.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            tables_after = set(sa.inspect(conn).get_table_names())
+            assert "staff_schedule_grants" not in tables_after
+            assert "staff_schedule_revocations" not in tables_after
+    finally:
+        engine_after.dispose()
