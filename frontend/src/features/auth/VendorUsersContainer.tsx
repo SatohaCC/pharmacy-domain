@@ -12,6 +12,9 @@ import {
   useClearAuthCache,
   useCreateVendorUser,
   useCurrentAuthUser,
+  useDisableVendorUser,
+  useResetVendorUserPassword,
+  useUpdateVendorUser,
   useVendorUsers,
 } from "./useAuth";
 import { VendorUsersWorkspace } from "./VendorUsersWorkspace";
@@ -31,6 +34,9 @@ export function VendorUsersContainer() {
   );
   const usersQuery = useVendorUsers(isAdmin);
   const createUserMutation = useCreateVendorUser();
+  const updateUserMutation = useUpdateVendorUser();
+  const disableUserMutation = useDisableVendorUser();
+  const resetPasswordMutation = useResetVendorUserPassword();
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");
   });
@@ -47,7 +53,10 @@ export function VendorUsersContainer() {
   const hasSessionAuthError =
     currentUserQuery.isAuthError ||
     isAuthenticationError(usersQuery.error) ||
-    isAuthenticationError(createUserMutation.error);
+    isAuthenticationError(createUserMutation.error) ||
+    isAuthenticationError(updateUserMutation.error) ||
+    isAuthenticationError(disableUserMutation.error) ||
+    isAuthenticationError(resetPasswordMutation.error);
 
   useEffect(() => {
     if (hasSessionAuthError) {
@@ -89,6 +98,15 @@ export function VendorUsersContainer() {
   const createUserFacingError =
     createUserMutation.error instanceof ApiError ? createUserMutation.error.userFacing : null;
 
+  const manageErrorMessage =
+    updateUserMutation.errorMessage ??
+    disableUserMutation.errorMessage ??
+    resetPasswordMutation.errorMessage;
+  const isManagingUser =
+    updateUserMutation.isPending ||
+    disableUserMutation.isPending ||
+    resetPasswordMutation.isPending;
+
   return (
     <VendorUsersWorkspace
       currentUser={currentUserQuery.data}
@@ -100,6 +118,8 @@ export function VendorUsersContainer() {
       createUserFacingError={createUserFacingError}
       lastIssuedUser={lastIssuedUser}
       isLoggingOut={logoutMutation.isPending}
+      manageErrorMessage={manageErrorMessage}
+      isManagingUser={isManagingUser}
       onCreateUser={async (input) => {
         try {
           const created = await createUserMutation.mutateAsync(input);
@@ -107,6 +127,27 @@ export function VendorUsersContainer() {
           return true;
         } catch {
           return false;
+        }
+      }}
+      onUpdateUser={async (input) => {
+        try {
+          return await updateUserMutation.mutateAsync(input);
+        } catch {
+          return null;
+        }
+      }}
+      onDisableUser={async (userId) => {
+        try {
+          return await disableUserMutation.mutateAsync(userId);
+        } catch {
+          return null;
+        }
+      }}
+      onResetUserPassword={async (userId, password) => {
+        try {
+          return await resetPasswordMutation.mutateAsync({ userId, password });
+        } catch {
+          return null;
         }
       }}
       onDismissIssuedBanner={() => setLastIssuedUser(null)}

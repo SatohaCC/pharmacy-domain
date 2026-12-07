@@ -146,10 +146,43 @@ export function createVendorUser(input: {
   display_name: string;
   roles: VendorAssignableRole[];
   password: string;
+  valid_until?: string | null;
 }): Promise<AuthUser> {
   return authApiRequest("/api/vendor/users", {
     method: "post",
     body: input,
+    parse: (data) => parseZodResponse(authUserSchema, data),
+  });
+}
+
+export function updateVendorUser(
+  userId: string,
+  input: {
+    roles?: VendorAssignableRole[];
+    valid_until?: string | null;
+  },
+): Promise<AuthUser> {
+  return authApiRequest("/api/vendor/users/{user_id}", {
+    method: "patch",
+    params: { user_id: userId },
+    body: input,
+    parse: (data) => parseZodResponse(authUserSchema, data),
+  });
+}
+
+export function disableVendorUser(userId: string): Promise<AuthUser> {
+  return authApiRequest("/api/vendor/users/{user_id}/disable", {
+    method: "post",
+    params: { user_id: userId },
+    parse: (data) => parseZodResponse(authUserSchema, data),
+  });
+}
+
+export function resetVendorUserPassword(userId: string, password: string): Promise<AuthUser> {
+  return authApiRequest("/api/vendor/users/{user_id}/reset-password", {
+    method: "post",
+    params: { user_id: userId },
+    body: { password },
     parse: (data) => parseZodResponse(authUserSchema, data),
   });
 }

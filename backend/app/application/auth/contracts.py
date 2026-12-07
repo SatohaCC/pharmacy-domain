@@ -145,11 +145,46 @@ class AuthCommandPort(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class UpdateVendorUserInput:
+    """ベンダー社員アカウントのロール・利用終了日更新入力。"""
+
+    roles: tuple[str, ...] | None = None
+    valid_until: date | None = None
+    update_valid_until: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ResetVendorUserPasswordInput:
+    """ベンダー管理者による仮パスワード再設定入力。"""
+
+    password: str
+
+
 class VendorUserCommandPort(Protocol):
     """ベンダー社員アカウント管理の更新系 Inbound Port。"""
 
     def create_vendor_user(self, actor_id: str, input_data: CreateVendorUserInput) -> AuthUserView:
         """ベンダー管理者権限で新しいベンダー社員アカウントを発行する。"""
+        ...
+
+    def update_vendor_user(
+        self, actor_id: str, target_user_id: str, input_data: UpdateVendorUserInput
+    ) -> AuthUserView:
+        """ベンダー管理者権限で他ベンダー社員のロール・利用終了日を更新する。"""
+        ...
+
+    def disable_vendor_user(self, actor_id: str, target_user_id: str) -> AuthUserView:
+        """ベンダー管理者権限で他ベンダー社員アカウントを無効化する。"""
+        ...
+
+    def reset_vendor_user_password(
+        self,
+        actor_id: str,
+        target_user_id: str,
+        input_data: ResetVendorUserPasswordInput,
+    ) -> AuthUserView:
+        """ベンダー管理者権限で他ベンダー社員の仮パスワードを再設定する。"""
         ...
 
 

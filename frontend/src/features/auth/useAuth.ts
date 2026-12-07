@@ -8,11 +8,14 @@ import {
   type AuthLoginPayload,
   changeAuthPassword,
   createVendorUser,
+  disableVendorUser,
   fetchCurrentAuthUser,
   fetchVendorUsers,
   isAuthenticationError,
   loginAuthUser,
   logoutAuthUser,
+  resetVendorUserPassword,
+  updateVendorUser,
 } from "./api";
 import type { AuthSession, VendorAssignableRole } from "./schemas";
 
@@ -95,7 +98,41 @@ export function useCreateVendorUser() {
       display_name: string;
       roles: VendorAssignableRole[];
       password: string;
+      valid_until?: string | null;
     }) => createVendorUser(input),
+    invalidateKeys: [authKeys.vendorUsers],
+  });
+}
+
+/** 管理者権限で他ベンダー社員のロール・利用終了日を更新する。 */
+export function useUpdateVendorUser() {
+  return useAppMutation({
+    mutationFn: (input: {
+      userId: string;
+      roles?: VendorAssignableRole[];
+      valid_until?: string | null;
+    }) =>
+      updateVendorUser(input.userId, {
+        ...(input.roles !== undefined ? { roles: input.roles } : {}),
+        ...(input.valid_until !== undefined ? { valid_until: input.valid_until } : {}),
+      }),
+    invalidateKeys: [authKeys.vendorUsers],
+  });
+}
+
+/** 管理者権限で他ベンダー社員アカウントを無効化する。 */
+export function useDisableVendorUser() {
+  return useAppMutation({
+    mutationFn: (userId: string) => disableVendorUser(userId),
+    invalidateKeys: [authKeys.vendorUsers],
+  });
+}
+
+/** 管理者権限で他ベンダー社員の仮パスワードを再設定する。 */
+export function useResetVendorUserPassword() {
+  return useAppMutation({
+    mutationFn: (input: { userId: string; password: string }) =>
+      resetVendorUserPassword(input.userId, input.password),
     invalidateKeys: [authKeys.vendorUsers],
   });
 }

@@ -7,6 +7,8 @@ from app.application.auth.contracts import (
     AuthUserView,
     ChangePasswordInput,
     CreateVendorUserInput,
+    ResetVendorUserPasswordInput,
+    UpdateVendorUserInput,
 )
 from app.presentation.dto.auth import (
     AuthLoginRequest,
@@ -15,6 +17,8 @@ from app.presentation.dto.auth import (
     AuthUserResponse,
     ChangePasswordRequest,
     CreateVendorUserV2Request,
+    ResetVendorUserPasswordRequest,
+    UpdateVendorUserRequest,
 )
 
 
@@ -44,6 +48,22 @@ def to_create_vendor_user_v2_input(payload: CreateVendorUserV2Request) -> Create
         password=payload.password.get_secret_value(),
         valid_until=payload.valid_until,
     )
+
+
+def to_update_vendor_user_input(payload: UpdateVendorUserRequest) -> UpdateVendorUserInput:
+    """社員更新 DTO をユースケース入力へ変換する。"""
+    return UpdateVendorUserInput(
+        roles=tuple(payload.roles) if payload.roles is not None else None,
+        valid_until=payload.valid_until,
+        update_valid_until="valid_until" in payload.model_fields_set,
+    )
+
+
+def to_reset_vendor_user_password_input(
+    payload: ResetVendorUserPasswordRequest,
+) -> ResetVendorUserPasswordInput:
+    """社員パスワード再設定 DTO をユースケース入力へ変換する。"""
+    return ResetVendorUserPasswordInput(password=payload.password.get_secret_value())
 
 
 def to_auth_user_response(view: AuthUserView) -> AuthUserResponse:

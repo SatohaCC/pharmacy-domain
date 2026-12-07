@@ -14,6 +14,8 @@ from app.application.auth.contracts import (
     CreateVendorUserInput,
     LogoutAuthSessionInput,
     RefreshAuthSessionInput,
+    ResetVendorUserPasswordInput,
+    UpdateVendorUserInput,
 )
 from app.application.auth.mappers import (
     extract_role_names,
@@ -33,6 +35,7 @@ from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthenticationError,
     ApplicationAuthorizationError,
+    ApplicationConflictError,
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
@@ -56,7 +59,13 @@ from app.domain.auth.identifiers import (
     UserId,
 )
 from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
-from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName, TokenType
+from app.domain.auth.value_objects import (
+    AffiliationType,
+    AuthScope,
+    RoleName,
+    TokenType,
+    UserStatus,
+)
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 
@@ -643,6 +652,238 @@ class VendorUserCommandService:
                 uow.commit()
 
             return to_auth_user_view(new_user, assignments)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _require_vendor_admin_actor(
+        self, uow: AuthUnitOfWork, actor_user_id: UserId, now: AwareDatetime
+    ) -> User:
+        actor = uow.users.get_by_id(actor_user_id)
+        if actor is None:
+            raise AuthUserNotFoundError(
+                "操作者アカウントが見つかりません。",
+                code="AUTH_USER_NOT_FOUND",
+            )
+        vendor_scope = AuthScope.vendor()
+        actor_roles = uow.role_assignments.list_active_for_user(actor.id, now)
+        if actor.affiliation != vendor_scope or RoleName.VENDOR_ADMIN not in extract_role_names(
+            actor_roles
+        ):
+            raise ApplicationAuthorizationError(
+                "この操作にはシステムベンダー管理者権限が必要です。",
+                code="VENDOR_ADMIN_REQUIRED",
+            )
+        try:
+            actor.ensure_can_authenticate(now)
+        except DomainError as exc:
+            raise ApplicationAuthorizationError(
+                "この操作にはシステムベンダー管理者権限が必要です。",
+                code="VENDOR_ADMIN_REQUIRED",
+            ) from exc
+        return actor
+
+    def _require_vendor_target(self, uow: AuthUnitOfWork, target_user_id: UserId) -> User:
+        target = uow.users.get_by_id(target_user_id)
+        if target is None or target.affiliation != AuthScope.vendor():
+            raise AuthUserNotFoundError(
+                "対象のベンダー社員アカウントが見つかりません。",
+                code="AUTH_USER_NOT_FOUND",
+            )
+        return target
+
+    def _has_other_active_vendor_admin(
+        self, uow: AuthUnitOfWork, target_user_id: UserId, now: AwareDatetime
+    ) -> bool:
+        admin_ids = uow.role_assignments.list_active_user_ids_for_role(
+            RoleName.VENDOR_ADMIN, AuthScope.vendor(), now
+        )
+        other_ids = [uid for uid in admin_ids if uid != target_user_id]
+        if not other_ids:
+            return False
+        other_users = uow.users.list_by_ids(other_ids)
+        return any(user.is_active_at(now) for user in other_users.values())
+
+    def _parse_vendor_roles(self, raw_roles: tuple[str, ...]) -> tuple[RoleName, ...]:
+        if not raw_roles:
+            raise ApplicationValidationError(
+                "付与するロールを 1 つ以上指定してください。",
+                code="INVALID_VENDOR_ROLE",
+            )
+        parsed_roles: list[RoleName] = []
+        for raw_role in raw_roles:
+            try:
+                role_name = RoleName(raw_role)
+            except ValueError as exc:
+                raise ApplicationValidationError(
+                    "不正なロールが指定されました。",
+                    code="INVALID_VENDOR_ROLE",
+                ) from exc
+            if role_name.allowed_scope_type() != AffiliationType.VENDOR:
+                raise ApplicationValidationError(
+                    "ベンダー社員にはベンダー用ロールのみ指定できます。",
+                    code="INVALID_ROLE_SCOPE",
+                )
+            if role_name not in parsed_roles:
+                parsed_roles.append(role_name)
+        return tuple(parsed_roles)
+
+    def update_vendor_user(
+        self, actor_id: str, target_user_id: str, input_data: UpdateVendorUserInput
+    ) -> AuthUserView:
+        """ベンダー管理者が他ベンダー社員のロール・利用終了日を更新する。"""
+        try:
+            actor_uid = UserId.parse(actor_id)
+            target_uid = UserId.parse(target_user_id)
+            parsed_roles = (
+                self._parse_vendor_roles(input_data.roles) if input_data.roles is not None else None
+            )
+            now = AwareDatetime(self._clock.now())
+            vendor_scope = AuthScope.vendor()
+
+            with self._uow_factory() as uow:
+                actor = self._require_vendor_admin_actor(uow, actor_uid, now)
+                target = self._require_vendor_target(uow, target_uid)
+                active_assignments = list(uow.role_assignments.list_active_for_user(target.id, now))
+                target_is_active_admin = target.is_active_at(
+                    now
+                ) and RoleName.VENDOR_ADMIN in extract_role_names(active_assignments)
+
+                should_revoke_sessions = False
+                if parsed_roles is not None:
+                    removing_admin = RoleName.VENDOR_ADMIN not in parsed_roles
+                    if actor.id == target.id and removing_admin:
+                        raise ApplicationAuthorizationError(
+                            "自分自身の管理者権限は解除できません。",
+                            code="SELF_OPERATION_FORBIDDEN",
+                        )
+                    if (
+                        target_is_active_admin
+                        and removing_admin
+                        and not self._has_other_active_vendor_admin(uow, target.id, now)
+                    ):
+                        raise ApplicationConflictError(
+                            "最後の有効なベンダー管理者の権限は解除できません。",
+                            code="LAST_VENDOR_ADMIN_PROTECTED",
+                        )
+                    uow.role_assignments.revoke_all_for_user(target.id, now)
+                    new_assignments = [
+                        RoleAssignment.grant_to_user(
+                            assignment_id=RoleAssignmentId(self._id_generator.new_id()),
+                            user=target,
+                            role=role_name,
+                            scope=vendor_scope,
+                            valid_from=now,
+                            valid_to=None,
+                            granted_at=now,
+                            granted_by=actor.id,
+                        )
+                        for role_name in parsed_roles
+                    ]
+                    for assignment in new_assignments:
+                        uow.role_assignments.add(assignment)
+                    active_assignments = new_assignments
+                    should_revoke_sessions = True
+
+                if input_data.update_valid_until:
+                    will_expire = target.would_be_expired_with(input_data.valid_until, now)
+                    if actor.id == target.id and will_expire:
+                        raise ApplicationAuthorizationError(
+                            "自分自身を期限切れにする利用終了日は設定できません。",
+                            code="SELF_OPERATION_FORBIDDEN",
+                        )
+                    if (
+                        target_is_active_admin
+                        and will_expire
+                        and not self._has_other_active_vendor_admin(uow, target.id, now)
+                    ):
+                        raise ApplicationConflictError(
+                            "最後の有効なベンダー管理者を期限切れにできません。",
+                            code="LAST_VENDOR_ADMIN_PROTECTED",
+                        )
+                    target.set_valid_until(input_data.valid_until, now)
+                    if target.is_expired_at(now):
+                        should_revoke_sessions = True
+
+                if should_revoke_sessions:
+                    target.bump_token_version(now)
+                    uow.refresh_sessions.revoke_all_for_user(target.id, now)
+                uow.users.save(target)
+                uow.commit()
+                return to_auth_user_view(target, active_assignments)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def disable_vendor_user(self, actor_id: str, target_user_id: str) -> AuthUserView:
+        """ベンダー管理者が他ベンダー社員アカウントを無効化し全セッションを即時失効させる。"""
+        try:
+            actor_uid = UserId.parse(actor_id)
+            target_uid = UserId.parse(target_user_id)
+            now = AwareDatetime(self._clock.now())
+
+            with self._uow_factory() as uow:
+                actor = self._require_vendor_admin_actor(uow, actor_uid, now)
+                target = self._require_vendor_target(uow, target_uid)
+                if actor.id == target.id:
+                    raise ApplicationAuthorizationError(
+                        "自分自身のアカウントは無効化できません。",
+                        code="SELF_OPERATION_FORBIDDEN",
+                    )
+                active_assignments = list(uow.role_assignments.list_active_for_user(target.id, now))
+                if target.status == UserStatus.DISABLED:
+                    return to_auth_user_view(target, active_assignments)
+
+                target_is_active_admin = target.is_active_at(
+                    now
+                ) and RoleName.VENDOR_ADMIN in extract_role_names(active_assignments)
+                if target_is_active_admin and not self._has_other_active_vendor_admin(
+                    uow, target.id, now
+                ):
+                    raise ApplicationConflictError(
+                        "最後の有効なベンダー管理者は無効化できません。",
+                        code="LAST_VENDOR_ADMIN_PROTECTED",
+                    )
+
+                target.disable(now)
+                uow.users.save(target)
+                uow.refresh_sessions.revoke_all_for_user(target.id, now)
+                uow.commit()
+                return to_auth_user_view(target, active_assignments)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def reset_vendor_user_password(
+        self,
+        actor_id: str,
+        target_user_id: str,
+        input_data: ResetVendorUserPasswordInput,
+    ) -> AuthUserView:
+        """ベンダー管理者が他ベンダー社員の仮パスワードを再設定し既存セッションを失効させる。"""
+        try:
+            actor_uid = UserId.parse(actor_id)
+            target_uid = UserId.parse(target_user_id)
+            password = PlainPassword.parse(input_data.password)
+            password_hash = self._password_hasher.hash(password)
+            now = AwareDatetime(self._clock.now())
+
+            with self._uow_factory() as uow:
+                actor = self._require_vendor_admin_actor(uow, actor_uid, now)
+                target = self._require_vendor_target(uow, target_uid)
+                if actor.id == target.id:
+                    raise ApplicationAuthorizationError(
+                        "自分自身の仮パスワード再設定は行えません。",
+                        code="SELF_OPERATION_FORBIDDEN",
+                    )
+                if target.status != UserStatus.ACTIVE:
+                    raise ApplicationConflictError(
+                        "無効化されたアカウントのパスワードは再設定できません。",
+                        code="USER_DISABLED",
+                    )
+                active_assignments = list(uow.role_assignments.list_active_for_user(target.id, now))
+                target.reset_password(password_hash, now)
+                uow.users.save(target)
+                uow.refresh_sessions.revoke_all_for_user(target.id, now)
+                uow.commit()
+                return to_auth_user_view(target, active_assignments)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
