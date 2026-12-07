@@ -104,6 +104,7 @@ export function UserManagingPharmacistSection({
   const [editValidFrom, setEditValidFrom] = useState(today);
   const [editValidTo, setEditValidTo] = useState("");
   const [editTenureFrom, setEditTenureFrom] = useState(today);
+  const [editTenureTo, setEditTenureTo] = useState("");
   const [editWeeklyHours, setEditWeeklyHours] = useState("40");
   const [editDeclaration, setEditDeclaration] = useState<"" | DeclarationStatus>("");
 
@@ -160,6 +161,7 @@ export function UserManagingPharmacistSection({
     setEditValidFrom(appt.data.valid_from);
     setEditValidTo(appt.data.valid_to ?? "");
     setEditTenureFrom(appt.data.tenure_from);
+    setEditTenureTo(appt.data.tenure_to ?? "");
     setEditWeeklyHours(appt.data.weekly_hours);
     setEditDeclaration(appt.data.declaration ?? "");
   };
@@ -193,6 +195,7 @@ export function UserManagingPharmacistSection({
         valid_from: editValidFrom,
         valid_to: editValidTo.trim() || null,
         tenure_from: editTenureFrom,
+        tenure_to: editTenureTo.trim() || null,
         weekly_hours: editWeeklyHours.trim() || "40",
         declaration: editDeclaration || null,
       });
@@ -278,6 +281,12 @@ export function UserManagingPharmacistSection({
               required
             />
             <TextField
+              label="訂正後の在籍終了日（任意）"
+              type="date"
+              value={editTenureTo}
+              onValueChange={setEditTenureTo}
+            />
+            <TextField
               label="訂正後の終了日（退任日・任意）"
               type="date"
               value={editValidTo}
@@ -327,6 +336,8 @@ export function UserManagingPharmacistSection({
             onValueChange={(val) => {
               if (val === "notified" || val === "not_notified") {
                 setNotificationStatus(val);
+                setAssessment(null);
+                setAssessmentError(null);
               }
             }}
           />

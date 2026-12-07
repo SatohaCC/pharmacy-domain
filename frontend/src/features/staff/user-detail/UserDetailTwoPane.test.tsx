@@ -1437,7 +1437,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
           valid_from: "2026-04-01",
           valid_to: null,
           tenure_from: "2026-04-01",
-          tenure_to: null,
+          tenure_to: "2026-12-31",
           weekly_hours: "40",
           declaration: "declared",
         },
@@ -1482,6 +1482,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         expect.objectContaining({
           store_id: "store-1",
           valid_to: "2026-06-30",
+          tenure_to: "2026-12-31",
           declaration: "confirmed",
         }),
       ),
