@@ -212,8 +212,14 @@ class User:
         self.updated_at = at
 
     def disable(self, at: AwareDatetime) -> None:
-        """アカウントを無効化する。"""
+        """アカウントを無効化し、既存のアクセストークンを即時失効させる。"""
         self.status = UserStatus.DISABLED
+        self.token_version += 1
+        self.updated_at = at
+
+    def bump_token_version(self, at: AwareDatetime) -> None:
+        """ロール変更や期限切れ等に伴い既存アクセストークンを即時失効させる。"""
+        self.token_version += 1
         self.updated_at = at
 
 

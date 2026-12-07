@@ -12,6 +12,7 @@ import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { evaluatePasswordPolicy, generateSecurePassword } from "./passwordGenerator";
+import { SecurePasswordField } from "./SecurePasswordField";
 import type { AuthUser, VendorAssignableRole } from "./schemas";
 import { formatAuthRoleLabel } from "./VendorConsoleHeader";
 import { vendorConsoleLayoutStyles as layout } from "./VendorConsoleLayout.styles";
@@ -38,7 +39,17 @@ export interface VendorUsersWorkspaceProps {
     display_name: string;
     roles: VendorAssignableRole[];
     password: string;
+    valid_until?: string | null;
   }) => Promise<boolean>;
+  onUpdateUser?: (input: {
+    userId: string;
+    roles?: VendorAssignableRole[];
+    valid_until?: string | null;
+  }) => Promise<AuthUser | null>;
+  onDisableUser?: (userId: string) => Promise<AuthUser | null>;
+  onResetUserPassword?: (userId: string, password: string) => Promise<AuthUser | null>;
+  manageErrorMessage?: string | null;
+  isManagingUser?: boolean;
   onDismissIssuedBanner: () => void;
   onLogout: () => void;
 }
@@ -55,12 +66,18 @@ export function VendorUsersWorkspace({
   lastIssuedUser,
   isLoggingOut,
   onCreateUser,
+  onUpdateUser,
+  onDisableUser,
+  onResetUserPassword,
+  manageErrorMessage,
+  isManagingUser = false,
   onDismissIssuedBanner,
   onLogout,
 }: VendorUsersWorkspaceProps) {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<VendorAssignableRole>("vendor_member");
+  const [validUntil, setValidUntil] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
@@ -104,11 +121,13 @@ export function VendorUsersWorkspace({
       email: trimmedEmail,
       roles: [role],
       password,
+      valid_until: validUntil.trim() || null,
     });
     if (created) {
       setDisplayName("");
       setEmail("");
       setRole("vendor_member");
+      setValidUntil("");
       setPassword("");
       setShowPassword(false);
     }
@@ -233,6 +252,16 @@ export function VendorUsersWorkspace({
                     required
                     disabled={isCreatingUser}
                   />
+                  <TextField
+                    style={formFieldWidths.date}
+                    label="利用終了日（任意）"
+                    name="valid_until"
+                    type="date"
+                    description="未設定の場合は無期限で利用できます"
+                    value={validUntil}
+                    onValueChange={setValidUntil}
+                    disabled={isCreatingUser}
+                  />
                 </div>
 
                 <div {...stylex.props(s.passwordRow)}>
@@ -306,6 +335,12 @@ export function VendorUsersWorkspace({
                 </h2>
               </div>
 
+              {manageErrorMessage ? (
+                <Alert tone="error" role="alert">
+                  {manageErrorMessage}
+                </Alert>
+              ) : null}
+
               {isLoadingUsers ? (
                 <Spinner label="アカウント一覧を読み込み中…" showLabel />
               ) : usersErrorMessage ? (
@@ -315,22 +350,15 @@ export function VendorUsersWorkspace({
               ) : (
                 <ul {...stylex.props(s.userList)}>
                   {users.map((item) => (
-                    <li key={item.id} {...stylex.props(s.userItem)}>
-                      <div {...stylex.props(s.userInfo)}>
-                        <p {...stylex.props(s.userName)}>{item.display_name}</p>
-                        <p {...stylex.props(s.userEmail)}>{item.email}</p>
-                      </div>
-                      <div {...stylex.props(s.userBadges)}>
-                        {item.roles.map((r) => (
-                          <Badge key={r} tone={r === "vendor_admin" ? "success" : "neutral"}>
-                            {formatAuthRoleLabel(r)}
-                          </Badge>
-                        ))}
-                        <Badge tone={item.status === "active" ? "success" : "danger"}>
-                          {item.status === "active" ? "有効" : "無効"}
-                        </Badge>
-                      </div>
-                    </li>
+                    <VendorUserRow
+                      key={item.id}
+                      item={item}
+                      isSelf={item.id === currentUser.id}
+                      isManagingUser={isManagingUser}
+                      onUpdateUser={onUpdateUser}
+                      onDisableUser={onDisableUser}
+                      onResetUserPassword={onResetUserPassword}
+                    />
                   ))}
                 </ul>
               )}
@@ -339,5 +367,173 @@ export function VendorUsersWorkspace({
         )}
       </VendorManagementShell>
     </div>
+  );
+}
+
+function VendorUserRow({
+  item,
+  isSelf,
+  isManagingUser,
+  onUpdateUser,
+  onDisableUser,
+  onResetUserPassword,
+}: {
+  item: AuthUser;
+  isSelf: boolean;
+  isManagingUser: boolean;
+  onUpdateUser?: VendorUsersWorkspaceProps["onUpdateUser"];
+  onDisableUser?: VendorUsersWorkspaceProps["onDisableUser"];
+  onResetUserPassword?: VendorUsersWorkspaceProps["onResetUserPassword"];
+}) {
+  const initialRole: VendorAssignableRole = item.roles.includes("vendor_admin")
+    ? "vendor_admin"
+    : "vendor_member";
+  const [nextRole, setNextRole] = useState<VendorAssignableRole>(initialRole);
+  const [nextValidUntil, setNextValidUntil] = useState(item.valid_until ?? "");
+  const [resetPassword, setResetPassword] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const canManage = !isSelf && Boolean(onUpdateUser || onDisableUser || onResetUserPassword);
+
+  return (
+    <li {...stylex.props(s.userItem)}>
+      <div {...stylex.props(s.userItemHeader)}>
+        <div {...stylex.props(s.userInfo)}>
+          <p {...stylex.props(s.userName)}>{item.display_name}</p>
+          <p {...stylex.props(s.userEmail)}>{item.email}</p>
+          <p {...stylex.props(s.userEmail)}>利用終了日: {item.valid_until ?? "無期限"}</p>
+        </div>
+        <div {...stylex.props(s.userBadges)}>
+          {item.roles.map((r) => (
+            <Badge key={r} tone={r === "vendor_admin" ? "success" : "neutral"}>
+              {formatAuthRoleLabel(r)}
+            </Badge>
+          ))}
+          <Badge tone={item.status === "active" ? "success" : "danger"}>
+            {item.status === "active" ? "有効" : "無効"}
+          </Badge>
+        </div>
+      </div>
+
+      {canManage ? (
+        <details {...stylex.props(s.manageDetails)}>
+          <summary {...stylex.props(s.manageSummary)}>
+            アカウント管理（{item.display_name}）
+          </summary>
+          <div {...stylex.props(s.manageBody)}>
+            {feedback ? <Alert tone="success">{feedback}</Alert> : null}
+
+            {onUpdateUser ? (
+              <div {...stylex.props(s.manageFormRow)}>
+                <Select
+                  label={`${item.display_name}のロール`}
+                  items={ROLE_OPTIONS}
+                  value={nextRole}
+                  onValueChange={(value) => {
+                    if (value === "vendor_admin" || value === "vendor_member") {
+                      setNextRole(value);
+                    }
+                  }}
+                  disabled={isManagingUser}
+                />
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="sm"
+                  disabled={isManagingUser}
+                  onClick={async () => {
+                    setFeedback(null);
+                    const updated = await onUpdateUser({
+                      userId: item.id,
+                      roles: [nextRole],
+                    });
+                    if (updated) {
+                      setFeedback("ロールを更新しました。");
+                    }
+                  }}
+                >
+                  ロールを保存
+                </Button>
+
+                <TextField
+                  style={formFieldWidths.date}
+                  label={`${item.display_name}の利用終了日`}
+                  type="date"
+                  value={nextValidUntil}
+                  onValueChange={setNextValidUntil}
+                  disabled={isManagingUser}
+                />
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="sm"
+                  disabled={isManagingUser}
+                  onClick={async () => {
+                    setFeedback(null);
+                    const updated = await onUpdateUser({
+                      userId: item.id,
+                      valid_until: nextValidUntil.trim() || null,
+                    });
+                    if (updated) {
+                      setFeedback("利用終了日を更新しました。");
+                    }
+                  }}
+                >
+                  利用終了日を保存
+                </Button>
+              </div>
+            ) : null}
+
+            {item.status === "active" && onResetUserPassword ? (
+              <form
+                aria-label={`${item.display_name}の仮パスワード再設定`}
+                {...stylex.props(s.manageFormRow)}
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setFeedback(null);
+                  const updated = await onResetUserPassword(item.id, resetPassword);
+                  if (updated) {
+                    setResetPassword("");
+                    setFeedback("仮パスワードを再設定しました。");
+                  }
+                }}
+              >
+                <SecurePasswordField
+                  name={`reset_password_${item.id}`}
+                  label={`${item.display_name}の新しい仮パスワード`}
+                  value={resetPassword}
+                  onValueChange={setResetPassword}
+                  disabled={isManagingUser}
+                  required
+                />
+                <Button type="submit" variant="outlined" size="sm" disabled={isManagingUser}>
+                  仮パスワードを再設定
+                </Button>
+              </form>
+            ) : null}
+
+            {item.status === "active" && onDisableUser ? (
+              <div {...stylex.props(s.dangerRow)}>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="sm"
+                  disabled={isManagingUser}
+                  onClick={async () => {
+                    setFeedback(null);
+                    const disabled = await onDisableUser(item.id);
+                    if (disabled) {
+                      setFeedback("アカウントを無効化しました。");
+                    }
+                  }}
+                >
+                  アカウントを無効化
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+    </li>
   );
 }

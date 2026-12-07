@@ -77,3 +77,20 @@ class AuthUserListResponse(BaseModel):
 
     items: list[AuthUserResponse]
     total: int
+
+
+class UpdateVendorUserRequest(BaseModel):
+    """ベンダー社員アカウントのロール・利用終了日更新リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    roles: list[Literal["vendor_admin", "vendor_member"]] | None = Field(default=None, min_length=1)
+    valid_until: date | None = None
+
+
+class ResetVendorUserPasswordRequest(BaseModel):
+    """ベンダー社員アカウントの仮パスワード再設定リクエスト DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: Secret[Annotated[str, Field(min_length=13, max_length=128)]]

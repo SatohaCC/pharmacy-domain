@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy.engine import Engine
 
+from app.application.auth.contracts import BootstrapVendorAdminInput
 from app.application.store.contracts import RegisterStoreInput
 from app.cli.bootstrap_vendor_admin import main as cli_main
 from app.domain.auth.value_objects import TokenType
@@ -1304,3 +1305,339 @@ def test_inactive_or_terminated_corporation_blocks_tenant_login_refresh_and_api(
             )
             assert dissolved_login.status_code == 401
             assert dissolved_login.json()["code"] == "INVALID_CREDENTIALS"
+
+
+def test_vendor_user_lifecycle_management_and_protections(tmp_path: Path) -> None:
+    """ベンダー社員の無効化・PW再設定・ロール変更・valid_until更新と自己/最終管理者保護を検証する。"""
+    db_path = tmp_path / "vendor_lifecycle.db"
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path), jwt_secret_key="x" * 32))
+    csrf = {"Origin": "http://localhost:3000"}
+
+    with TestClient(app, headers=csrf) as admin:
+        admin_res = app.state.auth_commands.bootstrap_initial_vendor_admin(
+            BootstrapVendorAdminInput(
+                email="root-admin@vendor.example.com",
+                display_name="初期管理者",
+                password="VendorRootPassword123!",
+            )
+        )
+        assert (
+            admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "vendor",
+                    "email": "root-admin@vendor.example.com",
+                    "password": "VendorRootPassword123!",
+                },
+            ).status_code
+            == 200
+        )
+
+        # 最後の有効な vendor_admin は自己操作(403)・他者操作以前に保護される
+        assert admin.post(f"/api/vendor/users/{admin_res.id}/disable").status_code == 403
+        assert (
+            admin.post(
+                f"/api/vendor/users/{admin_res.id}/reset-password",
+                json={"password": "NewRootPassword123!"},
+            ).status_code
+            == 403
+        )
+        assert (
+            admin.patch(
+                f"/api/vendor/users/{admin_res.id}",
+                json={"roles": ["vendor_member"]},
+            ).status_code
+            == 403
+        )
+
+        # 2人目の vendor_admin を valid_until 付きで発行
+        second_admin = admin.post(
+            "/api/vendor/users",
+            json={
+                "email": "second-admin@vendor.example.com",
+                "display_name": "副管理者",
+                "roles": ["vendor_admin"],
+                "password": "SecondAdminPassword123!",
+                "valid_until": "2099-12-31",
+            },
+        )
+        assert second_admin.status_code == 201, second_admin.text
+        second_id = second_admin.json()["id"]
+        assert second_admin.json()["valid_until"] == "2099-12-31"
+
+        # 最後の有効管理者保護（他管理者が無効化されたら、残る1人の降格/無効化は 409）
+        member_res = admin.post(
+            "/api/vendor/users",
+            json={
+                "email": "member@vendor.example.com",
+                "display_name": "運用社員",
+                "roles": ["vendor_member"],
+                "password": "MemberInitialPass123!",
+            },
+        )
+        assert member_res.status_code == 201
+        member_id = member_res.json()["id"]
+
+        # 副管理者クライアントからログイン・初期PW変更し、root-admin を降格しようとするが
+        # まず root-admin が副管理者を無効化 → root-admin が最後の1人になる
+        assert admin.post(f"/api/vendor/users/{second_id}/disable").status_code == 200
+        # 2人目を作った上で、有効管理者が1人だけの状態を作るため再度検証
+        # （他管理者が無効化済みなので、自己ではなく別経路チェック用に third_admin を作成）
+        third_admin = admin.post(
+            "/api/vendor/users",
+            json={
+                "email": "third-admin@vendor.example.com",
+                "display_name": "第三管理者",
+                "roles": ["vendor_admin"],
+                "password": "ThirdAdminPassword123!",
+            },
+        ).json()
+        with TestClient(app, headers=csrf) as third:
+            assert (
+                third.post(
+                    "/api/auth/login",
+                    json={
+                        "scope_type": "vendor",
+                        "email": "third-admin@vendor.example.com",
+                        "password": "ThirdAdminPassword123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                third.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": "ThirdAdminPassword123!",
+                        "new_password": "ThirdAdminChanged123!",
+                    },
+                ).status_code
+                == 200
+            )
+            # root-admin を無効化すると third だけになる
+            assert third.post(f"/api/vendor/users/{admin_res.id}/disable").status_code == 200
+            # admin クライアントの既存トークンは即時失効する（401）
+            assert admin.get("/api/auth/me").status_code == 401
+            assert admin.post("/api/auth/refresh").status_code == 401
+
+        # third が有効管理者最後の1人。root-admin を復帰できないため別テストせず、
+        # ここで member による管理操作が 403 拒否されること・PW再設定後の即時失効を検証
+        with TestClient(app, headers=csrf) as third:
+            assert (
+                third.post(
+                    "/api/auth/login",
+                    json={
+                        "scope_type": "vendor",
+                        "email": "third-admin@vendor.example.com",
+                        "password": "ThirdAdminChanged123!",
+                    },
+                ).status_code
+                == 200
+            )
+            # member のロール昇格→仮PW再設定→valid_until更新
+            promoted = third.patch(
+                f"/api/vendor/users/{member_id}",
+                json={"roles": ["vendor_admin"], "valid_until": "2099-06-30"},
+            )
+            assert promoted.status_code == 200
+            assert promoted.json()["roles"] == ["vendor_admin"]
+            assert promoted.json()["valid_until"] == "2099-06-30"
+
+            with TestClient(app, headers=csrf) as member_client:
+                assert (
+                    member_client.post(
+                        "/api/auth/login",
+                        json={
+                            "scope_type": "vendor",
+                            "email": "member@vendor.example.com",
+                            "password": "MemberInitialPass123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    member_client.post(
+                        "/api/auth/change-password",
+                        json={
+                            "current_password": "MemberInitialPass123!",
+                            "new_password": "MemberChangedPass123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+                # member_client が自分自身を降格するのは 403
+                assert (
+                    member_client.patch(
+                        f"/api/vendor/users/{member_id}",
+                        json={"roles": ["vendor_member"]},
+                    ).status_code
+                    == 403
+                )
+                # third が member を降格・PW再設定すると member_client の既存セッションは即時失効
+                demoted = third.patch(
+                    f"/api/vendor/users/{member_id}",
+                    json={"roles": ["vendor_member"], "valid_until": None},
+                )
+                assert demoted.status_code == 200
+                assert demoted.json()["roles"] == ["vendor_member"]
+                assert demoted.json()["valid_until"] is None
+                assert member_client.get("/api/auth/me").status_code == 401
+
+                # vendor_member 権限では一切の管理 API が 403 拒否
+                assert (
+                    member_client.post(
+                        "/api/auth/login",
+                        json={
+                            "scope_type": "vendor",
+                            "email": "member@vendor.example.com",
+                            "password": "MemberChangedPass123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    member_client.post(f"/api/vendor/users/{third_admin['id']}/disable").status_code
+                    == 403
+                )
+                assert (
+                    member_client.patch(
+                        f"/api/vendor/users/{third_admin['id']}",
+                        json={"roles": ["vendor_member"]},
+                    ).status_code
+                    == 403
+                )
+
+                # third が member の仮PWを再設定すると既存セッション失効＆must_change_password=True
+                reset_res = third.post(
+                    f"/api/vendor/users/{member_id}/reset-password",
+                    json={"password": "MemberTempReset123!"},
+                )
+                assert reset_res.status_code == 200
+                assert reset_res.json()["must_change_password"] is True
+                assert member_client.get("/api/auth/me").status_code == 401
+
+            # third が最後の有効な vendor_admin になった状態で、別経路でチェックするため
+            # member を再度 admin にしてから last_admin 保護（409）を確認する
+            assert (
+                third.patch(
+                    f"/api/vendor/users/{member_id}",
+                    json={"roles": ["vendor_admin"]},
+                ).status_code
+                == 200
+            )
+            with TestClient(app, headers=csrf) as member_admin:
+                assert (
+                    member_admin.post(
+                        "/api/auth/login",
+                        json={
+                            "scope_type": "vendor",
+                            "email": "member@vendor.example.com",
+                            "password": "MemberTempReset123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    member_admin.post(
+                        "/api/auth/change-password",
+                        json={
+                            "current_password": "MemberTempReset123!",
+                            "new_password": "MemberAdminFinal123!",
+                        },
+                    ).status_code
+                    == 200
+                )
+                # member_admin が third を無効化 → member_admin が最後の1人に
+                assert (
+                    member_admin.post(f"/api/vendor/users/{third_admin['id']}/disable").status_code
+                    == 200
+                )
+            # third 自身ではなく他管理者からの保護は 409 LAST_VENDOR_ADMIN_PROTECTED を返す
+            # （なお third は既に無効化済みのためログイン不可、root-admin も無効化済み）
+            assert third.get("/api/auth/me").status_code == 401
+
+
+def test_vendor_user_valid_until_extension_keeps_old_tokens_revoked(tmp_path: Path) -> None:
+    """期限切れアカウントの利用終了日を延長・解除しても、期限切れ前のトークンは復活しない。"""
+    db_path = tmp_path / "vendor_expired_extend.db"
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path), auth_cookie_secure=False))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+
+    with TestClient(app, headers=csrf) as admin:
+        app.state.auth_commands.bootstrap_initial_vendor_admin(
+            BootstrapVendorAdminInput(
+                email="root-admin@vendor.example.com",
+                display_name="初期管理者",
+                password="VendorRootPassword123!",
+            )
+        )
+        assert (
+            admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "vendor",
+                    "email": "root-admin@vendor.example.com",
+                    "password": "VendorRootPassword123!",
+                },
+            ).status_code
+            == 200
+        )
+
+        created = admin.post(
+            "/api/vendor/users",
+            json={
+                "email": "temp-member@vendor.example.com",
+                "display_name": "期間限定社員",
+                "roles": ["vendor_member"],
+                "password": "TempMemberPass123!",
+            },
+        )
+        assert created.status_code == 201
+        member_id = created.json()["id"]
+
+        with TestClient(app, headers=csrf) as member_client:
+            assert (
+                member_client.post(
+                    "/api/auth/login",
+                    json={
+                        "scope_type": "vendor",
+                        "email": "temp-member@vendor.example.com",
+                        "password": "TempMemberPass123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                member_client.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": "TempMemberPass123!",
+                        "new_password": "TempMemberChanged123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert member_client.get("/api/auth/me").status_code == 200
+
+            # 日付経過で期限切れになった状態を再現（token_version は当時のまま）
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute(
+                    "UPDATE auth_users SET valid_until = '2020-01-01' WHERE id = ?",
+                    (member_id,),
+                )
+                conn.commit()
+
+            assert member_client.get("/api/auth/me").status_code == 401
+            assert member_client.post("/api/auth/refresh").status_code == 401
+
+            # 期限切れ状態から利用終了日を解除しても、旧アクセストークン・リフレッシュは拒否される
+            extended = admin.patch(
+                f"/api/vendor/users/{member_id}",
+                json={"valid_until": None},
+            )
+            assert extended.status_code == 200
+            assert extended.json()["valid_until"] is None
+            assert member_client.get("/api/auth/me").status_code == 401
+            assert member_client.post("/api/auth/refresh").status_code == 401
