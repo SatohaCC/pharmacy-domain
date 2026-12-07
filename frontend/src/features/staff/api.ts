@@ -508,11 +508,16 @@ const qualificationSchema = z.object({
 export type Qualification = z.infer<typeof qualificationSchema>;
 
 /** 職員の資格一覧を取得する。 */
-export function fetchStaffQualifications(staffId: string, asOf: string, signal?: AbortSignal) {
+export function fetchStaffQualifications(
+  staffId: string,
+  asOf: string,
+  signal?: AbortSignal,
+  recordedAsOf?: string,
+) {
   return authApiRequest("/api/tenant/staff/{staff_id}/qualifications", {
     method: "get",
     params: { staff_id: staffId },
-    query: { as_of: asOf },
+    query: { as_of: asOf, ...(recordedAsOf ? { recorded_as_of: recordedAsOf } : {}) },
     signal,
     parse: (data) => parseZodResponse(z.array(qualificationSchema), data),
   });
@@ -531,19 +536,34 @@ export function registerStaffQualification(
   });
 }
 
+/** 職員の資格情報を訂正する。 */
+export function correctStaffQualification(
+  staffId: string,
+  qualificationId: string,
+  body: components["schemas"]["QualificationRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/qualifications/{qualification_id}", {
+    method: "put",
+    params: { staff_id: staffId, qualification_id: qualificationId },
+    body,
+    parse: (data) => parseZodResponse(qualificationSchema, data),
+  });
+}
+
 /** ベンダーが対象法人の職員資格一覧を取得する。 */
 export function fetchVendorStaffQualifications(
   corporationId: string,
   staffId: string,
   asOf: string,
   signal?: AbortSignal,
+  recordedAsOf?: string,
 ) {
   return authApiRequest(
     "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications",
     {
       method: "get",
       params: { corporation_id: corporationId, staff_id: staffId },
-      query: { as_of: asOf },
+      query: { as_of: asOf, ...(recordedAsOf ? { recorded_as_of: recordedAsOf } : {}) },
       signal,
       parse: (data) => parseZodResponse(z.array(qualificationSchema), data),
     },

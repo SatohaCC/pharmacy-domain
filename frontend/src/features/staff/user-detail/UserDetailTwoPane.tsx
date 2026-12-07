@@ -19,8 +19,12 @@ import {
   assignVendorStatutoryPost,
   clearStatutoryPost,
   clearVendorStatutoryPost,
+  correctStaffQualification,
+  correctVendorStaffQualification,
   type DirectPermissionInput,
   deactivateStaff,
+  fetchStaffQualifications,
+  fetchVendorStaffQualifications,
   grantStoreAdmin,
   type JobTitle,
   type PermissionAuditLog,
@@ -112,8 +116,25 @@ const QUALIFICATION_KIND_OPTIONS: readonly SelectOption[] = [
   { value: "薬剤師", label: "薬剤師" },
   { value: "保険薬剤師", label: "保険薬剤師" },
   { value: "登録販売者", label: "登録販売者" },
-  { value: "その他", label: "その他" },
+  { value: "管理栄養士", label: "管理栄養士" },
+  { value: "栄養士", label: "栄養士" },
+  { value: "その他", label: "その他（自由入力）" },
 ];
+
+const STANDARD_QUALIFICATION_KINDS = new Set([
+  "薬剤師",
+  "保険薬剤師",
+  "登録販売者",
+  "管理栄養士",
+  "栄養士",
+]);
+
+function formatDatetimeLocalToTokyoIso(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/[+-]\d{2}:\d{2}|Z$/i.test(trimmed)) return trimmed;
+  return trimmed.length === 16 ? `${trimmed}:00+09:00` : `${trimmed}+09:00`;
+}
 
 const CORP_ROLE_OPTIONS: readonly SelectOption[] = [
   { value: "none", label: "法人権限なし" },
@@ -400,10 +421,27 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
 
   // 資格・免許登録フォーム
   const [qualKind, setQualKind] = useState("薬剤師");
+  const [qualCustomKind, setQualCustomKind] = useState("");
   const [qualIdentifier, setQualIdentifier] = useState("");
   const [qualExpYears, setQualExpYears] = useState("0");
   const [qualValidFrom, setQualValidFrom] = useState(todayIsoDate);
   const [qualValidTo, setQualValidTo] = useState("");
+
+  // 資格・免許訂正フォーム
+  const [editingQualId, setEditingQualId] = useState<string | null>(null);
+  const [editQualKind, setEditQualKind] = useState("薬剤師");
+  const [editQualCustomKind, setEditQualCustomKind] = useState("");
+  const [editQualIdentifier, setEditQualIdentifier] = useState("");
+  const [editQualExpYears, setEditQualExpYears] = useState("0");
+  const [editQualValidFrom, setEditQualValidFrom] = useState(todayIsoDate);
+  const [editQualValidTo, setEditQualValidTo] = useState("");
+
+  // 履歴タブ 記録時点照会（recorded_as_of）
+  const [auditAsOf, setAuditAsOf] = useState(todayIsoDate);
+  const [auditRecordedAsOf, setAuditRecordedAsOf] = useState("");
+  const [auditQualifications, setAuditQualifications] = useState<Qualification[] | null>(null);
+  const [isAuditLoading, setIsAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   const runMutation = async (fn: () => Promise<void>, successText: string) => {
     setActionError(null);
@@ -595,13 +633,18 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
 
   const handleRegisterQualification = async (e: FormEvent) => {
     e.preventDefault();
+    const resolvedKind = qualKind === "その他" ? qualCustomKind.trim() : qualKind;
+    if (!resolvedKind) {
+      setActionError("資格名を入力してください。");
+      return;
+    }
     if (!staffId || !qualIdentifier.trim()) {
       setActionError("登録番号を入力してください。");
       return;
     }
     await runMutation(async () => {
       const payload = {
-        kind: qualKind,
+        kind: resolvedKind,
         identifier: qualIdentifier.trim(),
         experience_years: Number(qualExpYears) || 0,
         valid_from: qualValidFrom,
@@ -615,9 +658,85 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
       } else {
         await registerStaffQualification(staffId, payload);
       }
+      setQualCustomKind("");
       setQualIdentifier("");
       setQualValidTo("");
     }, "資格・免許を登録しました。");
+  };
+
+  const openEditQualification = (q: Qualification) => {
+    setEditingQualId(q.id);
+    if (STANDARD_QUALIFICATION_KINDS.has(q.kind)) {
+      setEditQualKind(q.kind);
+      setEditQualCustomKind("");
+    } else {
+      setEditQualKind("その他");
+      setEditQualCustomKind(q.kind);
+    }
+    setEditQualIdentifier(q.identifier);
+    setEditQualExpYears(String(q.experience_years));
+    setEditQualValidFrom(q.valid_from);
+    setEditQualValidTo(q.valid_to ?? "");
+  };
+
+  const handleCorrectQualification = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingQualId) return;
+    const resolvedKind = editQualKind === "その他" ? editQualCustomKind.trim() : editQualKind;
+    if (!resolvedKind) {
+      setActionError("資格名を入力してください。");
+      return;
+    }
+    if (!staffId || !editQualIdentifier.trim()) {
+      setActionError("登録番号を入力してください。");
+      return;
+    }
+    await runMutation(async () => {
+      const payload = {
+        kind: resolvedKind,
+        identifier: editQualIdentifier.trim(),
+        experience_years: Number(editQualExpYears) || 0,
+        valid_from: editQualValidFrom,
+        valid_to: editQualValidTo.trim() || null,
+      };
+      if (isVendor) {
+        if (!corporationId) {
+          throw new Error("法人IDが不明なため資格・免許を訂正できません。");
+        }
+        await correctVendorStaffQualification(corporationId, staffId, editingQualId, payload);
+      } else {
+        await correctStaffQualification(staffId, editingQualId, payload);
+      }
+      setEditingQualId(null);
+    }, "資格・免許を訂正しました。");
+  };
+
+  const handleLookupAuditHistory = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!staffId || !auditAsOf) return;
+    if (isVendor && !corporationId) {
+      setAuditError("法人IDが不明なため記録時点履歴を照会できません。");
+      return;
+    }
+    setAuditError(null);
+    setIsAuditLoading(true);
+    try {
+      const recordedAsOfIso = formatDatetimeLocalToTokyoIso(auditRecordedAsOf);
+      const items = isVendor
+        ? await fetchVendorStaffQualifications(
+            corporationId ?? "",
+            staffId,
+            auditAsOf,
+            undefined,
+            recordedAsOfIso,
+          )
+        : await fetchStaffQualifications(staffId, auditAsOf, undefined, recordedAsOfIso);
+      setAuditQualifications(items);
+    } catch (error) {
+      setAuditError(formatApiError(error, "記録時点履歴の取得に失敗しました。"));
+    } finally {
+      setIsAuditLoading(false);
+    }
   };
 
   const canManageSelectedStore = Boolean(
@@ -1037,6 +1156,15 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   }}
                   style={formFieldWidths.compactSelect}
                 />
+                {qualKind === "その他" && (
+                  <TextField
+                    label="資格名（自由入力）"
+                    value={qualCustomKind}
+                    onValueChange={setQualCustomKind}
+                    style={formFieldWidths.referenceCode}
+                    required
+                  />
+                )}
                 <TextField
                   label="登録番号"
                   value={qualIdentifier}
@@ -1077,6 +1205,76 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               </div>
             </form>
           )}
+          {canManageVendorOrCorp && staffId && editingQualId && (
+            <form onSubmit={handleCorrectQualification} {...stylex.props(s.sectionCard)}>
+              <h4 {...stylex.props(s.sectionHeading)}>資格・免許の訂正</h4>
+              <div {...stylex.props(s.formRow)}>
+                <Select
+                  label="訂正後の資格種別"
+                  items={QUALIFICATION_KIND_OPTIONS}
+                  value={editQualKind}
+                  onValueChange={(val) => {
+                    if (typeof val === "string") setEditQualKind(val);
+                  }}
+                  style={formFieldWidths.compactSelect}
+                />
+                {editQualKind === "その他" && (
+                  <TextField
+                    label="訂正後の資格名（自由入力）"
+                    value={editQualCustomKind}
+                    onValueChange={setEditQualCustomKind}
+                    style={formFieldWidths.referenceCode}
+                    required
+                  />
+                )}
+                <TextField
+                  label="訂正後の登録番号"
+                  value={editQualIdentifier}
+                  onValueChange={setEditQualIdentifier}
+                  style={formFieldWidths.referenceCode}
+                  required
+                />
+                <TextField
+                  label="訂正後の経験年数"
+                  type="number"
+                  value={editQualExpYears}
+                  onValueChange={setEditQualExpYears}
+                  style={formFieldWidths.twoDigitsNumber}
+                  required
+                />
+              </div>
+              <div {...stylex.props(s.formRow)}>
+                <TextField
+                  label="訂正後の有効開始日"
+                  type="date"
+                  value={editQualValidFrom}
+                  onValueChange={setEditQualValidFrom}
+                  style={formFieldWidths.date}
+                  required
+                />
+                <TextField
+                  label="訂正後の有効終了日（任意）"
+                  type="date"
+                  value={editQualValidTo}
+                  onValueChange={setEditQualValidTo}
+                  style={formFieldWidths.date}
+                />
+              </div>
+              <div {...stylex.props(s.formRow)}>
+                <Button type="submit" disabled={isMutating}>
+                  訂正を保存
+                </Button>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  disabled={isMutating}
+                  onClick={() => setEditingQualId(null)}
+                >
+                  キャンセル
+                </Button>
+              </div>
+            </form>
+          )}
           {qualifications.length === 0 ? (
             <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
           ) : (
@@ -1087,6 +1285,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                   <th {...stylex.props(s.th)}>登録番号</th>
                   <th {...stylex.props(s.th)}>経験年数</th>
                   <th {...stylex.props(s.th)}>有効期間</th>
+                  {canManageVendorOrCorp && staffId && <th {...stylex.props(s.th)}>操作</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1098,6 +1297,19 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                     <td {...stylex.props(s.td)}>
                       {q.valid_from} ～ {q.valid_to ?? "無期限"}
                     </td>
+                    {canManageVendorOrCorp && staffId && (
+                      <td {...stylex.props(s.td)}>
+                        <Button
+                          type="button"
+                          variant="outlined"
+                          size="sm"
+                          disabled={isMutating}
+                          onClick={() => openEditQualification(q)}
+                        >
+                          訂正
+                        </Button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1161,6 +1373,75 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {canViewQualifications && staffId && (
+        <form onSubmit={handleLookupAuditHistory} {...stylex.props(s.sectionCard)}>
+          <h4 {...stylex.props(s.sectionHeading)}>監査用 記録時点照会（recorded_as_of）</h4>
+          <div {...stylex.props(s.formRow)}>
+            <TextField
+              label="有効基準日"
+              type="date"
+              value={auditAsOf}
+              onValueChange={setAuditAsOf}
+              style={formFieldWidths.date}
+              required
+            />
+            <TextField
+              label="記録時点（任意）"
+              type="datetime-local"
+              value={auditRecordedAsOf}
+              onValueChange={setAuditRecordedAsOf}
+              style={formFieldWidths.dateTime}
+            />
+          </div>
+          <div {...stylex.props(s.formRow)}>
+            <Button type="submit" variant="outlined" size="sm" disabled={isAuditLoading}>
+              {isAuditLoading ? "照会中…" : "指定時点で照会"}
+            </Button>
+            {auditQualifications !== null && (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  setAuditQualifications(null);
+                  setAuditError(null);
+                }}
+              >
+                条件をクリア
+              </Button>
+            )}
+          </div>
+          {auditError && <Alert tone="error">{auditError}</Alert>}
+          {auditQualifications !== null &&
+            (auditQualifications.length === 0 ? (
+              <p {...stylex.props(s.mutedText)}>指定時点の資格記録はありません。</p>
+            ) : (
+              <table {...stylex.props(s.table)}>
+                <thead>
+                  <tr>
+                    <th {...stylex.props(s.th)}>種別</th>
+                    <th {...stylex.props(s.th)}>登録番号</th>
+                    <th {...stylex.props(s.th)}>有効期間</th>
+                    <th {...stylex.props(s.th)}>記録日時</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditQualifications.map((q) => (
+                    <tr key={`${q.id}-${q.recorded_at}`}>
+                      <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
+                      <td {...stylex.props(s.td)}>{q.identifier}</td>
+                      <td {...stylex.props(s.td)}>
+                        {q.valid_from} ～ {q.valid_to ?? "無期限"}
+                      </td>
+                      <td {...stylex.props(s.td)}>{q.recorded_at}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+        </form>
       )}
 
       <div {...stylex.props(s.sectionCard)}>
