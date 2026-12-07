@@ -337,4 +337,30 @@ describe("CorporateRelationsWorkspace", () => {
     expect(within(table).queryByRole("button", { name: "訂正" })).not.toBeInTheDocument();
     expect(within(table).queryByRole("button", { name: "関係を終了" })).not.toBeInTheDocument();
   });
+
+  it("監査用折り畳みフィルタから recorded_as_of を指定して照会・クリアできる", async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+
+    renderWorkspace({
+      filter: { corporation_id: "corp-parent" },
+      onFilterChange,
+    });
+
+    await user.click(screen.getByText("監査用：記録時点（recorded_as_of）照会"));
+    const recordedAtInput = screen.getByLabelText("記録時点（日本時間）");
+    await user.type(recordedAtInput, "2026-05-01T10:30:15");
+    await user.click(screen.getByRole("button", { name: "記録時点で照会" }));
+
+    expect(onFilterChange).toHaveBeenCalledWith({
+      corporation_id: "corp-parent",
+      recorded_as_of: "2026-05-01T10:30:15+09:00",
+    });
+
+    await user.click(screen.getByRole("button", { name: "記録時点をクリア" }));
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      corporation_id: "corp-parent",
+      recorded_as_of: undefined,
+    });
+  });
 });

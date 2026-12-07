@@ -19,6 +19,7 @@ export const corporateRelationKeys = {
       "list",
       filter.corporation_id ?? "",
       filter.as_of ?? "",
+      filter.recorded_as_of ?? "",
       filter.relation_type ?? "all",
     ] as const,
   history: (relationId: string) => ["corporate-relations", "history", relationId] as const,

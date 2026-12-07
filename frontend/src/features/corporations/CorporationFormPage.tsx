@@ -175,6 +175,22 @@ export interface CorporationFormPageProps {
       evidence?: string | null;
     },
   ) => Promise<boolean>;
+  isCorrectingHistory?: boolean;
+  correctHistoryErrorMessage?: string | null;
+  onResetCorrectHistoryError?: () => void;
+  onCorrectHistory?: (
+    corporationId: string,
+    input: {
+      as_of: string;
+      name?: string | null;
+      representative_name?: string | null;
+      corporate_number?: string | null;
+      address?: string | null;
+      valid_from?: string | null;
+      valid_to?: string | null;
+      evidence: string;
+    },
+  ) => Promise<boolean>;
   isLoggingOut: boolean;
   onLogout: () => void;
   backHref?: string;
@@ -207,6 +223,10 @@ export function CorporationFormPage({
   isChangingStatus = false,
   statusErrorMessage = null,
   onChangeStatus,
+  isCorrectingHistory = false,
+  correctHistoryErrorMessage = null,
+  onResetCorrectHistoryError,
+  onCorrectHistory,
   isLoggingOut,
   onLogout,
   backHref = "/vendor/corporations",
@@ -708,6 +728,11 @@ export function CorporationFormPage({
                   isChangingStatus={isChangingStatus}
                   statusErrorMessage={statusErrorMessage}
                   onChangeStatus={onChangeStatus}
+                  canCorrectHistory={isVendorAdmin}
+                  isCorrectingHistory={isCorrectingHistory}
+                  correctHistoryErrorMessage={correctHistoryErrorMessage}
+                  onResetCorrectHistoryError={onResetCorrectHistoryError}
+                  onCorrectHistory={onCorrectHistory}
                 />
               ) : (
                 <p {...stylex.props(s.sectionDescription)}>履歴機能は利用できません。</p>

@@ -36,5 +36,6 @@ export type CorporateRelationList = z.infer<typeof corporateRelationListSchema>;
 export interface CorporateRelationListFilter {
   corporation_id?: string;
   as_of?: string;
+  recorded_as_of?: string;
   relation_type?: RelationType;
 }

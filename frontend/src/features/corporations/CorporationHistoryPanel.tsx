@@ -6,6 +6,7 @@ import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Button } from "@/shared/ui/button/Button";
+import { Dialog, DialogCloseButton } from "@/shared/ui/dialog/Dialog";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
@@ -76,6 +77,23 @@ export interface CorporationHistoryPanelProps {
       evidence?: string | null;
     },
   ) => Promise<boolean>;
+  canCorrectHistory?: boolean;
+  isCorrectingHistory?: boolean;
+  correctHistoryErrorMessage?: string | null;
+  onResetCorrectHistoryError?: () => void;
+  onCorrectHistory?: (
+    corporationId: string,
+    input: {
+      as_of: string;
+      name?: string | null;
+      representative_name?: string | null;
+      corporate_number?: string | null;
+      address?: string | null;
+      valid_from?: string | null;
+      valid_to?: string | null;
+      evidence: string;
+    },
+  ) => Promise<boolean>;
 }
 
 /** 法人の変更履歴タイムライン・時点参照・解散/合併パネル。 */
@@ -94,6 +112,11 @@ export function CorporationHistoryPanel({
   isChangingStatus,
   statusErrorMessage,
   onChangeStatus,
+  canCorrectHistory = false,
+  isCorrectingHistory = false,
+  correctHistoryErrorMessage = null,
+  onResetCorrectHistoryError,
+  onCorrectHistory,
 }: CorporationHistoryPanelProps) {
   const [nextStatus, setNextStatus] = useState<"dissolved" | "merged_out">("dissolved");
   const [effectiveDate, setEffectiveDate] = useState("");
@@ -106,6 +129,87 @@ export function CorporationHistoryPanel({
     snapshotParams?.recorded_as_of ?? "",
   );
   const [isLookupOpen, setIsLookupOpen] = useState(false);
+
+  const [correctingRecord, setCorrectingRecord] = useState<CorporationHistoryRecord | null>(null);
+  const [correctName, setCorrectName] = useState("");
+  const [correctRepresentativeName, setCorrectRepresentativeName] = useState("");
+  const [correctCorporateNumber, setCorrectCorporateNumber] = useState("");
+  const [correctAddress, setCorrectAddress] = useState("");
+  const [correctValidFrom, setCorrectValidFrom] = useState("");
+  const [correctValidTo, setCorrectValidTo] = useState("");
+  const [correctEvidence, setCorrectEvidence] = useState("");
+  const [correctFormError, setCorrectFormError] = useState<string | undefined>(undefined);
+
+  function openCorrectionDialog(record: CorporationHistoryRecord) {
+    onResetCorrectHistoryError?.();
+    setCorrectingRecord(record);
+    setCorrectName(record.corporation.name);
+    setCorrectRepresentativeName(record.corporation.representative_name);
+    setCorrectCorporateNumber(record.corporation.corporate_number ?? "");
+    setCorrectAddress(record.corporation.address);
+    setCorrectValidFrom(record.valid_from);
+    setCorrectValidTo(record.valid_to ?? "");
+    setCorrectEvidence("");
+    setCorrectFormError(undefined);
+  }
+
+  async function handleCorrectSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!correctingRecord || !onCorrectHistory || isCorrectingHistory) return;
+
+    const trimmedName = correctName.trim();
+    const trimmedRep = correctRepresentativeName.trim();
+    const trimmedNumber = correctCorporateNumber.trim();
+    const trimmedAddress = correctAddress.trim();
+    const trimmedValidFrom = correctValidFrom.trim();
+    const trimmedValidTo = correctValidTo.trim();
+    const trimmedEvidence = correctEvidence.trim();
+
+    if (!trimmedEvidence) {
+      setCorrectFormError("訂正の根拠メモを入力してください。");
+      return;
+    }
+    if (!trimmedName) {
+      setCorrectFormError("名称を入力してください。");
+      return;
+    }
+    if (!trimmedRep) {
+      setCorrectFormError(
+        correctingRecord.corporation.category === "individual"
+          ? "開設者氏名を入力してください。"
+          : "代表者名を入力してください。",
+      );
+      return;
+    }
+    if (
+      correctingRecord.corporation.category === "corporation" &&
+      trimmedNumber &&
+      !/^\d{13}$/.test(trimmedNumber)
+    ) {
+      setCorrectFormError("法人番号は半角数字13桁で入力してください。");
+      return;
+    }
+    if (trimmedValidFrom && trimmedValidTo && trimmedValidTo <= trimmedValidFrom) {
+      setCorrectFormError("有効終了日は有効開始日より後の日付を指定してください。");
+      return;
+    }
+
+    setCorrectFormError(undefined);
+    const ok = await onCorrectHistory(corporation.id, {
+      as_of: correctingRecord.valid_from,
+      name: trimmedName,
+      representative_name: trimmedRep,
+      corporate_number:
+        correctingRecord.corporation.category === "corporation" ? trimmedNumber || null : null,
+      address: trimmedAddress,
+      valid_from: trimmedValidFrom || null,
+      valid_to: trimmedValidTo || null,
+      evidence: trimmedEvidence,
+    });
+    if (ok) {
+      setCorrectingRecord(null);
+    }
+  }
 
   const survivingOptions: readonly SelectOption[] = [
     { value: "", label: "存続法人を選択してください" },
@@ -267,11 +371,155 @@ export function CorporationHistoryPanel({
                           <span>根拠: {record.evidence || "未記録"}</span>
                         </p>
                       </div>
+                      {canCorrectHistory && onCorrectHistory ? (
+                        <Button
+                          type="button"
+                          variant="outlined"
+                          size="sm"
+                          onClick={() => openCorrectionDialog(record)}
+                        >
+                          この記録を訂正
+                        </Button>
+                      ) : null}
                     </div>
                   </li>
                 ))}
               </ul>
             )}
+
+            <Dialog
+              open={correctingRecord !== null}
+              onOpenChange={(open) => {
+                if (!open && !isCorrectingHistory) {
+                  setCorrectingRecord(null);
+                }
+              }}
+              title="過去履歴の訂正"
+              description={
+                correctingRecord
+                  ? `${correctingRecord.valid_from} 時点の履歴レコードを訂正します。根拠メモの入力は必須です。`
+                  : undefined
+              }
+              closeLabel="閉じる"
+              actions={
+                <>
+                  <DialogCloseButton variant="text" disabled={isCorrectingHistory}>
+                    キャンセル
+                  </DialogCloseButton>
+                  <Button
+                    type="submit"
+                    form={`corp-history-correct-form-${corporation.id}`}
+                    variant="filled"
+                    disabled={isCorrectingHistory}
+                  >
+                    {isCorrectingHistory ? "訂正を保存中…" : "訂正を保存"}
+                  </Button>
+                </>
+              }
+            >
+              <form
+                id={`corp-history-correct-form-${corporation.id}`}
+                onSubmit={(e) => void handleCorrectSubmit(e)}
+                noValidate
+                {...stylex.props(s.formStack)}
+              >
+                {correctFormError || correctHistoryErrorMessage ? (
+                  <Alert tone="error" title="履歴を訂正できませんでした" role="alert">
+                    <p>{correctFormError ?? correctHistoryErrorMessage}</p>
+                  </Alert>
+                ) : null}
+                <div {...stylex.props(s.formGrid)}>
+                  <TextField
+                    style={formFieldWidths.name}
+                    label="名称"
+                    name="correct_name"
+                    value={correctName}
+                    onValueChange={(v) => {
+                      setCorrectName(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    required
+                    disabled={isCorrectingHistory}
+                  />
+                  <TextField
+                    style={formFieldWidths.name}
+                    label={
+                      correctingRecord?.corporation.category === "individual"
+                        ? "開設者氏名"
+                        : "代表者名"
+                    }
+                    name="correct_representative_name"
+                    value={correctRepresentativeName}
+                    onValueChange={(v) => {
+                      setCorrectRepresentativeName(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    required
+                    disabled={isCorrectingHistory}
+                  />
+                  <TextField
+                    style={formFieldWidths.referenceCode}
+                    label="法人番号（13桁）"
+                    name="correct_corporate_number"
+                    inputMode="numeric"
+                    maxLength={13}
+                    value={correctCorporateNumber}
+                    onValueChange={(v) => {
+                      setCorrectCorporateNumber(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    disabled={
+                      correctingRecord?.corporation.category === "individual" || isCorrectingHistory
+                    }
+                  />
+                  <TextField
+                    style={formFieldWidths.longText}
+                    label="本店または主たる事務所の所在地"
+                    name="correct_address"
+                    value={correctAddress}
+                    onValueChange={setCorrectAddress}
+                    disabled={isCorrectingHistory}
+                  />
+                  <TextField
+                    style={formFieldWidths.date}
+                    label="有効開始日"
+                    name="correct_valid_from"
+                    type="date"
+                    value={correctValidFrom}
+                    onValueChange={(v) => {
+                      setCorrectValidFrom(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    disabled={isCorrectingHistory}
+                  />
+                  <TextField
+                    style={formFieldWidths.date}
+                    label="有効終了日"
+                    name="correct_valid_to"
+                    type="date"
+                    value={correctValidTo}
+                    onValueChange={(v) => {
+                      setCorrectValidTo(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    disabled={isCorrectingHistory}
+                  />
+                  <TextField
+                    style={formFieldWidths.longText}
+                    label="訂正の根拠メモ"
+                    name="correct_evidence"
+                    placeholder="例: 履歴事項全部証明書に基づき誤記を訂正"
+                    value={correctEvidence}
+                    onValueChange={(v) => {
+                      setCorrectEvidence(v);
+                      if (correctFormError) setCorrectFormError(undefined);
+                    }}
+                    required
+                    disabled={isCorrectingHistory}
+                  />
+                </div>
+              </form>
+            </Dialog>
           </div>
 
           <details
