@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button/Button";
 import { RadioGroup } from "@/shared/ui/radio-group/RadioGroup";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
+import { StoreLocationSection } from "./StoreLocationSection";
 import { storesStyles as s } from "./Stores.styles";
 import {
   type BusinessStatus,
@@ -170,6 +171,11 @@ export function StoreCreateForm({
 interface StoreEditFormProps {
   store: Store;
   location: StoreLocation | null;
+  locationHistoryList?: readonly StoreLocation[];
+  isLoadingLocations?: boolean;
+  locationsError?: string | null;
+  onRetryLocations?: () => void;
+  onLoadRevisionHistory?: (locationId: string) => Promise<readonly StoreLocation[]>;
   brand: StoreBrand | null;
   section?: "settings" | "corporation" | "location" | "brand";
   corporations: readonly SelectOption[];
@@ -185,6 +191,11 @@ interface StoreEditFormProps {
 export function StoreEditForm({
   store,
   location,
+  locationHistoryList,
+  isLoadingLocations,
+  locationsError,
+  onRetryLocations,
+  onLoadRevisionHistory,
   brand,
   section = "settings",
   corporations,
@@ -296,41 +307,16 @@ export function StoreEditForm({
         )}
 
         {section === "location" && (
-          <SettingsForm
-            title="所在地"
-            button={location ? "移転を登録" : "所在地を登録"}
-            disabled={pending}
-            onSubmit={(data) => {
-              const address = value(data, "address");
-              const section = value(data, "section") || null;
-              onSave(
-                location
-                  ? { kind: "relocate", body: { address, section } }
-                  : { kind: "register-location", body: { address, section } },
-              );
-            }}
-          >
-            <p {...stylex.props(s.summary)}>
-              現在:{" "}
-              {location ? [location.address, location.section].filter(Boolean).join(" ") : "未登録"}
-            </p>
-            <TextField
-              style={formFieldWidths.longText}
-              key={location?.id ?? "unregistered"}
-              name="address"
-              label="住所"
-              autoComplete="street-address"
-              maxLength={500}
-              required
-            />
-            <TextField
-              style={formFieldWidths.name}
-              key={`section-${location?.id ?? "unregistered"}`}
-              name="section"
-              label="建物・区画"
-              maxLength={200}
-            />
-          </SettingsForm>
+          <StoreLocationSection
+            location={location}
+            locationHistoryList={locationHistoryList}
+            isLoadingLocations={isLoadingLocations}
+            locationsError={locationsError}
+            onRetryLocations={onRetryLocations}
+            onLoadRevisionHistory={onLoadRevisionHistory}
+            pending={pending}
+            onSave={onSave}
+          />
         )}
 
         {section === "brand" && (

@@ -22,6 +22,8 @@ import {
   fetchStore,
   fetchStoreBrandAt,
   fetchStoreForEdit,
+  fetchStoreLocationHistory,
+  fetchStoreLocations,
   fetchStores,
   saveStoreEdit,
 } from "./api";
@@ -205,10 +207,16 @@ function StoreEditContent({
 }) {
   const day = formatBusinessDateInTokyo();
   const [brandDate, setBrandDate] = useState("");
+  const [revisionError, setRevisionError] = useState<unknown>(null);
   const { query: operators, choices } = useStoreOperators(userId);
   const query = useAppQuery({
     queryKey: [...storeQueryKey(userId), "detail", id, day],
     queryFn: ({ signal }) => fetchStoreForEdit(id, day, signal),
+    retry: false,
+  });
+  const locationsQuery = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "locations", id],
+    queryFn: ({ signal }) => fetchStoreLocations(id, signal),
     retry: false,
   });
   const historicalBrand = useAppQuery({
@@ -237,10 +245,12 @@ function StoreEditContent({
   });
   const expired = useRedirectOnSessionExpiry(
     query.error,
+    locationsQuery.error,
     operators.error,
     historicalBrand.error,
     brandCatalog.error,
     save.error,
+    revisionError,
   );
   const loadedStore = query.data?.store;
   const loadedOperatorName = loadedStore
@@ -285,6 +295,19 @@ function StoreEditContent({
     <StoreEditForm
       {...storeForEdit}
       section={section}
+      locationHistoryList={locationsQuery.data ?? []}
+      isLoadingLocations={locationsQuery.isLoading}
+      locationsError={locationsQuery.errorMessage}
+      onRetryLocations={() => void locationsQuery.refetch()}
+      onLoadRevisionHistory={async (locationId) => {
+        try {
+          setRevisionError(null);
+          return await fetchStoreLocationHistory(id, locationId);
+        } catch (err) {
+          setRevisionError(err);
+          throw err;
+        }
+      }}
       corporations={choices}
       brand={section === "brand" ? (brandContext?.brand ?? null) : storeForEdit.brand}
       brandOptions={brandCatalog.data?.map((brand) => ({ value: brand.id, label: brand.name }))}

@@ -486,7 +486,35 @@ export function StoreSnapshotView({
               {status.success ? businessStatusLabels[status.data] : snapshot.store.business_status}
             </dd>
             <dt>所在地</dt>
-            <dd>{snapshot.location?.address ?? "未登録"}</dd>
+            <dd>
+              {snapshot.location
+                ? [snapshot.location.address, snapshot.location.section].filter(Boolean).join(" ")
+                : "未登録"}
+            </dd>
+            {snapshot.location && (
+              <>
+                <dt>拠点座標</dt>
+                <dd>
+                  {snapshot.location.latitude == null && snapshot.location.longitude == null
+                    ? "未登録"
+                    : `緯度 ${snapshot.location.latitude ?? "未設定"} / 経度 ${snapshot.location.longitude ?? "未設定"}`}
+                </dd>
+                <dt>プライバシー配慮設備</dt>
+                <dd>{snapshot.location.has_privacy_counter ? "あり" : "なし"}</dd>
+                <dt>敷地内禁煙体制</dt>
+                <dd>{snapshot.location.is_smoke_free_premises ? "あり" : "なし"}</dd>
+                <dt>医療機関からの独立性</dt>
+                <dd>
+                  {snapshot.location.is_independent_from_medical_institution
+                    ? "確認済み"
+                    : "未確認"}
+                </dd>
+                <dt>拠点有効期間</dt>
+                <dd>
+                  {snapshot.location.valid_from} 〜 {snapshot.location.valid_to ?? "現在"}
+                </dd>
+              </>
+            )}
             <dt>通常営業時間</dt>
             <dd>{formatIntervals(snapshot.opening_hours?.regular_intervals)}</dd>
             <dt>当日の営業時間</dt>

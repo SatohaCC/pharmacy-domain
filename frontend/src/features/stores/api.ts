@@ -74,6 +74,28 @@ export async function fetchStoreBrandAt(store_id: string, as_of: string, signal:
   return brands[0] ?? null;
 }
 
+export function fetchStoreLocations(store_id: string, signal: AbortSignal) {
+  return authApiRequest("/api/stores/{store_id}/locations", {
+    method: "get",
+    params: { store_id },
+    signal,
+    parse: (data) => parseZodResponse(locationsSchema, data),
+  });
+}
+
+export function fetchStoreLocationHistory(
+  store_id: string,
+  location_id: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/stores/{store_id}/locations/{location_id}/history", {
+    method: "get",
+    params: { store_id, location_id },
+    signal,
+    parse: (data) => parseZodResponse(locationsSchema, data),
+  });
+}
+
 export async function fetchStoreForEdit(store_id: string, as_of: string, signal: AbortSignal) {
   const params = { store_id };
   const [store, locations, brand] = await Promise.all([
@@ -119,6 +141,13 @@ export function saveStoreEdit(store_id: string, action: StoreEditAction) {
         method: "post",
         params,
         body: { kind: "location_relocate", data: action.body },
+        parse: parseLocation,
+      });
+    case "update-location":
+      return authApiRequest("/api/stores/{store_id}/locations/{location_id}", {
+        method: "patch",
+        params: { store_id, location_id: action.locationId },
+        body: action.body,
         parse: parseLocation,
       });
     case "register-brand":
