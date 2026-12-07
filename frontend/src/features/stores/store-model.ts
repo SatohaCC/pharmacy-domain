@@ -51,5 +51,10 @@ export type StoreEditAction =
   | { kind: "corporation"; body: components["schemas"]["StoreCorporationTransferRequest"] }
   | { kind: "register-location"; body: components["schemas"]["StoreLocationCreateRequest"] }
   | { kind: "relocate"; body: components["schemas"]["StoreLocationRelocateRequest"] }
+  | {
+      kind: "update-location";
+      locationId: string;
+      body: components["schemas"]["StoreLocationUpdateRequest"];
+    }
   | { kind: "register-brand"; body: components["schemas"]["StoreBrandCreateRequest"] }
   | { kind: "switch-brand"; body: components["schemas"]["StoreBrandSwitchRequest"] };
