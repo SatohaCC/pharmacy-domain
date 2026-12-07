@@ -935,3 +935,122 @@ export function deleteVendorDefaultJobTitle(defaultJobTitleId: string) {
     params: { default_job_title_id: defaultJobTitleId },
   });
 }
+
+const workSpanSchema = z.object({
+  start: z.string(),
+  end: z.string(),
+});
+
+const workRecordSchema = z.object({
+  id: z.string(),
+  data: z.object({
+    store_id: z.string(),
+    kind: z.enum(["planned", "actual"]),
+    span: workSpanSchema,
+    breaks: z.array(workSpanSchema),
+    confirmed: z.boolean(),
+  }),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+  correction_reason: z.string().nullable(),
+});
+export type WorkRecord = z.infer<typeof workRecordSchema>;
+
+const staffFteContributionSchema = z.object({
+  work_id: z.string(),
+  staff_id: z.string(),
+  staff_name: z.string(),
+  qualification_kinds: z.array(z.string()),
+  recorded_at: z.string(),
+  net_work_seconds: z.string(),
+});
+
+const staffFteResultSchema = z.object({
+  store_id: z.string(),
+  input: z.object({
+    purpose: z.string(),
+    rule_version: z.string(),
+    period: workSpanSchema,
+    denominator_hours: z.string(),
+    decimal_places: z.number().int(),
+    rounding: z.enum(["down", "half_up", "up"]),
+    recorded_as_of: z.string().nullable().optional(),
+    qualification_kinds: z.array(z.string()).optional(),
+  }),
+  net_work_seconds: z.string(),
+  full_time_equivalents: z.string(),
+  contributions: z.array(staffFteContributionSchema),
+});
+export type StaffFteContribution = z.infer<typeof staffFteContributionSchema>;
+export type StaffFteResult = z.infer<typeof staffFteResultSchema>;
+
+/** 職員の勤務予定・実績一覧を取得する。 */
+export function fetchStaffWorkRecords(
+  staffId: string,
+  signal?: AbortSignal,
+  recordedAsOf?: string,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/work-records", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: recordedAsOf ? { recorded_as_of: recordedAsOf } : undefined,
+    signal,
+    parse: (data) => parseZodResponse(z.array(workRecordSchema), data),
+  });
+}
+
+/** 職員の勤務予定または実績を登録する。 */
+export function registerWorkRecord(
+  staffId: string,
+  body: components["schemas"]["WorkRecordRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/work-records", {
+    method: "post",
+    params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(workRecordSchema, data),
+  });
+}
+
+/** 職員の勤務予定・実績を訂正する。 */
+export function correctWorkRecord(
+  staffId: string,
+  workId: string,
+  body: components["schemas"]["CorrectWorkRecordRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/work-records/{work_id}", {
+    method: "put",
+    params: { staff_id: staffId, work_id: workId },
+    body,
+    parse: (data) => parseZodResponse(workRecordSchema, data),
+  });
+}
+
+/** 未確認の勤務実績を訂正理由なしで単体確認済みにする。 */
+export function confirmWorkRecord(staffId: string, workId: string) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/work-records/{work_id}/confirm", {
+    method: "post",
+    params: { staff_id: staffId, work_id: workId },
+    parse: (data) => parseZodResponse(workRecordSchema, data),
+  });
+}
+
+/** 未確認の勤務実績を訂正理由なしで一括確認済みにする。 */
+export function confirmWorkRecords(staffId: string, workIds: string[]) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/work-records/confirm", {
+    method: "post",
+    params: { staff_id: staffId },
+    body: { work_ids: workIds },
+    parse: (data) => parseZodResponse(z.array(workRecordSchema), data),
+  });
+}
+
+/** 店舗別の常勤換算（FTE）とスタッフ別内訳を算出する。 */
+export function calculateStoreFte(storeId: string, body: components["schemas"]["StaffFteRequest"]) {
+  return authApiRequest("/api/tenant/stores/{store_id}/full-time-equivalents", {
+    method: "post",
+    params: { store_id: storeId },
+    body,
+    parse: (data) => parseZodResponse(staffFteResultSchema, data),
+  });
+}
