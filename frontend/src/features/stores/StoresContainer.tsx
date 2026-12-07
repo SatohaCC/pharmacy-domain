@@ -21,12 +21,15 @@ import {
   createStore,
   fetchStore,
   fetchStoreBrandAt,
+  fetchStoreClosedViewOption,
   fetchStoreForEdit,
   fetchStoreLocationHistory,
   fetchStoreLocations,
   fetchStores,
   saveStoreEdit,
+  updateStoreClosedViewOption,
 } from "./api";
+import { StoreClosedViewOptionPanel } from "./StoreClosedViewOptionPanel";
 import { StoreDetailTabs } from "./StoreDetailTabs";
 import { StoreCreateForm, StoreEditForm } from "./StoreForms";
 import { StoreList } from "./StoreList";
@@ -219,6 +222,11 @@ function StoreEditContent({
     queryFn: ({ signal }) => fetchStoreLocations(id, signal),
     retry: false,
   });
+  const closedViewOptionQuery = useAppQuery({
+    queryKey: [...storeQueryKey(userId), "closed-view-option", id],
+    queryFn: ({ signal }) => fetchStoreClosedViewOption(id, signal),
+    retry: false,
+  });
   const historicalBrand = useAppQuery({
     queryKey: [...storeQueryKey(userId), "brand-date", id, brandDate],
     queryFn: async ({ signal }) => {
@@ -240,16 +248,27 @@ function StoreEditContent({
     },
     invalidateKeys: [storeQueryKey(userId)],
     onSuccess: (_, action) => {
-      if (action.kind === "register-brand" || action.kind === "switch-brand") setBrandDate("");
+      if (
+        action.kind === "register-brand" ||
+        action.kind === "switch-brand" ||
+        action.kind === "end-brand"
+      )
+        setBrandDate("");
     },
+  });
+  const closedViewOptionMutation = useAppMutation({
+    mutationFn: (enabled: boolean) => updateStoreClosedViewOption(id, enabled),
+    invalidateKeys: [storeQueryKey(userId)],
   });
   const expired = useRedirectOnSessionExpiry(
     query.error,
     locationsQuery.error,
+    closedViewOptionQuery.error,
     operators.error,
     historicalBrand.error,
     brandCatalog.error,
     save.error,
+    closedViewOptionMutation.error,
     revisionError,
   );
   const loadedStore = query.data?.store;
@@ -338,11 +357,22 @@ function StoreEditContent({
             choices.find((item) => item.value === store.corporation_id)?.label ??
             "所属法人名を取得できませんでした",
         }}
+        corporationNames={new Map(choices.map((item) => [item.value, item.label]))}
         editPanels={{
           settings: (
             <div {...stylex.props(s.form)}>
               {editPanel("settings")}
               {editPanel("brand")}
+              <StoreClosedViewOptionPanel
+                store={store}
+                option={closedViewOptionQuery.data}
+                loading={closedViewOptionQuery.isLoading}
+                error={closedViewOptionQuery.errorMessage}
+                onRetry={() => void closedViewOptionQuery.refetch()}
+                saving={closedViewOptionMutation.isPending}
+                saveError={closedViewOptionMutation.errorMessage}
+                onToggle={(enabled) => closedViewOptionMutation.mutate(enabled)}
+              />
             </div>
           ),
           corporation: editPanel("corporation"),

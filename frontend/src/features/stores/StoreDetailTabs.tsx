@@ -17,7 +17,13 @@ import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { TextField } from "@/shared/ui/text-field/TextField";
-import { fetchStores } from "./api";
+import {
+  fetchStoreBrandHistory,
+  fetchStoreBrands,
+  fetchStoreCorporations,
+  fetchStoreHistory,
+  fetchStores,
+} from "./api";
 import {
   type DetailMutation,
   fetchFacilityLicenses,
@@ -33,6 +39,7 @@ import {
   StoreSnapshotView,
 } from "./StoreComplianceForms";
 import { value } from "./StoreForms";
+import { StoreHistoryPanel } from "./StoreHistoryPanel";
 import { StoreOperatingHours, StorePostingForm } from "./StoreOperationForms";
 import { storesStyles as s } from "./Stores.styles";
 import { useRedirectOnSessionExpiry } from "./useStoreSession";
@@ -67,18 +74,21 @@ export function StoreDetailTabs({
   storeName,
   editPanels,
   operator,
+  corporationNames,
 }: {
   storeId: string;
   userId: string;
   storeName: string;
   editPanels: Record<"settings" | "corporation" | "location", ReactNode>;
   operator: { id: string; name: string };
+  corporationNames?: ReadonlyMap<string, string>;
 }) {
   const today = formatBusinessDateInTokyo();
   const [tab, setTab] = useState("basic");
   const [day, setDay] = useState<string | null>(null);
   const [snapshotQuery, setSnapshotQuery] = useState<SnapshotQuery | null>(null);
   const [predecessorStore, setPredecessorStore] = useState<string | null>(null);
+  const [brandHistoryError, setBrandHistoryError] = useState<unknown>(null);
   const effective = day ?? today;
   const baseKey = ["auth", "stores", userId, "details", storeId] as const;
   const showOperations = tab === "basic" || tab === "postings";
@@ -126,6 +136,19 @@ export function StoreDetailTabs({
     enabled: tab === "users",
     retry: false,
   });
+  const storeHistories = useAppQuery({
+    queryKey: [...baseKey, "histories"],
+    queryFn: async ({ signal }) => {
+      const [storeHistory, corporationsHistory, brandsHistory] = await Promise.all([
+        fetchStoreHistory(storeId, signal),
+        fetchStoreCorporations(storeId, signal),
+        fetchStoreBrands(storeId, signal),
+      ]);
+      return { storeHistory, corporationsHistory, brandsHistory };
+    },
+    enabled: tab === "history",
+    retry: false,
+  });
   const snapshotData = snapshot.data;
   const historicalOperator = useAppQuery({
     queryKey: [
@@ -162,6 +185,8 @@ export function StoreDetailTabs({
     otherDesignations.error,
     snapshot.error,
     historicalOperator.error,
+    storeHistories.error,
+    brandHistoryError,
     mutation.error,
   );
   if (expired) return null;
@@ -346,6 +371,30 @@ export function StoreDetailTabs({
                   )}
                 </div>
               </QueryContent>
+            ),
+          },
+          {
+            value: "history",
+            label: "変更履歴",
+            content: (
+              <StoreHistoryPanel
+                storeHistory={storeHistories.data?.storeHistory ?? []}
+                corporationsHistory={storeHistories.data?.corporationsHistory ?? []}
+                corporationNames={corporationNames ?? new Map([[operator.id, operator.name]])}
+                brandsHistory={storeHistories.data?.brandsHistory ?? []}
+                onLoadBrandHistory={async (assignmentId) => {
+                  try {
+                    setBrandHistoryError(null);
+                    return await fetchStoreBrandHistory(storeId, assignmentId);
+                  } catch (err) {
+                    setBrandHistoryError(err);
+                    throw err;
+                  }
+                }}
+                loading={storeHistories.isLoading}
+                error={storeHistories.errorMessage}
+                onRetry={() => void storeHistories.refetch()}
+              />
             ),
           },
           {

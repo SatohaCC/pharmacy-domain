@@ -309,6 +309,7 @@ export function StoreOperatingHours({
           nextContact.fax !== (contact?.fax ?? null) ||
           nextContact.email !== (contact?.email ?? null);
         const scheduleChanged = JSON.stringify(nextSchedule) !== JSON.stringify(previousSchedule);
+        const ev = value(form, "evidence");
         if (contactChanged || scheduleChanged) {
           try {
             await onSave({
@@ -317,6 +318,7 @@ export function StoreOperatingHours({
                 valid_from: operations.as_of,
                 ...(contactChanged ? { contact: nextContact } : {}),
                 ...(scheduleChanged ? { schedule: nextSchedule } : {}),
+                ...(ev ? { evidence: ev } : {}),
               },
             });
             if (contactChanged) {
@@ -483,6 +485,12 @@ export function StoreOperatingHours({
       >
         輪番日を追加
       </Button>
+      <TextField
+        style={formFieldWidths.longText}
+        name="evidence"
+        label="根拠メモ（任意）"
+        maxLength={500}
+      />
     </SettingsForm>
   );
 }
@@ -496,11 +504,13 @@ export function StorePostingForm({ operations, pending, onSave }: OperationForms
       button="掲示確認を保存"
       disabled={pending}
       key={operations.postings?.revision.recorded_at ?? operations.as_of}
-      onSubmit={(data) =>
+      onSubmit={(data) => {
+        const ev = value(data, "evidence");
         onSave({
           kind: "postings",
           body: {
             valid_from: operations.as_of,
+            ...(ev ? { evidence: ev } : {}),
             data: {
               confirmations: postingTopics.map((topic) => ({
                 topic,
@@ -509,8 +519,8 @@ export function StorePostingForm({ operations, pending, onSave }: OperationForms
               })),
             },
           },
-        })
-      }
+        });
+      }}
     >
       {postingTopics.map((topic) => {
         const current = existing.find((value) => value.topic === topic);
@@ -530,6 +540,12 @@ export function StorePostingForm({ operations, pending, onSave }: OperationForms
           </fieldset>
         );
       })}
+      <TextField
+        style={formFieldWidths.longText}
+        name="evidence"
+        label="根拠メモ（任意）"
+        maxLength={500}
+      />
     </SettingsForm>
   );
 }

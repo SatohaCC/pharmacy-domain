@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import type { Corporation } from "@/features/corporations/schemas";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
@@ -134,6 +135,7 @@ export function StoreCreateForm({
         onSubmit={(data) => {
           const status = businessStatusSchema.safeParse(value(data, "business_status"));
           const brand_id = value(data, "brand_id");
+          const ev = value(data, "evidence");
           if (status.success && brands.some((brand) => brand.value === brand_id)) {
             onCreate({
               name: value(data, "name"),
@@ -141,6 +143,7 @@ export function StoreCreateForm({
               brand_id,
               business_status: status.data,
               effective_from: effectiveDate(data),
+              ...(ev ? { evidence: ev } : {}),
             });
           }
         }}
@@ -163,6 +166,12 @@ export function StoreCreateForm({
           required
         />
         <OptionalEffectiveDate label="登録日" />
+        <TextField
+          style={formFieldWidths.longText}
+          name="evidence"
+          label="根拠メモ（任意）"
+          maxLength={500}
+        />
       </SettingsForm>
     </div>
   );
@@ -240,7 +249,11 @@ export function StoreEditForm({
               ) {
                 body.system_input_status = input;
               }
-              if (Object.keys(body).length > 0) onSave({ kind: "settings", body });
+              const ev = value(data, "evidence");
+              if (Object.keys(body).length > 0) {
+                if (ev) body.evidence = ev;
+                onSave({ kind: "settings", body });
+              }
             }}
           >
             <div {...stylex.props(s.summary)}>
@@ -276,6 +289,12 @@ export function StoreEditForm({
               defaultValue={store.system_input_status}
               required
             />
+            <TextField
+              style={formFieldWidths.longText}
+              name="evidence"
+              label="根拠メモ（任意）"
+              maxLength={500}
+            />
           </SettingsForm>
         )}
 
@@ -286,10 +305,15 @@ export function StoreEditForm({
             disabled={pending || availableOperators.length === 0}
             onSubmit={(data) => {
               const corporation_id = value(data, "corporation_id");
+              const ev = value(data, "evidence");
               if (corporation_id)
                 onSave({
                   kind: "corporation",
-                  body: { corporation_id, effective_date: effectiveDate(data) },
+                  body: {
+                    corporation_id,
+                    effective_date: effectiveDate(data),
+                    ...(ev ? { evidence: ev } : {}),
+                  },
                 });
             }}
           >
@@ -303,6 +327,12 @@ export function StoreEditForm({
               required
             />
             <OptionalEffectiveDate key={`date-${store.corporation_id}`} label="所属法人の切替日" />
+            <TextField
+              style={formFieldWidths.longText}
+              name="evidence"
+              label="根拠メモ（任意）"
+              maxLength={500}
+            />
           </SettingsForm>
         )}
 
@@ -320,46 +350,100 @@ export function StoreEditForm({
         )}
 
         {section === "brand" && (
-          <SettingsForm
-            title="屋号"
-            button={brand ? "屋号を変更" : "屋号を登録"}
-            disabled={pending}
-            submitDisabled={
-              brandCatalogLoading || Boolean(brandCatalogError) || availableBrands.length === 0
-            }
-            onSubmit={(data) => {
-              const brand_id = value(data, "brand_id");
-              if (!availableBrands.some((item) => item.value === brand_id)) return;
-              const date = effectiveDate(data);
-              onSave(
-                brand
-                  ? { kind: "switch-brand", body: { brand_id, effective_date: date } }
-                  : { kind: "register-brand", body: { brand_id, valid_from: date } },
-              );
-            }}
-          >
-            <p {...stylex.props(s.summary)}>
-              {brandDate ? "指定日" : "現在"}: {brand?.brand_name ?? "未登録"}
-            </p>
-            <OptionalEffectiveDate
-              label={brand ? "屋号の切替日" : "屋号の適用開始日"}
-              date={brandDate}
-              onDateChange={onBrandDateChange}
-            />
-            {brandCatalogError && <Alert tone="error">{brandCatalogError}</Alert>}
-            {!brandCatalogLoading && !brandCatalogError && availableBrands.length === 0 && (
-              <p>選べる屋号はありません。法人の「屋号」タブで登録できます。</p>
+          <>
+            <SettingsForm
+              title="屋号"
+              button={brand ? "屋号を変更" : "屋号を登録"}
+              disabled={pending}
+              submitDisabled={
+                brandCatalogLoading || Boolean(brandCatalogError) || availableBrands.length === 0
+              }
+              onSubmit={(data) => {
+                const brand_id = value(data, "brand_id");
+                if (!availableBrands.some((item) => item.value === brand_id)) return;
+                const date = effectiveDate(data);
+                const ev = value(data, "evidence");
+                onSave(
+                  brand
+                    ? {
+                        kind: "switch-brand",
+                        body: {
+                          brand_id,
+                          effective_date: date,
+                          ...(ev ? { evidence: ev } : {}),
+                        },
+                      }
+                    : {
+                        kind: "register-brand",
+                        body: { brand_id, valid_from: date, ...(ev ? { evidence: ev } : {}) },
+                      },
+                );
+              }}
+            >
+              <p {...stylex.props(s.summary)}>
+                {brandDate ? "指定日" : "現在"}: {brand?.brand_name ?? "未登録"}
+              </p>
+              <OptionalEffectiveDate
+                label={brand ? "屋号の切替日" : "屋号の適用開始日"}
+                date={brandDate}
+                onDateChange={onBrandDateChange}
+              />
+              {brandCatalogError && <Alert tone="error">{brandCatalogError}</Alert>}
+              {!brandCatalogLoading && !brandCatalogError && availableBrands.length === 0 && (
+                <p>選べる屋号はありません。法人の「屋号」タブで登録できます。</p>
+              )}
+              <Select
+                style={formFieldWidths.name}
+                key={`${brand?.id ?? "unregistered"}:${brandDate}`}
+                name="brand_id"
+                label="新しい屋号"
+                items={availableBrands}
+                disabled={brandCatalogLoading || Boolean(brandCatalogError)}
+                required
+              />
+              <TextField
+                style={formFieldWidths.longText}
+                name="evidence"
+                label="根拠メモ（任意）"
+                maxLength={500}
+              />
+            </SettingsForm>
+            {brand && !brand.valid_to && (
+              <SettingsForm
+                key={`end-${brand.id}`}
+                title="現在の屋号を終了"
+                button="屋号を終了"
+                disabled={pending}
+                onSubmit={(data) => {
+                  const valid_to = value(data, "valid_to");
+                  const ev = value(data, "evidence");
+                  if (valid_to) {
+                    onSave({
+                      kind: "end-brand",
+                      assignmentId: brand.id,
+                      body: { valid_to, ...(ev ? { evidence: ev } : {}) },
+                    });
+                  }
+                }}
+              >
+                <p {...stylex.props(s.summary)}>対象屋号: {brand.brand_name}</p>
+                <TextField
+                  style={formFieldWidths.date}
+                  name="valid_to"
+                  type="date"
+                  label="屋号の終了日"
+                  defaultValue={formatBusinessDateInTokyo()}
+                  required
+                />
+                <TextField
+                  style={formFieldWidths.longText}
+                  name="evidence"
+                  label="根拠メモ（任意）"
+                  maxLength={500}
+                />
+              </SettingsForm>
             )}
-            <Select
-              style={formFieldWidths.name}
-              key={`${brand?.id ?? "unregistered"}:${brandDate}`}
-              name="brand_id"
-              label="新しい屋号"
-              items={availableBrands}
-              disabled={brandCatalogLoading || Boolean(brandCatalogError)}
-              required
-            />
-          </SettingsForm>
+          </>
         )}
       </div>
     </div>

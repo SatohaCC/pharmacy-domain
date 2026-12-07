@@ -82,6 +82,7 @@ class UpdateStoreSettingsInput:
     name: str | None = None
     business_status: StoreBusinessStatusLiteral | None = None
     system_input_status: StoreSystemInputStatusLiteral | None = None
+    evidence: str | None = None
     recorded_by: str | None = None
 
 

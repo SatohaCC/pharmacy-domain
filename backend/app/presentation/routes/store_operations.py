@@ -80,7 +80,7 @@ def record_basic_operations(
         store_id,
         tuple(data),
         valid_from=body.valid_from,
-        evidence=None,
+        evidence=body.evidence,
         recorded_by=principal.user_id,
     )
     return [StoreOperationRevisionResponse.model_validate(item) for item in revisions]

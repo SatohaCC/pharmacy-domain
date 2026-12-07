@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
+  businessStatusSchema,
   type StoreCreateInput,
   type StoreEditAction,
   storeListSchema,
@@ -32,6 +33,32 @@ const brandSchema = recordSchema.extend({
 });
 const locationsSchema = z.array(locationSchema);
 const brandsSchema = z.array(brandSchema);
+const storeHistoryItemSchema = z.object({
+  store: storeSchema,
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  recorded_at: z.string(),
+  kind: z.string(),
+  evidence: z.string().nullish(),
+  recorded_by: z.string().nullish(),
+});
+const storeCorporationPeriodSchema = z.object({
+  store_id: z.string(),
+  corporation_id: z.string(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  evidence: z.string().nullish(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullish(),
+});
+const closedViewOptionSchema = z.object({
+  store_id: z.string(),
+  business_status: businessStatusSchema,
+  closed_store_view_enabled: z.boolean(),
+  access_mode: z.enum(["full", "read_only", "denied"]),
+  updated_at: z.string().nullable(),
+  updated_by: z.string().nullable(),
+});
 const parseStore = (data: unknown) => parseZodResponse(storeSchema, data);
 const parseLocation = (data: unknown) => parseZodResponse(locationSchema, data);
 const parseBrand = (data: unknown) => parseZodResponse(brandSchema, data);
@@ -60,6 +87,64 @@ export function fetchStore(store_id: string, signal: AbortSignal, as_of?: string
     query: { as_of },
     signal,
     parse: parseStore,
+  });
+}
+
+export function fetchStoreBrandHistory(
+  store_id: string,
+  assignment_id: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/stores/{store_id}/brands/{assignment_id}/history", {
+    method: "get",
+    params: { store_id, assignment_id },
+    signal,
+    parse: (data) => parseZodResponse(brandsSchema, data),
+  });
+}
+
+export function fetchStoreBrands(store_id: string, signal: AbortSignal) {
+  return authApiRequest("/api/stores/{store_id}/brands", {
+    method: "get",
+    params: { store_id },
+    signal,
+    parse: (data) => parseZodResponse(brandsSchema, data),
+  });
+}
+
+export function fetchStoreHistory(store_id: string, signal: AbortSignal) {
+  return authApiRequest("/api/stores/{store_id}/history", {
+    method: "get",
+    params: { store_id },
+    signal,
+    parse: (data) => parseZodResponse(z.array(storeHistoryItemSchema), data),
+  });
+}
+
+export function fetchStoreCorporations(store_id: string, signal: AbortSignal) {
+  return authApiRequest("/api/stores/{store_id}/corporations", {
+    method: "get",
+    params: { store_id },
+    signal,
+    parse: (data) => parseZodResponse(z.array(storeCorporationPeriodSchema), data),
+  });
+}
+
+export function fetchStoreClosedViewOption(store_id: string, signal: AbortSignal) {
+  return authApiRequest("/api/stores/{store_id}/closed-view-option", {
+    method: "get",
+    params: { store_id },
+    signal,
+    parse: (data) => parseZodResponse(closedViewOptionSchema, data),
+  });
+}
+
+export function updateStoreClosedViewOption(store_id: string, enabled: boolean) {
+  return authApiRequest("/api/stores/{store_id}/closed-view-option", {
+    method: "put",
+    params: { store_id },
+    body: { enabled },
+    parse: (data) => parseZodResponse(closedViewOptionSchema, data),
   });
 }
 
@@ -162,6 +247,13 @@ export function saveStoreEdit(store_id: string, action: StoreEditAction) {
         method: "post",
         params,
         body: { kind: "brand_switch", data: action.body },
+        parse: parseBrand,
+      });
+    case "end-brand":
+      return authApiRequest("/api/stores/{store_id}/brands/{assignment_id}/end", {
+        method: "post",
+        params: { store_id, assignment_id: action.assignmentId },
+        body: action.body,
         parse: parseBrand,
       });
   }
