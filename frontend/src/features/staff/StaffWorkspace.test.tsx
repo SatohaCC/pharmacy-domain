@@ -707,4 +707,84 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
       scope_store_id: null,
     });
   });
+
+  it("スタッフ登録と仮パスワード再設定で安全なパスワード自動生成ボタンが使える", async () => {
+    const user = userEvent.setup();
+    const postBodies: Array<{ password?: string }> = [];
+    const resetBodies: Array<{ password?: string }> = [];
+    const staffList = [
+      {
+        id: "staff-1",
+        user_id: "user-1",
+        family_name: "既存",
+        given_name: "太郎",
+        contact: null,
+        active: true,
+        valid_until: null,
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAdminUser);
+      if (url.endsWith("/api/tenant/access/me")) return Response.json(corpAdminAccess);
+      if (url.endsWith("/api/tenant/access/job-titles")) return Response.json(sampleJobTitles);
+      if (url.endsWith("/api/tenant/access/accounts")) return Response.json([corpAdminAccess]);
+      if (url.endsWith("/api/tenant/access/audit-logs")) return Response.json([]);
+      if (url.endsWith("/api/tenant/appointments/stores")) return Response.json([]);
+      if (url.endsWith("/api/tenant/staff") && method === "GET") return Response.json(staffList);
+      if (url.endsWith("/api/tenant/staff") && method === "POST") {
+        postBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return Response.json(
+          {
+            id: "staff-2",
+            user_id: "user-2",
+            family_name: "新規",
+            given_name: "花子",
+            contact: null,
+            active: true,
+            valid_until: null,
+          },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/api/tenant/staff/staff-1/reset-password") && method === "POST") {
+        resetBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <StaffWorkspace />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText(/既存 太郎（利用中）/)).toBeVisible();
+
+    const regForm = screen.getByRole("form", { name: "スタッフ登録" });
+    await user.type(within(regForm).getByLabelText(/名字/), "新規");
+    await user.type(within(regForm).getByLabelText(/名前/), "花子");
+    await user.type(within(regForm).getByLabelText(/ユーザーID/), "new-staff-01");
+    await user.click(within(regForm).getByRole("button", { name: "安全なパスワードを自動生成" }));
+    const regPassword = (within(regForm).getByLabelText(/初期パスワード/) as HTMLInputElement)
+      .value;
+    expect(regPassword.length).toBeGreaterThanOrEqual(13);
+    await user.click(within(regForm).getByRole("button", { name: "スタッフを登録" }));
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    expect(postBodies[0]?.password).toBe(regPassword);
+
+    await user.click(screen.getByText(/既存 太郎（利用中）/));
+    const resetForm = screen.getByRole("form", { name: "既存 太郎のパスワード再設定" });
+    await user.click(within(resetForm).getByRole("button", { name: "安全なパスワードを自動生成" }));
+    const resetPassword = (
+      within(resetForm).getByLabelText(/新しい仮パスワード/) as HTMLInputElement
+    ).value;
+    expect(resetPassword.length).toBeGreaterThanOrEqual(13);
+    await user.click(within(resetForm).getByRole("button", { name: "仮パスワードを再設定" }));
+    await waitFor(() => expect(resetBodies).toHaveLength(1));
+    expect(resetBodies[0]?.password).toBe(resetPassword);
+  });
 });

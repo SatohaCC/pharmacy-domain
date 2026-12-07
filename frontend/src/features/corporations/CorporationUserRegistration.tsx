@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, useRef, useState } from "react";
+import { SecurePasswordField } from "@/features/auth/SecurePasswordField";
 import { issueInitialTenantAdmin, registerVendorStaff } from "@/features/staff/api";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -57,6 +58,7 @@ function UserRegistrationForm({
   const pending = useRef(false);
   const [state, setState] = useState<"idle" | "pending" | "issued">("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
   const issued = initial ? initialIssued : state === "issued";
   const title = initial ? "初回法人管理者の発行" : "一般ユーザーの作成";
   const success = initial ? "初回法人管理者を発行しました。" : "一般ユーザーを作成しました。";
@@ -66,8 +68,8 @@ function UserRegistrationForm({
     if (pending.current || (initial && issued)) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const password = form.elements.namedItem("password");
-    if (password instanceof HTMLInputElement) password.value = "";
+    const submittedPassword = password;
+    setPassword("");
     pending.current = true;
     setState("pending");
     setMessage(null);
@@ -79,7 +81,7 @@ function UserRegistrationForm({
         given_name: String(fields.get("given_name") ?? "").trim(),
         login_id: String(fields.get("login_id") ?? "").trim(),
         email: email || null,
-        password: String(fields.get("password") ?? ""),
+        password: submittedPassword,
         valid_until: validUntil || null,
       };
       if (initial) {
@@ -141,14 +143,13 @@ function UserRegistrationForm({
             autoComplete="off"
             maxLength={254}
           />
-          <TextField
+          <SecurePasswordField
             name="password"
             label="初期パスワード"
-            type="password"
-            style={formFieldWidths.name}
-            autoComplete="new-password"
-            maxLength={128}
-            description="設定したパスワードは既存の安全な経路で本人に渡してください。"
+            value={password}
+            onValueChange={setPassword}
+            description="13文字以上128文字以下。設定したパスワードは既存の安全な経路で本人に渡してください。"
+            disabled={state === "pending"}
             required
           />
           <TextField
