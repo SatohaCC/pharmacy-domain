@@ -136,12 +136,15 @@ test("店舗を登録・検索し、営業状態、開設者、所在地、屋�
   expect(oldLocation.status()).toBe(201);
   await page.reload();
   await page.getByRole("tab", { name: "所在地" }).click();
-  const location = page.getByRole("form", { name: "所在地" });
-  await expect(location.getByText(/現在:.*千代田区1-1/)).toBeVisible();
-  await expect(location.locator('input[type="date"]')).toHaveCount(0);
-  await location.getByRole("textbox", { name: "住所" }).fill("東京都中央区2-2");
-  await location.getByRole("button", { name: "移転を登録" }).click();
-  await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
+  const locationSection = page.getByRole("region", { name: "所在地の移転登録" });
+  await expect(locationSection.getByText(/現在:.*千代田区1-1/)).toBeVisible();
+  const todayInTokyo = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(
+    new Date(),
+  );
+  await expect(locationSection.getByLabel("移転効力日")).toHaveValue(todayInTokyo);
+  await locationSection.getByRole("textbox", { name: /^住所/ }).fill("東京都中央区2-2");
+  await locationSection.getByRole("button", { name: "移転を登録" }).click();
+  await expect(locationSection.getByText(/現在:.*中央区2-2/)).toBeVisible();
 
   await page.getByRole("tab", { name: "店舗設定" }).click();
   const settingsTab = page.getByRole("tabpanel", { name: "店舗設定" });
@@ -180,7 +183,7 @@ test("店舗を登録・検索し、営業状態、開設者、所在地、屋�
   await page.getByRole("tab", { name: "所属法人" }).click();
   await expect(operator.getByText(new RegExp(`現在:.*${secondOperatorName}`))).toBeVisible();
   await page.getByRole("tab", { name: "所在地" }).click();
-  await expect(location.getByText(/現在:.*中央区2-2/)).toBeVisible();
+  await expect(locationSection.getByText(/現在:.*中央区2-2/)).toBeVisible();
   await page.getByRole("tab", { name: "店舗設定" }).click();
   await expect(brand.getByText(/現在:.*ひかり中央/)).toBeVisible();
   await page.getByRole("link", { name: "所属法人の管理に戻る" }).click();
