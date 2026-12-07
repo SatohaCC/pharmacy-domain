@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import Connection, RowMapping, func, insert, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.identifiers import StaffId
@@ -15,7 +16,10 @@ from app.domain.staff.qualifications import (
     StaffQualification,
 )
 from app.infrastructure.persistence.audit import AuditContext
-from app.infrastructure.persistence.database import staff_qualification_revisions_table as revisions
+from app.infrastructure.persistence.database import (
+    staff_qualification_revisions_table as revisions,
+)
+from app.infrastructure.persistence.database import staff_table
 
 
 def _time(stamp: AwareDatetime) -> str:
@@ -68,6 +72,16 @@ class SqlAlchemyStaffQualificationsRepository:
             .order_by(ranked.c.valid_from, ranked.c.qualification_id)
         )
         return tuple(map(_restore, self._connection.execute(stmt).mappings()))
+
+    def last_recorded_at(self, corporation_id: CorporationId) -> AwareDatetime | None:
+        """法人内の資格改訂の最新記録日時を返す。"""
+        stmt = (
+            select(func.max(revisions.c.recorded_at))
+            .join(staff_table, staff_table.c.id == revisions.c.staff_id)
+            .where(staff_table.c.corporation_id == corporation_id.value)
+        )
+        value = self._connection.execute(stmt).scalar_one()
+        return AwareDatetime(datetime.fromisoformat(value)) if value is not None else None
 
     def append(self, item: StaffQualification) -> None:
         self._connection.execute(

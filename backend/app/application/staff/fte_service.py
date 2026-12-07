@@ -73,8 +73,11 @@ class StaffFteService:
                 if ownership is None:
                     raise ApplicationNotFoundError("指定期間の自法人店舗が見つかりません。")
                 last = uow.attendance.last_recorded_at(corp)
+                last_qual = uow.qualifications.last_recorded_at(corp)
                 watermark = max(
-                    ownership.value, last.value if last is not None else ownership.value
+                    ownership.value,
+                    last.value if last is not None else ownership.value,
+                    last_qual.value if last_qual is not None else ownership.value,
                 )
                 if cutoff is not None and cutoff.value > max(now.value, watermark):
                     raise ApplicationValidationError("将来の記録時点は指定できません。")
@@ -96,7 +99,11 @@ class StaffFteService:
                             )
                             for q in uow.qualifications.latest(record.staff_id, cutoff)
                         )
-                    work_first, work_last = work_days(record.span)
+                    clipped_start = max(record.span.start, period.start)
+                    clipped_end = min(record.span.end, period.end)
+                    if clipped_start >= clipped_end:
+                        continue
+                    work_first, work_last = work_days(WorkSpan(clipped_start, clipped_end))
                     active_kinds = tuple(
                         sorted(
                             {

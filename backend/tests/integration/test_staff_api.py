@@ -1659,3 +1659,90 @@ def test_work_record_confirm_planned_overlap_and_fte_qualification_filter(
             403,
             404,
         )
+
+        # 5. Codex レビュー指摘回帰:
+        # 勤務実績より後の資格登録反映（P1）および夜勤跨ぎの期間切出し判定（P2）
+        assert _login(client, "corp-a") == 200
+        # P1: 事務スタッフへ勤務実績登録後に「薬剤師」資格を追記しても FTE 集計へ即座に反映される
+        late_qual = client.post(
+            f"/api/tenant/staff/{clerk['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "P-2001",
+                "experience_years": "2",
+                "valid_from": "2025-06-01",
+                "valid_to": "2025-06-02",
+            },
+        )
+        assert late_qual.status_code == 201, late_qual.text
+        fte_with_late_qual = client.post(
+            fte_url,
+            json={
+                "purpose": "後付け資格確認",
+                "rule_version": "example-2025-1",
+                "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-02T00:00+09:00"},
+                "denominator_hours": "4",
+                "decimal_places": 2,
+                "rounding": "half_up",
+                "qualification_kinds": ["薬剤師"],
+            },
+        )
+        assert fte_with_late_qual.status_code == 200
+        assert {c["staff_id"] for c in fte_with_late_qual.json()["contributions"]} == {
+            pharmacist["id"],
+            clerk["id"],
+        }
+
+        # P2: 夜勤跨ぎ（23:00〜翌02:00）で翌日から有効な資格は前日23:00〜24:00のFTE対象に含まれない
+        overnight_staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "夜勤",
+                "given_name": "花子",
+                "login_id": "overnight-01",
+                "password": _PASSWORD,
+            },
+        ).json()
+        assert (
+            client.post(
+                f"/api/tenant/staff/{overnight_staff['id']}/qualifications",
+                json={
+                    "kind": "保険薬剤師",
+                    "identifier": "IP-3001",
+                    "experience_years": "3",
+                    "valid_from": "2025-07-02",
+                    "valid_to": "2025-07-10",
+                },
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                f"/api/tenant/staff/{overnight_staff['id']}/work-records",
+                json={
+                    "store_id": store,
+                    "kind": "actual",
+                    "span": {
+                        "start": "2025-07-01T23:00:00+09:00",
+                        "end": "2025-07-02T02:00:00+09:00",
+                    },
+                    "confirmed": True,
+                },
+            ).status_code
+            == 201
+        )
+        fte_overnight_pre = client.post(
+            fte_url,
+            json={
+                "purpose": "夜勤跨ぎ境界",
+                "rule_version": "example-2025-1",
+                "period": {"start": "2025-07-01T23:00+09:00", "end": "2025-07-02T00:00+09:00"},
+                "denominator_hours": "4",
+                "decimal_places": 2,
+                "rounding": "half_up",
+                "qualification_kinds": ["保険薬剤師"],
+            },
+        )
+        assert fte_overnight_pre.status_code == 200
+        assert fte_overnight_pre.json()["full_time_equivalents"] == "0.00"
+        assert fte_overnight_pre.json()["contributions"] == []
