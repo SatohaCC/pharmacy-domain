@@ -178,13 +178,12 @@ class StaffAttendanceService:
                 now,
             )
             ownership = _ownership_stamp(uow, staff, work)
-            if kind == WorkKind.ACTUAL and any(
-                item.id != work.id
-                and item.kind == WorkKind.ACTUAL
-                and item.span.overlaps(work.span)
+            if any(
+                item.id != work.id and item.kind == kind and item.span.overlaps(work.span)
                 for item in latest.values()
             ):
-                raise ApplicationConflictError("同じスタッフの勤務実績の時間帯が重複しています。")
+                label = "勤務実績" if kind == WorkKind.ACTUAL else "勤務予定"
+                raise ApplicationConflictError(f"同じスタッフの{label}の時間帯が重複しています。")
             boundary = ownership.value
             previous = latest.get(work.id)
             if previous is not None:
@@ -202,3 +201,76 @@ class StaffAttendanceService:
             uow.attendance.append(work)
             uow.commit()
             return _view(work, audit)
+
+    def confirm(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_id: str,
+    ) -> WorkRecordView:
+        """未確認の勤務実績を訂正理由なしで確認済みにする（既確認は冪等に返す）。"""
+        return self.confirm_many(actor_id, tenant_id, staff_id, (work_id,))[0]
+
+    def confirm_many(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_ids: tuple[str, ...],
+    ) -> tuple[WorkRecordView, ...]:
+        """複数の未確認勤務実績を一括で訂正理由なしで確認済みにする。"""
+        if not work_ids:
+            raise ApplicationValidationError("確認対象の勤務実績 ID を指定してください。")
+        if len(set(work_ids)) != len(work_ids):
+            raise ApplicationValidationError("確認対象の勤務実績 ID が重複しています。")
+
+        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, _):
+            latest_rows = {row.aggregate.id: row for row in uow.attendance.latest(staff.id, None)}
+            targets: list[tuple[WorkRecord, AwareDatetime | None]] = []
+            for work_id in work_ids:
+                row = latest_rows.get(work_id)
+                if row is None:
+                    raise ApplicationNotFoundError("勤務が見つかりません。")
+                previous = row.aggregate
+                if previous.kind != WorkKind.ACTUAL:
+                    raise ApplicationValidationError("勤務予定は確認済みにできません。")
+                if previous.confirmed:
+                    targets.append((previous, None))
+                else:
+                    ownership = _ownership_stamp(uow, staff, previous)
+                    targets.append((previous, ownership))
+
+            audit = AuditMetadata(recorded_by=actor_id, evidence=None)
+            last = uow.attendance.last_recorded_at(staff.corporation_id)
+            next_stamp = self._clock.now().astimezone(UTC)
+            if last is not None and last.value >= next_stamp:
+                next_stamp = last.value + timedelta(microseconds=1)
+
+            results: list[WorkRecordView] = []
+            has_updates = False
+            for previous, target_ownership in targets:
+                if target_ownership is None:
+                    row = latest_rows[previous.id]
+                    results.append(_audited_view(row))
+                    continue
+                boundary = target_ownership.value
+                for _, recorded in uow.relations.ownership_periods(
+                    previous.store_id, staff.corporation_id, None
+                ):
+                    boundary = max(boundary, recorded.value)
+                stamp = max(next_stamp, boundary + timedelta(microseconds=1))
+                next_stamp = stamp + timedelta(microseconds=1)
+                confirmed_work = replace(
+                    previous,
+                    confirmed=True,
+                    recorded_at=AwareDatetime(stamp),
+                )
+                uow.set_audit(audit)
+                uow.attendance.append(confirmed_work)
+                has_updates = True
+                results.append(_view(confirmed_work, audit))
+
+            if has_updates:
+                uow.commit()
+            return tuple(results)

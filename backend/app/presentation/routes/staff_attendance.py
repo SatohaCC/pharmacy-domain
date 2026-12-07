@@ -56,6 +56,13 @@ class CorrectWorkRecordRequest(WorkRecordRequest):
     correction_reason: str = Field(min_length=1, max_length=500)
 
 
+class ConfirmWorkRecordsRequest(BaseModel):
+    """一括確認対象の勤務実績 ID 一覧を指定する。"""
+
+    model_config = ConfigDict(extra="forbid")
+    work_ids: tuple[str, ...] = Field(min_length=1, max_length=200)
+
+
 def _service(request: Request) -> StaffAttendancePort:
     service: StaffAttendancePort = request.app.state.staff_attendance_service
     return service
@@ -114,3 +121,25 @@ def correct_work(
     return service.save(
         actor.user_id, _tenant(actor), staff_id, work_id, body.to_input(), body.correction_reason
     )
+
+
+@router.post("/confirm", dependencies=[Depends(verify_csrf_origin)])
+def confirm_works(
+    staff_id: str,
+    actor: _Admin,
+    service: _Service,
+    body: ConfirmWorkRecordsRequest,
+) -> tuple[WorkRecordView, ...]:
+    """複数の未確認勤務実績を訂正理由なしで一括確認済みにする。"""
+    return service.confirm_many(actor.user_id, _tenant(actor), staff_id, body.work_ids)
+
+
+@router.post("/{work_id}/confirm", dependencies=[Depends(verify_csrf_origin)])
+def confirm_work(
+    staff_id: str,
+    work_id: str,
+    actor: _Admin,
+    service: _Service,
+) -> WorkRecordView:
+    """未確認の勤務実績を訂正理由なしで確認済みにする。"""
+    return service.confirm(actor.user_id, _tenant(actor), staff_id, work_id)

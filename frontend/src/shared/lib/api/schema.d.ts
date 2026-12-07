@@ -4407,12 +4407,100 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/work-records/{work_id}/confirm": {
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+          work_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["WorkRecordView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/work-records/{work_id}/history": {
     get: {
       parameters: {
         path: {
           staff_id: string;
           work_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["WorkRecordView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/work-records/confirm": {
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ConfirmWorkRecordsRequest"];
         };
       };
       responses: {
@@ -5956,6 +6044,9 @@ export interface components {
       acknowledge_missing?: boolean;
       version: number;
     };
+    ConfirmWorkRecordsRequest: {
+      work_ids: Array<string>;
+    };
     CorporateRelationCorrectionRequest: {
       evidence?: string;
       valid_from?: string;
@@ -6494,7 +6585,10 @@ export interface components {
     };
     StaffFteContribution: {
       net_work_seconds: string;
+      qualification_kinds: Array<string>;
       recorded_at: string;
+      staff_id: string;
+      staff_name: string;
       work_id: string;
     };
     StaffFteInput: {
@@ -6502,6 +6596,7 @@ export interface components {
       denominator_hours: string;
       period: components["schemas"]["WorkSpanData"];
       purpose: string;
+      qualification_kinds?: Array<string>;
       recorded_as_of?: string | null;
       rounding: "down" | "half_up" | "up";
       rule_version: string;
@@ -6511,6 +6606,7 @@ export interface components {
       denominator_hours: number | string;
       period: components["schemas"]["WorkSpanRequest"];
       purpose: string;
+      qualification_kinds?: Array<string>;
       recorded_as_of?: string | null;
       rounding: "down" | "half_up" | "up";
       rule_version: string;

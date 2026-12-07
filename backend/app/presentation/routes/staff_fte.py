@@ -26,6 +26,7 @@ class StaffFteRequest(BaseModel):
     decimal_places: StrictInt = Field(ge=0, le=6)
     rounding: Literal["down", "half_up", "up"]
     recorded_as_of: AwareDatetime | None = None
+    qualification_kinds: tuple[_RuleLabel, ...] = ()
 
     def to_input(self) -> StaffFteInput:
         """制度版と期間を集計の公開契約に変換する。"""
@@ -37,6 +38,7 @@ class StaffFteRequest(BaseModel):
             self.decimal_places,
             self.rounding,
             self.recorded_as_of,
+            tuple(dict.fromkeys(self.qualification_kinds)),
         )
 
 

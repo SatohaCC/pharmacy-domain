@@ -415,10 +415,26 @@ class StaffAttendancePort(Protocol):
         correction_reason: str | None,
     ) -> WorkRecordView: ...
 
+    def confirm(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_id: str,
+    ) -> WorkRecordView: ...
+
+    def confirm_many(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        work_ids: tuple[str, ...],
+    ) -> tuple[WorkRecordView, ...]: ...
+
 
 @dataclass(frozen=True, slots=True)
 class StaffFteInput:
-    """制度の目的・版と対象期間、分母・丸めを指定する。"""
+    """制度の目的・版と対象期間、分母・丸め・対象資格を指定する。"""
 
     purpose: str
     rule_version: str
@@ -427,13 +443,17 @@ class StaffFteInput:
     decimal_places: int
     rounding: Literal["down", "half_up", "up"]
     recorded_as_of: datetime | None = None
+    qualification_kinds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class StaffFteContribution:
-    """集計根拠となった確認済み実績の改訂。"""
+    """集計根拠となった確認済み実績の改訂とスタッフ別内訳。"""
 
     work_id: str
+    staff_id: str
+    staff_name: str
+    qualification_kinds: tuple[str, ...]
     recorded_at: datetime
     net_work_seconds: Decimal
 
