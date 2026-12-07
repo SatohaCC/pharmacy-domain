@@ -24,6 +24,7 @@ import {
   type DirectPermissionInput,
   deactivateStaff,
   fetchStaffQualifications,
+  fetchStaffRelations,
   fetchVendorStaffQualifications,
   grantStoreAdmin,
   type JobTitle,
@@ -47,6 +48,8 @@ import {
   type TenantOperation,
 } from "../api";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
+import { UserEmploymentContractSection } from "./UserEmploymentContractSection";
+import { UserStoreAssignmentManageSection } from "./UserStoreAssignmentManageSection";
 
 export type UserDetailActorMode =
   | "vendor"
@@ -440,6 +443,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const [auditAsOf, setAuditAsOf] = useState(todayIsoDate);
   const [auditRecordedAsOf, setAuditRecordedAsOf] = useState("");
   const [auditQualifications, setAuditQualifications] = useState<Qualification[] | null>(null);
+  const [auditRelations, setAuditRelations] = useState<StaffRelation[] | null>(null);
   const [isAuditLoading, setIsAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
@@ -722,16 +726,24 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     setIsAuditLoading(true);
     try {
       const recordedAsOfIso = formatDatetimeLocalToTokyoIso(auditRecordedAsOf);
-      const items = isVendor
-        ? await fetchVendorStaffQualifications(
-            corporationId ?? "",
-            staffId,
-            auditAsOf,
-            undefined,
-            recordedAsOfIso,
-          )
-        : await fetchStaffQualifications(staffId, auditAsOf, undefined, recordedAsOfIso);
-      setAuditQualifications(items);
+      if (isVendor) {
+        const items = await fetchVendorStaffQualifications(
+          corporationId ?? "",
+          staffId,
+          auditAsOf,
+          undefined,
+          recordedAsOfIso,
+        );
+        setAuditQualifications(items);
+        setAuditRelations(null);
+      } else {
+        const [qualItems, relItems] = await Promise.all([
+          fetchStaffQualifications(staffId, auditAsOf, undefined, recordedAsOfIso),
+          fetchStaffRelations(staffId, auditAsOf, undefined, recordedAsOfIso),
+        ]);
+        setAuditQualifications(qualItems);
+        setAuditRelations(relItems);
+      }
     } catch (error) {
       setAuditError(formatApiError(error, "記録時点履歴の取得に失敗しました。"));
     } finally {
@@ -747,6 +759,21 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     value: st.id,
     label: st.store_key ? `${st.name}（${st.store_key}）` : st.name,
   }));
+
+  const storeNameById = useMemo(
+    () => new Map(availableStores.map((st) => [st.id, st.name])),
+    [availableStores],
+  );
+  const contractRelations = useMemo(
+    () => relations.filter((rel) => rel.store_id === null),
+    [relations],
+  );
+  const currentEmploymentCategory =
+    contractRelations.length > 0 ? contractRelations[contractRelations.length - 1].category : null;
+  const selectedStoreAssignments = useMemo(
+    () => (selectedStore ? relations.filter((rel) => rel.store_id === selectedStore.store_id) : []),
+    [relations, selectedStore],
+  );
 
   const userAuditLogs = useMemo(
     () => auditLogs.filter((log) => log.target_user_id === userId),
@@ -889,6 +916,22 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               <Alert tone="info">
                 Vendorコンソールでは店舗配属の追加・確認を行えます。詳細権限はテナント管理画面で設定します。
               </Alert>
+            )}
+
+            {/* 店舗配属の履歴・異動管理（法人管理者・法人一般者） */}
+            {(isCorpAdmin || isViewer) && staffId && (
+              <UserStoreAssignmentManageSection
+                key={selectedStore.store_id}
+                staffId={staffId}
+                selectedStoreId={selectedStore.store_id}
+                canEdit={isCorpAdmin}
+                isMutating={isMutating}
+                today={todayIsoDate()}
+                assignments={selectedStoreAssignments}
+                availableStoreOptions={availableStoreOptions}
+                onChangedStore={(nextId) => setSelectedStoreId(nextId)}
+                runMutation={runMutation}
+              />
             )}
 
             {/* 店舗管理者権限 */}
@@ -1066,9 +1109,23 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
         </dd>
         <dt>職種</dt>
         <dd>{jobTitleName ?? "未設定"}</dd>
+        <dt>雇用区分</dt>
+        <dd>{currentEmploymentCategory ?? "未登録"}</dd>
         <dt>情報セキュリティ責任者</dt>
         <dd>{isSecurityOfficer ? "任命済み" : "未任命"}</dd>
       </dl>
+
+      {(isCorpAdmin || isViewer) && staffId && (
+        <UserEmploymentContractSection
+          staffId={staffId}
+          canEdit={isCorpAdmin}
+          isMutating={isMutating}
+          today={todayIsoDate()}
+          contracts={contractRelations}
+          onValidationError={setActionError}
+          runMutation={runMutation}
+        />
+      )}
 
       {canManageVendorOrCorp && jobTitles.length > 0 && (
         <form onSubmit={handleUpdateJobTitle} {...stylex.props(s.sectionCard)}>
@@ -1399,13 +1456,14 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             <Button type="submit" variant="outlined" size="sm" disabled={isAuditLoading}>
               {isAuditLoading ? "照会中…" : "指定時点で照会"}
             </Button>
-            {auditQualifications !== null && (
+            {(auditQualifications !== null || auditRelations !== null) && (
               <Button
                 type="button"
                 variant="text"
                 size="sm"
                 onClick={() => {
                   setAuditQualifications(null);
+                  setAuditRelations(null);
                   setAuditError(null);
                 }}
               >
@@ -1436,6 +1494,45 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                         {q.valid_from} ～ {q.valid_to ?? "無期限"}
                       </td>
                       <td {...stylex.props(s.td)}>{q.recorded_at}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          {auditRelations !== null &&
+            (auditRelations.length === 0 ? (
+              <p {...stylex.props(s.mutedText)}>指定時点の所属・配属記録はありません。</p>
+            ) : (
+              <table {...stylex.props(s.table)}>
+                <thead>
+                  <tr>
+                    <th {...stylex.props(s.th)}>種別</th>
+                    <th {...stylex.props(s.th)}>区分</th>
+                    <th {...stylex.props(s.th)}>対象店舗</th>
+                    <th {...stylex.props(s.th)}>有効期間</th>
+                    <th {...stylex.props(s.th)}>記録日時</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditRelations.map((rel) => (
+                    <tr key={`${rel.id}-${rel.recorded_at}`}>
+                      <td {...stylex.props(s.td)}>
+                        {rel.store_id === null ? "雇用契約" : "店舗配属"}
+                      </td>
+                      <td {...stylex.props(s.td)}>
+                        {rel.store_id === null
+                          ? rel.category
+                          : formatRelationCategory(rel.category)}
+                      </td>
+                      <td {...stylex.props(s.td)}>
+                        {rel.store_id
+                          ? (storeNameById.get(rel.store_id) ?? rel.store_id)
+                          : "法人全体"}
+                      </td>
+                      <td {...stylex.props(s.td)}>
+                        {rel.valid_from} ～ {rel.valid_to ?? "無期限"}
+                      </td>
+                      <td {...stylex.props(s.td)}>{rel.recorded_at}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1533,6 +1630,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           <span>メール: {email ?? "未設定"}</span>
           <span>有効期限: {validUntil ?? "無期限"}</span>
           <span>職種: {jobTitleName ?? "未設定"}</span>
+          <span>雇用区分: {currentEmploymentCategory ?? "未登録"}</span>
         </div>
 
         {showResetPassword && isCorpAdmin && staffId && (

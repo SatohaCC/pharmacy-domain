@@ -944,6 +944,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         recorded_by: "admin-1",
       },
     ]);
+    vi.spyOn(staffApi, "fetchStaffRelations").mockResolvedValue([]);
 
     render(
       <UserDetailTwoPane
@@ -984,5 +985,360 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       ),
     );
     expect(await screen.findByText("NU-777")).toBeVisible();
+  });
+
+  it("Issue #362 TC-01: 雇用区分が上部サマリに表示され、雇用契約（自由入力含む）の登録・訂正・終了・切替を実行できる", async () => {
+    const user = userEvent.setup();
+    const registerSpy = vi.spyOn(staffApi, "registerStaffRelation").mockResolvedValue({
+      id: "rel-contract-1",
+      category: "時短正社員",
+      store_id: null,
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-01T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const correctSpy = vi.spyOn(staffApi, "correctStaffRelation").mockResolvedValue({
+      id: "rel-contract-1",
+      category: "パート・アルバイト",
+      store_id: null,
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-02T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const endSpy = vi.spyOn(staffApi, "endStaffRelation").mockResolvedValue({
+      id: "rel-contract-1",
+      category: "パート・アルバイト",
+      store_id: null,
+      valid_from: "2026-04-01",
+      valid_to: "2026-06-30",
+      recorded_at: "2026-04-03T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const changeSpy = vi.spyOn(staffApi, "changeStaffRelation").mockResolvedValue({
+      id: "rel-contract-2",
+      category: "正社員",
+      store_id: null,
+      valid_from: "2026-07-01",
+      valid_to: null,
+      recorded_at: "2026-04-04T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+
+    const { rerender } = render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        relations={[]}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(screen.getByText("雇用区分: 未登録")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "基本情報・法人権限" }));
+    await user.click(screen.getByRole("combobox", { name: "雇用区分" }));
+    await user.click(screen.getByRole("option", { name: "その他（自由入力）" }));
+    await user.type(screen.getByLabelText(/雇用区分（自由入力）/), "時短正社員");
+    await user.click(screen.getByRole("button", { name: "雇用契約を登録" }));
+
+    await waitFor(() =>
+      expect(registerSpy).toHaveBeenCalledWith(
+        "staff-1",
+        expect.objectContaining({ kind: "contract", category: "時短正社員" }),
+      ),
+    );
+
+    rerender(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        relations={[
+          {
+            id: "rel-contract-1",
+            category: "時短正社員",
+            store_id: null,
+            valid_from: "2026-04-01",
+            valid_to: null,
+            recorded_at: "2026-04-01T09:00:00+09:00",
+            recorded_by: "admin-1",
+          },
+        ]}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(screen.getByText("雇用区分: 時短正社員")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "契約を訂正" }));
+    await user.click(screen.getByRole("combobox", { name: "変更後の雇用区分" }));
+    await user.click(screen.getByRole("option", { name: "パート・アルバイト" }));
+    await user.click(screen.getByRole("button", { name: "契約訂正を保存" }));
+    await waitFor(() =>
+      expect(correctSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "rel-contract-1",
+        expect.objectContaining({ kind: "contract", category: "パート・アルバイト" }),
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "契約を終了" }));
+    const endDateInput = screen.getByLabelText(/契約終了確定日/, { selector: "input" });
+    await user.clear(endDateInput);
+    await user.type(endDateInput, "2026-06-30");
+    await user.click(screen.getByRole("button", { name: "契約終了を確定" }));
+    await waitFor(() =>
+      expect(endSpy).toHaveBeenCalledWith("staff-1", "rel-contract-1", "2026-06-30"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "契約を切替" }));
+    await user.click(screen.getByRole("combobox", { name: "変更後の雇用区分" }));
+    await user.click(screen.getByRole("option", { name: "正社員" }));
+    await user.click(screen.getByRole("button", { name: "契約切替を保存" }));
+    await waitFor(() =>
+      expect(changeSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "rel-contract-1",
+        expect.objectContaining({ kind: "contract", category: "正社員" }),
+      ),
+    );
+  });
+
+  it("Issue #362 TC-02: 店舗配属の訂正・終了・異動切替を実行でき、corporation_viewer は変更操作不可となる", async () => {
+    const user = userEvent.setup();
+    const correctSpy = vi.spyOn(staffApi, "correctStaffRelation").mockResolvedValue({
+      id: "rel-assign-1",
+      category: "support",
+      store_id: "store-1",
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-02T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const endSpy = vi.spyOn(staffApi, "endStaffRelation").mockResolvedValue({
+      id: "rel-assign-1",
+      category: "regular",
+      store_id: "store-1",
+      valid_from: "2026-04-01",
+      valid_to: "2026-05-31",
+      recorded_at: "2026-04-03T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const changeSpy = vi.spyOn(staffApi, "changeStaffRelation").mockResolvedValue({
+      id: "rel-assign-2",
+      category: "regular",
+      store_id: "store-2",
+      valid_from: "2026-06-01",
+      valid_to: null,
+      recorded_at: "2026-04-04T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+
+    const sampleRelations: staffApi.StaffRelation[] = [
+      {
+        id: "rel-assign-1",
+        category: "regular",
+        store_id: "store-1",
+        valid_from: "2026-04-01",
+        valid_to: null,
+        recorded_at: "2026-04-01T09:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+    ];
+
+    const { rerender } = render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        relations={sampleRelations}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "配属を訂正" }));
+    await user.click(screen.getByRole("combobox", { name: "変更後の配属区分" }));
+    await user.click(screen.getByRole("option", { name: "応援" }));
+    await user.click(screen.getByRole("button", { name: "配属訂正を保存" }));
+    await waitFor(() =>
+      expect(correctSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "rel-assign-1",
+        expect.objectContaining({ kind: "assignment", store_id: "store-1", category: "support" }),
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "配属を終了" }));
+    const assignEndInput = screen.getByLabelText(/配属終了日/, { selector: "input" });
+    await user.clear(assignEndInput);
+    await user.type(assignEndInput, "2026-05-31");
+    await user.click(screen.getByRole("button", { name: "配属終了を確定" }));
+    await waitFor(() =>
+      expect(endSpy).toHaveBeenCalledWith("staff-1", "rel-assign-1", "2026-05-31"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "異動・切替" }));
+    await user.click(screen.getByRole("combobox", { name: "異動先店舗" }));
+    await user.click(screen.getByRole("option", { name: /新宿支店/ }));
+    await user.click(screen.getByRole("button", { name: "異動・切替を保存" }));
+    await waitFor(() =>
+      expect(changeSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "rel-assign-1",
+        expect.objectContaining({ kind: "assignment", store_id: "store-2" }),
+      ),
+    );
+
+    rerender(
+      <UserDetailTwoPane
+        mode="corporation_viewer"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        relations={sampleRelations}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(
+      screen.getByText(/店舗配属の登録・異動だけでは店舗アクセスや業務操作権限は付与されません/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "配属を訂正" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "配属を終了" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "異動・切替" })).not.toBeInTheDocument();
+
+    rerender(
+      <UserDetailTwoPane
+        mode="store_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        managedStoreIds={["store-1"]}
+        relations={sampleRelations}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "配属を訂正" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "配属を終了" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "異動・切替" })).not.toBeInTheDocument();
+  });
+
+  it("Issue #362 TC-03: 履歴タブの記録時点照会で recorded_as_of 付き所属・配属スナップショットを取得できる", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(staffApi, "fetchStaffQualifications").mockResolvedValue([]);
+    const relSpy = vi.spyOn(staffApi, "fetchStaffRelations").mockResolvedValue([
+      {
+        id: "rel-snap-1",
+        category: "正社員",
+        store_id: null,
+        valid_from: "2026-01-01",
+        valid_to: null,
+        recorded_at: "2026-02-01T10:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+      {
+        id: "rel-snap-2",
+        category: "regular",
+        store_id: "store-1",
+        valid_from: "2026-01-01",
+        valid_to: null,
+        recorded_at: "2026-02-01T10:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+    ]);
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_viewer"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        relations={[]}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "履歴" }));
+    const asOfInput = screen.getByLabelText(/有効基準日/, { selector: "input" });
+    await user.clear(asOfInput);
+    await user.type(asOfInput, "2026-03-01");
+    await user.type(
+      screen.getByLabelText(/記録時点（任意）/, { selector: "input" }),
+      "2026-03-01T15:00",
+    );
+    await user.click(screen.getByRole("button", { name: "指定時点で照会" }));
+
+    await waitFor(() =>
+      expect(relSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "2026-03-01",
+        undefined,
+        "2026-03-01T15:00:00+09:00",
+      ),
+    );
+    expect(await screen.findByText("雇用契約")).toBeVisible();
+    expect(screen.getByText("店舗配属")).toBeVisible();
+    expect(screen.getByText("渋谷本店")).toBeVisible();
   });
 });
