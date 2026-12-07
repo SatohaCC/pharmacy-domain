@@ -313,6 +313,50 @@ export function registerAppointment(staffId: string, body: StaffAppointmentReque
   });
 }
 
+/** 既存の管理薬剤師就任を訂正・終了・他法人兼務申告確認する。 */
+export function correctAppointment(
+  staffId: string,
+  appointmentId: string,
+  body: StaffAppointmentRequest,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/appointments/{appointment_id}", {
+    method: "put",
+    params: { staff_id: staffId, appointment_id: appointmentId },
+    body,
+    parse: (data) => parseZodResponse(appointmentSchema, data),
+  });
+}
+
+const managingPharmacistAssessmentSchema = z.object({
+  as_of: z.string(),
+  store_id: z.string(),
+  status: z.enum(["not_applicable", "compliant", "non_compliant"]),
+  missing: z.array(
+    z.enum(["appointment", "pharmacy_experience", "weekly_hours", "continuous_tenure"]),
+  ),
+});
+export type ManagingPharmacistAssessment = z.infer<typeof managingPharmacistAssessmentSchema>;
+
+/** 施設基準の届出状態と指定時点の就任・資格から管理薬剤師要件を評価する。 */
+export function fetchAppointmentAssessment(
+  staffId: string,
+  query: {
+    store_id: string;
+    as_of: string;
+    notification_status: "notified" | "not_notified";
+    recorded_as_of?: string;
+  },
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/appointments/assessment", {
+    method: "get",
+    params: { staff_id: staffId },
+    query,
+    signal,
+    parse: (data) => parseZodResponse(managingPharmacistAssessmentSchema, data),
+  });
+}
+
 export function fetchStatutoryPosts(
   signal: AbortSignal,
   options?: { post_type?: "security_officer"; include_history?: boolean },
@@ -740,11 +784,16 @@ export function clearVendorStatutoryPost(
 export type StaffAppointment = z.infer<typeof appointmentSchema>;
 
 /** 職員の管理薬剤師任命履歴を取得する。 */
-export function fetchStaffAppointments(staffId: string, asOf: string, signal?: AbortSignal) {
+export function fetchStaffAppointments(
+  staffId: string,
+  asOf: string,
+  signal?: AbortSignal,
+  recordedAsOf?: string,
+) {
   return authApiRequest("/api/tenant/staff/{staff_id}/appointments", {
     method: "get",
     params: { staff_id: staffId },
-    query: { as_of: asOf },
+    query: { as_of: asOf, ...(recordedAsOf ? { recorded_as_of: recordedAsOf } : {}) },
     signal,
     parse: (data) => parseZodResponse(z.array(appointmentSchema), data),
   });

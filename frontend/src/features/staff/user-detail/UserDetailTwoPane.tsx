@@ -30,7 +30,6 @@ import {
   type JobTitle,
   type PermissionAuditLog,
   type Qualification,
-  registerAppointment,
   registerStaffQualification,
   registerStaffRelation,
   registerVendorAssignment,
@@ -49,6 +48,7 @@ import {
 } from "../api";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
 import { UserEmploymentContractSection } from "./UserEmploymentContractSection";
+import { UserManagingPharmacistSection } from "./UserManagingPharmacistSection";
 import { UserStoreAssignmentManageSection } from "./UserStoreAssignmentManageSection";
 
 export type UserDetailActorMode =
@@ -358,13 +358,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     }
   }, [addStoreId, availableStores]);
 
-  // 管理薬剤師任命フォーム
-  const [appointValidFrom, setAppointValidFrom] = useState(todayIsoDate);
-  const [appointValidTo, setAppointValidTo] = useState("");
-  const [appointTenureFrom, setAppointTenureFrom] = useState(todayIsoDate);
-  const [appointWeeklyHours, setAppointWeeklyHours] = useState("40");
-  const [grantAdminWithAppointment, setGrantAdminWithAppointment] = useState(true);
-
   // 店舗権限編集フォーム（権限ごとの有効期間を保持・変更分のみ更新）
   const [selectedOps, setSelectedOps] = useState<TenantOperation[]>([]);
   const [opDates, setOpDates] = useState<
@@ -525,25 +518,6 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
         await grantStoreAdmin(userId, selectedStore.store_id);
       }, `${selectedStore.store_name}の店舗管理者権限を付与しました。`);
     }
-  };
-
-  const handleAppointManagingPharmacist = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!staffId || !selectedStore) return;
-    setWarningMessages([]);
-    await runMutation(async () => {
-      const result = await registerAppointment(staffId, {
-        store_id: selectedStore.store_id,
-        valid_from: appointValidFrom,
-        valid_to: appointValidTo.trim() || null,
-        tenure_from: appointTenureFrom,
-        weekly_hours: appointWeeklyHours.trim() || "40",
-        grant_store_admin: grantAdminWithAppointment,
-      });
-      if (result.requirement_warning_messages && result.requirement_warning_messages.length > 0) {
-        setWarningMessages(result.requirement_warning_messages);
-      }
-    }, `${selectedStore.store_name}の管理薬剤師として任命しました。`);
   };
 
   const handleSyncStorePermissions = async (e: FormEvent) => {
@@ -774,6 +748,13 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     () => (selectedStore ? relations.filter((rel) => rel.store_id === selectedStore.store_id) : []),
     [relations, selectedStore],
   );
+  const selectedStoreAppointments = useMemo(
+    () =>
+      selectedStore
+        ? appointments.filter((appt) => appt.data.store_id === selectedStore.store_id)
+        : [],
+    [appointments, selectedStore],
+  );
 
   const userAuditLogs = useMemo(
     () => auditLogs.filter((log) => log.target_user_id === userId),
@@ -921,7 +902,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             {/* 店舗配属の履歴・異動管理（法人管理者・法人一般者） */}
             {(isCorpAdmin || isViewer) && staffId && (
               <UserStoreAssignmentManageSection
-                key={selectedStore.store_id}
+                key={`assign-${selectedStore.store_id}`}
                 staffId={staffId}
                 selectedStoreId={selectedStore.store_id}
                 canEdit={isCorpAdmin}
@@ -953,60 +934,25 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               )}
             </div>
 
-            {/* 管理薬剤師として指定（法人管理者のみ） */}
-            {isCorpAdmin && staffId && (
-              <form onSubmit={handleAppointManagingPharmacist} {...stylex.props(s.sectionCard)}>
-                <h4 {...stylex.props(s.sectionHeading)}>管理薬剤師として指定</h4>
-                {!hasPharmacistQualification && (
-                  <Alert tone="info">
-                    管理薬剤師の任命には薬剤師資格が必要です。{" "}
-                    <Button variant="text" size="sm" onClick={() => setActiveTab("qualifications")}>
-                      資格・免許タブを開く
-                    </Button>
-                  </Alert>
-                )}
-                {warningMessages.length > 0 && (
-                  <Alert tone="info">要件警告: {warningMessages.join(" / ")}</Alert>
-                )}
-                <div {...stylex.props(s.formRow)}>
-                  <TextField
-                    label="任命開始日"
-                    type="date"
-                    value={appointValidFrom}
-                    onValueChange={setAppointValidFrom}
-                    required
-                  />
-                  <TextField
-                    label="当該店舗在籍開始日"
-                    type="date"
-                    value={appointTenureFrom}
-                    onValueChange={setAppointTenureFrom}
-                    required
-                  />
-                  <TextField
-                    label="終了日（任意）"
-                    type="date"
-                    value={appointValidTo}
-                    onValueChange={setAppointValidTo}
-                  />
-                  <TextField
-                    label="週所定労働時間"
-                    value={appointWeeklyHours}
-                    onValueChange={setAppointWeeklyHours}
-                    required
-                  />
-                </div>
-                <Checkbox
-                  label="店舗管理者権限も同時付与"
-                  checked={grantAdminWithAppointment}
-                  onCheckedChange={(checked) => setGrantAdminWithAppointment(Boolean(checked))}
-                />
-                <div>
-                  <Button type="submit" disabled={isMutating}>
-                    管理薬剤師に任命
-                  </Button>
-                </div>
-              </form>
+            {/* 管理薬剤師・要件評価（法人管理者・法人一般者） */}
+            {warningMessages.length > 0 && (
+              <Alert tone="info">要件警告: {warningMessages.join(" / ")}</Alert>
+            )}
+            {(isCorpAdmin || isViewer) && staffId && (
+              <UserManagingPharmacistSection
+                key={`managing-${selectedStore.store_id}`}
+                staffId={staffId}
+                storeId={selectedStore.store_id}
+                storeName={selectedStore.store_name}
+                canEdit={isCorpAdmin}
+                isMutating={isMutating}
+                today={todayIsoDate()}
+                hasPharmacistQualification={hasPharmacistQualification}
+                appointments={selectedStoreAppointments}
+                onOpenQualificationsTab={() => setActiveTab("qualifications")}
+                onWarnings={setWarningMessages}
+                runMutation={runMutation}
+              />
             )}
 
             {/* 店舗権限設定 */}

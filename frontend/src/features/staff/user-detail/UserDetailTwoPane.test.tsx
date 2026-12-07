@@ -1341,4 +1341,175 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(screen.getByText("店舗配属")).toBeVisible();
     expect(screen.getByText("渋谷本店")).toBeVisible();
   });
+
+  it("Issue #363 TC-01: 管理薬剤師要件評価（/assessment）で要件不足理由と充足状態を表示できる", async () => {
+    const user = userEvent.setup();
+    const assessSpy = vi
+      .spyOn(staffApi, "fetchAppointmentAssessment")
+      .mockResolvedValueOnce({
+        as_of: "2026-04-01",
+        store_id: "store-1",
+        status: "non_compliant",
+        missing: ["pharmacy_experience", "weekly_hours"],
+      })
+      .mockResolvedValueOnce({
+        as_of: "2026-04-01",
+        store_id: "store-1",
+        status: "compliant",
+        missing: [],
+      });
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        appointments={[
+          {
+            id: "appt-1",
+            recorded_at: "2026-04-01T09:00:00+09:00",
+            recorded_by: "admin-1",
+            data: {
+              store_id: "store-1",
+              valid_from: "2026-04-01",
+              valid_to: null,
+              tenure_from: "2026-04-01",
+              tenure_to: null,
+              weekly_hours: "20",
+              declaration: "declared",
+            },
+          },
+        ]}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(await screen.findByText("管理薬剤師の要件不足があります")).toBeVisible();
+    expect(screen.getByText("保険薬局での勤務経験年数が要件を満たしていません")).toBeVisible();
+    expect(screen.getByText("週所定労働時間が要件を満たしていません")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "要件を評価" }));
+    await waitFor(() => expect(assessSpy).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("管理薬剤師の施設基準要件を充足しています。")).toBeVisible();
+  });
+
+  it("Issue #363 TC-02: 管理薬剤師の訂正・終了・他法人兼務申告確認ができ、corporation_viewer は閲覧専用となる", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(staffApi, "fetchAppointmentAssessment").mockResolvedValue({
+      as_of: "2026-04-01",
+      store_id: "store-1",
+      status: "compliant",
+      missing: [],
+    });
+    const correctSpy = vi.spyOn(staffApi, "correctAppointment").mockResolvedValue({
+      id: "appt-1",
+      recorded_at: "2026-04-02T09:00:00+09:00",
+      recorded_by: "admin-1",
+      data: {
+        store_id: "store-1",
+        valid_from: "2026-04-01",
+        valid_to: "2026-06-30",
+        tenure_from: "2026-04-01",
+        tenure_to: null,
+        weekly_hours: "40",
+        declaration: "confirmed",
+      },
+    });
+    const onMutated = vi.fn();
+
+    const sampleAppointments: staffApi.StaffAppointment[] = [
+      {
+        id: "appt-1",
+        recorded_at: "2026-04-01T09:00:00+09:00",
+        recorded_by: "admin-1",
+        data: {
+          store_id: "store-1",
+          valid_from: "2026-04-01",
+          valid_to: null,
+          tenure_from: "2026-04-01",
+          tenure_to: null,
+          weekly_hours: "40",
+          declaration: "declared",
+        },
+      },
+    ];
+
+    const { rerender } = render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        appointments={sampleAppointments}
+        securityOfficer={null}
+        onMutated={onMutated}
+      />,
+    );
+
+    expect(await screen.findByText("他法人兼務申告あり")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "訂正・退任・兼務確認" }));
+    await user.type(
+      screen.getByLabelText(/訂正後の終了日（退任日・任意）/, { selector: "input" }),
+      "2026-06-30",
+    );
+    await user.click(screen.getByRole("combobox", { name: "他法人兼務申告・確認" }));
+    await user.click(screen.getByRole("option", { name: "管理者確認済み" }));
+    await user.click(screen.getByRole("button", { name: "就任更新を保存" }));
+
+    await waitFor(() =>
+      expect(correctSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "appt-1",
+        expect.objectContaining({
+          store_id: "store-1",
+          valid_to: "2026-06-30",
+          declaration: "confirmed",
+        }),
+      ),
+    );
+    expect(onMutated).toHaveBeenCalled();
+
+    rerender(
+      <UserDetailTwoPane
+        mode="corporation_viewer"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        appointments={sampleAppointments}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(screen.getByText("他法人兼務申告あり")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "訂正・退任・兼務確認" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "管理薬剤師に任命" })).not.toBeInTheDocument();
+  });
 });
