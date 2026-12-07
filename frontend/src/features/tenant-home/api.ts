@@ -54,10 +54,47 @@ export const tenantStoreDetailSchema = z.object({
   pharmacy_name: z.string().optional(),
 });
 
+export const tenantCorporationSchema = z.object({
+  id: z.string(),
+  corporation_key: z.string(),
+  category: z.enum(["corporation", "individual"]),
+  name: z.string(),
+  corporate_number: z.string().nullable(),
+  address: z.string(),
+  status: z.enum(["active", "dissolved", "merged_out"]),
+  created_at: z.string(),
+  updated_at: z.string(),
+  valid_from: z.string().nullable().optional(),
+  valid_to: z.string().nullable().optional(),
+  usage_status: z.enum(["not_started", "active", "suspended"]).optional(),
+  representative_name: z.string(),
+});
+
+export const tenantCorporateRelationSchema = z.object({
+  id: z.string(),
+  source_corporation_id: z.string(),
+  source_corporation_name: z.string(),
+  target_corporation_id: z.string(),
+  target_corporation_name: z.string(),
+  relation_type: z.enum(["parent_child", "affiliate", "fc_vc"]),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  evidence: z.string(),
+  recorded_at: z.string(),
+});
+
+export const tenantCorporateRelationListSchema = z.object({
+  items: z.array(tenantCorporateRelationSchema),
+  total: z.number().int(),
+});
+
 export type StoreBusinessStatus = z.infer<typeof storeBusinessStatusSchema>;
 export type AccessibleStore = z.infer<typeof accessibleStoreSchema>;
 export type TenantStoresLanding = z.infer<typeof tenantStoresLandingSchema>;
 export type TenantStoreDetail = z.infer<typeof tenantStoreDetailSchema>;
+export type TenantCorporation = z.infer<typeof tenantCorporationSchema>;
+export type TenantCorporateRelation = z.infer<typeof tenantCorporateRelationSchema>;
+export type TenantCorporateRelationList = z.infer<typeof tenantCorporateRelationListSchema>;
 
 export const STORE_STATUS_LABELS: Record<StoreBusinessStatus, string> = {
   open: "営業中",
@@ -91,5 +128,23 @@ export function fetchTenantStoreDetail(
     params: { store_id: storeId },
     signal,
     parse: (data) => parseZodResponse(tenantStoreDetailSchema, data),
+  });
+}
+
+export function fetchTenantCorporation(signal?: AbortSignal): Promise<TenantCorporation> {
+  return authApiRequest("/api/tenant/corporation", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(tenantCorporationSchema, data),
+  });
+}
+
+export function fetchTenantCorporationRelations(
+  signal?: AbortSignal,
+): Promise<TenantCorporateRelationList> {
+  return authApiRequest("/api/tenant/corporation/relations", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(tenantCorporateRelationListSchema, data),
   });
 }

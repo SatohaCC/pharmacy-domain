@@ -1,29 +1,43 @@
 """法人 API 用ルーター。入力変換と Command / Query 委譲のみを担う。"""
 
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.corporate.contracts import (
+    CorporateRelationQueryPort,
     CorporationCommandPort,
     CorporationQueryPort,
+    ListCorporateRelationsQuery,
 )
-from app.application.foundation.errors import ApplicationValidationError
+from app.application.foundation.errors import (
+    ApplicationAuthorizationError,
+    ApplicationNotFoundError,
+    ApplicationValidationError,
+)
 from app.application.store.contracts import (
     CorporationStoreBrandItem,
     StoreBrandCommandPort,
     StoreBrandQueryPort,
 )
 from app.presentation.dependencies import (
+    get_corporate_relation_queries,
     get_corporation_commands,
     get_corporation_queries,
     get_store_brand_commands,
     get_store_brand_queries,
+    require_tenant_corporation_reader,
+    require_vendor_admin,
     require_vendor_user,
     verify_csrf_origin,
+)
+from app.presentation.dto.corporate_relations import (
+    RelationKind,
+    TenantCorporateRelationListResponse,
+    TenantCorporateRelationResponse,
 )
 from app.presentation.dto.corporations import (
     CorporationCreateRequest,
@@ -193,7 +207,7 @@ def update_corporation(
 def change_corporation_status(
     corporation_id: str,
     payload: CorporationStatusChangeRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporationCommandPort, Depends(get_corporation_commands)],
 ) -> CorporationResponse:
     """指定 ID の法人の存続状態を変更する。"""
@@ -216,7 +230,7 @@ def change_corporation_status(
 def change_corporation_usage_status(
     corporation_id: str,
     payload: CorporationUsageStatusChangeRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporationCommandPort, Depends(get_corporation_commands)],
 ) -> CorporationResponse:
     """指定 ID の法人のシステム利用状態を変更する。"""
@@ -251,7 +265,7 @@ def list_corporation_history(
 def correct_corporation_history(
     corporation_id: str,
     payload: CorporationHistoryCorrectionRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporationCommandPort, Depends(get_corporation_commands)],
 ) -> CorporationHistoryResponse:
     """指定日を含む確認済みの期間について、過去の名称・所在地・法人番号を訂正する。"""
@@ -275,7 +289,7 @@ def correct_corporation_history(
 def merge_corporation(
     corporation_id: str,
     payload: CorporationMergerRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporationCommandPort, Depends(get_corporation_commands)],
 ) -> CorporationResponse:
     """存続法人・効力日・根拠を記録して吸収合併を確定する。"""
@@ -285,3 +299,85 @@ def merge_corporation(
             to_merger_input(payload, recorded_by=principal.user_id),
         )
     )
+
+
+tenant_router = APIRouter(
+    prefix="/api/tenant/corporation",
+    tags=["tenant-corporation"],
+    dependencies=[Depends(require_tenant_corporation_reader)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+)
+
+
+def _require_tenant_id(principal: AuthPrincipal) -> str:
+    if principal.tenant_id is None:
+        raise ApplicationAuthorizationError("所属法人が必要です。", code="INSUFFICIENT_ROLE")
+    return principal.tenant_id
+
+
+@tenant_router.get("", response_model=CorporationResponse)
+def get_my_corporation(
+    principal: Annotated[AuthPrincipal, Depends(require_tenant_corporation_reader)],
+    queries: Annotated[CorporationQueryPort, Depends(get_corporation_queries)],
+) -> CorporationResponse:
+    """自法人の登録情報（閲覧専用）を取得する。"""
+    tenant_id = _require_tenant_id(principal)
+    return to_corporation_response(queries.get_corporation(tenant_id))
+
+
+@tenant_router.get(
+    "/relations",
+    response_model=TenantCorporateRelationListResponse,
+    responses={422: {"model": ErrorResponse}},
+)
+def list_my_corporation_relations(
+    principal: Annotated[AuthPrincipal, Depends(require_tenant_corporation_reader)],
+    relation_queries: Annotated[
+        CorporateRelationQueryPort, Depends(get_corporate_relation_queries)
+    ],
+    corp_queries: Annotated[CorporationQueryPort, Depends(get_corporation_queries)],
+    as_of: date | None = None,
+    relation_type: RelationKind | None = None,
+) -> TenantCorporateRelationListResponse:
+    """自法人が関わる法人間関係一覧（閲覧専用）を取得する。"""
+    tenant_id = _require_tenant_id(principal)
+    records = relation_queries.list_relations(
+        ListCorporateRelationsQuery(
+            corporation_id=tenant_id,
+            as_of=as_of,
+            relation_type=relation_type,
+        )
+    )
+    corp_names: dict[str, str] = {}
+
+    def _resolve_corp_name(corp_id: str) -> str:
+        cached = corp_names.get(corp_id)
+        if cached is not None:
+            return cached
+        try:
+            name = corp_queries.get_corporation(corp_id).name
+        except ApplicationNotFoundError:
+            name = corp_id
+        corp_names[corp_id] = name
+        return name
+
+    items = [
+        TenantCorporateRelationResponse(
+            id=record.id,
+            source_corporation_id=record.source_corporation_id,
+            source_corporation_name=_resolve_corp_name(record.source_corporation_id),
+            target_corporation_id=record.target_corporation_id,
+            target_corporation_name=_resolve_corp_name(record.target_corporation_id),
+            relation_type=cast(RelationKind, record.relation_type),
+            valid_from=record.valid_from,
+            valid_to=record.valid_to,
+            evidence=record.evidence,
+            recorded_at=record.recorded_at,
+        )
+        for record in records
+    ]
+    return TenantCorporateRelationListResponse(items=items, total=len(items))

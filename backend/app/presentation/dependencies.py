@@ -306,6 +306,7 @@ def require_role(
 
 
 require_vendor_user = require_any_role("vendor_admin", "vendor_member", scope_type="vendor")
+require_vendor_admin = require_role("vendor_admin", scope_type="vendor")
 
 
 def require_tenant_user(
@@ -313,6 +314,18 @@ def require_tenant_user(
 ) -> AuthPrincipal:
     """法人テナント所属の認証主体であることを検証する依存関数。"""
     if principal.scope_type != "tenant" or principal.tenant_id is None:
+        raise ApplicationAuthorizationError(
+            "この操作を実行する権限がありません。",
+            code="INSUFFICIENT_ROLE",
+        )
+    return principal
+
+
+def require_tenant_corporation_reader(
+    principal: Annotated[AuthPrincipal, Depends(require_tenant_user)],
+) -> AuthPrincipal:
+    """自法人情報の閲覧権限（法人管理者または法人一般者）を検証する依存関数。"""
+    if not any(role in ("tenant_admin", "tenant_viewer") for role in principal.roles):
         raise ApplicationAuthorizationError(
             "この操作を実行する権限がありません。",
             code="INSUFFICIENT_ROLE",

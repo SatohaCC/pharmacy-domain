@@ -13,7 +13,7 @@ import {
 import { Button } from "@/shared/ui/button/Button";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
-export type TenantManagementSection = "home" | "stores" | "staff";
+export type TenantManagementSection = "home" | "corporation" | "stores" | "staff";
 export type TenantAdminTier =
   | "corporation_admin"
   | "corporation_viewer"
@@ -47,12 +47,20 @@ export function TenantManagementShell({
   const isCorpScope = adminTier === "corporation_admin" || adminTier === "corporation_viewer";
   const navItems: ManagementShellNavItem[] = [];
   if (isCorpScope) {
-    navItems.push({
-      id: "home",
-      label: "管理ホーム",
-      href: "/tenant",
-      active: activeSection === "home",
-    });
+    navItems.push(
+      {
+        id: "home",
+        label: "管理ホーム",
+        href: "/tenant",
+        active: activeSection === "home",
+      },
+      {
+        id: "corporation",
+        label: "自法人情報",
+        href: "/tenant/corporation",
+        active: activeSection === "corporation",
+      },
+    );
   }
   navItems.push(
     {

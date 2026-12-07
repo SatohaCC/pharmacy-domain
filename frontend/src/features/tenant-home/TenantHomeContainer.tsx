@@ -105,6 +105,9 @@ export function TenantHomeContainer() {
         <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
           <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
           <div {...stylex.props(s.headerActions)}>
+            <Link href="/tenant/corporation" {...stylex.props(s.primaryLink)}>
+              自法人情報・関係を確認
+            </Link>
             <Link href="/tenant/manage/stores" {...stylex.props(s.primaryLink)}>
               店舗管理を開く
             </Link>

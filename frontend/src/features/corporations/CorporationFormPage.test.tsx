@@ -22,6 +22,14 @@ const vendorMember: AuthUser = {
   updated_at: "2026-11-26T00:00:00Z",
 };
 
+const vendorAdmin: AuthUser = {
+  ...vendorMember,
+  id: "admin-1",
+  email: "admin@vendor.example.com",
+  display_name: "管理 次郎",
+  roles: ["vendor_admin"],
+};
+
 const sampleCorporation: Corporation = {
   id: "corp-1",
   corporation_key: "SAKR01",
@@ -195,7 +203,7 @@ describe("CorporationFormPage", () => {
     render(
       <CorporationFormPage
         mode="edit"
-        currentUser={vendorMember}
+        currentUser={vendorAdmin}
         initialCorporation={sampleCorporation}
         isSubmitting={false}
         submitErrorMessage={null}
@@ -308,7 +316,7 @@ describe("CorporationFormPage", () => {
     const { rerender } = render(
       <CorporationFormPage
         mode="edit"
-        currentUser={vendorMember}
+        currentUser={vendorAdmin}
         initialCorporation={{ ...sampleCorporation, usage_status: "not_started" }}
         isSubmitting={false}
         submitErrorMessage={null}
@@ -343,7 +351,7 @@ describe("CorporationFormPage", () => {
     rerender(
       <CorporationFormPage
         mode="edit"
-        currentUser={vendorMember}
+        currentUser={vendorAdmin}
         initialCorporation={{ ...sampleCorporation, usage_status: "active" }}
         isSubmitting={false}
         submitErrorMessage={null}
@@ -377,7 +385,7 @@ describe("CorporationFormPage", () => {
     render(
       <CorporationFormPage
         mode="edit"
-        currentUser={vendorMember}
+        currentUser={vendorAdmin}
         initialCorporation={sampleCorporation}
         isSubmitting={false}
         submitErrorMessage={null}
@@ -475,7 +483,7 @@ describe("CorporationFormPage", () => {
     render(
       <CorporationFormPage
         mode="edit"
-        currentUser={vendorMember}
+        currentUser={vendorAdmin}
         initialCorporation={sampleCorporation}
         isSubmitting={false}
         submitErrorMessage={null}
@@ -487,5 +495,30 @@ describe("CorporationFormPage", () => {
 
     expect(screen.queryByRole("tab", { name: "ユーザー管理" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "店舗配属" })).not.toBeInTheDocument();
+  });
+
+  it("vendor_member では利用状態・解散/合併タブに権限不足の案内のみ表示され状態変更操作は表示されない", async () => {
+    const user = userEvent.setup();
+    render(
+      <CorporationFormPage
+        mode="edit"
+        currentUser={vendorMember}
+        initialCorporation={sampleCorporation}
+        isSubmitting={false}
+        submitErrorMessage={null}
+        submitUserFacingError={null}
+        onChangeUsageStatus={vi.fn()}
+        onLookupSnapshot={vi.fn()}
+        onChangeStatus={vi.fn()}
+        isLoggingOut={false}
+        onLogout={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "利用状態・解散/合併" }));
+    expect(screen.getByText("ベンダー管理者のみ操作できます")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "利用開始" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "利用停止" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "ステータスを変更" })).not.toBeInTheDocument();
   });
 });

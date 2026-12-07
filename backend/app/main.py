@@ -81,6 +81,7 @@ from app.presentation.middleware import AccessLogMiddleware, RequestIdMiddleware
 from app.presentation.routes import corporations_router, health_router
 from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
+from app.presentation.routes.corporations import tenant_router as tenant_corporation_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
 from app.presentation.routes.medication_history import router as medication_history_router
@@ -320,6 +321,7 @@ def create_app(
 
     application.include_router(health_router)
     application.include_router(corporations_router)
+    application.include_router(tenant_corporation_router)
     application.include_router(corporate_relations_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
