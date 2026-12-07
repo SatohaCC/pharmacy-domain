@@ -1141,6 +1141,9 @@ def test_fte_uses_confirmed_store_hours_and_replays_original_revision(
         assert before["contributions"] == [
             {
                 "work_id": actual.json()["id"],
+                "staff_id": person.json()["id"],
+                "staff_name": "山田 花子",
+                "qualification_kinds": [],
                 "recorded_at": actual.json()["recorded_at"],
                 "net_work_seconds": "9000.000000",
             }
@@ -1413,3 +1416,246 @@ def test_fte_allows_tenant_viewer_and_denies_store_user_and_other_tenant(
     with TestClient(app, headers=_HEADERS) as other_corp:
         assert _login(other_corp, "corp-b") == 200
         assert other_corp.post(fte_url, json=payload).status_code in (403, 404)
+
+
+def test_work_record_confirm_planned_overlap_and_fte_qualification_filter(
+    staff_db: Path,
+) -> None:
+    """勤務実績の確認専用操作・予定重複検出・FTE資格フィルタ・スタッフ別内訳を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = app.state.store_commands
+        store = stores.register_store(
+            RegisterStoreInput("集計店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        other_store = stores.register_store(
+            RegisterStoreInput("応援店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        assert _login(client, "corp-a") == 200
+
+        pharmacist = client.post(
+            "/api/tenant/staff",
+            json={**_PROFILE, "login_id": "pharm-01", "password": _PASSWORD},
+        ).json()
+        clerk = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "事務",
+                "given_name": "次郎",
+                "login_id": "clerk-01",
+                "password": _PASSWORD,
+            },
+        ).json()
+        viewer = client.post(
+            "/api/tenant/staff",
+            json={
+                **_PROFILE,
+                "login_id": "viewer-confirm",
+                "password": _PASSWORD,
+                "admin_role": "corporation_viewer",
+            },
+        ).json()
+        assert viewer["id"]
+
+        # 薬剤師に 2025-06-01 のみ有効な薬剤師資格を登録する
+        qual_res = client.post(
+            f"/api/tenant/staff/{pharmacist['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "P-1001",
+                "experience_years": "5",
+                "valid_from": "2025-01-01",
+                "valid_to": "2025-06-02",
+            },
+        )
+        assert qual_res.status_code == 201, qual_res.text
+
+        pharm_work_url = f"/api/tenant/staff/{pharmacist['id']}/work-records"
+        clerk_work_url = f"/api/tenant/staff/{clerk['id']}/work-records"
+
+        # 1. 勤務予定（planned）の同時刻重複は同一店舗・別店舗跨ぎとも 409 拒否
+        # （planned vs actual は許容）
+        planned = client.post(
+            pharm_work_url,
+            json={
+                "store_id": store,
+                "kind": "planned",
+                "span": {"start": "2025-06-01T09:00:00+09:00", "end": "2025-06-01T13:00:00+09:00"},
+            },
+        )
+        assert planned.status_code == 201
+        assert (
+            client.post(
+                pharm_work_url,
+                json={
+                    "store_id": other_store,
+                    "kind": "planned",
+                    "span": {
+                        "start": "2025-06-01T11:00:00+09:00",
+                        "end": "2025-06-01T15:00:00+09:00",
+                    },
+                },
+            ).status_code
+            == 409
+        )
+
+        # 2. 未確認の勤務実績を登録し、訂正理由なしの専用確認操作で単体・一括確認できること
+        actual_1 = client.post(
+            pharm_work_url,
+            json={
+                "store_id": store,
+                "kind": "actual",
+                "span": {"start": "2025-06-01T09:00:00+09:00", "end": "2025-06-01T13:00:00+09:00"},
+                "confirmed": False,
+            },
+        ).json()
+        actual_2 = client.post(
+            pharm_work_url,
+            json={
+                "store_id": store,
+                "kind": "actual",
+                "span": {"start": "2025-06-01T14:00:00+09:00", "end": "2025-06-01T17:00:00+09:00"},
+                "confirmed": False,
+            },
+        ).json()
+        actual_expired = client.post(
+            pharm_work_url,
+            json={
+                "store_id": store,
+                "kind": "actual",
+                "span": {"start": "2025-06-02T09:00:00+09:00", "end": "2025-06-02T13:00:00+09:00"},
+                "confirmed": False,
+            },
+        ).json()
+        clerk_actual = client.post(
+            clerk_work_url,
+            json={
+                "store_id": store,
+                "kind": "actual",
+                "span": {"start": "2025-06-01T09:00:00+09:00", "end": "2025-06-01T17:00:00+09:00"},
+                "confirmed": True,
+            },
+        ).json()
+        assert clerk_actual["data"]["confirmed"] is True
+
+        # 勤務予定への confirm は 422 拒否
+        assert client.post(f"{pharm_work_url}/{planned.json()['id']}/confirm").status_code == 422
+
+        # 単体確認（訂正理由なし）
+        confirmed_1 = client.post(f"{pharm_work_url}/{actual_1['id']}/confirm")
+        assert confirmed_1.status_code == 200, confirmed_1.text
+        assert confirmed_1.json()["data"]["confirmed"] is True
+        assert confirmed_1.json()["correction_reason"] is None
+        # 冪等再呼び出しで履歴が増えないこと
+        again_1 = client.post(f"{pharm_work_url}/{actual_1['id']}/confirm")
+        assert again_1.status_code == 200
+        assert len(client.get(f"{pharm_work_url}/{actual_1['id']}/history").json()) == 2
+
+        # 一括確認：不正 ID が混ざる場合は 404 で 1 件も更新されないこと
+        bad_bulk = client.post(
+            f"{pharm_work_url}/confirm",
+            json={"work_ids": [actual_2["id"], "non-existent-id"]},
+        )
+        assert bad_bulk.status_code == 404
+        latest_before = {item["id"]: item for item in client.get(pharm_work_url).json()}
+        assert latest_before[actual_2["id"]]["data"]["confirmed"] is False
+
+        # 正常一括確認
+        bulk_ok = client.post(
+            f"{pharm_work_url}/confirm",
+            json={"work_ids": [actual_2["id"], actual_expired["id"]]},
+        )
+        assert bulk_ok.status_code == 200, bulk_ok.text
+        assert [row["data"]["confirmed"] for row in bulk_ok.json()] == [True, True]
+
+        # 3. FTE 資格フィルタ（薬剤師のみ）と staff_id 別内訳
+        fte_url = f"/api/tenant/stores/{store}/full-time-equivalents"
+        fte_filtered = client.post(
+            fte_url,
+            json={
+                "purpose": "施設基準集計",
+                "rule_version": "example-2025-1",
+                "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-03T00:00+09:00"},
+                "denominator_hours": "4",
+                "decimal_places": 2,
+                "rounding": "half_up",
+                "qualification_kinds": ["薬剤師"],
+            },
+        )
+        assert fte_filtered.status_code == 200, fte_filtered.text
+        filtered_json = fte_filtered.json()
+        # 2025-06-01 の 4h + 3h = 7h (25200s) のみ集計（事務・資格期限切れ 06-02 は除外）
+        assert filtered_json["net_work_seconds"] == "25200.000000"
+        assert filtered_json["full_time_equivalents"] == "1.75"
+        assert [c["staff_id"] for c in filtered_json["contributions"]] == [
+            pharmacist["id"],
+            pharmacist["id"],
+        ]
+        assert filtered_json["contributions"][0]["staff_name"] == "山田 花子"
+        assert filtered_json["contributions"][0]["qualification_kinds"] == ["薬剤師"]
+
+        # フィルタなし時は事務も含む全件が返ること
+        fte_all = client.post(
+            fte_url,
+            json={
+                "purpose": "全スタッフ集計",
+                "rule_version": "example-2025-1",
+                "period": {"start": "2025-06-01T09:00+09:00", "end": "2025-06-03T00:00+09:00"},
+                "denominator_hours": "4",
+                "decimal_places": 2,
+                "rounding": "half_up",
+            },
+        )
+        assert fte_all.status_code == 200
+        assert {c["staff_id"] for c in fte_all.json()["contributions"]} == {
+            pharmacist["id"],
+            clerk["id"],
+        }
+
+        # 4. 法人一般者（tenant_viewer）は FTE 参照可・確認操作は 403 拒否
+        unconfirmed = client.post(
+            pharm_work_url,
+            json={
+                "store_id": store,
+                "kind": "actual",
+                "span": {"start": "2025-06-03T09:00:00+09:00", "end": "2025-06-03T12:00:00+09:00"},
+                "confirmed": False,
+            },
+        ).json()
+        assert _login(client, "corp-a", "viewer-confirm") == 200
+        assert (
+            client.post(
+                fte_url,
+                json={
+                    "purpose": "閲覧",
+                    "rule_version": "example-2025-1",
+                    "period": {
+                        "start": "2025-06-01T09:00+09:00",
+                        "end": "2025-06-03T00:00+09:00",
+                    },
+                    "denominator_hours": "4",
+                    "decimal_places": 2,
+                    "rounding": "half_up",
+                    "qualification_kinds": ["薬剤師"],
+                },
+            ).status_code
+            == 200
+        )
+        assert client.post(f"{pharm_work_url}/{unconfirmed['id']}/confirm").status_code == 403
+        assert (
+            client.post(
+                f"{pharm_work_url}/confirm",
+                json={"work_ids": [unconfirmed["id"]]},
+            ).status_code
+            == 403
+        )
+        assert _login(client, "corp-a") == 200
+        latest_after = {item["id"]: item for item in client.get(pharm_work_url).json()}
+        assert latest_after[unconfirmed["id"]]["data"]["confirmed"] is False
+
+        # 他テナントからは 404/403 拒否
+        assert _login(client, "corp-b") == 200
+        assert client.post(f"{pharm_work_url}/{unconfirmed['id']}/confirm").status_code in (
+            403,
+            404,
+        )
