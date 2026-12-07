@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "@/features/auth/schemas";
@@ -370,7 +370,7 @@ describe("CorporationFormPage", () => {
     expect(onChangeUsageStatus).toHaveBeenCalledWith("corp-1", "suspended");
   });
 
-  it("編集モードの履歴・状態管理パネルで合併と時点照会を実行でき、過去履歴の訂正UIは表示されない", async () => {
+  it("編集モードの履歴・状態管理パネルで合併・過去履歴訂正・時点照会を実行できる", async () => {
     const user = userEvent.setup();
     const survivingCorporation: Corporation = {
       ...sampleCorporation,
@@ -381,6 +381,7 @@ describe("CorporationFormPage", () => {
     };
     const onLookupSnapshot = vi.fn();
     const onChangeStatus = vi.fn().mockResolvedValue(true);
+    const onCorrectHistory = vi.fn().mockResolvedValue(true);
 
     render(
       <CorporationFormPage
@@ -406,6 +407,7 @@ describe("CorporationFormPage", () => {
         ]}
         onLookupSnapshot={onLookupSnapshot}
         onChangeStatus={onChangeStatus}
+        onCorrectHistory={onCorrectHistory}
         isLoggingOut={false}
         onLogout={vi.fn()}
       />,
@@ -427,8 +429,34 @@ describe("CorporationFormPage", () => {
 
     await user.click(screen.getByRole("tab", { name: "変更履歴" }));
     expect(screen.getByText(/変更者: vendor-admin-1/)).toBeInTheDocument();
-    expect(screen.queryByText("過去履歴の訂正")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "この記録を訂正" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "この記録を訂正" }));
+    const dialog = screen.getByRole("dialog", { name: "過去履歴の訂正" });
+    expect(dialog).toBeVisible();
+
+    // 根拠メモ未入力では送信されずエラー表示になる
+    await user.click(within(dialog).getByRole("button", { name: "訂正を保存" }));
+    expect(within(dialog).getByText("訂正の根拠メモを入力してください。")).toBeVisible();
+    expect(onCorrectHistory).not.toHaveBeenCalled();
+
+    const nameInput = within(dialog).getByLabelText(/^名称/);
+    await user.clear(nameInput);
+    await user.type(nameInput, "株式会社さくら薬局（訂正後）");
+    await user.type(
+      within(dialog).getByLabelText(/^訂正の根拠メモ/),
+      "履歴事項全部証明書に基づき誤記を訂正",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "訂正を保存" }));
+    expect(onCorrectHistory).toHaveBeenCalledWith("corp-1", {
+      as_of: "2026-01-01",
+      name: "株式会社さくら薬局（訂正後）",
+      representative_name: "佐藤 一郎",
+      corporate_number: "1234567890123",
+      address: "東京都新宿区1-2-3",
+      valid_from: "2026-01-01",
+      valid_to: null,
+      evidence: "履歴事項全部証明書に基づき誤記を訂正",
+    });
+
     await user.click(screen.getByText("過去時点の状態を照会"));
     await user.type(screen.getByLabelText("基準日"), "2026-06-01");
     await user.click(screen.getByRole("button", { name: "時点照会" }));
@@ -478,6 +506,7 @@ describe("CorporationFormPage", () => {
     );
     await user.click(screen.getByRole("tab", { name: "変更履歴" }));
     expect(screen.getByText("変更履歴タイムライン")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "この記録を訂正" })).not.toBeInTheDocument();
   });
   it("編集モードではユーザー管理・店舗配属タブを表示しない", () => {
     render(

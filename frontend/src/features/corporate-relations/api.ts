@@ -21,6 +21,7 @@ export function fetchCorporateRelations(
     query: {
       corporation_id: filter.corporation_id || undefined,
       as_of: filter.as_of || undefined,
+      recorded_as_of: filter.recorded_as_of || undefined,
       relation_type: filter.relation_type,
     },
     signal,

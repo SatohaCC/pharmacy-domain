@@ -115,6 +115,9 @@ export function CorporateRelationsWorkspace({
   const [endingRelationId, setEndingRelationId] = useState<string | null>(null);
   const [endValidTo, setEndValidTo] = useState("");
   const [endEvidence, setEndEvidence] = useState("");
+  const [auditRecordedAtInput, setAuditRecordedAtInput] = useState(
+    filter.recorded_as_of ? filter.recorded_as_of.slice(0, 16) : "",
+  );
 
   const corporationNameById = new Map(corporations.map((corp) => [corp.id, corp.name]));
   const corpFilterOptions: readonly SelectOption[] = [
@@ -481,6 +484,57 @@ export function CorporateRelationsWorkspace({
               }
             />
           </search>
+
+          <details {...stylex.props(s.fieldset)}>
+            <summary {...stylex.props(s.legend)}>監査用：記録時点（recorded_as_of）照会</summary>
+            <div {...stylex.props(s.formGrid)}>
+              <TextField
+                style={formFieldWidths.dateTime}
+                label="記録時点（日本時間）"
+                name="filter_recorded_as_of"
+                type="datetime-local"
+                value={auditRecordedAtInput}
+                onValueChange={setAuditRecordedAtInput}
+              />
+              <div {...stylex.props(s.actionRow)}>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="sm"
+                  onClick={() => {
+                    const raw = auditRecordedAtInput.trim();
+                    const recordedAsOf = raw
+                      ? /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)
+                        ? raw
+                        : raw.length === 16
+                          ? `${raw}:00+09:00`
+                          : `${raw}+09:00`
+                      : undefined;
+                    onFilterChange({
+                      ...filter,
+                      recorded_as_of: recordedAsOf,
+                    });
+                  }}
+                >
+                  記録時点で照会
+                </Button>
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  onClick={() => {
+                    setAuditRecordedAtInput("");
+                    onFilterChange({
+                      ...filter,
+                      recorded_as_of: undefined,
+                    });
+                  }}
+                >
+                  記録時点をクリア
+                </Button>
+              </div>
+            </div>
+          </details>
 
           {isLoadingRelations ? (
             <Spinner label="法人間関係を読み込み中…" showLabel />
