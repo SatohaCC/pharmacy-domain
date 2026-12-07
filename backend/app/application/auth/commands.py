@@ -800,8 +800,9 @@ class VendorUserCommandService:
                             "最後の有効なベンダー管理者を期限切れにできません。",
                             code="LAST_VENDOR_ADMIN_PROTECTED",
                         )
+                    was_expired = target.is_expired_at(now)
                     target.set_valid_until(input_data.valid_until, now)
-                    if target.is_expired_at(now):
+                    if was_expired or target.is_expired_at(now):
                         should_revoke_sessions = True
 
                 if should_revoke_sessions:

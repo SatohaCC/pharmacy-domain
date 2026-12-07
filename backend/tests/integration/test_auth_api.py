@@ -1556,3 +1556,88 @@ def test_vendor_user_lifecycle_management_and_protections(tmp_path: Path) -> Non
             # third 自身ではなく他管理者からの保護は 409 LAST_VENDOR_ADMIN_PROTECTED を返す
             # （なお third は既に無効化済みのためログイン不可、root-admin も無効化済み）
             assert third.get("/api/auth/me").status_code == 401
+
+
+def test_vendor_user_valid_until_extension_keeps_old_tokens_revoked(tmp_path: Path) -> None:
+    """期限切れアカウントの利用終了日を延長・解除しても、期限切れ前のトークンは復活しない。"""
+    db_path = tmp_path / "vendor_expired_extend.db"
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path), auth_cookie_secure=False))
+    csrf = {"X-Requested-With": "XMLHttpRequest"}
+
+    with TestClient(app, headers=csrf) as admin:
+        app.state.auth_commands.bootstrap_initial_vendor_admin(
+            BootstrapVendorAdminInput(
+                email="root-admin@vendor.example.com",
+                display_name="初期管理者",
+                password="VendorRootPassword123!",
+            )
+        )
+        assert (
+            admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "vendor",
+                    "email": "root-admin@vendor.example.com",
+                    "password": "VendorRootPassword123!",
+                },
+            ).status_code
+            == 200
+        )
+
+        created = admin.post(
+            "/api/vendor/users",
+            json={
+                "email": "temp-member@vendor.example.com",
+                "display_name": "期間限定社員",
+                "roles": ["vendor_member"],
+                "password": "TempMemberPass123!",
+            },
+        )
+        assert created.status_code == 201
+        member_id = created.json()["id"]
+
+        with TestClient(app, headers=csrf) as member_client:
+            assert (
+                member_client.post(
+                    "/api/auth/login",
+                    json={
+                        "scope_type": "vendor",
+                        "email": "temp-member@vendor.example.com",
+                        "password": "TempMemberPass123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                member_client.post(
+                    "/api/auth/change-password",
+                    json={
+                        "current_password": "TempMemberPass123!",
+                        "new_password": "TempMemberChanged123!",
+                    },
+                ).status_code
+                == 200
+            )
+            assert member_client.get("/api/auth/me").status_code == 200
+
+            # 日付経過で期限切れになった状態を再現（token_version は当時のまま）
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute(
+                    "UPDATE auth_users SET valid_until = '2020-01-01' WHERE id = ?",
+                    (member_id,),
+                )
+                conn.commit()
+
+            assert member_client.get("/api/auth/me").status_code == 401
+            assert member_client.post("/api/auth/refresh").status_code == 401
+
+            # 期限切れ状態から利用終了日を解除しても、旧アクセストークン・リフレッシュは拒否される
+            extended = admin.patch(
+                f"/api/vendor/users/{member_id}",
+                json={"valid_until": None},
+            )
+            assert extended.status_code == 200
+            assert extended.json()["valid_until"] is None
+            assert member_client.get("/api/auth/me").status_code == 401
+            assert member_client.post("/api/auth/refresh").status_code == 401

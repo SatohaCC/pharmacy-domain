@@ -400,9 +400,8 @@ function VendorUserRow({
       <div {...stylex.props(s.userItemHeader)}>
         <div {...stylex.props(s.userInfo)}>
           <p {...stylex.props(s.userName)}>{item.display_name}</p>
-          <p {...stylex.props(s.userEmail)}>
-            {item.email}（利用終了日: {item.valid_until ?? "無期限"}）
-          </p>
+          <p {...stylex.props(s.userEmail)}>{item.email}</p>
+          <p {...stylex.props(s.userEmail)}>利用終了日: {item.valid_until ?? "無期限"}</p>
         </div>
         <div {...stylex.props(s.userBadges)}>
           {item.roles.map((r) => (
