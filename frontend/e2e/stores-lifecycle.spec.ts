@@ -222,18 +222,20 @@ test("店舗を登録・検索し、営業状態、開設者、所在地、屋�
   expect(await response.json()).toMatchObject({ corporation_id: firstOperatorId });
   await expect(page.getByRole("heading", { name: "当日登録の薬局" })).toBeVisible();
   await page.getByRole("tab", { name: "所在地" }).click();
-  const newLocation = page.getByRole("form", { name: "所在地" });
-  await expect(newLocation.locator('input[type="date"]')).toHaveCount(0);
-  await newLocation.getByRole("textbox", { name: "住所" }).fill("東京都台東区3-1");
+  const newLocationSection = page.getByRole("region", { name: "所在地の登録" });
+  await expect(newLocationSection.getByLabel("適用開始日")).toHaveValue(todayInTokyo);
+  await newLocationSection.getByRole("textbox", { name: /^住所/ }).fill("東京都台東区3-1");
   const locationSaved = page.waitForResponse(
     (item) =>
       new URL(item.url()).pathname.endsWith("/history/updates") &&
       item.request().method() === "POST",
   );
-  await newLocation.getByRole("button", { name: "所在地を登録" }).click();
+  await newLocationSection.getByRole("button", { name: "所在地を登録" }).click();
   expect(await (await locationSaved).json()).toMatchObject({
     address: "東京都台東区3-1",
-    valid_from: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date()),
+    valid_from: todayInTokyo,
   });
-  await expect(newLocation.getByText(/現在:.*台東区3-1/)).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "所在地の移転登録" }).getByText(/現在:.*台東区3-1/),
+  ).toBeVisible();
 });
