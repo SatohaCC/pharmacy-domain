@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { SecurePasswordField } from "@/features/auth/SecurePasswordField";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { ApiError } from "../../../shared/lib/api/apiClient";
 import { formatBusinessDateInTokyo } from "../../../shared/lib/date/businessDate";
@@ -1255,11 +1256,13 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
 
         {showResetPassword && isCorpAdmin && staffId && (
           <form onSubmit={handleResetPassword} {...stylex.props(s.formRow)}>
-            <TextField
+            <SecurePasswordField
+              name="new_password"
               label="新しいパスワード"
-              type="password"
               value={newPassword}
               onValueChange={setNewPassword}
+              description="13文字以上128文字以下。設定後、対象アカウントの既存セッションは失効します。"
+              disabled={isMutating}
               required
             />
             <Button type="submit" disabled={isMutating}>

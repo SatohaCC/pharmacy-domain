@@ -691,4 +691,50 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(document.body.textContent).not.toContain("有効な保険薬剤師の資格登録が必要です");
     expect(screen.getByText("保険薬剤師資格あり")).toBeVisible();
   });
+
+  it("パスワード再設定フォームで自動生成ボタンから安全なパスワードを設定して再設定できる", async () => {
+    const user = userEvent.setup();
+    const resetSpy = vi.spyOn(staffApi, "resetStaffPassword").mockResolvedValue({
+      id: "staff-1",
+      user_id: "user-1",
+      family_name: "山田",
+      given_name: "花子",
+      contact: null,
+      active: true,
+      valid_until: null,
+    });
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="山田 花子"
+        loginId="yamada"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole={null}
+        jobTitleName="薬剤師"
+        jobTitles={[]}
+        initialStoreId="store-1"
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[]}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "パスワード再設定" }));
+    await user.click(screen.getByRole("button", { name: "安全なパスワードを自動生成" }));
+
+    const input = screen.getByLabelText(/新しいパスワード/, {
+      selector: "input",
+    }) as HTMLInputElement;
+    expect(input.value.length).toBeGreaterThanOrEqual(13);
+    const expected = input.value;
+
+    await user.click(screen.getByRole("button", { name: "再設定を実行" }));
+    await waitFor(() => expect(resetSpy).toHaveBeenCalledWith("staff-1", expected));
+  });
 });

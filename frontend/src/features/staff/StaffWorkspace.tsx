@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { SecurePasswordField } from "@/features/auth/SecurePasswordField";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
@@ -114,6 +115,7 @@ function StaffRegistrationForm({
   const [jobTitleId, setJobTitleId] = useState<string>("");
   const [selectedOps, setSelectedOps] = useState<JobTitleDefaultOperation[]>([]);
   const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
+  const [password, setPassword] = useState("");
 
   const create = useAppMutation({
     mutationFn: registerStaff,
@@ -159,15 +161,14 @@ function StaffRegistrationForm({
       ...profile(form),
       login_id: value(form, "login_id").trim(),
       email: email || null,
-      password: value(form, "password"),
+      password,
       admin_role: adminRole,
       job_title_id: jobTitleId || null,
       managed_store_ids: [],
       initial_permissions: initialPermissions,
     };
     create.mutate(body);
-    const password = target.elements.namedItem("password");
-    if (password instanceof HTMLInputElement) password.value = "";
+    setPassword("");
   }
 
   return (
@@ -192,14 +193,13 @@ function StaffRegistrationForm({
         autoComplete="off"
         maxLength={254}
       />
-      <TextField
+      <SecurePasswordField
         name="password"
         label="初期パスワード"
-        style={formFieldWidths.name}
-        type="password"
-        autoComplete="new-password"
-        maxLength={128}
-        description="設定したパスワードは既存の安全な経路で本人に渡してください。"
+        value={password}
+        onValueChange={setPassword}
+        description="13文字以上128文字以下。設定したパスワードは既存の安全な経路で本人に渡してください。"
+        disabled={create.isPending}
         required
       />
       <Select
@@ -303,6 +303,7 @@ function StaffRow({
       ["auth", "access", "audit-logs", tenantId],
     ],
   });
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
   const resetPassword = useAppMutation({
     mutationFn: (password: string) => resetStaffPassword(staff.id, password),
   });
@@ -355,9 +356,11 @@ function StaffRow({
               onSubmit={(event) => {
                 event.preventDefault();
                 const formEl = event.currentTarget;
-                const nextPassword = value(new FormData(formEl), "reset_password");
-                resetPassword.mutate(nextPassword, {
-                  onSuccess: () => formEl.reset(),
+                resetPassword.mutate(resetPasswordValue, {
+                  onSuccess: () => {
+                    setResetPasswordValue("");
+                    formEl.reset();
+                  },
                 });
               }}
             >
@@ -369,14 +372,13 @@ function StaffRow({
                   仮パスワードを再設定しました。次回ログイン時に本人の変更が必要になります。
                 </Alert>
               )}
-              <TextField
+              <SecurePasswordField
                 name="reset_password"
                 label="新しい仮パスワード"
-                type="password"
-                style={formFieldWidths.name}
-                autoComplete="new-password"
-                maxLength={128}
+                value={resetPasswordValue}
+                onValueChange={setResetPasswordValue}
                 description="13文字以上128文字以下。設定後、対象アカウントの既存セッションは失効します。"
+                disabled={busy}
                 required
               />
               <div>
