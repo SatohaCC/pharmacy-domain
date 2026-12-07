@@ -761,31 +761,82 @@ const staffRelationSchema = z.object({
 });
 export type StaffRelation = z.infer<typeof staffRelationSchema>;
 
+export type StaffContractRelationInput = {
+  kind: "contract";
+  category: string;
+  valid_from: string;
+  valid_to?: string | null;
+};
+
+export type StaffAssignmentRelationInput = {
+  kind: "assignment";
+  store_id: string;
+  category: "regular" | "support" | "intern" | "other";
+  valid_from: string;
+  valid_to?: string | null;
+};
+
+export type StaffRelationWriteInput = StaffContractRelationInput | StaffAssignmentRelationInput;
+
 /** 職員の所属・応援関係一覧を取得する。 */
-export function fetchStaffRelations(staffId: string, asOf: string, signal?: AbortSignal) {
+export function fetchStaffRelations(
+  staffId: string,
+  asOf: string,
+  signal?: AbortSignal,
+  recordedAsOf?: string,
+) {
   return authApiRequest("/api/tenant/staff/{staff_id}/relations", {
     method: "get",
     params: { staff_id: staffId },
-    query: { as_of: asOf },
+    query: { as_of: asOf, ...(recordedAsOf ? { recorded_as_of: recordedAsOf } : {}) },
     signal,
     parse: (data) => parseZodResponse(z.array(staffRelationSchema), data),
   });
 }
 
-/** 職員の所属・応援関係を登録する。 */
-export function registerStaffRelation(
-  staffId: string,
-  body: {
-    kind: "assignment";
-    store_id: string;
-    category: "regular" | "support" | "intern" | "other";
-    valid_from: string;
-    valid_to?: string | null;
-  },
-) {
+/** 職員の所属契約・店舗配属を登録する。 */
+export function registerStaffRelation(staffId: string, body: StaffRelationWriteInput) {
   return authApiRequest("/api/tenant/staff/{staff_id}/relations", {
     method: "post",
     params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(staffRelationSchema, data),
+  });
+}
+
+/** 既存の所属契約・店舗配属を訂正する。 */
+export function correctStaffRelation(
+  staffId: string,
+  relationId: string,
+  body: StaffRelationWriteInput,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/{relation_id}", {
+    method: "put",
+    params: { staff_id: staffId, relation_id: relationId },
+    body,
+    parse: (data) => parseZodResponse(staffRelationSchema, data),
+  });
+}
+
+/** 既存の所属契約・店舗配属を終了する。 */
+export function endStaffRelation(staffId: string, relationId: string, endDate: string) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/{relation_id}/end", {
+    method: "post",
+    params: { staff_id: staffId, relation_id: relationId },
+    body: { end_date: endDate },
+    parse: (data) => parseZodResponse(staffRelationSchema, data),
+  });
+}
+
+/** 旧期間を閉じて新しい所属契約・店舗配属へ切り替える。 */
+export function changeStaffRelation(
+  staffId: string,
+  relationId: string,
+  body: StaffRelationWriteInput,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/{relation_id}/change", {
+    method: "post",
+    params: { staff_id: staffId, relation_id: relationId },
     body,
     parse: (data) => parseZodResponse(staffRelationSchema, data),
   });
