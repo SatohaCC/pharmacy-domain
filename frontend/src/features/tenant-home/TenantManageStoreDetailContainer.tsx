@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { fetchAccountsAccess } from "@/features/staff/api";
+import { StoreAttendanceAndFtePanel } from "@/features/staff/StoreAttendanceAndFtePanel";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
@@ -128,6 +129,22 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
     return false;
   });
 
+  const staffOptions = (() => {
+    const source = storeUsers.length > 0 ? storeUsers : (accountsQuery.data ?? []);
+    const seen = new Set<string>();
+    const options: Array<{ staffId: string; displayName: string }> = [];
+    for (const account of source) {
+      if (!account.staff_id || seen.has(account.staff_id)) continue;
+      seen.add(account.staff_id);
+      const displayName =
+        account.family_name && account.given_name
+          ? `${account.family_name} ${account.given_name}`
+          : (account.login_id ?? account.user_id);
+      options.push({ staffId: account.staff_id, displayName });
+    }
+    return options;
+  })();
+
   const breadcrumbs =
     isCorpAdmin || isViewer
       ? [
@@ -226,6 +243,23 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
               </div>
             ),
           },
+          ...(isCorpAdmin || isViewer
+            ? [
+                {
+                  value: "attendance",
+                  label: "シフト・勤務実績・FTE",
+                  content: (
+                    <StoreAttendanceAndFtePanel
+                      key={storeId}
+                      storeId={storeId}
+                      storeName={detail.name}
+                      readOnly={isViewer}
+                      staffOptions={staffOptions}
+                    />
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
     </TenantManagementShell>
