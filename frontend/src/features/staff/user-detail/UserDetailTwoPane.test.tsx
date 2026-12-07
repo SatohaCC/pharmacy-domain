@@ -737,4 +737,252 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("button", { name: "再設定を実行" }));
     await waitFor(() => expect(resetSpy).toHaveBeenCalledWith("staff-1", expected));
   });
+
+  it("Issue #361 TC-01: 管理栄養士およびその他（自由入力）の資格種別を登録できる", async () => {
+    const user = userEvent.setup();
+    const registerSpy = vi.spyOn(staffApi, "registerStaffQualification").mockResolvedValue({
+      id: "qual-new",
+      kind: "管理栄養士",
+      identifier: "RD-1001",
+      experience_years: "2",
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-01T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="管理栄養士"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[]}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "資格・免許" }));
+    await user.click(screen.getByRole("combobox", { name: "資格種別" }));
+    await user.click(screen.getByRole("option", { name: "管理栄養士" }));
+    await user.type(screen.getByLabelText(/登録番号/), "RD-1001");
+    await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
+
+    await waitFor(() =>
+      expect(registerSpy).toHaveBeenCalledWith(
+        "staff-1",
+        expect.objectContaining({ kind: "管理栄養士", identifier: "RD-1001" }),
+      ),
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "資格種別" }));
+    await user.click(screen.getByRole("option", { name: "その他（自由入力）" }));
+    await user.type(screen.getByLabelText(/資格名（自由入力）/), "認定薬剤師");
+    await user.type(screen.getByLabelText(/登録番号/), "CERT-2002");
+    await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
+
+    await waitFor(() =>
+      expect(registerSpy).toHaveBeenCalledWith(
+        "staff-1",
+        expect.objectContaining({ kind: "認定薬剤師", identifier: "CERT-2002" }),
+      ),
+    );
+  });
+
+  it("Issue #361 TC-02: 法人・ベンダーから資格訂正ができ、corporation_viewer は閲覧専用となる", async () => {
+    const user = userEvent.setup();
+    const tenantCorrectSpy = vi.spyOn(staffApi, "correctStaffQualification").mockResolvedValue({
+      id: "qual-1",
+      kind: "認定薬剤師",
+      identifier: "CERT-9999",
+      experience_years: "5",
+      valid_from: "2026-04-01",
+      valid_to: null,
+      recorded_at: "2026-04-02T09:00:00+09:00",
+      recorded_by: "admin-1",
+    });
+    const vendorCorrectSpy = vi
+      .spyOn(staffApi, "correctVendorStaffQualification")
+      .mockResolvedValue({
+        id: "qual-1",
+        kind: "薬剤師",
+        identifier: "PH-8888",
+        experience_years: "6",
+        valid_from: "2026-04-01",
+        valid_to: null,
+        recorded_at: "2026-04-02T09:00:00+09:00",
+        recorded_by: "vendor-1",
+      });
+
+    const existingQuals: staffApi.Qualification[] = [
+      {
+        id: "qual-1",
+        kind: "認定薬剤師",
+        identifier: "CERT-1111",
+        experience_years: "4",
+        valid_from: "2026-04-01",
+        valid_to: null,
+        recorded_at: "2026-04-01T09:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+    ];
+
+    const { rerender } = render(
+      <UserDetailTwoPane
+        mode="corporation_admin"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={existingQuals}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "資格・免許" }));
+    await user.click(screen.getByRole("button", { name: "訂正" }));
+    const idInput = screen.getByLabelText(/訂正後の登録番号/, { selector: "input" });
+    await user.clear(idInput);
+    await user.type(idInput, "CERT-9999");
+    await user.click(screen.getByRole("button", { name: "訂正を保存" }));
+
+    await waitFor(() =>
+      expect(tenantCorrectSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "qual-1",
+        expect.objectContaining({ kind: "認定薬剤師", identifier: "CERT-9999" }),
+      ),
+    );
+
+    rerender(
+      <UserDetailTwoPane
+        mode="vendor"
+        corporationId="corp-1"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="admin"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={existingQuals}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "訂正" }));
+    await user.click(screen.getByRole("combobox", { name: "訂正後の資格種別" }));
+    await user.click(screen.getByRole("option", { name: "薬剤師" }));
+    await user.click(screen.getByRole("button", { name: "訂正を保存" }));
+
+    await waitFor(() =>
+      expect(vendorCorrectSpy).toHaveBeenCalledWith(
+        "corp-1",
+        "staff-1",
+        "qual-1",
+        expect.objectContaining({ kind: "薬剤師" }),
+      ),
+    );
+
+    rerender(
+      <UserDetailTwoPane
+        mode="corporation_viewer"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="viewer"
+        jobTitleName="薬剤師"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={existingQuals}
+        securityOfficer={null}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "資格・免許を登録" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "訂正" })).not.toBeInTheDocument();
+  });
+
+  it("Issue #361 TC-03: 履歴タブの監査用記録時点照会で recorded_as_of 付き資格スナップショットを取得できる", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(staffApi, "fetchStaffQualifications").mockResolvedValue([
+      {
+        id: "qual-snap",
+        kind: "栄養士",
+        identifier: "NU-777",
+        experience_years: "1",
+        valid_from: "2026-01-01",
+        valid_to: null,
+        recorded_at: "2026-02-01T10:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+    ]);
+
+    render(
+      <UserDetailTwoPane
+        mode="corporation_viewer"
+        userId="user-1"
+        staffId="staff-1"
+        fullName="鈴木 花子"
+        loginId="suzuki01"
+        email={null}
+        active={true}
+        validUntil={null}
+        corporationRole="viewer"
+        jobTitleName="栄養士"
+        initialStoreId={null}
+        targetAccess={sampleAccess}
+        availableStores={sampleStores}
+        qualifications={[]}
+        securityOfficer={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "履歴" }));
+    const asOfInput = screen.getByLabelText(/有効基準日/, { selector: "input" });
+    await user.clear(asOfInput);
+    await user.type(asOfInput, "2026-03-01");
+    await user.type(
+      screen.getByLabelText(/記録時点（任意）/, { selector: "input" }),
+      "2026-03-01T12:30",
+    );
+    await user.click(screen.getByRole("button", { name: "指定時点で照会" }));
+
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "staff-1",
+        "2026-03-01",
+        undefined,
+        "2026-03-01T12:30:00+09:00",
+      ),
+    );
+    expect(await screen.findByText("NU-777")).toBeVisible();
+  });
 });
