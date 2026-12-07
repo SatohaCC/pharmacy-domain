@@ -45,6 +45,9 @@ export const permittedStatusChanges: Record<BusinessStatus, readonly BusinessSta
 export const initialBusinessStatuses = ["preparing", "open", "closed"] as const;
 export type StoreLocation = components["schemas"]["StoreLocationResponse"];
 export type StoreBrand = components["schemas"]["StoreBrandAssignmentResponse"];
+export type StoreHistoryItem = components["schemas"]["StoreHistoryResponse"];
+export type StoreCorporationPeriod = components["schemas"]["StoreCorporationPeriodResponse"];
+export type StoreClosedViewOption = components["schemas"]["StoreClosedViewOptionView"];
 export type StoreCreateInput = components["schemas"]["StoreCreateRequest"];
 export type StoreEditAction =
   | { kind: "settings"; body: components["schemas"]["StoreSettingsRequest"] }
@@ -57,4 +60,9 @@ export type StoreEditAction =
       body: components["schemas"]["StoreLocationUpdateRequest"];
     }
   | { kind: "register-brand"; body: components["schemas"]["StoreBrandCreateRequest"] }
-  | { kind: "switch-brand"; body: components["schemas"]["StoreBrandSwitchRequest"] };
+  | { kind: "switch-brand"; body: components["schemas"]["StoreBrandSwitchRequest"] }
+  | {
+      kind: "end-brand";
+      assignmentId: string;
+      body: components["schemas"]["StoreBrandEndRequest"];
+    };

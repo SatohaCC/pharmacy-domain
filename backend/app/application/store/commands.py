@@ -229,7 +229,7 @@ class StoreCommandService:
                     )
                 if not events:
                     raise InvalidStoreUpdateError("変更する店舗設定を指定してください。")
-                uow.set_audit(_audit_metadata(None, data.recorded_by))
+                uow.set_audit(_audit_metadata(data.evidence, data.recorded_by))
                 snapshot = uow.stores.save(target, events[0], as_of_today=today)
                 for event in events[1:]:
                     snapshot = uow.stores.save(target, event, as_of_today=today)

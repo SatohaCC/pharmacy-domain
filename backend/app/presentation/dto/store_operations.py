@@ -67,6 +67,7 @@ class StoreBasicOperationsRequest(BaseModel):
     valid_from: date | None = None
     contact: StoreContactData | None = None
     schedule: StoreScheduleRequestData | None = None
+    evidence: str | None = Field(default=None, max_length=500)
 
 
 class PostingConfirmationRequest(BaseModel):

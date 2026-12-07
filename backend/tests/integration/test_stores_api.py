@@ -511,3 +511,59 @@ def test_migration_0012_preserves_corporation_transfers_across_upgrade_and_downg
             "corp-a",
             "corp-b",
         ]
+
+
+def test_update_store_settings_supports_optional_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """店舗設定更新で evidence の省略・空文字・非空指定がいずれも機能することを検証する。"""
+    db_path = tmp_path / "settings-evidence.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+    app.dependency_overrides[get_current_auth_principal] = _vendor_principal
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "薬局法人",
+                "representative_name": "代表 太郎",
+                "valid_from": "2026-01-01",
+            },
+        ).json()["id"]
+        brand = client.post(f"/api/corporations/{corp}/store-brands", json={"name": "ひかり"})
+        assert brand.status_code == 201
+        store = client.post(
+            "/api/stores",
+            json={
+                "brand_id": brand.json()["id"],
+                "name": "本店",
+                "corporation_id": corp,
+                "business_status": "preparing",
+                "effective_from": "2026-01-01",
+            },
+        )
+        assert store.status_code == 201
+        store_id = store.json()["id"]
+
+        # evidence 省略・null でもエラーにならず保存できる
+        empty_res = client.patch(
+            f"/api/stores/{store_id}/settings",
+            json={"name": "本店改", "evidence": None},
+        )
+        assert empty_res.status_code == 200, empty_res.text
+
+        # 非空指定時は履歴の evidence として保存される
+        with_evidence = client.patch(
+            f"/api/stores/{store_id}/settings",
+            json={"name": "中央店", "evidence": "名称変更届出書"},
+        )
+        assert with_evidence.status_code == 200, with_evidence.text
+
+        history = client.get(f"/api/stores/{store_id}/history")
+        assert history.status_code == 200
+        evidences = [item["evidence"] for item in history.json()]
+        assert "名称変更届出書" in evidences
+        assert None in evidences

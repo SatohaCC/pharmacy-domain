@@ -163,6 +163,7 @@ def update_store_settings(
             name=payload.name,
             business_status=payload.business_status,
             system_input_status=payload.system_input_status,
+            evidence=payload.evidence,
             recorded_by=principal.user_id,
         ),
     )

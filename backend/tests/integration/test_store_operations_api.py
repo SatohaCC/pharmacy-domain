@@ -347,3 +347,28 @@ def test_api_applies_vendor_authorization_and_csrf(
     assert client.get(f"{path}/operations").status_code == 403
     assert client.get(f"{path}/opening-hours", params={"on": "2026-06-01"}).status_code == 403
     assert client.post(f"{path}/operations/postings", json={"data": {}}).status_code == 403
+
+
+def test_basic_operations_supports_optional_evidence(
+    registered_store: tuple[FastAPI, TestClient, str, str, str],
+) -> None:
+    """基本情報一括保存で evidence の省略・非空指定がいずれも機能することを検証する。"""
+    _, client, path, _, _ = registered_store
+
+    without_evidence = client.post(
+        f"{path}/operations/basic",
+        json={"valid_from": "2026-01-01", "contact": {"phone": "03-1111-2222"}},
+    )
+    assert without_evidence.status_code == 201, without_evidence.text
+    assert without_evidence.json()[0]["evidence"] is None
+
+    with_evidence = client.post(
+        f"{path}/operations/basic",
+        json={
+            "valid_from": "2026-01-02",
+            "contact": {"phone": "03-3333-4444"},
+            "evidence": "電話回線切替案内",
+        },
+    )
+    assert with_evidence.status_code == 201, with_evidence.text
+    assert with_evidence.json()[0]["evidence"] == "電話回線切替案内"

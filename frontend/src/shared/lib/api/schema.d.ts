@@ -6889,6 +6889,7 @@ export interface components {
     StoreAccessModeLiteral: "full" | "read_only" | "denied";
     StoreBasicOperationsRequest: {
       contact?: components["schemas"]["StoreContactData-Input"] | null;
+      evidence?: string | null;
       schedule?: components["schemas"]["StoreScheduleRequestData"] | null;
       valid_from?: string | null;
     };
@@ -7167,6 +7168,7 @@ export interface components {
     };
     StoreSettingsRequest: {
       business_status?: "preparing" | "preparation_cancelled" | "open" | "suspended" | "closed" | null;
+      evidence?: string | null;
       name?: string | null;
       system_input_status?: "enabled" | "read_only" | null;
     };

@@ -47,6 +47,7 @@ class StoreSettingsRequest(BaseModel):
     name: str | None = None
     business_status: StoreBusinessStatusDto | None = None
     system_input_status: StoreSystemInputStatusDto | None = None
+    evidence: str | None = Field(default=None, max_length=500)
 
 
 class StoreBusinessStatusChangeRequest(BaseModel):

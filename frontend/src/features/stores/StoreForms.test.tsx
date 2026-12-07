@@ -70,3 +70,90 @@ test("解散済み法人では当時の営業状態と登録日を指定して�
     effective_from: "2025-02-01",
   });
 });
+
+test("店舗設定で根拠メモを任意入力でき、屋号タブから現在の屋号を終了できる", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn();
+  const { rerender } = render(
+    <StoreEditForm
+      store={{
+        id: "store-1",
+        name: "ひかり薬局",
+        corporation_id: "operator-1",
+        business_status: "open",
+        system_input_status: "enabled",
+        created_at: "2025-01-01T00:00:00Z",
+        updated_at: "2025-01-01T00:00:00Z",
+      }}
+      location={null}
+      brand={{
+        id: "brand-assign-1",
+        store_id: "store-1",
+        brand_name: "ひかり",
+        valid_from: "2025-01-01",
+        valid_to: null,
+        evidence: null,
+        recorded_at: "2025-01-01T00:00:00Z",
+        recorded_by: null,
+        catalog_brand_id: "cat-1",
+      }}
+      section="settings"
+      corporations={[{ value: "operator-1", label: "ひかり薬局開設者" }]}
+      pending={false}
+      onSave={save}
+    />,
+  );
+
+  const settingsForm = screen.getByRole("form", { name: "店舗設定" });
+  const nameInput = within(settingsForm).getByRole("textbox", { name: /^店舗名/ });
+  await user.clear(nameInput);
+  await user.type(nameInput, "ひかり薬局 本店");
+  await user.type(within(settingsForm).getByLabelText("根拠メモ（任意）"), "名称変更届");
+  await user.click(within(settingsForm).getByRole("button", { name: "店舗設定を保存" }));
+  expect(save).toHaveBeenCalledWith({
+    kind: "settings",
+    body: { name: "ひかり薬局 本店", evidence: "名称変更届" },
+  });
+
+  rerender(
+    <StoreEditForm
+      store={{
+        id: "store-1",
+        name: "ひかり薬局",
+        corporation_id: "operator-1",
+        business_status: "open",
+        system_input_status: "enabled",
+        created_at: "2025-01-01T00:00:00Z",
+        updated_at: "2025-01-01T00:00:00Z",
+      }}
+      location={null}
+      brand={{
+        id: "brand-assign-1",
+        store_id: "store-1",
+        brand_name: "ひかり",
+        valid_from: "2025-01-01",
+        valid_to: null,
+        evidence: null,
+        recorded_at: "2025-01-01T00:00:00Z",
+        recorded_by: null,
+        catalog_brand_id: "cat-1",
+      }}
+      section="brand"
+      corporations={[{ value: "operator-1", label: "ひかり薬局開設者" }]}
+      pending={false}
+      onSave={save}
+    />,
+  );
+
+  const endBrandForm = screen.getByRole("form", { name: "現在の屋号を終了" });
+  const endDateInput = within(endBrandForm).getByLabelText(/^屋号の終了日/);
+  await user.clear(endDateInput);
+  await user.type(endDateInput, "2026-05-31");
+  await user.type(within(endBrandForm).getByLabelText("根拠メモ（任意）"), "契約終了");
+  await user.click(within(endBrandForm).getByRole("button", { name: "屋号を終了" }));
+  expect(save).toHaveBeenLastCalledWith({
+    kind: "end-brand",
+    assignmentId: "brand-assign-1",
+    body: { valid_to: "2026-05-31", evidence: "契約終了" },
+  });
+});
