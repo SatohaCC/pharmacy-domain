@@ -98,7 +98,6 @@ export function resetAuthAndCorporationTables(): void {
         "                     'tenant_store_admins', 'tenant_account_job_titles',",
         "                     'tenant_job_titles')",
         "    store_tables = ('staff_work_revisions', 'staff_appointment_revisions',",
-        "                    'staff_schedule_revocations', 'staff_schedule_grants',",
         "                    'staff_qualification_revisions', 'staff_relation_revisions',",
         "                    'insurance_designation_revisions', 'facility_license_revisions',",
         "                    'store_operation_revisions', 'store_brand_catalog_links',",

@@ -241,7 +241,7 @@ def create_app(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
             application.state.staff_schedule_service = StaffScheduleService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock
             )
             application.state.staff_qualifications_service = StaffQualificationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator

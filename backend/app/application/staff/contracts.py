@@ -260,11 +260,8 @@ class StaffQualificationsPort(Protocol):
 
 
 class StaffSchedulePort(Protocol):
-    """店舗単位の営業時間権限と改訂を扱う。"""
+    """4層権限モデルに基づき店舗単位の営業時間を参照・改訂する。"""
 
-    def set_access(
-        self, actor_id: str, tenant_id: str, staff_id: str, store_id: str, *, enabled: bool
-    ) -> None: ...
     def get(
         self, actor_id: str, tenant_id: str, store_id: str, day: date | None
     ) -> StoreScheduleData | None: ...

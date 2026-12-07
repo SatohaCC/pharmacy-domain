@@ -353,10 +353,15 @@ def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
             == 200
         )
         assert (
-            client.put(
-                f"/api/tenant/staff/{admin_staff['id']}/store-schedule-access/{closing_store}"
+            client.post(
+                f"/api/tenant/access/accounts/{target_uid}/permissions/grant",
+                json={
+                    "operation": "store_settings_manage",
+                    "target_scope": "store",
+                    "store_id": closing_store,
+                },
             ).status_code
-            == 204
+            == 200
         )
         assert _login_tenant(client, "corp-a", "target-pharm") == 200
         assert (
@@ -442,9 +447,10 @@ def test_tc04_and_tc05_closed_suspended_option_constraints_and_schedule_guards(
 
         # 既存権限が変更されていないこと
         acc = client.get(f"/api/tenant/access/accounts/{target_uid}").json()
-        assert [(p["operation"], p["store_id"]) for p in acc["permissions"]] == [
-            ("medication_history_read", closed_store)
-        ]
+        assert {(p["operation"], p["store_id"]) for p in acc["permissions"]} == {
+            ("store_settings_manage", closing_store),
+            ("medication_history_read", closed_store),
+        }
 
         # target-pharm で閉店店舗閲覧は許可（read_only）、営業時間保存は拒否
         assert _login_tenant(client, "corp-a", "target-pharm") == 200

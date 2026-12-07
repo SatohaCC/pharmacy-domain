@@ -102,11 +102,23 @@ test("権限を付与されたスタッフの営業時間が保存され、変�
   });
   expect(staff.status()).toBe(201);
   const staffInfo = await staff.json();
-  const grant = await request.put(
-    `/api/tenant/staff/${staffInfo.id}/store-schedule-access/${storeId}`,
+  const storeAdmin = await request.put(
+    `/api/tenant/access/accounts/${staffInfo.user_id}/store-admins/${storeId}`,
     { headers: CSRF_HEADERS },
   );
-  expect(grant.status()).toBe(204);
+  expect(storeAdmin.status()).toBe(200);
+  const grant = await request.post(
+    `/api/tenant/access/accounts/${staffInfo.user_id}/permissions/grant`,
+    {
+      headers: CSRF_HEADERS,
+      data: {
+        operation: "store_settings_manage",
+        target_scope: "store",
+        store_id: storeId,
+      },
+    },
+  );
+  expect(grant.status()).toBe(200);
 
   await login({ ...tenantLogin, login_id: "schedule-staff" });
   const changedPw = await request.post("/api/auth/change-password", {
