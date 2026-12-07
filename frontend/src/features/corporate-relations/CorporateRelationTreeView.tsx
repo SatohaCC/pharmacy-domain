@@ -43,6 +43,7 @@ export interface CorporateRelationTreeViewProps {
   revisions: readonly CorporateRelationRevision[];
   isLoadingRevisions: boolean;
   revisionsErrorMessage: string | null;
+  canEdit?: boolean;
 }
 
 function roleBadgeStyleForDepth(depth: number) {
@@ -80,6 +81,7 @@ export function CorporateRelationTreeView({
   revisions,
   isLoadingRevisions,
   revisionsErrorMessage,
+  canEdit = true,
 }: CorporateRelationTreeViewProps) {
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -117,22 +119,26 @@ export function CorporateRelationTreeView({
           >
             {isHistoryOpen ? "改訂履歴を閉じる" : "改訂履歴"}
           </Button>
-          <Button
-            variant={isEditing ? "tonal" : "outlined"}
-            size="sm"
-            aria-describedby={labelId}
-            onClick={() => (isEditing ? onCloseEdit() : onOpenEdit(rel))}
-          >
-            {isEditing ? "訂正を閉じる" : "訂正"}
-          </Button>
-          <Button
-            variant={isEndingThis ? "tonal" : "outlined"}
-            size="sm"
-            aria-describedby={labelId}
-            onClick={() => onToggleEnd(rel)}
-          >
-            {isEndingThis ? "終了を閉じる" : "関係を終了"}
-          </Button>
+          {canEdit ? (
+            <>
+              <Button
+                variant={isEditing ? "tonal" : "outlined"}
+                size="sm"
+                aria-describedby={labelId}
+                onClick={() => (isEditing ? onCloseEdit() : onOpenEdit(rel))}
+              >
+                {isEditing ? "訂正を閉じる" : "訂正"}
+              </Button>
+              <Button
+                variant={isEndingThis ? "tonal" : "outlined"}
+                size="sm"
+                aria-describedby={labelId}
+                onClick={() => onToggleEnd(rel)}
+              >
+                {isEndingThis ? "終了を閉じる" : "関係を終了"}
+              </Button>
+            </>
+          ) : null}
         </div>
         <CorporateRelationActionPanels
           relation={rel}

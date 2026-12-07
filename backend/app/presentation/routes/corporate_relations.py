@@ -15,6 +15,7 @@ from app.application.corporate.contracts import (
 from app.presentation.dependencies import (
     get_corporate_relation_commands,
     get_corporate_relation_queries,
+    require_vendor_admin,
     require_vendor_user,
     verify_csrf_origin,
 )
@@ -58,7 +59,7 @@ _READ_ERRORS: dict[int | str, dict[str, Any]] = {
 @router.post("", status_code=status.HTTP_201_CREATED, responses=_WRITE_ERRORS)
 def register_relation(
     body: CorporateRelationCreateRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporateRelationCommandPort, Depends(get_corporate_relation_commands)],
 ) -> CorporateRelationResponse:
     """両端の法人を指定して関係を登録する。"""
@@ -103,7 +104,7 @@ def get_relation(
 def correct_relation(
     relation_id: str,
     body: CorporateRelationCorrectionRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporateRelationCommandPort, Depends(get_corporate_relation_commands)],
 ) -> CorporateRelationResponse:
     """関係の期間・根拠を訂正する。"""
@@ -119,7 +120,7 @@ def correct_relation(
 def end_relation(
     relation_id: str,
     body: CorporateRelationEndRequest,
-    principal: Annotated[AuthPrincipal, Depends(require_vendor_user)],
+    principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
     commands: Annotated[CorporateRelationCommandPort, Depends(get_corporate_relation_commands)],
 ) -> CorporateRelationResponse:
     """指定日で法人間関係の有効期間を終了する。"""

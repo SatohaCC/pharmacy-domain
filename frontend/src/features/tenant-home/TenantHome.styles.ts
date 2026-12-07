@@ -100,4 +100,32 @@ export const tenantHomeStyles = stylex.create({
     display: "grid",
     gap: "0.75rem",
   },
+  profileCard: {
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    borderRadius: tokens.cornerMedium,
+    padding: "1.25rem",
+    display: "grid",
+    gap: "1rem",
+  },
+  detailList: {
+    margin: 0,
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(14rem, 1fr))",
+    gap: "0.75rem 1.25rem",
+  },
+  detailItem: {
+    display: "grid",
+    gap: "0.2rem",
+  },
+  detailTerm: {
+    fontSize: "0.8rem",
+    color: tokens.onSurfaceVariant,
+  },
+  detailValue: {
+    margin: 0,
+    fontWeight: 500,
+    overflowWrap: "anywhere",
+  },
 });

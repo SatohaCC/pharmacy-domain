@@ -105,6 +105,7 @@ export function CorporateRelationsWorkspace({
   onLogout,
   today,
 }: CorporateRelationsWorkspaceProps) {
+  const isVendorAdmin = currentUser.roles.includes("vendor_admin");
   const [viewMode, setViewMode] = useState<"tree" | "table">("tree");
   const [editingRelationId, setEditingRelationId] = useState<string | null>(null);
   const [editValidFrom, setEditValidFrom] = useState("");
@@ -278,22 +279,26 @@ export function CorporateRelationsWorkspace({
                       >
                         {isHistoryOpen ? "改訂履歴を閉じる" : "改訂履歴"}
                       </Button>
-                      <Button
-                        variant={isEditing ? "tonal" : "outlined"}
-                        size="sm"
-                        onClick={() =>
-                          isEditing ? setEditingRelationId(null) : openEditPanel(rel)
-                        }
-                      >
-                        {isEditing ? "訂正を閉じる" : "訂正"}
-                      </Button>
-                      <Button
-                        variant={isEndingThis ? "tonal" : "outlined"}
-                        size="sm"
-                        onClick={() => toggleEndPanel(rel)}
-                      >
-                        {isEndingThis ? "終了を閉じる" : "関係を終了"}
-                      </Button>
+                      {isVendorAdmin ? (
+                        <>
+                          <Button
+                            variant={isEditing ? "tonal" : "outlined"}
+                            size="sm"
+                            onClick={() =>
+                              isEditing ? setEditingRelationId(null) : openEditPanel(rel)
+                            }
+                          >
+                            {isEditing ? "訂正を閉じる" : "訂正"}
+                          </Button>
+                          <Button
+                            variant={isEndingThis ? "tonal" : "outlined"}
+                            size="sm"
+                            onClick={() => toggleEndPanel(rel)}
+                          >
+                            {isEndingThis ? "終了を閉じる" : "関係を終了"}
+                          </Button>
+                        </>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -371,6 +376,7 @@ export function CorporateRelationsWorkspace({
             revisions={revisions}
             isLoadingRevisions={isLoadingRevisions}
             revisionsErrorMessage={revisionsErrorMessage}
+            canEdit={isVendorAdmin}
           />
         ) : null,
     },
@@ -402,10 +408,23 @@ export function CorporateRelationsWorkspace({
                 契約を階層ツリーや一覧テーブルで確認し、訂正・終了・改訂履歴の管理ができます。
               </p>
             </div>
-            <Link href="/vendor/corporations/relations/new" {...stylex.props(s.primaryLinkButton)}>
-              新規関係を登録
-            </Link>
+            {isVendorAdmin ? (
+              <Link
+                href="/vendor/corporations/relations/new"
+                {...stylex.props(s.primaryLinkButton)}
+              >
+                新規関係を登録
+              </Link>
+            ) : null}
           </div>
+
+          {!isVendorAdmin ? (
+            <Alert tone="info" title="閲覧専用">
+              <p>
+                法人間関係の登録・訂正・終了はベンダー管理者（vendor_admin）のみ実行できます。現在は閲覧と改訂履歴の確認のみ可能です。
+              </p>
+            </Alert>
+          ) : null}
 
           {notice === "created" ? (
             <Alert

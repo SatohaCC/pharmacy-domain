@@ -306,4 +306,35 @@ describe("CorporateRelationsWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "この日で終了" }));
     expect(onEndRelation).toHaveBeenCalledWith("rel-ended", "2026-12-31", "合意解除");
   });
+
+  it("vendor_member では閲覧と改訂履歴の確認のみ可能で、登録・訂正・終了操作は表示されない", async () => {
+    const user = userEvent.setup();
+    renderWorkspace({
+      currentUser: {
+        id: "member-1",
+        email: "member@vendor.example.com",
+        display_name: "運用 太郎",
+        affiliation_type: "vendor",
+        tenant_id: null,
+        roles: ["vendor_member"],
+        status: "active",
+        created_at: "2026-11-26T00:00:00Z",
+        updated_at: "2026-11-26T00:00:00Z",
+      },
+    });
+
+    expect(screen.getByText("閲覧専用")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "新規関係を登録" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "改訂履歴" }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole("button", { name: "訂正" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "関係を終了" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "一覧テーブル" }));
+    const table = screen.getByRole("table");
+    expect(
+      within(table).getAllByRole("button", { name: "改訂履歴" }).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(within(table).queryByRole("button", { name: "訂正" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("button", { name: "関係を終了" })).not.toBeInTheDocument();
+  });
 });

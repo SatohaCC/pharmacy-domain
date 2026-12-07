@@ -212,6 +212,7 @@ export function CorporationFormPage({
   backHref = "/vendor/corporations",
 }: CorporationFormPageProps) {
   const isEdit = mode === "edit";
+  const isVendorAdmin = currentUser.roles.includes("vendor_admin");
   const [category, setCategory] = useState<CorporationCategory>(
     initialCorporation?.category ?? "corporation",
   );
@@ -728,7 +729,23 @@ export function CorporationFormPage({
           {
             value: "operations",
             label: "利用状態・解散/合併",
-            content: (
+            content: !isVendorAdmin ? (
+              <div {...stylex.props(s.formStack)}>
+                <Alert tone="info" title="ベンダー管理者のみ操作できます">
+                  <p>
+                    システム利用状態の変更・解散・合併はベンダー管理者（vendor_admin）のみ実行できます。
+                  </p>
+                </Alert>
+                <div {...stylex.props(s.corpTitleRow)}>
+                  <Badge tone={statusTone(initialCorporation.status)}>
+                    存続状態: {statusLabel(initialCorporation.status)}
+                  </Badge>
+                  <Badge tone={usageStatusTone(currentUsage)}>
+                    利用: {usageStatusLabel(currentUsage)}
+                  </Badge>
+                </div>
+              </div>
+            ) : (
               <div {...stylex.props(s.formStack)}>
                 {initialCorporation.status === "active" && onChangeUsageStatus ? (
                   <div {...stylex.props(s.editPanel)}>

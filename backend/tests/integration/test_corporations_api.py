@@ -551,3 +551,251 @@ def test_change_usage_status_records_history_and_recorded_by(
             ).status_code
             == 404
         )
+
+
+def test_vendor_member_cannot_execute_high_risk_corporate_mutations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-12-1 / TC-01: vendor_member は重要書き込み操作で 403 拒否され状態が変わらない。"""
+    db_path = tmp_path / "corp_vendor_rbac.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+
+    current_role: dict[str, tuple[str, ...]] = {"roles": ("vendor_admin",)}
+
+    def _principal() -> AuthPrincipal:
+        return AuthPrincipal(
+            user_id="vendor-user-1",
+            email="user@vendor.example.com",
+            display_name="ベンダー担当者",
+            scope_type="vendor",
+            tenant_id=None,
+            roles=current_role["roles"],  # type: ignore[arg-type]
+        )
+
+    app.dependency_overrides[get_current_auth_principal] = _principal
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp_a = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "A薬局株式会社",
+                "representative_name": "代表A",
+                "valid_from": "2026-01-01",
+                "usage_status": "not_started",
+            },
+        ).json()["id"]
+        corp_b = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "B薬局株式会社",
+                "representative_name": "代表B",
+                "valid_from": "2026-01-01",
+                "usage_status": "not_started",
+            },
+        ).json()["id"]
+        rel_res = client.post(
+            "/api/corporate-relations",
+            json={
+                "source_corporation_id": corp_a,
+                "target_corporation_id": corp_b,
+                "relation_type": "parent_child",
+                "valid_from": "2026-01-01",
+                "evidence": "初期契約書",
+            },
+        )
+        assert rel_res.status_code == 201
+        rel_id = rel_res.json()["id"]
+
+        # vendor_member へ切り替え
+        current_role["roles"] = ("vendor_member",)
+
+        # 通常の基本情報更新は実行可能
+        basic_patch = client.patch(
+            f"/api/corporations/{corp_a}",
+            json={"address": "東京都港区1-1"},
+        )
+        assert basic_patch.status_code == 200
+
+        # 重要操作はすべて 403 VENDOR_ADMIN_REQUIRED
+        forbidden_calls = [
+            client.patch(
+                f"/api/corporations/{corp_a}/status",
+                json={
+                    "status": "dissolved",
+                    "effective_date": "2026-06-01",
+                    "evidence": "解散登記",
+                },
+            ),
+            client.patch(
+                f"/api/corporations/{corp_a}/usage-status",
+                json={"usage_status": "active"},
+            ),
+            client.patch(
+                f"/api/corporations/{corp_a}/history",
+                json={"as_of": "2026-01-15", "evidence": "訂正", "name": "改名薬局"},
+            ),
+            client.post(
+                f"/api/corporations/{corp_a}/merge",
+                json={
+                    "surviving_corporation_id": corp_b,
+                    "effective_date": "2026-06-01",
+                    "evidence": "合併契約",
+                },
+            ),
+            client.post(
+                "/api/corporate-relations",
+                json={
+                    "source_corporation_id": corp_a,
+                    "target_corporation_id": corp_b,
+                    "relation_type": "affiliate",
+                    "valid_from": "2026-02-01",
+                    "evidence": "提携",
+                },
+            ),
+            client.patch(
+                f"/api/corporate-relations/{rel_id}",
+                json={"evidence": "無権限訂正"},
+            ),
+            client.post(
+                f"/api/corporate-relations/{rel_id}/end",
+                json={"valid_to": "2026-12-31", "evidence": "無権限終了"},
+            ),
+        ]
+        for res in forbidden_calls:
+            assert res.status_code == 403
+            assert res.json()["code"] == "VENDOR_ADMIN_REQUIRED"
+
+        # 状態が不変であることを検証
+        corp_state = client.get(f"/api/corporations/{corp_a}").json()
+        assert corp_state["name"] == "A薬局株式会社"
+        assert corp_state["status"] == "active"
+        assert corp_state["usage_status"] == "not_started"
+        rels = client.get("/api/corporate-relations").json()
+        assert rels["total"] == 1
+        assert rels["items"][0]["evidence"] == "初期契約書"
+        assert rels["items"][0]["valid_to"] is None
+
+
+def test_tenant_self_corporation_and_relations_endpoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-12-2 / TC-02: 法人管理者・法人一般者のみ自法人情報と自法人関係を取得できる。"""
+    db_path = tmp_path / "corp_tenant_self.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    prepare_head_sqlite_db(db_path)
+    app = create_app(Settings(database_path=str(db_path)))
+
+    principal_box: dict[str, AuthPrincipal] = {
+        "current": _vendor_principal(),
+    }
+    app.dependency_overrides[get_current_auth_principal] = lambda: principal_box["current"]
+
+    with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:
+        corp_a = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "自法人さくら薬局",
+                "representative_name": "さくら代表",
+                "address": "東京都渋谷区1-1",
+                "usage_status": "active",
+            },
+        ).json()["id"]
+        corp_b = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "親法人グループ本社",
+                "representative_name": "本社代表",
+                "usage_status": "active",
+            },
+        ).json()["id"]
+        corp_c = client.post(
+            "/api/corporations",
+            json={
+                "category": "corporation",
+                "name": "無関係な他社薬局",
+                "representative_name": "他社代表",
+                "usage_status": "active",
+            },
+        ).json()["id"]
+
+        # corp_b -> corp_a (自法人が関わる関係) と corp_b -> corp_c (他社間のみの関係)
+        assert (
+            client.post(
+                "/api/corporate-relations",
+                json={
+                    "source_corporation_id": corp_b,
+                    "target_corporation_id": corp_a,
+                    "relation_type": "parent_child",
+                    "valid_from": "2026-01-01",
+                    "evidence": "グループ資本契約",
+                },
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/corporate-relations",
+                json={
+                    "source_corporation_id": corp_b,
+                    "target_corporation_id": corp_c,
+                    "relation_type": "affiliate",
+                    "valid_from": "2026-01-01",
+                    "evidence": "他社提携",
+                },
+            ).status_code
+            == 201
+        )
+
+        # ベンダーユーザーはテナント専用APIを呼べない (403)
+        assert client.get("/api/tenant/corporation").status_code == 403
+        assert client.get("/api/tenant/corporation/relations").status_code == 403
+
+        # 法人管理者・法人一般者は自法人と自法人関係のみ取得できる
+        for role in ("tenant_admin", "tenant_viewer"):
+            principal_box["current"] = AuthPrincipal(
+                user_id=f"user-{role}",
+                email=None,
+                display_name="法人ユーザー",
+                scope_type="tenant",
+                tenant_id=corp_a,
+                roles=(role,),  # type: ignore[arg-type]
+                login_id=f"{role}-01",
+            )
+            corp_res = client.get("/api/tenant/corporation")
+            assert corp_res.status_code == 200
+            assert corp_res.json()["id"] == corp_a
+            assert corp_res.json()["name"] == "自法人さくら薬局"
+
+            rel_res = client.get("/api/tenant/corporation/relations")
+            assert rel_res.status_code == 200
+            rel_body = rel_res.json()
+            assert rel_body["total"] == 1
+            item = rel_body["items"][0]
+            assert item["source_corporation_id"] == corp_b
+            assert item["source_corporation_name"] == "親法人グループ本社"
+            assert item["target_corporation_id"] == corp_a
+            assert item["target_corporation_name"] == "自法人さくら薬局"
+            assert "recorded_by" not in item
+
+            # 他法人・ベンダー用エンドポイントは 403
+            assert client.get(f"/api/corporations/{corp_b}").status_code == 403
+            assert client.get("/api/corporate-relations").status_code == 403
+
+        # 店舗一般者・店舗管理者（tenant_admin/tenant_viewer なし）は 403
+        principal_box["current"] = AuthPrincipal(
+            user_id="store-user-1",
+            email=None,
+            display_name="店舗スタッフ",
+            scope_type="tenant",
+            tenant_id=corp_a,
+            roles=(),
+            login_id="staff-01",
+        )
+        assert client.get("/api/tenant/corporation").status_code == 403
+        assert client.get("/api/tenant/corporation/relations").status_code == 403

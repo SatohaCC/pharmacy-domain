@@ -66,3 +66,25 @@ class CorporateRelationListResponse(BaseModel):
 
     items: list[CorporateRelationResponse]
     total: int
+
+
+class TenantCorporateRelationResponse(BaseModel):
+    """法人テナント向け自法人関連の法人間関係（閲覧専用）。"""
+
+    id: str
+    source_corporation_id: str
+    source_corporation_name: str
+    target_corporation_id: str
+    target_corporation_name: str
+    relation_type: RelationKind
+    valid_from: date
+    valid_to: date | None
+    evidence: str
+    recorded_at: AwareDatetime
+
+
+class TenantCorporateRelationListResponse(BaseModel):
+    """法人テナント向け自法人関連の法人間関係一覧。"""
+
+    items: list[TenantCorporateRelationResponse]
+    total: int

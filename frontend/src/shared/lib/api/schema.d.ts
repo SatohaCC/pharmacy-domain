@@ -3119,6 +3119,69 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/corporation": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["CorporationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/corporation/relations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          relation_type?: "parent_child" | "affiliate" | "fc_vc" | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenantCorporateRelationListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/settings/corporation": {
     get: {
       responses: {
@@ -7138,6 +7201,22 @@ export interface components {
       staff_id: string | null;
       user_id: string;
       valid_until?: string | null;
+    };
+    TenantCorporateRelationListResponse: {
+      items: Array<components["schemas"]["TenantCorporateRelationResponse"]>;
+      total: number;
+    };
+    TenantCorporateRelationResponse: {
+      evidence: string;
+      id: string;
+      recorded_at: string;
+      relation_type: "parent_child" | "affiliate" | "fc_vc";
+      source_corporation_id: string;
+      source_corporation_name: string;
+      target_corporation_id: string;
+      target_corporation_name: string;
+      valid_from: string;
+      valid_to: string | null;
     };
     TenantOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage";
     TenantStoreDetailView: {
