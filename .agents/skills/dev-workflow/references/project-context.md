@@ -35,7 +35,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - 既存 PR 本文を更新する際、`gh pr edit` が GraphQL エラー（旧 Projects `projectCards` 廃止等）で失敗する場合は REST API（`gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`）で更新し、コマンド成功と本文反映を確認する（`gh issue view` が同様の GraphQL エラーを出す場合も `gh api repos/<owner>/<repo>/issues/<number>` を用いる）。
 - `gh issue create --body-file` や `gh pr create --body-file`、REST API 更新で使う一時本文ファイルは、リポジトリ作業ツリー外（スクラッチディレクトリ等）に作成し、`pnpm check:paths` 違反や未追跡ファイル混入を防ぐ。
 - Stacked PR の先行ブランチに修正が入った場合は、force-push を避け、先行ブランチを後続ブランチにマージして同期する。後続 PR のベースに対する差分が担当範囲だけであることを確認し、影響する検証を再実行してから後続ブランチを push する。
-- PR 作成後に対象 Issue・ベース・差分を確認する。PR 作成後と PR ブランチへの追加 push 後は、そのコミットの CI を `gh pr checks <番号> --watch` などで確認する。失敗または実行待ちのチェックがあれば、対応が必要なものと結果を記録する。
+- PR 作成後に対象 Issue・ベース・差分を確認する。PR 作成後と PR ブランチへの追加 push 後は、そのコミットの CI を `gh pr checks <番号> --watch` などで確認する（作成・push 直後はワークフロー登録前で `no checks reported` になることがあるため、数秒待ってから実行する）。失敗または実行待ちのチェックがあれば、対応が必要なものと結果を記録する。
 - PR 作成後や追加 push 後の確認では、CI 監視（`gh pr checks <番号> --watch`）が完了した**直後**にも `gh api repos/<owner>/<repo>/pulls/<number>/comments` および `reviews` を実行し、CI 実行中に到着した自動レビュー（Codex 等）を含む未対応の指摘がないかを確認してから完了報告する。
 - **Stacked PR の順次マージ手順**:
   - 先行 PR と後続 PR を順にマージするときは、必ず既定ブランチ（`main`）をベースとする PR に切り替えてからマージする（旧作業ブランチ向けのままマージしない）。
