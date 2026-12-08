@@ -26,6 +26,14 @@
 
 - 権限や条件で `enabled: false` にしている `useAppQuery` に対して更新後に手動 `refetch()` を呼ぶ場合は、必ず同一の権限・条件ガードの内側で実行する（TanStack Query の手動 `refetch()` は `enabled: false` を無視して通信するため）。
 - 隣接コンポーネントや `keepMounted: true` タブ内で登録・更新操作を行う場合、関連する一覧クエリの再取得（`refetch` / 通知コールバック）を必ず接続し、操作直後に最新状態が反映されるようにする。
+- 編集フォームやローカル展開キャッシュ（訂正履歴の展開状態等）を持つコンポーネントでは、対象切替だけでなく同一 ID の訂正・更新後にも状態が最新化・リセットされるよう複合リビジョンキー（例: `` `${item.id}-${item.recorded_at}` ``）を付与する。兄弟要素に同じ ID をキー指定すると衝突するため、役割ごとの接頭辞（例: `assign-${id}` / `managing-${id}`）を付ける。
+- 既存レコードの訂正（`PUT` / `PATCH`）フォームでは、画面上に編集欄を持たない項目（例: 勤務実績の `breaks`、管理薬剤師の `tenure_to`）を空配列・`null` で上書きせず元の値を保持して送信する。また、前提条件の変更時やダイアログ再オープン時には、前回の mutation エラーや派生評価結果（`assessment` 等）を必ずリセットする。
+
+## 6. API スキーマ・入力変換の契約
+
+- `schema.d.ts` に合わせて Zod スキーマの nullable / optional を厳密に一致させる（必須 nullable `string | null` は `.nullable()`、任意 nullable `string | null | undefined` は `.nullable().optional()` / `.nullish()`）。列挙型（例: `StoreAccessModeLiteral`）は実装前に `schema.d.ts` の定義を確認する。
+- Backend の `normalize_evidence` は `None`（省略・`null`）を許容する一方、空文字や空白のみの文字列（`""` / `"  "`）を 422 エラーとする。任意の `evidence`（根拠メモ）入力が空欄の場合は、キーを省略（`...(ev ? { evidence: ev } : {})`）するか `null` / `undefined` を送信する。
+- `datetime-local` 入力を Backend の `AwareDatetime` へ変換する際は、分まで（`YYYY-MM-DDTHH:mm`、16 文字）だけでなく秒付き（`YYYY-MM-DDTHH:mm:ss`、19 文字）でも動作するよう、末尾にタイムゾーン（`/(?:Z|[+-]\d{2}:\d{2})$/i`）がない場合に `+09:00` を補う。逆に API の ISO 日時を `datetime-local` 初期値へ変換する際は `Asia/Tokyo` 基準へ変換する。
 
 ## 入力欄のサイズ
 
