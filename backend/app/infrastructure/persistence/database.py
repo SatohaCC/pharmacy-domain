@@ -54,13 +54,19 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "care_settings_revisions",
     }
 )
+_SQL_COMMENT_OR_STRING_RE = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
 _APPEND_ONLY_MUTATION_RE = re.compile(
-    r"^(?:\s|--[^\n]*\n|/\*[\s\S]*?\*/)*"
-    r"(?:UPDATE|DELETE\s+FROM)\s+"
+    r"\b(?:UPDATE|DELETE\s+FROM)\s+"
     r"(?:[\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?\.)?"
     r"[\"`\[]?([A-Za-z_][A-Za-z0-9_]*)[\"`\]]?",
     re.IGNORECASE,
 )
+
+
+def _strip_sql_literals_and_comments(statement: str) -> str:
+    """SQL コメントと単一引用符リテラルを空白へ置換し誤検知・回避を防ぐ。"""
+    return _SQL_COMMENT_OR_STRING_RE.sub(" ", statement)
+
 
 metadata = MetaData()
 
@@ -925,8 +931,8 @@ def _attach_append_only_guard(engine: Engine) -> Engine:
     ) -> None:
         if connection.get_execution_options().get("allow_append_only_mutation"):
             return
-        match = _APPEND_ONLY_MUTATION_RE.match(statement)
-        if match is not None:
+        sanitized = _strip_sql_literals_and_comments(statement)
+        for match in _APPEND_ONLY_MUTATION_RE.finditer(sanitized):
             table_name = match.group(1).lower()
             if table_name in APPEND_ONLY_TABLES:
                 raise RuntimeError(

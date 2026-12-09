@@ -43,3 +43,52 @@ def test_migration_connection_allows_append_only_mutation_for_alembic(tmp_path: 
             connection.execute(text("DELETE FROM corporation_history"))
     finally:
         engine.dispose()
+
+
+def test_append_only_guard_blocks_cte_mutations_and_allows_literals(tmp_path: Path) -> None:
+    """CTE 経由の UPDATE / DELETE は遮断され、文字列リテラル内の類似語句は許可されること。"""
+    db_path = prepare_head_sqlite_db(tmp_path / "append_only_cte.db")
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, address, status, "
+                    "created_at, updated_at) "
+                    "VALUES ('corp-1', 'corp-key-1', 'corporation', 'テスト法人', '東京都', "
+                    "'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO corporation_history "
+                    "(sequence, corporation_id, valid_from, name, address, status, "
+                    "recorded_at, kind, evidence) "
+                    "VALUES (1, 'corp-1', '2026-01-01', 'テスト法人', '東京都', "
+                    "'active', '2026-01-01T00:00:00Z', 'established', 'initial')"
+                )
+            )
+
+            with pytest.raises(RuntimeError, match="追記専用テーブル 'corporation_history'"):
+                connection.execute(
+                    text(
+                        "WITH target AS (SELECT 1) "
+                        "UPDATE corporation_history SET evidence = 'tamper'"
+                    )
+                )
+
+            with pytest.raises(RuntimeError, match="追記専用テーブル 'corporation_history'"):
+                connection.execute(
+                    text("WITH target AS (SELECT 1) DELETE FROM corporation_history")
+                )
+
+            rows = connection.execute(text("SELECT count(*) FROM corporation_history")).scalar_one()
+            assert rows == 1
+
+            literal_result = connection.execute(
+                text("SELECT 'DELETE FROM corporation_history'")
+            ).scalar_one()
+            assert literal_result == "DELETE FROM corporation_history"
+    finally:
+        engine.dispose()
