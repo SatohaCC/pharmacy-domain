@@ -938,6 +938,24 @@ url = "https://files.pythonhosted.org/packages/23/86/201fb9180290373b7fdff18e8d6
 [packages.wheels.hashes]
 sha256 = "fabc60720d1e4a36bbe8aaf1c32024f04c6674991313f5acaca5eeadb564c600"
 
+[[packages]]
+name = "z3-solver"
+version = "5.5.0.0"
+
+[[packages.wheels]]
+name = "z3_solver-5.5.0.0-py3-none-manylinux_2_27_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/7e/46/fae38234604627a175c91baa0a02bcb4c42786e33102a0f83cd3604e5965/z3_solver-5.5.0.0-py3-none-manylinux_2_27_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060"
+
+[[packages.wheels]]
+name = "z3_solver-5.5.0.0-py3-none-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/f5/f1/400b4895ed28085025af6b2031216af6430fa04755d5b0d008f8e9b1d5ba/z3_solver-5.5.0.0-py3-none-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "da263914d924fae7893d4c85a6fcecfe5fd114a6db44919d38ed7b7ff7efef5c"
+
 [tool.pnpm]
 requirements = [
     "alembic>=1.16,<2",
@@ -961,6 +979,7 @@ requirements = [
     "sqlalchemy>=2.0.44,<3",
     "uvicorn[standard]>=0.32.0",
     "vulture>=2.14",
+    "z3-solver>=4.13",
 ]
 platforms = [
     "win32-x64",
