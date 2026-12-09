@@ -19,8 +19,8 @@
 
 ## 4. ファイル構成と StyleX 分離
 
-- 共有部品は 1 部品 1 ディレクトリに `<Name>.tsx` / `<Name>.styles.ts` / `<Name>.stories.tsx` / `<Name>.test.tsx` を揃える（`stylex.create` 分離と `*.stylex.ts` 相対パスは `pnpm check` で強制）。
-- 色・角丸などは `shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生のカラーコードを直書きしない。画面では既存 `@/shared/ui` を優先し、UI SDK 選定や StyleX 診断は [フロントエンド作業の資料](frontend.md) を参照する。
+- 共有部品の 1 部品 1 ディレクトリ構成（`.tsx` / `.styles.ts` / `.stories.tsx` / `.test.tsx`）、`stylex.create` の分離、`*.stylex.ts` の相対パス、生カラーコード直書き禁止は `pnpm check`（`biome.json` / `check-source-boundaries.mts`）で機械強制する。
+- 設計・実装時は `shared/styles/tokens.stylex.ts` のセマンティックトークン選定、既存 `@/shared/ui` の再利用可否、UI SDK 選定と StyleX 診断（[フロントエンド作業の資料](frontend.md)）の判断に集中する。
 
 ## 5. データ取得・更新時の同期契約
 
