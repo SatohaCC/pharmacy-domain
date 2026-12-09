@@ -25,7 +25,7 @@
 - **コンテキスト間参照**: 他コンテキストの `domain` からは所有元の公開 ID（`identifiers.py`、例: `store` → `app.domain.corporate.identifiers.CorporationId`）のみ直接参照可とし、エンティティ・リポジトリ・VO 等への直接依存は禁止する。別概念として切り離す場合（例: `auth` の `TenantId`）のみ自コンテキスト固有の ID 型を定義し、データ照会・連携は Application 層 Port を介して行う。
 - **時刻・ID 生成**: `app/domain/**`・`app/application/**` では `datetime.now` / `date.today` / `uuid.uuid4` を直接呼ばず、`Clock` / `IdGenerator` Port または明示引数を使う（Ruff `TID251` 準拠）。
 - **監査メタデータの分離**: 根拠メモ（`evidence`）や記録者（`recorded_by`）などの横断的な監査メタデータは、ドメイン不変条件が直接依存しない限り `app/domain/`（Entity・イベント・改訂・スナップショット・`*Evidence` Primitive）に持たせない。書き込み時は Application の `AuditMetadata` を `UnitOfWork.set_audit(...)` 経由で Infrastructure の `AuditContext` へ渡して履歴テーブルへ透過的に記録し、読み取り時は `AuditedAggregate`（UTC 正規化した `recorded_at` で照合）経由で復元する。
-- **Alembic マイグレーション（SQLite `batch_alter_table` と往復検証）**: SQLite で `recreate="always"` と `table_args` により `CheckConstraint` を再付与・復元する `downgrade()` では、ブロック終了時（`__exit__`）に新制約で全行コピーが走るため、カラム追加と既存行のバックフィル `UPDATE` を `batch_alter_table` の**前**に実行する。スキーマ・制約変更を含むマイグレーションは `test_auth_migration.py` で制約対象データ入りの往復（`upgrade` → `downgrade` → `head`）を検証する。
+- **Alembic マイグレーション（SQLite `batch_alter_table` と往復検証）**: SQLite で `recreate="always"` と `table_args` により `CheckConstraint` を再付与・復元する `downgrade()` では、ブロック終了時（`__exit__`）に新制約で全行コピーが走るため、カラム追加と既存行のバックフィル `UPDATE` を `batch_alter_table` の**前**に実行する。スキーマ・制約変更を含むマイグレーションは `test_auth_migration.py` で制約対象データ入りの往復（`upgrade` → `downgrade` → `head`）を検証する。PostgreSQL 分岐の `downgrade()` で後続リビジョンにより置換・削除され得る CHECK 制約を外す場合は、`DROP CONSTRAINT IF EXISTS` で冪等化する。
 - **初期マスタデータの冪等シード**: 初期状態で存在すべき標準マスタデータ（例: ベンダーデフォルト職種など）は、Alembic マイグレーションの `bulk_insert` のみに依存すると既存 DB・別 DB・`create_all` 環境で空のままになることがある。Application 層の初回取得時にも 0 件であれば冪等に標準テンプレートを投入する。
 
 ## 4. テスト配置
