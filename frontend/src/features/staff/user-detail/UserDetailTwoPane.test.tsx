@@ -1,22 +1,61 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
-import * as staffApi from "../api";
+import type { Qualification, StaffAppointment, StaffRelation, TenantAccountAccess } from "../api";
 import { TenantUserDetailContainer } from "../TenantUserDetailContainer";
 import { UserDetailTwoPane } from "./UserDetailTwoPane";
 
-let currentSearch = "";
+const navState = vi.hoisted(() => ({ search: "" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: vi.fn(),
     push: vi.fn(),
   }),
-  useSearchParams: () => new URLSearchParams(currentSearch),
+  useSearchParams: () => new URLSearchParams(navState.search),
 }));
 
-const sampleAccess: staffApi.TenantAccountAccess = {
+type RecordedRequest = {
+  method: string;
+  pathname: string;
+  searchParams: URLSearchParams;
+  body: Record<string, unknown> | null;
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function stubFetch(
+  handler: (req: RecordedRequest) => Response | Promise<Response>,
+): RecordedRequest[] {
+  const requests: RecordedRequest[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const rawUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(rawUrl, "http://localhost");
+    const method = (init?.method ?? "GET").toUpperCase();
+    const body =
+      typeof init?.body === "string" && init.body.trim()
+        ? (JSON.parse(init.body) as Record<string, unknown>)
+        : null;
+    const req: RecordedRequest = {
+      method,
+      pathname: url.pathname,
+      searchParams: url.searchParams,
+      body,
+    };
+    requests.push(req);
+    return handler(req);
+  });
+  return requests;
+}
+
+const sampleAccess: TenantAccountAccess = {
   user_id: "user-1",
   staff_id: "staff-1",
   login_id: "suzuki01",
@@ -68,10 +107,14 @@ const sampleStores = [
 ];
 
 describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21）", () => {
+  beforeEach(() => {
+    navState.search = "";
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    currentSearch = "";
+    navState.search = "";
   });
 
   it("TC-18: 検索導線（initialStoreId=null）では未選択状態で開き、左ペインの店舗クリックで右ペインが切り替わる", async () => {
@@ -105,7 +148,12 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("TC-19: 店舗導線（initialStoreId 指定）では対象店舗が初期選択され、店舗権限の同期保存を実行できる", async () => {
     const user = userEvent.setup();
-    const syncSpy = vi.spyOn(staffApi, "syncAccountPermissions").mockResolvedValue(sampleAccess);
+    const requests = stubFetch((req) => {
+      if (req.pathname === "/api/tenant/access/accounts/user-1/permissions/sync") {
+        return jsonResponse(sampleAccess);
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
+    });
 
     render(
       <UserDetailTwoPane
@@ -140,7 +188,8 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(screen.getByText("（store-2）")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
-    expect(syncSpy).toHaveBeenCalledWith("user-1", {
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.body).toEqual({
       scope_store_id: "store-2",
       permissions: [
         {
@@ -157,23 +206,31 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("TC-20: 資格未登録時は資格・免許タブへの誘導を表示し、管理薬剤師任命で店舗管理者同時付与と要件警告を表示する", async () => {
     const user = userEvent.setup();
-    const appointSpy = vi.spyOn(staffApi, "registerAppointment").mockResolvedValue({
-      id: "appt-1",
-      data: {
-        store_id: "store-2",
-        valid_from: "2026-05-01",
-        valid_to: null,
-        tenure_from: "2026-05-01",
-        tenure_to: null,
-        weekly_hours: "40",
-        declaration: null,
-        grant_store_admin: true,
-      },
-      recorded_at: "2026-05-01T00:00:00Z",
-      recorded_by: "admin-1",
-      requirement_warnings: ["pharmacy_experience"],
-      requirement_warning_messages: ["実務経験年数要件（3年以上）を満たしていません。"],
-      store_admin_granted: true,
+    const requests = stubFetch((req) => {
+      if (req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/appointments") {
+        return jsonResponse(
+          {
+            id: "appt-1",
+            data: {
+              store_id: "store-2",
+              valid_from: "2026-05-01",
+              valid_to: null,
+              tenure_from: "2025-05-01",
+              tenure_to: null,
+              weekly_hours: "40",
+              declaration: "unreported",
+              grant_store_admin: true,
+            },
+            recorded_at: "2026-05-01T00:00:00Z",
+            recorded_by: "admin-1",
+            requirement_warnings: ["pharmacy_experience"],
+            requirement_warning_messages: ["実務経験年数要件（3年以上）を満たしていません。"],
+            store_admin_granted: true,
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     render(
@@ -199,13 +256,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(openQualButtons.length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole("button", { name: "管理薬剤師に任命" }));
-    expect(appointSpy).toHaveBeenCalledWith(
-      "staff-1",
-      expect.objectContaining({
-        store_id: "store-2",
-        grant_store_admin: true,
-      }),
-    );
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.body).toMatchObject({
+      store_id: "store-2",
+      grant_store_admin: true,
+    });
     expect(
       await screen.findByText("要件警告: 実務経験年数要件（3年以上）を満たしていません。"),
     ).toBeInTheDocument();
@@ -216,7 +271,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("TC-21: 店舗管理者は管理対象外店舗が閲覧のみとなり、法人専用APIを呼ばない", async () => {
     const user = userEvent.setup();
-    currentSearch = "from=store&storeId=store-1&storeName=%E6%B8%8B%E8%B0%B7%E6%9C%AC%E5%BA%97";
+    navState.search = "from=store&storeId=store-1&storeName=%E6%B8%8B%E8%B0%B7%E6%9C%AC%E5%BA%97";
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -287,7 +342,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
   });
 
   it("法人管理者モードでは資格・任命・所属一覧を業務基準日 as_of 付きで取得する", async () => {
-    currentSearch = "from=users";
+    navState.search = "from=users";
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
@@ -368,9 +423,14 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("店舗権限ごとに異なる有効期間を保持し、未編集権限の有効期間を上書きせずに変更分のみ更新する", async () => {
     const user = userEvent.setup();
-    const syncSpy = vi.spyOn(staffApi, "syncAccountPermissions").mockResolvedValue(sampleAccess);
+    const requests = stubFetch((req) => {
+      if (req.pathname === "/api/tenant/access/accounts/user-1/permissions/sync") {
+        return jsonResponse(sampleAccess);
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
+    });
 
-    const multiDateAccess: staffApi.TenantAccountAccess = {
+    const multiDateAccess: TenantAccountAccess = {
       ...sampleAccess,
       permissions: [
         {
@@ -420,7 +480,8 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
     // 1. 日付未編集で保存しても各権限の元の有効期間がそのまま保持される
     await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
-    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests.at(-1)?.body).toEqual({
       scope_store_id: "store-2",
       permissions: [
         {
@@ -446,7 +507,8 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.type(writeEndInput, "2026-05-15");
     await user.click(screen.getByRole("button", { name: "店舗権限を同期保存" }));
 
-    expect(syncSpy).toHaveBeenLastCalledWith("user-1", {
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests.at(-1)?.body).toEqual({
       scope_store_id: "store-2",
       permissions: [
         {
@@ -469,37 +531,52 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("Issue #307: ベンダーモードで資格・免許の登録、職種変更、情報セキュリティ責任者の任命・解除を実行できる", async () => {
     const user = userEvent.setup();
-    const qualSpy = vi.spyOn(staffApi, "registerVendorStaffQualification").mockResolvedValue({
-      id: "qual-1",
-      kind: "pharmacist",
-      identifier: "PH-999",
-      experience_years: "5",
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-01T00:00:00Z",
-      recorded_by: "vendor-1",
-    });
-    const jobTitleSpy = vi.spyOn(staffApi, "setVendorAccountJobTitle").mockResolvedValue({
-      ...sampleAccess,
-      job_title_id: "jt-2",
-      job_title_name: "事務",
-    });
-    const assignSoSpy = vi.spyOn(staffApi, "assignVendorStatutoryPost").mockResolvedValue({
-      id: "so-1",
-      post_type: "security_officer",
-      scope_type: "corporation",
-      store_id: null,
-      staff_id: "staff-1",
-      user_id: "user-1",
-      family_name: "鈴木",
-      given_name: "花子",
-      valid_from: "2026-04-01",
-      valid_to: null,
-      appointed_by: "vendor-1",
-      appointed_at: "2026-04-01T00:00:00Z",
-      ended_by: null,
-      ended_at: null,
-      active: true,
+    const requests = stubFetch((req) => {
+      if (req.pathname === "/api/vendor/corporations/corp-a/staff/staff-1/qualifications") {
+        return jsonResponse(
+          {
+            id: "qual-1",
+            kind: "pharmacist",
+            identifier: "PH-999",
+            experience_years: "5",
+            valid_from: "2026-04-01",
+            valid_to: null,
+            recorded_at: "2026-04-01T00:00:00Z",
+            recorded_by: "vendor-1",
+          },
+          201,
+        );
+      }
+      if (req.pathname === "/api/vendor/corporations/corp-a/access/accounts/user-1/job-title") {
+        return jsonResponse({
+          ...sampleAccess,
+          job_title_id: "jt-2",
+          job_title_name: "事務",
+        });
+      }
+      if (req.pathname === "/api/vendor/corporations/corp-a/statutory-posts/security_officer") {
+        return jsonResponse(
+          {
+            id: "so-1",
+            post_type: "security_officer",
+            scope_type: "corporation",
+            store_id: null,
+            staff_id: "staff-1",
+            user_id: "user-1",
+            family_name: "鈴木",
+            given_name: "花子",
+            valid_from: "2026-04-01",
+            valid_to: null,
+            appointed_by: "vendor-1",
+            appointed_at: "2026-04-01T00:00:00Z",
+            ended_by: null,
+            ended_at: null,
+            active: true,
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     render(
@@ -543,21 +620,35 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     // 1. 基本情報・法人権限タブで職種変更・情報セキュリティ責任者任命
     await user.click(screen.getByRole("tab", { name: "基本情報・法人権限" }));
     await user.click(screen.getByRole("button", { name: "職種を更新" }));
-    expect(jobTitleSpy).toHaveBeenCalledWith("corp-a", "user-1", "jt-1");
+    await waitFor(() =>
+      expect(
+        requests.find(
+          (req) =>
+            req.pathname === "/api/vendor/corporations/corp-a/access/accounts/user-1/job-title",
+        )?.body,
+      ).toEqual({ job_title_id: "jt-1" }),
+    );
 
     await user.click(screen.getByRole("button", { name: "情報セキュリティ責任者に任命" }));
-    expect(assignSoSpy).toHaveBeenCalledWith("corp-a", "security_officer", {
-      staff_id: "staff-1",
-    });
+    await waitFor(() =>
+      expect(
+        requests.find(
+          (req) =>
+            req.pathname === "/api/vendor/corporations/corp-a/statutory-posts/security_officer",
+        )?.body,
+      ).toEqual({ staff_id: "staff-1" }),
+    );
 
     // 2. 資格・免許タブで資格登録
     await user.click(screen.getByRole("tab", { name: "資格・免許" }));
     await user.type(screen.getByLabelText(/登録番号/), "PH-999");
     await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
-    expect(qualSpy).toHaveBeenCalledWith(
-      "corp-a",
-      "staff-1",
-      expect.objectContaining({
+    await waitFor(() =>
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/vendor/corporations/corp-a/staff/staff-1/qualifications",
+        )?.body,
+      ).toMatchObject({
         kind: "薬剤師",
         identifier: "PH-999",
       }),
@@ -566,23 +657,31 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("AC-01-1 / AC-01-2 / AC-01-3: 通常配属ラベル・資格ガード分離・当該店舗在籍開始日入力が正しく動作する", async () => {
     const user = userEvent.setup();
-    const appointSpy = vi.spyOn(staffApi, "registerAppointment").mockResolvedValue({
-      id: "appt-1",
-      data: {
-        store_id: "store-1",
-        valid_from: "2026-12-06",
-        valid_to: null,
-        tenure_from: "2025-01-01",
-        tenure_to: null,
-        weekly_hours: "40",
-        declaration: null,
-        grant_store_admin: true,
-      },
-      recorded_at: "2026-12-06T00:00:00Z",
-      recorded_by: "admin-1",
-      requirement_warnings: [],
-      requirement_warning_messages: [],
-      store_admin_granted: true,
+    const requests = stubFetch((req) => {
+      if (req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/appointments") {
+        return jsonResponse(
+          {
+            id: "appt-1",
+            data: {
+              store_id: "store-1",
+              valid_from: "2026-12-06",
+              valid_to: null,
+              tenure_from: "2025-01-01",
+              tenure_to: null,
+              weekly_hours: "40",
+              declaration: "unreported",
+              grant_store_admin: true,
+            },
+            recorded_at: "2026-12-06T00:00:00Z",
+            recorded_by: "admin-1",
+            requirement_warnings: [],
+            requirement_warning_messages: [],
+            store_admin_granted: true,
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     const pharmacistOnlyView = render(
@@ -645,13 +744,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.clear(tenureInput);
     await user.type(tenureInput, "2025-01-01");
     await user.click(screen.getByRole("button", { name: "管理薬剤師に任命" }));
-    expect(appointSpy).toHaveBeenCalledWith(
-      "staff-1",
-      expect.objectContaining({
-        store_id: "store-1",
-        tenure_from: "2025-01-01",
-      }),
-    );
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.body).toMatchObject({
+      store_id: "store-1",
+      tenure_from: "2025-01-01",
+    });
     pharmacistOnlyView.unmount();
 
     // AC-01-2 (逆パターン): 保険薬剤師のみ保有時は薬歴確定案内なし・管理薬剤師案内あり
@@ -694,14 +791,19 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("パスワード再設定フォームで自動生成ボタンから安全なパスワードを設定して再設定できる", async () => {
     const user = userEvent.setup();
-    const resetSpy = vi.spyOn(staffApi, "resetStaffPassword").mockResolvedValue({
-      id: "staff-1",
-      user_id: "user-1",
-      family_name: "山田",
-      given_name: "花子",
-      contact: null,
-      active: true,
-      valid_until: null,
+    const requests = stubFetch((req) => {
+      if (req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/reset-password") {
+        return jsonResponse({
+          id: "staff-1",
+          user_id: "user-1",
+          family_name: "山田",
+          given_name: "花子",
+          contact: null,
+          active: true,
+          valid_until: null,
+        });
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     render(
@@ -735,20 +837,29 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     const expected = input.value;
 
     await user.click(screen.getByRole("button", { name: "再設定を実行" }));
-    await waitFor(() => expect(resetSpy).toHaveBeenCalledWith("staff-1", expected));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.body).toEqual({ password: expected });
   });
 
   it("Issue #361 TC-01: 管理栄養士およびその他（自由入力）の資格種別を登録できる", async () => {
     const user = userEvent.setup();
-    const registerSpy = vi.spyOn(staffApi, "registerStaffQualification").mockResolvedValue({
-      id: "qual-new",
-      kind: "管理栄養士",
-      identifier: "RD-1001",
-      experience_years: "2",
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-01T09:00:00+09:00",
-      recorded_by: "admin-1",
+    const requests = stubFetch((req) => {
+      if (req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/qualifications") {
+        return jsonResponse(
+          {
+            id: "qual-new",
+            kind: String(req.body?.kind ?? "管理栄養士"),
+            identifier: String(req.body?.identifier ?? "RD-1001"),
+            experience_years: "2",
+            valid_from: "2026-04-01",
+            valid_to: null,
+            recorded_at: "2026-04-01T09:00:00+09:00",
+            recorded_by: "admin-1",
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     render(
@@ -777,12 +888,8 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.type(screen.getByLabelText(/登録番号/), "RD-1001");
     await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
 
-    await waitFor(() =>
-      expect(registerSpy).toHaveBeenCalledWith(
-        "staff-1",
-        expect.objectContaining({ kind: "管理栄養士", identifier: "RD-1001" }),
-      ),
-    );
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]?.body).toMatchObject({ kind: "管理栄養士", identifier: "RD-1001" });
 
     await user.click(screen.getByRole("combobox", { name: "資格種別" }));
     await user.click(screen.getByRole("option", { name: "その他（自由入力）" }));
@@ -790,40 +897,41 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.type(screen.getByLabelText(/登録番号/), "CERT-2002");
     await user.click(screen.getByRole("button", { name: "資格・免許を登録" }));
 
-    await waitFor(() =>
-      expect(registerSpy).toHaveBeenCalledWith(
-        "staff-1",
-        expect.objectContaining({ kind: "認定薬剤師", identifier: "CERT-2002" }),
-      ),
-    );
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1]?.body).toMatchObject({ kind: "認定薬剤師", identifier: "CERT-2002" });
   });
 
   it("Issue #361 TC-02: 法人・ベンダーから資格訂正ができ、corporation_viewer は閲覧専用となる", async () => {
     const user = userEvent.setup();
-    const tenantCorrectSpy = vi.spyOn(staffApi, "correctStaffQualification").mockResolvedValue({
-      id: "qual-1",
-      kind: "認定薬剤師",
-      identifier: "CERT-9999",
-      experience_years: "5",
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-02T09:00:00+09:00",
-      recorded_by: "admin-1",
+    const requests = stubFetch((req) => {
+      if (req.pathname === "/api/tenant/staff/staff-1/qualifications/qual-1") {
+        return jsonResponse({
+          id: "qual-1",
+          kind: "認定薬剤師",
+          identifier: "CERT-9999",
+          experience_years: "5",
+          valid_from: "2026-04-01",
+          valid_to: null,
+          recorded_at: "2026-04-02T09:00:00+09:00",
+          recorded_by: "admin-1",
+        });
+      }
+      if (req.pathname === "/api/vendor/corporations/corp-1/staff/staff-1/qualifications/qual-1") {
+        return jsonResponse({
+          id: "qual-1",
+          kind: "薬剤師",
+          identifier: "PH-8888",
+          experience_years: "6",
+          valid_from: "2026-04-01",
+          valid_to: null,
+          recorded_at: "2026-04-02T09:00:00+09:00",
+          recorded_by: "vendor-1",
+        });
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
-    const vendorCorrectSpy = vi
-      .spyOn(staffApi, "correctVendorStaffQualification")
-      .mockResolvedValue({
-        id: "qual-1",
-        kind: "薬剤師",
-        identifier: "PH-8888",
-        experience_years: "6",
-        valid_from: "2026-04-01",
-        valid_to: null,
-        recorded_at: "2026-04-02T09:00:00+09:00",
-        recorded_by: "vendor-1",
-      });
 
-    const existingQuals: staffApi.Qualification[] = [
+    const existingQuals: Qualification[] = [
       {
         id: "qual-1",
         kind: "認定薬剤師",
@@ -864,11 +972,10 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("button", { name: "訂正を保存" }));
 
     await waitFor(() =>
-      expect(tenantCorrectSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "qual-1",
-        expect.objectContaining({ kind: "認定薬剤師", identifier: "CERT-9999" }),
-      ),
+      expect(
+        requests.find((req) => req.pathname === "/api/tenant/staff/staff-1/qualifications/qual-1")
+          ?.body,
+      ).toMatchObject({ kind: "認定薬剤師", identifier: "CERT-9999" }),
     );
 
     rerender(
@@ -898,12 +1005,12 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("button", { name: "訂正を保存" }));
 
     await waitFor(() =>
-      expect(vendorCorrectSpy).toHaveBeenCalledWith(
-        "corp-1",
-        "staff-1",
-        "qual-1",
-        expect.objectContaining({ kind: "薬剤師" }),
-      ),
+      expect(
+        requests.find(
+          (req) =>
+            req.pathname === "/api/vendor/corporations/corp-1/staff/staff-1/qualifications/qual-1",
+        )?.body,
+      ).toMatchObject({ kind: "薬剤師" }),
     );
 
     rerender(
@@ -932,19 +1039,33 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("Issue #361 TC-03: 履歴タブの監査用記録時点照会で recorded_as_of 付き資格スナップショットを取得できる", async () => {
     const user = userEvent.setup();
-    const fetchSpy = vi.spyOn(staffApi, "fetchStaffQualifications").mockResolvedValue([
-      {
-        id: "qual-snap",
-        kind: "栄養士",
-        identifier: "NU-777",
-        experience_years: "1",
-        valid_from: "2026-01-01",
-        valid_to: null,
-        recorded_at: "2026-02-01T10:00:00+09:00",
-        recorded_by: "admin-1",
-      },
-    ]);
-    vi.spyOn(staffApi, "fetchStaffRelations").mockResolvedValue([]);
+    const requests = stubFetch((req) => {
+      if (req.method === "GET" && req.pathname === "/api/tenant/staff/staff-1/qualifications") {
+        const matched =
+          req.searchParams.get("as_of") === "2026-03-01" &&
+          req.searchParams.get("recorded_as_of") === "2026-03-01T12:30:00+09:00";
+        return jsonResponse(
+          matched
+            ? [
+                {
+                  id: "qual-snap",
+                  kind: "栄養士",
+                  identifier: "NU-777",
+                  experience_years: "1",
+                  valid_from: "2026-01-01",
+                  valid_to: null,
+                  recorded_at: "2026-02-01T10:00:00+09:00",
+                  recorded_by: "admin-1",
+                },
+              ]
+            : [],
+        );
+      }
+      if (req.method === "GET" && req.pathname === "/api/tenant/staff/staff-1/relations") {
+        return jsonResponse([]);
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
+    });
 
     render(
       <UserDetailTwoPane
@@ -976,54 +1097,66 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     );
     await user.click(screen.getByRole("button", { name: "指定時点で照会" }));
 
-    await waitFor(() =>
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "2026-03-01",
-        undefined,
-        "2026-03-01T12:30:00+09:00",
-      ),
-    );
     expect(await screen.findByText("NU-777")).toBeVisible();
+    expect(
+      requests.some((req) => req.pathname === "/api/tenant/staff/staff-1/qualifications"),
+    ).toBe(true);
   });
 
   it("Issue #362 TC-01: 雇用区分が上部サマリに表示され、雇用契約（自由入力含む）の登録・訂正・終了・切替を実行できる", async () => {
     const user = userEvent.setup();
-    const registerSpy = vi.spyOn(staffApi, "registerStaffRelation").mockResolvedValue({
-      id: "rel-contract-1",
-      category: "時短正社員",
-      store_id: null,
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-01T09:00:00+09:00",
-      recorded_by: "admin-1",
-    });
-    const correctSpy = vi.spyOn(staffApi, "correctStaffRelation").mockResolvedValue({
-      id: "rel-contract-1",
-      category: "パート・アルバイト",
-      store_id: null,
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-02T09:00:00+09:00",
-      recorded_by: "admin-1",
-    });
-    const endSpy = vi.spyOn(staffApi, "endStaffRelation").mockResolvedValue({
-      id: "rel-contract-1",
-      category: "パート・アルバイト",
-      store_id: null,
-      valid_from: "2026-04-01",
-      valid_to: "2026-06-30",
-      recorded_at: "2026-04-03T09:00:00+09:00",
-      recorded_by: "admin-1",
-    });
-    const changeSpy = vi.spyOn(staffApi, "changeStaffRelation").mockResolvedValue({
-      id: "rel-contract-2",
-      category: "正社員",
-      store_id: null,
-      valid_from: "2026-07-01",
-      valid_to: null,
-      recorded_at: "2026-04-04T09:00:00+09:00",
-      recorded_by: "admin-1",
+    const requests = stubFetch((req) => {
+      if (req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/relations") {
+        return jsonResponse(
+          {
+            id: "rel-contract-1",
+            category: "時短正社員",
+            store_id: null,
+            valid_from: "2026-04-01",
+            valid_to: null,
+            recorded_at: "2026-04-01T09:00:00+09:00",
+            recorded_by: "admin-1",
+          },
+          201,
+        );
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1") {
+        return jsonResponse({
+          id: "rel-contract-1",
+          category: "パート・アルバイト",
+          store_id: null,
+          valid_from: "2026-04-01",
+          valid_to: null,
+          recorded_at: "2026-04-02T09:00:00+09:00",
+          recorded_by: "admin-1",
+        });
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1/end") {
+        return jsonResponse({
+          id: "rel-contract-1",
+          category: "パート・アルバイト",
+          store_id: null,
+          valid_from: "2026-04-01",
+          valid_to: "2026-06-30",
+          recorded_at: "2026-04-03T09:00:00+09:00",
+          recorded_by: "admin-1",
+        });
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1/change") {
+        return jsonResponse(
+          {
+            id: "rel-contract-2",
+            category: "正社員",
+            store_id: null,
+            valid_from: "2026-07-01",
+            valid_to: null,
+            recorded_at: "2026-04-04T09:00:00+09:00",
+            recorded_by: "admin-1",
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
     const { rerender } = render(
@@ -1055,10 +1188,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("button", { name: "雇用契約を登録" }));
 
     await waitFor(() =>
-      expect(registerSpy).toHaveBeenCalledWith(
-        "staff-1",
-        expect.objectContaining({ kind: "contract", category: "時短正社員" }),
-      ),
+      expect(
+        requests.find(
+          (req) => req.method === "POST" && req.pathname === "/api/tenant/staff/staff-1/relations",
+        )?.body,
+      ).toMatchObject({ kind: "contract", category: "時短正社員" }),
     );
 
     rerender(
@@ -1098,11 +1232,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("option", { name: "パート・アルバイト" }));
     await user.click(screen.getByRole("button", { name: "契約訂正を保存" }));
     await waitFor(() =>
-      expect(correctSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "rel-contract-1",
-        expect.objectContaining({ kind: "contract", category: "パート・アルバイト" }),
-      ),
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1",
+        )?.body,
+      ).toMatchObject({ kind: "contract", category: "パート・アルバイト" }),
     );
 
     await user.click(screen.getByRole("button", { name: "契約を終了" }));
@@ -1111,7 +1245,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.type(endDateInput, "2026-06-30");
     await user.click(screen.getByRole("button", { name: "契約終了を確定" }));
     await waitFor(() =>
-      expect(endSpy).toHaveBeenCalledWith("staff-1", "rel-contract-1", "2026-06-30"),
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1/end",
+        )?.body,
+      ).toEqual({ end_date: "2026-06-30" }),
     );
 
     await user.click(screen.getByRole("button", { name: "契約を切替" }));
@@ -1119,45 +1257,57 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("option", { name: "正社員" }));
     await user.click(screen.getByRole("button", { name: "契約切替を保存" }));
     await waitFor(() =>
-      expect(changeSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "rel-contract-1",
-        expect.objectContaining({ kind: "contract", category: "正社員" }),
-      ),
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-contract-1/change",
+        )?.body,
+      ).toMatchObject({ kind: "contract", category: "正社員" }),
     );
   });
 
   it("Issue #362 TC-02: 店舗配属の訂正・終了・異動切替を実行でき、corporation_viewer は変更操作不可となる", async () => {
     const user = userEvent.setup();
-    const correctSpy = vi.spyOn(staffApi, "correctStaffRelation").mockResolvedValue({
-      id: "rel-assign-1",
-      category: "support",
-      store_id: "store-1",
-      valid_from: "2026-04-01",
-      valid_to: null,
-      recorded_at: "2026-04-02T09:00:00+09:00",
-      recorded_by: "admin-1",
-    });
-    const endSpy = vi.spyOn(staffApi, "endStaffRelation").mockResolvedValue({
-      id: "rel-assign-1",
-      category: "regular",
-      store_id: "store-1",
-      valid_from: "2026-04-01",
-      valid_to: "2026-05-31",
-      recorded_at: "2026-04-03T09:00:00+09:00",
-      recorded_by: "admin-1",
-    });
-    const changeSpy = vi.spyOn(staffApi, "changeStaffRelation").mockResolvedValue({
-      id: "rel-assign-2",
-      category: "regular",
-      store_id: "store-2",
-      valid_from: "2026-06-01",
-      valid_to: null,
-      recorded_at: "2026-04-04T09:00:00+09:00",
-      recorded_by: "admin-1",
+    const requests = stubFetch((req) => {
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1") {
+        return jsonResponse({
+          id: "rel-assign-1",
+          category: "support",
+          store_id: "store-1",
+          valid_from: "2026-04-01",
+          valid_to: null,
+          recorded_at: "2026-04-02T09:00:00+09:00",
+          recorded_by: "admin-1",
+        });
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1/end") {
+        return jsonResponse({
+          id: "rel-assign-1",
+          category: "regular",
+          store_id: "store-1",
+          valid_from: "2026-04-01",
+          valid_to: "2026-05-31",
+          recorded_at: "2026-04-03T09:00:00+09:00",
+          recorded_by: "admin-1",
+        });
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1/change") {
+        return jsonResponse(
+          {
+            id: "rel-assign-2",
+            category: "regular",
+            store_id: "store-2",
+            valid_from: "2026-06-01",
+            valid_to: null,
+            recorded_at: "2026-04-04T09:00:00+09:00",
+            recorded_by: "admin-1",
+          },
+          201,
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
 
-    const sampleRelations: staffApi.StaffRelation[] = [
+    const sampleRelations: StaffRelation[] = [
       {
         id: "rel-assign-1",
         category: "regular",
@@ -1194,11 +1344,10 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("option", { name: "応援" }));
     await user.click(screen.getByRole("button", { name: "配属訂正を保存" }));
     await waitFor(() =>
-      expect(correctSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "rel-assign-1",
-        expect.objectContaining({ kind: "assignment", store_id: "store-1", category: "support" }),
-      ),
+      expect(
+        requests.find((req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1")
+          ?.body,
+      ).toMatchObject({ kind: "assignment", store_id: "store-1", category: "support" }),
     );
 
     await user.click(screen.getByRole("button", { name: "配属を終了" }));
@@ -1207,7 +1356,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.type(assignEndInput, "2026-05-31");
     await user.click(screen.getByRole("button", { name: "配属終了を確定" }));
     await waitFor(() =>
-      expect(endSpy).toHaveBeenCalledWith("staff-1", "rel-assign-1", "2026-05-31"),
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1/end",
+        )?.body,
+      ).toEqual({ end_date: "2026-05-31" }),
     );
 
     await user.click(screen.getByRole("button", { name: "異動・切替" }));
@@ -1215,11 +1368,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("option", { name: /新宿支店/ }));
     await user.click(screen.getByRole("button", { name: "異動・切替を保存" }));
     await waitFor(() =>
-      expect(changeSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "rel-assign-1",
-        expect.objectContaining({ kind: "assignment", store_id: "store-2" }),
-      ),
+      expect(
+        requests.find(
+          (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1/change",
+        )?.body,
+      ).toMatchObject({ kind: "assignment", store_id: "store-2" }),
     );
 
     rerender(
@@ -1277,27 +1430,41 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("Issue #362 TC-03: 履歴タブの記録時点照会で recorded_as_of 付き所属・配属スナップショットを取得できる", async () => {
     const user = userEvent.setup();
-    vi.spyOn(staffApi, "fetchStaffQualifications").mockResolvedValue([]);
-    const relSpy = vi.spyOn(staffApi, "fetchStaffRelations").mockResolvedValue([
-      {
-        id: "rel-snap-1",
-        category: "正社員",
-        store_id: null,
-        valid_from: "2026-01-01",
-        valid_to: null,
-        recorded_at: "2026-02-01T10:00:00+09:00",
-        recorded_by: "admin-1",
-      },
-      {
-        id: "rel-snap-2",
-        category: "regular",
-        store_id: "store-1",
-        valid_from: "2026-01-01",
-        valid_to: null,
-        recorded_at: "2026-02-01T10:00:00+09:00",
-        recorded_by: "admin-1",
-      },
-    ]);
+    stubFetch((req) => {
+      if (req.method === "GET" && req.pathname === "/api/tenant/staff/staff-1/qualifications") {
+        return jsonResponse([]);
+      }
+      if (req.method === "GET" && req.pathname === "/api/tenant/staff/staff-1/relations") {
+        const matched =
+          req.searchParams.get("as_of") === "2026-03-01" &&
+          req.searchParams.get("recorded_as_of") === "2026-03-01T15:00:00+09:00";
+        return jsonResponse(
+          matched
+            ? [
+                {
+                  id: "rel-snap-1",
+                  category: "正社員",
+                  store_id: null,
+                  valid_from: "2026-01-01",
+                  valid_to: null,
+                  recorded_at: "2026-02-01T10:00:00+09:00",
+                  recorded_by: "admin-1",
+                },
+                {
+                  id: "rel-snap-2",
+                  category: "regular",
+                  store_id: "store-1",
+                  valid_from: "2026-01-01",
+                  valid_to: null,
+                  recorded_at: "2026-02-01T10:00:00+09:00",
+                  recorded_by: "admin-1",
+                },
+              ]
+            : [],
+        );
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
+    });
 
     render(
       <UserDetailTwoPane
@@ -1329,14 +1496,6 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     );
     await user.click(screen.getByRole("button", { name: "指定時点で照会" }));
 
-    await waitFor(() =>
-      expect(relSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "2026-03-01",
-        undefined,
-        "2026-03-01T15:00:00+09:00",
-      ),
-    );
     expect(await screen.findByText("雇用契約")).toBeVisible();
     expect(screen.getByText("店舗配属")).toBeVisible();
     expect(screen.getByText("渋谷本店")).toBeVisible();
@@ -1344,20 +1503,30 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
   it("Issue #363 TC-01: 管理薬剤師要件評価（/assessment）で要件不足理由と充足状態を表示できる", async () => {
     const user = userEvent.setup();
-    const assessSpy = vi
-      .spyOn(staffApi, "fetchAppointmentAssessment")
-      .mockResolvedValueOnce({
-        as_of: "2026-04-01",
-        store_id: "store-1",
-        status: "non_compliant",
-        missing: ["pharmacy_experience", "weekly_hours"],
-      })
-      .mockResolvedValueOnce({
-        as_of: "2026-04-01",
-        store_id: "store-1",
-        status: "compliant",
-        missing: [],
-      });
+    let assessCount = 0;
+    stubFetch((req) => {
+      if (
+        req.method === "GET" &&
+        req.pathname === "/api/tenant/staff/staff-1/appointments/assessment"
+      ) {
+        assessCount += 1;
+        if (assessCount === 1) {
+          return jsonResponse({
+            as_of: "2026-04-01",
+            store_id: "store-1",
+            status: "non_compliant",
+            missing: ["pharmacy_experience", "weekly_hours"],
+          });
+        }
+        return jsonResponse({
+          as_of: "2026-04-01",
+          store_id: "store-1",
+          status: "compliant",
+          missing: [],
+        });
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
+    });
 
     render(
       <UserDetailTwoPane
@@ -1399,35 +1568,44 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(screen.getByText("週所定労働時間が要件を満たしていません")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "要件を評価" }));
-    await waitFor(() => expect(assessSpy).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("管理薬剤師の施設基準要件を充足しています。")).toBeVisible();
   });
 
   it("Issue #363 TC-02: 管理薬剤師の訂正・終了・他法人兼務申告確認ができ、corporation_viewer は閲覧専用となる", async () => {
     const user = userEvent.setup();
-    vi.spyOn(staffApi, "fetchAppointmentAssessment").mockResolvedValue({
-      as_of: "2026-04-01",
-      store_id: "store-1",
-      status: "compliant",
-      missing: [],
-    });
-    const correctSpy = vi.spyOn(staffApi, "correctAppointment").mockResolvedValue({
-      id: "appt-1",
-      recorded_at: "2026-04-02T09:00:00+09:00",
-      recorded_by: "admin-1",
-      data: {
-        store_id: "store-1",
-        valid_from: "2026-04-01",
-        valid_to: "2026-06-30",
-        tenure_from: "2026-04-01",
-        tenure_to: null,
-        weekly_hours: "40",
-        declaration: "confirmed",
-      },
+    const requests = stubFetch((req) => {
+      if (
+        req.method === "GET" &&
+        req.pathname === "/api/tenant/staff/staff-1/appointments/assessment"
+      ) {
+        return jsonResponse({
+          as_of: "2026-04-01",
+          store_id: "store-1",
+          status: "compliant",
+          missing: [],
+        });
+      }
+      if (req.pathname === "/api/tenant/staff/staff-1/appointments/appt-1") {
+        return jsonResponse({
+          id: "appt-1",
+          recorded_at: "2026-04-02T09:00:00+09:00",
+          recorded_by: "admin-1",
+          data: {
+            store_id: "store-1",
+            valid_from: "2026-04-01",
+            valid_to: "2026-06-30",
+            tenure_from: "2026-04-01",
+            tenure_to: null,
+            weekly_hours: "40",
+            declaration: "confirmed",
+          },
+        });
+      }
+      throw new Error(`想定外の通信: ${req.method} ${req.pathname}`);
     });
     const onMutated = vi.fn();
 
-    const sampleAppointments: staffApi.StaffAppointment[] = [
+    const sampleAppointments: StaffAppointment[] = [
       {
         id: "appt-1",
         recorded_at: "2026-04-01T09:00:00+09:00",
@@ -1476,16 +1654,15 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     await user.click(screen.getByRole("button", { name: "就任更新を保存" }));
 
     await waitFor(() =>
-      expect(correctSpy).toHaveBeenCalledWith(
-        "staff-1",
-        "appt-1",
-        expect.objectContaining({
-          store_id: "store-1",
-          valid_to: "2026-06-30",
-          tenure_to: "2026-12-31",
-          declaration: "confirmed",
-        }),
-      ),
+      expect(
+        requests.find((req) => req.pathname === "/api/tenant/staff/staff-1/appointments/appt-1")
+          ?.body,
+      ).toMatchObject({
+        store_id: "store-1",
+        valid_to: "2026-06-30",
+        tenure_to: "2026-12-31",
+        declaration: "confirmed",
+      }),
     );
     expect(onMutated).toHaveBeenCalled();
 

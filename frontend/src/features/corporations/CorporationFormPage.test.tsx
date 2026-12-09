@@ -5,11 +5,6 @@ import type { AuthUser } from "@/features/auth/schemas";
 import { CorporationFormPage } from "./CorporationFormPage";
 import type { Corporation } from "./schemas";
 
-vi.mock("@/features/staff/api", () => ({
-  issueInitialTenantAdmin: vi.fn(),
-  registerVendorStaff: vi.fn(),
-}));
-
 const vendorMember: AuthUser = {
   id: "member-1",
   email: "member@vendor.example.com",
