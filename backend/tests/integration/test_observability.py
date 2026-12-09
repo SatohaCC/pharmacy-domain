@@ -15,6 +15,7 @@ from app.infrastructure.config import Settings
 from app.infrastructure.logging import JsonLogFormatter, request_id_context
 from app.main import create_app
 from app.presentation.error_handlers import REQUEST_ID_HEADER
+from tests.sqlite_template import prepare_head_sqlite_db
 
 
 def test_request_id_is_generated_when_header_is_missing() -> None:
@@ -244,3 +245,49 @@ def test_database_failure_after_response_start_propagates_without_driver_details
         client.get("/api/test-background-database-error")
 
     assert driver_detail not in "".join(traceback.format_exception(caught.value))
+
+
+def test_structured_logs_include_required_fields_and_exclude_secrets(tmp_path: Path) -> None:
+    """正常・異常リクエストの JSON ログに必須フィールドが含まれ、機密情報が露出しないこと。"""
+    db_path = prepare_head_sqlite_db(tmp_path / "obs.db")
+    app = create_app(Settings(log_level="INFO", database_path=str(db_path)))
+    secret_token = "Bearer super-secret-jwt-token-12345"
+
+    stream = io.StringIO()
+    logger = logging.getLogger("app")
+    stream_handler = logging.StreamHandler(stream)
+    stream_handler.setFormatter(JsonLogFormatter())
+    logger.addHandler(stream_handler)
+
+    try:
+        with TestClient(app) as client:
+            ok_response = client.get(
+                "/api/health",
+                headers={
+                    REQUEST_ID_HEADER: "req-obs-001",
+                    "Authorization": secret_token,
+                },
+            )
+            err_response = client.post(
+                "/api/auth/login",
+                json={"email": "obs@example.com", "password": "secret-password-999"},
+                headers={REQUEST_ID_HEADER: "req-obs-002"},
+            )
+    finally:
+        logger.removeHandler(stream_handler)
+
+    assert ok_response.status_code == 200
+    assert err_response.status_code == 401
+
+    entries = [json.loads(line) for line in stream.getvalue().splitlines() if line.strip()]
+    assert any(entry["request_id"] == "req-obs-001" for entry in entries)
+    assert any(entry["request_id"] == "req-obs-002" for entry in entries)
+
+    required_keys = {"timestamp", "level", "logger", "request_id", "message"}
+    for entry in entries:
+        assert required_keys.issubset(entry.keys())
+        assert entry["timestamp"].endswith("+00:00")
+
+    raw_logs = stream.getvalue()
+    assert secret_token not in raw_logs
+    assert "secret-password-999" not in raw_logs
