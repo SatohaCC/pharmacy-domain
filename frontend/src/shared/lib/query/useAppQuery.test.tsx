@@ -90,7 +90,47 @@ describe("useAppQuery", () => {
     expect(queryFn).toHaveBeenCalledTimes(2);
   });
 
-  it("再レンダリングをまたいでも refetch の関数参照が安定している", () => {
+  it("enabled が false の間は手動 refetch() を呼んでも queryFn を実行しない", async () => {
+    let callCount = 0;
+    const queryFn = vi.fn(async () => {
+      callCount += 1;
+      return `value-${callCount}`;
+    });
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useAppQuery({
+          queryKey: ["disabled-refetch-query"],
+          queryFn,
+          enabled,
+        }),
+      { initialProps: { enabled: false }, wrapper },
+    );
+
+    const stableRefetch = result.current.refetch;
+    stableRefetch();
+    expect(queryFn).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => {
+      expect(result.current.data).toBe("value-1");
+    });
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    stableRefetch();
+
+    await waitFor(() => {
+      expect(result.current.data).toBe("value-2");
+    });
+    expect(queryFn).toHaveBeenCalledTimes(2);
+
+    rerender({ enabled: false });
+    stableRefetch();
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("再レンダリングや enabled 切替をまたいでも refetch の関数参照が安定している", () => {
     const queryFn = vi.fn(async () => "value");
     const { result, rerender } = renderHook(
       ({ enabled }: { enabled: boolean }) =>
@@ -104,6 +144,9 @@ describe("useAppQuery", () => {
 
     const initialRefetch = result.current.refetch;
     rerender({ enabled: false });
+    expect(result.current.refetch).toBe(initialRefetch);
+
+    rerender({ enabled: true });
     expect(result.current.refetch).toBe(initialRefetch);
   });
 });

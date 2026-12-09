@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 
 export interface AppQueryOptions<TData> {
   queryKey: readonly unknown[];
@@ -36,8 +36,16 @@ export function useAppQuery<TData>({
     ...(initialData !== undefined ? { initialData } : {}),
   });
 
+  const isEnabled = enabled !== false;
+  const enabledRef = useRef(isEnabled);
+  enabledRef.current = isEnabled;
+
   const normalizedError = error instanceof Error ? error : null;
   const stableRefetch = useCallback(() => {
+    // enabled: false の待機中に手動 refetch() が呼ばれても通信させない。
+    if (!enabledRef.current) {
+      return;
+    }
     void refetch();
   }, [refetch]);
 

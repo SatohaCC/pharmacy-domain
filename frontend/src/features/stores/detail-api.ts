@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
 import type { components } from "@/shared/lib/api/schema";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import { defineOpenApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 import { storeSchema } from "./store-model";
 
 type Schema = components["schemas"];
@@ -36,112 +36,126 @@ const postingTopic = z.enum([
 ]);
 const interval = z.object({ start: z.string(), end: z.string() });
 const intervals = z.array(interval);
-const operations = z.object({
-  as_of: z.string(),
-  contact: z
-    .object({
-      revision,
-      data: z.object({
-        phone: nullableText.optional(),
-        fax: nullableText.optional(),
-        email: nullableText.optional(),
-      }),
-    })
-    .nullable(),
-  schedule: z
-    .object({
-      revision,
-      data: z.object({
-        weekly: z.array(z.object({ weekday: z.number(), intervals })),
-        exceptions: z
-          .array(z.object({ on: z.string(), kind: exceptionKind, intervals: intervals.optional() }))
-          .optional(),
-        rotations: z.array(z.object({ on: z.string(), intervals })).optional(),
-      }),
-    })
-    .nullable(),
-  postings: z
-    .object({
-      revision,
-      data: z.object({
-        confirmations: z.array(
-          z.object({
-            topic: postingTopic,
-            premises_confirmed: z.boolean(),
-            website_confirmed: z.boolean(),
-          }),
-        ),
-      }),
-    })
-    .nullable(),
-});
-const license = revision.extend({
-  id: z.string(),
-  store_id: z.string(),
-  kind: licenseKind,
-  holder: z.string(),
-  issuer: z.string(),
-  number: z.string(),
-  valid_to: nullableText,
-  expires_on: nullableText,
-  confirmed: z.boolean(),
-  predecessor_id: nullableText,
-});
-const designation = revision.extend({
-  id: z.string(),
-  store_id: z.string(),
-  corporation_id: z.string(),
-  code: z.string(),
-  prefecture: z.string(),
-  fee_schedule: z.string(),
-  institution: z.string(),
-  designated_on: z.string(),
-  valid_to: nullableText,
-  predecessor_id: nullableText,
-  electronic_certificate_installed_at: nullableText,
-  activated_at: nullableText,
-});
+const operations = defineOpenApiSchema<"StoreOperationsResponse">()(
+  z.object({
+    as_of: z.string(),
+    contact: z
+      .object({
+        revision,
+        data: z.object({
+          phone: nullableText.optional(),
+          fax: nullableText.optional(),
+          email: nullableText.optional(),
+        }),
+      })
+      .nullable(),
+    schedule: z
+      .object({
+        revision,
+        data: z.object({
+          weekly: z.array(z.object({ weekday: z.number(), intervals })),
+          exceptions: z
+            .array(
+              z.object({ on: z.string(), kind: exceptionKind, intervals: intervals.optional() }),
+            )
+            .optional(),
+          rotations: z.array(z.object({ on: z.string(), intervals })).optional(),
+        }),
+      })
+      .nullable(),
+    postings: z
+      .object({
+        revision,
+        data: z.object({
+          confirmations: z.array(
+            z.object({
+              topic: postingTopic,
+              premises_confirmed: z.boolean(),
+              website_confirmed: z.boolean(),
+            }),
+          ),
+        }),
+      })
+      .nullable(),
+  }),
+);
+const license = defineOpenApiSchema<"FacilityLicenseItem">()(
+  revision.extend({
+    id: z.string(),
+    store_id: z.string(),
+    kind: licenseKind,
+    holder: z.string(),
+    issuer: z.string(),
+    number: z.string(),
+    valid_to: nullableText,
+    expires_on: nullableText,
+    confirmed: z.boolean(),
+    predecessor_id: nullableText,
+  }),
+);
+const designation = defineOpenApiSchema<"InsuranceDesignationItem">()(
+  revision.extend({
+    id: z.string(),
+    store_id: z.string(),
+    corporation_id: z.string(),
+    code: z.string(),
+    prefecture: z.string(),
+    fee_schedule: z.string(),
+    institution: z.string(),
+    designated_on: z.string(),
+    valid_to: nullableText,
+    predecessor_id: nullableText,
+    electronic_certificate_installed_at: nullableText,
+    activated_at: nullableText,
+  }),
+);
 const narcotics = z.object({
   as_of: z.string(),
   allowed: z.boolean(),
   license_number: nullableText,
 });
-const snapshot = z.object({
-  as_of: z.string(),
-  recorded_as_of: nullableText,
-  store: storeSchema,
-  brand_name: nullableText.optional(),
-  pharmacy_name: z.string().optional(),
-  location: revision
-    .extend({
-      id: z.string(),
-      store_id: z.string(),
-      address: z.string(),
-      section: nullableText,
-      latitude: z.number().nullable(),
-      longitude: z.number().nullable(),
-      valid_to: nullableText,
-      has_privacy_counter: z.boolean(),
-      is_smoke_free_premises: z.boolean(),
-      is_independent_from_medical_institution: z.boolean(),
-    })
-    .nullable(),
-  opening_hours: z
-    .object({
-      on: z.string(),
-      regular_intervals: intervals,
-      opening_intervals: intervals,
-      rotation_intervals: intervals,
-      exception_kind: exceptionKind.nullable(),
-      status: z
-        .enum(["within_business_hours", "outside_hours", "temporary_closure", "holiday_rotation"])
-        .nullable(),
-    })
-    .nullable(),
-  facility_licenses: z.array(license),
-  narcotics_retail_license: narcotics,
-  insurance_designation: designation.nullable(),
-});
+const snapshot = defineOpenApiSchema<"StoreOperationalSnapshot">()(
+  z.object({
+    as_of: z.string(),
+    recorded_as_of: nullableText,
+    store: storeSchema.extend({
+      business_status: z.string(),
+      system_input_status: z.string(),
+    }),
+    brand_name: nullableText.optional(),
+    pharmacy_name: z.string().optional(),
+    location: revision
+      .extend({
+        id: z.string(),
+        store_id: z.string(),
+        address: z.string(),
+        section: nullableText,
+        latitude: z.number().nullable(),
+        longitude: z.number().nullable(),
+        valid_to: nullableText,
+        recorded_by: nullableText.optional(),
+        has_privacy_counter: z.boolean(),
+        is_smoke_free_premises: z.boolean(),
+        is_independent_from_medical_institution: z.boolean(),
+      })
+      .nullable(),
+    opening_hours: z
+      .object({
+        on: z.string(),
+        regular_intervals: intervals,
+        opening_intervals: intervals,
+        rotation_intervals: intervals,
+        exception_kind: exceptionKind.nullable(),
+        status: z
+          .enum(["within_business_hours", "outside_hours", "temporary_closure", "holiday_rotation"])
+          .nullable(),
+      })
+      .nullable(),
+    facility_licenses: z.array(license),
+    narcotics_retail_license: narcotics,
+    insurance_designation: designation.nullable(),
+  }),
+);
 const parseRevision = (data: unknown) => parseZodResponse(revision, data);
 const parseLicense = (data: unknown) => parseZodResponse(license, data);
 const parseDesignation = (data: unknown) => parseZodResponse(designation, data);

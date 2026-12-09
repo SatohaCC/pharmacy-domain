@@ -71,6 +71,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | Frontend の変更・レビュー | [frontend-development](../frontend-development/SKILL.md) |
 | Material Design 3 の設計・実装・レビュー | [material-design-3](../material-design-3/SKILL.md) |
 | Vercel へのデプロイ（対話認証・トークン認証） | [deploy-to-vercel](../deploy-to-vercel/SKILL.md) |
+| リポジトリ横断の AST コードモッド | [AST コードモッド運用方針](references/codemods.md) |
 | 文体レビュー | [文体レビューの参照先](../frontend-development/references/frontend.md#文体レビュー) |
 
 ## 合意済みの要求が変わるとき

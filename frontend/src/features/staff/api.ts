@@ -1,17 +1,20 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
+import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
 import type { components } from "@/shared/lib/api/schema";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 
-const staffSchema = z.object({
-  id: z.string(),
-  user_id: z.string(),
-  family_name: z.string(),
-  given_name: z.string(),
-  contact: z.string().nullable(),
-  active: z.boolean(),
-  valid_until: z.string().nullable().optional(),
-});
+const staffSchema = defineApiSchema<ApiJsonResponse<"/api/tenant/staff", "post">>()(
+  z.object({
+    id: z.string(),
+    user_id: z.string(),
+    family_name: z.string(),
+    given_name: z.string(),
+    contact: z.string().nullable(),
+    active: z.boolean(),
+    valid_until: z.string().nullable().optional(),
+  }),
+);
 const staffListSchema = z.array(staffSchema);
 
 export const jobTitleDefaultOperationSchema = z.enum([
@@ -31,22 +34,28 @@ export const tenantOperationSchema = z.enum([
 ]);
 export type TenantOperation = z.infer<typeof tenantOperationSchema>;
 
-const jobTitleSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  system_key: z.enum(["pharmacist", "clerk", "dietitian", "dispensing_assistant"]).nullable(),
-  default_operations: z.array(jobTitleDefaultOperationSchema),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
+const jobTitleSchema = defineApiSchema<ApiJsonResponse<"/api/tenant/access/job-titles", "post">>()(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    system_key: z.enum(["pharmacist", "clerk", "dietitian", "dispensing_assistant"]).nullable(),
+    default_operations: z.array(jobTitleDefaultOperationSchema),
+    created_at: z.string(),
+    updated_at: z.string(),
+  }),
+);
 export type JobTitle = z.infer<typeof jobTitleSchema>;
 
-const applyJobTitleDefaultsResultSchema = z.object({
-  job_title_id: z.string(),
-  updated_user_ids: z.array(z.string()),
-  granted_count: z.number().int(),
-  revoked_count: z.number().int(),
-});
+const applyJobTitleDefaultsResultSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/access/job-titles/{job_title_id}/apply-defaults", "post">
+>()(
+  z.object({
+    job_title_id: z.string(),
+    updated_user_ids: z.array(z.string()),
+    granted_count: z.number().int(),
+    revoked_count: z.number().int(),
+  }),
+);
 export type ApplyJobTitleDefaultsResult = z.infer<typeof applyJobTitleDefaultsResultSchema>;
 
 const directPermissionSchema = z.object({
@@ -74,46 +83,54 @@ const affiliatedStoreSummarySchema = z.object({
   assignment_categories: z.array(z.string()).optional(),
 });
 
-const tenantAccountAccessSchema = z.object({
-  user_id: z.string(),
-  staff_id: z.string().nullable(),
-  login_id: z.string().nullable(),
-  family_name: z.string().nullable(),
-  given_name: z.string().nullable(),
-  active: z.boolean(),
-  admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
-  is_corporation_admin: z.boolean(),
-  is_corporation_viewer: z.boolean().optional(),
-  managed_store_ids: z.array(z.string()),
-  managed_stores: z.array(managedStoreSummarySchema),
-  job_title_id: z.string().nullable(),
-  job_title_name: z.string().nullable(),
-  permissions: z.array(directPermissionSchema),
-  affiliated_stores: z.array(affiliatedStoreSummarySchema).optional(),
-});
+const tenantAccountAccessSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/access/accounts/{user_id}/corporation-role", "put">
+>()(
+  z.object({
+    user_id: z.string(),
+    staff_id: z.string().nullable(),
+    login_id: z.string().nullable(),
+    family_name: z.string().nullable(),
+    given_name: z.string().nullable(),
+    active: z.boolean(),
+    admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
+    is_corporation_admin: z.boolean(),
+    is_corporation_viewer: z.boolean().optional(),
+    managed_store_ids: z.array(z.string()),
+    managed_stores: z.array(managedStoreSummarySchema),
+    job_title_id: z.string().nullable(),
+    job_title_name: z.string().nullable(),
+    permissions: z.array(directPermissionSchema),
+    affiliated_stores: z.array(affiliatedStoreSummarySchema).optional(),
+  }),
+);
 export type TenantAccountAccess = z.infer<typeof tenantAccountAccessSchema>;
 
-const permissionAuditLogSchema = z.object({
-  id: z.string(),
-  actor_user_id: z.string(),
-  target_user_id: z.string(),
-  action: z.enum(["grant", "revoke"]),
-  permission: z.enum([
-    "medication_history_read",
-    "medication_history_write",
-    "medication_history_confirm",
-    "store_settings_manage",
-    "personal_settings_manage",
-    "corporation_admin",
-    "corporation_viewer",
-    "store_admin",
-  ]),
-  target_scope: z.enum(["corporation", "store", "self"]),
-  store_id: z.string().nullable(),
-  conditions: z.record(z.string(), z.union([z.boolean(), z.string()])),
-  reason: z.string().nullable(),
-  occurred_at: z.string(),
-});
+const permissionAuditLogSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/access/audit-logs", "get">[number]
+>()(
+  z.object({
+    id: z.string(),
+    actor_user_id: z.string(),
+    target_user_id: z.string(),
+    action: z.enum(["grant", "revoke"]),
+    permission: z.enum([
+      "medication_history_read",
+      "medication_history_write",
+      "medication_history_confirm",
+      "store_settings_manage",
+      "personal_settings_manage",
+      "corporation_admin",
+      "corporation_viewer",
+      "store_admin",
+    ]),
+    target_scope: z.enum(["corporation", "store", "self"]),
+    store_id: z.string().nullable(),
+    conditions: z.record(z.string(), z.union([z.boolean(), z.string()])),
+    reason: z.string().nullable(),
+    occurred_at: z.string(),
+  }),
+);
 export type PermissionAuditLog = z.infer<typeof permissionAuditLogSchema>;
 
 export type Staff = z.infer<typeof staffSchema>;
@@ -499,20 +516,24 @@ export function fetchAccountAccess(userId: string, signal: AbortSignal) {
   });
 }
 
-const vendorTenantUserSummarySchema = z.object({
-  staff_id: z.string(),
-  user_id: z.string(),
-  corporation_id: z.string(),
-  corporation_name: z.string(),
-  corporation_key: z.string(),
-  login_id: z.string().nullable(),
-  email: z.string().nullable(),
-  family_name: z.string(),
-  given_name: z.string(),
-  active: z.boolean(),
-  valid_until: z.string().nullable(),
-  store_ids: z.array(z.string()),
-});
+const vendorTenantUserSummarySchema = defineApiSchema<
+  ApiJsonResponse<"/api/vendor/tenant-users", "get">[number]
+>()(
+  z.object({
+    staff_id: z.string(),
+    user_id: z.string(),
+    corporation_id: z.string(),
+    corporation_name: z.string(),
+    corporation_key: z.string(),
+    login_id: z.string().nullable(),
+    email: z.string().nullable(),
+    family_name: z.string(),
+    given_name: z.string(),
+    active: z.boolean(),
+    valid_until: z.string().nullable(),
+    store_ids: z.array(z.string()),
+  }),
+);
 export type VendorTenantUserSummary = z.infer<typeof vendorTenantUserSummarySchema>;
 
 export function fetchVendorTenantUsers(
