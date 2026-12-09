@@ -39,7 +39,7 @@ import { useRedirectOnSessionExpiry } from "./useStoreSession";
 
 const storeQueryKey = (userId: string) => ["auth", "stores", userId] as const;
 
-export function StoresContainer({
+function StoresContainer({
   title,
   children,
   activeSection,

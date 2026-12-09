@@ -2203,17 +2203,6 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
-    def _require_vendor_actor(self, uow: StaffUnitOfWork, actor_id: str) -> None:
-        """操作者がベンダーアカウントであることを検証する。"""
-        from app.domain.auth.value_objects import AffiliationType
-
-        actor = uow.users.get_by_id(UserId.parse(actor_id))
-        if actor is None or actor.affiliation != AffiliationType.VENDOR:
-            raise ApplicationAuthorizationError(
-                "ベンダーアカウントのみ操作できます。",
-                code="VENDOR_ONLY",
-            )
-
     @staticmethod
     def _to_vendor_default_job_title_view(row: dict[str, object]) -> JobTitleView:
         raw_ops = row.get("default_operations")

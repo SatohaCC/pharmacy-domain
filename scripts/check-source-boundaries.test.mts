@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { checkSourceFile } from "../frontend/scripts/check-source-boundaries.mts";
+import {
+  checkSharedUiLayout,
+  checkSourceFile,
+} from "../frontend/scripts/check-source-boundaries.mts";
 
 const sourceRoot = path.resolve("frontend/src");
 
@@ -68,4 +71,61 @@ test("正規のスタイルファイルと検証用スタイルを許可する",
     const file = path.join(sourceRoot, "shared/ui/button", name);
     assert.deepEqual(checkSourceFile(sourceRoot, file, code), []);
   }
+});
+
+test("stylex.create() 内の生カラーコード直書きを検出し、tokens.stylex.ts やテストは許可する", () => {
+  const stylesCode = [
+    'import * as stylex from "@stylexjs/stylex";',
+    "export const styles = stylex.create({",
+    '  card: { borderColor: "#d9e2ec", color: "rgb(0, 0, 0)", bg: `hsla(0, 0%, 100%, 0.5)` },',
+    "});",
+    'const themeMeta = { themeColor: "#FFFFFF" };',
+    "void themeMeta;",
+  ].join("\n");
+
+  const prodFile = path.join(sourceRoot, "features/staff/Panel.tsx");
+  const issues = checkSourceFile(sourceRoot, prodFile, stylesCode);
+  assert.deepEqual(
+    issues.map(({ line }) => line),
+    [3, 3, 3],
+  );
+  assert.ok(issues.every(({ message }) => message.includes("生カラーコード")));
+
+  const tokensFile = path.join(sourceRoot, "shared/styles/tokens.stylex.ts");
+  assert.deepEqual(checkSourceFile(sourceRoot, tokensFile, stylesCode), []);
+
+  const testFile = path.join(sourceRoot, "shared/ui/button/Button.test.tsx");
+  assert.deepEqual(checkSourceFile(sourceRoot, testFile, stylesCode), []);
+});
+
+test("共有 UI の 1 部品 1 ディレクトリ構成規約の違反と正規構成を判定する", () => {
+  const validFiles = [
+    path.join(sourceRoot, "shared/ui/agent.test-utils.ts"),
+    path.join(sourceRoot, "shared/ui/internal/hasRenderableNode.ts"),
+    path.join(sourceRoot, "shared/ui/button/Button.tsx"),
+    path.join(sourceRoot, "shared/ui/button/Button.styles.ts"),
+    path.join(sourceRoot, "shared/ui/button/Button.stories.tsx"),
+    path.join(sourceRoot, "shared/ui/button/Button.stories.styles.ts"),
+    path.join(sourceRoot, "shared/ui/button/Button.test.tsx"),
+    path.join(sourceRoot, "shared/components/status-card/StatusCard.tsx"),
+    path.join(sourceRoot, "shared/components/status-card/StatusCard.styles.ts"),
+    path.join(sourceRoot, "shared/components/status-card/StatusCard.stories.tsx"),
+    path.join(sourceRoot, "shared/components/status-card/StatusCard.test.tsx"),
+  ];
+  assert.deepEqual(checkSharedUiLayout(sourceRoot, validFiles), []);
+
+  const invalidFiles = [
+    path.join(sourceRoot, "shared/ui/Helper.tsx"),
+    path.join(sourceRoot, "shared/ui/badge/Badge.tsx"),
+    path.join(sourceRoot, "shared/ui/badge/Badge.styles.ts"),
+    path.join(sourceRoot, "shared/ui/badge/extra.ts"),
+    path.join(sourceRoot, "shared/components/card/nested/Card.tsx"),
+  ];
+  const issues = checkSharedUiLayout(sourceRoot, invalidFiles);
+  assert.equal(issues.length, 5);
+  assert.ok(issues.some((i) => i.file === "shared/ui/Helper.tsx"));
+  assert.ok(issues.some((i) => i.message.includes("Badge.stories.tsx")));
+  assert.ok(issues.some((i) => i.message.includes("Badge.test.tsx")));
+  assert.ok(issues.some((i) => i.file === "shared/ui/badge/extra.ts"));
+  assert.ok(issues.some((i) => i.file === "shared/components/card/nested/Card.tsx"));
 });
