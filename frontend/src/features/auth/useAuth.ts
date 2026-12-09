@@ -19,7 +19,7 @@ import {
 } from "./api";
 import type { AuthSession, VendorAssignableRole } from "./schemas";
 
-export const authKeys = {
+const authKeys = {
   all: ["auth"] as const,
   me: ["auth", "me"] as const,
   vendorUsers: ["auth", "vendor-users"] as const,

@@ -8,8 +8,8 @@ import {
   type ManagementShellNavItem,
 } from "@/shared/components/management-shell/ManagementShell";
 import { Button } from "@/shared/ui/button/Button";
+import { formatAuthRoleLabel } from "./formatAuthRoleLabel";
 import type { AuthUser } from "./schemas";
-import { formatAuthRoleLabel } from "./VendorConsoleHeader";
 
 export type VendorSection = "corporations" | "relations" | "users" | "default-job-titles";
 

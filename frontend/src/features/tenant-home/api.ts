@@ -15,7 +15,7 @@ export const storeBusinessStatusSchema = z.enum([
   "closed",
 ]);
 
-export const tenantOperationSchema = z.enum([
+const tenantOperationSchema = z.enum([
   "medication_history_read",
   "medication_history_write",
   "medication_history_confirm",

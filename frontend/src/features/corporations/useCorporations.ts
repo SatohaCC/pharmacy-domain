@@ -14,7 +14,7 @@ import {
 } from "./api";
 import type { CorporationCategory, CorporationListFilter, CorporationUsageStatus } from "./schemas";
 
-export const corporationKeys = {
+const corporationKeys = {
   all: ["corporations"] as const,
   list: (filter: CorporationListFilter) =>
     [
