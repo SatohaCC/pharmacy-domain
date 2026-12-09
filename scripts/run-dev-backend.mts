@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -90,6 +91,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (args.length === 0) {
     console.error("実行する Python モジュール引数を指定してください。");
     process.exit(1);
+  }
+
+  const rootEnvPath = path.join(repoRoot, ".env");
+  if (process.env.RUN_DEV_BACKEND_SKIP_DOTENV !== "1" && fs.existsSync(rootEnvPath)) {
+    process.loadEnvFile(rootEnvPath);
   }
 
   const env: NodeJS.ProcessEnv = { ...process.env };

@@ -149,4 +149,30 @@ describe("useAppQuery", () => {
     rerender({ enabled: true });
     expect(result.current.refetch).toBe(initialRefetch);
   });
+
+  it("signal が中断されて AbortError が発生しても error に露出させない", async () => {
+    const queryFn = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new DOMException("signal is aborted without reason", "AbortError"));
+          });
+        }),
+    );
+
+    const { result, unmount } = renderHook(
+      () =>
+        useAppQuery({
+          queryKey: ["aborted-query"],
+          queryFn,
+        }),
+      { wrapper },
+    );
+
+    unmount();
+    await Promise.resolve();
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.errorMessage).toBeNull();
+  });
 });

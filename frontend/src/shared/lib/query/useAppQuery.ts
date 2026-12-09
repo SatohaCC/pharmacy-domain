@@ -14,6 +14,10 @@ export interface AppQueryOptions<TData> {
   refetchOnReconnect?: boolean;
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 /** React Query の useQuery をラップし、初回読込・再取得・構造化エラーを提供する。 */
 export function useAppQuery<TData>({
   queryKey,
@@ -27,7 +31,17 @@ export function useAppQuery<TData>({
 }: AppQueryOptions<TData>) {
   const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey,
-    queryFn: ({ signal }) => queryFn({ signal }),
+    queryFn: async ({ signal }) => {
+      try {
+        return await queryFn({ signal });
+      } catch (caught) {
+        if (signal.aborted && isAbortError(caught)) {
+          // React 19 Strict Mode の二重マウント等で中断された場合は Error Overlay へ流さない。
+          return new Promise<TData>(() => {});
+        }
+        throw caught;
+      }
+    },
     enabled,
     ...(retry !== undefined ? { retry } : {}),
     ...(refetchOnWindowFocus !== undefined ? { refetchOnWindowFocus } : {}),
