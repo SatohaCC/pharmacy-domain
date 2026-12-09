@@ -27,5 +27,6 @@
 - **E2E での事前セットアップ後の UI ログイン**: `page.request.post("/api/auth/login", ...)` でシード用セッションを作った後にブラウザ UI の `/login`（または `/vendor/login`）から別ユーザーでログインする場合は、事前に `page.request.post("/api/auth/logout", ...)` でブラウザコンテキストの Cookie をクリアする。
 - **ブランチ切替後の `next typegen` エラー**: 存在しないルートを `frontend/.next/dev/types/validator.ts` が参照して `tsc --noEmit` が失敗する場合は、`frontend/.next` を削除してから `pnpm check` を再実行する。
 - **バックエンド並列テスト（`pytest-xdist`）の隔離**: 各テストは共有 DB やプロセス外状態を持たず `tmp_path` 配下の独立 SQLite DB（`prepare_head_sqlite_db`）を使う。ハッシュ計算の本番強度自体を検証するテストに限り `@pytest.mark.real_scrypt` を付与する。
+- **PostgreSQL 統合テストの直列実行と実行先**: `tests/integration/test_postgres_integration.py` は `DROP SCHEMA public CASCADE` を伴うためローカル開発用 Postgres コンテナへは向けず、CI サービスコンテナや使い捨て DB 上で `-n 0`（`pytest -n 0`）を指定して直列実行する。
 - **既存画面変更時の E2E ロケータ影響確認**: 既存画面の見出し・`<form>` のアクセシブル名・テキスト要素の分割/統合・日付入力欄の有無などを変更した場合は、push 前に `git grep` で `frontend/e2e/` 全体の該当箇所を網羅確認し、同一 spec 内の複数フロー（登録・更新・再読込等）を含めて漏れなく追従させる。
 - **フロントエンド単体テストでの `TextField` / `Dialog` 操作**: `@ui-sdk/react/input` ベースの制御入力（日付入力等）は `fireEvent.change` では値が反映されない場合があるため、`user.clear()` + `user.type()` を用いる。`Dialog` 内のフォームやエラー表示を検証する際は、`screen.getByRole("dialog", { name: ... })` を取得して `within(dialog)` 内で検索する。
