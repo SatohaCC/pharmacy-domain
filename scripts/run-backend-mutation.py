@@ -184,6 +184,14 @@ def run_mutation_suite(
                 overlay_root / "tests",
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
             )
+        if (backend_root / "migrations").is_dir():
+            shutil.copytree(
+                backend_root / "migrations",
+                overlay_root / "migrations",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+        if (backend_root / "alembic.ini").is_file():
+            shutil.copy2(backend_root / "alembic.ini", overlay_root / "alembic.ini")
         overlay_target = (overlay_root / rel_path).resolve()
         if not overlay_target.is_relative_to(overlay_root.resolve()):
             raise ValueError(f"出力先パスがオーバーレイ範囲外です: {target_relative}")

@@ -81,3 +81,38 @@ def test_run_mutation_suite_reports_killed_and_survived(tmp_path: Path) -> None:
     assert report.killed == 1
     assert report.survived == []
     assert report.kill_rate == 100.0
+
+
+def test_run_mutation_suite_copies_alembic_dependencies(tmp_path: Path) -> None:
+    """DB 統合テスト向けに alembic.ini と migrations がオーバーレイへコピーされること。"""
+    runner = _load_mutation_module()
+    backend_root = tmp_path / "backend"
+    pkg_dir = backend_root / "app"
+    tests_dir = backend_root / "tests"
+    migrations_dir = backend_root / "migrations"
+    pkg_dir.mkdir(parents=True)
+    tests_dir.mkdir(parents=True)
+    migrations_dir.mkdir(parents=True)
+
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "rule.py").write_text("def ok() -> bool:\n    return True\n", encoding="utf-8")
+    (backend_root / "alembic.ini").write_text("[alembic]\n", encoding="utf-8")
+    (migrations_dir / "env.py").write_text("# migration\n", encoding="utf-8")
+    (tests_dir / "test_migration_overlay.py").write_text(
+        "from pathlib import Path\n"
+        "from app.rule import ok\n\n"
+        "def test_overlay_has_alembic() -> None:\n"
+        "    root = Path(__file__).resolve().parents[1]\n"
+        "    assert (root / 'alembic.ini').is_file()\n"
+        "    assert (root / 'migrations' / 'env.py').is_file()\n"
+        "    assert ok() is True\n",
+        encoding="utf-8",
+    )
+
+    report = runner.run_mutation_suite(
+        backend_root=backend_root,
+        target_relative="app/rule.py",
+        test_paths=["tests/test_migration_overlay.py"],
+    )
+    assert report.total == 1
+    assert report.killed == 1
