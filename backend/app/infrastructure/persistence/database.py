@@ -1,5 +1,6 @@
 """SQLite / PostgreSQL 互換の SQLAlchemy エンジン設定とスキーマ定義。"""
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -33,6 +34,33 @@ AUTH_WRITE_LOCK_KEY = 1002
 STORE_WRITE_LOCK_KEY = 1003
 _POSTGRES_WRITE_LOCK_TIMEOUT_MS = 5000
 _POSTGRES_LOCK_CONFLICT_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+
+# 過去の履歴・監査証跡テーブルへの上書き・削除をランタイムで禁止する対象。
+APPEND_ONLY_TABLES: frozenset[str] = frozenset(
+    {
+        "corporate_relation_revisions",
+        "corporation_history",
+        "staff_relation_revisions",
+        "staff_work_revisions",
+        "staff_appointment_revisions",
+        "staff_qualification_revisions",
+        "tenant_permission_audit_logs",
+        "store_events",
+        "store_location_revisions",
+        "store_brand_assignment_revisions",
+        "store_operation_revisions",
+        "facility_license_revisions",
+        "insurance_designation_revisions",
+        "care_settings_revisions",
+    }
+)
+_APPEND_ONLY_MUTATION_RE = re.compile(
+    r"^(?:\s|--[^\n]*\n|/\*[\s\S]*?\*/)*"
+    r"(?:UPDATE|DELETE\s+FROM)\s+"
+    r"(?:[\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?\.)?"
+    r"[\"`\[]?([A-Za-z_][A-Za-z0-9_]*)[\"`\]]?",
+    re.IGNORECASE,
+)
 
 metadata = MetaData()
 
@@ -883,11 +911,37 @@ def _enable_wal(connection: sqlite3.Connection) -> None:
             sleep(_WAL_RETRY_INTERVAL_SECONDS)
 
 
+def _attach_append_only_guard(engine: Engine) -> Engine:
+    """追記専用テーブルに対する UPDATE / DELETE を実行直前に拒否する。"""
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _guard_append_only_tables(
+        connection: Connection,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if connection.get_execution_options().get("allow_append_only_mutation"):
+            return
+        match = _APPEND_ONLY_MUTATION_RE.match(statement)
+        if match is not None:
+            table_name = match.group(1).lower()
+            if table_name in APPEND_ONLY_TABLES:
+                raise RuntimeError(
+                    f"追記専用テーブル '{table_name}' に対する UPDATE / DELETE は禁止されています。"
+                )
+
+    return engine
+
+
 def create_app_engine(database_target: str) -> Engine:
     """アプリケーション用の SQLAlchemy Engine を生成する（SQLite / PostgreSQL 両対応）。"""
     url = database_url(database_target)
     if not url.startswith("sqlite:"):
-        return create_engine(url, poolclass=QueuePool, pool_pre_ping=True, hide_parameters=True)
+        engine = create_engine(url, poolclass=QueuePool, pool_pre_ping=True, hide_parameters=True)
+        return _attach_append_only_guard(engine)
 
     is_memory = url == "sqlite:///:memory:"
     # メモリ DB は 1 接続に属するため、同じ接続を一度に 1 操作だけに貸し出す。
@@ -918,7 +972,7 @@ def create_app_engine(database_target: str) -> Engine:
         else:
             connection.exec_driver_sql("BEGIN")
 
-    return engine
+    return _attach_append_only_guard(engine)
 
 
 def begin_write_transaction(
@@ -963,11 +1017,14 @@ def is_write_lock_conflict(exc: BaseException) -> bool:
 def migration_connection(engine: Engine) -> Iterator[Connection]:
     """Alembic マイグレーション実行用の接続を提供する。"""
     if engine.dialect.name != "sqlite":
-        with engine.begin() as connection:
+        with (
+            engine.connect().execution_options(allow_append_only_mutation=True) as connection,
+            connection.begin(),
+        ):
             yield connection
         return
 
-    with engine.connect() as connection:
+    with engine.connect().execution_options(allow_append_only_mutation=True) as connection:
         raw = connection.connection.dbapi_connection
         if not isinstance(raw, sqlite3.Connection):
             with connection.begin():
