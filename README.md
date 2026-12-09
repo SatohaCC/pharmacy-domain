@@ -53,7 +53,7 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 
 ### API 応答の実行時検証
 
-FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeScript 型を生成します。新しい API では `@/shared/lib/api/zodResponse` の `z` を使って機能ディレクトリに応答スキーマを定義し、パーサの戻り値に生成型を指定します。パーサは `apiRequest` または `serverApiRequest` の `parse` に渡します。`parseZodResponse` が検証失敗を `ApiError` の `INVALID_RESPONSE` に変換します。実装例は [店舗 API クライアント](frontend/src/features/stores/api.ts) を参照してください。
+FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeScript 型を生成します。新しい API では `@/shared/lib/api/zodResponse` の `defineOpenApiSchema` / `defineApiSchema` を使って `schema.d.ts`（または `ApiJsonResponse`）と双方向一致する Zod スキーマを定義し、パーサを `apiRequest` または `serverApiRequest` の `parse` に渡します。`parseZodResponse` が検証失敗を `ApiError` の `INVALID_RESPONSE` に変換します。実装例は [店舗 API クライアント](frontend/src/features/stores/api.ts) を参照してください。
 
 ## コマンド
 

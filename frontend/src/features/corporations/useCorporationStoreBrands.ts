@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import { defineOpenApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 
-const brand = z.object({ id: z.string(), corporation_id: z.string(), name: z.string() });
+const brand = defineOpenApiSchema<"CorporationStoreBrandItem">()(
+  z.object({ id: z.string(), corporation_id: z.string(), name: z.string() }),
+);
 const brands = z.array(brand);
 
 const catalogKey = (userId: string, corporationId: string) =>

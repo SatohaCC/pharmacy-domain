@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import { defineOpenApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
   businessStatusSchema,
   type StoreCreateInput,
@@ -18,47 +18,57 @@ const recordSchema = z.object({
   evidence: z.string().nullish(),
   recorded_by: z.string().nullish(),
 });
-const locationSchema = recordSchema.extend({
-  address: z.string(),
-  section: z.string().nullish(),
-  latitude: z.number().nullish(),
-  longitude: z.number().nullish(),
-  has_privacy_counter: z.boolean(),
-  is_smoke_free_premises: z.boolean(),
-  is_independent_from_medical_institution: z.boolean(),
-});
-const brandSchema = recordSchema.extend({
-  brand_name: z.string(),
-  catalog_brand_id: z.string().nullish(),
-});
+const locationSchema = defineOpenApiSchema<"StoreLocationResponse">()(
+  recordSchema.extend({
+    address: z.string(),
+    section: z.string().nullish(),
+    latitude: z.number().nullish(),
+    longitude: z.number().nullish(),
+    has_privacy_counter: z.boolean(),
+    is_smoke_free_premises: z.boolean(),
+    is_independent_from_medical_institution: z.boolean(),
+  }),
+);
+const brandSchema = defineOpenApiSchema<"StoreBrandAssignmentResponse">()(
+  recordSchema.extend({
+    brand_name: z.string(),
+    catalog_brand_id: z.string().nullish(),
+  }),
+);
 const locationsSchema = z.array(locationSchema);
 const brandsSchema = z.array(brandSchema);
-const storeHistoryItemSchema = z.object({
-  store: storeSchema,
-  valid_from: z.string(),
-  valid_to: z.string().nullable(),
-  recorded_at: z.string(),
-  kind: z.string(),
-  evidence: z.string().nullish(),
-  recorded_by: z.string().nullish(),
-});
-const storeCorporationPeriodSchema = z.object({
-  store_id: z.string(),
-  corporation_id: z.string(),
-  valid_from: z.string(),
-  valid_to: z.string().nullable(),
-  evidence: z.string().nullish(),
-  recorded_at: z.string(),
-  recorded_by: z.string().nullish(),
-});
-const closedViewOptionSchema = z.object({
-  store_id: z.string(),
-  business_status: businessStatusSchema,
-  closed_store_view_enabled: z.boolean(),
-  access_mode: z.enum(["full", "read_only", "denied"]),
-  updated_at: z.string().nullable(),
-  updated_by: z.string().nullable(),
-});
+const storeHistoryItemSchema = defineOpenApiSchema<"StoreHistoryResponse">()(
+  z.object({
+    store: storeSchema,
+    valid_from: z.string(),
+    valid_to: z.string().nullable(),
+    recorded_at: z.string(),
+    kind: z.string(),
+    evidence: z.string().nullish(),
+    recorded_by: z.string().nullish(),
+  }),
+);
+const storeCorporationPeriodSchema = defineOpenApiSchema<"StoreCorporationPeriodResponse">()(
+  z.object({
+    store_id: z.string(),
+    corporation_id: z.string(),
+    valid_from: z.string(),
+    valid_to: z.string().nullable(),
+    evidence: z.string().nullish(),
+    recorded_at: z.string(),
+    recorded_by: z.string().nullish(),
+  }),
+);
+const closedViewOptionSchema = defineOpenApiSchema<"StoreClosedViewOptionView">()(
+  z.object({
+    store_id: z.string(),
+    business_status: businessStatusSchema,
+    closed_store_view_enabled: z.boolean(),
+    access_mode: z.enum(["full", "read_only", "denied"]),
+    updated_at: z.string().nullable(),
+    updated_by: z.string().nullable(),
+  }),
+);
 const parseStore = (data: unknown) => parseZodResponse(storeSchema, data);
 const parseLocation = (data: unknown) => parseZodResponse(locationSchema, data);
 const parseBrand = (data: unknown) => parseZodResponse(brandSchema, data);

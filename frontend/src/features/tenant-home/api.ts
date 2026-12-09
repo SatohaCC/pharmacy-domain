@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
+import {
+  defineApiSchema,
+  defineOpenApiSchema,
+  parseZodResponse,
+} from "@/shared/lib/api/zodResponse";
 
 export const storeBusinessStatusSchema = z.enum([
   "preparing",
@@ -30,63 +35,77 @@ export const accessibleStoreSchema = z.object({
   pharmacy_name: z.string().optional(),
 });
 
-export const tenantStoresLandingSchema = z.object({
-  admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
-  is_corporation_admin: z.boolean(),
-  is_corporation_viewer: z.boolean().optional(),
-  stores: z.array(accessibleStoreSchema),
-  recommended_route: z.string(),
-  empty_state_kind: z.enum(["none", "corporation_admin_empty", "store_user_no_stores"]),
-});
+export const tenantStoresLandingSchema = defineOpenApiSchema<"TenantStoresLandingView">()(
+  z.object({
+    admin_tier: z.enum(["corporation_admin", "corporation_viewer", "store_admin", "store_user"]),
+    is_corporation_admin: z.boolean(),
+    is_corporation_viewer: z.boolean().optional(),
+    stores: z.array(accessibleStoreSchema),
+    recommended_route: z.string(),
+    empty_state_kind: z.enum(["none", "corporation_admin_empty", "store_user_no_stores"]),
+  }),
+);
 
-export const tenantStoreDetailSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  business_status: storeBusinessStatusSchema,
-  closed_store_view_enabled: z.boolean(),
-  access_mode: z.enum(["full", "read_only"]),
-  can_edit: z.boolean(),
-  is_corporation_admin: z.boolean(),
-  is_corporation_viewer: z.boolean().optional(),
-  is_store_admin: z.boolean(),
-  permissions: z.array(tenantOperationSchema),
-  brand_name: z.string().nullish(),
-  pharmacy_name: z.string().optional(),
-});
+export const tenantStoreDetailSchema = defineOpenApiSchema<"TenantStoreDetailView">()(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    business_status: storeBusinessStatusSchema,
+    closed_store_view_enabled: z.boolean(),
+    access_mode: z.enum(["full", "read_only"]),
+    can_edit: z.boolean(),
+    is_corporation_admin: z.boolean(),
+    is_corporation_viewer: z.boolean().optional(),
+    is_store_admin: z.boolean(),
+    permissions: z.array(tenantOperationSchema),
+    brand_name: z.string().nullish(),
+    pharmacy_name: z.string().optional(),
+  }),
+);
 
-export const tenantCorporationSchema = z.object({
-  id: z.string(),
-  corporation_key: z.string(),
-  category: z.enum(["corporation", "individual"]),
-  name: z.string(),
-  corporate_number: z.string().nullable(),
-  address: z.string(),
-  status: z.enum(["active", "dissolved", "merged_out"]),
-  created_at: z.string(),
-  updated_at: z.string(),
-  valid_from: z.string().nullable().optional(),
-  valid_to: z.string().nullable().optional(),
-  usage_status: z.enum(["not_started", "active", "suspended"]).optional(),
-  representative_name: z.string(),
-});
+export const tenantCorporationSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/corporation", "get">
+>()(
+  z.object({
+    id: z.string(),
+    corporation_key: z.string(),
+    category: z.enum(["corporation", "individual"]),
+    name: z.string(),
+    corporate_number: z.string().nullable(),
+    address: z.string(),
+    status: z.enum(["active", "dissolved", "merged_out"]),
+    created_at: z.string(),
+    updated_at: z.string(),
+    valid_from: z.string().nullable().optional(),
+    valid_to: z.string().nullable().optional(),
+    usage_status: z.enum(["not_started", "active", "suspended"]).optional(),
+    representative_name: z.string(),
+  }),
+);
 
-export const tenantCorporateRelationSchema = z.object({
-  id: z.string(),
-  source_corporation_id: z.string(),
-  source_corporation_name: z.string(),
-  target_corporation_id: z.string(),
-  target_corporation_name: z.string(),
-  relation_type: z.enum(["parent_child", "affiliate", "fc_vc"]),
-  valid_from: z.string(),
-  valid_to: z.string().nullable(),
-  evidence: z.string(),
-  recorded_at: z.string(),
-});
+export const tenantCorporateRelationSchema =
+  defineOpenApiSchema<"TenantCorporateRelationResponse">()(
+    z.object({
+      id: z.string(),
+      source_corporation_id: z.string(),
+      source_corporation_name: z.string(),
+      target_corporation_id: z.string(),
+      target_corporation_name: z.string(),
+      relation_type: z.enum(["parent_child", "affiliate", "fc_vc"]),
+      valid_from: z.string(),
+      valid_to: z.string().nullable(),
+      evidence: z.string(),
+      recorded_at: z.string(),
+    }),
+  );
 
-export const tenantCorporateRelationListSchema = z.object({
-  items: z.array(tenantCorporateRelationSchema),
-  total: z.number().int(),
-});
+export const tenantCorporateRelationListSchema =
+  defineOpenApiSchema<"TenantCorporateRelationListResponse">()(
+    z.object({
+      items: z.array(tenantCorporateRelationSchema),
+      total: z.number().int(),
+    }),
+  );
 
 export type StoreBusinessStatus = z.infer<typeof storeBusinessStatusSchema>;
 export type AccessibleStore = z.infer<typeof accessibleStoreSchema>;

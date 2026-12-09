@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { components } from "@/shared/lib/api/schema";
+import { defineOpenApiSchema } from "@/shared/lib/api/zodResponse";
 
 export const businessStatusSchema = z.enum([
   "preparing",
@@ -9,20 +10,24 @@ export const businessStatusSchema = z.enum([
   "closed",
 ]);
 
-export const storeSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  corporation_id: z.string(),
-  business_status: businessStatusSchema,
-  system_input_status: z.enum(["enabled", "read_only"]),
-  created_at: z.string(),
-  updated_at: z.string(),
-  valid_from: z.string().nullish(),
-  valid_to: z.string().nullish(),
-  brand_name: z.string().nullish(),
-  pharmacy_name: z.string().optional(),
-});
-export const storeListSchema = z.object({ items: z.array(storeSchema), total: z.number() });
+export const storeSchema = defineOpenApiSchema<"StoreResponse">()(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    corporation_id: z.string(),
+    business_status: businessStatusSchema,
+    system_input_status: z.enum(["enabled", "read_only"]),
+    created_at: z.string(),
+    updated_at: z.string(),
+    valid_from: z.string().nullish(),
+    valid_to: z.string().nullish(),
+    brand_name: z.string().nullish(),
+    pharmacy_name: z.string().optional(),
+  }),
+);
+export const storeListSchema = defineOpenApiSchema<"StoreListResponse">()(
+  z.object({ items: z.array(storeSchema), total: z.number() }),
+);
 export type Store = z.infer<typeof storeSchema>;
 export type BusinessStatus = Store["business_status"];
 

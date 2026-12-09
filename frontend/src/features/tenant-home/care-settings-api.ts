@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { authApiRequest } from "@/features/auth/api";
-import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
+import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 
 export const nsipsChangePolicy = z.enum(["reopen", "keep_completed"]);
 const settingsSchema = z.object({
@@ -8,20 +9,32 @@ const settingsSchema = z.object({
   checklists: z.record(z.string(), z.array(z.string())),
   nsips_change_policy: nsipsChangePolicy.nullable(),
 });
-const eventTypeSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  custom: z.boolean(),
-  active: z.boolean(),
-});
-const careSettingsSchema = z.object({
-  local: settingsSchema,
-  inherited: settingsSchema.nullable(),
-  event_types: z.array(eventTypeSchema),
-});
-const personalSettingsSchema = z.object({
-  history_order: z.enum(["newest_first", "oldest_first"]),
-});
+const eventTypeSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/medication-history/settings/event-types", "post">
+>()(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    custom: z.boolean(),
+    active: z.boolean(),
+  }),
+);
+const careSettingsSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/medication-history/settings/corporation", "get">
+>()(
+  z.object({
+    local: settingsSchema,
+    inherited: settingsSchema.nullable(),
+    event_types: z.array(eventTypeSchema),
+  }),
+);
+const personalSettingsSchema = defineApiSchema<
+  ApiJsonResponse<"/api/tenant/medication-history/settings/personal", "get">
+>()(
+  z.object({
+    history_order: z.enum(["newest_first", "oldest_first"]),
+  }),
+);
 
 export type CareSettingsInput = z.infer<typeof settingsSchema>;
 export type CareSettings = z.infer<typeof careSettingsSchema>;
