@@ -9,13 +9,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode, TraceFlags
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 
 from app.infrastructure.config import Settings, load_settings
 from app.infrastructure.logging import JsonLogFormatter
-from app.infrastructure.telemetry import normalize_otlp_traces_endpoint
-from app.main import create_app
+from app.infrastructure.telemetry import (
+    _SanitizingSpanExporter,
+    normalize_otlp_traces_endpoint,
+)
+from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from tests.sqlite_template import prepare_head_sqlite_db
 
 
@@ -146,3 +153,85 @@ def test_load_settings_otel_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     assert normalize_otlp_traces_endpoint("http://127.0.0.1:4318/v1/traces") == (
         "http://127.0.0.1:4318/v1/traces"
     )
+
+
+def test_otel_redacts_database_error_descriptions_in_spans(tmp_path: Path) -> None:
+    """制約違反等の DB エラースパンから生のドライバメッセージや投入値が除去されること。"""
+    db_path = prepare_head_sqlite_db(tmp_path / "otel_redact.db")
+    exporter = InMemorySpanExporter()
+    app = create_app(
+        Settings(database_path=str(db_path), otel_enabled=True),
+        span_exporter=exporter,
+    )
+
+    with TestClient(app):
+        engine = app.state.resources.require(APP_ENGINE_RESOURCE_NAME, Engine)
+        insert_sql = text(
+            "INSERT INTO corporations "
+            "(id, corporation_key, category, name, address, status, created_at, updated_at) "
+            "VALUES (:id, 'DUP001', 'corporation', '重複テスト法人', '東京都', "
+            "'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        with engine.begin() as connection:
+            connection.execute(insert_sql, {"id": "corp-1"})
+
+        with pytest.raises(IntegrityError), engine.begin() as connection:
+            connection.execute(insert_sql, {"id": "corp-2"})
+
+    db_error_spans = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.status.status_code == StatusCode.ERROR
+        and span.attributes is not None
+        and "db.system" in span.attributes
+    ]
+    assert len(db_error_spans) >= 1
+    for span in db_error_spans:
+        assert span.status.description == "database_error_redacted"
+        assert "UNIQUE constraint failed" not in (span.status.description or "")
+        assert "DUP001" not in (span.status.description or "")
+        for event in span.events:
+            if event.attributes:
+                for value in event.attributes.values():
+                    assert "UNIQUE constraint failed" not in str(value)
+
+    # PostgreSQL 相当の診断メッセージ（メールアドレス等）も確実にサニタイズされることを検証する。
+    pg_exporter = InMemorySpanExporter()
+    sanitizing = _SanitizingSpanExporter(pg_exporter)
+    pg_raw_msg = (
+        "(psycopg.errors.UniqueViolation) duplicate key value violates unique constraint\n"
+        "DETAIL: Key (email)=(secret-patient@example.com) already exists."
+    )
+    fake_context = SpanContext(
+        trace_id=0x4BF92F3577B34DA6A3CE929D0E0E4736,
+        span_id=0x00F067AA0BA902B7,
+        is_remote=False,
+        trace_flags=TraceFlags(0x01),
+    )
+    raw_span = ReadableSpan(
+        name="INSERT auth_users",
+        context=fake_context,
+        attributes={"db.system": "postgresql"},
+        status=Status(StatusCode.ERROR, pg_raw_msg),
+        events=(
+            Event(
+                name="exception",
+                attributes={
+                    "exception.type": "psycopg.errors.UniqueViolation",
+                    "exception.message": pg_raw_msg,
+                    "exception.stacktrace": pg_raw_msg,
+                },
+            ),
+        ),
+    )
+    sanitizing.export([raw_span])
+    exported = pg_exporter.get_finished_spans()
+    assert len(exported) == 1
+    exported_span = exported[0]
+    assert exported_span.status.description == "database_error_redacted"
+    assert "secret-patient@example.com" not in (exported_span.status.description or "")
+    for event in exported_span.events:
+        assert event.attributes is not None
+        assert "exception.stacktrace" not in event.attributes
+        for value in event.attributes.values():
+            assert "secret-patient@example.com" not in str(value)
