@@ -12,6 +12,7 @@ import { Button } from "@/shared/ui/button/Button";
 import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
+import { tokens } from "../../shared/styles/tokens.stylex";
 import {
   createVendorDefaultJobTitle,
   deleteVendorDefaultJobTitle,
@@ -34,7 +35,7 @@ const s = stylex.create({
     padding: "0.75rem 1rem",
     borderWidth: "1px",
     borderStyle: "solid",
-    borderColor: "#d9e2ec",
+    borderColor: tokens.outlineVariant,
     borderRadius: "8px",
   },
   actions: { display: "flex", gap: "0.5rem" },

@@ -6,6 +6,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor  # type: ignore[import-untyped]
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SpanExporter
 from sqlalchemy.engine import Engine
 
 from app.application.auth.commands import (
@@ -76,6 +79,11 @@ from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUni
 from app.infrastructure.resources import ResourceRegistry
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.infrastructure.telemetry import (
+    TelemetryHandle,
+    build_tracer_provider,
+    instrument_sqlalchemy_engine,
+)
 from app.presentation.error_handlers import REQUEST_ID_HEADER, register_exception_handlers
 from app.presentation.middleware import AccessLogMiddleware, RequestIdMiddleware
 from app.presentation.routes import corporations_router, health_router
@@ -130,10 +138,18 @@ def create_app(
     settings: Settings | None = None,
     *,
     resource_startup: ResourceStartupHook | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> FastAPI:
     """設定を受け取って FastAPI アプリケーションを生成・配線する。"""
     resolved_settings = settings or load_settings()
     logger = configure_logging(resolved_settings.log_level)
+    tracer_provider: TracerProvider | None = None
+    if resolved_settings.otel_enabled or span_exporter is not None:
+        tracer_provider = build_tracer_provider(
+            service_name=resolved_settings.effective_otel_service_name,
+            otlp_endpoint=resolved_settings.otel_exporter_otlp_endpoint,
+            span_exporter=span_exporter,
+        )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -155,6 +171,16 @@ def create_app(
                 )
 
             engine = registry.require(APP_ENGINE_RESOURCE_NAME, Engine)
+            if tracer_provider is not None:
+                instrument_sqlalchemy_engine(engine, tracer_provider)
+                registry.register(
+                    "telemetry",
+                    TelemetryHandle(
+                        engine=engine,
+                        tracer_provider=tracer_provider,
+                        on_close=lambda: FastAPIInstrumentor.uninstrument_app(application),
+                    ),
+                )
             uow_factory = SqlAlchemyCorporationUnitOfWorkFactory(engine)
             clock = SystemClock()
             id_generator = Uuid4Generator()
@@ -318,6 +344,12 @@ def create_app(
     )
     application.add_middleware(AccessLogMiddleware, logger=logger)
     application.add_middleware(RequestIdMiddleware, request_id_context=request_id_context)
+    if tracer_provider is not None:
+        FastAPIInstrumentor.instrument_app(
+            application,
+            tracer_provider=tracer_provider,
+            excluded_urls="docs,redoc,openapi.json",
+        )
 
     application.include_router(health_router)
     application.include_router(corporations_router)

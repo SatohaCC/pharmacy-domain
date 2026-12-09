@@ -51,6 +51,17 @@ url = "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291
 sha256 = "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026"
 
 [[packages]]
+name = "asgiref"
+version = "3.13.0"
+
+[[packages.wheels]]
+name = "asgiref-3.13.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/2e/b0/ec211e1f7966247cb6469158d856bac9aa4c2fe13621bd6a352e4f850453/asgiref-3.13.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "f9596a2434512686473d50f96ff6207fbba49ae1a785dfac614df4aeb085674d"
+
+[[packages]]
 name = "ast-serialize"
 version = "0.13.1"
 
@@ -78,6 +89,24 @@ url = "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed8077
 
 [packages.wheels.hashes]
 sha256 = "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f"
+
+[[packages]]
+name = "charset-normalizer"
+version = "3.5.3"
+
+[[packages.wheels]]
+name = "charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/aa/a8/0fed9cde3b8197c99b0981bc53ee7f84cc38a3805a4c5f1c1003cda50588/charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "ee9de080e8d6221bbe4ba2667367b1cee0f47a53f60ffc5e431b698cd2f2b214"
+
+[[packages.wheels]]
+name = "charset_normalizer-3.5.3-cp314-cp314-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/a0/4e/0d31216be12c3146dd282b043957805d4dda8806cd7b99c90273d251f0f2/charset_normalizer-3.5.3-cp314-cp314-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "b66a0e045cf859d7418f26a554509b65f21ebb6d90a95152460781939e8264f4"
 
 [[packages]]
 name = "click"
@@ -123,6 +152,35 @@ url = "https://files.pythonhosted.org/packages/df/48/610571d52434f658a11439e1927
 
 [packages.wheels.hashes]
 sha256 = "1fe7c83e328de6931066ac4c46eb442a5591ea4aa7232373d61cc61e606b0011"
+
+[[packages]]
+name = "googleapis-common-protos"
+version = "1.76.0"
+
+[[packages.wheels]]
+name = "googleapis_common_protos-1.76.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/05/6d/78dc67a9e779e594b49bf62604034d3a6aa428a55afc729cafda4b7333e1/googleapis_common_protos-1.76.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac"
+
+[[packages]]
+name = "greenlet"
+version = "3.5.6"
+
+[[packages.wheels]]
+name = "greenlet-3.5.6-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/45/ac/28fa7a9e50f2859466214c4ac584d776db52c1604ad4dd158960a5af2a1f/greenlet-3.5.6-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "9a09d59bef1db94f384b5bcc2d523694d338f3df6b757aeeaf7baca5d0c0be88"
+
+[[packages.wheels]]
+name = "greenlet-3.5.6-cp314-cp314-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/c9/9e/019642432e6ae283301df1361227d47610709d2dc69a38f95edef266d713/greenlet-3.5.6-cp314-cp314-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "f8f0bd690e1a41294ac87905e8121c81a3761ec2583c768f13467428606c8c7a"
 
 [[packages]]
 name = "grimp"
@@ -354,6 +412,138 @@ url = "https://files.pythonhosted.org/packages/f1/f0/20152aa78eaed1f3546b5ab5694
 sha256 = "d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5"
 
 [[packages]]
+name = "opentelemetry-exporter-http-transport"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_exporter_http_transport-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/1f/a2/76d6fe417e3aab5ebdc899aea3d25d4c4f9ffa65f1dbb3eb055229ef8b19/opentelemetry_exporter_http_transport-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "6033e0c5e4bbd071027c35d0672e007212442d4000581161bb68ebc1c92c58a6"
+
+[[packages]]
+name = "opentelemetry-exporter-otlp-common"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_exporter_otlp_common-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/fa/72/83e7c71bfdb1912922b35d53f06171bd31ddb8e812d63b173f3df9083cf4/opentelemetry_exporter_otlp_common-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "44c546c30665de895347b37aab81dc7ae73d477bf740aae9ef28431b522d4015"
+
+[[packages]]
+name = "opentelemetry-exporter-otlp-proto-common"
+version = "1.46.1"
+
+[[packages.wheels]]
+name = "opentelemetry_exporter_otlp_proto_common-1.46.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/66/00/d9411780634917e0303e458841c60ce667e68c843575c0b258027b699f22/opentelemetry_exporter_otlp_proto_common-1.46.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "5af8affe98740d4c20e413bff798f91331ded047a8d1e6ddafc75251a450e0bc"
+
+[[packages]]
+name = "opentelemetry-exporter-otlp-proto-http"
+version = "1.46.1"
+
+[[packages.wheels]]
+name = "opentelemetry_exporter_otlp_proto_http-1.46.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/d4/a1/1cc89b2eb2dc3f6e649e822f8dd290821626f8569ac10340b23c2cd449e2/opentelemetry_exporter_otlp_proto_http-1.46.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "590dd406c4f17d83f6e54108ce8ba5cddd4d9294c4dfb0cfb919e8566919d35e"
+
+[[packages]]
+name = "opentelemetry-instrumentation"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_instrumentation-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/ba/d6/8eead6fb1da369b9dc7b2d8b1f026d7eafeb6469ab76f34daada3476f52e/opentelemetry_instrumentation-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "8c4fc7146f5ff0642c2e58a7e284762f79fcb4fe09c5e436e5f062f90ea7520c"
+
+[[packages]]
+name = "opentelemetry-instrumentation-asgi"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_instrumentation_asgi-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/e0/73/ea6d547f547045b036471467e73ab180b3cd3dff59a3219b31e795986650/opentelemetry_instrumentation_asgi-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "a33815f6d10777e62c409a35c2a3d342ae3c59cabe372394bb166fa0d02f1060"
+
+[[packages]]
+name = "opentelemetry-instrumentation-fastapi"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_instrumentation_fastapi-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/aa/cc/79ac24ef1e4649e8873ae9b6923706538469893447ffdb71f5f59389a08c/opentelemetry_instrumentation_fastapi-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "c19b8b1dd79b1d7d3223913a742d606e1f703985e52a910f4245531e00a03a73"
+
+[[packages]]
+name = "opentelemetry-instrumentation-sqlalchemy"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_instrumentation_sqlalchemy-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/76/76/96867aeec9018011761a056ee478fc892b54dc4fe5c8158efbba5fb66161/opentelemetry_instrumentation_sqlalchemy-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "94ae362e584b78273c8a5a5280f72760477faeaeb71946db3118004612210fe2"
+
+[[packages]]
+name = "opentelemetry-proto"
+version = "1.46.1"
+
+[[packages.wheels]]
+name = "opentelemetry_proto-1.46.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/6e/5f/01c1224ed1b5837b97b2ac3090bad33f192e66d2ccfb6c9b07dc31663a96/opentelemetry_proto-1.46.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "434cad6e36f5a009a35805abb0feb3fd7a061a9ab43fcf8b33312d2a550b9793"
+
+[[packages]]
+name = "opentelemetry-sdk"
+version = "1.46.1"
+
+[[packages.wheels]]
+name = "opentelemetry_sdk-1.46.1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/13/2b/8d7b9f35dfa54e9c25949596468e03aa717dda2784ecd77cb15b4f9be1e4/opentelemetry_sdk-1.46.1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "39a60b871ead2d8679c355e1e03c03ad95a4815c36b7f6d62c9d7bcc2a72a80b"
+
+[[packages]]
+name = "opentelemetry-semantic-conventions"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_semantic_conventions-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/86/79/f9dd026aae9d361774fcf697c8494dd89f9817636bbccb23bc884ef92f02/opentelemetry_semantic_conventions-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "d791e8a68949c606b1e47c0eaadca2ea7e100923852e7cd0d2957f5c6b46b19c"
+
+[[packages]]
+name = "opentelemetry-util-http"
+version = "0.67b1"
+
+[[packages.wheels]]
+name = "opentelemetry_util_http-0.67b1-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/88/d5/9d7778684137d7c578bf443f7328955f024057a4cb6456afdc14b2ce15a5/opentelemetry_util_http-0.67b1-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "8137ff3322117c34796d252e4bf9466a4488335d06515da85f185cfa2783b9f5"
+
+[[packages]]
 name = "packaging"
 version = "26.4"
 
@@ -385,6 +575,24 @@ url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a1
 
 [packages.wheels.hashes]
 sha256 = "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec"
+
+[[packages]]
+name = "protobuf"
+version = "7.36.2"
+
+[[packages.wheels]]
+name = "protobuf-7.36.2-cp310-abi3-manylinux2014_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/db/f3/3996583dd2906297a637af12114deddf7658af6e683fedb83be061983fb5/protobuf-7.36.2-cp310-abi3-manylinux2014_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2"
+
+[[packages.wheels]]
+name = "protobuf-7.36.2-cp310-abi3-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/8a/55/b77bda4e5e5f5971fb51b07663694690e9afdb9402136c16a522bd621cad/protobuf-7.36.2-cp310-abi3-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "a300819d441e078a5608c0d3c709796bb548136058fda017ae51d425b44fd353"
 
 [[packages]]
 name = "psycopg"
@@ -518,6 +726,17 @@ url = "https://files.pythonhosted.org/packages/b4/b5/e5cf6ca786f8a5b9bd91e01fe8f
 sha256 = "1d2f08c122727c86f8303bb1dd45159ca1de1f2d68798e671ec46974e321008e"
 
 [[packages]]
+name = "requests"
+version = "2.34.2"
+
+[[packages.wheels]]
+name = "requests-2.34.2-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0"
+
+[[packages]]
 name = "rich"
 version = "15.0.0"
 
@@ -621,6 +840,17 @@ url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b9
 sha256 = "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
 
 [[packages]]
+name = "urllib3"
+version = "2.8.0"
+
+[[packages.wheels]]
+name = "urllib3-2.8.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3"
+
+[[packages]]
 name = "uvicorn"
 version = "0.56.0"
 
@@ -642,6 +872,17 @@ url = "https://files.pythonhosted.org/packages/29/a6/fb9f44d7090c379b1c8af786196
 
 [packages.wheels.hashes]
 sha256 = "ea484467bd3b82397cc68434064740ce432823c8520b2e75608a968c5543a4bb"
+
+[[packages]]
+name = "vulture"
+version = "2.16"
+
+[[packages.wheels]]
+name = "vulture-2.16-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/f5/be/f935130312330614811dae2ea9df3f395f6d63889eb6c2e68c14507152ee/vulture-2.16-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "6e0f1c312cef1c87856957e5c2ca9608834a7c794c2180477f30bf0e4cc58eee"
 
 [[packages]]
 name = "watchfiles"
@@ -679,14 +920,38 @@ url = "https://files.pythonhosted.org/packages/6d/85/2496a24de80c215b55a15f037bc
 [packages.wheels.hashes]
 sha256 = "70293c25d79d1f084fdd665894481547575e429d2a75e8d72caec2f6b6b07af8"
 
+[[packages]]
+name = "wrapt"
+version = "2.5.2"
+
+[[packages.wheels]]
+name = "wrapt-2.5.2-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/e2/46/f66042c9ed3626cdcdf641105f091964f6d38cd406cec96479c4a3f70640/wrapt-2.5.2-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+
+[packages.wheels.hashes]
+sha256 = "59b7e6d1dea7c3f38bab21954f587499c27c16ea537058eee4add6e4da1780ea"
+
+[[packages.wheels]]
+name = "wrapt-2.5.2-cp314-cp314-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/23/86/201fb9180290373b7fdff18e8d600151694fdb0b10892cdee77c13eb7e6b/wrapt-2.5.2-cp314-cp314-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "fabc60720d1e4a36bbe8aaf1c32024f04c6674991313f5acaca5eeadb564c600"
+
 [tool.pnpm]
 requirements = [
     "alembic>=1.16,<2",
     "fastapi>=0.115.0",
+    "greenlet>=3.1,<4",
     "httpx>=0.28.0",
     "hypothesis>=6.120",
     "import-linter>=2.1",
     "mypy>=1.14.0",
+    "opentelemetry-api>=1.30,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
+    "opentelemetry-instrumentation-fastapi>=0.51b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.51b0",
+    "opentelemetry-sdk>=1.30,<2",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.8,<3",
     "pydantic>=2.7,<3",
@@ -695,6 +960,7 @@ requirements = [
     "ruff>=0.8.0",
     "sqlalchemy>=2.0.44,<3",
     "uvicorn[standard]>=0.32.0",
+    "vulture>=2.14",
 ]
 platforms = [
     "win32-x64",

@@ -329,15 +329,6 @@ class SqlAlchemyTenantAccessRepository:
         row = self._connection.execute(stmt).mappings().one_or_none()
         return _row_to_job_title(row) if row is not None else None
 
-    def get_job_title_by_system_key(self, tenant_id: TenantId, system_key: str) -> JobTitle | None:
-        """同一法人内で初期職種キーが一致するレコードを取得する。"""
-        stmt = select(tenant_job_titles_table).where(
-            tenant_job_titles_table.c.tenant_id == tenant_id.value,
-            tenant_job_titles_table.c.system_key == system_key,
-        )
-        row = self._connection.execute(stmt).mappings().one_or_none()
-        return _row_to_job_title(row) if row is not None else None
-
     def add_job_title(self, job_title: JobTitle) -> None:
         """新しい職種を INSERT する（重複時は DuplicateJobTitleNameError）。"""
         stmt = insert(tenant_job_titles_table).values(

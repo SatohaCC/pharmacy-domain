@@ -14,6 +14,8 @@ from app.infrastructure.persistence.database import (
 
 def run_with_connection(connection: Connection) -> None:
     """既存接続を使ってマイグレーションを実行する。"""
+    # マイグレーション中のバックフィルやダウングレードでは追記専用テーブルの更新・削除を許可する。
+    connection = connection.execution_options(allow_append_only_mutation=True)
     if connection.dialect.name == "sqlite" and not connection.in_transaction():
         raw = connection.connection.dbapi_connection
         if isinstance(raw, sqlite3.Connection):

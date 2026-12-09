@@ -18,7 +18,7 @@ import {
 } from "./schemas";
 
 export const AUTH_LAST_REFRESH_KEY = "auth_last_refresh_at";
-export const AUTH_REFRESH_LOCK_NAME = "auth-refresh-lock";
+const AUTH_REFRESH_LOCK_NAME = "auth-refresh-lock";
 
 let refreshInFlight: Promise<AuthSession | null> | null = null;
 

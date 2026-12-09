@@ -245,8 +245,9 @@ def downgrade() -> None:
             pass
         op.create_index("idx_auth_role_assignments_user_id", "auth_role_assignments", ["user_id"])
     else:
-        op.drop_constraint(
-            "ck_auth_role_assignments_no_legacy_roles",
-            "auth_role_assignments",
-            type_="check",
+        op.execute(
+            sa.text(
+                "ALTER TABLE auth_role_assignments "
+                "DROP CONSTRAINT IF EXISTS ck_auth_role_assignments_no_legacy_roles"
+            )
         )

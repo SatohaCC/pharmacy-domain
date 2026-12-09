@@ -15,8 +15,7 @@ export type AuthRole = z.infer<typeof authRoleSchema>;
 export const vendorAssignableRoleSchema = z.enum(["vendor_admin", "vendor_member"]);
 export type VendorAssignableRole = z.infer<typeof vendorAssignableRoleSchema>;
 
-export const authUserStatusSchema = z.enum(["active", "disabled"]);
-export type AuthUserStatus = z.infer<typeof authUserStatusSchema>;
+const authUserStatusSchema = z.enum(["active", "disabled"]);
 
 export const authUserSchema = defineOpenApiSchema<"AuthUserResponse">()(
   z.object({
