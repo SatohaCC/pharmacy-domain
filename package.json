@@ -38,6 +38,7 @@
     "test:storybook": "pnpm --filter frontend test:storybook",
     "gen:api-types": "node scripts/generate-api-types.mts",
     "check:api-types": "node scripts/generate-api-types.mts --check",
+    "eval:agent": "node scripts/eval-agent-loop.mts",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
     "db:migrate": "node scripts/run-dev-backend.mts -m alembic upgrade head",
