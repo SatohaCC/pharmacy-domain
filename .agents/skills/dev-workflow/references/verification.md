@@ -6,6 +6,7 @@
 | --- | --- |
 | 静的検査一式（依存・パス・lint・型・境界・OpenAPI 型） | `pnpm check` |
 | FastAPI の HTTP 応答 | `pnpm test:backend`。絞る場合は `pnpm -C backend exec python -B -m pytest` に対象テストを渡す。 |
+| 重要不変条件の形式検証（Z3） | `pnpm -C backend exec python -B -m pytest tests/domain/test_formal_invariants_z3.py`。基準は [形式検証運用方針](formal-verification.md)。 |
 | React コンポーネントの操作と表示 | `pnpm test:frontend`。ブラウザ固有の動作や StyleX の実描画が対象なら `pnpm test:storybook` を使う。 |
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
