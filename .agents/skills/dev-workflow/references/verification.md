@@ -9,6 +9,7 @@
 | React コンポーネントの操作と表示 | `pnpm test:frontend`。ブラウザ固有の動作や StyleX の実描画が対象なら `pnpm test:storybook` を使う。 |
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
+| エージェント失敗ログの集計・再発検知（Evals） | `pnpm eval:agent`（JSON 出力は `pnpm eval:agent -- --json`、しきい値超過で失敗させる場合は `--strict`）。 |
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
