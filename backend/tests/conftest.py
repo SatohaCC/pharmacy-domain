@@ -1,8 +1,13 @@
 """テスト全体で共有する高速化フィクスチャとマーカー制御。"""
 
 import pytest
+from hypothesis import settings
 
 from app.infrastructure.security import password_hasher
+
+# 作業ツリーへの .hypothesis/ 生成を防ぎ、決定論的に再現できるようにする。
+settings.register_profile("ci", database=None, derandomize=True)
+settings.load_profile("ci")
 
 _TEST_SCRYPT_N = 16
 _TEST_SCRYPT_R = 1
