@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "scripts/check-source-boundaries.mts",
+    "src/shared/ui/*/[A-Z]*.tsx",
+    "src/shared/components/*/[A-Z]*.tsx",
+    "src/shared/styles/tokens.stylex.ts"
+  ],
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  }
+}

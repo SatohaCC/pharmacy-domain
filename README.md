@@ -78,6 +78,7 @@ FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeSc
 | `pnpm test:storybook` | 静的ビルド後、全ストーリーの描画と StyleX の適用を Chromium で検証 |
 | `pnpm gen:api-types` | FastAPI の OpenAPI スキーマから Frontend 用 TypeScript 型を生成 |
 | `pnpm check:api-types` | OpenAPI 生成型に差分（ドリフト）がないか検査 |
+| `pnpm otel:up` / `pnpm otel:down` | OpenTelemetry Collector と Jaeger UI（http://127.0.0.1:16686）を起動・停止 |
 
 E2E / Storybook のブラウザ検証前に、初回のみ Chromium をインストールします。
 

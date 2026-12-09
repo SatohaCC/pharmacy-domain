@@ -56,7 +56,6 @@ const applyJobTitleDefaultsResultSchema = defineApiSchema<
     revoked_count: z.number().int(),
   }),
 );
-export type ApplyJobTitleDefaultsResult = z.infer<typeof applyJobTitleDefaultsResultSchema>;
 
 const directPermissionSchema = z.object({
   id: z.string(),
@@ -374,18 +373,6 @@ export function fetchAppointmentAssessment(
   });
 }
 
-export function fetchStatutoryPosts(
-  signal: AbortSignal,
-  options?: { post_type?: "security_officer"; include_history?: boolean },
-) {
-  return authApiRequest("/api/tenant/statutory-posts", {
-    method: "get",
-    query: options,
-    signal,
-    parse: (data) => parseZodResponse(z.array(statutoryPostAssignmentSchema), data),
-  });
-}
-
 export function fetchSecurityOfficer(signal: AbortSignal) {
   return authApiRequest("/api/tenant/statutory-posts/security-officer", {
     method: "get",
@@ -534,7 +521,6 @@ const vendorTenantUserSummarySchema = defineApiSchema<
     store_ids: z.array(z.string()),
   }),
 );
-export type VendorTenantUserSummary = z.infer<typeof vendorTenantUserSummarySchema>;
 
 export function fetchVendorTenantUsers(
   params: { corporation_id: string; q?: string; store_id?: string },
@@ -1002,7 +988,6 @@ const staffFteResultSchema = z.object({
   full_time_equivalents: z.string(),
   contributions: z.array(staffFteContributionSchema),
 });
-export type StaffFteContribution = z.infer<typeof staffFteContributionSchema>;
 export type StaffFteResult = z.infer<typeof staffFteResultSchema>;
 
 /** 職員の勤務予定・実績一覧を取得する。 */

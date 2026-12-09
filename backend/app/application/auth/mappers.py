@@ -20,10 +20,6 @@ def _to_role_literals(assignments: Sequence[RoleAssignment]) -> tuple[RoleNameLi
     return tuple(seen)
 
 
-def _to_role_literals_from_names(roles: Sequence[RoleName]) -> tuple[RoleNameLiteral, ...]:
-    return tuple(role.value for role in roles)  # type: ignore[misc]
-
-
 def to_auth_user_view(user: User, assignments: Sequence[RoleAssignment]) -> AuthUserView:
     """User と有効ロール付与一覧を公開用 AuthUserView へ変換する。"""
     return AuthUserView(

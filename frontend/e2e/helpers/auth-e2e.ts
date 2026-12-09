@@ -5,7 +5,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const ADMIN_EMAIL = "initial-admin@vendor.example.com";
 export const ADMIN_PASSWORD = "InitialVendorAdmin123!";
-export const TENANT_PASSWORD = "TenantExample123!";
+const TENANT_PASSWORD = "TenantExample123!";
 export const CSRF_HEADERS = { "X-Requested-With": "XMLHttpRequest" } as const;
 
 export const desktopViewports = [
@@ -44,7 +44,7 @@ function buildBackendEnv(): NodeJS.ProcessEnv {
   return nextEnv;
 }
 
-export async function boundsOf(locator: Locator) {
+async function boundsOf(locator: Locator) {
   await expect(locator).toBeVisible();
   const bounds = await locator.boundingBox();
   if (!bounds) throw new Error("表示された要素の位置を取得できませんでした。");
@@ -92,7 +92,7 @@ export function resetAuthAndCorporationTables(): void {
         "from app.infrastructure.config import load_settings",
         "from app.infrastructure.persistence.database import create_app_engine",
         "engine = create_app_engine(load_settings().effective_database_target)",
-        "with engine.begin() as conn:",
+        "with engine.connect().execution_options(allow_append_only_mutation=True) as conn, conn.begin():",
         "    existing = set(inspect(conn).get_table_names())",
         "    access_tables = ('tenant_permission_audit_logs', 'tenant_operation_permissions',",
         "                     'tenant_store_admins', 'tenant_account_job_titles',",

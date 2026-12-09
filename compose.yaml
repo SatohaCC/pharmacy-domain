@@ -21,5 +21,24 @@ services:
       timeout: 3s
       retries: 20
 
+  jaeger:
+    image: jaegertracing/jaeger:2.4.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.122.1
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./infra/otel/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    depends_on:
+      - jaeger
+
 volumes:
   postgres_data:

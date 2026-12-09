@@ -11,6 +11,12 @@ dependencies = [
     "pydantic-settings>=2.8,<3",
     "uvicorn[standard]>=0.32.0",
     "sqlalchemy>=2.0.44,<3",
+    "opentelemetry-api>=1.30,<2",
+    "opentelemetry-sdk>=1.30,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
+    "opentelemetry-instrumentation-fastapi>=0.51b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.51b0",
+    "greenlet>=3.1,<4",
 ]
 
 [dependency-groups]
@@ -21,6 +27,7 @@ dev = [
     "pytest>=8.3.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.8.0",
+    "vulture>=2.14",
     "z3-solver>=4.13",
 ]
 

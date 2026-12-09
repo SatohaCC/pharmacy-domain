@@ -11,7 +11,7 @@ import {
 } from "./api";
 import type { CorporateRelationListFilter, RelationType } from "./schemas";
 
-export const corporateRelationKeys = {
+const corporateRelationKeys = {
   all: ["corporate-relations"] as const,
   list: (filter: CorporateRelationListFilter) =>
     [
