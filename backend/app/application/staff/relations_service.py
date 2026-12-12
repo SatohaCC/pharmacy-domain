@@ -102,6 +102,12 @@ def _ensure_not_cancelled(relation: StaffRelation) -> None:
         raise ApplicationConflictError("取消済みの所属・配属は変更できません。")
 
 
+def _ensure_assignment(relation: StaffRelation) -> None:
+    """ベンダー向けの対象は店舗配属だけとし、雇用契約の存在を開示しない。"""
+    if relation.store_id is None:
+        raise ApplicationNotFoundError("所属契約または店舗配属が見つかりません。")
+
+
 def _recorded_cutoff(recorded_as_of: datetime | None) -> AwareDatetime | None:
     if recorded_as_of is None:
         return None
@@ -246,9 +252,41 @@ class StaffRelationsService:
         data: StaffRelationInput,
     ) -> StaffRelationView:
         """対象の記載を訂正する。過去に記録された版を保持する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        return self._correct(actor_id, tenant_id, staff_id, relation_id, data, vendor=False)
+
+    def correct_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+    ) -> StaffRelationView:
+        """ベンダーが選択した法人の店舗配属の記載を訂正する。記録者はベンダーとなる。"""
+        if data.store_id is None:
+            raise ApplicationValidationError("配属先の店舗が必要です。")
+        return self._correct(actor_id, corporation_id, staff_id, relation_id, data, vendor=True)
+
+    def _correct(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+        *,
+        vendor: bool,
+    ) -> StaffRelationView:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             revisions, _ = _revisions_for_write(uow, staff.id, now)
             previous = _find(revisions, relation_id)
+            if vendor:
+                _ensure_assignment(previous)
             _ensure_not_cancelled(previous)
             revision = _new_revision(relation_id, staff.id, data, now)
             ownership = _require_ownership(uow, staff, revision)
@@ -263,9 +301,39 @@ class StaffRelationsService:
         self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str, end_date: date
     ) -> StaffRelationView:
         """旧記録と認証を保持したまま、対象の有効期間を終了する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        return self._end(actor_id, tenant_id, staff_id, relation_id, end_date, vendor=False)
+
+    def end_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        end_date: date,
+    ) -> StaffRelationView:
+        """ベンダーが選択した法人の店舗配属の有効期間を終了する。記録者はベンダーとなる。"""
+        return self._end(actor_id, corporation_id, staff_id, relation_id, end_date, vendor=True)
+
+    def _end(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        relation_id: str,
+        end_date: date,
+        *,
+        vendor: bool,
+    ) -> StaffRelationView:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             revisions, stamp = _revisions_for_write(uow, staff.id, now)
             relation = _find(revisions, relation_id)
+            if vendor:
+                _ensure_assignment(relation)
             _ensure_not_cancelled(relation)
             revision = relation.end(end_date, stamp)
             uow.relations.append(revision, audit)
@@ -281,9 +349,41 @@ class StaffRelationsService:
         data: StaffRelationInput,
     ) -> StaffRelationView:
         """変更日で旧期間を閉じ、新しい期間を同時に追加する。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        return self._change(actor_id, tenant_id, staff_id, relation_id, data, vendor=False)
+
+    def change_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+    ) -> StaffRelationView:
+        """ベンダーが選択した法人の店舗配属を異動として切り替える。記録者はベンダーとなる。"""
+        if data.store_id is None:
+            raise ApplicationValidationError("配属先の店舗が必要です。")
+        return self._change(actor_id, corporation_id, staff_id, relation_id, data, vendor=True)
+
+    def _change(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+        *,
+        vendor: bool,
+    ) -> StaffRelationView:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             revisions, _ = _revisions_for_write(uow, staff.id, now)
             previous = _find(revisions, relation_id)
+            if vendor:
+                _ensure_assignment(previous)
             _ensure_not_cancelled(previous)
             revision = _new_revision(self._ids.new_id(), staff.id, data, now)
             ownership = _require_ownership(uow, staff, revision)
@@ -299,9 +399,33 @@ class StaffRelationsService:
         self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
     ) -> StaffRelationView:
         """対象配属だけを取消し、他の配属（異動元の終了など）には影響させない。"""
-        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+        return self._cancel(actor_id, tenant_id, staff_id, relation_id, vendor=False)
+
+    def cancel_vendor_assignment(
+        self, actor_id: str, corporation_id: str, staff_id: str, relation_id: str
+    ) -> StaffRelationView:
+        """ベンダーが選択した法人の店舗配属だけを取り消す。記録者はベンダーとなる。"""
+        return self._cancel(actor_id, corporation_id, staff_id, relation_id, vendor=True)
+
+    def _cancel(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        relation_id: str,
+        *,
+        vendor: bool,
+    ) -> StaffRelationView:
+        with self._authorized(actor_id, tenant_id, staff_id, vendor=vendor) as (
+            uow,
+            staff,
+            now,
+            audit,
+        ):
             revisions, stamp = _revisions_for_write(uow, staff.id, now)
             relation = _find(revisions, relation_id)
+            if vendor:
+                _ensure_assignment(relation)
             revision = relation.cancel(stamp)
             uow.relations.append(revision, audit)
             uow.commit()
@@ -311,20 +435,39 @@ class StaffRelationsService:
         self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
     ) -> tuple[StaffRelationView, ...]:
         """対象配属の全改訂を記録日時順に返す。"""
-        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+        return self._list_revisions(actor_id, tenant_id, staff_id, relation_id, vendor=False)
+
+    def list_vendor_assignment_revisions(
+        self, actor_id: str, corporation_id: str, staff_id: str, relation_id: str
+    ) -> tuple[StaffRelationView, ...]:
+        """ベンダーが選択した法人の店舗配属の全改訂を記録日時順に返す。"""
+        return self._list_revisions(actor_id, corporation_id, staff_id, relation_id, vendor=True)
+
+    def _list_revisions(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        relation_id: str,
+        *,
+        vendor: bool,
+    ) -> tuple[StaffRelationView, ...]:
+        with self._authorized(
+            actor_id, tenant_id, staff_id, vendor=vendor, allow_viewer=not vendor
+        ) as (
             uow,
             staff,
             _,
             _,
         ):
-            revisions = tuple(
-                _view(relation, audit)
+            found = [
+                (relation, audit)
                 for relation, audit in uow.relations.all_revisions(staff.id, None)
                 if relation.id == relation_id
-            )
-            if not revisions:
+            ]
+            if not found or (vendor and any(relation.store_id is None for relation, _ in found)):
                 raise ApplicationNotFoundError("所属契約または店舗配属が見つかりません。")
-            return revisions
+            return tuple(_view(relation, audit) for relation, audit in found)
 
     def list_relation_history(
         self,
@@ -336,8 +479,45 @@ class StaffRelationsService:
         recorded_as_of: datetime | None,
     ) -> tuple[StaffRelationHistoryView, ...]:
         """記録時点の版を確定してから取消・実効終了日を判定し、全期間を返す。"""
+        return self._list_history(
+            actor_id, tenant_id, staff_id, kind, include_cancelled, recorded_as_of, vendor=False
+        )
+
+    def list_vendor_assignment_history(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        kind: Literal["assignment", "contract"] | None,
+        include_cancelled: bool,
+        recorded_as_of: datetime | None,
+    ) -> tuple[StaffRelationHistoryView, ...]:
+        """ベンダーが選択した法人の店舗配属だけを、法人向けと同じ契約で全期間返す。"""
+        return self._list_history(
+            actor_id,
+            corporation_id,
+            staff_id,
+            kind,
+            include_cancelled,
+            recorded_as_of,
+            vendor=True,
+        )
+
+    def _list_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        kind: Literal["assignment", "contract"] | None,
+        include_cancelled: bool,
+        recorded_as_of: datetime | None,
+        *,
+        vendor: bool,
+    ) -> tuple[StaffRelationHistoryView, ...]:
         cutoff = _recorded_cutoff(recorded_as_of)
-        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+        with self._authorized(
+            actor_id, tenant_id, staff_id, vendor=vendor, allow_viewer=not vendor
+        ) as (
             uow,
             staff,
             _,
@@ -358,6 +538,8 @@ class StaffRelationsService:
                 if kind == "assignment" and not is_assignment:
                     continue
                 if kind == "contract" and is_assignment:
+                    continue
+                if vendor and not is_assignment:
                     continue
                 if latest.cancelled and not include_cancelled:
                     continue

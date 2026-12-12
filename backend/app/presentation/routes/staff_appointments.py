@@ -17,7 +17,7 @@ from app.application.staff.contracts import (
 )
 from app.presentation.dependencies import verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
-from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant
+from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant, _Vendor
 
 
 class StaffAppointmentRequest(BaseModel):
@@ -66,6 +66,21 @@ def list_appointment_history(
 ) -> tuple[StaffAppointmentHistoryView, ...]:
     """過去・現在・予定の就任を店舗名と就任期間で取得する。"""
     return service.list_appointment_history(actor.user_id, _tenant(actor), staff_id)
+
+
+vendor_router = APIRouter(
+    prefix="/api/vendor/corporations/{corporation_id}/staff/{staff_id}/appointments",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@vendor_router.get("/history")
+def list_vendor_appointment_history(
+    corporation_id: str, staff_id: str, actor: _Vendor, service: _Service
+) -> tuple[StaffAppointmentHistoryView, ...]:
+    """ベンダーが選択した法人の就任歴を店舗名と就任期間で読み取り専用で取得する。"""
+    return service.list_vendor_appointment_history(actor.user_id, corporation_id, staff_id)
 
 
 @router.get("")
