@@ -1,7 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
 import { Alert } from "../../../shared/ui/alert/Alert";
 import { Badge } from "../../../shared/ui/badge/Badge";
@@ -119,28 +119,47 @@ export function UserStoreAssignmentHistorySection({
 
   const showOperations = canEdit && Boolean(onCorrect || onEnd || onChange || onCancel);
 
-  const toggleRevisions = (entry: AssignmentHistoryEntry) => {
-    if (expandedId === entry.id) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(entry.id);
-    if (!onLoadRevisions) return;
+  const loadRevisions = useCallback(
+    (entry: AssignmentHistoryEntry) => {
+      if (!onLoadRevisions) return;
+      setRevisionsById((prev) => ({ ...prev, [entry.id]: { kind: "loading" } }));
+      void onLoadRevisions(entry)
+        .then((revisions) => {
+          setRevisionsById((prev) => ({
+            ...prev,
+            [entry.id]: { kind: "loaded", revisionCount: entry.revisionCount, revisions },
+          }));
+        })
+        .catch(() => {
+          setRevisionsById((prev) => ({ ...prev, [entry.id]: { kind: "error" } }));
+        });
+    },
+    [onLoadRevisions],
+  );
+
+  // 展開中に改訂数が変わった場合も含め、表示に必要な改訂が未取得・陳腐なときだけ取得する。
+  // エラー時は自動で再試行せず、折りたたんで再展開したときに再取得する。
+  useEffect(() => {
+    if (!expandedId || !onLoadRevisions) return;
+    const entry = entries.find((item) => item.id === expandedId);
+    if (!entry) return;
     const cached = revisionsById[entry.id];
-    // 読み込み中は二重取得せず、取得済みでも改訂数が変わっていたら再取得する。
-    if (cached?.kind === "loading") return;
+    if (cached?.kind === "loading" || cached?.kind === "error") return;
     if (cached?.kind === "loaded" && cached.revisionCount === entry.revisionCount) return;
-    setRevisionsById((prev) => ({ ...prev, [entry.id]: { kind: "loading" } }));
-    void onLoadRevisions(entry)
-      .then((revisions) => {
-        setRevisionsById((prev) => ({
-          ...prev,
-          [entry.id]: { kind: "loaded", revisionCount: entry.revisionCount, revisions },
-        }));
-      })
-      .catch(() => {
-        setRevisionsById((prev) => ({ ...prev, [entry.id]: { kind: "error" } }));
+    loadRevisions(entry);
+  }, [expandedId, entries, onLoadRevisions, revisionsById, loadRevisions]);
+
+  const toggleRevisions = (entry: AssignmentHistoryEntry) => {
+    const expanding = expandedId !== entry.id;
+    setExpandedId((prev) => (prev === entry.id ? null : entry.id));
+    // エラー後に再展開したときはキャッシュを破棄し、上の Effect で再取得させる。
+    if (expanding && revisionsById[entry.id]?.kind === "error") {
+      setRevisionsById((prev) => {
+        const next = { ...prev };
+        delete next[entry.id];
+        return next;
       });
+    }
   };
 
   const handleStatusFilterChange = (value: string | null) => {

@@ -287,21 +287,35 @@ describe("Issue #416 TC-08: 配属履歴年表セクション", () => {
     expect(await screen.findByText("改訂履歴を取得できませんでした。")).toBeInTheDocument();
   });
 
-  it("改訂数が変わった再展開では古いキャッシュを再取得する", async () => {
+  it("展開中に改訂数が変わると古いキャッシュを自動で再取得する", async () => {
     // Arrange
     const user = userEvent.setup();
-    const onLoadRevisions = vi.fn(async () => [
-      {
-        id: "rev-1",
-        recordedAt: "2026-04-10T09:00:00+09:00",
-        recordedBy: "admin-1",
-        storeName: "渋谷本店",
-        category: "regular",
-        validFrom: "2026-04-01",
-        validTo: null,
-        cancelled: false,
-      },
-    ]);
+    const onLoadRevisions = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: "rev-1",
+          recordedAt: "2026-04-10T09:00:00+09:00",
+          recordedBy: "admin-1",
+          storeName: "渋谷本店",
+          category: "regular",
+          validFrom: "2026-04-01",
+          validTo: null,
+          cancelled: false,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "rev-1",
+          recordedAt: "2026-04-10T09:00:00+09:00",
+          recordedBy: "admin-9",
+          storeName: "渋谷本店",
+          category: "regular",
+          validFrom: "2026-04-01",
+          validTo: null,
+          cancelled: false,
+        },
+      ]);
     const { rerender } = render(
       <UserStoreAssignmentHistorySection
         entries={[active]}
@@ -314,7 +328,7 @@ describe("Issue #416 TC-08: 配属履歴年表セクション", () => {
     expect(await screen.findByText(/admin-1/)).toBeInTheDocument();
     expect(onLoadRevisions).toHaveBeenCalledTimes(1);
 
-    // Act: 訂正後に改訂数が増えた行へ差し替えて折りたたみ・再展開する
+    // Act: 訂正後に改訂数が増えた行へ差し替える（展開したまま操作はしない）
     rerender(
       <UserStoreAssignmentHistorySection
         entries={[{ ...active, revisionCount: 3 }]}
@@ -323,10 +337,9 @@ describe("Issue #416 TC-08: 配属履歴年表セクション", () => {
         onLoadRevisions={onLoadRevisions}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "改訂 3件" }));
-    await user.click(screen.getByRole("button", { name: "改訂 3件" }));
 
-    // Assert
+    // Assert: 読み込み中のまま止まらず、新しい版で再取得される
+    expect(await screen.findByText(/admin-9/)).toBeInTheDocument();
     expect(onLoadRevisions).toHaveBeenCalledTimes(2);
   });
 
