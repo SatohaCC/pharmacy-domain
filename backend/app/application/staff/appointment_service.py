@@ -18,6 +18,7 @@ from app.application.staff.contracts import (
     FacilityNotificationStatus,
     ManagingPharmacistAssessment,
     ManagingPharmacistRequirementWarning,
+    StaffAppointmentHistoryView,
     StaffAppointmentInput,
     StaffAppointmentView,
 )
@@ -228,6 +229,55 @@ class StaffAppointmentsService:
                             warning_messages=warning_messages,
                         )
                     )
+            return tuple(views)
+
+    def list_appointment_history(
+        self, actor_id: str, tenant_id: str, staff_id: str
+    ) -> tuple[StaffAppointmentHistoryView, ...]:
+        """過去・現在・予定の就任を店舗名と就任期間で返す。読み取り専用。"""
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
+            ownership_cache: dict[StoreId, tuple[EffectiveDateRange, ...]] = {}
+            name_cache: dict[tuple[StoreId, date], str | None] = {}
+            views: list[StaffAppointmentHistoryView] = []
+            for item in uow.appointments.latest(staff.id, None):
+                appointment = item.aggregate
+                if appointment.store_id not in ownership_cache:
+                    ownership_cache[appointment.store_id] = tuple(
+                        period
+                        for period, _ in uow.relations.ownership_periods(
+                            appointment.store_id, staff.corporation_id, None
+                        )
+                    )
+                if not any(
+                    period.contains(appointment.period.valid_from)
+                    for period in ownership_cache[appointment.store_id]
+                ):
+                    continue
+                name_key = (appointment.store_id, appointment.period.valid_from)
+                if name_key not in name_cache:
+                    name_cache[name_key] = uow.relations.store_name_at(
+                        appointment.store_id,
+                        staff.corporation_id,
+                        appointment.period.valid_from,
+                        None,
+                    )
+                views.append(
+                    StaffAppointmentHistoryView(
+                        appointment.id,
+                        appointment.store_id.value,
+                        name_cache[name_key],
+                        appointment.period.valid_from,
+                        appointment.period.valid_to,
+                        appointment.recorded_at.value,
+                        item.audit_for(appointment.recorded_at).recorded_by,
+                    )
+                )
+            views.sort(key=lambda view: (view.valid_from, view.id))
             return tuple(views)
 
     def assess_requirements(

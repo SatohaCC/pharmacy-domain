@@ -237,6 +237,7 @@ staff_relation_revisions_table = Table(
     Column("valid_to", Text, nullable=True),
     Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("cancelled", Boolean, nullable=False, server_default=sa.false()),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_staff_relation_staff", "staff_id", "relation_id", "recorded_at"),
 )

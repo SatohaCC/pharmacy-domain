@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Request, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.application.staff.contracts import (
+    StaffRelationHistoryView,
     StaffRelationInput,
     StaffRelationsPort,
     StaffRelationView,
@@ -94,6 +95,37 @@ def create_vendor_assignment(
 ) -> StaffRelationView:
     """ベンダーが選択したスタッフを店舗に配属する。"""
     return service.add_vendor_assignment(actor.user_id, corporation_id, staff_id, _input(body))
+
+
+@router.get("/history")
+def list_relation_history(
+    staff_id: str,
+    actor: _AdminOrViewer,
+    service: _Service,
+    kind: Literal["assignment", "contract"] | None = None,
+    include_cancelled: bool = False,
+    recorded_as_of: AwareDatetime | None = None,
+) -> tuple[StaffRelationHistoryView, ...]:
+    """全期間の所属・配属を、店舗名・取消状態・改訂数付きで取得する。"""
+    return service.list_relation_history(
+        actor.user_id, _tenant(actor), staff_id, kind, include_cancelled, recorded_as_of
+    )
+
+
+@router.get("/{relation_id}/revisions")
+def list_relation_revisions(
+    staff_id: str, relation_id: str, actor: _AdminOrViewer, service: _Service
+) -> tuple[StaffRelationView, ...]:
+    """対象の各改訂を記録日時・記録者とともに取得する。"""
+    return service.list_relation_revisions(actor.user_id, _tenant(actor), staff_id, relation_id)
+
+
+@router.post("/{relation_id}/cancel", dependencies=_write)
+def cancel_relation(
+    staff_id: str, relation_id: str, actor: _Admin, service: _Service
+) -> StaffRelationView:
+    """誤登録として対象だけを取り消す改訂を追記する。"""
+    return service.cancel_relation(actor.user_id, _tenant(actor), staff_id, relation_id)
 
 
 @router.get("")

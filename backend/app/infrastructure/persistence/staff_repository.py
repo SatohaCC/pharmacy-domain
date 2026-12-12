@@ -206,6 +206,7 @@ class SqlAlchemyStaffRepository:
                 staff_relation_revisions_table.c.store_id,
                 staff_relation_revisions_table.c.valid_from,
                 staff_relation_revisions_table.c.valid_to,
+                staff_relation_revisions_table.c.cancelled,
             )
             .where(staff_relation_revisions_table.c.staff_id.in_(staff_ids))
             .order_by(
@@ -213,16 +214,23 @@ class SqlAlchemyStaffRepository:
                 staff_relation_revisions_table.c.recorded_at,
             )
         ).mappings()
-        latest_relation_store: dict[str, tuple[str, str | None, str, str | None]] = {}
+        latest_relation_store: dict[str, tuple[str, str | None, str, str | None, bool]] = {}
         for row in relation_rows:
             latest_relation_store[row["relation_id"]] = (
                 row["staff_id"],
                 row["store_id"],
                 row["valid_from"],
                 row["valid_to"],
+                bool(row["cancelled"]),
             )
-        for rel_staff_id, rel_store_id, rel_from, rel_to in latest_relation_store.values():
-            if rel_store_id is None:
+        for (
+            rel_staff_id,
+            rel_store_id,
+            rel_from,
+            rel_to,
+            rel_cancelled,
+        ) in latest_relation_store.values():
+            if rel_store_id is None or rel_cancelled:
                 continue
             period = EffectiveDateRange(
                 date.fromisoformat(rel_from),

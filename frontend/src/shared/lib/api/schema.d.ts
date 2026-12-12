@@ -3922,6 +3922,47 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/appointments/history": {
+    get: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffAppointmentHistoryView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/deactivate": {
     post: {
       parameters: {
@@ -4215,6 +4256,48 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/relations/{relation_id}/cancel": {
+    post: {
+      parameters: {
+        path: {
+          relation_id: string;
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffRelationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/relations/{relation_id}/change": {
     post: {
       parameters: {
@@ -4279,6 +4362,94 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["StaffRelationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/relations/{relation_id}/revisions": {
+    get: {
+      parameters: {
+        path: {
+          relation_id: string;
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffRelationView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/relations/history": {
+    get: {
+      parameters: {
+        query: {
+          include_cancelled?: boolean;
+          kind?: "assignment" | "contract" | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffRelationHistoryView"]>;
           };
         };
         401: {
@@ -6740,6 +6911,15 @@ export interface components {
       inherited: components["schemas"]["SettingsInput"] | null;
       local: components["schemas"]["SettingsInput"];
     };
+    StaffAppointmentHistoryView: {
+      id: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      store_id: string;
+      store_name: string | null;
+      valid_from: string;
+      valid_to: string | null;
+    };
     StaffAppointmentInput: {
       declaration: "unreported" | "declared" | "confirmed" | null;
       grant_store_admin?: boolean;
@@ -6849,7 +7029,21 @@ export interface components {
     StaffRelationEndRequest: {
       end_date: string;
     };
+    StaffRelationHistoryView: {
+      cancelled: boolean;
+      category: string;
+      effective_valid_to: string | null;
+      id: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      revision_count: number;
+      store_id: string | null;
+      store_name: string | null;
+      valid_from: string;
+      valid_to: string | null;
+    };
     StaffRelationView: {
+      cancelled?: boolean;
       category: string;
       id: string;
       recorded_at: string;

@@ -145,6 +145,37 @@ class StaffRelationView:
     recorded_at: datetime
     recorded_by: str | None
     store_id: str | None
+    cancelled: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class StaffRelationHistoryView:
+    """全期間の所属契約または店舗配属と、店舗・取消・改訂の情報。"""
+
+    id: str
+    category: str
+    valid_from: date
+    valid_to: date | None
+    effective_valid_to: date | None
+    recorded_at: datetime
+    recorded_by: str | None
+    store_id: str | None
+    store_name: str | None
+    cancelled: bool
+    revision_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class StaffAppointmentHistoryView:
+    """全期間の管理薬剤師就任と店舗名。読み取り専用表示用。"""
+
+    id: str
+    store_id: str
+    store_name: str | None
+    valid_from: date
+    valid_to: date | None
+    recorded_at: datetime
+    recorded_by: str | None
 
 
 class StaffRelationsPort(Protocol):
@@ -191,6 +222,24 @@ class StaffRelationsPort(Protocol):
         staff_id: str,
         relation_id: str,
         data: StaffRelationInput,
+    ) -> StaffRelationView: ...
+
+    def list_relation_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        kind: Literal["assignment", "contract"] | None,
+        include_cancelled: bool,
+        recorded_as_of: datetime | None,
+    ) -> tuple[StaffRelationHistoryView, ...]: ...
+
+    def list_relation_revisions(
+        self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
+    ) -> tuple[StaffRelationView, ...]: ...
+
+    def cancel_relation(
+        self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
     ) -> StaffRelationView: ...
 
 
@@ -339,6 +388,10 @@ class StaffAppointmentsPort(Protocol):
         appointment_id: str | None,
         data: StaffAppointmentInput,
     ) -> StaffAppointmentView: ...
+
+    def list_appointment_history(
+        self, actor_id: str, tenant_id: str, staff_id: str
+    ) -> tuple[StaffAppointmentHistoryView, ...]: ...
 
 
 type FacilityNotificationStatus = Literal["notified", "not_notified"]

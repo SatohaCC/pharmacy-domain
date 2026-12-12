@@ -556,7 +556,11 @@ def _staff_assignment_categories(
         return {}
     result: dict[str, list[str]] = {}
     for relation, _ in uow.relations.latest(staff.id, None):
-        if relation.store_id is not None and relation.period.contains(as_of_day):
+        if (
+            relation.store_id is not None
+            and not relation.cancelled
+            and relation.period.contains(as_of_day)
+        ):
             result.setdefault(relation.store_id.value, []).append(relation.category.value)
     return result
 

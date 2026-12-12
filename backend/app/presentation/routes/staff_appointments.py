@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from app.application.staff.contracts import (
     FacilityNotificationStatus,
     ManagingPharmacistAssessment,
+    StaffAppointmentHistoryView,
     StaffAppointmentInput,
     StaffAppointmentsPort,
     StaffAppointmentView,
@@ -57,6 +58,14 @@ router = APIRouter(
     tags=["staff"],
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
 )
+
+
+@router.get("/history")
+def list_appointment_history(
+    staff_id: str, actor: _AdminOrViewer, service: _Service
+) -> tuple[StaffAppointmentHistoryView, ...]:
+    """過去・現在・予定の就任を店舗名と就任期間で取得する。"""
+    return service.list_appointment_history(actor.user_id, _tenant(actor), staff_id)
 
 
 @router.get("")
