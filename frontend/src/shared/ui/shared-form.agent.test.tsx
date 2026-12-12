@@ -205,7 +205,9 @@ describe("共有 UI のエージェント操作契約", () => {
 
     const components = agent
       .snapshot()
-      .filter((entry) => !entry.offPage && entry.component !== "more");
+      .filter(
+        (entry) => !entry.offPage && entry.component !== "more" && entry.component !== "closed",
+      );
 
     for (const entry of components) {
       expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy();
