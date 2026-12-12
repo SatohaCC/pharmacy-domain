@@ -50,7 +50,8 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) と [検証手順](references/verification.md) を使う。
 6. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
-   - [code-review](../code-review/SKILL.md) を起動し、ステージ済み差分（`git diff --cached`）と共に対象 Issue・担当受入条件・検証結果と未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を渡す。
+   - 実装したエージェントが[独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック)を行い、見つけた問題の修正と関連する検証の再実行を済ませる。
+   - 振り返り後のステージ済み差分（`git diff --cached`）を [code-review](../code-review/SKILL.md) に渡す。対象 Issue・担当受入条件・振り返りと検証の結果・未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を添える。
    - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表のレビュー Skill をコードレビューの入力に追加する。
    - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
