@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CorporationUsersList } from "@/features/corporations/CorporationUsersList";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
@@ -102,6 +103,106 @@ describe("ベンダー法人配下ユーザー詳細遷移とパンくず", () =
     expect(
       await within(breadcrumbNav).findByRole("link", { name: "株式会社さくら薬局" }),
     ).toHaveAttribute("href", "/vendor/corporations/corp-a/edit");
+  });
+
+  it("TC-11: 法人またはスタッフを切り替えると配属履歴と未保存の操作を持ち越さない", async () => {
+    const history = (label: string) => ({
+      id: "assignment-1",
+      category: "regular",
+      store_id: "store-1",
+      store_name: label,
+      valid_from: "2025-01-01",
+      valid_to: null,
+      effective_valid_to: null,
+      cancelled: false,
+      revision_count: 1,
+      recorded_at: "2025-01-01T00:00:00Z",
+      recorded_by: "vendor-1",
+    });
+    const entries = {
+      "/api/vendor/corporations/corp-a/staff/staff-1/assignments/history": history("A法人の店舗"),
+      "/api/vendor/corporations/corp-b/staff/staff-1/assignments/history": history("B法人の店舗"),
+      "/api/vendor/corporations/corp-b/staff/staff-2/assignments/history":
+        history("別スタッフの店舗"),
+    };
+    const appointmentResponse = Promise.withResolvers<Response>();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/auth/me") return Response.json(vendorUser);
+      if (url.pathname === "/api/vendor/tenant-users") {
+        const corporationId = url.searchParams.get("corporation_id");
+        return Response.json(
+          ["staff-1", "staff-2"].map((id) => ({
+            staff_id: id,
+            user_id: `user-${id}`,
+            corporation_id: corporationId,
+            corporation_name: corporationId,
+            corporation_key: corporationId === "corp-a" ? "CORPA1" : "CORPB1",
+            login_id: id,
+            email: null,
+            family_name: corporationId,
+            given_name: id,
+            active: true,
+            valid_until: null,
+            store_ids: [],
+          })),
+        );
+      }
+      if (url.pathname === "/api/vendor/corporations/corp-a/staff/staff-1/appointments/history") {
+        return appointmentResponse.promise;
+      }
+      const entry = entries[url.pathname as keyof typeof entries];
+      if (entry) return Response.json([entry]);
+      return Response.json([]);
+    });
+    const user = userEvent.setup();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryProvider>{children}</QueryProvider>
+    );
+    const { rerender } = render(
+      <VendorTenantUserDetailContainer corporationId="corp-b" staffId="staff-2" />,
+      { wrapper },
+    );
+
+    const openHistory = async () => {
+      await user.click(await screen.findByRole("tab", { name: "配属履歴" }));
+      return within(screen.getByRole("tabpanel", { name: "配属履歴" }));
+    };
+    expect(await (await openHistory()).findByText("別スタッフの店舗")).toBeVisible();
+    rerender(<VendorTenantUserDetailContainer corporationId="corp-b" staffId="staff-1" />);
+    expect(await (await openHistory()).findByText("B法人の店舗")).toBeVisible();
+    rerender(<VendorTenantUserDetailContainer corporationId="corp-a" staffId="staff-1" />);
+
+    let panel = await openHistory();
+    const row = await panel.findByRole("row", { name: /A法人の店舗/ });
+    expect(panel.getByText("管理薬剤師の就任歴を読み込み中…")).toBeVisible();
+    expect(panel.queryByText("管理薬剤師の就任歴はありません。")).not.toBeInTheDocument();
+    appointmentResponse.resolve(Response.json({}, { status: 500 }));
+    expect(await panel.findByText("管理薬剤師の就任歴を取得できませんでした。")).toBeVisible();
+    expect(panel.queryByText("管理薬剤師の就任歴はありません。")).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "配属を取り消す" }));
+    expect(panel.getByRole("button", { name: "取消を確定する" })).toBeVisible();
+
+    rerender(<VendorTenantUserDetailContainer corporationId="corp-b" staffId="staff-1" />);
+
+    expect(screen.getByRole("tab", { name: "所属・店舗設定" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByText(/A法人の店舗/)).not.toBeInTheDocument();
+    panel = await openHistory();
+    expect(await panel.findByText("B法人の店舗")).toBeVisible();
+    expect(panel.queryByRole("button", { name: "取消を確定する" })).not.toBeInTheDocument();
+    expect(panel.queryByText(/雇用契約/)).not.toBeInTheDocument();
+    await user.click(panel.getByRole("button", { name: "配属を登録" }));
+    expect(panel.getByRole("button", { name: "登録を保存" })).toBeVisible();
+
+    rerender(<VendorTenantUserDetailContainer corporationId="corp-b" staffId="staff-2" />);
+
+    panel = await openHistory();
+    expect(await panel.findByText("別スタッフの店舗")).toBeVisible();
+    expect(panel.queryByText("B法人の店舗")).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "登録を保存" })).not.toBeInTheDocument();
   });
 
   it("CorporationUsersList は refreshToken 更新時に法人ユーザー一覧を再取得する", async () => {

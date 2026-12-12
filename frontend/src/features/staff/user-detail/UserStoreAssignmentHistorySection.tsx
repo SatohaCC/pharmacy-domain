@@ -32,6 +32,7 @@ export interface UserStoreAssignmentHistorySectionProps {
   entries: readonly AssignmentHistoryEntry[];
   /** 管理薬剤師就任歴（読み取り専用。配属件数には数えない）。 */
   appointments?: readonly AssignmentAppointmentEntry[];
+  appointmentHistoryStatus?: "loading" | "error";
   /** 状態判定の基準日（YYYY-MM-DD）。 */
   today: string;
   /** 法人管理者など、配属を変更できる利用者だけ true。 */
@@ -94,6 +95,7 @@ type RevisionState =
 export function UserStoreAssignmentHistorySection({
   entries,
   appointments = [],
+  appointmentHistoryStatus,
   today,
   canEdit,
   isMutating = false,
@@ -277,7 +279,7 @@ export function UserStoreAssignmentHistorySection({
                               {revisionState?.kind === "loaded" && !isStaleRevision && (
                                 <ul {...stylex.props(s.revisionList)}>
                                   {revisionState.revisions.map((revision) => (
-                                    <li key={revision.id}>
+                                    <li key={`${revision.id}-${revision.recordedAt}`}>
                                       {revision.recordedAt} / {revision.recordedBy ?? "記録者不明"}{" "}
                                       / {storeDisplayName(revision.storeName, null)} /{" "}
                                       {formatAssignmentCategory(revision.category)} /{" "}
@@ -355,7 +357,11 @@ export function UserStoreAssignmentHistorySection({
       )}
 
       <h5 {...stylex.props(s.subHeading)}>管理薬剤師就任歴</h5>
-      {appointments.length === 0 ? (
+      {appointmentHistoryStatus === "loading" ? (
+        <p role="status">管理薬剤師の就任歴を読み込み中…</p>
+      ) : appointmentHistoryStatus === "error" ? (
+        <Alert tone="error">管理薬剤師の就任歴を取得できませんでした。</Alert>
+      ) : appointments.length === 0 ? (
         <p {...stylex.props(s.mutedText)}>管理薬剤師の就任歴はありません。</p>
       ) : (
         <div {...stylex.props(s.tableWrap)}>

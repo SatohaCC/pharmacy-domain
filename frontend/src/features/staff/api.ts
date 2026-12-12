@@ -992,6 +992,98 @@ export function fetchStaffAppointmentHistory(staffId: string, signal?: AbortSign
   });
 }
 
+/** 法人を指定してベンダーが店舗配属の全期間履歴を取得する。 */
+export function fetchVendorAssignmentHistory(
+  corporationId: string,
+  staffId: string,
+  signal: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/history",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      query: { kind: "assignment", include_cancelled: true },
+      signal,
+      parse: (data) => parseZodResponse(z.array(staffRelationHistorySchema), data),
+    },
+  );
+}
+
+/** ベンダーが指定法人の管理薬剤師就任履歴を取得する。 */
+export function fetchVendorStaffAppointmentHistory(
+  corporationId: string,
+  staffId: string,
+  signal: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/appointments/history",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      signal,
+      parse: (data) => parseZodResponse(z.array(staffAppointmentHistorySchema), data),
+    },
+  );
+}
+
+/** 共通の配属履歴フォームから、対象法人・スタッフの API を使う。 */
+export function vendorAssignmentHistoryActions(corporationId: string, staffId: string) {
+  const scope = { corporation_id: corporationId, staff_id: staffId };
+  const relationPath =
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/{relation_id}";
+  const parseRevision = (data: unknown) => parseZodResponse(staffRelationRevisionSchema, data);
+  return {
+    register: (body: VendorAssignmentRequest) =>
+      registerVendorAssignment(corporationId, staffId, body),
+    correct: (relationId: string, body: VendorAssignmentRequest) =>
+      authApiRequest(relationPath, {
+        method: "put",
+        params: { ...scope, relation_id: relationId },
+        body,
+        parse: parseRevision,
+      }),
+    end: (relationId: string, endDate: string) =>
+      authApiRequest(
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/{relation_id}/end",
+        {
+          method: "post",
+          params: { ...scope, relation_id: relationId },
+          body: { end_date: endDate },
+          parse: parseRevision,
+        },
+      ),
+    change: (relationId: string, body: VendorAssignmentRequest) =>
+      authApiRequest(
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/{relation_id}/change",
+        {
+          method: "post",
+          params: { ...scope, relation_id: relationId },
+          body,
+          parse: parseRevision,
+        },
+      ),
+    cancel: (relationId: string) =>
+      authApiRequest(
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/{relation_id}/cancel",
+        {
+          method: "post",
+          params: { ...scope, relation_id: relationId },
+          parse: parseRevision,
+        },
+      ),
+    fetchRevisions: (relationId: string) =>
+      authApiRequest(
+        "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/assignments/{relation_id}/revisions",
+        {
+          method: "get",
+          params: { ...scope, relation_id: relationId },
+          parse: (data) => parseZodResponse(z.array(staffRelationRevisionSchema), data),
+        },
+      ),
+  };
+}
+
 /** ベンダー管理のデフォルト職種・既定権限一覧を取得する。 */
 export function fetchVendorDefaultJobTitles(signal: AbortSignal) {
   return authApiRequest("/api/vendor/default-job-titles", {

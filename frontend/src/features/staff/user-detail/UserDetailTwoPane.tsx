@@ -32,7 +32,6 @@ import {
   type Qualification,
   registerStaffQualification,
   registerStaffRelation,
-  registerVendorAssignment,
   registerVendorStaffQualification,
   resetStaffPassword,
   revokeStoreAdmin,
@@ -93,10 +92,12 @@ export interface UserDetailTwoPaneProps {
   qualifications?: readonly Qualification[];
   appointments?: readonly StaffAppointment[];
   relations?: readonly StaffRelation[];
-  /** 法人向け配属履歴（未指定なら配属履歴タブを表示しない）。 */
+  /** 配属履歴。 */
   assignmentHistory?: readonly StaffRelationHistory[];
-  /** 法人向け管理薬剤師就任履歴（配属履歴タブに読み取り専用で併記する）。 */
+  assignmentHistoryError?: string | null;
+  /** 管理薬剤師就任履歴（配属履歴タブに読み取り専用で併記する）。 */
   appointmentHistory?: readonly StaffAppointmentHistory[];
+  appointmentHistoryStatus?: "loading" | "error";
   securityOfficer?: StatutoryPostAssignment | null;
   auditLogs?: readonly PermissionAuditLog[];
   isSubDataLoading?: boolean;
@@ -296,7 +297,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     appointments = [],
     relations = [],
     assignmentHistory,
+    assignmentHistoryError,
     appointmentHistory,
+    appointmentHistoryStatus,
     securityOfficer,
     auditLogs = [],
     isSubDataLoading = false,
@@ -310,17 +313,18 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const isStoreAdmin = mode === "store_admin";
   const canViewQualifications = isCorpAdmin || isViewer || isVendor;
   const canManageVendorOrCorp = isCorpAdmin || isVendor;
-  // 法人管理者の配属登録は配属履歴タブへ一本化する（履歴が読めない間だけ従来の追加フォームを使う）。
-  const showAssignmentAddEntry = isVendor || (isCorpAdmin && assignmentHistory === undefined);
+  const vendorCorporationId = isVendor ? corporationId : undefined;
+  const showAssignmentHistory = Boolean(vendorCorporationId) || assignmentHistory !== undefined;
+  const showAssignmentAddEntry = isCorpAdmin && !showAssignmentHistory;
 
   const [activeTab, setActiveTab] = useState<DetailTabKey>("stores");
 
   // 配属履歴タブが存在しない状態では選択タブを戻す（対象切替直後など）。
   useEffect(() => {
-    if (activeTab === "assignments" && assignmentHistory === undefined) {
+    if (activeTab === "assignments" && !showAssignmentHistory) {
       setActiveTab("stores");
     }
-  }, [activeTab, assignmentHistory]);
+  }, [activeTab, showAssignmentHistory]);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(initialStoreId);
 
   useEffect(() => {
@@ -500,26 +504,13 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
       return;
     }
     await runMutation(async () => {
-      if (isVendor) {
-        if (!corporationId) {
-          throw new Error("法人IDが不明なため店舗配属を追加できません。");
-        }
-        await registerVendorAssignment(corporationId, staffId, {
-          kind: "assignment",
-          store_id: addStoreId,
-          category: addCategory,
-          valid_from: addValidFrom,
-          valid_to: addValidTo.trim() || null,
-        });
-      } else {
-        await registerStaffRelation(staffId, {
-          kind: "assignment",
-          store_id: addStoreId,
-          category: addCategory,
-          valid_from: addValidFrom,
-          valid_to: addValidTo.trim() || null,
-        });
-      }
+      await registerStaffRelation(staffId, {
+        kind: "assignment",
+        store_id: addStoreId,
+        category: addCategory,
+        valid_from: addValidFrom,
+        valid_to: addValidTo.trim() || null,
+      });
       setSelectedStoreId(addStoreId);
       setShowAddStore(false);
     }, "店舗・応援を追加しました。");
@@ -791,6 +782,16 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           <h3 id="user-stores-pane-heading" {...stylex.props(s.paneHeading)}>
             所属・利用店舗一覧
           </h3>
+          {vendorCorporationId && (
+            <Button
+              type="button"
+              variant="outlined"
+              size="sm"
+              onClick={() => setActiveTab("assignments")}
+            >
+              配属履歴タブを開く
+            </Button>
+          )}
           {showAssignmentAddEntry && availableStoreOptions.length > 0 && (
             <Button variant="outlined" size="sm" onClick={() => setShowAddStore((prev) => !prev)}>
               {showAddStore ? "閉じる" : "店舗・応援を追加"}
@@ -915,20 +916,15 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               </Alert>
             )}
 
-            {isVendor && (
-              <Alert tone="info">
-                Vendorコンソールでは店舗配属の追加・確認を行えます。詳細権限はテナント管理画面で設定します。
-              </Alert>
-            )}
-
-            {/* 選択中店舗の現在配属と配属履歴への導線（法人管理者・法人一般者） */}
-            {(isCorpAdmin || isViewer) && staffId && (
+            {/* 選択中店舗の現在配属と配属履歴への導線 */}
+            {(isCorpAdmin || isViewer || vendorCorporationId) && staffId && (
               <div {...stylex.props(s.sectionCard)}>
                 <h4 {...stylex.props(s.sectionHeading)}>現在配属</h4>
                 <p {...stylex.props(s.mutedText)}>
-                  配属の登録・訂正・終了・異動・取消は「配属履歴」タブで行います。店舗配属の登録・異動だけでは店舗アクセスや業務操作権限は付与されません。アクセス権限と管理薬剤師の就任はここで個別に管理します。
+                  配属の登録・訂正・終了・異動・取消は「配属履歴」タブで行います。
                 </p>
-                {selectedStoreAssignments.length === 0 ? (
+                {vendorCorporationId &&
+                props.relations === undefined ? null : selectedStoreAssignments.length === 0 ? (
                   <p {...stylex.props(s.mutedText)}>この店舗への有効な配属記録はありません。</p>
                 ) : (
                   <ul {...stylex.props(s.storeList)}>
@@ -943,7 +939,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                     ))}
                   </ul>
                 )}
-                {assignmentHistory !== undefined && (
+                {!isVendor && showAssignmentHistory && (
                   <div>
                     <Button
                       type="button"
@@ -1569,22 +1565,28 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const assignmentsTabContent =
     assignmentHistory !== undefined ? (
       <UserStoreAssignmentHistoryTab
-        key={staffId}
+        key={JSON.stringify([corporationId, staffId])}
         staffId={staffId}
+        vendorCorporationId={vendorCorporationId}
         assignmentHistory={assignmentHistory}
         appointmentHistory={appointmentHistory ?? []}
+        appointmentHistoryStatus={appointmentHistoryStatus}
         availableStoreOptions={availableStoreOptions}
         storeNameById={storeNameById}
-        canEdit={isCorpAdmin}
+        canEdit={isCorpAdmin || Boolean(vendorCorporationId)}
         isMutating={isMutating}
         today={todayIsoDate()}
         runMutation={runMutation}
       />
-    ) : null;
+    ) : assignmentHistoryError ? (
+      <Alert tone="error">{assignmentHistoryError}</Alert>
+    ) : (
+      <Spinner label="配属履歴を読み込み中…" showLabel />
+    );
 
   const tabItems: readonly TabItem[] = [
     { value: "stores", label: "所属・店舗設定", content: storesTabContent },
-    ...(assignmentHistory !== undefined
+    ...(showAssignmentHistory
       ? [
           {
             value: "assignments",

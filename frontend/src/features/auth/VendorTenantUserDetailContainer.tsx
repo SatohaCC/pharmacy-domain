@@ -7,8 +7,11 @@ import { useEffect, useState } from "react";
 import { fetchCorporationAt } from "@/features/corporations/api";
 import {
   fetchVendorAccountAccess,
+  fetchVendorAssignmentHistory,
+  fetchVendorAssignments,
   fetchVendorJobTitles,
   fetchVendorSecurityOfficer,
+  fetchVendorStaffAppointmentHistory,
   fetchVendorStaffQualifications,
   fetchVendorTenantUsers,
 } from "@/features/staff/api";
@@ -16,7 +19,7 @@ import { UserDetailTwoPane } from "@/features/staff/user-detail/UserDetailTwoPan
 import { fetchStores } from "@/features/stores/api";
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
-import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { useAppQuery, useInvalidateAppQueries } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { useAuthLogout, useCurrentAuthUser } from "./useAuth";
@@ -32,6 +35,7 @@ export function VendorTenantUserDetailContainer({
   staffId: string;
 }) {
   const router = useRouter();
+  const invalidateQueries = useInvalidateAppQueries();
   const searchParams = useSearchParams();
   const from = searchParams.get("from") ?? "corporation";
   const storeId = searchParams.get("storeId");
@@ -84,6 +88,27 @@ export function VendorTenantUserDetailContainer({
   });
 
   const target = usersQuery.data?.find((item) => item.staff_id === staffId) ?? null;
+
+  const canLoadAssignments = vendorReady && target !== null;
+  const assignmentScope = ["vendor", "staff-assignments", corporationId, staffId];
+  const assignmentsQuery = useAppQuery({
+    queryKey: [...assignmentScope, "current", businessDate],
+    queryFn: ({ signal }) => fetchVendorAssignments(corporationId, staffId, businessDate, signal),
+    enabled: canLoadAssignments,
+    retry: false,
+  });
+  const assignmentHistoryQuery = useAppQuery({
+    queryKey: [...assignmentScope, "history"],
+    queryFn: ({ signal }) => fetchVendorAssignmentHistory(corporationId, staffId, signal),
+    enabled: canLoadAssignments,
+    retry: false,
+  });
+  const appointmentHistoryQuery = useAppQuery({
+    queryKey: ["vendor", "staff-appointment-history", corporationId, staffId],
+    queryFn: ({ signal }) => fetchVendorStaffAppointmentHistory(corporationId, staffId, signal),
+    enabled: canLoadAssignments,
+    retry: false,
+  });
 
   const jobTitlesQuery = useAppQuery({
     queryKey: ["vendor", "job-titles", corporationId],
@@ -182,6 +207,7 @@ export function VendorTenantUserDetailContainer({
           {target && (
             <div>
               <UserDetailTwoPane
+                key={JSON.stringify([corporationId, staffId])}
                 mode="vendor"
                 corporationId={corporationId}
                 userId={target.user_id}
@@ -209,13 +235,28 @@ export function VendorTenantUserDetailContainer({
                 affiliatedStoreIds={target.store_ids}
                 qualifications={qualificationsQuery.data ?? []}
                 securityOfficer={securityOfficerQuery.data ?? null}
+                relations={assignmentsQuery.data ?? undefined}
+                assignmentHistory={assignmentHistoryQuery.data ?? undefined}
+                assignmentHistoryError={assignmentHistoryQuery.errorMessage}
+                appointmentHistory={appointmentHistoryQuery.data ?? undefined}
+                appointmentHistoryStatus={
+                  appointmentHistoryQuery.data
+                    ? undefined
+                    : appointmentHistoryQuery.error
+                      ? "error"
+                      : "loading"
+                }
                 isSubDataLoading={
+                  storesQuery.isLoading ||
+                  assignmentsQuery.isLoading ||
                   qualificationsQuery.isLoading ||
                   jobTitlesQuery.isLoading ||
                   targetAccessQuery.isLoading ||
                   securityOfficerQuery.isLoading
                 }
                 subDataError={
+                  storesQuery.errorMessage ??
+                  assignmentsQuery.errorMessage ??
                   qualificationsQuery.errorMessage ??
                   jobTitlesQuery.errorMessage ??
                   targetAccessQuery.errorMessage ??
@@ -223,6 +264,7 @@ export function VendorTenantUserDetailContainer({
                   null
                 }
                 onMutated={() => {
+                  void invalidateQueries(assignmentScope);
                   void usersQuery.refetch();
                   void targetAccessQuery.refetch();
                   void qualificationsQuery.refetch();

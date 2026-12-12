@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 
 export interface AppQueryOptions<TData> {
@@ -72,4 +72,10 @@ export function useAppQuery<TData>({
     isPaused,
     refetch: stableRefetch,
   };
+}
+
+/** 指定した範囲のキャッシュを無効にし、表示中のクエリを再取得する。 */
+export function useInvalidateAppQueries() {
+  const queryClient = useQueryClient();
+  return (queryKey: readonly unknown[]) => queryClient.invalidateQueries({ queryKey });
 }
