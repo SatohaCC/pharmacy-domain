@@ -108,6 +108,22 @@ class StaffRelationsRepository(Protocol):
 
     def append(self, relation: StaffRelation, audit: AuditMetadata) -> None: ...
 
+    def all_revisions(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffRelation, AuditMetadata], ...]:
+        """記録時点で有効な全改訂を、配属ごとの記録日時順に返す。"""
+        ...
+
+    def store_name_at(
+        self,
+        store_id: StoreId,
+        corporation_id: CorporationId,
+        day: date,
+        recorded_as_of: AwareDatetime | None,
+    ) -> str | None:
+        """指定日に法人が参照できる店舗名を返す。所属外なら None。"""
+        ...
+
     def ownership_periods(
         self, store_id: StoreId, corporation_id: CorporationId, recorded_as_of: AwareDatetime | None
     ) -> tuple[tuple[EffectiveDateRange, AwareDatetime], ...]:

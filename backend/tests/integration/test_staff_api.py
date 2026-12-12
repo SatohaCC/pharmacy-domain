@@ -125,6 +125,25 @@ def _login(client: TestClient, tenant: str, login_id: str = "admin") -> int:
     return res.status_code
 
 
+def _register_store(
+    app: object, name: str, corporation_id: str = "corp-a", effective_from: date = date(2025, 1, 1)
+) -> str:
+    """法人配下の店舗を登録して ID を返すテスト用ヘルパー。"""
+    result = app.state.store_commands.register_store(  # type: ignore[attr-defined]
+        RegisterStoreInput(name, corporation_id, effective_from=effective_from)
+    )
+    return result.id
+
+
+def _register_staff(client: TestClient, login_id: str = "staff-001", **extra: object) -> dict:
+    """スタッフを登録して応答 JSON を返すテスト用ヘルパー。"""
+    res = client.post(
+        "/api/tenant/staff", json={**_PROFILE, "login_id": login_id, "password": _PASSWORD, **extra}
+    )
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
 def test_staff_lifecycle_and_tenant_boundary(staff_db: Path) -> None:
     app = create_app(Settings(database_path=str(staff_db)))
     with (
@@ -1746,3 +1765,744 @@ def test_work_record_confirm_planned_overlap_and_fte_qualification_filter(
         assert fte_overnight_pre.status_code == 200
         assert fte_overnight_pre.json()["full_time_equivalents"] == "0.00"
         assert fte_overnight_pre.json()["contributions"] == []
+
+
+def test_relation_history_lists_all_periods_and_revisions_at_cutoff(staff_db: Path) -> None:
+    """TC-01（AC-01・AC-05）: 全期間履歴・改訂照会と記録時点での版の確定を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange: 過去・現在・予定の配属と所属契約を用意する
+        main_store = _register_store(app, "本店")
+        branch_store = _register_store(app, "支店")
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+
+        past = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": main_store,
+                "valid_from": "2025-02-01",
+                "valid_to": "2025-05-01",
+            },
+        )
+        assert past.status_code == 201, past.text
+        current = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": branch_store,
+                "valid_from": "2025-06-01",
+            },
+        )
+        assert current.status_code == 201, current.text
+        future = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "support",
+                "store_id": main_store,
+                "valid_from": "2026-01-01",
+            },
+        )
+        assert future.status_code == 201, future.text
+        contract = client.post(
+            url, json={"kind": "contract", "category": "雇用", "valid_from": "2025-01-01"}
+        )
+        assert contract.status_code == 201, contract.text
+        corrected = client.put(
+            f"{url}/{current.json()['id']}",
+            json={
+                "kind": "assignment",
+                "category": "support",
+                "store_id": branch_store,
+                "valid_from": "2025-06-01",
+            },
+        )
+        assert corrected.status_code == 200, corrected.text
+
+        # Act: 全期間履歴を配属に限定して取得する
+        history = client.get(f"{url}/history", params={"kind": "assignment"})
+        revisions = client.get(f"{url}/{current.json()['id']}/revisions")
+
+        # Assert: 店舗名・区分・期間・改訂数・記録者が返り、記録時点では訂正前の版になる
+        assert history.status_code == 200, history.text
+        items = history.json()
+        assert [item["id"] for item in items] == [
+            past.json()["id"],
+            current.json()["id"],
+            future.json()["id"],
+        ]
+        assert [item["store_name"] for item in items] == ["本店", "支店", "本店"]
+        assert [item["revision_count"] for item in items] == [1, 2, 1]
+        assert [item["category"] for item in items] == ["regular", "support", "support"]
+        assert [item["effective_valid_to"] for item in items] == ["2025-05-01", None, None]
+        assert all(item["cancelled"] is False for item in items)
+        assert all(item["recorded_by"] == "admin-corp-a" for item in items)
+
+        contracts = client.get(f"{url}/history", params={"kind": "contract"})
+        assert contracts.status_code == 200
+        assert [item["id"] for item in contracts.json()] == [contract.json()["id"]]
+        assert contracts.json()[0]["store_name"] is None
+
+        at_first = client.get(
+            f"{url}/history",
+            params={"kind": "assignment", "recorded_as_of": current.json()["recorded_at"]},
+        )
+        current_at_first = next(
+            item for item in at_first.json() if item["id"] == current.json()["id"]
+        )
+        assert current_at_first["category"] == "regular"
+        assert current_at_first["revision_count"] == 1
+        assert current_at_first["recorded_at"] == current.json()["recorded_at"]
+
+        assert revisions.status_code == 200, revisions.text
+        assert [item["category"] for item in revisions.json()] == ["regular", "support"]
+        assert [item["recorded_by"] for item in revisions.json()] == [
+            "admin-corp-a",
+            "admin-corp-a",
+        ]
+        assert revisions.json()[0]["recorded_at"] < revisions.json()[1]["recorded_at"]
+        assert client.get(f"{url}/missing-relation/revisions").status_code == 404
+
+
+def test_relation_cancellation_excludes_from_current_views_and_rejects_changes(
+    staff_db: Path,
+) -> None:
+    """TC-02（AC-04）: 取消で現在系の照会から外れ、取消済みへの変更は履歴を増やさず拒否される。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    today = datetime.now(JAPAN_TIME).date()
+    # Arrange: ベンダー管理者を用意し、本日の配属で現在系に含まれる状態を作る
+    engine = create_app_engine(str(staff_db))
+    try:
+        stamp = AwareDatetime(datetime.now(UTC))
+        with SqlAlchemyAuthUnitOfWork(engine) as uow:
+            vendor = User.create_vendor_user(
+                actor_id=UserId("vendor-admin-414"),
+                user_id=UserId("vendor-admin-414"),
+                email=UserEmail("vendor414@example.com"),
+                display_name=UserDisplayName("ベンダー管理者"),
+                password_hash=ScryptPasswordHasher().hash(PlainPassword("VendorExample123!")),
+                now=stamp,
+                must_change_password=False,
+            )
+            uow.users.add(vendor)
+            uow.role_assignments.add(
+                RoleAssignment.grant_to_user(
+                    assignment_id=RoleAssignmentId("role-vendor-414"),
+                    user=vendor,
+                    role=RoleName.VENDOR_ADMIN,
+                    scope=vendor.affiliation,
+                    valid_from=stamp,
+                    valid_to=None,
+                    granted_at=stamp,
+                    granted_by=None,
+                )
+            )
+            uow.commit()
+    finally:
+        engine.dispose()
+
+    with (
+        TestClient(app, headers=_HEADERS) as client,
+        TestClient(app, headers=_HEADERS) as vendor_client,
+    ):
+        store = _register_store(app, "取消確認店", effective_from=today - timedelta(days=60))
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        created = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": store,
+                "valid_from": (today - timedelta(days=30)).isoformat(),
+            },
+        )
+        assert created.status_code == 201, created.text
+        before = created.json()
+        route = f"{url}/{before['id']}"
+
+        assert [
+            item["id"] for item in client.get(url, params={"as_of": today.isoformat()}).json()
+        ] == [before["id"]]
+        account = client.get(f"/api/tenant/access/accounts/{person['user_id']}")
+        assert account.status_code == 200, account.text
+        assert store in {item["id"] for item in account.json()["affiliated_stores"]}
+        assert (
+            vendor_client.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "vendor",
+                    "email": "vendor414@example.com",
+                    "password": "VendorExample123!",
+                },
+            ).status_code
+            == 200
+        )
+        searched = vendor_client.get(
+            "/api/vendor/tenant-users",
+            params={"corporation_id": "corp-a", "store_id": store},
+        )
+        assert searched.status_code == 200, searched.text
+        assert any(item["staff_id"] == person["id"] for item in searched.json())
+
+        # Act: 誤登録として取り消す
+        cancelled = client.post(f"{route}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["id"] == before["id"]
+        assert cancelled.json()["cancelled"] is True
+        assert cancelled.json()["recorded_at"] > before["recorded_at"]
+
+        # Assert: 基準日・通常履歴・所属店舗・ベンダー検索から消える
+        assert client.get(url, params={"as_of": today.isoformat()}).json() == []
+        assert client.get(f"{url}/history", params={"kind": "assignment"}).json() == []
+        with_cancelled = client.get(
+            f"{url}/history", params={"kind": "assignment", "include_cancelled": True}
+        )
+        assert with_cancelled.status_code == 200
+        assert with_cancelled.json()[0]["cancelled"] is True
+        assert with_cancelled.json()[0]["revision_count"] == 2
+        assert with_cancelled.json()[0]["store_name"] == "取消確認店"
+        at_before = client.get(
+            f"{url}/history",
+            params={
+                "kind": "assignment",
+                "include_cancelled": True,
+                "recorded_as_of": before["recorded_at"],
+            },
+        )
+        assert at_before.json()[0]["cancelled"] is False
+        assert at_before.json()[0]["revision_count"] == 1
+        account_after = client.get(f"/api/tenant/access/accounts/{person['user_id']}")
+        assert store not in {item["id"] for item in account_after.json()["affiliated_stores"]}
+        searched_after = vendor_client.get(
+            "/api/vendor/tenant-users",
+            params={"corporation_id": "corp-a", "store_id": store},
+        )
+        assert searched_after.status_code == 200
+        assert not any(item["staff_id"] == person["id"] for item in searched_after.json())
+
+        # Assert: 改訂に取消前の版と取消版の両方が残る
+        revisions = client.get(f"{route}/revisions")
+        assert revisions.status_code == 200
+        assert [item["cancelled"] for item in revisions.json()] == [False, True]
+
+        # Assert: 取消済みへの訂正・終了・異動・再取消は 409 で、履歴が増えない
+        assignment = {
+            "kind": "assignment",
+            "category": "support",
+            "store_id": store,
+            "valid_from": (today - timedelta(days=30)).isoformat(),
+        }
+        assert client.put(route, json=assignment).status_code == 409
+        assert client.post(route + "/end", json={"end_date": today.isoformat()}).status_code == 409
+        assert (
+            client.post(
+                route + "/change",
+                json={**assignment, "valid_from": today.isoformat()},
+            ).status_code
+            == 409
+        )
+        assert client.post(route + "/cancel").status_code == 409
+        # 取消済みへの訂正は配属先の妥当性に依らず409になる
+        assert (
+            client.put(route, json={**assignment, "store_id": "missing-store"}).status_code == 409
+        )
+        assert len(client.get(f"{route}/revisions").json()) == 2
+
+
+def test_concurrent_cancel_and_correction_keep_revision_history_consistent(
+    staff_db: Path,
+) -> None:
+    """TC-02（AC-04）: 同時の取消・訂正でも取消後への変更や二重取消が混入しない。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange
+        store = _register_store(app, "同時操作店")
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        created = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": store,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert created.status_code == 201, created.text
+        route = f"{url}/{created.json()['id']}"
+
+        # Act: 取消と訂正を同時に実行する
+        barrier = Barrier(2)
+
+        def cancel() -> int:
+            barrier.wait(timeout=5)
+            return client.post(route + "/cancel").status_code
+
+        def correct() -> int:
+            barrier.wait(timeout=5)
+            return client.put(
+                route,
+                json={
+                    "kind": "assignment",
+                    "category": "support",
+                    "store_id": store,
+                    "valid_from": "2025-02-01",
+                },
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(cancel), pool.submit(correct)]
+            statuses = [future.result(timeout=30) for future in futures]
+
+        # Assert: 成功した操作の数だけ改訂が増え、取消より後の版は存在しない
+        revisions = client.get(f"{route}/revisions").json()
+        successes = sum(1 for status in statuses if status == 200)
+        assert successes >= 1
+        assert all(status in (200, 409) for status in statuses)
+        assert len(revisions) == 1 + successes
+        cancelled_indexes = [index for index, item in enumerate(revisions) if item["cancelled"]]
+        assert len(cancelled_indexes) <= 1
+        if cancelled_indexes:
+            assert cancelled_indexes[0] == len(revisions) - 1
+        recorded = [item["recorded_at"] for item in revisions]
+        assert recorded == sorted(recorded)
+        assert len(set(recorded)) == len(recorded)
+
+
+def test_relation_history_reflects_transfer_single_day_and_move_cancellation(
+    staff_db: Path,
+) -> None:
+    """TC-03（AC-02・AC-03・AC-06・AC-10）: 譲渡・単日・異動と異動先取消の境界を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange: 店舗・スタッフ・就任を用意し、操作前の権限と就任を記録する
+        transferred = _register_store(app, "譲渡店舗")
+        destination = _register_store(app, "異動先店舗")
+        foreign = _register_store(app, "他法人店", corporation_id="corp-b")
+        stores = app.state.store_commands
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        qual = client.post(
+            f"/api/tenant/staff/{person['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-414-1",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+                "valid_to": "2030-01-01",
+            },
+        )
+        assert qual.status_code == 201, qual.text
+        appointments_url = f"/api/tenant/staff/{person['id']}/appointments"
+        appointment = client.post(
+            appointments_url,
+            json={
+                "store_id": transferred,
+                "valid_from": "2025-02-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert appointment.status_code == 201, appointment.text
+        account_before = client.get(f"/api/tenant/access/accounts/{person['user_id']}").json()
+        appointments_before = client.get(appointments_url, params={"as_of": "2025-02-15"}).json()
+
+        # Act / Assert: 単日配属は開始日だけ有効で、翌日には外れる（AC-02）
+        single_day = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "support",
+                "store_id": destination,
+                "valid_from": "2025-03-10",
+                "valid_to": "2025-03-11",
+            },
+        )
+        assert single_day.status_code == 201, single_day.text
+        assert any(
+            item["id"] == single_day.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-03-10"}).json()
+        )
+        assert not any(
+            item["id"] == single_day.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-03-11"}).json()
+        )
+
+        # Act / Assert: 譲渡で実効終了日が切り詰められ、再取得後も旧配属は復活しない（AC-06）
+        transferred_assignment = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": transferred,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert transferred_assignment.status_code == 201, transferred_assignment.text
+        stores.transfer_corporation(
+            transferred,
+            TransferStoreCorporationInput("corp-b", effective_date=date(2025, 3, 1)),
+        )
+        stores.transfer_corporation(
+            transferred,
+            TransferStoreCorporationInput("corp-a", effective_date=date(2025, 4, 1)),
+        )
+        history = client.get(f"{url}/history", params={"kind": "assignment"}).json()
+        transferred_item = next(
+            item for item in history if item["id"] == transferred_assignment.json()["id"]
+        )
+        assert transferred_item["effective_valid_to"] == "2025-03-01"
+        assert transferred_item["store_name"] == "譲渡店舗"
+        assert any(
+            item["id"] == transferred_assignment.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-02-28"}).json()
+        )
+        assert not any(
+            item["id"] == transferred_assignment.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-03-01"}).json()
+        )
+        assert not any(
+            item["id"] == transferred_assignment.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-04-01"}).json()
+        )
+
+        # Act / Assert: 異動先が無効なら旧配属も変更されない（AC-03）
+        movable = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": destination,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert movable.status_code == 201, movable.text
+        movable_route = f"{url}/{movable.json()['id']}"
+        invalid_move = client.post(
+            movable_route + "/change",
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": foreign,
+                "valid_from": "2025-04-01",
+            },
+        )
+        assert invalid_move.status_code == 422
+        movable_revisions = client.get(f"{movable_route}/revisions").json()
+        assert len(movable_revisions) == 1
+        assert movable_revisions[0]["valid_to"] is None
+
+        # Act / Assert: 異動では旧配属が切替前日で閉じる（AC-02・AC-03）
+        moved = client.post(
+            movable_route + "/change",
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": transferred,
+                "valid_from": "2025-04-01",
+            },
+        )
+        assert moved.status_code == 201, moved.text
+        assert any(
+            item["id"] == movable.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-03-31"}).json()
+        )
+        assert not any(
+            item["id"] == movable.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-04-01"}).json()
+        )
+
+        # Act: 異動先の配属だけを取り消す（旧配属の終了は取り消されない）
+        cancelled_move = client.post(f"{url}/{moved.json()['id']}/cancel")
+        assert cancelled_move.status_code == 200, cancelled_move.text
+
+        # Assert: 旧配属は終了したまま復活せず、権限・就任も変化しない（AC-04・AC-10）
+        assert not any(
+            item["id"] == movable.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-04-01"}).json()
+        )
+        assert any(
+            item["id"] == movable.json()["id"]
+            for item in client.get(url, params={"as_of": "2025-03-31"}).json()
+        )
+        assert not any(
+            item["id"] == moved.json()["id"]
+            for item in client.get(f"{url}/history", params={"kind": "assignment"}).json()
+        )
+        account_after = client.get(f"/api/tenant/access/accounts/{person['user_id']}").json()
+        assert account_after["permissions"] == account_before["permissions"]
+        assert account_after["managed_store_ids"] == account_before["managed_store_ids"]
+        assert (
+            client.get(appointments_url, params={"as_of": "2025-02-15"}).json()
+            == appointments_before
+        )
+
+
+def test_relation_and_appointment_history_authorization_and_tenant_boundary(
+    staff_db: Path,
+) -> None:
+    """TC-04（AC-07・AC-09）: 法人管理者・一般者の参照、店舗ロールと別法人の拒否を検証する。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with (
+        TestClient(app, headers=_HEADERS) as admin,
+        TestClient(app, headers=_HEADERS) as viewer,
+        TestClient(app, headers=_HEADERS) as store_admin,
+        TestClient(app, headers=_HEADERS) as other_tenant,
+    ):
+        # Arrange: 自法人の配属・就任歴と、一般者・店舗管理者・別法人管理者を用意する
+        main_store = _register_store(app, "本店")
+        branch_store = _register_store(app, "支店")
+        assert _login(admin, "corp-a") == 200
+        person = _register_staff(admin)
+        other_person = _register_staff(admin, login_id="staff-002")
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        created = admin.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": main_store,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert created.status_code == 201, created.text
+        route = f"{url}/{created.json()['id']}"
+        qual = admin.post(
+            f"/api/tenant/staff/{person['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-414-2",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+                "valid_to": "2030-01-01",
+            },
+        )
+        assert qual.status_code == 201, qual.text
+        appointments_url = f"/api/tenant/staff/{person['id']}/appointments"
+        for store_id, valid_from, valid_to in (
+            (main_store, "2025-02-01", "2025-06-01"),
+            (main_store, "2025-06-01", "2025-09-01"),
+            (branch_store, "2026-01-01", None),
+        ):
+            appointment = admin.post(
+                appointments_url,
+                json={
+                    "store_id": store_id,
+                    "valid_from": valid_from,
+                    "valid_to": valid_to,
+                    "tenure_from": "2025-01-01",
+                    "weekly_hours": "40",
+                },
+            )
+            assert appointment.status_code == 201, appointment.text
+
+        _register_staff(admin, login_id="viewer-414", admin_role="corporation_viewer")
+        store_admin_person = _register_staff(admin, login_id="store-admin-414")
+        assert (
+            admin.put(
+                f"/api/tenant/access/accounts/{store_admin_person['user_id']}"
+                f"/store-admins/{main_store}"
+            ).status_code
+            == 200
+        )
+        assert _login(viewer, "corp-a", "viewer-414") == 200
+        assert _login(store_admin, "corp-a", "store-admin-414") == 200
+        assert _login(other_tenant, "corp-b") == 200
+
+        # Assert: 法人管理者は配属・改訂・就任歴（過去・現在・予定）を参照できる
+        history = admin.get(f"{url}/history", params={"kind": "assignment"})
+        assert history.status_code == 200, history.text
+        assert [item["id"] for item in history.json()] == [created.json()["id"]]
+        assert admin.get(f"{route}/revisions").status_code == 200
+        appointments_history = admin.get(f"{appointments_url}/history")
+        assert appointments_history.status_code == 200, appointments_history.text
+        assert [
+            (item["store_name"], item["valid_from"], item["valid_to"])
+            for item in appointments_history.json()
+        ] == [
+            ("本店", "2025-02-01", "2025-06-01"),
+            ("本店", "2025-06-01", "2025-09-01"),
+            ("支店", "2026-01-01", None),
+        ]
+
+        # Assert: 法人一般者は参照できるが変更は拒否される
+        assert viewer.get(f"{url}/history", params={"kind": "assignment"}).status_code == 200
+        assert viewer.get(f"{route}/revisions").status_code == 200
+        assert viewer.get(f"{appointments_url}/history").status_code == 200
+        assert viewer.post(f"{route}/cancel").status_code == 403
+        assert (
+            viewer.post(
+                url,
+                json={
+                    "kind": "assignment",
+                    "category": "regular",
+                    "store_id": main_store,
+                    "valid_from": "2025-03-01",
+                },
+            ).status_code
+            == 403
+        )
+
+        # Assert: 店舗管理者は配属履歴 API を利用できない
+        assert store_admin.get(f"{url}/history", params={"kind": "assignment"}).status_code == 403
+        assert store_admin.get(f"{route}/revisions").status_code == 403
+        assert store_admin.get(f"{appointments_url}/history").status_code == 403
+        assert store_admin.post(f"{route}/cancel").status_code == 403
+
+        # Assert: 別法人からは対象を参照できず、保存状態も変わらない
+        assert other_tenant.get(f"{url}/history", params={"kind": "assignment"}).status_code == 404
+        assert other_tenant.get(f"{route}/revisions").status_code == 404
+        assert other_tenant.get(f"{appointments_url}/history").status_code == 404
+        assert other_tenant.post(f"{route}/cancel").status_code == 404
+
+        # Assert: 別スタッフの配属 ID を組み合わせても対象を開示・変更しない
+        other_url = f"/api/tenant/staff/{other_person['id']}/relations"
+        assert admin.get(f"{other_url}/{created.json()['id']}/revisions").status_code == 404
+        assert admin.post(f"{other_url}/{created.json()['id']}/cancel").status_code == 404
+        after = admin.get(f"{route}/revisions")
+        assert after.status_code == 200
+        assert [item["cancelled"] for item in after.json()] == [False]
+
+
+def test_contract_cancellation_excludes_from_current_views(staff_db: Path) -> None:
+    """TC-02（AC-04）: 所属契約も配属と同じ取消規則で扱われる。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        created = client.post(
+            url, json={"kind": "contract", "category": "雇用", "valid_from": "2025-01-01"}
+        )
+        assert created.status_code == 201, created.text
+        route = f"{url}/{created.json()['id']}"
+        assert [item["id"] for item in client.get(url, params={"as_of": "2025-02-01"}).json()] == [
+            created.json()["id"]
+        ]
+
+        # Act
+        cancelled = client.post(route + "/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["cancelled"] is True
+
+        # Assert: 基準日・契約履歴から消え、取消済みへの訂正は409で履歴が増えない
+        assert client.get(url, params={"as_of": "2025-02-01"}).json() == []
+        assert client.get(f"{url}/history", params={"kind": "contract"}).json() == []
+        with_cancelled = client.get(
+            f"{url}/history", params={"kind": "contract", "include_cancelled": True}
+        )
+        assert with_cancelled.json()[0]["cancelled"] is True
+        assert with_cancelled.json()[0]["revision_count"] == 2
+        assert (
+            client.put(
+                route,
+                json={"kind": "contract", "category": "派遣", "valid_from": "2025-01-01"},
+            ).status_code
+            == 409
+        )
+        assert len(client.get(f"{route}/revisions").json()) == 2
+
+
+def test_relation_history_without_containing_ownership_has_empty_effective_period(
+    staff_db: Path,
+) -> None:
+    """TC-03（AC-06）: 開始日を含む所属期間が無い配属は実効期間を持たない。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange: 配属開始日より前の効力日で譲渡される店舗の配属を作る
+        store = _register_store(app, "遡及譲渡店")
+        stores = app.state.store_commands
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        url = f"/api/tenant/staff/{person['id']}/relations"
+        created = client.post(
+            url,
+            json={
+                "kind": "assignment",
+                "category": "regular",
+                "store_id": store,
+                "valid_from": "2025-02-01",
+            },
+        )
+        assert created.status_code == 201, created.text
+        stores.transfer_corporation(
+            store,
+            TransferStoreCorporationInput("corp-b", effective_date=date(2025, 1, 15)),
+        )
+
+        # Act
+        history = client.get(f"{url}/history", params={"kind": "assignment"})
+
+        # Assert: 店舗名は返らず、実効終了日は開始日（空期間）になる
+        assert history.status_code == 200, history.text
+        item = history.json()[0]
+        assert item["store_name"] is None
+        assert item["effective_valid_to"] == "2025-02-01"
+        assert client.get(url, params={"as_of": "2025-02-01"}).json() == []
+
+
+def test_appointment_history_transfer_boundary(staff_db: Path) -> None:
+    """TC-04（AC-09）: 就任履歴は所属期間に開始日を含む就任だけを店舗名付きで返す。"""
+    app = create_app(Settings(database_path=str(staff_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        # Arrange: 譲渡前に、譲渡前開始と譲渡後開始の就任を登録する
+        store = _register_store(app, "就任譲渡店")
+        stores = app.state.store_commands
+        assert _login(client, "corp-a") == 200
+        person = _register_staff(client)
+        qual = client.post(
+            f"/api/tenant/staff/{person['id']}/qualifications",
+            json={
+                "kind": "薬剤師",
+                "identifier": "PH-414-3",
+                "experience_years": "5",
+                "valid_from": "2020-01-01",
+                "valid_to": "2030-01-01",
+            },
+        )
+        assert qual.status_code == 201, qual.text
+        appointments_url = f"/api/tenant/staff/{person['id']}/appointments"
+        before = client.post(
+            appointments_url,
+            json={
+                "store_id": store,
+                "valid_from": "2025-02-01",
+                "valid_to": "2025-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert before.status_code == 201, before.text
+        after = client.post(
+            appointments_url,
+            json={
+                "store_id": store,
+                "valid_from": "2025-05-01",
+                "tenure_from": "2025-01-01",
+                "weekly_hours": "40",
+            },
+        )
+        assert after.status_code == 201, after.text
+        stores.transfer_corporation(
+            store,
+            TransferStoreCorporationInput("corp-b", effective_date=date(2025, 3, 1)),
+        )
+
+        # Act
+        history = client.get(f"{appointments_url}/history")
+
+        # Assert: 旧法人期間に開始日を含む就任だけが店舗名付きで残る
+        assert history.status_code == 200, history.text
+        assert [(item["id"], item["store_name"]) for item in history.json()] == [
+            (before.json()["id"], "就任譲渡店")
+        ]

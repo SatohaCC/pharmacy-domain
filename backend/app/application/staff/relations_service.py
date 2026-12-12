@@ -4,12 +4,21 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
-from app.application.foundation.errors import ApplicationNotFoundError, ApplicationValidationError
+from app.application.foundation.errors import (
+    ApplicationConflictError,
+    ApplicationNotFoundError,
+    ApplicationValidationError,
+)
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.staff.contracts import StaffRelationInput, StaffRelationView
+from app.application.staff.contracts import (
+    StaffRelationHistoryView,
+    StaffRelationInput,
+    StaffRelationView,
+)
 from app.application.staff.ports import StaffRelationsUnitOfWork, StaffRelationsUnitOfWorkFactory
 from app.application.staff.service import (
     _require_admin,
@@ -35,6 +44,7 @@ def _view(relation: StaffRelation, audit: AuditMetadata) -> StaffRelationView:
         relation.recorded_at.value,
         audit.recorded_by,
         relation.store_id.value if relation.store_id else None,
+        cancelled=relation.cancelled,
     )
 
 
@@ -85,6 +95,23 @@ def _find(revisions: dict[str, StaffRelation], relation_id: str) -> StaffRelatio
     if relation is None:
         raise ApplicationNotFoundError("所属契約または店舗配属が見つかりません。")
     return relation
+
+
+def _ensure_not_cancelled(relation: StaffRelation) -> None:
+    if relation.cancelled:
+        raise ApplicationConflictError("取消済みの所属・配属は変更できません。")
+
+
+def _recorded_cutoff(recorded_as_of: datetime | None) -> AwareDatetime | None:
+    if recorded_as_of is None:
+        return None
+    try:
+        return AwareDatetime(recorded_as_of.astimezone(UTC))
+    except OverflowError as exc:
+        raise ApplicationValidationError(
+            "記録時点を UTC で表現できる範囲で指定してください。",
+            details={"field": "recorded_as_of"},
+        ) from exc
 
 
 class StaffRelationsService:
@@ -159,7 +186,8 @@ class StaffRelationsService:
             return tuple(
                 _view(relation, audit)
                 for relation, audit in uow.relations.latest(staff.id, cutoff)
-                if relation.period.contains(as_of)
+                if not relation.cancelled
+                and relation.period.contains(as_of)
                 and (not vendor or relation.store_id is not None)
                 and (
                     relation.store_id is None
@@ -219,10 +247,12 @@ class StaffRelationsService:
     ) -> StaffRelationView:
         """対象の記載を訂正する。過去に記録された版を保持する。"""
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+            revisions, _ = _revisions_for_write(uow, staff.id, now)
+            previous = _find(revisions, relation_id)
+            _ensure_not_cancelled(previous)
             revision = _new_revision(relation_id, staff.id, data, now)
             ownership = _require_ownership(uow, staff, revision)
-            revisions, stamp = _revisions_for_write(uow, staff.id, self._recorded_now(ownership))
-            previous = _find(revisions, relation_id)
+            _, stamp = _revisions_for_write(uow, staff.id, self._recorded_now(ownership))
             self._ensure_same_kind(previous, revision)
             revision = replace(revision, recorded_at=stamp)
             uow.relations.append(revision, audit)
@@ -236,6 +266,7 @@ class StaffRelationsService:
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
             revisions, stamp = _revisions_for_write(uow, staff.id, now)
             relation = _find(revisions, relation_id)
+            _ensure_not_cancelled(relation)
             revision = relation.end(end_date, stamp)
             uow.relations.append(revision, audit)
             uow.commit()
@@ -251,16 +282,136 @@ class StaffRelationsService:
     ) -> StaffRelationView:
         """変更日で旧期間を閉じ、新しい期間を同時に追加する。"""
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+            revisions, _ = _revisions_for_write(uow, staff.id, now)
+            previous = _find(revisions, relation_id)
+            _ensure_not_cancelled(previous)
             revision = _new_revision(self._ids.new_id(), staff.id, data, now)
             ownership = _require_ownership(uow, staff, revision)
-            revisions, stamp = _revisions_for_write(uow, staff.id, self._recorded_now(ownership))
-            previous = _find(revisions, relation_id)
+            _, stamp = _revisions_for_write(uow, staff.id, self._recorded_now(ownership))
             self._ensure_same_kind(previous, revision)
             revision = replace(revision, recorded_at=stamp)
             uow.relations.append(previous.end(data.valid_from, stamp), audit)
             uow.relations.append(revision, audit)
             uow.commit()
             return _view(revision, audit)
+
+    def cancel_relation(
+        self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
+    ) -> StaffRelationView:
+        """対象配属だけを取消し、他の配属（異動元の終了など）には影響させない。"""
+        with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
+            revisions, stamp = _revisions_for_write(uow, staff.id, now)
+            relation = _find(revisions, relation_id)
+            revision = relation.cancel(stamp)
+            uow.relations.append(revision, audit)
+            uow.commit()
+            return _view(revision, audit)
+
+    def list_relation_revisions(
+        self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
+    ) -> tuple[StaffRelationView, ...]:
+        """対象配属の全改訂を記録日時順に返す。"""
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
+            revisions = tuple(
+                _view(relation, audit)
+                for relation, audit in uow.relations.all_revisions(staff.id, None)
+                if relation.id == relation_id
+            )
+            if not revisions:
+                raise ApplicationNotFoundError("所属契約または店舗配属が見つかりません。")
+            return revisions
+
+    def list_relation_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        kind: Literal["assignment", "contract"] | None,
+        include_cancelled: bool,
+        recorded_as_of: datetime | None,
+    ) -> tuple[StaffRelationHistoryView, ...]:
+        """記録時点の版を確定してから取消・実効終了日を判定し、全期間を返す。"""
+        cutoff = _recorded_cutoff(recorded_as_of)
+        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+            uow,
+            staff,
+            _,
+            _,
+        ):
+            grouped: dict[str, list[tuple[StaffRelation, AuditMetadata]]] = {}
+            for relation, audit in uow.relations.all_revisions(staff.id, cutoff):
+                grouped.setdefault(relation.id, []).append((relation, audit))
+
+            ownership_cache: dict[
+                StoreId, tuple[tuple[EffectiveDateRange, AwareDatetime], ...]
+            ] = {}
+            name_cache: dict[tuple[StoreId, date], str | None] = {}
+            views: list[StaffRelationHistoryView] = []
+            for revisions in grouped.values():
+                latest, audit = revisions[-1]
+                is_assignment = latest.store_id is not None
+                if kind == "assignment" and not is_assignment:
+                    continue
+                if kind == "contract" and is_assignment:
+                    continue
+                if latest.cancelled and not include_cancelled:
+                    continue
+                effective_valid_to = latest.period.valid_to
+                store_name: str | None = None
+                if latest.store_id is not None:
+                    if latest.store_id not in ownership_cache:
+                        ownership_cache[latest.store_id] = uow.relations.ownership_periods(
+                            latest.store_id, staff.corporation_id, cutoff
+                        )
+                    containing = next(
+                        (
+                            period
+                            for period, _ in ownership_cache[latest.store_id]
+                            if period.contains(latest.period.valid_from)
+                        ),
+                        None,
+                    )
+                    if containing is None:
+                        # 開始日を含む所属期間が無い配属は実効期間を持たない
+                        effective_valid_to = latest.period.valid_from
+                    else:
+                        candidates = [
+                            value
+                            for value in (latest.period.valid_to, containing.valid_to)
+                            if value is not None
+                        ]
+                        effective_valid_to = min(candidates) if candidates else None
+                        name_key = (latest.store_id, latest.period.valid_from)
+                        if name_key not in name_cache:
+                            name_cache[name_key] = uow.relations.store_name_at(
+                                latest.store_id,
+                                staff.corporation_id,
+                                latest.period.valid_from,
+                                cutoff,
+                            )
+                        store_name = name_cache[name_key]
+                views.append(
+                    StaffRelationHistoryView(
+                        latest.id,
+                        latest.category.value,
+                        latest.period.valid_from,
+                        latest.period.valid_to,
+                        effective_valid_to,
+                        latest.recorded_at.value,
+                        audit.recorded_by,
+                        latest.store_id.value if latest.store_id else None,
+                        store_name,
+                        latest.cancelled,
+                        len(revisions),
+                    )
+                )
+            views.sort(key=lambda view: (view.valid_from, view.id))
+            return tuple(views)
 
     @staticmethod
     def _ensure_same_kind(previous: StaffRelation, revision: StaffRelation) -> None:

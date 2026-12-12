@@ -863,3 +863,114 @@ def test_migration_0036_to_0037_drops_staff_schedule_grants(
             assert "staff_schedule_revocations" not in tables_after
     finally:
         engine_after.dispose()
+
+
+def test_migration_0037_to_0038_adds_cancelled_default_false_and_roundtrips(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """0037->0038 で cancelled が既定 false で追加され、旧データが有効扱いとなることを検証する。"""
+    db_path = tmp_path / "migration_0038.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))  # type: ignore[attr-defined]
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # type: ignore[attr-defined]
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0037_drop_staff_schedule_grants")
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP01', 'corporation', '法人1', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u-1', NULL, 'staff1', '職員1', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff "
+                    "(id, user_id, corporation_id, family_name, given_name, active) "
+                    "VALUES ('st-1', 'u-1', 'corp-1', '山田', '太郎', 1)"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stores "
+                    "(id, corporation_id, name, business_status, system_input_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('store-1', 'corp-1', '本店', 'open', 'enabled', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO staff_relation_revisions "
+                    "(relation_id, recorded_at, staff_id, category, valid_from, valid_to, "
+                    "store_id, recorded_by) "
+                    "VALUES "
+                    "('rel-assign', '2026-12-01T00:00:00+00:00', 'st-1', 'regular', '2026-12-01', "
+                    "NULL, 'store-1', 'u-1'), "
+                    "('rel-contract', '2026-12-01T00:00:00+00:00', 'st-1', 'full_time', "
+                    "'2026-12-01', NULL, NULL, 'u-1')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "0038_staff_relation_cancellation")
+    engine_mid = create_app_engine(str(db_path))
+    try:
+        with engine_mid.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(staff_relation_revisions)")
+                .mappings()
+                .all()
+            }
+            assert "cancelled" in cols
+            rows = conn.execute(
+                sa.text("SELECT relation_id, cancelled FROM staff_relation_revisions")
+            ).all()
+            assert {str(row[0]): bool(row[1]) for row in rows} == {
+                "rel-assign": False,
+                "rel-contract": False,
+            }
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_mid.dispose()
+
+    command.downgrade(cfg, "0037_drop_staff_schedule_grants")
+    engine_down = create_app_engine(str(db_path))
+    try:
+        with engine_down.connect() as conn:
+            cols = {
+                row["name"]
+                for row in conn.exec_driver_sql("PRAGMA table_info(staff_relation_revisions)")
+                .mappings()
+                .all()
+            }
+            assert "cancelled" not in cols
+    finally:
+        engine_down.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            rows = conn.execute(sa.text("SELECT cancelled FROM staff_relation_revisions")).all()
+            assert {bool(row[0]) for row in rows} == {False}
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        engine_after.dispose()

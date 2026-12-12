@@ -38,6 +38,7 @@ def _restore(row: RowMapping) -> tuple[StaffRelation, AuditMetadata]:
         ),
         AwareDatetime(datetime.fromisoformat(row["recorded_at"])),
         StoreId(row["store_id"]) if row["store_id"] is not None else None,
+        bool(row["cancelled"]),
     )
     return revision, AuditMetadata(recorded_by=row["recorded_by"])
 
@@ -67,6 +68,33 @@ class SqlAlchemyStaffRelationsRepository:
         )
         return tuple(map(_restore, self._connection.execute(query).mappings()))
 
+    def all_revisions(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffRelation, AuditMetadata], ...]:
+        stmt = (
+            select(_table)
+            .where(_table.c.staff_id == staff_id.value)
+            .order_by(_table.c.relation_id, _table.c.recorded_at)
+        )
+        if recorded_as_of is not None:
+            stmt = stmt.where(_table.c.recorded_at <= _time(recorded_as_of))
+        return tuple(map(_restore, self._connection.execute(stmt).mappings()))
+
+    def store_name_at(
+        self,
+        store_id: StoreId,
+        corporation_id: CorporationId,
+        day: date,
+        recorded_as_of: AwareDatetime | None,
+    ) -> str | None:
+        history = load_store_history(self._connection, store_id)
+        if history is None:
+            return None
+        snapshot = history.aggregate.snapshot_at(day, recorded_as_of=recorded_as_of)
+        if snapshot is None or snapshot.corporation_id != corporation_id:
+            return None
+        return snapshot.name.value
+
     def append(self, relation: StaffRelation, audit: AuditMetadata) -> None:
         self._connection.execute(
             insert(_table).values(
@@ -78,6 +106,7 @@ class SqlAlchemyStaffRelationsRepository:
                 recorded_at=_time(relation.recorded_at),
                 recorded_by=audit.recorded_by,
                 store_id=relation.store_id.value if relation.store_id else None,
+                cancelled=relation.cancelled,
             )
         )
 
