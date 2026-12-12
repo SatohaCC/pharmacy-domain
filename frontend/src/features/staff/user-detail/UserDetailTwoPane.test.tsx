@@ -412,8 +412,12 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       );
       const qualUrl = calledUrls.find((u) => u.includes("/qualifications"));
-      const apptUrl = calledUrls.find((u) => u.includes("/appointments"));
-      const relUrl = calledUrls.find((u) => u.includes("/relations"));
+      const apptUrl = calledUrls.find(
+        (u) => u.includes("/appointments") && !u.includes("/appointments/history"),
+      );
+      const relUrl = calledUrls.find(
+        (u) => u.includes("/relations") && !u.includes("/relations/history"),
+      );
 
       expect(qualUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
       expect(apptUrl).toMatch(/as_of=\d{4}-\d{2}-\d{2}/);
@@ -1318,6 +1322,21 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         recorded_by: "admin-1",
       },
     ];
+    const sampleAssignmentHistory = [
+      {
+        id: "rel-assign-1",
+        category: "regular",
+        store_id: "store-1",
+        store_name: "渋谷本店",
+        valid_from: "2026-04-01",
+        valid_to: null,
+        effective_valid_to: null,
+        cancelled: false,
+        revision_count: 1,
+        recorded_at: "2026-04-01T09:00:00+09:00",
+        recorded_by: "admin-1",
+      },
+    ];
 
     const { rerender } = render(
       <UserDetailTwoPane
@@ -1335,10 +1354,13 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         targetAccess={sampleAccess}
         availableStores={sampleStores}
         relations={sampleRelations}
+        assignmentHistory={sampleAssignmentHistory}
         securityOfficer={null}
       />,
     );
 
+    // 配属操作は「所属・店舗設定」から配属履歴タブへ移行した（#416）
+    await user.click(screen.getByRole("button", { name: "配属履歴タブを開く" }));
     await user.click(screen.getByRole("button", { name: "配属を訂正" }));
     await user.click(screen.getByRole("combobox", { name: "変更後の配属区分" }));
     await user.click(screen.getByRole("option", { name: "応援" }));
@@ -1351,7 +1373,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     );
 
     await user.click(screen.getByRole("button", { name: "配属を終了" }));
-    const assignEndInput = screen.getByLabelText(/配属終了日/, { selector: "input" });
+    const assignEndInput = screen.getByLabelText(/配属の最終在籍日/, { selector: "input" });
     await user.clear(assignEndInput);
     await user.type(assignEndInput, "2026-05-31");
     await user.click(screen.getByRole("button", { name: "配属終了を確定" }));
@@ -1360,7 +1382,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         requests.find(
           (req) => req.pathname === "/api/tenant/staff/staff-1/relations/rel-assign-1/end",
         )?.body,
-      ).toEqual({ end_date: "2026-05-31" }),
+      ).toEqual({ end_date: "2026-06-01" }),
     );
 
     await user.click(screen.getByRole("button", { name: "異動・切替" }));
@@ -1391,6 +1413,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
         targetAccess={sampleAccess}
         availableStores={sampleStores}
         relations={sampleRelations}
+        assignmentHistory={sampleAssignmentHistory}
         securityOfficer={null}
       />,
     );
@@ -1401,8 +1424,11 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     expect(screen.queryByRole("button", { name: "配属を訂正" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "配属を終了" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "異動・切替" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "配属を取り消す" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "配属を登録" })).not.toBeInTheDocument();
 
-    rerender(
+    cleanup();
+    render(
       <UserDetailTwoPane
         mode="store_admin"
         userId="user-1"
@@ -1423,6 +1449,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       />,
     );
 
+    expect(screen.queryByRole("tab", { name: "配属履歴" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "配属を訂正" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "配属を終了" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "異動・切替" })).not.toBeInTheDocument();

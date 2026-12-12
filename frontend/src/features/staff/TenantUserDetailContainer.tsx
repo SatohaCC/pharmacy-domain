@@ -18,8 +18,10 @@ import {
   fetchMyAccess,
   fetchPermissionAuditLogs,
   fetchSecurityOfficer,
+  fetchStaffAppointmentHistory,
   fetchStaffAppointments,
   fetchStaffQualifications,
+  fetchStaffRelationHistory,
   fetchStaffRelations,
 } from "./api";
 import { staffStyles as s } from "./StaffWorkspace.styles";
@@ -92,6 +94,25 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const relationsQuery = useAppQuery({
     queryKey: ["staff", "relations", targetStaffId, businessDate],
     queryFn: ({ signal }) => fetchStaffRelations(targetStaffId, businessDate, signal),
+    enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
+    retry: false,
+  });
+
+  const assignmentHistoryQuery = useAppQuery({
+    queryKey: ["staff", "relations-history", targetStaffId],
+    queryFn: ({ signal }) =>
+      fetchStaffRelationHistory(
+        targetStaffId,
+        { kind: "assignment", includeCancelled: true },
+        signal,
+      ),
+    enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
+    retry: false,
+  });
+
+  const appointmentHistoryQuery = useAppQuery({
+    queryKey: ["staff", "appointments-history", targetStaffId],
+    queryFn: ({ signal }) => fetchStaffAppointmentHistory(targetStaffId, signal),
     enabled: Boolean(isCorpLevel && targetStaffId && !isLoggingOut),
     retry: false,
   });
@@ -246,6 +267,8 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
             qualifications={qualificationsQuery.data ?? undefined}
             appointments={appointmentsQuery.data ?? undefined}
             relations={relationsQuery.data ?? undefined}
+            assignmentHistory={assignmentHistoryQuery.data ?? undefined}
+            appointmentHistory={appointmentHistoryQuery.data ?? undefined}
             securityOfficer={securityOfficerQuery.data ?? null}
             auditLogs={auditLogsQuery.data ?? undefined}
             isSubDataLoading={
@@ -253,13 +276,17 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
               (storesQuery.isLoading ||
                 qualificationsQuery.isLoading ||
                 appointmentsQuery.isLoading ||
-                relationsQuery.isLoading)
+                relationsQuery.isLoading ||
+                assignmentHistoryQuery.isLoading ||
+                appointmentHistoryQuery.isLoading)
             }
             subDataError={
               storesQuery.errorMessage ??
               qualificationsQuery.errorMessage ??
               appointmentsQuery.errorMessage ??
               relationsQuery.errorMessage ??
+              assignmentHistoryQuery.errorMessage ??
+              appointmentHistoryQuery.errorMessage ??
               null
             }
             onMutated={() => {
@@ -269,6 +296,8 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
                 void securityOfficerQuery.refetch();
                 void appointmentsQuery.refetch();
                 void relationsQuery.refetch();
+                void assignmentHistoryQuery.refetch();
+                void appointmentHistoryQuery.refetch();
               }
               if (adminTier === "corporation_admin") {
                 void auditLogsQuery.refetch();

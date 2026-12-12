@@ -134,7 +134,7 @@ export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
 
 /**
  * 配属区分の表示名。未知の区分はそのまま表示する。
- * 表示名は既存の店舗配属管理セクション（UserStoreAssignmentManageSection）とそろえている。
+ * 表示名は配属履歴タブの配属区分選択肢とそろえている。
  */
 export function formatAssignmentCategory(category: string): string {
   switch (category) {

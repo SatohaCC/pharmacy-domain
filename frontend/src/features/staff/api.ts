@@ -898,6 +898,100 @@ export function changeStaffRelation(
   });
 }
 
+const staffRelationHistorySchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  store_id: z.string().nullable(),
+  store_name: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  effective_valid_to: z.string().nullable(),
+  cancelled: z.boolean(),
+  revision_count: z.number().int(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type StaffRelationHistory = z.infer<typeof staffRelationHistorySchema>;
+
+/** 全期間の所属・配属履歴を店舗名・取消状態・改訂数付きで取得する。 */
+export function fetchStaffRelationHistory(
+  staffId: string,
+  query: {
+    kind?: "assignment" | "contract";
+    includeCancelled?: boolean;
+    recordedAsOf?: string;
+  },
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/history", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: {
+      ...(query.kind ? { kind: query.kind } : {}),
+      ...(query.includeCancelled !== undefined
+        ? { include_cancelled: query.includeCancelled }
+        : {}),
+      ...(query.recordedAsOf ? { recorded_as_of: query.recordedAsOf } : {}),
+    },
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffRelationHistorySchema), data),
+  });
+}
+
+const staffRelationRevisionSchema = z.object({
+  id: z.string(),
+  category: z.string(),
+  store_id: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+  cancelled: z.boolean().optional(),
+});
+/** 対象配属の各改訂を記録日時・記録者とともに取得する。 */
+export function fetchStaffRelationRevisions(
+  staffId: string,
+  relationId: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/{relation_id}/revisions", {
+    method: "get",
+    params: { staff_id: staffId, relation_id: relationId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffRelationRevisionSchema), data),
+  });
+}
+
+/** 誤登録として対象配属だけを取り消す。 */
+export function cancelStaffRelation(staffId: string, relationId: string) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/relations/{relation_id}/cancel", {
+    method: "post",
+    params: { staff_id: staffId, relation_id: relationId },
+    parse: (data) => parseZodResponse(staffRelationRevisionSchema, data),
+  });
+}
+
+const staffAppointmentHistorySchema = z.object({
+  id: z.string(),
+  store_id: z.string(),
+  store_name: z.string().nullable(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type StaffAppointmentHistory = z.infer<typeof staffAppointmentHistorySchema>;
+
+/** 管理薬剤師就任の全期間履歴を店舗名付きで取得する（読み取り専用）。 */
+export function fetchStaffAppointmentHistory(staffId: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/appointments/history", {
+    method: "get",
+    params: { staff_id: staffId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffAppointmentHistorySchema), data),
+  });
+}
+
 /** ベンダー管理のデフォルト職種・既定権限一覧を取得する。 */
 export function fetchVendorDefaultJobTitles(signal: AbortSignal) {
   return authApiRequest("/api/vendor/default-job-titles", {
