@@ -17,6 +17,7 @@ import {
   type StaffAppointmentHistory,
   type StaffAssignmentRelationInput,
   type StaffRelationHistory,
+  vendorAssignmentHistoryActions,
 } from "../api";
 import {
   type AssignmentAppointmentEntry,
@@ -41,7 +42,7 @@ function isAssignmentCategory(value: string): value is AssignmentCategory {
   return value === "regular" || value === "support" || value === "intern" || value === "other";
 }
 
-/** 法人向け履歴 API の応答を表示モデルへ変換する。 */
+/** 配属履歴 API の応答を表示モデルへ変換する。 */
 function toAssignmentHistoryEntry(history: StaffRelationHistory): AssignmentHistoryEntry {
   return {
     id: history.id,
@@ -56,7 +57,7 @@ function toAssignmentHistoryEntry(history: StaffRelationHistory): AssignmentHist
   };
 }
 
-/** 法人向け就任履歴 API の応答を表示モデルへ変換する。 */
+/** 就任履歴 API の応答を表示モデルへ変換する。 */
 function toAssignmentAppointmentEntry(
   history: StaffAppointmentHistory,
 ): AssignmentAppointmentEntry {
@@ -75,8 +76,10 @@ type HistoryAction =
 
 export interface UserStoreAssignmentHistoryTabProps {
   staffId: string;
+  vendorCorporationId?: string;
   assignmentHistory: readonly StaffRelationHistory[];
   appointmentHistory: readonly StaffAppointmentHistory[];
+  appointmentHistoryStatus?: "loading" | "error";
   availableStoreOptions: readonly SelectOption[];
   storeNameById: ReadonlyMap<string, string>;
   canEdit: boolean;
@@ -86,14 +89,16 @@ export interface UserStoreAssignmentHistoryTabProps {
 }
 
 /**
- * 法人ユーザー詳細の「配属履歴」タブ。
+ * ユーザー詳細の「配属履歴」タブ。
  * 年表の表示と、登録・訂正・終了・異動・取消の操作フォームを担う。
  * 画面の最終在籍日と API の排他的な valid_to はここで相互変換する。
  */
 export function UserStoreAssignmentHistoryTab({
   staffId,
+  vendorCorporationId,
   assignmentHistory,
   appointmentHistory,
+  appointmentHistoryStatus,
   availableStoreOptions,
   storeNameById,
   canEdit,
@@ -101,6 +106,18 @@ export function UserStoreAssignmentHistoryTab({
   today,
   runMutation,
 }: UserStoreAssignmentHistoryTabProps) {
+  const actions = vendorCorporationId
+    ? vendorAssignmentHistoryActions(vendorCorporationId, staffId)
+    : {
+        register: (body: StaffAssignmentRelationInput) => registerStaffRelation(staffId, body),
+        correct: (id: string, body: StaffAssignmentRelationInput) =>
+          correctStaffRelation(staffId, id, body),
+        end: (id: string, endDate: string) => endStaffRelation(staffId, id, endDate),
+        change: (id: string, body: StaffAssignmentRelationInput) =>
+          changeStaffRelation(staffId, id, body),
+        cancel: (id: string) => cancelStaffRelation(staffId, id),
+        fetchRevisions: (id: string) => fetchStaffRelationRevisions(staffId, id),
+      };
   const [action, setAction] = useState<HistoryAction | null>(null);
   const [storeId, setStoreId] = useState("");
   const [category, setCategory] = useState<AssignmentCategory>("regular");
@@ -151,7 +168,7 @@ export function UserStoreAssignmentHistoryTab({
 
     if (action.mode === "cancel") {
       await runMutation(async () => {
-        await cancelStaffRelation(staffId, action.entry.id);
+        await actions.cancel(action.entry.id);
         setAction(null);
       }, "店舗配属を取り消しました。");
       return;
@@ -168,7 +185,7 @@ export function UserStoreAssignmentHistoryTab({
         return;
       }
       await runMutation(async () => {
-        await endStaffRelation(staffId, action.entry.id, resolved.value ?? "");
+        await actions.end(action.entry.id, resolved.value ?? "");
         setAction(null);
       }, "店舗配属を終了しました。");
       return;
@@ -196,17 +213,17 @@ export function UserStoreAssignmentHistoryTab({
     };
     if (action.mode === "register") {
       await runMutation(async () => {
-        await registerStaffRelation(staffId, payload);
+        await actions.register(payload);
         setAction(null);
       }, "店舗配属を登録しました。");
     } else if (action.mode === "correct") {
       await runMutation(async () => {
-        await correctStaffRelation(staffId, action.entry.id, payload);
+        await actions.correct(action.entry.id, payload);
         setAction(null);
       }, "店舗配属を訂正しました。");
     } else {
       await runMutation(async () => {
-        await changeStaffRelation(staffId, action.entry.id, payload);
+        await actions.change(action.entry.id, payload);
         setAction(null);
       }, "店舗配属を異動・切り替えました。");
     }
@@ -219,12 +236,13 @@ export function UserStoreAssignmentHistoryTab({
     <div {...stylex.props(s.pane)}>
       <h3 {...stylex.props(s.paneHeading)}>配属履歴</h3>
       <Alert tone="info">
-        店舗配属の登録・異動だけでは店舗アクセスや業務操作権限は付与されません。権限と管理薬剤師の就任は「所属・店舗設定」タブで個別に管理します。
+        店舗配属の登録・異動だけでは店舗アクセスや業務操作権限は付与されません。権限と管理薬剤師の就任は個別に管理します。
       </Alert>
       <UserStoreAssignmentHistorySection
         key={`assignments-${staffId}`}
         entries={entries}
         appointments={appointments}
+        appointmentHistoryStatus={appointmentHistoryStatus}
         today={today}
         canEdit={canEdit}
         isMutating={isMutating}
@@ -234,12 +252,15 @@ export function UserStoreAssignmentHistoryTab({
         onChange={canEdit ? (entry) => openEntryAction(entry, "change") : undefined}
         onCancel={canEdit ? (entry) => openEntryAction(entry, "cancel") : undefined}
         onLoadRevisions={async (entry) => {
-          const revisions = await fetchStaffRelationRevisions(staffId, entry.id);
+          const revisions = await actions.fetchRevisions(entry.id);
           return revisions.map((revision) => ({
             id: revision.id,
             recordedAt: revision.recorded_at,
             recordedBy: revision.recorded_by,
-            storeName: revision.store_id ? (storeNameById.get(revision.store_id) ?? null) : null,
+            storeName: revision.store_id
+              ? (storeNameById.get(revision.store_id) ??
+                (revision.store_id === entry.storeId ? entry.storeName : null))
+              : null,
             category: revision.category,
             validFrom: revision.valid_from,
             validTo: revision.valid_to,
