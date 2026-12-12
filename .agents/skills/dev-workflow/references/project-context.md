@@ -18,6 +18,12 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - アクセシビリティに関わる場合は `accessibility`、追加情報が必要なら `question` など、補助ラベルは必要時のみ追加する。
 - `.github/ISSUE_TEMPLATE/*.yml` に `labels:` が設定されている場合はそれを必ず付与する。
 
+### T3 Code の着手とモデル選択
+
+- [難易度ラベルの判定と付与](../../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
+- サブ Issue の起票後に親子関係と依存関係を確認し、依存する先行作業が完了して着手承認を得た Issue を `issue-router` に明示的に渡す。
+- `complexity:trivial` は GPT-6 Luna、`complexity:low` と `complexity:mid` は Muse Ember 1.1 を使う。`complexity:high` は人間の事前承認後に GPT-6.2 Sol を推論設定 `high` で起動する。
+
 ## 2. コードレビュー時に渡すプロジェクト固有情報
 
 `code-review` Skill を実行する際は、汎用観点に加えて以下のプロジェクト固有コンテキストを渡す。
