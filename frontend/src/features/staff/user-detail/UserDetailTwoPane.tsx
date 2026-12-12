@@ -37,7 +37,9 @@ import {
   resetStaffPassword,
   revokeStoreAdmin,
   type StaffAppointment,
+  type StaffAppointmentHistory,
   type StaffRelation,
+  type StaffRelationHistory,
   type StatutoryPostAssignment,
   setAccountJobTitle,
   setCorporationRole,
@@ -46,10 +48,11 @@ import {
   type TenantAccountAccess,
   type TenantOperation,
 } from "../api";
+import { formatValidityPeriod } from "./assignmentHistory";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
 import { UserEmploymentContractSection } from "./UserEmploymentContractSection";
 import { UserManagingPharmacistSection } from "./UserManagingPharmacistSection";
-import { UserStoreAssignmentManageSection } from "./UserStoreAssignmentManageSection";
+import { UserStoreAssignmentHistoryTab } from "./UserStoreAssignmentHistoryTab";
 
 export type UserDetailActorMode =
   | "vendor"
@@ -57,7 +60,7 @@ export type UserDetailActorMode =
   | "corporation_viewer"
   | "store_admin";
 
-type DetailTabKey = "stores" | "profile" | "qualifications" | "history";
+type DetailTabKey = "stores" | "assignments" | "profile" | "qualifications" | "history";
 
 export interface UserDetailStoreItem {
   store_id: string;
@@ -90,6 +93,10 @@ export interface UserDetailTwoPaneProps {
   qualifications?: readonly Qualification[];
   appointments?: readonly StaffAppointment[];
   relations?: readonly StaffRelation[];
+  /** 法人向け配属履歴（未指定なら配属履歴タブを表示しない）。 */
+  assignmentHistory?: readonly StaffRelationHistory[];
+  /** 法人向け管理薬剤師就任履歴（配属履歴タブに読み取り専用で併記する）。 */
+  appointmentHistory?: readonly StaffAppointmentHistory[];
   securityOfficer?: StatutoryPostAssignment | null;
   auditLogs?: readonly PermissionAuditLog[];
   isSubDataLoading?: boolean;
@@ -288,6 +295,8 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     qualifications = [],
     appointments = [],
     relations = [],
+    assignmentHistory,
+    appointmentHistory,
     securityOfficer,
     auditLogs = [],
     isSubDataLoading = false,
@@ -301,8 +310,17 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const isStoreAdmin = mode === "store_admin";
   const canViewQualifications = isCorpAdmin || isViewer || isVendor;
   const canManageVendorOrCorp = isCorpAdmin || isVendor;
+  // 法人管理者の配属登録は配属履歴タブへ一本化する（履歴が読めない間だけ従来の追加フォームを使う）。
+  const showAssignmentAddEntry = isVendor || (isCorpAdmin && assignmentHistory === undefined);
 
   const [activeTab, setActiveTab] = useState<DetailTabKey>("stores");
+
+  // 配属履歴タブが存在しない状態では選択タブを戻す（対象切替直後など）。
+  useEffect(() => {
+    if (activeTab === "assignments" && assignmentHistory === undefined) {
+      setActiveTab("stores");
+    }
+  }, [activeTab, assignmentHistory]);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(initialStoreId);
 
   useEffect(() => {
@@ -748,6 +766,10 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     () => (selectedStore ? relations.filter((rel) => rel.store_id === selectedStore.store_id) : []),
     [relations, selectedStore],
   );
+  const assignmentHistoryById = useMemo(
+    () => new Map((assignmentHistory ?? []).map((history) => [history.id, history])),
+    [assignmentHistory],
+  );
   const selectedStoreAppointments = useMemo(
     () =>
       selectedStore
@@ -769,14 +791,14 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           <h3 id="user-stores-pane-heading" {...stylex.props(s.paneHeading)}>
             所属・利用店舗一覧
           </h3>
-          {(isCorpAdmin || isVendor) && availableStoreOptions.length > 0 && (
+          {showAssignmentAddEntry && availableStoreOptions.length > 0 && (
             <Button variant="outlined" size="sm" onClick={() => setShowAddStore((prev) => !prev)}>
               {showAddStore ? "閉じる" : "店舗・応援を追加"}
             </Button>
           )}
         </div>
 
-        {showAddStore && (isCorpAdmin || isVendor) && (
+        {showAddStore && showAssignmentAddEntry && (
           <form onSubmit={handleAddStoreRelation} {...stylex.props(s.sectionCard)}>
             <h4 {...stylex.props(s.sectionHeading)}>所属・応援の追加</h4>
             <Select
@@ -899,20 +921,41 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               </Alert>
             )}
 
-            {/* 店舗配属の履歴・異動管理（法人管理者・法人一般者） */}
+            {/* 選択中店舗の現在配属と配属履歴への導線（法人管理者・法人一般者） */}
             {(isCorpAdmin || isViewer) && staffId && (
-              <UserStoreAssignmentManageSection
-                key={`assign-${selectedStore.store_id}`}
-                staffId={staffId}
-                selectedStoreId={selectedStore.store_id}
-                canEdit={isCorpAdmin}
-                isMutating={isMutating}
-                today={todayIsoDate()}
-                assignments={selectedStoreAssignments}
-                availableStoreOptions={availableStoreOptions}
-                onChangedStore={(nextId) => setSelectedStoreId(nextId)}
-                runMutation={runMutation}
-              />
+              <div {...stylex.props(s.sectionCard)}>
+                <h4 {...stylex.props(s.sectionHeading)}>現在配属</h4>
+                <p {...stylex.props(s.mutedText)}>
+                  配属の登録・訂正・終了・異動・取消は「配属履歴」タブで行います。店舗配属の登録・異動だけでは店舗アクセスや業務操作権限は付与されません。アクセス権限と管理薬剤師の就任はここで個別に管理します。
+                </p>
+                {selectedStoreAssignments.length === 0 ? (
+                  <p {...stylex.props(s.mutedText)}>この店舗への有効な配属記録はありません。</p>
+                ) : (
+                  <ul {...stylex.props(s.storeList)}>
+                    {selectedStoreAssignments.map((rel) => (
+                      <li key={rel.id}>
+                        {formatRelationCategory(rel.category)} /{" "}
+                        {formatValidityPeriod(
+                          rel.valid_from,
+                          assignmentHistoryById.get(rel.id)?.effective_valid_to ?? rel.valid_to,
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {assignmentHistory !== undefined && (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      size="sm"
+                      onClick={() => setActiveTab("assignments")}
+                    >
+                      配属履歴タブを開く
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* 店舗管理者権限 */}
@@ -1333,7 +1376,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             <thead>
               <tr>
                 <th {...stylex.props(s.th)}>区分</th>
-                <th {...stylex.props(s.th)}>店舗ID</th>
+                <th {...stylex.props(s.th)}>店舗名</th>
                 <th {...stylex.props(s.th)}>有効期間</th>
               </tr>
             </thead>
@@ -1341,7 +1384,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
               {relations.map((rel) => (
                 <tr key={rel.id}>
                   <td {...stylex.props(s.td)}>{formatRelationCategory(rel.category)}</td>
-                  <td {...stylex.props(s.td)}>{rel.store_id ?? "未指定"}</td>
+                  <td {...stylex.props(s.td)}>
+                    {rel.store_id ? (storeNameById.get(rel.store_id) ?? rel.store_id) : "未指定"}
+                  </td>
                   <td {...stylex.props(s.td)}>
                     {rel.valid_from} ～ {rel.valid_to ?? "無期限"}
                   </td>
@@ -1358,7 +1403,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           <table {...stylex.props(s.table)}>
             <thead>
               <tr>
-                <th {...stylex.props(s.th)}>店舗ID</th>
+                <th {...stylex.props(s.th)}>店舗名</th>
                 <th {...stylex.props(s.th)}>有効期間</th>
                 <th {...stylex.props(s.th)}>記録日時</th>
               </tr>
@@ -1366,7 +1411,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
             <tbody>
               {appointments.map((appt) => (
                 <tr key={appt.id}>
-                  <td {...stylex.props(s.td)}>{appt.data.store_id}</td>
+                  <td {...stylex.props(s.td)}>
+                    {storeNameById.get(appt.data.store_id) ?? appt.data.store_id}
+                  </td>
                   <td {...stylex.props(s.td)}>
                     {appt.data.valid_from} ～ {appt.data.valid_to ?? "無期限"}
                   </td>
@@ -1506,7 +1553,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
                 <tr key={log.id}>
                   <td {...stylex.props(s.td)}>{log.action}</td>
                   <td {...stylex.props(s.td)}>{log.permission}</td>
-                  <td {...stylex.props(s.td)}>{log.store_id ?? "法人全体"}</td>
+                  <td {...stylex.props(s.td)}>
+                    {log.store_id ? (storeNameById.get(log.store_id) ?? log.store_id) : "法人全体"}
+                  </td>
                   <td {...stylex.props(s.td)}>{log.occurred_at}</td>
                 </tr>
               ))}
@@ -1517,8 +1566,33 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     </div>
   );
 
+  const assignmentsTabContent =
+    assignmentHistory !== undefined ? (
+      <UserStoreAssignmentHistoryTab
+        key={staffId}
+        staffId={staffId}
+        assignmentHistory={assignmentHistory}
+        appointmentHistory={appointmentHistory ?? []}
+        availableStoreOptions={availableStoreOptions}
+        storeNameById={storeNameById}
+        canEdit={isCorpAdmin}
+        isMutating={isMutating}
+        today={todayIsoDate()}
+        runMutation={runMutation}
+      />
+    ) : null;
+
   const tabItems: readonly TabItem[] = [
     { value: "stores", label: "所属・店舗設定", content: storesTabContent },
+    ...(assignmentHistory !== undefined
+      ? [
+          {
+            value: "assignments",
+            label: "配属履歴",
+            content: assignmentsTabContent,
+          } as TabItem,
+        ]
+      : []),
     { value: "profile", label: "基本情報・法人権限", content: profileTabContent },
     { value: "qualifications", label: "資格・免許", content: qualificationsTabContent },
     { value: "history", label: "履歴", content: historyTabContent },
