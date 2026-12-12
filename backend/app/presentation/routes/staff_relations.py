@@ -97,6 +97,87 @@ def create_vendor_assignment(
     return service.add_vendor_assignment(actor.user_id, corporation_id, staff_id, _input(body))
 
 
+@vendor_router.get("/history")
+def list_vendor_assignment_history(
+    corporation_id: str,
+    staff_id: str,
+    actor: _Vendor,
+    service: _Service,
+    kind: Literal["assignment", "contract"] | None = None,
+    include_cancelled: bool = False,
+    recorded_as_of: AwareDatetime | None = None,
+) -> tuple[StaffRelationHistoryView, ...]:
+    """ベンダーが選択した法人の店舗配属を全期間・店舗名・取消状態付きで取得する。"""
+    return service.list_vendor_assignment_history(
+        actor.user_id, corporation_id, staff_id, kind, include_cancelled, recorded_as_of
+    )
+
+
+@vendor_router.get("/{relation_id}/revisions")
+def list_vendor_assignment_revisions(
+    corporation_id: str, staff_id: str, relation_id: str, actor: _Vendor, service: _Service
+) -> tuple[StaffRelationView, ...]:
+    """ベンダーが選択した法人の店舗配属の各改訂を記録日時・記録者とともに取得する。"""
+    return service.list_vendor_assignment_revisions(
+        actor.user_id, corporation_id, staff_id, relation_id
+    )
+
+
+@vendor_router.put("/{relation_id}", dependencies=_write)
+def correct_vendor_assignment(
+    corporation_id: str,
+    staff_id: str,
+    relation_id: str,
+    body: StaffAssignmentRequest,
+    actor: _Vendor,
+    service: _Service,
+) -> StaffRelationView:
+    """ベンダーが選択した法人の店舗配属の記載を訂正する。"""
+    return service.correct_vendor_assignment(
+        actor.user_id, corporation_id, staff_id, relation_id, _input(body)
+    )
+
+
+@vendor_router.post("/{relation_id}/end", dependencies=_write)
+def end_vendor_assignment(
+    corporation_id: str,
+    staff_id: str,
+    relation_id: str,
+    body: StaffRelationEndRequest,
+    actor: _Vendor,
+    service: _Service,
+) -> StaffRelationView:
+    """ベンダーが選択した法人の店舗配属を終了する。"""
+    return service.end_vendor_assignment(
+        actor.user_id, corporation_id, staff_id, relation_id, body.end_date
+    )
+
+
+@vendor_router.post(
+    "/{relation_id}/change", status_code=status.HTTP_201_CREATED, dependencies=_write
+)
+def change_vendor_assignment(
+    corporation_id: str,
+    staff_id: str,
+    relation_id: str,
+    body: StaffAssignmentRequest,
+    actor: _Vendor,
+    service: _Service,
+) -> StaffRelationView:
+    """ベンダーが選択した法人の店舗配属を異動として切り替える。"""
+    return service.change_vendor_assignment(
+        actor.user_id, corporation_id, staff_id, relation_id, _input(body)
+    )
+
+
+@vendor_router.post("/{relation_id}/cancel", dependencies=_write)
+def cancel_vendor_assignment(
+    corporation_id: str, staff_id: str, relation_id: str, actor: _Vendor, service: _Service
+) -> StaffRelationView:
+    """ベンダーが選択した法人の店舗配属だけを取り消す改訂を追記する。"""
+    return service.cancel_vendor_assignment(actor.user_id, corporation_id, staff_id, relation_id)
+
+
 @router.get("/history")
 def list_relation_history(
     staff_id: str,

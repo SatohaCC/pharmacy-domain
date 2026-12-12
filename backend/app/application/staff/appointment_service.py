@@ -27,6 +27,7 @@ from app.application.staff.service import (
     _require_admin,
     _require_admin_or_viewer,
     _require_staff,
+    _require_vendor,
 )
 from app.application.tenant_access.service import _require_full_store_mode
 from app.domain.auth.identifiers import TenantId, UserId
@@ -179,13 +180,21 @@ class StaffAppointmentsService:
 
     @contextmanager
     def _authorized(
-        self, actor_id: str, tenant_id: str, staff_id: str, *, allow_viewer: bool = False
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        *,
+        allow_viewer: bool = False,
+        vendor: bool = False,
     ) -> Iterator[tuple[StaffAppointmentsUnitOfWork, Staff, AwareDatetime, AuditMetadata]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
                 actor = (
-                    _require_admin_or_viewer(uow, actor_id, tenant_id, now)
+                    _require_vendor(uow, actor_id, now)
+                    if vendor
+                    else _require_admin_or_viewer(uow, actor_id, tenant_id, now)
                     if allow_viewer
                     else _require_admin(uow, actor_id, tenant_id, now)
                 )
@@ -235,7 +244,20 @@ class StaffAppointmentsService:
         self, actor_id: str, tenant_id: str, staff_id: str
     ) -> tuple[StaffAppointmentHistoryView, ...]:
         """過去・現在・予定の就任を店舗名と就任期間で返す。読み取り専用。"""
-        with self._authorized(actor_id, tenant_id, staff_id, allow_viewer=True) as (
+        return self._list_appointment_history(actor_id, tenant_id, staff_id, vendor=False)
+
+    def list_vendor_appointment_history(
+        self, actor_id: str, corporation_id: str, staff_id: str
+    ) -> tuple[StaffAppointmentHistoryView, ...]:
+        """ベンダーが選択した法人の就任歴だけを店舗名と就任期間で返す。読み取り専用。"""
+        return self._list_appointment_history(actor_id, corporation_id, staff_id, vendor=True)
+
+    def _list_appointment_history(
+        self, actor_id: str, tenant_id: str, staff_id: str, *, vendor: bool
+    ) -> tuple[StaffAppointmentHistoryView, ...]:
+        with self._authorized(
+            actor_id, tenant_id, staff_id, allow_viewer=not vendor, vendor=vendor
+        ) as (
             uow,
             staff,
             _,

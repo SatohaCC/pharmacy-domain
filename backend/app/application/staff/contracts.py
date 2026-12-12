@@ -242,6 +242,51 @@ class StaffRelationsPort(Protocol):
         self, actor_id: str, tenant_id: str, staff_id: str, relation_id: str
     ) -> StaffRelationView: ...
 
+    def list_vendor_assignment_history(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        kind: Literal["assignment", "contract"] | None,
+        include_cancelled: bool,
+        recorded_as_of: datetime | None,
+    ) -> tuple[StaffRelationHistoryView, ...]: ...
+
+    def list_vendor_assignment_revisions(
+        self, actor_id: str, corporation_id: str, staff_id: str, relation_id: str
+    ) -> tuple[StaffRelationView, ...]: ...
+
+    def correct_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+    ) -> StaffRelationView: ...
+
+    def end_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        end_date: date,
+    ) -> StaffRelationView: ...
+
+    def change_vendor_assignment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        relation_id: str,
+        data: StaffRelationInput,
+    ) -> StaffRelationView: ...
+
+    def cancel_vendor_assignment(
+        self, actor_id: str, corporation_id: str, staff_id: str, relation_id: str
+    ) -> StaffRelationView: ...
+
 
 @dataclass(frozen=True, slots=True)
 class QualificationInput:
@@ -391,6 +436,10 @@ class StaffAppointmentsPort(Protocol):
 
     def list_appointment_history(
         self, actor_id: str, tenant_id: str, staff_id: str
+    ) -> tuple[StaffAppointmentHistoryView, ...]: ...
+
+    def list_vendor_appointment_history(
+        self, actor_id: str, corporation_id: str, staff_id: str
     ) -> tuple[StaffAppointmentHistoryView, ...]: ...
 
 
