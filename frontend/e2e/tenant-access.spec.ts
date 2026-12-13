@@ -7,6 +7,12 @@ import {
   seedIsolatedTenantAdmins,
 } from "./helpers/auth-e2e";
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-job-titles.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/register-staff.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/manage-account-permissions.md
+ */
 test("法人管理者が職種・既定権限を追加し、初期選択表示の確認後にスタッフの個人権限を保存できる", async ({
   page,
 }) => {
@@ -75,6 +81,10 @@ test("法人管理者が職種・既定権限を追加し、初期選択表示�
   await expect(page.getByRole("heading", { name: "権限変更監査記録" })).toBeVisible();
 });
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/03-staff/authenticate-and-manage-personal-settings.md
+ */
 test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直後遷移と店舗一覧戻り", async ({
   page,
 }) => {

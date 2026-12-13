@@ -6,6 +6,13 @@ import {
   seedIsolatedTenantAdmin,
 } from "./helpers/auth-e2e";
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/03-staff/register-staff.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/update-staff-profile.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/deactivate-staff.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/authenticate-and-manage-personal-settings.md
+ */
 test("法人管理者がスタッフを登録・編集・利用停止できる", async ({ page }) => {
   const tenant = seedIsolatedTenantAdmin("corp-staff");
 
@@ -60,6 +67,10 @@ test("法人管理者がスタッフを登録・編集・利用停止できる",
   await expect(page.getByText("佐藤 太郎（利用停止）", { exact: true })).toBeVisible();
 });
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/02-store/manage-store-operations.md
+ */
 test("権限を付与されたスタッフの営業時間が保存され、変更者が履歴に残る", async ({ page }) => {
   const tenant = seedIsolatedTenantAdmin("corp-schedule");
   const request = page.request;

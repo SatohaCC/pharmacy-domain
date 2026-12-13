@@ -2,6 +2,17 @@ import crypto from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, CSRF_HEADERS } from "./helpers/auth-e2e";
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/register-store-brand.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/import-legacy-store.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/rename-store.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/suspend-store.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/change-store-system-input-status.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/change-store-operator.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/relocate-store.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/change-store-brand.md
+ */
 test("店舗を登録・検索し、営業状態、開設者、所在地、屋号の変更を再読み込みして確認する", async ({
   page,
 }) => {
