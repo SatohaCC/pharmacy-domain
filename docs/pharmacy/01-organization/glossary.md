@@ -20,22 +20,28 @@ sources:
 | アカウント | `User` | Entity | `auth/entities.py` | 認証主体（1 ユーザー 1 所属スコープ）。 | `User` は認証領域内の認証ユーザー型。スタッフ本人と区別 |
 | ロール付与 | `RoleAssignment` | Entity | `auth/entities.py` | ユーザーへのスコープ付きロール付与（半開区間 [valid_from, valid_to)）。 | — |
 | 更新用セッション | `RefreshSession` | Entity | `auth/entities.py` | 更新トークンのセッション状態とローテーション履歴を保持する。 | — |
+| 端末証明書 | `TerminalCertificate` | Entity | `auth/entities.py` | 端末クライアント証明書の台帳レコード（秘密鍵は保持しない）。 | — |
 | ユーザーID | `UserId` | Identifier | `auth/identifiers.py` | 認証ユーザーを一意に識別する ID。 | — |
 | ロール付与ID | `RoleAssignmentId` | Identifier | `auth/identifiers.py` | ロール付与を一意に識別する ID。 | — |
 | 更新用セッションID | `RefreshSessionId` | Identifier | `auth/identifiers.py` | リフレッシュトークンセッション（JWT jti）を一意に識別する ID。 | — |
 | 更新トークン系列ID | `RefreshTokenFamilyId` | Identifier | `auth/identifiers.py` | ローテーション系列（ファミリー）を一意に識別する ID。 | — |
 | テナントID | `TenantId` | Identifier | `auth/identifiers.py` | 薬局テナント（法人 ID）を表す識別子。 | 法人ごとのデータ分離境界を指す |
+| 端末証明書ID | `TerminalCertificateId` | Identifier | `auth/identifiers.py` | 端末クライアント証明書を一意に識別する ID。 | — |
 | 認証メールアドレス | `UserEmail` | Primitive | `auth/primitives.py` | 小文字正規化と形式検証を行うユーザーメールアドレス。 | — |
 | ログインID | `UserLoginId` | Primitive | `auth/primitives.py` | 法人ログイン用のID。小文字に正規化して形式を検証する。 | — |
 | 表示名 | `UserDisplayName` | Primitive | `auth/primitives.py` | ユーザー表示名（1〜100 文字・制御文字禁止）。 | — |
 | 平文パスワード | `PlainPassword` | Primitive | `auth/primitives.py` | 入力制約を検証し、表示時に値をマスクする平文パスワード。 | — |
 | パスワードハッシュ | `PasswordHash` | Primitive | `auth/primitives.py` | 永続化用のハッシュ化済みパスワード。 | — |
 | トークンハッシュ | `TokenHash` | Primitive | `auth/primitives.py` | 永続化用のトークンハッシュ。 | — |
+| 端末名 | `TerminalLabel` | Primitive | `auth/primitives.py` | 業務端末の表示名（1〜100 文字・制御文字禁止）。 | — |
+| 証明書フィンガープリント | `TerminalCertificateFingerprint` | Primitive | `auth/primitives.py` | 証明書の SHA-256 フィンガープリント（小文字 hex 64 文字）。 | — |
+| 証明書シリアル番号 | `TerminalCertificateSerial` | Primitive | `auth/primitives.py` | 証明書のシリアル番号（1〜128 文字・制御文字禁止）。 | — |
 | 所属スコープ種別 | `AffiliationType` | VO | `auth/value_objects.py` | 認証主体およびロール付与先の所属スコープ種別。 | — |
 | アカウント状態 | `UserStatus` | VO | `auth/value_objects.py` | 認証ユーザーのアカウント状態。 | — |
 | トークン種別 | `TokenType` | VO | `auth/value_objects.py` | JWT トークンの種別。 | — |
 | ロール名 | `RoleName` | VO | `auth/value_objects.py` | スコープ付きロール名。 | — |
 | 認可スコープ | `AuthScope` | VO | `auth/value_objects.py` | 認可対象となるスコープ（ベンダー全体または特定薬局テナント）。 | — |
+| 端末証明書状態 | `TerminalCertificateStatus` | VO | `auth/value_objects.py` | 端末クライアント証明書の状態（active / revoked）。 | — |
 
 ### ベンダー側の呼称
 

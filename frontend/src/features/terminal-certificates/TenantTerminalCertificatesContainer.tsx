@@ -1,0 +1,162 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { isAuthenticationError } from "@/features/auth/api";
+import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { vendorUsersWorkspaceStyles as s } from "@/features/auth/VendorUsersWorkspace.styles";
+import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import type { IssueTerminalCertificatePayload, RenewTerminalCertificatePayload } from "./api";
+import { TerminalCertificatesWorkspace } from "./TerminalCertificatesWorkspace";
+import {
+  useIssueTerminalCertificate,
+  useRenewTerminalCertificate,
+  useRevokeTerminalCertificate,
+  useTerminalCertificates,
+} from "./useTerminalCertificates";
+
+/** 法人管理者向け端末証明書管理画面のコンテナ。 */
+export function TenantTerminalCertificatesContainer() {
+  const router = useRouter();
+  const clearAuthCache = useClearAuthCache();
+  const currentUserQuery = useCurrentAuthUser();
+  const user = currentUserQuery.data;
+  const requiresPasswordChange = Boolean(
+    user?.affiliation_type === "tenant" && user.must_change_password,
+  );
+  const isTenantAdmin = Boolean(
+    user?.affiliation_type === "tenant" &&
+      user.roles.includes("tenant_admin") &&
+      !requiresPasswordChange,
+  );
+  const tenantId = user?.tenant_id ?? "";
+  const listQuery = useTerminalCertificates("tenant", tenantId, isTenantAdmin);
+  const issueMutation = useIssueTerminalCertificate("tenant", tenantId);
+  const renewMutation = useRenewTerminalCertificate("tenant", tenantId);
+  const revokeMutation = useRevokeTerminalCertificate("tenant", tenantId);
+  const logoutMutation = useAuthLogout(() => {
+    router.replace("/login");
+  });
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const isNonTenantUser = Boolean(user && user.affiliation_type !== "tenant");
+  const hasSessionAuthError =
+    currentUserQuery.isAuthError ||
+    isAuthenticationError(listQuery.error) ||
+    isAuthenticationError(issueMutation.error) ||
+    isAuthenticationError(renewMutation.error) ||
+    isAuthenticationError(revokeMutation.error);
+
+  useEffect(() => {
+    if (hasSessionAuthError) {
+      clearAuthCache();
+      router.replace("/login");
+      return;
+    }
+    if (isNonTenantUser || (!currentUserQuery.isLoading && !user)) {
+      router.replace("/login");
+      return;
+    }
+    if (requiresPasswordChange) {
+      router.replace(
+        `/change-password?next=${encodeURIComponent("/tenant/corporation/terminal-certificates")}`,
+      );
+    }
+  }, [
+    clearAuthCache,
+    currentUserQuery.isLoading,
+    hasSessionAuthError,
+    isNonTenantUser,
+    requiresPasswordChange,
+    router,
+    user,
+  ]);
+
+  if (
+    currentUserQuery.isLoading ||
+    hasSessionAuthError ||
+    !user ||
+    isNonTenantUser ||
+    requiresPasswordChange
+  ) {
+    return (
+      <div {...stylex.props(s.loadingBox)}>
+        <Spinner size="lg" label="認証状態を確認中…" showLabel />
+      </div>
+    );
+  }
+
+  async function handleIssue(input: IssueTerminalCertificatePayload): Promise<boolean> {
+    try {
+      const created = await issueMutation.mutateAsync(input);
+      setNotice(`「${created.terminal_label}」の証明書を発行しました。`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleRenew(
+    certificateId: string,
+    input: RenewTerminalCertificatePayload,
+  ): Promise<boolean> {
+    try {
+      const renewed = await renewMutation.mutateAsync({ certificateId, ...input });
+      setNotice(`「${renewed.terminal_label}」の証明書を更新しました。`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleRevoke(certificateId: string, reason: string | null): Promise<boolean> {
+    try {
+      const revoked = await revokeMutation.mutateAsync({ certificateId, reason });
+      setNotice(`「${revoked.terminal_label}」の証明書を失効させました。`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return (
+    <TenantManagementShell
+      title="端末証明書管理"
+      user={user}
+      adminTier={user.roles.includes("tenant_admin") ? "corporation_admin" : "corporation_viewer"}
+      activeSection="corporation"
+      breadcrumbs={[
+        { label: "自法人情報", href: "/tenant/corporation" },
+        { label: "端末証明書管理" },
+      ]}
+      isLoggingOut={logoutMutation.isPending}
+      onLogout={() => logoutMutation.mutate()}
+    >
+      {!isTenantAdmin ? (
+        <Alert tone="info" title="法人管理者のみ操作できます">
+          端末証明書の発行・更新・失効は、法人管理者（tenant_admin）のみ操作できます。
+        </Alert>
+      ) : (
+        <TerminalCertificatesWorkspace
+          certificates={listQuery.data?.items ?? []}
+          isLoadingCertificates={listQuery.isLoading}
+          certificatesErrorMessage={listQuery.errorMessage}
+          isIssuing={issueMutation.isPending}
+          issueErrorMessage={issueMutation.errorMessage}
+          isRenewing={renewMutation.isPending}
+          renewErrorMessage={renewMutation.errorMessage}
+          isRevoking={revokeMutation.isPending}
+          revokeErrorMessage={revokeMutation.errorMessage}
+          notice={notice}
+          onDismissNotice={() => setNotice(null)}
+          onIssue={handleIssue}
+          onRenew={handleRenew}
+          onRevoke={handleRevoke}
+        />
+      )}
+    </TenantManagementShell>
+  );
+}

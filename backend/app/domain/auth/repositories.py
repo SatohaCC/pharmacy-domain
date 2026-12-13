@@ -3,14 +3,24 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from app.domain.auth.entities import RefreshSession, RoleAssignment, User
+from app.domain.auth.entities import (
+    RefreshSession,
+    RoleAssignment,
+    TerminalCertificate,
+    User,
+)
 from app.domain.auth.identifiers import (
     RefreshSessionId,
     RefreshTokenFamilyId,
     TenantId,
+    TerminalCertificateId,
     UserId,
 )
-from app.domain.auth.primitives import UserEmail, UserLoginId
+from app.domain.auth.primitives import (
+    TerminalCertificateFingerprint,
+    UserEmail,
+    UserLoginId,
+)
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName
 from app.domain.foundation.primitives import AwareDatetime
 
@@ -100,4 +110,30 @@ class RefreshSessionRepository(Protocol):
 
     def revoke_all_for_user(self, user_id: UserId, now: AwareDatetime) -> None:
         """指定ユーザーの全セッションを即時失効させる。"""
+        ...
+
+
+class TerminalCertificateRepository(Protocol):
+    """TerminalCertificate 集約の永続化抽象。"""
+
+    def get_by_id(self, certificate_id: TerminalCertificateId) -> TerminalCertificate | None:
+        """ID で端末証明書を取得する。"""
+        ...
+
+    def get_by_fingerprint(
+        self, fingerprint: TerminalCertificateFingerprint
+    ) -> TerminalCertificate | None:
+        """フィンガープリントで端末証明書を取得する。"""
+        ...
+
+    def list_for_tenant(self, tenant_id: TenantId) -> Sequence[TerminalCertificate]:
+        """指定法人テナントの端末証明書一覧を発行日時の降順で返す。"""
+        ...
+
+    def add(self, certificate: TerminalCertificate) -> None:
+        """新しい端末証明書を永続化する。"""
+        ...
+
+    def save(self, certificate: TerminalCertificate) -> None:
+        """既存端末証明書の変更を保存する。"""
         ...

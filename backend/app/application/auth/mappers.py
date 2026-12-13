@@ -6,8 +6,9 @@ from app.application.auth.contracts import (
     AuthPrincipal,
     AuthUserView,
     RoleNameLiteral,
+    TerminalCertificateView,
 )
-from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.entities import RoleAssignment, TerminalCertificate, User
 from app.domain.auth.value_objects import RoleName
 
 
@@ -59,3 +60,30 @@ def extract_role_names(assignments: Sequence[RoleAssignment]) -> tuple[RoleName,
         if assignment.role not in seen:
             seen.append(assignment.role)
     return tuple(seen)
+
+
+def to_terminal_certificate_view(certificate: TerminalCertificate) -> TerminalCertificateView:
+    """TerminalCertificate を公開用 TerminalCertificateView へ変換する。"""
+    return TerminalCertificateView(
+        id=certificate.id.value,
+        tenant_id=certificate.tenant_id.value,
+        terminal_label=certificate.terminal_label.value,
+        fingerprint=certificate.fingerprint.value,
+        serial=certificate.serial.value,
+        valid_from=certificate.valid_from.value,
+        valid_to=certificate.valid_to.value,
+        status=certificate.status.value,  # type: ignore[arg-type]
+        issued_at=certificate.issued_at.value,
+        issuer=certificate.issuer,
+        subject=certificate.subject,
+        issued_by=certificate.issued_by.value if certificate.issued_by else None,
+        revoked_at=certificate.revoked_at.value if certificate.revoked_at else None,
+        revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
+        revocation_reason=certificate.revocation_reason,
+        replaced_by_certificate_id=(
+            certificate.replaced_by_certificate_id.value
+            if certificate.replaced_by_certificate_id
+            else None
+        ),
+        notes=certificate.notes,
+    )

@@ -29,6 +29,13 @@ class TokenType(StrEnum):
     REFRESH = "refresh"
 
 
+class TerminalCertificateStatus(StrEnum):
+    """端末クライアント証明書の状態。"""
+
+    ACTIVE = "active"
+    REVOKED = "revoked"
+
+
 class RoleName(StrEnum):
     """スコープ付きロール名。"""
 

@@ -17,6 +17,8 @@ from app.application.auth.commands import (
     VendorUserCommandService,
 )
 from app.application.auth.queries import AuthUserQueryService
+from app.application.auth.terminal_certificate_commands import TerminalCertificateCommandService
+from app.application.auth.terminal_certificate_queries import TerminalCertificateQueryService
 from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
@@ -75,6 +77,9 @@ from app.infrastructure.persistence.store_operation_repository import (
 )
 from app.infrastructure.persistence.store_query import SqlAlchemyStoreQueryGateway
 from app.infrastructure.persistence.store_unit_of_work import SqlAlchemyStoreUnitOfWorkFactory
+from app.infrastructure.persistence.terminal_certificate_query import (
+    SqlAlchemyTerminalCertificateReadGateway,
+)
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWorkFactory
 from app.infrastructure.resources import ResourceRegistry
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
@@ -129,6 +134,10 @@ from app.presentation.routes.tenant_access import (
 )
 from app.presentation.routes.tenant_access import (
     vendor_router as vendor_store_view_option_router,
+)
+from app.presentation.routes.terminal_certificates import router as terminal_certificates_router
+from app.presentation.routes.terminal_certificates import (
+    vendor_router as vendor_terminal_certificates_router,
 )
 from app.presentation.routes.vendor_users import router as vendor_users_router
 
@@ -313,6 +322,17 @@ def create_app(
                 read_gateway=auth_read_gateway,
                 clock=clock,
             )
+            application.state.terminal_certificate_commands = TerminalCertificateCommandService(
+                uow_factory=auth_uow_factory,
+                clock=clock,
+                id_generator=id_generator,
+                tenant_key_resolver=SqlAlchemyTenantKeyResolver(engine),
+            )
+            application.state.terminal_certificate_queries = TerminalCertificateQueryService(
+                read_gateway=SqlAlchemyTerminalCertificateReadGateway(engine),
+                auth_gateway=auth_read_gateway,
+                clock=clock,
+            )
             yield
         finally:
             await registry.aclose_all()
@@ -384,6 +404,8 @@ def create_app(
     application.include_router(tenant_accessible_stores_router)
     application.include_router(vendor_store_view_option_router)
     application.include_router(vendor_users_router)
+    application.include_router(terminal_certificates_router)
+    application.include_router(vendor_terminal_certificates_router)
     return application
 
 

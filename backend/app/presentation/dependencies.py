@@ -13,6 +13,8 @@ from app.application.auth.contracts import (
     AuthTokenVerifierPort,
     AuthUserQueryPort,
     RoleNameLiteral,
+    TerminalCertificateCommandPort,
+    TerminalCertificateQueryPort,
     VendorUserCommandPort,
 )
 from app.application.corporate.contracts import (
@@ -190,6 +192,22 @@ def get_auth_token_verifier(request: Request) -> AuthTokenVerifierPort:
     if verifier is None:
         raise RuntimeError("AuthTokenVerifierService が初期化されていません。")
     return cast(AuthTokenVerifierPort, verifier)
+
+
+def get_terminal_certificate_commands(request: Request) -> TerminalCertificateCommandPort:
+    """配線済みの端末証明書更新ポートを取得する。"""
+    commands = getattr(request.app.state, "terminal_certificate_commands", None)
+    if commands is None:
+        raise RuntimeError("TerminalCertificateCommandService が初期化されていません。")
+    return cast(TerminalCertificateCommandPort, commands)
+
+
+def get_terminal_certificate_queries(request: Request) -> TerminalCertificateQueryPort:
+    """配線済みの端末証明書参照ポートを取得する。"""
+    queries = getattr(request.app.state, "terminal_certificate_queries", None)
+    if queries is None:
+        raise RuntimeError("TerminalCertificateQueryService が初期化されていません。")
+    return cast(TerminalCertificateQueryPort, queries)
 
 
 def _extract_origin(raw_url: str) -> str:

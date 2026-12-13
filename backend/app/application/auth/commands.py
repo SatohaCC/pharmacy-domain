@@ -58,7 +58,13 @@ from app.domain.auth.identifiers import (
     TenantId,
     UserId,
 )
-from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
+from app.domain.auth.primitives import (
+    PlainPassword,
+    TerminalCertificateFingerprint,
+    UserDisplayName,
+    UserEmail,
+    UserLoginId,
+)
 from app.domain.auth.value_objects import (
     AffiliationType,
     AuthScope,
@@ -297,6 +303,17 @@ class AuthCommandService:
                     code="INVALID_CREDENTIALS",
                 )
 
+            if scope.scope_type == AffiliationType.TENANT and self._require_client_cert:
+                assert scope.tenant_id is not None
+                if not self._is_presented_certificate_usable(
+                    uow, input_data.client_cert_fingerprint, scope.tenant_id, now
+                ):
+                    self._password_hasher.dummy_verify()
+                    raise ApplicationAuthenticationError(
+                        _INVALID_CREDENTIALS_MESSAGE,
+                        code="INVALID_CREDENTIALS",
+                    )
+
             try:
                 user.ensure_can_authenticate(now)
             except DomainError as exc:
@@ -307,6 +324,27 @@ class AuthCommandService:
             session_view = self._issue_session(uow, user=user, now_dt=now_dt, now=now)
             uow.commit()
             return session_view
+
+    @staticmethod
+    def _is_presented_certificate_usable(
+        uow: AuthUnitOfWork,
+        raw_fingerprint: str | None,
+        tenant_id: TenantId,
+        now: AwareDatetime,
+    ) -> bool:
+        """提示された証明書が対象法人テナントで認証利用可能かを返す。"""
+        if not raw_fingerprint:
+            return False
+        try:
+            fingerprint = TerminalCertificateFingerprint.parse(raw_fingerprint)
+        except DomainValidationError:
+            return False
+        certificate = uow.terminal_certificates.get_by_fingerprint(fingerprint)
+        return (
+            certificate is not None
+            and certificate.tenant_id == tenant_id
+            and certificate.is_usable_at(now)
+        )
 
     def _issue_session(
         self,

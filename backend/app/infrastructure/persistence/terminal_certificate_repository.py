@@ -1,0 +1,135 @@
+"""SQLAlchemy を用いた TerminalCertificateRepository 実装。"""
+
+from sqlalchemy import Connection, insert, select, update
+from sqlalchemy.engine import RowMapping
+from sqlalchemy.exc import IntegrityError
+
+from app.domain.auth.entities import TerminalCertificate
+from app.domain.auth.exceptions import DuplicateTerminalCertificateFingerprintError
+from app.domain.auth.identifiers import TenantId, TerminalCertificateId, UserId
+from app.domain.auth.primitives import (
+    TerminalCertificateFingerprint,
+    TerminalCertificateSerial,
+    TerminalLabel,
+)
+from app.domain.auth.value_objects import TerminalCertificateStatus
+from app.domain.foundation.primitives import AwareDatetime
+from app.infrastructure.persistence.database import terminal_certificates_table
+
+
+def row_to_terminal_certificate(row: RowMapping) -> TerminalCertificate:
+    """DB 行を TerminalCertificate へ復元する。"""
+    issued_by_raw = row["issued_by"]
+    revoked_at_raw = row["revoked_at"]
+    revoked_by_raw = row["revoked_by"]
+    replaced_by_raw = row["replaced_by_certificate_id"]
+    return TerminalCertificate(
+        id=TerminalCertificateId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        terminal_label=TerminalLabel(str(row["terminal_label"])),
+        fingerprint=TerminalCertificateFingerprint(str(row["fingerprint"])),
+        serial=TerminalCertificateSerial(str(row["serial"])),
+        issuer=row["issuer"],
+        subject=row["subject"],
+        valid_from=AwareDatetime.parse(str(row["valid_from"])),
+        valid_to=AwareDatetime.parse(str(row["valid_to"])),
+        status=TerminalCertificateStatus(str(row["status"])),
+        issued_at=AwareDatetime.parse(str(row["issued_at"])),
+        issued_by=UserId(str(issued_by_raw)) if issued_by_raw is not None else None,
+        revoked_at=AwareDatetime.parse(str(revoked_at_raw)) if revoked_at_raw is not None else None,
+        revoked_by=UserId(str(revoked_by_raw)) if revoked_by_raw is not None else None,
+        revocation_reason=row["revocation_reason"],
+        replaced_by_certificate_id=(
+            TerminalCertificateId(str(replaced_by_raw)) if replaced_by_raw is not None else None
+        ),
+        notes=row["notes"],
+    )
+
+
+class SqlAlchemyTerminalCertificateRepository:
+    """SQLAlchemy Core による端末証明書永続化リポジトリ。"""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def get_by_id(self, certificate_id: TerminalCertificateId) -> TerminalCertificate | None:
+        """ID で端末証明書を取得する。"""
+        stmt = select(terminal_certificates_table).where(
+            terminal_certificates_table.c.id == certificate_id.value
+        )
+        row = self._connection.execute(stmt).mappings().first()
+        return row_to_terminal_certificate(row) if row is not None else None
+
+    def get_by_fingerprint(
+        self, fingerprint: TerminalCertificateFingerprint
+    ) -> TerminalCertificate | None:
+        """フィンガープリントで端末証明書を取得する。"""
+        stmt = select(terminal_certificates_table).where(
+            terminal_certificates_table.c.fingerprint == fingerprint.value
+        )
+        row = self._connection.execute(stmt).mappings().first()
+        return row_to_terminal_certificate(row) if row is not None else None
+
+    def list_for_tenant(self, tenant_id: TenantId) -> tuple[TerminalCertificate, ...]:
+        """指定法人テナントの端末証明書一覧を発行日時の降順で返す。"""
+        stmt = (
+            select(terminal_certificates_table)
+            .where(terminal_certificates_table.c.tenant_id == tenant_id.value)
+            .order_by(terminal_certificates_table.c.issued_at.desc())
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(row_to_terminal_certificate(row) for row in rows)
+
+    def add(self, certificate: TerminalCertificate) -> None:
+        """新しい端末証明書を INSERT する。"""
+        stmt = insert(terminal_certificates_table).values(
+            id=certificate.id.value,
+            tenant_id=certificate.tenant_id.value,
+            terminal_label=certificate.terminal_label.value,
+            fingerprint=certificate.fingerprint.value,
+            serial=certificate.serial.value,
+            issuer=certificate.issuer,
+            subject=certificate.subject,
+            valid_from=certificate.valid_from.value.isoformat(),
+            valid_to=certificate.valid_to.value.isoformat(),
+            status=certificate.status.value,
+            issued_at=certificate.issued_at.value.isoformat(),
+            issued_by=certificate.issued_by.value if certificate.issued_by else None,
+            revoked_at=certificate.revoked_at.value.isoformat() if certificate.revoked_at else None,
+            revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
+            revocation_reason=certificate.revocation_reason,
+            replaced_by_certificate_id=(
+                certificate.replaced_by_certificate_id.value
+                if certificate.replaced_by_certificate_id
+                else None
+            ),
+            notes=certificate.notes,
+        )
+        try:
+            self._connection.execute(stmt)
+        except IntegrityError as exc:
+            raise DuplicateTerminalCertificateFingerprintError(
+                "このフィンガープリントの証明書は既に登録されています。",
+                code="DUPLICATE_CERTIFICATE_FINGERPRINT",
+            ) from exc
+
+    def save(self, certificate: TerminalCertificate) -> None:
+        """端末証明書の失効状態の更新を反映する。"""
+        stmt = (
+            update(terminal_certificates_table)
+            .where(terminal_certificates_table.c.id == certificate.id.value)
+            .values(
+                status=certificate.status.value,
+                revoked_at=(
+                    certificate.revoked_at.value.isoformat() if certificate.revoked_at else None
+                ),
+                revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
+                revocation_reason=certificate.revocation_reason,
+                replaced_by_certificate_id=(
+                    certificate.replaced_by_certificate_id.value
+                    if certificate.replaced_by_certificate_id
+                    else None
+                ),
+            )
+        )
+        self._connection.execute(stmt)

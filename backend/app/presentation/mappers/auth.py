@@ -26,6 +26,7 @@ def to_auth_login_input(
     payload: AuthLoginRequest,
     *,
     client_cert_corporation_key: str | None = None,
+    client_cert_fingerprint: str | None = None,
 ) -> AuthLoginInput:
     """ログイン DTO をユースケース入力へ変換する。"""
     return AuthLoginInput(
@@ -36,6 +37,7 @@ def to_auth_login_input(
         tenant_id=payload.tenant_id,
         corporation_key=payload.corporation_key,
         client_cert_corporation_key=client_cert_corporation_key,
+        client_cert_fingerprint=client_cert_fingerprint,
     )
 
 

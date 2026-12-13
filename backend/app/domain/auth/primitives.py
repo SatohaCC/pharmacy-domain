@@ -155,3 +155,62 @@ class TokenHash(MaskedPiiString):
                 "トークンハッシュの形式が不正です。",
                 code="INVALID_TOKEN_HASH",
             )
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalLabel(NonEmptyString):
+    """端末証明書の管理対象となる業務端末の表示名（1〜100 文字・制御文字禁止）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "端末名に制御文字を含めることはできません。",
+                code="INVALID_TERMINAL_LABEL",
+            )
+        if len(self.value) > 100:
+            raise DomainValidationError(
+                "端末名は 100 文字以内で入力してください。",
+                code="INVALID_TERMINAL_LABEL",
+            )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class TerminalCertificateFingerprint(MaskedPiiString):
+    """端末クライアント証明書の SHA-256 フィンガープリント（小文字 hex 64 文字）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if not _SHA256_HEX_PATTERN.fullmatch(self.value):
+            raise DomainValidationError(
+                "証明書フィンガープリントの形式が不正です。",
+                code="INVALID_CERTIFICATE_FINGERPRINT",
+            )
+
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        """前後空白を除去し小文字正規化してフィンガープリントを生成する。"""
+        if not isinstance(raw, str):
+            raise DomainValidationError(
+                "証明書フィンガープリントは文字列である必要があります。",
+                code="INVALID_CERTIFICATE_FINGERPRINT",
+            )
+        return cls(raw.strip().lower())
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalCertificateSerial(NonEmptyString):
+    """端末クライアント証明書のシリアル番号（1〜128 文字・制御文字禁止）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "証明書シリアル番号に制御文字を含めることはできません。",
+                code="INVALID_CERTIFICATE_SERIAL",
+            )
+        if len(self.value) > 128:
+            raise DomainValidationError(
+                "証明書シリアル番号は 128 文字以内で入力してください。",
+                code="INVALID_CERTIFICATE_SERIAL",
+            )

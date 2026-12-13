@@ -24,15 +24,27 @@ from app.application.foundation.errors import (
     ApplicationAuthorizationError,
     ApplicationConflictError,
 )
-from app.domain.auth.entities import RefreshSession, RoleAssignment, User
+from app.domain.auth.entities import (
+    RefreshSession,
+    RoleAssignment,
+    TerminalCertificate,
+    User,
+)
 from app.domain.auth.exceptions import DuplicateUserEmailError, DuplicateUserLoginIdError
 from app.domain.auth.identifiers import (
     RefreshSessionId,
     RefreshTokenFamilyId,
     TenantId,
+    TerminalCertificateId,
     UserId,
 )
-from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail, UserLoginId
+from app.domain.auth.primitives import (
+    PlainPassword,
+    TerminalCertificateFingerprint,
+    UserDisplayName,
+    UserEmail,
+    UserLoginId,
+)
 from app.domain.auth.value_objects import AffiliationType, AuthScope
 from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
@@ -174,16 +186,51 @@ class _InMemorySessionRepo:
                 session.revoke(now)
 
 
+class _InMemoryCertificateRepo:
+    def __init__(self, store: dict[str, TerminalCertificate]) -> None:
+        self._store = store
+
+    def get_by_id(self, certificate_id: TerminalCertificateId) -> TerminalCertificate | None:
+        return self._store.get(certificate_id.value)
+
+    def get_by_fingerprint(
+        self, fingerprint: TerminalCertificateFingerprint
+    ) -> TerminalCertificate | None:
+        for certificate in self._store.values():
+            if certificate.fingerprint == fingerprint:
+                return certificate
+        return None
+
+    def list_for_tenant(self, tenant_id: TenantId) -> tuple[TerminalCertificate, ...]:
+        return tuple(
+            sorted(
+                (c for c in self._store.values() if c.tenant_id == tenant_id),
+                key=lambda c: c.issued_at.value,
+                reverse=True,
+            )
+        )
+
+    def add(self, certificate: TerminalCertificate) -> None:
+        self._store[certificate.id.value] = certificate
+
+    def save(self, certificate: TerminalCertificate) -> None:
+        self._store[certificate.id.value] = certificate
+
+
 class _FakeUoW:
     def __init__(
         self,
         users: dict[str, User],
         roles: dict[str, RoleAssignment],
         sessions: dict[str, RefreshSession],
+        certificates: dict[str, TerminalCertificate] | None = None,
     ) -> None:
         self.users = _InMemoryUserRepo(users)
         self.role_assignments = _InMemoryRoleRepo(roles)
         self.refresh_sessions = _InMemorySessionRepo(sessions)
+        self.terminal_certificates = _InMemoryCertificateRepo(
+            certificates if certificates is not None else {}
+        )
 
     def __enter__(self) -> _FakeUoW:
         return self

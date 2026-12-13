@@ -1,5 +1,6 @@
 """共通認証コンテキストのエンティティと不変条件（1 ユーザー 1 所属 + スコープ付きロール）。"""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta, timezone
@@ -8,16 +9,21 @@ from app.domain.auth.exceptions import (
     InvalidCredentialsError,
     LastCorporationAdminProtectedError,
     ScopeViolationError,
+    TerminalCertificateRevokedError,
 )
 from app.domain.auth.identifiers import (
     RefreshSessionId,
     RefreshTokenFamilyId,
     RoleAssignmentId,
     TenantId,
+    TerminalCertificateId,
     UserId,
 )
 from app.domain.auth.primitives import (
     PasswordHash,
+    TerminalCertificateFingerprint,
+    TerminalCertificateSerial,
+    TerminalLabel,
     TokenHash,
     UserDisplayName,
     UserEmail,
@@ -27,6 +33,7 @@ from app.domain.auth.value_objects import (
     AffiliationType,
     AuthScope,
     RoleName,
+    TerminalCertificateStatus,
     UserStatus,
 )
 from app.domain.foundation.exceptions import DomainValidationError
@@ -35,6 +42,8 @@ from app.domain.foundation.primitives import AwareDatetime
 ACCESS_TOKEN_TTL_MINUTES = 30
 REFRESH_TOKEN_TTL_MINUTES = 480
 _JAPAN_TIME = timezone(timedelta(hours=9))
+_MAX_CERTIFICATE_TEXT_LENGTH = 500
+_CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 
 
 @dataclass(slots=True)
@@ -357,6 +366,137 @@ class RefreshSession:
         """セッションを即時失効させる。"""
         if self.revoked_at is None:
             self.revoked_at = now
+
+
+def _validate_certificate_text(value: str | None, *, field_label: str) -> None:
+    """証明書の任意注記テキスト（発行者・主体者・失効理由・備考）の形式を検証する。"""
+    if value is None:
+        return
+    if not isinstance(value, str) or not value.strip():
+        raise DomainValidationError(
+            f"{field_label}は空文字や空白のみにできません。",
+            code="INVALID_CERTIFICATE_TEXT",
+        )
+    if _CONTROL_CHAR_PATTERN.search(value):
+        raise DomainValidationError(
+            f"{field_label}に制御文字を含めることはできません。",
+            code="INVALID_CERTIFICATE_TEXT",
+        )
+    if len(value) > _MAX_CERTIFICATE_TEXT_LENGTH:
+        raise DomainValidationError(
+            f"{field_label}は {_MAX_CERTIFICATE_TEXT_LENGTH} 文字以内で入力してください。",
+            code="INVALID_CERTIFICATE_TEXT",
+        )
+
+
+@dataclass(slots=True)
+class TerminalCertificate:
+    """端末クライアント証明書の台帳レコード（秘密鍵は保持しない）。"""
+
+    id: TerminalCertificateId
+    tenant_id: TenantId
+    terminal_label: TerminalLabel
+    fingerprint: TerminalCertificateFingerprint
+    serial: TerminalCertificateSerial
+    valid_from: AwareDatetime
+    valid_to: AwareDatetime
+    status: TerminalCertificateStatus
+    issued_at: AwareDatetime
+    issued_by: UserId | None = None
+    issuer: str | None = None
+    subject: str | None = None
+    revoked_at: AwareDatetime | None = None
+    revoked_by: UserId | None = None
+    revocation_reason: str | None = None
+    replaced_by_certificate_id: TerminalCertificateId | None = None
+    notes: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.valid_from.value >= self.valid_to.value:
+            raise DomainValidationError(
+                "証明書の有効期間開始日時は終了日時より前である必要があります。",
+                code="INVALID_CERTIFICATE_VALIDITY",
+            )
+        _validate_certificate_text(self.issuer, field_label="発行者")
+        _validate_certificate_text(self.subject, field_label="主体者")
+        _validate_certificate_text(self.revocation_reason, field_label="失効理由")
+        _validate_certificate_text(self.notes, field_label="備考")
+        if self.status == TerminalCertificateStatus.REVOKED and self.revoked_at is None:
+            raise DomainValidationError(
+                "失効済み証明書には失効日時が必要です。",
+                code="INVALID_CERTIFICATE_STATUS",
+            )
+        if self.status == TerminalCertificateStatus.ACTIVE and self.revoked_at is not None:
+            raise DomainValidationError(
+                "有効な証明書に失効日時は設定できません。",
+                code="INVALID_CERTIFICATE_STATUS",
+            )
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        certificate_id: TerminalCertificateId,
+        tenant_id: TenantId,
+        terminal_label: TerminalLabel,
+        fingerprint: TerminalCertificateFingerprint,
+        serial: TerminalCertificateSerial,
+        valid_from: AwareDatetime,
+        valid_to: AwareDatetime,
+        issued_at: AwareDatetime,
+        issued_by: UserId | None = None,
+        issuer: str | None = None,
+        subject: str | None = None,
+        notes: str | None = None,
+    ) -> TerminalCertificate:
+        """プライベート CA で発行された証明書のメタデータを有効状態で台帳登録する。"""
+        return cls(
+            id=certificate_id,
+            tenant_id=tenant_id,
+            terminal_label=terminal_label,
+            fingerprint=fingerprint,
+            serial=serial,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            status=TerminalCertificateStatus.ACTIVE,
+            issued_at=issued_at,
+            issued_by=issued_by,
+            issuer=issuer,
+            subject=subject,
+            notes=notes,
+        )
+
+    def is_usable_at(self, now: AwareDatetime) -> bool:
+        """指定時点で認証に利用可能（有効かつ有効期間内）かどうかを返す。"""
+        return (
+            self.status == TerminalCertificateStatus.ACTIVE
+            and self.valid_from.value <= now.value < self.valid_to.value
+        )
+
+    def ensure_active(self) -> None:
+        """証明書が失効済みでないことを検証する。"""
+        if self.status != TerminalCertificateStatus.ACTIVE:
+            raise TerminalCertificateRevokedError(
+                "失効済みの証明書は操作できません。",
+                code="TERMINAL_CERTIFICATE_REVOKED",
+            )
+
+    def revoke(
+        self,
+        *,
+        at: AwareDatetime,
+        revoked_by: UserId | None,
+        reason: str | None = None,
+        replaced_by: TerminalCertificateId | None = None,
+    ) -> None:
+        """証明書を失効させ、更新切替時は切替先証明書を記録する。"""
+        self.ensure_active()
+        _validate_certificate_text(reason, field_label="失効理由")
+        self.status = TerminalCertificateStatus.REVOKED
+        self.revoked_at = at
+        self.revoked_by = revoked_by
+        self.revocation_reason = reason
+        self.replaced_by_certificate_id = replaced_by
 
 
 def ensure_other_active_corporation_admin_exists(

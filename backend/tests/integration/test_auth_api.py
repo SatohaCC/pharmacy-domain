@@ -18,9 +18,19 @@ from sqlalchemy.engine import Engine
 from app.application.auth.contracts import BootstrapVendorAdminInput
 from app.application.store.contracts import RegisterStoreInput
 from app.cli.bootstrap_vendor_admin import main as cli_main
+from app.domain.auth.entities import TerminalCertificate
+from app.domain.auth.identifiers import TenantId, TerminalCertificateId
+from app.domain.auth.primitives import (
+    TerminalCertificateFingerprint,
+    TerminalCertificateSerial,
+    TerminalLabel,
+)
 from app.domain.auth.value_objects import TokenType
+from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.value_objects import JAPAN_TIME
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
+from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from tests.sqlite_template import prepare_head_sqlite_db
@@ -810,9 +820,29 @@ def test_tenant_login_with_corporation_key_and_client_cert_hook(
             assert res.json()["code"] == "INVALID_CREDENTIALS"
 
     # クライアント証明書チェック有効時：欠如・不一致は拒否し、一致時のみ成功する。
+    # 台帳に登録された利用可能な証明書の提示も必須（Issue #472 の契約）。
     app_with_cert = create_app(
         Settings(database_path=str(db_path), jwt_secret_key="x" * 32, client_cert_auth_enabled=True)
     )
+    seed_engine = create_app_engine(str(db_path))
+    try:
+        issued_at = AwareDatetime(datetime.now(UTC))
+        with SqlAlchemyAuthUnitOfWork(seed_engine) as uow:
+            uow.terminal_certificates.add(
+                TerminalCertificate.issue(
+                    certificate_id=TerminalCertificateId("cert-tc03"),
+                    tenant_id=TenantId("corp-a"),
+                    terminal_label=TerminalLabel("受付端末1"),
+                    fingerprint=TerminalCertificateFingerprint("a" * 64),
+                    serial=TerminalCertificateSerial("00:11:22"),
+                    valid_from=issued_at,
+                    valid_to=AwareDatetime(datetime(2030, 1, 1, tzinfo=UTC)),
+                    issued_at=issued_at,
+                )
+            )
+            uow.commit()
+    finally:
+        seed_engine.dispose()
     with TestClient(app_with_cert) as client:
         missing_cert = client.post(
             "/api/auth/login",
@@ -839,7 +869,10 @@ def test_tenant_login_with_corporation_key_and_client_cert_hook(
 
         matched_cert = client.post(
             "/api/auth/login",
-            headers={"X-Client-Cert-Corporation-Key": "corpa1"},
+            headers={
+                "X-Client-Cert-Corporation-Key": "corpa1",
+                "X-Client-Cert-Fingerprint": "a" * 64,
+            },
             json={
                 "scope_type": "tenant",
                 "corporation_key": "CORPA1",

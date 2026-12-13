@@ -28,3 +28,8 @@ class RefreshTokenFamilyId(EntityId):
 @dataclass(frozen=True, slots=True)
 class TenantId(EntityId):
     """薬局テナント（法人 ID）を表す識別子。"""
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalCertificateId(EntityId):
+    """端末クライアント証明書を一意に識別する ID。"""
