@@ -49,6 +49,7 @@ import {
 } from "../api";
 import { formatValidityPeriod } from "./assignmentHistory";
 import { ProfessionalDevelopmentPanel } from "./ProfessionalDevelopmentPanel";
+import { StaffLeavePanel } from "./StaffLeavePanel";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
 import { UserEmploymentContractSection } from "./UserEmploymentContractSection";
 import { UserManagingPharmacistSection } from "./UserManagingPharmacistSection";
@@ -1367,6 +1368,14 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           mode={mode === "corporation_viewer" ? "readonly" : "staff_manage"}
           staffId={staffId}
           corporationId={mode === "vendor" ? corporationId : undefined}
+        />
+      )}
+      {staffId && canManageVendorOrCorp && (
+        <StaffLeavePanel
+          staffId={staffId}
+          corporationId={mode === "vendor" ? corporationId : undefined}
+          canEdit={canManageVendorOrCorp}
+          stores={availableStores}
         />
       )}
     </div>

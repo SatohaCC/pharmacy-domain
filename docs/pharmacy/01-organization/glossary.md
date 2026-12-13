@@ -139,6 +139,7 @@ sources:
 | 勤務記録 | `WorkRecord` | Entity | `staff/attendance.py` | 一つの勤務予定・実績の改訂。 | — |
 | スタッフ | `Staff` | Entity | `staff/entities.py` | ログイン主体と区別してスタッフの人物情報を保持する。 | 認証ユーザー・店舗権限と区別 |
 | スタッフID | `StaffId` | Identifier | `staff/identifiers.py` | 法人テナント内のスタッフを識別する。 | — |
+| 休業記録ID | `StaffLeaveId` | Identifier | `staff/identifiers.py` | スタッフの休業記録を識別する。 | — |
 | スタッフの氏名要素 | `StaffNamePart` | Primitive | `staff/primitives.py` | 名字または名前を表す。 | — |
 | スタッフの業務連絡先 | `StaffContact` | Primitive | `staff/primitives.py` | スタッフの任意の業務連絡先を表す。 | — |
 | 資格区分 | `QualificationKind` | Primitive | `staff/qualifications.py` | 資格を分類する名称。 | — |
@@ -152,6 +153,9 @@ sources:
 | 実績証憑情報 | `EvidenceReference` | Primitive | `staff/professional_development.py` | 証憑番号・保管場所・URL などの根拠情報。 | — |
 | 実績確認メモ | `VerificationNote` | Primitive | `staff/professional_development.py` | 確認または差戻し時の補足メモ。 | — |
 | 資格更新・研修・地域活動実績 | `ProfessionalDevelopmentRecord` | Entity | `staff/professional_development.py` | 資格更新・研修・地域活動実績の一つの改訂と根拠確認状態を保持する。 | 証憑未登録では確認済みにできない |
+| 休業区分 | `LeaveCategory` | VO | `staff/leave.py` | 産前産後・育児・介護の休業区分を区別する。 | — |
+| 休業・復職記録 | `StaffLeaveRecord` | Entity | `staff/leave.py` | 一つの休業と復職の改訂。復職日と復職先店舗は合わせて指定する。 | 退職と区別。記録しても権限・セッションは自動変更しない |
+| 合算在籍期間 | `CombinedStoreTenure` | VO | `staff/leave.py` | 同一店舗復職時の休業前後の合算在籍日数と算定根拠。 | 別店舗復職・復職前は非合算 |
 | 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
 | 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
 | 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの就任対象範囲。 | — |

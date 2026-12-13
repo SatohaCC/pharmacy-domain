@@ -40,6 +40,9 @@ from app.infrastructure.persistence.staff_appointment_repository import (
 from app.infrastructure.persistence.staff_attendance_repository import (
     SqlAlchemyStaffAttendanceRepository,
 )
+from app.infrastructure.persistence.staff_leave_repository import (
+    SqlAlchemyStaffLeaveRepository,
+)
 from app.infrastructure.persistence.staff_professional_development_repository import (
     SqlAlchemyStaffProfessionalDevelopmentRepository,
 )
@@ -222,6 +225,13 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return SqlAlchemyStaffProfessionalDevelopmentRepository(
             self._connection, self._audit_context
         )
+
+    @property
+    def staff_leave(self) -> SqlAlchemyStaffLeaveRepository:
+        """同じ接続上の休業・復職記録リポジトリ。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffLeaveRepository(self._connection, self._audit_context)
 
     @property
     def appointments(self) -> SqlAlchemyStaffAppointmentsRepository:

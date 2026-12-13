@@ -52,6 +52,9 @@ function stubFetch(
     if (req.method === "GET" && req.pathname.endsWith("/professional-development")) {
       return jsonResponse([]);
     }
+    if (req.method === "GET" && req.pathname.endsWith("/leave")) {
+      return jsonResponse([]);
+    }
     requests.push(req);
     return handler(req);
   });
