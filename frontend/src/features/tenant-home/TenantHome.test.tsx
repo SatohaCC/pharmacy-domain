@@ -37,25 +37,24 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     pushMock.mockReset();
   });
 
-  it("利用可能店舗が1件の店舗一般利用者は対象店舗へ自動遷移する", async () => {
+  it.each([false, true])("店舗利用者は案内先の店舗に遷移する（複数店舗=%s）", async (multiple) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
       if (url.endsWith("/api/tenant/stores")) {
+        const store = {
+          id: "store-1",
+          name: "さくら薬局 鎌倉店",
+          business_status: "open",
+          closed_store_view_enabled: false,
+          access_mode: "full",
+          is_store_admin: false,
+          permissions: ["medication_history_read"],
+        };
         return Response.json({
           admin_tier: "store_user",
           is_corporation_admin: false,
-          stores: [
-            {
-              id: "store-1",
-              name: "さくら薬局 鎌倉店",
-              business_status: "open",
-              closed_store_view_enabled: false,
-              access_mode: "full",
-              is_store_admin: false,
-              permissions: ["medication_history_read"],
-            },
-          ],
+          stores: multiple ? [{ ...store, id: "store-2" }, store] : [store],
           recommended_route: "/tenant/stores/store-1",
           empty_state_kind: "none",
         });
@@ -72,6 +71,103 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1");
     });
+  });
+
+  it("キャッシュより現在の案内先を優先する", async () => {
+    const store = {
+      id: "store-1",
+      name: "さくら薬局 鎌倉店",
+      business_status: "open",
+      closed_store_view_enabled: false,
+      access_mode: "full",
+      is_store_admin: false,
+      permissions: ["medication_history_read"],
+    };
+    const cached = {
+      admin_tier: "store_user",
+      is_corporation_admin: false,
+      stores: [store, { ...store, id: "store-2" }],
+      recommended_route: "/tenant/stores/store-1",
+      empty_state_kind: "none",
+    };
+    const fresh = Promise.withResolvers<Response>();
+    const requestedLanding = vi.fn();
+    let revisiting = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (revisiting) {
+        requestedLanding();
+        return fresh.promise;
+      }
+      return Response.json(cached);
+    });
+
+    const view = render(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1"));
+    view.rerender(<QueryProvider>{null}</QueryProvider>);
+    replaceMock.mockClear();
+    revisiting = true;
+    view.rerender(
+      <QueryProvider>
+        <TenantHomeContainer />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => expect(requestedLanding).toHaveBeenCalled());
+    expect(replaceMock).not.toHaveBeenCalled();
+    fresh.resolve(Response.json({ ...cached, recommended_route: "/tenant/stores/store-2" }));
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-2");
+    });
+    expect(replaceMock).not.toHaveBeenCalledWith("/tenant/stores/store-1");
+  });
+
+  it("認可済み店舗詳細を開いたときだけ最終利用店舗を記録する", async () => {
+    const savedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
+      if (init?.method === "PUT" && url.endsWith("/last-visit")) {
+        savedUrls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/api/tenant/stores/store-1")) {
+        return Response.json({
+          id: "store-1",
+          name: "さくら薬局 鎌倉店",
+          business_status: "open",
+          closed_store_view_enabled: false,
+          access_mode: "full",
+          can_edit: true,
+          is_corporation_admin: false,
+          is_store_admin: false,
+          permissions: ["medication_history_read"],
+        });
+      }
+      return Response.json({ detail: "アクセスできません。" }, { status: 403 });
+    });
+
+    const view = render(
+      <QueryProvider>
+        <TenantStoreDetailContainer storeId="store-1" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "店舗ステータス" })).toBeVisible();
+    await waitFor(() => expect(savedUrls).toEqual(["/api/tenant/stores/store-1/last-visit"]));
+    view.rerender(
+      <QueryProvider>
+        <TenantStoreDetailContainer storeId="denied-store" />
+      </QueryProvider>,
+    );
+    await screen.findByRole("region", { name: "アクセス拒否" });
+    expect(savedUrls).toEqual(["/api/tenant/stores/store-1/last-visit"]);
   });
 
   it("利用可能店舗が1件の法人管理者は自動遷移せず法人ホーム（管理メニュー＋店舗一覧）を表示する", async () => {

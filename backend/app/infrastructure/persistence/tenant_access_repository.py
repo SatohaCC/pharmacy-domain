@@ -5,6 +5,8 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from typing import cast
 
 from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as insert_postgresql
+from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 from sqlalchemy.exc import IntegrityError
 
 from app.application.tenant_access.ports import TenantStoreRecord
@@ -40,6 +42,7 @@ from app.infrastructure.persistence.database import (
     stores_table,
     tenant_account_job_titles_table,
     tenant_job_titles_table,
+    tenant_last_store_visits_table,
     tenant_operation_permissions_table,
     tenant_permission_audit_logs_table,
     tenant_store_admins_table,
@@ -251,6 +254,31 @@ class SqlAlchemyTenantAccessRepository:
             self._connection, [store_id.value], as_of=today
         )
         return _row_to_store_record(row, brand_name=brands.get(store_id.value))
+
+    def get_last_store_visit(self, tenant_id: TenantId, user_id: UserId) -> str | None:
+        table = tenant_last_store_visits_table
+        return self._connection.execute(
+            select(table.c.store_id).where(
+                table.c.tenant_id == tenant_id.value, table.c.user_id == user_id.value
+            )
+        ).scalar_one_or_none()
+
+    def save_last_store_visit(
+        self, tenant_id: TenantId, user_id: UserId, store_id: StoreId
+    ) -> None:
+        table = tenant_last_store_visits_table
+        insert_for_dialect = (
+            insert_postgresql if self._connection.dialect.name == "postgresql" else insert_sqlite
+        )
+        statement = insert_for_dialect(table).values(
+            tenant_id=tenant_id.value, user_id=user_id.value, store_id=store_id.value
+        )
+        self._connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=[table.c.tenant_id, table.c.user_id],
+                set_={"store_id": statement.excluded.store_id},
+            )
+        )
 
     def upsert_closed_view_option(
         self,

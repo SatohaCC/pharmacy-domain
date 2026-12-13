@@ -508,6 +508,21 @@ Index(
     tenant_permission_audit_logs_table.c.id,
 )
 
+tenant_last_store_visits_table = Table(
+    "tenant_last_store_visits",
+    metadata,
+    Column("tenant_id", Text, primary_key=True),
+    Column("user_id", Text, primary_key=True),
+    Column("store_id", Text, ForeignKey("stores.id", ondelete="CASCADE"), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["user_id", "tenant_id"],
+        ["auth_users.id", "auth_users.tenant_id"],
+        name="fk_tenant_last_store_visit_user",
+        ondelete="CASCADE",
+    ),
+)
+
+
 tenant_store_view_options_table = Table(
     "tenant_store_view_options",
     metadata,

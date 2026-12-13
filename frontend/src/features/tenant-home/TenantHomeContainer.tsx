@@ -45,10 +45,12 @@ export function TenantHomeContainer() {
   const landing = landingQuery.data;
   const isCorpViewer = Boolean(landing?.is_corporation_viewer);
   const isCorpScope = Boolean(landing && (landing.is_corporation_admin || isCorpViewer));
-  const shouldAutoRedirectSingleStore = Boolean(
-    landing && !isCorpScope && landing.stores.length === 1,
-  );
-  const singleStoreId = shouldAutoRedirectSingleStore ? landing?.stores[0]?.id : undefined;
+  const storeRoute =
+    !isCorpScope && !landingQuery.isFetching && !landingQuery.isPaused && !landingQuery.error
+      ? landing?.stores
+          .map(({ id }) => `/tenant/stores/${encodeURIComponent(id)}`)
+          .find((route) => route === landing.recommended_route)
+      : undefined;
 
   useEffect(() => {
     if (logout.isPending || isLoggingOut) {
@@ -67,8 +69,8 @@ export function TenantHomeContainer() {
       router.replace("/change-password?next=%2Ftenant");
       return;
     }
-    if (singleStoreId) {
-      router.replace(`/tenant/stores/${singleStoreId}`);
+    if (storeRoute) {
+      router.replace(storeRoute);
     }
   }, [
     clearAuthCache,
@@ -78,7 +80,7 @@ export function TenantHomeContainer() {
     requiresTenantLogin,
     router,
     session.isAuthError,
-    singleStoreId,
+    storeRoute,
   ]);
 
   const handleLogout = () => {
@@ -86,7 +88,7 @@ export function TenantHomeContainer() {
     logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
   };
 
-  if (landing && isCorpScope && user && !singleStoreId) {
+  if (landing && isCorpScope && user) {
     return (
       <TenantManagementShell
         title="法人ホーム"
@@ -157,7 +159,7 @@ export function TenantHomeContainer() {
         <Spinner size="lg" label="利用可能な店舗を確認中…" showLabel />
       ) : landingQuery.errorMessage ? (
         <Alert tone="error">{landingQuery.errorMessage}</Alert>
-      ) : singleStoreId ? (
+      ) : storeRoute ? (
         <Spinner size="lg" label="対象店舗へ移動中…" showLabel />
       ) : landing ? (
         landing.stores.length === 0 ? (
@@ -183,11 +185,9 @@ export function TenantHomeContainer() {
           </section>
         )
       ) : null}
-      {landing &&
-        !singleStoreId &&
-        !requiresTenantLogin &&
-        !isLoggingOut &&
-        !landingQuery.error && <CarePersonalSettingsPanel />}
+      {landing && !storeRoute && !requiresTenantLogin && !isLoggingOut && !landingQuery.error && (
+        <CarePersonalSettingsPanel />
+      )}
     </TenantWorkShell>
   );
 }

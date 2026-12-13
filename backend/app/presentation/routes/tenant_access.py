@@ -404,6 +404,16 @@ def get_accessible_store(
     return service.get_accessible_store(actor.user_id, _tenant(actor), store_id)
 
 
+@tenant_stores_router.put(
+    "/{store_id}/last-visit",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def record_store_visit(store_id: str, actor: _TenantUser, service: _Service) -> None:
+    """認可済みの店舗画面を開いたことを本人の最終利用店舗として記録する。"""
+    service.record_store_visit(actor.user_id, _tenant(actor), store_id)
+
+
 vendor_access_router = APIRouter(
     prefix="/api/vendor/corporations/{corporation_id}/access",
     tags=["tenant-access"],

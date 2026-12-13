@@ -5059,6 +5059,40 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/stores/{store_id}/last-visit": {
+    put: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        204: {
+          content?: never;
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/schedule": {
     get: {
       parameters: {
