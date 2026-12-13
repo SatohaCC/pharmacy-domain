@@ -79,7 +79,14 @@ test("店舗の営業状態を遷移・再開し、不正な遷移を拒否す�
     await page.getByRole("tab", { name: "店舗設定" }).click();
     const settings = page.getByRole("form", { name: "店舗設定" });
     await settings.getByRole("radio", { name: "準備中止" }).click();
+    // 保存完了を待ってから状態を照会する（完了前の読み取りレース防止）。
+    const cancelSaved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/stores/${cancelId}/settings` &&
+        response.request().method() === "PATCH",
+    );
     await settings.getByRole("button", { name: "店舗設定を保存" }).click();
+    expect((await cancelSaved).status()).toBe(200);
     await expect(page.getByRole("heading", { name: `準備中止-${tag}` })).toBeVisible();
     expect(await readStatus(cancelId)).toBe("preparation_cancelled");
   });
@@ -89,7 +96,13 @@ test("店舗の営業状態を遷移・再開し、不正な遷移を拒否す�
     await page.getByRole("tab", { name: "店舗設定" }).click();
     const settings = page.getByRole("form", { name: "店舗設定" });
     await settings.getByRole("radio", { name: "営業中" }).click();
+    const openSaved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/stores/${openId}/settings` &&
+        response.request().method() === "PATCH",
+    );
     await settings.getByRole("button", { name: "店舗設定を保存" }).click();
+    expect((await openSaved).status()).toBe(200);
     await expect(page.getByRole("heading", { name: `開設-${tag}` })).toBeVisible();
     expect(await readStatus(openId)).toBe("open");
 
@@ -101,10 +114,22 @@ test("店舗の営業状態を遷移・再開し、不正な遷移を拒否す�
     await expect(closing.getByRole("radio", { name: "営業中" })).toBeVisible();
     await expect(closing.getByRole("radio", { name: "閉店" })).toHaveCount(0);
     await closing.getByRole("radio", { name: "営業中" }).click();
+    const reopenSaved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/stores/${closeId}/settings` &&
+        response.request().method() === "PATCH",
+    );
     await closing.getByRole("button", { name: "店舗設定を保存" }).click();
+    expect((await reopenSaved).status()).toBe(200);
     await expect(page.getByRole("heading", { name: `閉店-${tag}` })).toBeVisible();
     await closing.getByRole("radio", { name: "閉店" }).click();
+    const closeSaved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/stores/${closeId}/settings` &&
+        response.request().method() === "PATCH",
+    );
     await closing.getByRole("button", { name: "店舗設定を保存" }).click();
+    expect((await closeSaved).status()).toBe(200);
     await expect(page.getByRole("heading", { name: `閉店-${tag}` })).toBeVisible();
     expect(await readStatus(closeId)).toBe("closed");
   });
@@ -116,7 +141,13 @@ test("店舗の営業状態を遷移・再開し、不正な遷移を拒否す�
     await page.getByRole("tab", { name: "店舗設定" }).click();
     const settings = page.getByRole("form", { name: "店舗設定" });
     await settings.getByRole("radio", { name: "営業中" }).click();
+    const resumeSaved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/stores/${reopenId}/settings` &&
+        response.request().method() === "PATCH",
+    );
     await settings.getByRole("button", { name: "店舗設定を保存" }).click();
+    expect((await resumeSaved).status()).toBe(200);
     await expect(page.getByRole("heading", { name: `再開-${tag}` })).toBeVisible();
     expect(await readStatus(reopenId)).toBe("open");
   });
