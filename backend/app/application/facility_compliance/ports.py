@@ -17,6 +17,14 @@ from app.domain.facility_compliance.identifiers import (
     FacilityStandardNotificationId,
     FacilityStandardRequirementVersionId,
     GroupAssessmentId,
+    MedicalSafetyInspectionId,
+    PeriodicRegulatoryReportId,
+)
+from app.domain.facility_compliance.periodic import (
+    MedicalSafetyInspection,
+    PeriodicRegulatoryReport,
+    PeriodicReportKind,
+    PeriodicReportStatus,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.repositories import (
@@ -24,6 +32,8 @@ from app.domain.facility_compliance.repositories import (
     ExternalPerformanceSummaryRepository,
     FacilityStandardNotificationRepository,
     FacilityStandardRequirementVersionRepository,
+    MedicalSafetyInspectionRepository,
+    PeriodicRegulatoryReportRepository,
 )
 from app.domain.facility_compliance.standards import (
     ComplianceAssessment,
@@ -253,3 +263,102 @@ class GroupAssessmentQueryGateway(Protocol):
         as_of: date,
         recorded_as_of: AwareDatetime | None,
     ) -> DispensingPointInTime | FourPointSetView | None: ...
+
+
+class PeriodicReportRepositoryPort(
+    PeriodicRegulatoryReportRepository,
+    MedicalSafetyInspectionRepository,
+    Protocol,
+):
+    """定期行政報告・医療安全点検の追記・復元を担う。ドメインの保存ポートを束ねる。"""
+
+
+class PeriodicReportUnitOfWork(Protocol):
+    """報告・点検の追記と監査ログを同じ書込境界に置く。"""
+
+    @property
+    def periodic(self) -> PeriodicReportRepositoryPort:
+        """同一トランザクション内の定期報告リポジトリを返す。"""
+        ...
+
+    @property
+    def users(self) -> AuthUserRepository:
+        """同一トランザクション内の利用者リポジトリを返す。"""
+        ...
+
+    @property
+    def role_assignments(self) -> RoleAssignmentRepository:
+        """同一トランザクション内の権限割当リポジトリを返す。"""
+        ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository:
+        """同一トランザクション内のテナントアクセスリポジトリを返す。"""
+        ...
+
+    def add_audit_log(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        operation: str,
+        resource_type: str,
+        resource_id: str | None,
+        store_id: str | None,
+        after_summary: dict[str, object] | None,
+        occurred_at: AwareDatetime,
+        audit_id: str,
+    ) -> None:
+        """包括監査ログを追記する。"""
+        ...
+
+    def commit(self) -> None:
+        """変更を確定する。"""
+        ...
+
+    def __enter__(self) -> PeriodicReportUnitOfWork:
+        """トランザクションを開始する。"""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """未確定の変更を破棄する。"""
+        ...
+
+
+class PeriodicReportUnitOfWorkFactory(Protocol):
+    """操作ごとに独立した Unit of Work を生成する。"""
+
+    def __call__(self) -> PeriodicReportUnitOfWork:
+        """新しい Unit of Work を返す。"""
+        ...
+
+
+class PeriodicReportQueryGateway(Protocol):
+    """定期行政報告・医療安全点検の読取を担う。"""
+
+    def get_report(
+        self, report_id: PeriodicRegulatoryReportId
+    ) -> PeriodicRegulatoryReport | None: ...
+
+    def list_reports(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        kind: PeriodicReportKind | None = None,
+        status: PeriodicReportStatus | None = None,
+    ) -> tuple[PeriodicRegulatoryReport, ...]: ...
+
+    def get_inspection(
+        self, inspection_id: MedicalSafetyInspectionId
+    ) -> MedicalSafetyInspection | None: ...
+
+    def list_inspections(
+        self,
+        *,
+        store_id: StoreId | None = None,
+    ) -> tuple[MedicalSafetyInspection, ...]: ...

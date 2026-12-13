@@ -69,6 +69,32 @@ class FacilityStandardNotificationId(EntityId):
 
 
 @dataclass(frozen=True, slots=True)
+class PeriodicRegulatoryReportId(EntityId):
+    """定期行政報告を一意に識別する ID。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_facility_standard_id(
+            self.value,
+            label="定期行政報告 ID",
+            field="periodic_regulatory_report_id",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MedicalSafetyInspectionId(EntityId):
+    """医療安全点検記録を一意に識別する ID。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_facility_standard_id(
+            self.value,
+            label="医療安全点検 ID",
+            field="medical_safety_inspection_id",
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class GroupAssessmentId(EntityId):
     """報酬算定上の同一グループ判定を一意に識別する ID。"""
 

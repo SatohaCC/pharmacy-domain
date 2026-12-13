@@ -263,6 +263,14 @@ sources:
 | 外部実績サマリーID | `ExternalPerformanceSummaryId` | Identifier | `facility_compliance/identifiers.py` | 施設基準用外部実績サマリーを一意に識別する ID。 | — |
 | 適合性評価ID | `ComplianceAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 店舗ごとの施設基準適合性評価を一意に識別する ID。 | — |
 | 施設基準届出ID | `FacilityStandardNotificationId` | Identifier | `facility_compliance/identifiers.py` | 施設基準の行政届出を一意に識別する ID。 | — |
+| 定期行政報告 | `PeriodicRegulatoryReport` | Entity | `facility_compliance/periodic.py` | 報告種別・対象期間・提出先ごとに提出控えを固定し状態遷移で管理する定期行政報告。 | 提出控えがないものは受理済みにしない |
+| 報告種別 | `PeriodicReportKind` | VO | `facility_compliance/periodic.py` | G-MIS・麻薬年間届・7月定例報告の定期報告種別。 | — |
+| 報告状態 | `PeriodicReportStatus` | VO | `facility_compliance/periodic.py` | 準備中・提出済み・受理済み・差戻しの報告状態。 | — |
+| 医療安全点検 | `MedicalSafetyInspection` | Entity | `facility_compliance/periodic.py` | 店舗ごと・対象期間ごとに指針・手順書対応の点検項目結果を記録する固定記録。 | — |
+| 点検項目 | `MedicalSafetyInspectionItem` | VO | `facility_compliance/periodic.py` | 点検項目コード・名称・結果・メモからなる医療安全点検の1項目。 | — |
+| 点検項目結果 | `MedicalSafetyInspectionItemResult` | VO | `facility_compliance/periodic.py` | 適合・不適合・対象外の点検項目結果。 | — |
+| 定期行政報告ID | `PeriodicRegulatoryReportId` | Identifier | `facility_compliance/identifiers.py` | 定期行政報告を一意に識別する ID。 | — |
+| 医療安全点検ID | `MedicalSafetyInspectionId` | Identifier | `facility_compliance/identifiers.py` | 医療安全点検記録を一意に識別する ID。 | — |
 
 ## 共有する列挙値
 

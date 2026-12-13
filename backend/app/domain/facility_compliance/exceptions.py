@@ -43,6 +43,20 @@ class InvalidFacilityStandardError(FacilityComplianceError, DomainValidationErro
         super().__init__(message, code=self.default_code, details=details)
 
 
+class InvalidPeriodicReportError(FacilityComplianceError, DomainValidationError):
+    """定期行政報告・医療安全点検の内容が不正であることを表す例外。"""
+
+    default_code: ClassVar[str] = "INVALID_PERIODIC_REPORT"
+
+    def __init__(
+        self,
+        message: str = "定期行政報告の内容が不正です。",
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
 class InvalidGroupAssessmentError(FacilityComplianceError, DomainValidationError):
     """同一グループ判定の内容が不正であることを表す例外。"""
 

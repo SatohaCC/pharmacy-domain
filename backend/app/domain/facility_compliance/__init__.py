@@ -6,6 +6,7 @@ from app.domain.facility_compliance.exceptions import (
     GroupAssessmentNotFoundError,
     InvalidFacilityStandardError,
     InvalidGroupAssessmentError,
+    InvalidPeriodicReportError,
 )
 from app.domain.facility_compliance.history import DispensingPointInTime, GroupAssessmentRecord
 from app.domain.facility_compliance.identifiers import (
@@ -14,6 +15,16 @@ from app.domain.facility_compliance.identifiers import (
     FacilityStandardNotificationId,
     FacilityStandardRequirementVersionId,
     GroupAssessmentId,
+    MedicalSafetyInspectionId,
+    PeriodicRegulatoryReportId,
+)
+from app.domain.facility_compliance.periodic import (
+    MedicalSafetyInspection,
+    MedicalSafetyInspectionItem,
+    MedicalSafetyInspectionItemResult,
+    PeriodicRegulatoryReport,
+    PeriodicReportKind,
+    PeriodicReportStatus,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.repositories import (
@@ -66,6 +77,15 @@ __all__ = [
     "GroupAssessmentRepository",
     "GroupAssessmentStatus",
     "InvalidFacilityStandardError",
+    "InvalidPeriodicReportError",
+    "MedicalSafetyInspection",
+    "MedicalSafetyInspectionId",
+    "MedicalSafetyInspectionItem",
+    "MedicalSafetyInspectionItemResult",
+    "PeriodicRegulatoryReport",
+    "PeriodicRegulatoryReportId",
+    "PeriodicReportKind",
+    "PeriodicReportStatus",
     "InvalidGroupAssessmentError",
     "ReimbursementRegimeVersion",
     "SpecialDispensingBasicCategory",

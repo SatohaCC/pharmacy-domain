@@ -1,0 +1,106 @@
+import { authApiRequest } from "@/features/auth/api";
+import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import {
+  type MedicalSafetyInspection,
+  type MedicalSafetyInspectionList,
+  medicalSafetyInspectionListSchema,
+  medicalSafetyInspectionSchema,
+  type PeriodicReport,
+  type PeriodicReportList,
+  periodicReportListSchema,
+  periodicReportSchema,
+} from "./schemas";
+
+/** 定期行政報告の下書きを作成する。 */
+export function draftPeriodicReport(input: {
+  store_id: string;
+  kind: string;
+  target_period_start: string;
+  target_period_end: string;
+  submission_deadline: string;
+  recipient: string;
+  submission_copy_refs: string[];
+}): Promise<PeriodicReport> {
+  return authApiRequest("/api/tenant/periodic-reports/reports/drafts", {
+    method: "post",
+    body: input,
+    parse: (data: unknown) => parseZodResponse(periodicReportSchema, data),
+  });
+}
+
+/** 報告の状態遷移（提出・受理・差戻し）を実行する。 */
+export function transitionPeriodicReport(
+  reportId: string,
+  action: "submit" | "accept" | "return",
+  body?: { submission_copy_refs?: string[]; return_reason?: string },
+): Promise<PeriodicReport> {
+  const parse = (data: unknown) => parseZodResponse(periodicReportSchema, data);
+  if (action === "submit") {
+    return authApiRequest("/api/tenant/periodic-reports/reports/{report_id}/submit", {
+      method: "post",
+      params: { report_id: reportId },
+      body: { submission_copy_refs: body?.submission_copy_refs },
+      parse,
+    });
+  }
+  if (action === "accept") {
+    return authApiRequest("/api/tenant/periodic-reports/reports/{report_id}/accept", {
+      method: "post",
+      params: { report_id: reportId },
+      parse,
+    });
+  }
+  return authApiRequest("/api/tenant/periodic-reports/reports/{report_id}/return", {
+    method: "post",
+    params: { report_id: reportId },
+    body: { return_reason: body?.return_reason ?? "" },
+    parse,
+  });
+}
+
+/** 定期行政報告の履歴を取得する。 */
+export function fetchPeriodicReports(
+  filter: { store_id?: string; kind?: string; status?: string } = {},
+  signal?: AbortSignal,
+): Promise<PeriodicReportList> {
+  return authApiRequest("/api/tenant/periodic-reports/reports", {
+    method: "get",
+    query: {
+      store_id: filter.store_id || undefined,
+      kind: filter.kind || undefined,
+      status: filter.status || undefined,
+    },
+    signal,
+    parse: (data: unknown) => parseZodResponse(periodicReportListSchema, data),
+  });
+}
+
+/** 医療安全点検結果を記録する。 */
+export function recordInspection(input: {
+  store_id: string;
+  target_period_start: string;
+  target_period_end: string;
+  guideline_ref: string;
+  items: Array<{ item_code: string; item_name: string; result: string; note?: string }>;
+  procedure_refs: string[];
+  findings: string[];
+}): Promise<MedicalSafetyInspection> {
+  return authApiRequest("/api/tenant/periodic-reports/inspections", {
+    method: "post",
+    body: input,
+    parse: (data: unknown) => parseZodResponse(medicalSafetyInspectionSchema, data),
+  });
+}
+
+/** 医療安全点検の履歴を取得する。 */
+export function fetchInspections(
+  filter: { store_id?: string } = {},
+  signal?: AbortSignal,
+): Promise<MedicalSafetyInspectionList> {
+  return authApiRequest("/api/tenant/periodic-reports/inspections", {
+    method: "get",
+    query: { store_id: filter.store_id || undefined },
+    signal,
+    parse: (data: unknown) => parseZodResponse(medicalSafetyInspectionListSchema, data),
+  });
+}

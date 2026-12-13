@@ -12,6 +12,14 @@ from app.domain.facility_compliance.identifiers import (
     FacilityStandardNotificationId,
     FacilityStandardRequirementVersionId,
     GroupAssessmentId,
+    MedicalSafetyInspectionId,
+    PeriodicRegulatoryReportId,
+)
+from app.domain.facility_compliance.periodic import (
+    MedicalSafetyInspection,
+    PeriodicRegulatoryReport,
+    PeriodicReportKind,
+    PeriodicReportStatus,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.standards import (
@@ -110,3 +118,39 @@ class FacilityStandardNotificationRepository(Protocol):
         store_id: StoreId | None = None,
         requirement_version_id: FacilityStandardRequirementVersionId | None = None,
     ) -> tuple[FacilityStandardNotification, ...]: ...
+
+
+class PeriodicRegulatoryReportRepository(Protocol):
+    """定期行政報告の改訂追記・最新取得を担う。提出控えの暗黙変更は行わない。"""
+
+    def append_report(
+        self, report: PeriodicRegulatoryReport, *, recorded_at: AwareDatetime
+    ) -> None: ...
+
+    def get_report(
+        self, report_id: PeriodicRegulatoryReportId
+    ) -> PeriodicRegulatoryReport | None: ...
+
+    def list_reports(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        kind: PeriodicReportKind | None = None,
+        status: PeriodicReportStatus | None = None,
+    ) -> tuple[PeriodicRegulatoryReport, ...]: ...
+
+
+class MedicalSafetyInspectionRepository(Protocol):
+    """医療安全点検記録の追記・取得を担う。"""
+
+    def add_inspection(self, inspection: MedicalSafetyInspection) -> None: ...
+
+    def get_inspection(
+        self, inspection_id: MedicalSafetyInspectionId
+    ) -> MedicalSafetyInspection | None: ...
+
+    def list_inspections(
+        self,
+        *,
+        store_id: StoreId | None = None,
+    ) -> tuple[MedicalSafetyInspection, ...]: ...
