@@ -31,6 +31,7 @@ export const TARGET_DOCS: readonly string[] = [
   "docs/pharmacy/01-organization/vendor-auth.md",
   "docs/pharmacy/01-organization/tenant-access.md",
   "docs/pharmacy/01-organization/facility-compliance.md",
+  "docs/pharmacy/01-organization/use-cases/store-lifecycle.md",
 ];
 
 /** プロジェクト規約として固定する type の5種（親 Issue #425）。 */
@@ -66,6 +67,7 @@ const NON_MIGRATED_DIRS = new Set([
 const DIR_TITLES: Record<string, string> = {
   "docs/pharmacy": "薬局ドメイン",
   "docs/pharmacy/01-organization": "組織・基盤",
+  "docs/pharmacy/01-organization/use-cases": "店舗ユースケース",
 };
 
 const DEFAULT_ROOT_FRONTMATTER = [
@@ -420,6 +422,311 @@ export function findUnregisteredConcepts(root: string): string[] {
   return problems;
 }
 
+/** UseCase 文書に必須とする見出しのキーワード（親 Issue #425 の AC-03／Issue #428）。 */
+const USECASE_REQUIRED_SECTION_KEYWORDS: readonly string[] = [
+  "事前条件",
+  "認可境界",
+  "基本フロー",
+  "例外・拒否フロー",
+  "受入条件",
+];
+
+const AC_ID_PATTERN = /^AC-\d+$/;
+const TC_ID_PATTERN = /^TC-\d+$/;
+
+/**
+ * `use-cases` ディレクトリ配下の Markdown 文書を再帰的に列挙する（索引・除外ファイルを除く）。
+ * 未移行領域（02〜08）配下は対象としない。
+ */
+export function findUseCaseDocs(root: string): string[] {
+  const pharmacyAbs = path.join(root, "docs", "pharmacy");
+  if (!existsSync(pharmacyAbs)) return [];
+  const files: string[] = [];
+  collectMarkdownFiles(pharmacyAbs, "docs/pharmacy", files);
+  return files
+    .filter((rel) => {
+      const segments = rel.split("/");
+      if (!segments.includes("use-cases")) return false;
+      if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2])) return false;
+      const filename = segments[segments.length - 1].toLowerCase();
+      return !RESERVED_FILENAMES.has(filename) && !EXCLUDED_FILENAMES.has(filename);
+    })
+    .sort();
+}
+
+function parseHeading(line: string): { level: number; text: string } | null {
+  const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+  if (!match) return null;
+  return { level: match[1].length, text: match[2] };
+}
+
+/** 条件に一致する見出しの直後から、同レベル以上の次の見出し直前までの行を返す。 */
+function sectionLines(
+  lines: readonly string[],
+  predicate: (headingText: string) => boolean,
+): string[] {
+  const start = lines.findIndex((line) => {
+    const heading = parseHeading(line);
+    return heading !== null && predicate(heading.text);
+  });
+  if (start < 0) return [];
+  const startLevel = parseHeading(lines[start])?.level ?? 1;
+  const collected: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const heading = parseHeading(line);
+    if (heading !== null && heading.level <= startLevel) break;
+    collected.push(line);
+  }
+  return collected;
+}
+
+/**
+ * 条件に一致する見出しの直後から、次の見出し（レベルを問わない）直前までの行を返す。
+ * 小見出し配下の表を拾わないために使う（例: AC–TC 対応表を受入条件の AC 表と誤認しない）。
+ */
+function directSectionLines(
+  lines: readonly string[],
+  predicate: (headingText: string) => boolean,
+): string[] {
+  const start = lines.findIndex((line) => {
+    const heading = parseHeading(line);
+    return heading !== null && predicate(heading.text);
+  });
+  if (start < 0) return [];
+  const collected: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (parseHeading(line) !== null) break;
+    collected.push(line);
+  }
+  return collected;
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+function isTableSeparatorRow(cells: readonly string[]): boolean {
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
+}
+
+/**
+ * 行群から最初に現れる表を抽出し、見出し行・区切り行・データ行を返す。
+ * 区切り行が無い場合は区切り行なしとして扱い、データ行の評価は続ける。
+ */
+function firstTable(
+  lines: readonly string[],
+): { header: string[]; separatorCells: string[] | null; rows: string[][] } | null {
+  const start = lines.findIndex((line) => splitTableRow(line).length > 1);
+  if (start < 0) return null;
+  const block: string[] = [];
+  for (const line of lines.slice(start)) {
+    if (line.trim() === "") break;
+    block.push(line);
+  }
+  const parsed = block.map(splitTableRow);
+  const second = parsed[1];
+  const hasSeparator = second !== undefined && isTableSeparatorRow(second);
+  return {
+    header: parsed[0] ?? [],
+    separatorCells: hasSeparator ? second : null,
+    rows: hasSeparator ? parsed.slice(2) : parsed.slice(1),
+  };
+}
+
+/** 固定する AC 表の見出し（名前と順序）。 */
+const EXPECTED_AC_HEADER: readonly string[] = [
+  "AC ID",
+  "観点",
+  "条件（Given / When）",
+  "観測可能な結果（Then）",
+  "推奨テストレベル",
+];
+
+/** コード例に含む表や見出しを文書構造として扱わない。 */
+function removeFencedCodeBlocks(lines: readonly string[]): string[] {
+  const kept: string[] = [];
+  let fence = "";
+  for (const line of lines) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (!fence) {
+      if (marker) fence = marker[1];
+      else kept.push(/^(?: {4}|\t)/.test(line) ? "" : line);
+    } else if (
+      marker?.[1].startsWith(fence) &&
+      line.slice(marker[0].length).trim() === ""
+    ) {
+      fence = "";
+      kept.push("");
+    }
+  }
+  return kept;
+}
+
+/**
+ * 登録済み UseCase 文書1件の固有検査を行う。AC ID の一意性は文書内のみで判定する。
+ * `stable` / `deprecated` ではコード参照が1件以上必要で、`draft` で参照を省略した場合も通す。
+ * 参照値そのものの実在検査は `validateConceptData` が担当する。
+ */
+export function validateUseCaseDocument(root: string, rel: string): string[] {
+  const problems: string[] = [];
+  const absolute = path.join(root, rel);
+  if (!existsSync(absolute)) return problems;
+  const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
+  if (!parsed.ok) return problems;
+  if (parsed.data.type !== "UseCase") {
+    problems.push(`${rel}: use-cases 配下の文書の type は UseCase である必要があります`);
+    return problems;
+  }
+  const status = parsed.data.status;
+  if (status === "stable" || status === "deprecated") {
+    const refs = parsed.data["x-pharmacy-code-refs"];
+    const entries = refs === undefined ? [] : asList(refs);
+    const count = entries.filter(
+      (entry) => typeof entry === "string" && entry.trim() !== "",
+    ).length;
+    if (count === 0) {
+      problems.push(
+        `${rel}: status が ${status} の UseCase には x-pharmacy-code-refs が1件以上必要です`,
+      );
+    }
+  }
+  const bodyLines = removeFencedCodeBlocks(normalizeNewlines(parsed.body).split("\n"));
+  const headingTexts = bodyLines
+    .map(parseHeading)
+    .filter((heading): heading is { level: number; text: string } => heading !== null)
+    .map((heading) => heading.text);
+  for (const keyword of USECASE_REQUIRED_SECTION_KEYWORDS) {
+    if (!headingTexts.some((text) => text.includes(keyword))) {
+      problems.push(`${rel}: 必須セクション「${keyword}」を含む見出しが不足しています`);
+    }
+  }
+  const hasCorrespondenceHeading = headingTexts.some(
+    (text) => text.includes("AC") && text.includes("TC") && text.includes("対応"),
+  );
+  if (!hasCorrespondenceHeading) {
+    problems.push(`${rel}: 必須セクション「AC–TC 対応」を含む見出しが不足しています`);
+  }
+  const acTable = firstTable(directSectionLines(bodyLines, (text) => text.includes("受入条件")));
+  const acIds: string[] = [];
+  const seenAcIds = new Set<string>();
+  if (acTable === null) {
+    problems.push(`${rel}: 受入条件の AC 表が不足しています`);
+  } else {
+    if (acTable.header.length !== 5) {
+      problems.push(
+        `${rel}: AC 表は固定5列である必要があります（${acTable.header.length}列）`,
+      );
+    } else if (
+      acTable.header.some((cell, index) => cell !== EXPECTED_AC_HEADER[index])
+    ) {
+      problems.push(
+        `${rel}: AC 表の見出しは「${EXPECTED_AC_HEADER.join(" / ")}」の固定順である必要があります`,
+      );
+    }
+    if (acTable.separatorCells === null) {
+      problems.push(`${rel}: AC 表の区切り行が不足しています`);
+    } else if (acTable.separatorCells.length !== 5) {
+      problems.push(
+        `${rel}: AC 表の区切り行は5列である必要があります（${acTable.separatorCells.length}列）`,
+      );
+    }
+    if (acTable.rows.length === 0) {
+      problems.push(`${rel}: AC 表が空です`);
+    }
+    for (const row of acTable.rows) {
+      if (row.length !== acTable.header.length) {
+        problems.push(`${rel}: AC 表の行「${row[0] ?? ""}」の列数が見出しと一致しません`);
+        continue;
+      }
+      const acId = row[0] ?? "";
+      if (row.slice(1).some((cell) => cell === "")) {
+        problems.push(`${rel}: AC 表の行 ${acId} に空欄があります`);
+      }
+      if (!AC_ID_PATTERN.test(acId)) {
+        problems.push(`${rel}: AC ID「${acId}」の形式が不正です（AC-## 形式）`);
+        continue;
+      }
+      if (seenAcIds.has(acId)) {
+        problems.push(`${rel}: AC ID ${acId} が重複しています`);
+        continue;
+      }
+      seenAcIds.add(acId);
+      acIds.push(acId);
+    }
+  }
+  const correspondenceTable = firstTable(
+    sectionLines(
+      bodyLines,
+      (text) => text.includes("AC") && text.includes("TC") && text.includes("対応"),
+    ),
+  );
+  if (correspondenceTable === null) {
+    problems.push(`${rel}: AC–TC 対応表が不足しています`);
+  } else {
+    const expected = ["AC ID", "TC ID", "テストファイル・ケース名", "検証状態"];
+    if (
+      correspondenceTable.header.length !== expected.length ||
+      correspondenceTable.header.some((cell, index) => cell !== expected[index]) ||
+      correspondenceTable.separatorCells?.length !== expected.length
+    ) {
+      problems.push(`${rel}: AC–TC 対応表には所定の4列の見出しと区切り行が必要です`);
+    }
+    const correspondenceIds = new Set<string>();
+    for (const row of correspondenceTable.rows) {
+      if (row.length !== expected.length) {
+        problems.push(`${rel}: AC–TC 対応表の行「${row[0] ?? ""}」は4列である必要があります`);
+        continue;
+      }
+      const acId = row[0] ?? "";
+      const tcId = row[1] ?? "";
+      if (!AC_ID_PATTERN.test(acId)) {
+        problems.push(`${rel}: AC ID「${acId}」の形式が不正です（AC-## 形式）`);
+      } else {
+        correspondenceIds.add(acId);
+        if (acTable !== null && !acIds.includes(acId)) {
+          problems.push(`${rel}: 対応表の AC ID ${acId} に対応する AC 行が不足しています`);
+        }
+      }
+      if (!TC_ID_PATTERN.test(tcId)) {
+        problems.push(`${rel}: TC ID「${tcId}」の形式が不正です（TC-## 形式）`);
+      }
+      if ((row[2] ?? "").trim() === "") {
+        problems.push(
+          `${rel}: AC–TC 対応表の行 ${acId} / ${tcId} のテストファイル・ケース名が空です`,
+        );
+      }
+      if ((row[3] ?? "").trim() === "") {
+        problems.push(`${rel}: AC–TC 対応表の行 ${acId} / ${tcId} の検証状態が空です`);
+      }
+    }
+    for (const acId of acIds) {
+      if (!correspondenceIds.has(acId)) {
+        problems.push(`${rel}: AC ID ${acId} に対応する TC 行が不足しています`);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * `use-cases` 配下の再帰スキャンで見つかる文書は必須登録とし、登録済み文書には
+ * `validateUseCaseDocument` の固有検査を適用する。
+ */
+export function validateUseCaseDocs(root: string): string[] {
+  const problems: string[] = [];
+  const discovered = findUseCaseDocs(root);
+  const registered = new Set(TARGET_DOCS);
+  for (const rel of discovered) {
+    if (!registered.has(rel)) {
+      problems.push(`${rel}: use-cases 配下の文書は TARGET_DOCS への必須登録が必要です`);
+      continue;
+    }
+    problems.push(...validateUseCaseDocument(root, rel));
+  }
+  return problems;
+}
+
 function readConceptMeta(root: string, rel: string): ConceptMeta {
   const absolute = path.join(root, rel);
   if (!existsSync(absolute)) {
@@ -618,7 +925,7 @@ export function findStaleIndexes(root: string): string[] {
 }
 
 /**
- * OKF 文書検査（メタデータ・参照・未登録文書）を実行する。ファイルは書き換えない。
+ * OKF 文書検査（メタデータ・参照・未登録文書・UseCase 固有検査）を実行する。ファイルは書き換えない。
  * 索引の鮮度検査は `findStaleIndexes`（`generate-docs-index.mts --check`）が担当する。
  */
 export function checkDocsOkf({ root }: { root: string }): string[] {
@@ -626,6 +933,7 @@ export function checkDocsOkf({ root }: { root: string }): string[] {
     ...validateTargetDocs(root),
     ...validateRootIndexFrontmatter(root),
     ...findUnregisteredConcepts(root),
+    ...validateUseCaseDocs(root),
   ];
 }
 

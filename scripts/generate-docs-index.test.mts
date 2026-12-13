@@ -49,6 +49,11 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     conceptDoc("用語・履歴", "DomainContract"),
   );
   writeFixtureFile(root, "docs/pharmacy/01-organization/store.md", conceptDoc("店舗", "DomainModel"));
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/use-cases/store-lifecycle.md",
+    conceptDoc("店舗ライフサイクル", "UseCase"),
+  );
   for (const name of ["corporate", "staff", "vendor-auth", "tenant-access", "facility-compliance"]) {
     writeFixtureFile(
       root,
@@ -103,6 +108,7 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   const written = generateDocsIndex({ root });
   assert.deepEqual(written, [
     "docs/pharmacy/01-organization/index.md",
+    "docs/pharmacy/01-organization/use-cases/index.md",
     "docs/pharmacy/index.md",
   ]);
   assert.equal(readdirSync(path.join(root, "docs/pharmacy/02-reference")).includes("index.md"), false, "対象外ディレクトリの索引を生成しない");
@@ -123,6 +129,33 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   for (const name of ["corporate", "facility-compliance", "organization-contracts", "staff", "store", "tenant-access", "vendor-auth"]) {
     assert.match(organizationIndex, new RegExp(`\\(${name}\\.md\\)`), `${name}.md へのリンクがある`);
   }
+  assert.match(organizationIndex, /\(use-cases\/index\.md\)/, "店舗ユースケースの子索引へ到達できる");
+  const useCaseIndex = firstBytes.get("docs/pharmacy/01-organization/use-cases/index.md") ?? "";
+  assert.match(useCaseIndex, /\(store-lifecycle\.md\)/, "店舗ユースケース文書へのリンクがある");
+});
+
+test("TC-14（AC-04）親索引から店舗ユースケース索引へ到達できる", (t) => {
+  const root = makeFixture(t);
+
+  generateDocsIndex({ root });
+
+  const bundleIndex = readFileSync(path.join(root, "docs/pharmacy/index.md"), "utf8");
+  assert.match(bundleIndex, /\(01-organization\/index\.md\)/, "ルート索引から組織の索引へ到達できる");
+  const organizationIndex = readFileSync(
+    path.join(root, "docs/pharmacy/01-organization/index.md"),
+    "utf8",
+  );
+  assert.match(
+    organizationIndex,
+    /\(use-cases\/index\.md\)/,
+    "組織の索引から店舗ユースケース索引へ到達できる",
+  );
+  const useCaseIndex = readFileSync(
+    path.join(root, "docs/pharmacy/01-organization/use-cases/index.md"),
+    "utf8",
+  );
+  assert.match(useCaseIndex, /店舗ユースケース/, "店舗ユースケース索引の見出しがある");
+  assert.match(useCaseIndex, /\(store-lifecycle\.md\)/, "店舗ユースケース文書へ到達できる");
 });
 
 test("TC-04（AC-04）ルート索引のフロントマターを保持し、手書きの docs/INDEX.md を書き換えない", (t) => {
