@@ -1,0 +1,464 @@
+"""施設基準の適合性評価・行政届出と認可境界の統合テスト。"""
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.application.store.contracts import RegisterStoreInput
+from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.identifiers import RoleAssignmentId, UserId
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.value_objects import RoleName
+from app.domain.foundation.primitives import AwareDatetime
+from app.infrastructure.config import Settings
+from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
+from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.main import create_app
+from tests.integration.test_staff_api import seed_staff_admins
+from tests.sqlite_template import prepare_head_sqlite_db
+
+_PASSWORD = "TenantExample123!"
+_CHANGED_PASSWORD = "TenantChanged123!"
+_VENDOR_PASSWORD = "VendorExample123!"
+_HEADERS = {"X-Requested-With": "XMLHttpRequest"}
+
+# 対応ユースケース: assess-and-file-facility-standards.md
+
+
+def _login(client: TestClient, tenant_id: str, login_id: str) -> None:
+    """法人ユーザーでログインする。初回はパスワード変更を済ませる。"""
+    for password in (_PASSWORD, _CHANGED_PASSWORD):
+        response = client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "tenant",
+                "tenant_id": tenant_id,
+                "login_id": login_id,
+                "password": password,
+            },
+            headers=_HEADERS,
+        )
+        if response.status_code != 200:
+            continue
+        if response.json()["user"].get("must_change_password"):
+            changed = client.post(
+                "/api/auth/change-password",
+                json={"current_password": password, "new_password": _CHANGED_PASSWORD},
+                headers=_HEADERS,
+            )
+            assert changed.status_code == 200, changed.text
+        return
+    raise AssertionError(f"ログインできません: {tenant_id}/{login_id}")
+
+
+def _login_vendor(client: TestClient) -> None:
+    """ベンダー管理者でログインする。"""
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "scope_type": "vendor",
+            "email": "vendor@example.com",
+            "password": _VENDOR_PASSWORD,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def _setup_app(tmp_path: Path) -> tuple[FastAPI, TestClient]:
+    db_path = tmp_path / "facility-standards.db"
+    prepare_head_sqlite_db(db_path)
+    seed_staff_admins(str(db_path))
+    engine = create_app_engine(str(db_path))
+    stamp = AwareDatetime(datetime.now(UTC))
+    try:
+        with SqlAlchemyAuthUnitOfWork(engine) as uow:
+            vendor = User.create_vendor_user(
+                actor_id=UserId("vendor-admin-1"),
+                user_id=UserId("vendor-admin-1"),
+                email=UserEmail("vendor@example.com"),
+                display_name=UserDisplayName("ベンダー管理者"),
+                password_hash=ScryptPasswordHasher().hash(PlainPassword(_VENDOR_PASSWORD)),
+                now=stamp,
+                must_change_password=False,
+            )
+            uow.users.add(vendor)
+            uow.role_assignments.add(
+                RoleAssignment.grant_to_user(
+                    assignment_id=RoleAssignmentId("role-vendor-1"),
+                    user=vendor,
+                    role=RoleName.VENDOR_ADMIN,
+                    scope=vendor.affiliation,
+                    valid_from=stamp,
+                    valid_to=None,
+                    granted_at=stamp,
+                    granted_by=None,
+                )
+            )
+            uow.commit()
+    finally:
+        engine.dispose()
+    app = create_app(
+        Settings(
+            database_path=str(db_path),
+            jwt_secret_key="test-secret-key-for-facility-standards",
+        )
+    )
+    return app, TestClient(app)
+
+
+def _register_staff(client: TestClient, login_id: str, **extra: object) -> dict:
+    """法人管理者としてスタッフを登録する。"""
+    response = client.post(
+        "/api/tenant/staff",
+        json={
+            "family_name": "山田",
+            "given_name": login_id,
+            "login_id": login_id,
+            "password": _PASSWORD,
+            **extra,
+        },
+        headers=_HEADERS,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _audit_count(db_path: str, resource_type: str) -> int:
+    """包括監査ログの対象リソース件数を数える。"""
+    from sqlalchemy import text as _text
+
+    engine = create_app_engine(db_path)
+    try:
+        with engine.connect() as connection:
+            return int(
+                connection.execute(
+                    _text(
+                        "SELECT COUNT(*) FROM tenant_audit_logs "
+                        "WHERE resource_type = :resource_type"
+                    ),
+                    {"resource_type": resource_type},
+                ).scalar_one()
+            )
+    finally:
+        engine.dispose()
+
+
+def test_assess_file_confirm_and_authorization(tmp_path: Path) -> None:
+    """評価・届出・受理確認と認可境界・監査記録を検証する。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "facility-standards.db")
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+
+        _login(client, "corp-a", "admin")
+        _register_staff(client, "staff-1")
+        _register_staff(client, "viewer-1", admin_role="corporation_viewer")
+        _register_staff(client, "mgr-a", managed_store_ids=[store_a])
+
+        # 外部実績サマリーを登録する。
+        summary = client.post(
+            "/api/tenant/facility-standards/external-summaries",
+            json={
+                "store_id": store_a,
+                "target_period_start": "2025-05-01",
+                "target_period_end": "2026-04-30",
+                "source_note": "譲受元薬局の月次実績報告",
+                "summary_values": [["rx_count", "1200"]],
+            },
+            headers=_HEADERS,
+        )
+        assert summary.status_code == 201, summary.text
+        summary_id = summary.json()["id"]
+
+        # AC-01: 未確認の実績IDを根拠にした評価は判定不能となり受理扱いにならない。
+        indeterminate = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "standard_code": "dispensing-basic",
+                "verified_evidence_ids": ["missing-evidence-1"],
+            },
+            headers=_HEADERS,
+        )
+        assert indeterminate.status_code == 201, indeterminate.text
+        assert indeterminate.json()["result"] == "indeterminate"
+        assert indeterminate.json()["effective_for_billing"] is False
+
+        # 根拠がそろった評価は充足となり、評価自体は算定有効にしない。
+        satisfied = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "standard_code": "dispensing-basic",
+                "evidence_refs": ["ledger-2026-04"],
+                "external_summary_id": summary_id,
+            },
+            headers=_HEADERS,
+        )
+        assert satisfied.status_code == 201, satisfied.text
+        assert satisfied.json()["result"] == "satisfied"
+        assert satisfied.json()["effective_for_billing"] is False
+        assessment_id = satisfied.json()["id"]
+
+        # 届出の下書きは準備中であり算定有効にしない。
+        draft = client.post(
+            "/api/tenant/facility-standards/notifications/drafts",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "kind": "new",
+                "assessment_id": assessment_id,
+                "evidence_refs": ["ledger-2026-04"],
+                "applicable_from": "2026-05-01",
+            },
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        assert draft.json()["status"] == "preparing"
+        assert draft.json()["effective_for_billing"] is False
+        notification_id = draft.json()["id"]
+
+        # 提出済みの段階では算定有効にしない。
+        submitted = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/submit",
+            json={"evidence_refs": ["ledger-2026-04", "summary-2026-04"]},
+            headers=_HEADERS,
+        )
+        assert submitted.status_code == 200, submitted.text
+        assert submitted.json()["status"] == "submitted"
+        assert submitted.json()["effective_for_billing"] is False
+        assert submitted.json()["evidence_refs"] == ["ledger-2026-04", "summary-2026-04"]
+
+        # 受理確認で算定有効となり、適用期間内のみ有効である。
+        confirmed = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/confirm",
+            headers=_HEADERS,
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["status"] == "confirmed"
+        assert confirmed.json()["effective_for_billing"] is True
+        assert confirmed.json()["history"] == ["submitted", "confirmed"]
+
+        # 監査ログに評価・届出の記録が残る。
+        assert _audit_count(db_path, "facility_standard_notification") >= 3
+        assert _audit_count(db_path, "facility_compliance_assessment") >= 2
+
+        # 法人一般者は参照のみ可能で更新は拒否される。
+        _login(client, "corp-a", "viewer-1")
+        listed = client.get(
+            "/api/tenant/facility-standards/assessments",
+            params={"store_id": store_a},
+        )
+        assert listed.status_code == 200, listed.text
+        assert len(listed.json()["items"]) == 2
+        denied = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={"store_id": store_a, "requirement_version_id": "req-r8-001"},
+            headers=_HEADERS,
+        )
+        assert denied.status_code == 403
+
+        # 一般スタッフは参照も操作も拒否される。
+        _login(client, "corp-a", "staff-1")
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/assessments",
+                params={"store_id": store_a},
+            ).status_code
+            == 403
+        )
+
+        # 担当店舗の店舗管理者は自店舗を操作できる。権限外店舗は拒否される。
+        _login(client, "corp-a", "mgr-a")
+        mgr_summary = client.post(
+            "/api/tenant/facility-standards/store-admin/external-summaries",
+            json={
+                "store_id": store_a,
+                "target_period_start": "2025-05-01",
+                "target_period_end": "2026-04-30",
+                "source_note": "店舗管理者の報告",
+            },
+            headers=_HEADERS,
+        )
+        assert mgr_summary.status_code == 201, mgr_summary.text
+        cross_store = client.post(
+            "/api/tenant/facility-standards/store-admin/external-summaries",
+            json={
+                "store_id": store_b,
+                "target_period_start": "2025-05-01",
+                "target_period_end": "2026-04-30",
+                "source_note": "権限外店舗の報告",
+            },
+            headers=_HEADERS,
+        )
+        assert cross_store.status_code == 403
+
+        # 別法人の管理者からは存在自体が見えない。
+        _login(client, "corp-b", "admin")
+        cross = client.get(
+            f"/api/tenant/facility-standards/notifications/{notification_id}",
+        )
+        assert cross.status_code == 404
+
+        # ベンダーは参照のみ可能で書込は拒否される。
+        _login_vendor(client)
+        vendor_list = client.get("/api/vendor/facility-standards/assessments")
+        assert vendor_list.status_code == 200, vendor_list.text
+        vendor_write = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={"store_id": store_a, "requirement_version_id": "req-r8-001"},
+            headers=_HEADERS,
+        )
+        assert vendor_write.status_code == 403
+
+
+def test_correction_keeps_submitted_evidence_frozen(tmp_path: Path) -> None:
+    """補正・再提出が改訂履歴として記録され提出内容が固定されることを検証する。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+
+        draft = client.post(
+            "/api/tenant/facility-standards/notifications/drafts",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-002",
+                "kind": "change",
+                "evidence_refs": ["ledger-2026-04"],
+                "applicable_from": "2026-06-01",
+            },
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        notification_id = draft.json()["id"]
+
+        submitted = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/submit",
+            json={"evidence_refs": ["ledger-2026-04"]},
+            headers=_HEADERS,
+        )
+        assert submitted.json()["evidence_refs"] == ["ledger-2026-04"]
+
+        correcting = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/correct",
+            headers=_HEADERS,
+        )
+        assert correcting.json()["status"] == "correcting"
+        assert correcting.json()["evidence_refs"] == ["ledger-2026-04"]
+        assert correcting.json()["effective_for_billing"] is False
+
+        resubmitted = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/submit",
+            json={"evidence_refs": ["ledger-2026-04-fixed"]},
+            headers=_HEADERS,
+        )
+        assert resubmitted.json()["status"] == "submitted"
+        assert resubmitted.json()["evidence_refs"] == ["ledger-2026-04-fixed"]
+        assert resubmitted.json()["history"] == [
+            "submitted",
+            "correction_started",
+            "submitted",
+        ]
+
+        withdrawn = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/withdraw",
+            headers=_HEADERS,
+        )
+        assert withdrawn.json()["status"] == "withdrawn"
+        assert withdrawn.json()["effective_for_billing"] is False
+
+        # 未充足評価の届出提出は 422 拒否、他法人の確認済み実績は使用不可。
+        from sqlalchemy import insert as sa_insert
+
+        from app.infrastructure.persistence.database import (
+            create_app_engine,
+            staff_professional_development_revisions_table,
+        )
+
+        _login(client, "corp-b", "admin")
+        other_staff = client.post(
+            "/api/tenant/staff",
+            json={
+                "family_name": "他法人",
+                "given_name": "薬剤師",
+                "login_id": "other-pd",
+                "password": _PASSWORD,
+            },
+            headers=_HEADERS,
+        )
+        assert other_staff.status_code == 201, other_staff.text
+        other_staff_id = other_staff.json()["id"]
+
+        engine = create_app_engine(str(tmp_path / "facility-standards.db"))
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    sa_insert(staff_professional_development_revisions_table).values(
+                        record_id="pd-other-verified",
+                        recorded_at="2026-03-01T00:00:00+00:00",
+                        staff_id=other_staff_id,
+                        category="training",
+                        title="他法人研修",
+                        organizer="薬剤師会",
+                        occurred_on="2026-03-01",
+                        valid_from="2026-03-01",
+                        valid_to=None,
+                        evaluation_framework="地域支援体制加算",
+                        evidence_reference="CERT-OTHER",
+                        verification_status="verified",
+                        verified_by="admin-corp-b",
+                        verified_at="2026-03-02T00:00:00+00:00",
+                        verification_note=None,
+                        recorded_by="admin-corp-b",
+                    )
+                )
+        finally:
+            engine.dispose()
+
+        _login(client, "corp-a", "admin")
+
+        indet_assess = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-002",
+                "standard_code": "regional-support-1",
+                "verified_evidence_ids": ["pd-other-verified"],
+            },
+            headers=_HEADERS,
+        )
+        assert indet_assess.status_code == 201, indet_assess.text
+        assert indet_assess.json()["result"] == "indeterminate"
+
+        indet_draft = client.post(
+            "/api/tenant/facility-standards/notifications/drafts",
+            json={
+                "kind": "new",
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-002",
+                "assessment_id": indet_assess.json()["id"],
+                "applicable_from": "2026-05-01",
+                "evidence_refs": ["ledger-2026-04"],
+            },
+            headers=_HEADERS,
+        )
+        assert indet_draft.status_code == 201, indet_draft.text
+        bad_submit = client.post(
+            f"/api/tenant/facility-standards/notifications/{indet_draft.json()['id']}/submit",
+            json={"evidence_refs": ["ledger-2026-04"]},
+            headers=_HEADERS,
+        )
+        assert bad_submit.status_code == 422, bad_submit.text

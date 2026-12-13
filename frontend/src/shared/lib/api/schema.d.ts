@@ -3596,6 +3596,752 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/facility-standards/assessments": {
+    get: {
+      parameters: {
+        query: {
+          requirement_version_id?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ComplianceAssessmentListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AssessComplianceRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ComplianceAssessmentResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/external-summaries": {
+    get: {
+      parameters: {
+        query: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["ExternalSummaryResponse"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterExternalSummaryRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ExternalSummaryResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications": {
+    get: {
+      parameters: {
+        query: {
+          requirement_version_id?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/{notification_id}": {
+    get: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/{notification_id}/confirm": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/{notification_id}/correct": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/{notification_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitNotificationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/{notification_id}/withdraw": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/notifications/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftNotificationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/assessments": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AssessComplianceRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ComplianceAssessmentResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/external-summaries": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterExternalSummaryRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ExternalSummaryResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/confirm": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/correct": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitNotificationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/withdraw": {
+    post: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/facility-standards/store-admin/notifications/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftNotificationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/group-assessments": {
     get: {
       parameters: {
@@ -8401,6 +9147,116 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/facility-standards/assessments": {
+    get: {
+      parameters: {
+        query: {
+          requirement_version_id?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ComplianceAssessmentListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/facility-standards/notifications": {
+    get: {
+      parameters: {
+        query: {
+          requirement_version_id?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/facility-standards/notifications/{notification_id}": {
+    get: {
+      parameters: {
+        path: {
+          notification_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NotificationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/group-assessments": {
     get: {
       parameters: {
@@ -8966,6 +9822,17 @@ export interface components {
       id: string;
       name: string;
     };
+    AssessComplianceRequest: {
+      assessed_by?: string | null;
+      evidence_refs?: Array<string>;
+      external_summary_id?: string | null;
+      group_assessment_id?: string | null;
+      reasons?: Array<string>;
+      requirement_version_id: string;
+      standard_code?: string | null;
+      store_id: string;
+      verified_evidence_ids?: Array<string>;
+    };
     AssignStatutoryPostRequest: {
       staff_id: string;
       store_id?: string | null;
@@ -9031,6 +9898,24 @@ export interface components {
       evidence?: string | null;
       kind: "insurance_designation_ready";
       valid_from: string;
+    };
+    ComplianceAssessmentListResponse: {
+      items: Array<components["schemas"]["ComplianceAssessmentResponse"]>;
+      total: number;
+    };
+    ComplianceAssessmentResponse: {
+      assessed_at: string;
+      assessed_by: string;
+      effective_for_billing: boolean;
+      evidence_refs: Array<string>;
+      external_summary_id?: string | null;
+      group_assessment_id?: string | null;
+      id: string;
+      reasons: Array<string>;
+      requirement_version_id: string;
+      result: string;
+      store_id: string;
+      verified_evidence_ids: Array<string>;
     };
     ComprehensiveAuditLogView: {
       actor_display_name: string | null;
@@ -9291,6 +10176,15 @@ export interface components {
       valid_to?: string | null;
       valid_to_set?: boolean;
     };
+    DraftNotificationRequest: {
+      applicable_from?: string | null;
+      applicable_to?: string | null;
+      assessment_id?: string | null;
+      evidence_refs?: Array<string>;
+      kind?: string;
+      requirement_version_id: string;
+      store_id: string;
+    };
     DraftRequest: {
       entries: {
         [key: string]: string;
@@ -9356,6 +10250,15 @@ export interface components {
       settings: components["schemas"]["ResolvedSettingsView"];
       store_id: string;
       version: number;
+    };
+    ExternalSummaryResponse: {
+      confirmed_at: string;
+      id: string;
+      source_note: string;
+      store_id: string;
+      summary_values: Array<[string, string]>;
+      target_period_end: string;
+      target_period_start: string;
     };
     FacilityLicenseConfirmationRequest: {
       confirmed: boolean;
@@ -9539,6 +10442,26 @@ export interface components {
       as_of: string;
       license_number: string | null;
     };
+    NotificationListResponse: {
+      items: Array<components["schemas"]["NotificationResponse"]>;
+      total: number;
+    };
+    NotificationResponse: {
+      applicable_from?: string | null;
+      applicable_to?: string | null;
+      assessment_id?: string | null;
+      confirmed_at?: string | null;
+      effective_for_billing: boolean;
+      evidence_refs: Array<string>;
+      history: Array<string>;
+      id: string;
+      kind: string;
+      requirement_version_id: string;
+      status: string;
+      store_id: string;
+      submitted_at?: string | null;
+      withdrawn_at?: string | null;
+    };
     NsipsPolicy: "reopen" | "keep_completed";
     "OpeningDayExceptionData-Input": {
       intervals?: Array<components["schemas"]["OpeningIntervalData-Input"]>;
@@ -9672,6 +10595,13 @@ export interface components {
     RecordStoreLocation: {
       data: components["schemas"]["StoreLocationCreateRequest"];
       kind: "location_record";
+    };
+    RegisterExternalSummaryRequest: {
+      source_note: string;
+      store_id: string;
+      summary_values?: Array<[string, number | string]>;
+      target_period_end: string;
+      target_period_start: string;
     };
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
@@ -10210,6 +11140,10 @@ export interface components {
       effective_date?: string | null;
       evidence?: string | null;
       system_input_status: "enabled" | "read_only";
+    };
+    SubmitNotificationRequest: {
+      assessment_id?: string | null;
+      evidence_refs?: Array<string> | null;
     };
     SuspiciousAccessItemView: {
       actor_display_name: string | null;

@@ -224,7 +224,7 @@ sources:
 | 保険・公費指定 | `-` | Concept | `-` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は将来拡張 |
 | 薬局認定 | `-` | Concept | `-` | 薬局の機能・体制を対象にした認定 | 行政許可や行政届出と区別する |
 | 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
-| 施設基準の行政届出 | `FacilityStandardNotification` | Planned | `-` | 施設基準の提出・補正・取下げ等を管理する予定の型 | 提出状態と算定適用を分ける |
+| 施設基準の行政届出 | `-` | Concept | `domain/facility_compliance/standards.py::FacilityStandardNotification` | 提出・補正・取下げ等の手続と確認済み適用期間の管理 | 提出状態と算定適用を分ける |
 
 ## 施設基準・届出
 
@@ -239,6 +239,21 @@ sources:
 | 同一グループ判定ID | `GroupAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 同一グループ判定を一意に識別する ID。 | — |
 | 判定記録 | `GroupAssessmentRecord` | VO | `facility_compliance/history.py` | 追記順に保持する判定レコードの読取表現。 | history.py 内の分類例外 |
 | 調剤時点4点セット | `DispensingPointInTime` | VO | `facility_compliance/history.py` | 調剤実施日時点の開設者・管理薬剤師・保険薬局コード・確認済み施設基準。 | history.py 内の分類例外 |
+| 施設基準要件の版 | `FacilityStandardRequirementVersion` | Entity | `facility_compliance/standards.py` | 制度版・基準コード・適用期間で固定する施設基準要件の版。 | — |
+| 外部実績サマリー | `ExternalPerformanceSummary` | Entity | `facility_compliance/standards.py` | 導入直後・譲受時等の外部集計値と出典・確認時点の固定記録。 | — |
+| 根拠参照スナップショット | `EvidenceReferenceSnapshot` | VO | `facility_compliance/standards.py` | 評価・提出時点で固定する根拠データへの参照。 | 法人間関係の証拠とは別 |
+| 適合性評価 | `ComplianceAssessment` | Entity | `facility_compliance/standards.py` | 要件×店舗×版ごとの適合性評価。根拠不足は判定不能として明示する。 | — |
+| 適合性判定結果 | `ComplianceResult` | VO | `facility_compliance/standards.py` | 充足・不足・判定不能の判定結果。 | — |
+| 届出種別 | `FacilityStandardNotificationKind` | VO | `facility_compliance/standards.py` | 新規・変更・取下げの届出種別。 | — |
+| 届出状態 | `FacilityStandardNotificationStatus` | VO | `facility_compliance/standards.py` | 準備中・提出済み・確認済み・補正中・取下げの確認状態。 | — |
+| 施設基準の行政届出（型） | `FacilityStandardNotification` | Entity | `facility_compliance/standards.py` | 提出時点の根拠を固定し改訂履歴で管理する行政届出。 | 提出状態と算定適用を分ける |
+| 特別調剤基本料区分 | `SpecialDispensingBasicCategory` | VO | `facility_compliance/standards.py` | 令和8年度改定の特別調剤基本料の区分。 | — |
+| 連動対象加算 | `TargetAddOn` | VO | `facility_compliance/standards.py` | 特別調剤基本料と連動する対象加算。 | — |
+| 加算算定判定 | `AddOnBillingDecision` | VO | `facility_compliance/standards.py` | 対象加算の算定可否と適用率の判定結果。 | — |
+| 要件版ID | `FacilityStandardRequirementVersionId` | Identifier | `facility_compliance/identifiers.py` | 施設基準要件の版を一意に識別する ID。 | — |
+| 外部実績サマリーID | `ExternalPerformanceSummaryId` | Identifier | `facility_compliance/identifiers.py` | 施設基準用外部実績サマリーを一意に識別する ID。 | — |
+| 適合性評価ID | `ComplianceAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 店舗ごとの施設基準適合性評価を一意に識別する ID。 | — |
+| 施設基準届出ID | `FacilityStandardNotificationId` | Identifier | `facility_compliance/identifiers.py` | 施設基準の行政届出を一意に識別する ID。 | — |
 
 ## 共有する列挙値
 

@@ -24,6 +24,7 @@ from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
 from app.application.facility_compliance.service import GroupAssessmentService
+from app.application.facility_compliance.standard_service import FacilityStandardService
 from app.application.medication_history.service import MedicationHistoryService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
@@ -70,6 +71,10 @@ from app.infrastructure.persistence.corporate_relation_query import (
 )
 from app.infrastructure.persistence.corporation_query import SqlAlchemyCorporationQueryPort
 from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.persistence.facility_compliance_repository import (
+    SqlAlchemyFacilityComplianceQueryGateway,
+    SqlAlchemyFacilityComplianceUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.facility_license_repository import (
     SqlAlchemyFacilityLicenseQueryGateway,
 )
@@ -106,6 +111,10 @@ from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.corporations import tenant_router as tenant_corporation_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
+from app.presentation.routes.facility_standards import router as facility_standards_router
+from app.presentation.routes.facility_standards import (
+    vendor_router as vendor_facility_standards_router,
+)
 from app.presentation.routes.group_assessments import (
     four_point_tenant_router as tenant_four_point_router,
 )
@@ -260,6 +269,14 @@ def create_app(
                 query_gateway=SqlAlchemyGroupAssessmentQueryGateway(engine),
                 relation_gateway=SqlAlchemyCorporateRelationQueryPort(engine),
                 corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.facility_standard_service = FacilityStandardService(
+                uow_factory=SqlAlchemyFacilityComplianceUnitOfWorkFactory(engine),
+                queries=SqlAlchemyFacilityComplianceQueryGateway(engine),
+                group_queries=SqlAlchemyGroupAssessmentQueryGateway(engine),
+                store_queries=SqlAlchemyStoreQueryGateway(engine),
                 clock=clock,
                 id_generator=id_generator,
             )
@@ -440,6 +457,8 @@ def create_app(
     application.include_router(tenant_group_assessment_router)
     application.include_router(vendor_four_point_router)
     application.include_router(tenant_four_point_router)
+    application.include_router(facility_standards_router)
+    application.include_router(vendor_facility_standards_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)
