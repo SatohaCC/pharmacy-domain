@@ -44,6 +44,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "staff_work_revisions",
         "staff_appointment_revisions",
         "staff_qualification_revisions",
+        "staff_professional_development_revisions",
         "tenant_permission_audit_logs",
         "store_events",
         "store_location_revisions",
@@ -297,6 +298,40 @@ staff_qualification_revisions_table = Table(
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_staff_qualification_revisions", "staff_id", "qualification_id", "recorded_at"),
+)
+
+staff_professional_development_revisions_table = Table(
+    "staff_professional_development_revisions",
+    metadata,
+    Column("record_id", Text, primary_key=True),
+    Column("recorded_at", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("category", Text, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("organizer", Text, nullable=False),
+    Column("occurred_on", Text, nullable=False),
+    Column("valid_from", Text, nullable=False),
+    Column("valid_to", Text, nullable=True),
+    Column("evaluation_framework", Text, nullable=False),
+    Column("evidence_reference", Text, nullable=True),
+    Column("verification_status", Text, nullable=False),
+    Column("verified_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("verified_at", Text, nullable=True),
+    Column("verification_note", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    CheckConstraint("category IN ('certification_renewal', 'training', 'community_activity')"),
+    CheckConstraint("verification_status IN ('unverified', 'verified', 'rejected')"),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    CheckConstraint(
+        "(verification_status != 'verified') OR "
+        "(evidence_reference IS NOT NULL AND verified_by IS NOT NULL AND verified_at IS NOT NULL)"
+    ),
+    Index(
+        "idx_staff_prof_dev_revisions",
+        "staff_id",
+        "record_id",
+        "recorded_at",
+    ),
 )
 
 auth_role_assignments_table = Table(

@@ -49,6 +49,9 @@ function stubFetch(
       searchParams: url.searchParams,
       body,
     };
+    if (req.method === "GET" && req.pathname.endsWith("/professional-development")) {
+      return jsonResponse([]);
+    }
     requests.push(req);
     return handler(req);
   });
@@ -234,22 +237,24 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     });
 
     render(
-      <UserDetailTwoPane
-        mode="corporation_admin"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email="suzuki@example.com"
-        active={true}
-        validUntil="2027-03-31"
-        corporationRole={null}
-        jobTitleName="薬剤師"
-        initialStoreId="store-2"
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        qualifications={[]}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="corporation_admin"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email="suzuki@example.com"
+          active={true}
+          validUntil="2027-03-31"
+          corporationRole={null}
+          jobTitleName="薬剤師"
+          initialStoreId="store-2"
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          qualifications={[]}
+        />
+      </QueryProvider>,
     );
 
     const openQualButtons = screen.getAllByRole("button", { name: "資格・免許タブを開く" });
@@ -584,41 +589,43 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     });
 
     render(
-      <UserDetailTwoPane
-        mode="vendor"
-        corporationId="corp-a"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email="suzuki@example.com"
-        active={true}
-        validUntil="2027-03-31"
-        corporationRole={null}
-        jobTitleName="薬剤師"
-        jobTitles={[
-          {
-            id: "jt-1",
-            name: "薬剤師",
-            system_key: "pharmacist",
-            default_operations: ["medication_history_read"],
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          },
-          {
-            id: "jt-2",
-            name: "事務",
-            system_key: "clerk",
-            default_operations: ["medication_history_read"],
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          },
-        ]}
-        initialStoreId={null}
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        securityOfficer={null}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="vendor"
+          corporationId="corp-a"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email="suzuki@example.com"
+          active={true}
+          validUntil="2027-03-31"
+          corporationRole={null}
+          jobTitleName="薬剤師"
+          jobTitles={[
+            {
+              id: "jt-1",
+              name: "薬剤師",
+              system_key: "pharmacist",
+              default_operations: ["medication_history_read"],
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+            {
+              id: "jt-2",
+              name: "事務",
+              system_key: "clerk",
+              default_operations: ["medication_history_read"],
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+          ]}
+          initialStoreId={null}
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          securityOfficer={null}
+        />
+      </QueryProvider>,
     );
 
     // 1. 基本情報・法人権限タブで職種変更・情報セキュリティ責任者任命
@@ -867,23 +874,25 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     });
 
     render(
-      <UserDetailTwoPane
-        mode="corporation_admin"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email={null}
-        active={true}
-        validUntil={null}
-        corporationRole="admin"
-        jobTitleName="管理栄養士"
-        initialStoreId={null}
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        qualifications={[]}
-        securityOfficer={null}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="corporation_admin"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email={null}
+          active={true}
+          validUntil={null}
+          corporationRole="admin"
+          jobTitleName="管理栄養士"
+          initialStoreId={null}
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          qualifications={[]}
+          securityOfficer={null}
+        />
+      </QueryProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: "資格・免許" }));
@@ -949,23 +958,25 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     ];
 
     const { rerender } = render(
-      <UserDetailTwoPane
-        mode="corporation_admin"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email={null}
-        active={true}
-        validUntil={null}
-        corporationRole="admin"
-        jobTitleName="薬剤師"
-        initialStoreId={null}
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        qualifications={existingQuals}
-        securityOfficer={null}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="corporation_admin"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email={null}
+          active={true}
+          validUntil={null}
+          corporationRole="admin"
+          jobTitleName="薬剤師"
+          initialStoreId={null}
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          qualifications={existingQuals}
+          securityOfficer={null}
+        />
+      </QueryProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: "資格・免許" }));
@@ -983,24 +994,26 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     );
 
     rerender(
-      <UserDetailTwoPane
-        mode="vendor"
-        corporationId="corp-1"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email={null}
-        active={true}
-        validUntil={null}
-        corporationRole="admin"
-        jobTitleName="薬剤師"
-        initialStoreId={null}
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        qualifications={existingQuals}
-        securityOfficer={null}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="vendor"
+          corporationId="corp-1"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email={null}
+          active={true}
+          validUntil={null}
+          corporationRole="admin"
+          jobTitleName="薬剤師"
+          initialStoreId={null}
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          qualifications={existingQuals}
+          securityOfficer={null}
+        />
+      </QueryProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: "訂正" }));
@@ -1018,23 +1031,25 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
     );
 
     rerender(
-      <UserDetailTwoPane
-        mode="corporation_viewer"
-        userId="user-1"
-        staffId="staff-1"
-        fullName="鈴木 花子"
-        loginId="suzuki01"
-        email={null}
-        active={true}
-        validUntil={null}
-        corporationRole="viewer"
-        jobTitleName="薬剤師"
-        initialStoreId={null}
-        targetAccess={sampleAccess}
-        availableStores={sampleStores}
-        qualifications={existingQuals}
-        securityOfficer={null}
-      />,
+      <QueryProvider>
+        <UserDetailTwoPane
+          mode="corporation_viewer"
+          userId="user-1"
+          staffId="staff-1"
+          fullName="鈴木 花子"
+          loginId="suzuki01"
+          email={null}
+          active={true}
+          validUntil={null}
+          corporationRole="viewer"
+          jobTitleName="薬剤師"
+          initialStoreId={null}
+          targetAccess={sampleAccess}
+          availableStores={sampleStores}
+          qualifications={existingQuals}
+          securityOfficer={null}
+        />
+      </QueryProvider>,
     );
 
     expect(screen.queryByRole("button", { name: "資格・免許を登録" })).not.toBeInTheDocument();

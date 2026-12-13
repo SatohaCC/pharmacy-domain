@@ -16,6 +16,7 @@ from app.domain.staff.appointments import StaffAppointment
 from app.domain.staff.attendance import WorkRecord, WorkSpan
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.professional_development import ProfessionalDevelopmentRecord
 from app.domain.staff.qualifications import StaffQualification
 from app.domain.staff.relations import StaffRelation
 from app.domain.staff.statutory_posts import (
@@ -230,3 +231,25 @@ class StaffAttendanceUnitOfWork(StaffRelationsUnitOfWork, Protocol):
 
 
 type StaffAttendanceFactory = Callable[[], StaffAttendanceUnitOfWork]
+
+
+class StaffProfessionalDevelopmentRepository(Protocol):
+    """追記専用の資格更新・研修・地域活動実績の保管先。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[ProfessionalDevelopmentRecord], ...]: ...
+
+    def append(self, item: ProfessionalDevelopmentRecord) -> None: ...
+
+
+class StaffProfessionalDevelopmentUnitOfWork(StaffRelationsUnitOfWork, Protocol):
+    """スタッフ・配属・資格更新・研修・地域活動実績を同一トランザクションで扱う。"""
+
+    @property
+    def professional_development(self) -> StaffProfessionalDevelopmentRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
+
+
+type StaffProfessionalDevelopmentFactory = Callable[[], StaffProfessionalDevelopmentUnitOfWork]

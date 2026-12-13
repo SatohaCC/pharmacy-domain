@@ -48,6 +48,7 @@ import {
   type TenantOperation,
 } from "../api";
 import { formatValidityPeriod } from "./assignmentHistory";
+import { ProfessionalDevelopmentPanel } from "./ProfessionalDevelopmentPanel";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
 import { UserEmploymentContractSection } from "./UserEmploymentContractSection";
 import { UserManagingPharmacistSection } from "./UserManagingPharmacistSection";
@@ -1177,187 +1178,196 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   );
 
   const qualificationsTabContent = (
-    <div {...stylex.props(s.pane)}>
-      <h3 {...stylex.props(s.paneHeading)}>資格・免許</h3>
-      {isStoreAdmin ? (
-        <Alert tone="info">
-          資格・免許の詳細管理は法人管理者またはベンダー権限で参照できます。
-        </Alert>
-      ) : (
-        <>
-          {canManageVendorOrCorp && staffId && (
-            <form onSubmit={handleRegisterQualification} {...stylex.props(s.sectionCard)}>
-              <h4 {...stylex.props(s.sectionHeading)}>資格・免許を登録</h4>
-              <div {...stylex.props(s.formRow)}>
-                <Select
-                  label="資格種別"
-                  items={QUALIFICATION_KIND_OPTIONS}
-                  value={qualKind}
-                  onValueChange={(val) => {
-                    if (typeof val === "string") setQualKind(val);
-                  }}
-                  style={formFieldWidths.compactSelect}
-                />
-                {qualKind === "その他" && (
+    <div {...stylex.props(s.root)}>
+      <div {...stylex.props(s.pane)}>
+        <h3 {...stylex.props(s.paneHeading)}>資格・免許</h3>
+        {isStoreAdmin ? (
+          <Alert tone="info">
+            資格・免許の詳細管理は法人管理者またはベンダー権限で参照できます。
+          </Alert>
+        ) : (
+          <>
+            {canManageVendorOrCorp && staffId && (
+              <form onSubmit={handleRegisterQualification} {...stylex.props(s.sectionCard)}>
+                <h4 {...stylex.props(s.sectionHeading)}>資格・免許を登録</h4>
+                <div {...stylex.props(s.formRow)}>
+                  <Select
+                    label="資格種別"
+                    items={QUALIFICATION_KIND_OPTIONS}
+                    value={qualKind}
+                    onValueChange={(val) => {
+                      if (typeof val === "string") setQualKind(val);
+                    }}
+                    style={formFieldWidths.compactSelect}
+                  />
+                  {qualKind === "その他" && (
+                    <TextField
+                      label="資格名（自由入力）"
+                      value={qualCustomKind}
+                      onValueChange={setQualCustomKind}
+                      style={formFieldWidths.referenceCode}
+                      required
+                    />
+                  )}
                   <TextField
-                    label="資格名（自由入力）"
-                    value={qualCustomKind}
-                    onValueChange={setQualCustomKind}
+                    label="登録番号"
+                    value={qualIdentifier}
+                    onValueChange={setQualIdentifier}
                     style={formFieldWidths.referenceCode}
                     required
                   />
-                )}
-                <TextField
-                  label="登録番号"
-                  value={qualIdentifier}
-                  onValueChange={setQualIdentifier}
-                  style={formFieldWidths.referenceCode}
-                  required
-                />
-                <TextField
-                  label="経験年数"
-                  type="number"
-                  value={qualExpYears}
-                  onValueChange={setQualExpYears}
-                  style={formFieldWidths.twoDigitsNumber}
-                  required
-                />
-              </div>
-              <div {...stylex.props(s.formRow)}>
-                <TextField
-                  label="有効開始日"
-                  type="date"
-                  value={qualValidFrom}
-                  onValueChange={setQualValidFrom}
-                  style={formFieldWidths.date}
-                  required
-                />
-                <TextField
-                  label="有効終了日（任意）"
-                  type="date"
-                  value={qualValidTo}
-                  onValueChange={setQualValidTo}
-                  style={formFieldWidths.date}
-                />
-              </div>
-              <div>
-                <Button type="submit" disabled={isMutating}>
-                  資格・免許を登録
-                </Button>
-              </div>
-            </form>
-          )}
-          {canManageVendorOrCorp && staffId && editingQualId && (
-            <form onSubmit={handleCorrectQualification} {...stylex.props(s.sectionCard)}>
-              <h4 {...stylex.props(s.sectionHeading)}>資格・免許の訂正</h4>
-              <div {...stylex.props(s.formRow)}>
-                <Select
-                  label="訂正後の資格種別"
-                  items={QUALIFICATION_KIND_OPTIONS}
-                  value={editQualKind}
-                  onValueChange={(val) => {
-                    if (typeof val === "string") setEditQualKind(val);
-                  }}
-                  style={formFieldWidths.compactSelect}
-                />
-                {editQualKind === "その他" && (
                   <TextField
-                    label="訂正後の資格名（自由入力）"
-                    value={editQualCustomKind}
-                    onValueChange={setEditQualCustomKind}
+                    label="経験年数"
+                    type="number"
+                    value={qualExpYears}
+                    onValueChange={setQualExpYears}
+                    style={formFieldWidths.twoDigitsNumber}
+                    required
+                  />
+                </div>
+                <div {...stylex.props(s.formRow)}>
+                  <TextField
+                    label="有効開始日"
+                    type="date"
+                    value={qualValidFrom}
+                    onValueChange={setQualValidFrom}
+                    style={formFieldWidths.date}
+                    required
+                  />
+                  <TextField
+                    label="有効終了日（任意）"
+                    type="date"
+                    value={qualValidTo}
+                    onValueChange={setQualValidTo}
+                    style={formFieldWidths.date}
+                  />
+                </div>
+                <div>
+                  <Button type="submit" disabled={isMutating}>
+                    資格・免許を登録
+                  </Button>
+                </div>
+              </form>
+            )}
+            {canManageVendorOrCorp && staffId && editingQualId && (
+              <form onSubmit={handleCorrectQualification} {...stylex.props(s.sectionCard)}>
+                <h4 {...stylex.props(s.sectionHeading)}>資格・免許の訂正</h4>
+                <div {...stylex.props(s.formRow)}>
+                  <Select
+                    label="訂正後の資格種別"
+                    items={QUALIFICATION_KIND_OPTIONS}
+                    value={editQualKind}
+                    onValueChange={(val) => {
+                      if (typeof val === "string") setEditQualKind(val);
+                    }}
+                    style={formFieldWidths.compactSelect}
+                  />
+                  {editQualKind === "その他" && (
+                    <TextField
+                      label="訂正後の資格名（自由入力）"
+                      value={editQualCustomKind}
+                      onValueChange={setEditQualCustomKind}
+                      style={formFieldWidths.referenceCode}
+                      required
+                    />
+                  )}
+                  <TextField
+                    label="訂正後の登録番号"
+                    value={editQualIdentifier}
+                    onValueChange={setEditQualIdentifier}
                     style={formFieldWidths.referenceCode}
                     required
                   />
-                )}
-                <TextField
-                  label="訂正後の登録番号"
-                  value={editQualIdentifier}
-                  onValueChange={setEditQualIdentifier}
-                  style={formFieldWidths.referenceCode}
-                  required
-                />
-                <TextField
-                  label="訂正後の経験年数"
-                  type="number"
-                  value={editQualExpYears}
-                  onValueChange={setEditQualExpYears}
-                  style={formFieldWidths.twoDigitsNumber}
-                  required
-                />
-              </div>
-              <div {...stylex.props(s.formRow)}>
-                <TextField
-                  label="訂正後の有効開始日"
-                  type="date"
-                  value={editQualValidFrom}
-                  onValueChange={setEditQualValidFrom}
-                  style={formFieldWidths.date}
-                  required
-                />
-                <TextField
-                  label="訂正後の有効終了日（任意）"
-                  type="date"
-                  value={editQualValidTo}
-                  onValueChange={setEditQualValidTo}
-                  style={formFieldWidths.date}
-                />
-              </div>
-              <div {...stylex.props(s.formRow)}>
-                <Button type="submit" disabled={isMutating}>
-                  訂正を保存
-                </Button>
-                <Button
-                  type="button"
-                  variant="outlined"
-                  disabled={isMutating}
-                  onClick={() => setEditingQualId(null)}
-                >
-                  キャンセル
-                </Button>
-              </div>
-            </form>
-          )}
-          {qualifications.length === 0 ? (
-            <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
-          ) : (
-            <table {...stylex.props(s.table)}>
-              <thead>
-                <tr>
-                  <th {...stylex.props(s.th)}>種別</th>
-                  <th {...stylex.props(s.th)}>登録番号</th>
-                  <th {...stylex.props(s.th)}>経験年数</th>
-                  <th {...stylex.props(s.th)}>有効期間</th>
-                  {canManageVendorOrCorp && staffId && <th {...stylex.props(s.th)}>操作</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {qualifications.map((q) => (
-                  <tr key={q.id}>
-                    <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
-                    <td {...stylex.props(s.td)}>{q.identifier}</td>
-                    <td {...stylex.props(s.td)}>{q.experience_years}年</td>
-                    <td {...stylex.props(s.td)}>
-                      {q.valid_from} ～ {q.valid_to ?? "無期限"}
-                    </td>
-                    {canManageVendorOrCorp && staffId && (
-                      <td {...stylex.props(s.td)}>
-                        <Button
-                          type="button"
-                          variant="outlined"
-                          size="sm"
-                          disabled={isMutating}
-                          onClick={() => openEditQualification(q)}
-                        >
-                          訂正
-                        </Button>
-                      </td>
-                    )}
+                  <TextField
+                    label="訂正後の経験年数"
+                    type="number"
+                    value={editQualExpYears}
+                    onValueChange={setEditQualExpYears}
+                    style={formFieldWidths.twoDigitsNumber}
+                    required
+                  />
+                </div>
+                <div {...stylex.props(s.formRow)}>
+                  <TextField
+                    label="訂正後の有効開始日"
+                    type="date"
+                    value={editQualValidFrom}
+                    onValueChange={setEditQualValidFrom}
+                    style={formFieldWidths.date}
+                    required
+                  />
+                  <TextField
+                    label="訂正後の有効終了日（任意）"
+                    type="date"
+                    value={editQualValidTo}
+                    onValueChange={setEditQualValidTo}
+                    style={formFieldWidths.date}
+                  />
+                </div>
+                <div {...stylex.props(s.formRow)}>
+                  <Button type="submit" disabled={isMutating}>
+                    訂正を保存
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    disabled={isMutating}
+                    onClick={() => setEditingQualId(null)}
+                  >
+                    キャンセル
+                  </Button>
+                </div>
+              </form>
+            )}
+            {qualifications.length === 0 ? (
+              <div {...stylex.props(s.emptyState)}>登録済みの資格・免許はありません。</div>
+            ) : (
+              <table {...stylex.props(s.table)}>
+                <thead>
+                  <tr>
+                    <th {...stylex.props(s.th)}>種別</th>
+                    <th {...stylex.props(s.th)}>登録番号</th>
+                    <th {...stylex.props(s.th)}>経験年数</th>
+                    <th {...stylex.props(s.th)}>有効期間</th>
+                    {canManageVendorOrCorp && staffId && <th {...stylex.props(s.th)}>操作</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
+                </thead>
+                <tbody>
+                  {qualifications.map((q) => (
+                    <tr key={q.id}>
+                      <td {...stylex.props(s.td)}>{formatQualificationKind(q.kind)}</td>
+                      <td {...stylex.props(s.td)}>{q.identifier}</td>
+                      <td {...stylex.props(s.td)}>{q.experience_years}年</td>
+                      <td {...stylex.props(s.td)}>
+                        {q.valid_from} ～ {q.valid_to ?? "無期限"}
+                      </td>
+                      {canManageVendorOrCorp && staffId && (
+                        <td {...stylex.props(s.td)}>
+                          <Button
+                            type="button"
+                            variant="outlined"
+                            size="sm"
+                            disabled={isMutating}
+                            onClick={() => openEditQualification(q)}
+                          >
+                            訂正
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+      {staffId && (
+        <ProfessionalDevelopmentPanel
+          mode={mode === "corporation_viewer" ? "readonly" : "staff_manage"}
+          staffId={staffId}
+          corporationId={mode === "vendor" ? corporationId : undefined}
+        />
       )}
     </div>
   );

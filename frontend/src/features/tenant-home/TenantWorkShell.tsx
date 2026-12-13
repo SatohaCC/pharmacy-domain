@@ -41,6 +41,9 @@ export function TenantWorkShell({
               店舗一覧へ
             </Link>
           )}
+          <Link href="/tenant/professional-development" {...stylex.props(s.navLink)}>
+            研修・資格実績
+          </Link>
           {managementHref && (
             <Link href={managementHref} {...stylex.props(s.navLink)}>
               管理画面へ切替
