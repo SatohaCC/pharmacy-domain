@@ -58,7 +58,7 @@ TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
 CELL_SEPARATOR = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 IMPLEMENTED_CATEGORIES = frozenset(STANDARD_MODULES.values())
-SYMBOL = r"[A-Za-z][A-Za-z0-9_]*"
+SYMBOL = r"[A-Za-z_][A-Za-z0-9_]*"
 CODE_REF = re.compile(
     rf"((?:domain|application)/(?:{SYMBOL}/)+{SYMBOL}\.py)::({SYMBOL}(?:\.{SYMBOL})?)"
 )

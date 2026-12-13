@@ -154,6 +154,22 @@ def test_checks_referenced_business_terms_and_concept_members(repo: Path) -> Non
     assert "業務語「未登録語」が用語集にありません" in result.stderr
 
 
+@pytest.mark.parametrize("member", ["_validate_owner", "__post_init__"])
+def test_accepts_declared_members_with_leading_underscores(repo: Path, member: str) -> None:
+    glossary = repo / "docs/pharmacy/01-organization/glossary.md"
+    glossary.write_text(
+        glossary.read_text(encoding="utf-8").replace(
+            "Concept | `-`", f"Concept | `domain/store/entities.py::Store.{member}`"
+        ),
+        encoding="utf-8",
+    )
+    file = repo / "backend/app/domain/store/entities.py"
+    with file.open("a", encoding="utf-8") as code:
+        code.write(f"    def {member}(self): ...\n")
+
+    assert verify(repo).returncode == 0
+
+
 @pytest.mark.parametrize(
     "member", ['PAUSED = "paused"', 'PAUSED: str = "paused"', '_PAUSED = "paused"']
 )
