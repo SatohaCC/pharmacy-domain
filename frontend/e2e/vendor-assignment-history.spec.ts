@@ -69,6 +69,11 @@ async function seedStaff(
   return { id: id as string, userId: userId as string, storeIds };
 }
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/03-staff/assign-staff-to-store.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/update-and-end-store-assignment.md
+ */
 test("TC-10・TC-11: ベンダーが配属履歴を管理し、法人を切り替えて別の履歴を閲覧できる", async ({
   page,
 }) => {

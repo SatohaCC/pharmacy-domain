@@ -9,6 +9,13 @@ import {
   runBootstrapCli,
 } from "./helpers/auth-e2e";
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/register-corporation.md
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/update-corporation.md
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/start-corporation-usage.md
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-vendor-users.md
+ */
 test("コンソール初期管理者発行 → Webログイン → 企業登録・編集 → ベンダー社員発行 → 社員ログインと企業登録ができる", async ({
   page,
 }) => {

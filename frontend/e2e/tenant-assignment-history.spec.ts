@@ -18,6 +18,11 @@ function addDays(dateStr: string, days: number): string {
  * 再読込後の履歴・現在配属・権限と就任の不変を確認する。
  * 店舗の所属期間は作成日から始まるため、日付は実行日の前後で構成する。
  */
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/03-staff/assign-staff-to-store.md
+ * - docs/pharmacy/01-organization/use-cases/03-staff/update-and-end-store-assignment.md
+ */
 test("法人管理者が配属履歴タブで登録・訂正・終了・異動・取消を行える", async ({ page }) => {
   const tenant = seedIsolatedTenantAdmin("corp-assign-history");
   const request = page.request;

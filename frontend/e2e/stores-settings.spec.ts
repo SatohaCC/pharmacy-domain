@@ -2,6 +2,13 @@ import crypto from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, CSRF_HEADERS } from "./helpers/auth-e2e";
 
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/02-store/manage-store-operations.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/register-and-update-facility-license.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/manage-insurance-designation.md
+ * - docs/pharmacy/01-organization/use-cases/02-store/rename-store.md
+ */
 test("店舗の詳細設定を保存し、証明書確認後の基準日スナップショットを表示する", async ({ page }) => {
   test.setTimeout(60_000);
   const tag = crypto.randomBytes(2).toString("hex");
