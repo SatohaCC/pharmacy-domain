@@ -181,12 +181,13 @@ sources:
 | テナント | `-` | Concept | `domain/auth/identifiers.py::TenantId` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
 | 屋号 | `-` | Concept | `application/store/brand_commands.py::StoreBrandCommandService.register_brand` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
 | 薬局名 | `-` | Concept | `application/store/contracts.py::format_pharmacy_name` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
-| 法人所属（所属契約） | `-` | Concept | `-` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
-| 店舗配属 | `-` | Concept | `-` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
+| 法人所属（所属契約） | `-` | Concept | `domain/staff/relations.py::StaffRelation` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
+| 店舗配属 | `-` | Concept | `domain/staff/relations.py::StaffRelation.store_id` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
 | 利用可能店舗 | `-` | Concept | `application/tenant_access/service.py::TenantAccessService.list_accessible_stores` | アカウントに利用権限があり、営業状態や閲覧オプション等の利用条件を満たす店舗 | 参照と編集の可否は操作権限で判定する |
-| 店舗在籍期間 | `-` | Concept | `-` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
-| 法定・責任者ポスト就任 | `-` | Concept | `-` | 管理薬剤師就任とその他の責任者ポスト就任の総称 | システム上の認可区分とは別 |
+| 店舗在籍期間 | `-` | Concept | `domain/staff/appointments.py::StaffAppointment.tenure` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
+| 法定・責任者ポスト就任 | `-` | Concept | `呼称` | 管理薬剤師就任とその他の責任者ポスト就任の総称 | システム上の認可区分とは別 |
 | 適用期間 | `-` | Concept | `-` | 日単位の業務上の効力を表す半開区間 `[valid_from, valid_to)` | 切替日から新しい記録が適用される |
+| アカウント利用終了日 | `-` | Concept | `domain/auth/entities.py::User.valid_until` | アカウントを利用できる最終日。 | 指定した暦日の終わりまで利用可能。 |
 | 有効期限・利用終了日 | `-` | Concept | `-` | `expires_on` や `valid_until` で指定する暦日の終わりまで有効 | 期限当日を含む。半開区間の終了日と区別する |
 | 行政許可・免許 | `-` | Concept | `domain/store/history.py::FacilityLicense` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
 | 保険・公費指定 | `-` | Concept | `-` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は将来拡張 |
