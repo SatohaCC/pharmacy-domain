@@ -2,7 +2,13 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Protocol
+from typing import Literal, Protocol
+
+SuccessionKindLiteral = Literal["business_transfer", "absorption_merger", "incorporation"]
+SuccessionContinuityLiteral = Literal["continue_existing", "issue_new"]
+SuccessionStatusLiteral = Literal["draft", "approved", "executed"]
+SuccessionRecordTypeLiteral = Literal["dispensing", "billing"]
+SuccessionConsentLiteral = Literal["patient_consent", "joint_use"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,3 +283,158 @@ class CorporateRelationQueryPort(Protocol):
     def list_revisions(self, relation_id: str) -> tuple[CorporateRelationRevisionItem, ...]:
         """指定の関係の改訂を記録日時順に返す。"""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class InitiateSuccessionInput:
+    """データ承継の下書き作成入力。"""
+
+    kind: SuccessionKindLiteral
+    source_corporation_id: str
+    target_corporation_id: str
+    migration_date: date
+    store_id_continuity: SuccessionContinuityLiteral
+    store_ids: tuple[str, ...]
+    record_types: tuple[str, ...]
+    consent_policy: SuccessionConsentLiteral
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ApproveSuccessionInput:
+    """データ承継の承認入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExecuteSuccessionInput:
+    """データ承継の実行入力。"""
+
+    idempotency_key: str
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SuccessionItem:
+    """データ承継の公開読取結果。"""
+
+    id: str
+    kind: SuccessionKindLiteral
+    source_corporation_id: str
+    target_corporation_id: str
+    migration_date: date
+    store_id_continuity: SuccessionContinuityLiteral
+    store_ids: tuple[str, ...]
+    record_types: tuple[str, ...]
+    consent_policy: SuccessionConsentLiteral
+    status: SuccessionStatusLiteral
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    executed_at: datetime | None = None
+    idempotency_key: str | None = None
+    copied_store_ids: tuple[str, ...] = ()
+    pending_store_ids: tuple[str, ...] = ()
+    id_mapping: tuple[tuple[str, str], ...] = ()
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListSuccessionsQuery:
+    """承継履歴の絞込条件。"""
+
+    corporation_id: str | None = None
+    status: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordSuccessionCopyInput:
+    """店舗単位のコピー結果の記録入力。"""
+
+    source_store_id: str
+    target_store_id: str
+
+
+class DataSuccessionCommandPort(Protocol):
+    """データ承継の作成・承認・実行・店舗コピー記録を実行する。"""
+
+    def initiate_succession(
+        self,
+        data: InitiateSuccessionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> SuccessionItem: ...
+
+    def approve_succession(
+        self,
+        succession_id: str,
+        data: ApproveSuccessionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> SuccessionItem: ...
+
+    def execute_succession(
+        self,
+        succession_id: str,
+        data: ExecuteSuccessionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> SuccessionItem: ...
+
+    def record_store_copy(
+        self,
+        succession_id: str,
+        data: RecordSuccessionCopyInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> SuccessionItem: ...
+
+    def merge_corporation(
+        self,
+        corporation_id: str,
+        data: ChangeCorporationStatusInput,
+        *,
+        actor_user_id: str,
+    ) -> CorporationItem: ...
+
+
+class DataSuccessionQueryPort(Protocol):
+    """データ承継の参照・遡及可否判定を実行する。"""
+
+    def get_succession(
+        self,
+        succession_id: str,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> SuccessionItem: ...
+
+    def list_successions(
+        self,
+        query: ListSuccessionsQuery,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> tuple[SuccessionItem, ...]: ...
+
+    def check_retroactive_modification(
+        self,
+        succession_id: str,
+        *,
+        record_date: date,
+        confirmed: bool,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> bool: ...

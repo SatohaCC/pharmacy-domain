@@ -7,13 +7,20 @@ from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
     DuplicateCorporateRelationError,
+    DuplicateSuccessionCopyError,
     EmptyCorporationUpdateError,
     InvalidCorporationTransitionError,
     InvalidCorporationUpdateError,
+    InvalidSuccessionTransitionError,
     MultipleCorporateParentsError,
+    RetroactiveModificationError,
     SelfCorporateRelationError,
 )
-from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
+from app.domain.corporate.identifiers import (
+    CorporateRelationId,
+    CorporationId,
+    DataSuccessionId,
+)
 from app.domain.corporate.primitives import (
     CorporateAddress,
     CorporateNumber,
@@ -22,6 +29,17 @@ from app.domain.corporate.primitives import (
 )
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
 from app.domain.corporate.services import validate_corporate_relation
+from app.domain.corporate.succession import (
+    ConsentPolicy,
+    DataSuccession,
+    StoreIdContinuity,
+    SuccessionIdempotencyKey,
+    SuccessionKind,
+    SuccessionRecordType,
+    SuccessionScope,
+    SuccessionStatus,
+    guard_no_retroactive_modification,
+)
 from app.domain.corporate.value_objects import (
     CorporateRelationRevision,
     CorporateRelationType,
@@ -52,6 +70,19 @@ __all__ = [
     "CorporationNotFoundError",
     "CorporationRepository",
     "CorporationRevision",
+    "ConsentPolicy",
+    "DataSuccession",
+    "DataSuccessionId",
+    "DuplicateSuccessionCopyError",
+    "InvalidSuccessionTransitionError",
+    "RetroactiveModificationError",
+    "StoreIdContinuity",
+    "SuccessionIdempotencyKey",
+    "SuccessionKind",
+    "SuccessionRecordType",
+    "SuccessionScope",
+    "SuccessionStatus",
+    "guard_no_retroactive_modification",
     "CorporationSnapshot",
     "CorporationStatus",
     "CorporationUsageStatus",

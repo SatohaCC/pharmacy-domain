@@ -23,6 +23,7 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.corporate.succession_service import DataSuccessionService
 from app.application.facility_compliance.service import GroupAssessmentService
 from app.application.facility_compliance.standard_service import FacilityStandardService
 from app.application.medication_history.service import MedicationHistoryService
@@ -70,6 +71,10 @@ from app.infrastructure.persistence.corporate_relation_query import (
     SqlAlchemyCorporateRelationQueryPort,
 )
 from app.infrastructure.persistence.corporation_query import SqlAlchemyCorporationQueryPort
+from app.infrastructure.persistence.data_succession_repository import (
+    SqlAlchemyDataSuccessionQueryGateway,
+    SqlAlchemyDataSuccessionUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.persistence.facility_compliance_repository import (
     SqlAlchemyFacilityComplianceQueryGateway,
@@ -110,6 +115,12 @@ from app.presentation.routes import corporations_router, health_router
 from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.corporations import tenant_router as tenant_corporation_router
+from app.presentation.routes.data_successions import (
+    tenant_router as tenant_data_succession_router,
+)
+from app.presentation.routes.data_successions import (
+    vendor_router as vendor_data_succession_router,
+)
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
 from app.presentation.routes.facility_standards import router as facility_standards_router
 from app.presentation.routes.facility_standards import (
@@ -263,6 +274,13 @@ def create_app(
             )
             application.state.corporate_relation_queries = CorporateRelationQueryService(
                 SqlAlchemyCorporateRelationQueryPort(engine),
+            )
+            application.state.data_succession_service = DataSuccessionService(
+                uow_factory=SqlAlchemyDataSuccessionUnitOfWorkFactory(engine),
+                query_gateway=SqlAlchemyDataSuccessionQueryGateway(engine),
+                corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
+                clock=clock,
+                id_generator=id_generator,
             )
             application.state.group_assessment_service = GroupAssessmentService(
                 uow_factory=SqlAlchemyGroupAssessmentUnitOfWorkFactory(engine),
@@ -453,6 +471,8 @@ def create_app(
     application.include_router(corporations_router)
     application.include_router(tenant_corporation_router)
     application.include_router(corporate_relations_router)
+    application.include_router(vendor_data_succession_router)
+    application.include_router(tenant_data_succession_router)
     application.include_router(vendor_group_assessment_router)
     application.include_router(tenant_group_assessment_router)
     application.include_router(vendor_four_point_router)

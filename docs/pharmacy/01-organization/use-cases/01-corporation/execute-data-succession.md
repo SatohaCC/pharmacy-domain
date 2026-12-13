@@ -2,8 +2,12 @@
 type: UseCase
 title: 譲渡・合併に伴うデータ承継を実行する
 description: 譲渡・合併に伴うデータ承継を実行するための操作と受入条件を定める。
-status: draft
+status: stable
 sources:
+  - resource: ../../corporate.md
+    title: 法人モデル
+  - resource: ../../store.md
+    title: 店舗モデル
   - resource: ../../organization-contracts.md
     title: 関連する組織仕様
 ---

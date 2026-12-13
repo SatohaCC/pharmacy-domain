@@ -1,7 +1,7 @@
 # ドキュメントと実装のギャップ確認・判断シート（法人・店舗・ユーザー）
 
 - **確認日**: 2026-12-06
-- **最終更新日**: 2026-12-08（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除し、未解決の 6 項目のみを残置）
+- **最終更新日**: 2026-12-14（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目を整理、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除、[#485](https://github.com/SatohaCC/pharmacy-domain/issues/485) で X-05 を実装済みに更新）
 - **対象ドキュメント**: `docs/pharmacy/01-organization/` 配下（`README.md`, `organization.md`, `organization-contracts.md`, `cross-cutting-issues.md`, `corporate.md`, `store.md`, `staff.md`, `tenant-access.md`, `vendor-auth.md`, `diagram.html`）
 - **対象実装**: `backend/app/`（ドメイン・アプリケーション・インフラ・プレゼンテーション）および `frontend/src/`（画面・APIクライアント・フォーム）
 - **対象スコープ**: 法人（法人間関係含む）、店舗（物理拠点・屋号・営業日時・許認可・保険指定含む）、ユーザー（スタッフ・勤務・FTE・資格・管理薬剤師・法定ポスト・認証・RBAC／4層権限・画面導線）
@@ -27,13 +27,14 @@
 
 ---
 
-## 全体サマリ（未解決 4 項目）
+## 全体サマリ（未解決 3 項目）
 
 | 区分 | 高 | 中 | 低 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
 | `矛盾` | 0 | 0 | 0 | 0 |
 | `実装先行` | 0 | 0 | 0 | 0 |
-| `未実装` | 2 | 2 | 0 | 4 |
+| `実装済み` | 1 | 0 | 0 | 1 |
+| `未実装` | 1 | 2 | 0 | 3 |
 | `ドキュメント間不整合` | 0 | 0 | 0 | 0 |
 | **合計** | **2** | **2** | **0** | **4** |
 
@@ -49,7 +50,7 @@
 | ID | 領域 | 区分 | 重要度 | 概要 |
 | --- | --- | --- | --- | --- |
 | [X-04](#x-04-報酬上の同一グループ判定groupassessment調剤実施日4点セット復元) | 横断 | `実装済み` | 高 | 報酬上の同一グループ判定（`GroupAssessment`）・調剤実施日4点セット復元 |
-| [X-05](#x-05-maデータ承継datasuccessionシステム移行日店舗id継続判断記録) | 横断 | `未実装` | 高 | M&A・データ承継（`DataSuccession`）・システム移行日・店舗ID継続判断・合併連動 |
+| [X-05](#x-05-maデータ承継datasuccessionシステム移行日店舗id継続判断記録) | 横断 | `実装済み` | 高 | M&A・データ承継（`DataSuccession`）・システム移行日・店舗ID継続判断・合併連動 |
 | [A-05](#a-05-ログイン後の最終利用店舗への復帰) | 認証/アクセス | `実装済み` | 中 | ユーザーごとの最終利用店舗の記録と、次回ログイン時の復帰 |
 | [A-12](#a-12-医療情報安全管理ガイドライン第70版関連の包括監査運用統制) | 認証/アクセス | `未実装` | 高 | 医療情報安全管理ガイドライン（第7.0版）関連の包括監査・不審アクセス検知・代行入力・保守等 |
 | [A-14](#a-14-薬歴の拡張仕様追記訂正nsips再完了関連引継ぎおよび薬歴業務-ui) | 認証/アクセス | `未実装` | 中 | 薬歴の拡張仕様（追記/訂正・NSIPS再完了・関連・引継ぎ）および薬歴業務 Frontend UI |
@@ -74,16 +75,17 @@
 
 ### X-05. M&A・データ承継（`DataSuccession`）・システム移行日・店舗ID継続判断記録
 
-- **区分**: `未実装` ｜ **重要度**: 高
+- **区分**: `実装済み` ｜ **重要度**: 高
 - **Docs 側の記述**:
   - [corporate.md](corporate.md#L26,L40) / [store.md](store.md#L48,L72,L78) / [organization.md](organization.md#L28-L29) / [organization-contracts.md](organization-contracts.md#L30,L44) / [cross-cutting-issues.md](cross-cutting-issues.md#L17,L21,L44-L59) / [tenant-access.md](tenant-access.md#L39,L74-L81): 吸収合併・事業譲渡・法人成り時の `DataSuccession`（データ承継・承認・部分承継・閲覧範囲）、システム移行日・店舗ID継続判断の記録、譲渡前実績の遡及修正禁止、合併時の関連領域連動を定義。
 - **実装側の事実**:
-  - **Backend / Frontend**: `DataSuccession` モデル・テーブル・API・UI は未存在。`stores` / `store_events` にもシステム移行日や店舗ID継続判断の記録項目はない。また `POST /api/corporations/{id}/merge`（`backend/app/application/corporate/commands.py:294-353`）は消滅法人の状態変更と `corporation_history` 追記のみで、`CorporateRelation` の終了や店舗所属法人の切替連動は行わない。
+  - **Backend**: `backend/app/domain/corporate/succession.py` に `DataSuccession` 集約（下書き・承認・実行、冪等キー再試行・部分失敗再開・重複コピー禁止、遡及修正ガード）を実装。`backend/app/application/corporate/succession_service.py` が認可境界（ベンダー管理者・当事者法人管理者）と包括監査ログ（#470）を担う。`0047_data_successions`（`data_successions`・`succession_store_scopes`・`succession_idempotency`・`succession_store_copies`・`data_succession_revisions`）と vendor/tenant API（`/api/vendor/data-successions`・`/api/tenant/data-successions`）を実装。`POST /api/corporations/{id}/merge` は消滅法人の状態変更に加え、`CorporateRelation` 終了・店舗所属法人切替・連動トリガ監査（#480 再評価要否含む）を実行する。消滅法人レコードは削除しない。
+  - **Frontend**: 対象・件数確認→承認→実行→照合の画面（`frontend/src/features/data-successions/`、vendor / tenant ページ）と Vitest 単体テスト、Playwright E2E（`frontend/e2e/data-successions.spec.ts`、AC-01/AC-02）を実装。
 - **論点 / 想定される選択肢**:
   - M&A・データ承継を後続フェーズ（別 Issue）として切り出すか、少なくとも合併時の `CorporateRelation`／店舗チェックや警告等を先に実装するか。
 - **▶ 判断・修正方針（記入欄）**:
-  - 方針: `[ ] 実装をDocsに合わせる` / `[ ] Docsを実装に合わせる` / `[ ] 両方修正` / `[x] 別Issue化・保留` / `[ ] 対応不要`
-  - メモ: 後続フェーズ（M&A・データ承継実装時に別 Issue で対応）。
+  - 方針: `[x] 実装をDocsに合わせる` / `[ ] Docsを実装に合わせる` / `[ ] 両方修正` / `[ ] 別Issue化・保留` / `[ ] 対応不要`
+  - メモ: #485 で実装済み。`execute-data-succession.md` は `status: stable` に昇格。
 
 ---
 

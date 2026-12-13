@@ -11,6 +11,7 @@ from sqlalchemy import Engine, text
 
 from app.application.auth.contracts import AuthPrincipal
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.database import create_app_engine
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
 from app.presentation.dependencies import get_current_auth_principal
 from tests.sqlite_template import prepare_head_sqlite_db
@@ -33,6 +34,21 @@ def _vendor_principal() -> AuthPrincipal:
 def client(tmp_path: Path) -> Iterator[TestClient]:
     db_path = tmp_path / "history.sqlite3"
     prepare_head_sqlite_db(db_path)
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT OR IGNORE INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, "
+                    "status, password_hash, created_at, updated_at, token_version) "
+                    "VALUES ('vendor-admin-1', 'admin@vendor.example.com', NULL, "
+                    "'システム管理者', 'vendor', NULL, 'active', 'x', "
+                    "'2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00', 0)"
+                )
+            )
+    finally:
+        engine.dispose()
     app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
     with TestClient(app, headers={"X-Requested-With": "XMLHttpRequest"}) as client:

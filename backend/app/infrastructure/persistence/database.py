@@ -58,6 +58,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "group_assessment_targets",
         "group_assessment_members",
         "group_assessment_evidences",
+        "data_succession_revisions",
+        "succession_store_scopes",
+        "succession_idempotency",
+        "succession_store_copies",
         "facility_standard_requirement_versions",
         "facility_standard_external_summaries",
         "facility_compliance_assessments",
@@ -1095,6 +1099,90 @@ group_assessment_evidences_table = Table(
     CheckConstraint("source_corporation_id <> target_corporation_id"),
     CheckConstraint("relation_type IN ('parent_child', 'affiliate', 'fc_vc')"),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+)
+
+
+data_successions_table = Table(
+    "data_successions",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("source_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("target_corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("migration_date", Date, nullable=False),
+    Column("store_id_continuity", Text, nullable=False),
+    Column("consent_policy", Text, nullable=False),
+    Column("record_types", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("approved_by", Text, nullable=True),
+    Column("approved_at", Text, nullable=True),
+    Column("executed_at", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint("source_corporation_id <> target_corporation_id"),
+    CheckConstraint("kind IN ('business_transfer', 'absorption_merger', 'incorporation')"),
+    CheckConstraint("store_id_continuity IN ('continue_existing', 'issue_new')"),
+    CheckConstraint("consent_policy IN ('patient_consent', 'joint_use')"),
+    CheckConstraint("status IN ('draft', 'approved', 'executed')"),
+    CheckConstraint(
+        "(status = 'draft' AND approved_by IS NULL AND approved_at IS NULL "
+        "AND executed_at IS NULL) OR "
+        "(status = 'approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL "
+        "AND executed_at IS NULL) OR "
+        "(status = 'executed' AND approved_by IS NOT NULL AND approved_at IS NOT NULL "
+        "AND executed_at IS NOT NULL AND idempotency_key IS NOT NULL)"
+    ),
+    Index("idx_data_successions_source", "source_corporation_id", "id"),
+    Index("idx_data_successions_target", "target_corporation_id", "id"),
+    Index("idx_data_successions_status", "status", "id"),
+)
+
+succession_store_scopes_table = Table(
+    "succession_store_scopes",
+    metadata,
+    Column("succession_id", Text, ForeignKey("data_successions.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    sa.PrimaryKeyConstraint("succession_id", "store_id"),
+    Index("idx_succession_scopes_store", "store_id", "succession_id"),
+)
+
+succession_idempotency_table = Table(
+    "succession_idempotency",
+    metadata,
+    Column("idempotency_key", Text, primary_key=True, nullable=False),
+    Column("succession_id", Text, ForeignKey("data_successions.id"), nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+
+succession_store_copies_table = Table(
+    "succession_store_copies",
+    metadata,
+    Column("succession_id", Text, ForeignKey("data_successions.id"), nullable=False),
+    Column("source_store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("target_store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    sa.PrimaryKeyConstraint("succession_id", "source_store_id"),
+    Index("idx_succession_copies_target", "succession_id", "target_store_id", unique=True),
+)
+
+data_succession_revisions_table = Table(
+    "data_succession_revisions",
+    metadata,
+    Column("succession_id", Text, ForeignKey("data_successions.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("approved_by", Text, nullable=True),
+    Column("approved_at", Text, nullable=True),
+    Column("executed_at", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    sa.PrimaryKeyConstraint("succession_id", "recorded_at"),
+    CheckConstraint("status IN ('draft', 'approved', 'executed')"),
+    Index("idx_data_succession_revisions_lookup", "succession_id", "recorded_at"),
 )
 
 

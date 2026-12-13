@@ -132,3 +132,45 @@ class CorporateRelationCycleError(DomainConflictError):
 
     def __init__(self) -> None:
         super().__init__("指定された期間に親子関係が循環します。")
+
+
+class DuplicateSuccessionCopyError(DomainValidationError):
+    """承認範囲外または重複する店舗コピーを表す例外。"""
+
+    default_code: ClassVar[str] = "DUPLICATE_SUCCESSION_COPY"
+
+    def __init__(
+        self,
+        message: str = "承認範囲外または重複する店舗コピーは実行できません。",
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
+class InvalidSuccessionTransitionError(DomainValidationError):
+    """許可されない承継状態遷移を表す例外。"""
+
+    default_code: ClassVar[str] = "INVALID_DATA_SUCCESSION_TRANSITION"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
+class RetroactiveModificationError(DomainValidationError):
+    """譲渡前の確定済み実績の遡及修正を表す例外。"""
+
+    default_code: ClassVar[str] = "RETROACTIVE_MODIFICATION_PROHIBITED"
+
+    def __init__(
+        self,
+        message: str = "譲渡前の確定済み実績は変更できません。",
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
