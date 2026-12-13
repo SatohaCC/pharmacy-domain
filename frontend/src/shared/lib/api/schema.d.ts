@@ -3596,6 +3596,83 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/group-assessments": {
+    get: {
+      parameters: {
+        query: {
+          basis_date?: string | null;
+          regime_version?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["GroupAssessmentConfirmRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/group-assessments/{assessment_id}": {
+    get: {
+      parameters: {
+        path: {
+          assessment_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/me/professional-development": {
     get: {
       parameters: {
@@ -5743,6 +5820,36 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/stores/{store_id}/dispensing-point": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["FourPointSetResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/full-time-equivalents": {
     post: {
       parameters: {
@@ -7588,6 +7695,114 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/group-assessments": {
+    get: {
+      parameters: {
+        query: {
+          basis_date?: string | null;
+          corporation_id?: string | null;
+          regime_version?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["GroupAssessmentConfirmRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/group-assessments/{assessment_id}": {
+    get: {
+      parameters: {
+        path: {
+          assessment_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["GroupAssessmentResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/stores/{store_id}/dispensing-point": {
+    get: {
+      parameters: {
+        query: {
+          as_of: string;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["FourPointSetResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/tenant-users": {
     get: {
       parameters: {
@@ -8469,6 +8684,40 @@ export interface components {
       valid_from: string;
       valid_to?: string | null;
     };
+    FourPointSetResponse: {
+      as_of: string;
+      confirmed_facility_standards: Array<string>;
+      insurance_pharmacy_code?: string | null;
+      managing_pharmacist_name?: string | null;
+      managing_pharmacist_staff_id?: string | null;
+      opener_corporation_id: string;
+      opener_corporation_name: string;
+      recorded_as_of?: string | null;
+      store_id: string;
+    };
+    GroupAssessmentConfirmRequest: {
+      basis_date: string;
+      evidence: string;
+      regime_version: string;
+      target_corporation_ids: Array<string>;
+    };
+    GroupAssessmentListResponse: {
+      items: Array<components["schemas"]["GroupAssessmentResponse"]>;
+      total: number;
+    };
+    GroupAssessmentResponse: {
+      basis_date: string;
+      confirmed_at?: string | null;
+      confirmed_by?: string | null;
+      created_at: string;
+      evidence?: string | null;
+      id: string;
+      member_corporation_ids: Array<string>;
+      recorded_by?: string | null;
+      regime_version: string;
+      status: string;
+      target_corporation_ids: Array<string>;
+    };
     HealthResponse: {
       service: string;
       status: "ok";
@@ -9106,9 +9355,12 @@ export interface components {
     StoreOperationalSnapshot: {
       as_of: string;
       brand_name?: string | null;
+      confirmed_facility_standards?: Array<string>;
       facility_licenses: Array<components["schemas"]["FacilityLicenseItem"]>;
       insurance_designation: components["schemas"]["InsuranceDesignationItem"] | null;
       location: components["schemas"]["StoreLocationItem"] | null;
+      managing_pharmacist_name?: string | null;
+      managing_pharmacist_staff_id?: string | null;
       narcotics_retail_license: components["schemas"]["NarcoticsRetailLicenseCheck"];
       opening_hours: components["schemas"]["StoreDayHoursView"] | null;
       pharmacy_name?: string;

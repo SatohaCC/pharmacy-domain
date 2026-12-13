@@ -734,6 +734,9 @@ class StoreOperationalSnapshot:
     insurance_designation: InsuranceDesignationItem | None
     brand_name: str | None = None
     pharmacy_name: str = ""
+    managing_pharmacist_staff_id: str | None = None
+    managing_pharmacist_name: str | None = None
+    confirmed_facility_standards: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.pharmacy_name:

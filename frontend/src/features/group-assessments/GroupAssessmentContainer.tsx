@@ -1,0 +1,41 @@
+"use client";
+
+import { useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import type { GroupAssessmentScope } from "./api";
+import { GroupAssessmentWorkspace } from "./GroupAssessmentWorkspace";
+import {
+  useConfirmGroupAssessment,
+  useFourPointSet,
+  useGroupAssessments,
+} from "./useGroupAssessments";
+
+/** 同一グループ判定画面のコンテナ。 */
+export function GroupAssessmentContainer({ scope }: { scope: GroupAssessmentScope }) {
+  const assessmentsQuery = useGroupAssessments(scope, {}, true);
+  const confirmMutation = useConfirmGroupAssessment(scope);
+  const [fourPointKey, setFourPointKey] = useState<{ storeId: string; asOf: string } | null>(null);
+  const fourPointQuery = useFourPointSet(
+    scope,
+    fourPointKey?.storeId ?? "",
+    fourPointKey?.asOf ?? "",
+    fourPointKey !== null,
+  );
+
+  if (assessmentsQuery.isLoading) {
+    return <Spinner size="lg" label="同一グループ判定を読み込み中…" showLabel />;
+  }
+
+  return (
+    <GroupAssessmentWorkspace
+      assessments={assessmentsQuery.data?.items ?? []}
+      isLoading={false}
+      confirmError={confirmMutation.error instanceof Error ? confirmMutation.error.message : null}
+      fourPoint={fourPointQuery.data ?? null}
+      fourPointError={fourPointQuery.error instanceof Error ? fourPointQuery.error.message : null}
+      isConfirming={confirmMutation.isPending}
+      onConfirm={(input) => confirmMutation.mutate(input)}
+      onSearchFourPoint={(storeId, asOf) => setFourPointKey({ storeId, asOf })}
+    />
+  );
+}

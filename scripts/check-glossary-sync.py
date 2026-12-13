@@ -12,7 +12,7 @@ from pathlib import Path
 GLOSSARIES = {
     "docs/pharmacy/glossary.md": frozenset({"foundation"}),
     "docs/pharmacy/01-organization/glossary.md": frozenset(
-        {"auth", "corporate", "store", "staff", "tenant_access"}
+        {"auth", "corporate", "store", "staff", "tenant_access", "facility_compliance"}
     ),
 }
 STANDARD_MODULES = {
@@ -40,6 +40,8 @@ CLASSIFICATIONS = {
     ("staff/professional_development.py", "EvidenceReference"): "Primitive",
     ("staff/professional_development.py", "VerificationNote"): "Primitive",
     ("staff/professional_development.py", "ProfessionalDevelopmentRecord"): "Entity",
+    ("facility_compliance/history.py", "DispensingPointInTime"): "VO",
+    ("facility_compliance/history.py", "GroupAssessmentRecord"): "VO",
     ("staff/relations.py", "StaffRelationLabel"): "Primitive",
     ("staff/relations.py", "StaffRelation"): "Entity",
     ("staff/statutory_posts.py", "StatutoryPostScope"): "VO",

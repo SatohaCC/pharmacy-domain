@@ -52,6 +52,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "store_operation_revisions",
         "facility_license_revisions",
         "insurance_designation_revisions",
+        "group_assessments",
+        "group_assessment_targets",
+        "group_assessment_members",
+        "group_assessment_evidences",
         "care_settings_revisions",
     }
 )
@@ -974,6 +978,60 @@ facility_license_revisions_table = Table(
     CheckConstraint("expires_on IS NULL OR valid_from <= expires_on"),
     CheckConstraint("kind <> 'narcotics_retail' OR expires_on IS NOT NULL"),
     Index("idx_facility_license_revisions_store", "store_id", "license_id", "recorded_at"),
+)
+
+
+group_assessments_table = Table(
+    "group_assessments",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("regime_version", Text, nullable=False),
+    Column("basis_date", Date, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("confirmed_at", Text, nullable=True),
+    Column("confirmed_by", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    CheckConstraint("status IN ('draft', 'confirmed')"),
+    CheckConstraint(
+        "(status = 'confirmed' AND confirmed_at IS NOT NULL) OR (status != 'confirmed')"
+    ),
+    Index("idx_group_assessments_basis", "regime_version", "basis_date"),
+)
+
+group_assessment_targets_table = Table(
+    "group_assessment_targets",
+    metadata,
+    Column("assessment_id", Text, ForeignKey("group_assessments.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    sa.PrimaryKeyConstraint("assessment_id", "corporation_id"),
+    Index("idx_group_assessment_targets_corp", "corporation_id", "assessment_id"),
+)
+
+group_assessment_members_table = Table(
+    "group_assessment_members",
+    metadata,
+    Column("assessment_id", Text, ForeignKey("group_assessments.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    sa.PrimaryKeyConstraint("assessment_id", "corporation_id"),
+    Index("idx_group_assessment_members_corp", "corporation_id", "assessment_id"),
+)
+
+group_assessment_evidences_table = Table(
+    "group_assessment_evidences",
+    metadata,
+    Column("assessment_id", Text, ForeignKey("group_assessments.id"), nullable=False),
+    Column("relation_id", Text, nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("source_corporation_id", Text, nullable=False),
+    Column("target_corporation_id", Text, nullable=False),
+    Column("relation_type", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    sa.PrimaryKeyConstraint("assessment_id", "relation_id", "recorded_at"),
+    CheckConstraint("source_corporation_id <> target_corporation_id"),
+    CheckConstraint("relation_type IN ('parent_child', 'affiliate', 'fc_vc')"),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
 )
 
 
