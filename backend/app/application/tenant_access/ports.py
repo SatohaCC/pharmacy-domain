@@ -9,6 +9,8 @@ from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import (
+    AuditLog,
+    AuditReviewRecord,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
@@ -16,11 +18,25 @@ from app.domain.tenant_access.entities import (
 )
 from app.domain.tenant_access.identifiers import JobTitleId
 from app.domain.tenant_access.value_objects import (
+    AuditOperationType,
     JobTitleName,
     StoreBusinessState,
     StoreSystemInputState,
     TenantOperation,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class UnconfirmedProxyDraftRecord:
+    """未確定のまま残っている代行入力薬歴下書きの検知用レコード。"""
+
+    event_id: str
+    store_id: StoreId
+    patient_id: str
+    author_user_id: UserId
+    on_behalf_of_user_id: UserId
+    occurred_at: AwareDatetime
+    created_at: AwareDatetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,3 +162,26 @@ class TenantAccessRepository(Protocol):
         allowed_store_ids: Sequence[StoreId] | None = None,
         limit: int = 100,
     ) -> tuple[PermissionAuditLog, ...]: ...
+
+    def add_comprehensive_audit_log(self, log: AuditLog) -> None: ...
+    def list_comprehensive_audit_logs(
+        self,
+        tenant_id: TenantId,
+        *,
+        operation_type: AuditOperationType | None = None,
+        actor_user_id: UserId | None = None,
+        store_id: StoreId | None = None,
+        proxy_only: bool = False,
+        only_anomalies: bool = False,
+        limit: int = 100,
+    ) -> tuple[AuditLog, ...]: ...
+    def list_unconfirmed_proxy_drafts(
+        self, tenant_id: TenantId
+    ) -> tuple[UnconfirmedProxyDraftRecord, ...]: ...
+    def add_audit_review_record(self, record: AuditReviewRecord) -> None: ...
+    def list_audit_review_records(
+        self, tenant_id: TenantId, *, limit: int = 50
+    ) -> tuple[AuditReviewRecord, ...]: ...
+    def is_active_security_officer(
+        self, tenant_id: TenantId, user_id: UserId, at: AwareDatetime
+    ) -> bool: ...

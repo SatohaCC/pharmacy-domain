@@ -25,6 +25,26 @@ type AdminTierLiteral = Literal[
 ]
 type CorporationRoleLiteral = Literal["corporation_admin", "corporation_viewer", "none"]
 type AuditActionLiteral = Literal["grant", "revoke"]
+type AuditOperationTypeLiteral = Literal[
+    "login",
+    "logout",
+    "read",
+    "search",
+    "create",
+    "update",
+    "confirm",
+    "export",
+    "permission_change",
+    "maintenance",
+]
+type AuditOutcomeLiteral = Literal["success", "denied", "failure"]
+type AuditAnomalyTypeLiteral = Literal[
+    "off_hours_access",
+    "inactive_account_access",
+    "unconfirmed_proxy_draft",
+    "bulk_patient_read",
+    "repeated_denied_access",
+]
 type AuditPermissionLiteral = Literal[
     "medication_history_read",
     "medication_history_write",
@@ -379,6 +399,18 @@ class TenantAccessPort(Protocol):
         self, actor_id: str, tenant_id: str, query: ListPermissionAuditLogsQuery
     ) -> tuple[PermissionAuditLogView, ...]: ...
 
+    def list_comprehensive_audit_logs(
+        self, actor_id: str, tenant_id: str, query: ListComprehensiveAuditLogsQuery
+    ) -> tuple[ComprehensiveAuditLogView, ...]: ...
+
+    def get_suspicious_access_report(
+        self, actor_id: str, tenant_id: str
+    ) -> SuspiciousAccessReportView: ...
+
+    def create_audit_review(
+        self, actor_id: str, tenant_id: str, input_data: CreateAuditReviewInput
+    ) -> AuditReviewRecordView: ...
+
     def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView: ...
 
     def set_store_closed_view_option(
@@ -404,3 +436,98 @@ class TenantAccessPort(Protocol):
     ) -> JobTitleView: ...
 
     def delete_vendor_default_job_title(self, actor_id: str, default_job_title_id: str) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ListComprehensiveAuditLogsQuery:
+    """包括的監査ログの照会条件。"""
+
+    operation_type: AuditOperationTypeLiteral | None = None
+    actor_user_id: str | None = None
+    store_id: str | None = None
+    proxy_only: bool = False
+    only_anomalies: bool = False
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True)
+class ComprehensiveAuditLogView:
+    """包括的監査ログの公開表現。"""
+
+    id: str
+    actor_user_id: str
+    actor_display_name: str | None
+    on_behalf_of_user_id: str | None
+    on_behalf_of_display_name: str | None
+    operation_type: AuditOperationTypeLiteral
+    resource_type: str
+    resource_id: str | None
+    store_id: str | None
+    store_name: str | None
+    patient_id: str | None
+    outcome: AuditOutcomeLiteral
+    before_summary: dict[str, object] | None
+    after_summary: dict[str, object] | None
+    anomaly_flags: tuple[AuditAnomalyTypeLiteral, ...]
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SuspiciousAccessItemView:
+    """不審アクセス検知ビューの個別検知項目。"""
+
+    anomaly_type: AuditAnomalyTypeLiteral
+    severity: Literal["high", "medium"]
+    actor_user_id: str
+    actor_display_name: str | None
+    on_behalf_of_user_id: str | None
+    on_behalf_of_display_name: str | None
+    store_id: str | None
+    store_name: str | None
+    resource_id: str | None
+    detail: str
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SuspiciousAccessSummaryView:
+    """不審アクセス検知の分類別件数サマリ。"""
+
+    total_count: int
+    off_hours_count: int
+    inactive_account_count: int
+    unconfirmed_proxy_draft_count: int
+    bulk_patient_read_count: int
+    repeated_denied_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class AuditReviewRecordView:
+    """不審アクセス定期レビュー記録の公開表現。"""
+
+    id: str
+    reviewer_user_id: str
+    reviewer_display_name: str | None
+    period_from: date
+    period_to: date
+    summary_note: str
+    reviewed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CreateAuditReviewInput:
+    """不審アクセス定期レビュー記録の作成入力。"""
+
+    period_from: date
+    period_to: date
+    summary_note: str
+
+
+@dataclass(frozen=True, slots=True)
+class SuspiciousAccessReportView:
+    """不審アクセス検知ビューと定期レビュー履歴の公開表現。"""
+
+    summary: SuspiciousAccessSummaryView
+    items: tuple[SuspiciousAccessItemView, ...]
+    reviews: tuple[AuditReviewRecordView, ...]
+    can_record_review: bool

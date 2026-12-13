@@ -301,10 +301,31 @@ class AuthCommandService:
                 user.ensure_can_authenticate(now)
             except DomainError as exc:
                 uow.refresh_sessions.revoke_all_for_user(user.id, now)
+                if user.affiliation.tenant_id is not None:
+                    uow.record_tenant_audit_event(
+                        audit_id=self._id_generator.new_id(),
+                        tenant_id=user.affiliation.tenant_id.value,
+                        actor_user_id=user.id.value,
+                        operation_type="login",
+                        resource_type="auth",
+                        outcome="denied",
+                        occurred_at=now_dt,
+                        anomaly_flags=("inactive_account_access",),
+                    )
                 uow.commit()
                 raise from_domain_error(exc) from exc
 
             session_view = self._issue_session(uow, user=user, now_dt=now_dt, now=now)
+            if user.affiliation.tenant_id is not None:
+                uow.record_tenant_audit_event(
+                    audit_id=self._id_generator.new_id(),
+                    tenant_id=user.affiliation.tenant_id.value,
+                    actor_user_id=user.id.value,
+                    operation_type="login",
+                    resource_type="auth",
+                    outcome="success",
+                    occurred_at=now_dt,
+                )
             uow.commit()
             return session_view
 
@@ -492,6 +513,16 @@ class AuthCommandService:
             session = uow.refresh_sessions.get_by_id(session_id)
             if session is not None:
                 uow.refresh_sessions.revoke_family(session.family_id, now)
+                if claims.scope.tenant_id is not None:
+                    uow.record_tenant_audit_event(
+                        audit_id=self._id_generator.new_id(),
+                        tenant_id=claims.scope.tenant_id.value,
+                        actor_user_id=session.user_id.value,
+                        operation_type="logout",
+                        resource_type="auth",
+                        outcome="success",
+                        occurred_at=now_dt,
+                    )
                 uow.commit()
 
     def change_password(self, user_id: str, input_data: ChangePasswordInput) -> AuthSessionView:

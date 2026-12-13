@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, cast
 
 from app.application.foundation.error_mappers import from_domain_error
@@ -22,14 +22,21 @@ from app.application.tenant_access.contracts import (
     ApplyJobTitleDefaultsInput,
     ApplyJobTitleDefaultsResult,
     AuditActionLiteral,
+    AuditAnomalyTypeLiteral,
+    AuditOperationTypeLiteral,
+    AuditOutcomeLiteral,
     AuditPermissionLiteral,
+    AuditReviewRecordView,
+    ComprehensiveAuditLogView,
     CorporationRoleLiteral,
+    CreateAuditReviewInput,
     CreateJobTitleInput,
     DirectPermissionSpec,
     DirectPermissionView,
     JobTitleDefaultOperationLiteral,
     JobTitleView,
     LandingEmptyStateKind,
+    ListComprehensiveAuditLogsQuery,
     ListPermissionAuditLogsQuery,
     ManagedStoreSummary,
     PermissionAuditLogView,
@@ -37,6 +44,9 @@ from app.application.tenant_access.contracts import (
     StoreAccessModeLiteral,
     StoreBusinessStatusLiteral,
     StoreClosedViewOptionView,
+    SuspiciousAccessItemView,
+    SuspiciousAccessReportView,
+    SuspiciousAccessSummaryView,
     SyncAccountPermissionsInput,
     TenantAccountAccessView,
     TenantOperationLiteral,
@@ -44,7 +54,10 @@ from app.application.tenant_access.contracts import (
     TenantStoresLandingView,
     UpdateJobTitleInput,
 )
-from app.application.tenant_access.ports import TenantStoreRecord
+from app.application.tenant_access.ports import (
+    TenantStoreRecord,
+    UnconfirmedProxyDraftRecord,
+)
 from app.domain.auth.entities import (
     RoleAssignment,
     User,
@@ -59,13 +72,17 @@ from app.domain.staff.entities import Staff
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
+    AuditLog,
+    AuditReviewRecord,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
     StoreAdminGrant,
+    is_off_hours_jst,
     normalize_permission_conditions,
 )
 from app.domain.tenant_access.identifiers import (
+    AuditReviewRecordId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -76,6 +93,9 @@ from app.domain.tenant_access.value_objects import (
     JOB_TITLE_TEMPLATE_OPERATIONS,
     AdminTier,
     AuditAction,
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
     JobTitleName,
     PermissionTargetScope,
     StoreAccessMode,
@@ -2010,6 +2030,168 @@ class TenantAccessService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
+    def list_comprehensive_audit_logs(
+        self, actor_id: str, tenant_id: str, query: ListComprehensiveAuditLogsQuery
+    ) -> tuple[ComprehensiveAuditLogView, ...]:
+        """自法人の包括的監査ログを照会する（法人管理者・法人一般者・情報セキュリティ責任者）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            op_type = (
+                AuditOperationType(query.operation_type)
+                if query.operation_type is not None
+                else None
+            )
+            actor_filter = (
+                UserId.parse(query.actor_user_id) if query.actor_user_id is not None else None
+            )
+            store_filter = StoreId.parse(query.store_id) if query.store_id is not None else None
+            limit = min(max(query.limit, 1), 500)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                is_officer = uow.tenant_access.is_active_security_officer(
+                    parsed_tenant, ctx.user.id, now
+                )
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer or is_officer):
+                    raise ApplicationAuthorizationError(
+                        "包括的監査ログは法人管理者・法人一般者または情報セキュリティ責任者のみ照会できます。",
+                        code="INSUFFICIENT_PERMISSION_SCOPE",
+                    )
+                users_by_id = {
+                    u.id.value: u.display_name.value
+                    for u in uow.tenant_access.list_tenant_users(parsed_tenant)
+                }
+                logs = uow.tenant_access.list_comprehensive_audit_logs(
+                    parsed_tenant,
+                    operation_type=op_type,
+                    actor_user_id=actor_filter,
+                    store_id=store_filter,
+                    proxy_only=query.proxy_only,
+                    only_anomalies=query.only_anomalies,
+                    limit=limit,
+                )
+                return tuple(
+                    _to_comprehensive_audit_log_view(item, users_by_id, store_names)
+                    for item in logs
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def get_suspicious_access_report(
+        self, actor_id: str, tenant_id: str
+    ) -> SuspiciousAccessReportView:
+        """不審アクセス検知ビューと定期レビュー履歴を取得する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                is_officer = uow.tenant_access.is_active_security_officer(
+                    parsed_tenant, ctx.user.id, now
+                )
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer or is_officer):
+                    raise ApplicationAuthorizationError(
+                        "不審アクセス検知ビューは法人管理者・法人一般者または情報セキュリティ責任者のみ照会できます。",
+                        code="INSUFFICIENT_PERMISSION_SCOPE",
+                    )
+                tenant_users = uow.tenant_access.list_tenant_users(parsed_tenant)
+                users_by_id = {u.id.value: u for u in tenant_users}
+                user_names = {u.id.value: u.display_name.value for u in tenant_users}
+                recent_logs = uow.tenant_access.list_comprehensive_audit_logs(
+                    parsed_tenant, limit=500
+                )
+                unconfirmed_proxies = uow.tenant_access.list_unconfirmed_proxy_drafts(parsed_tenant)
+                reviews = uow.tenant_access.list_audit_review_records(parsed_tenant, limit=50)
+
+                items = _detect_suspicious_access(
+                    recent_logs=recent_logs,
+                    unconfirmed_proxies=unconfirmed_proxies,
+                    users_by_id=users_by_id,
+                    user_names=user_names,
+                    store_names=store_names,
+                )
+                summary = SuspiciousAccessSummaryView(
+                    total_count=len(items),
+                    off_hours_count=sum(
+                        1 for item in items if item.anomaly_type == "off_hours_access"
+                    ),
+                    inactive_account_count=sum(
+                        1 for item in items if item.anomaly_type == "inactive_account_access"
+                    ),
+                    unconfirmed_proxy_draft_count=sum(
+                        1 for item in items if item.anomaly_type == "unconfirmed_proxy_draft"
+                    ),
+                    bulk_patient_read_count=sum(
+                        1 for item in items if item.anomaly_type == "bulk_patient_read"
+                    ),
+                    repeated_denied_count=sum(
+                        1 for item in items if item.anomaly_type == "repeated_denied_access"
+                    ),
+                )
+                review_views = tuple(
+                    AuditReviewRecordView(
+                        id=rec.id.value,
+                        reviewer_user_id=rec.reviewer_user_id.value,
+                        reviewer_display_name=user_names.get(rec.reviewer_user_id.value),
+                        period_from=rec.period_from,
+                        period_to=rec.period_to,
+                        summary_note=rec.summary_note,
+                        reviewed_at=rec.reviewed_at.value,
+                    )
+                    for rec in reviews
+                )
+                return SuspiciousAccessReportView(
+                    summary=summary,
+                    items=items,
+                    reviews=review_views,
+                    can_record_review=ctx.is_corp_admin or is_officer,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def create_audit_review(
+        self, actor_id: str, tenant_id: str, input_data: CreateAuditReviewInput
+    ) -> AuditReviewRecordView:
+        """不審アクセス定期レビュー記録を登録する（法人管理者または情報セキュリティ責任者のみ）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                is_officer = uow.tenant_access.is_active_security_officer(
+                    parsed_tenant, ctx.user.id, now
+                )
+                if not (ctx.is_corp_admin or is_officer):
+                    raise ApplicationAuthorizationError(
+                        "定期レビュー記録の登録は法人管理者または情報セキュリティ責任者のみ実行できます。",
+                        code="INSUFFICIENT_PERMISSION_SCOPE",
+                    )
+                record = AuditReviewRecord(
+                    id=AuditReviewRecordId(self._ids.new_id()),
+                    tenant_id=parsed_tenant,
+                    reviewer_user_id=ctx.user.id,
+                    period_from=input_data.period_from,
+                    period_to=input_data.period_to,
+                    summary_note=input_data.summary_note,
+                    reviewed_at=now,
+                )
+                uow.tenant_access.add_audit_review_record(record)
+                uow.commit()
+                return AuditReviewRecordView(
+                    id=record.id.value,
+                    reviewer_user_id=record.reviewer_user_id.value,
+                    reviewer_display_name=ctx.user.display_name.value,
+                    period_from=record.period_from,
+                    period_to=record.period_to,
+                    summary_note=record.summary_note,
+                    reviewed_at=record.reviewed_at.value,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
     def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView:
         """店舗の閉店・休止店舗閲覧オプション設定を取得する（ベンダー向け）。"""
         try:
@@ -2353,3 +2535,215 @@ class TenantAccessService:
                 uow.commit()
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+
+_BULK_PATIENT_READ_THRESHOLD = 20
+_REPEATED_DENIED_THRESHOLD = 3
+_DETECTION_WINDOW = timedelta(hours=1)
+
+
+def _to_comprehensive_audit_log_view(
+    item: AuditLog,
+    user_names: Mapping[str, str],
+    store_names: Mapping[str, str],
+) -> ComprehensiveAuditLogView:
+    store_id_val = item.store_id.value if item.store_id else None
+    behalf_val = item.on_behalf_of_user_id.value if item.on_behalf_of_user_id else None
+    return ComprehensiveAuditLogView(
+        id=item.id.value,
+        actor_user_id=item.actor_user_id.value,
+        actor_display_name=user_names.get(item.actor_user_id.value),
+        on_behalf_of_user_id=behalf_val,
+        on_behalf_of_display_name=user_names.get(behalf_val) if behalf_val else None,
+        operation_type=cast(AuditOperationTypeLiteral, item.operation_type.value),
+        resource_type=item.resource_type,
+        resource_id=item.resource_id,
+        store_id=store_id_val,
+        store_name=store_names.get(store_id_val) if store_id_val else None,
+        patient_id=item.patient_id,
+        outcome=cast(AuditOutcomeLiteral, item.outcome.value),
+        before_summary=dict(item.before_summary) if item.before_summary is not None else None,
+        after_summary=dict(item.after_summary) if item.after_summary is not None else None,
+        anomaly_flags=tuple(
+            cast(AuditAnomalyTypeLiteral, flag.value) for flag in item.anomaly_flags
+        ),
+        occurred_at=item.occurred_at.value,
+    )
+
+
+def _detect_suspicious_access(
+    *,
+    recent_logs: Sequence[AuditLog],
+    unconfirmed_proxies: Sequence[UnconfirmedProxyDraftRecord],
+    users_by_id: Mapping[str, User],
+    user_names: Mapping[str, str],
+    store_names: Mapping[str, str],
+) -> tuple[SuspiciousAccessItemView, ...]:
+    """直近の包括的監査ログと未確定代行下書きから不審アクセス項目を抽出する。"""
+    detected: list[SuspiciousAccessItemView] = []
+
+    # 1. 未承認放置の代行入力下書きを検知する。
+    for proxy in unconfirmed_proxies:
+        detected.append(
+            SuspiciousAccessItemView(
+                anomaly_type="unconfirmed_proxy_draft",
+                severity="high",
+                actor_user_id=proxy.author_user_id.value,
+                actor_display_name=user_names.get(proxy.author_user_id.value),
+                on_behalf_of_user_id=proxy.on_behalf_of_user_id.value,
+                on_behalf_of_display_name=user_names.get(proxy.on_behalf_of_user_id.value),
+                store_id=proxy.store_id.value,
+                store_name=store_names.get(proxy.store_id.value),
+                resource_id=proxy.event_id,
+                detail=(
+                    f"代行入力された薬歴下書き（患者ID: {proxy.patient_id}）が"
+                    "未確定のまま残っています。"
+                ),
+                occurred_at=proxy.created_at.value,
+            )
+        )
+
+    # 2. ログ単位の異常（営業時間外・退職者/無効化 ID アクセス）を検知する。
+    reads_by_actor: dict[str, list[AuditLog]] = {}
+    denied_by_actor: dict[str, list[AuditLog]] = {}
+
+    for log in recent_logs:
+        actor_id = log.actor_user_id.value
+        store_id_val = log.store_id.value if log.store_id else None
+        behalf_val = log.on_behalf_of_user_id.value if log.on_behalf_of_user_id else None
+        actor_user = users_by_id.get(actor_id)
+        occurred_jst_date = log.occurred_at.value.astimezone(JAPAN_TIME).date()
+
+        is_inactive_flag = AuditAnomalyType.INACTIVE_ACCOUNT_ACCESS in log.anomaly_flags
+        is_expired_at_time = (
+            actor_user is not None
+            and actor_user.valid_until is not None
+            and actor_user.valid_until < occurred_jst_date
+        )
+        if is_inactive_flag or is_expired_at_time:
+            detected.append(
+                SuspiciousAccessItemView(
+                    anomaly_type="inactive_account_access",
+                    severity="high",
+                    actor_user_id=actor_id,
+                    actor_display_name=user_names.get(actor_id),
+                    on_behalf_of_user_id=behalf_val,
+                    on_behalf_of_display_name=user_names.get(behalf_val) if behalf_val else None,
+                    store_id=store_id_val,
+                    store_name=store_names.get(store_id_val) if store_id_val else None,
+                    resource_id=log.resource_id,
+                    detail=(
+                        "無効化または利用期限切れのアカウントによる操作"
+                        f"（{log.operation_type.value} / {log.outcome.value}）が記録されました。"
+                    ),
+                    occurred_at=log.occurred_at.value,
+                )
+            )
+
+        if AuditAnomalyType.OFF_HOURS_ACCESS in log.anomaly_flags or is_off_hours_jst(
+            log.occurred_at
+        ):
+            detected.append(
+                SuspiciousAccessItemView(
+                    anomaly_type="off_hours_access",
+                    severity="medium",
+                    actor_user_id=actor_id,
+                    actor_display_name=user_names.get(actor_id),
+                    on_behalf_of_user_id=behalf_val,
+                    on_behalf_of_display_name=user_names.get(behalf_val) if behalf_val else None,
+                    store_id=store_id_val,
+                    store_name=store_names.get(store_id_val) if store_id_val else None,
+                    resource_id=log.resource_id,
+                    detail=(
+                        "営業時間外（深夜帯）の操作"
+                        f"（{log.operation_type.value} / {log.resource_type}）が記録されました。"
+                    ),
+                    occurred_at=log.occurred_at.value,
+                )
+            )
+
+        if log.operation_type == AuditOperationType.READ and log.patient_id is not None:
+            reads_by_actor.setdefault(actor_id, []).append(log)
+        if log.outcome == AuditOutcome.DENIED:
+            denied_by_actor.setdefault(actor_id, []).append(log)
+
+    # 3. 1 時間スライディングウィンドウ内の大量患者閲覧を検知する。
+    for actor_id, actor_reads in reads_by_actor.items():
+        if len(actor_reads) < _BULK_PATIENT_READ_THRESHOLD:
+            continue
+        sorted_reads = sorted(actor_reads, key=lambda x: x.occurred_at.value)
+        best_count = 0
+        best_latest: AuditLog | None = None
+        patient_counts: dict[str, int] = {}
+        left = 0
+        for right, current in enumerate(sorted_reads):
+            if current.patient_id is not None:
+                patient_counts[current.patient_id] = patient_counts.get(current.patient_id, 0) + 1
+            window_start = current.occurred_at.value - _DETECTION_WINDOW
+            while left <= right and sorted_reads[left].occurred_at.value < window_start:
+                leaving_pid = sorted_reads[left].patient_id
+                if leaving_pid is not None:
+                    remaining = patient_counts[leaving_pid] - 1
+                    if remaining <= 0:
+                        del patient_counts[leaving_pid]
+                    else:
+                        patient_counts[leaving_pid] = remaining
+                left += 1
+            distinct_count = len(patient_counts)
+            if distinct_count >= _BULK_PATIENT_READ_THRESHOLD and distinct_count >= best_count:
+                best_count = distinct_count
+                best_latest = current
+        if best_latest is not None:
+            store_id_val = best_latest.store_id.value if best_latest.store_id else None
+            detected.append(
+                SuspiciousAccessItemView(
+                    anomaly_type="bulk_patient_read",
+                    severity="high",
+                    actor_user_id=actor_id,
+                    actor_display_name=user_names.get(actor_id),
+                    on_behalf_of_user_id=None,
+                    on_behalf_of_display_name=None,
+                    store_id=store_id_val,
+                    store_name=store_names.get(store_id_val) if store_id_val else None,
+                    resource_id=best_latest.resource_id,
+                    detail=(f"1 時間以内に {best_count} 名の患者薬歴を連続閲覧しました。"),
+                    occurred_at=best_latest.occurred_at.value,
+                )
+            )
+
+    # 4. 1 時間スライディングウィンドウ内の連続拒否（外部侵入痕跡・権限外試行）を検知する。
+    for actor_id, actor_denied in denied_by_actor.items():
+        if len(actor_denied) < _REPEATED_DENIED_THRESHOLD:
+            continue
+        sorted_denied = sorted(actor_denied, key=lambda x: x.occurred_at.value)
+        best_count = 0
+        best_latest = None
+        left = 0
+        for right, current in enumerate(sorted_denied):
+            window_start = current.occurred_at.value - _DETECTION_WINDOW
+            while left <= right and sorted_denied[left].occurred_at.value < window_start:
+                left += 1
+            window_count = right - left + 1
+            if window_count >= _REPEATED_DENIED_THRESHOLD and window_count >= best_count:
+                best_count = window_count
+                best_latest = current
+        if best_latest is not None:
+            store_id_val = best_latest.store_id.value if best_latest.store_id else None
+            detected.append(
+                SuspiciousAccessItemView(
+                    anomaly_type="repeated_denied_access",
+                    severity="high",
+                    actor_user_id=actor_id,
+                    actor_display_name=user_names.get(actor_id),
+                    on_behalf_of_user_id=None,
+                    on_behalf_of_display_name=None,
+                    store_id=store_id_val,
+                    store_name=store_names.get(store_id_val) if store_id_val else None,
+                    resource_id=best_latest.resource_id,
+                    detail=f"1 時間以内に {best_count} 件のアクセス拒否が発生しています。",
+                    occurred_at=best_latest.occurred_at.value,
+                )
+            )
+
+    detected.sort(key=lambda item: item.occurred_at, reverse=True)
+    return tuple(detected)

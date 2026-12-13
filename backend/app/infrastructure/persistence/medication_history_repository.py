@@ -53,6 +53,9 @@ def _event(row: RowMapping) -> CareEvent:
         draft=MedicationDraft(
             UserId(row.author_id),
             MappingProxyType({CheckItem(item): value for item, value in row.draft_entries.items()}),
+            on_behalf_of_user_id=UserId(row.draft_on_behalf_of_user_id)
+            if row.draft_on_behalf_of_user_id is not None
+            else None,
         )
         if row.draft_entries is not None
         else None,
@@ -148,6 +151,11 @@ class SqlAlchemyMedicationHistoryRepository:
                 if draft
                 else None,
                 author_id=draft.author_id.value if draft else None,
+                draft_on_behalf_of_user_id=(
+                    draft.on_behalf_of_user_id.value
+                    if draft and draft.on_behalf_of_user_id is not None
+                    else None
+                ),
                 confirmed_by=event.confirmed_by.value if event.confirmed_by else None,
                 confirmed_at=event.confirmed_at.value.isoformat() if event.confirmed_at else None,
             )

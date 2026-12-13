@@ -174,3 +174,141 @@ export function fetchTenantCorporationRelations(
     parse: (data) => parseZodResponse(tenantCorporateRelationListSchema, data),
   });
 }
+
+const auditOperationTypeSchema = z.enum([
+  "login",
+  "logout",
+  "read",
+  "search",
+  "create",
+  "update",
+  "confirm",
+  "export",
+  "permission_change",
+  "maintenance",
+]);
+
+const auditOutcomeSchema = z.enum(["success", "denied", "failure"]);
+
+const auditAnomalyTypeSchema = z.enum([
+  "off_hours_access",
+  "inactive_account_access",
+  "unconfirmed_proxy_draft",
+  "bulk_patient_read",
+  "repeated_denied_access",
+]);
+
+const comprehensiveAuditLogSchema: z.ZodType<
+  ApiJsonResponse<"/api/tenant/access/comprehensive-audit-logs", "get">[number]
+> = z.object({
+  id: z.string(),
+  actor_user_id: z.string(),
+  actor_display_name: z.string().nullable(),
+  on_behalf_of_user_id: z.string().nullable(),
+  on_behalf_of_display_name: z.string().nullable(),
+  operation_type: auditOperationTypeSchema,
+  resource_type: z.string(),
+  resource_id: z.string().nullable(),
+  store_id: z.string().nullable(),
+  store_name: z.string().nullable(),
+  patient_id: z.string().nullable(),
+  outcome: auditOutcomeSchema,
+  before_summary: z.record(z.string(), z.unknown()).nullable(),
+  after_summary: z.record(z.string(), z.unknown()).nullable(),
+  anomaly_flags: z.array(auditAnomalyTypeSchema),
+  occurred_at: z.string(),
+});
+
+const suspiciousAccessItemSchema: z.ZodType<
+  ApiJsonResponse<"/api/tenant/access/suspicious-access", "get">["items"][number]
+> = z.object({
+  anomaly_type: auditAnomalyTypeSchema,
+  severity: z.enum(["high", "medium"]),
+  actor_user_id: z.string(),
+  actor_display_name: z.string().nullable(),
+  on_behalf_of_user_id: z.string().nullable(),
+  on_behalf_of_display_name: z.string().nullable(),
+  store_id: z.string().nullable(),
+  store_name: z.string().nullable(),
+  resource_id: z.string().nullable(),
+  detail: z.string(),
+  occurred_at: z.string(),
+});
+
+const auditReviewRecordSchema: z.ZodType<
+  ApiJsonResponse<"/api/tenant/access/audit-reviews", "post">
+> = z.object({
+  id: z.string(),
+  reviewer_user_id: z.string(),
+  reviewer_display_name: z.string().nullable(),
+  period_from: z.string(),
+  period_to: z.string(),
+  summary_note: z.string(),
+  reviewed_at: z.string(),
+});
+
+const suspiciousAccessReportSchema: z.ZodType<
+  ApiJsonResponse<"/api/tenant/access/suspicious-access", "get">
+> = z.object({
+  summary: z.object({
+    total_count: z.number().int(),
+    off_hours_count: z.number().int(),
+    inactive_account_count: z.number().int(),
+    unconfirmed_proxy_draft_count: z.number().int(),
+    bulk_patient_read_count: z.number().int(),
+    repeated_denied_count: z.number().int(),
+  }),
+  items: z.array(suspiciousAccessItemSchema),
+  reviews: z.array(auditReviewRecordSchema),
+  can_record_review: z.boolean(),
+});
+
+export type AuditOperationType = z.infer<typeof auditOperationTypeSchema>;
+export type AuditAnomalyType = z.infer<typeof auditAnomalyTypeSchema>;
+export type ComprehensiveAuditLog = z.infer<typeof comprehensiveAuditLogSchema>;
+export type SuspiciousAccessReport = z.infer<typeof suspiciousAccessReportSchema>;
+export type AuditReviewRecord = z.infer<typeof auditReviewRecordSchema>;
+
+export interface ComprehensiveAuditLogFilter {
+  operation_type?: AuditOperationType;
+  proxy_only?: boolean;
+  only_anomalies?: boolean;
+  limit?: number;
+}
+
+export function fetchComprehensiveAuditLogs(
+  filter: ComprehensiveAuditLogFilter = {},
+  signal?: AbortSignal,
+): Promise<ComprehensiveAuditLog[]> {
+  return authApiRequest("/api/tenant/access/comprehensive-audit-logs", {
+    method: "get",
+    query: {
+      ...(filter.operation_type ? { operation_type: filter.operation_type } : {}),
+      ...(filter.proxy_only ? { proxy_only: true } : {}),
+      ...(filter.only_anomalies ? { only_anomalies: true } : {}),
+      limit: filter.limit ?? 100,
+    },
+    signal,
+    parse: (data) => parseZodResponse(z.array(comprehensiveAuditLogSchema), data),
+  });
+}
+
+export function fetchSuspiciousAccessReport(signal?: AbortSignal): Promise<SuspiciousAccessReport> {
+  return authApiRequest("/api/tenant/access/suspicious-access", {
+    method: "get",
+    signal,
+    parse: (data) => parseZodResponse(suspiciousAccessReportSchema, data),
+  });
+}
+
+export function createAuditReview(input: {
+  period_from: string;
+  period_to: string;
+  summary_note: string;
+}): Promise<AuditReviewRecord> {
+  return authApiRequest("/api/tenant/access/audit-reviews", {
+    method: "post",
+    body: input,
+    parse: (data) => parseZodResponse(auditReviewRecordSchema, data),
+  });
+}

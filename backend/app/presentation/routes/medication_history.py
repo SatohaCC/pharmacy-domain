@@ -60,6 +60,7 @@ class DraftRequest(BaseModel):
 
     version: int = Field(ge=1, strict=True)
     entries: dict[str, str] = Field(max_length=80, repr=False)
+    on_behalf_of_user_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ConfirmRequest(BaseModel):
@@ -127,7 +128,10 @@ def record_draft(
     store_id: _StoreId, event_id: _EventId, body: DraftRequest, actor: _Actor, service: _Service
 ) -> EventVersion:
     return service.record_draft(
-        *_identity(actor), store_id, event_id, DraftInput(body.version, body.entries)
+        *_identity(actor),
+        store_id,
+        event_id,
+        DraftInput(body.version, body.entries, on_behalf_of_user_id=body.on_behalf_of_user_id),
     )
 
 

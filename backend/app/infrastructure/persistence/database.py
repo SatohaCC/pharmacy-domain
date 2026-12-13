@@ -508,6 +508,61 @@ Index(
     tenant_permission_audit_logs_table.c.id,
 )
 
+tenant_audit_logs_table = Table(
+    "tenant_audit_logs",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("actor_user_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("on_behalf_of_user_id", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("operation_type", Text, nullable=False),
+    Column("resource_type", Text, nullable=False),
+    Column("resource_id", Text, nullable=True),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("patient_id", Text, nullable=True),
+    Column("outcome", Text, nullable=False),
+    Column("before_summary", sa.JSON(none_as_null=True), nullable=True),
+    Column("after_summary", sa.JSON(none_as_null=True), nullable=True),
+    Column("anomaly_flags", sa.JSON, nullable=False),
+    Column("occurred_at", Text, nullable=False),
+    CheckConstraint(
+        "operation_type IN ('login', 'logout', 'read', 'search', 'create', 'update', "
+        "'confirm', 'export', 'permission_change', 'maintenance')"
+    ),
+    CheckConstraint("outcome IN ('success', 'denied', 'failure')"),
+)
+Index(
+    "idx_tenant_audit_logs_tenant_occurred",
+    tenant_audit_logs_table.c.tenant_id,
+    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+    tenant_audit_logs_table.c.id,
+)
+Index(
+    "idx_tenant_audit_logs_tenant_actor",
+    tenant_audit_logs_table.c.tenant_id,
+    tenant_audit_logs_table.c.actor_user_id,
+    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+)
+
+tenant_audit_review_records_table = Table(
+    "tenant_audit_review_records",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("reviewer_user_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("period_from", Text, nullable=False),
+    Column("period_to", Text, nullable=False),
+    Column("summary_note", Text, nullable=False),
+    Column("reviewed_at", Text, nullable=False),
+    CheckConstraint("period_from <= period_to"),
+)
+Index(
+    "idx_tenant_audit_review_records_tenant",
+    tenant_audit_review_records_table.c.tenant_id,
+    sa.text("reviewed_at DESC"),  # type: ignore[arg-type]
+    tenant_audit_review_records_table.c.id,
+)
+
 tenant_last_store_visits_table = Table(
     "tenant_last_store_visits",
     metadata,
@@ -885,6 +940,7 @@ care_events_table = Table(
     Column("version", Integer, nullable=False),
     Column("draft_entries", sa.JSON(none_as_null=True)),
     Column("author_id", Text, ForeignKey("auth_users.id")),
+    Column("draft_on_behalf_of_user_id", Text),
     Column("confirmed_by", Text, ForeignKey("auth_users.id")),
     Column("confirmed_at", Text),
     sa.ForeignKeyConstraint(

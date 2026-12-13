@@ -13,7 +13,7 @@ import {
 import { Button } from "@/shared/ui/button/Button";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
-export type TenantManagementSection = "home" | "corporation" | "stores" | "staff";
+export type TenantManagementSection = "home" | "corporation" | "stores" | "staff" | "audit";
 export type TenantAdminTier =
   | "corporation_admin"
   | "corporation_viewer"
@@ -59,6 +59,12 @@ export function TenantManagementShell({
         label: "自法人情報",
         href: "/tenant/corporation",
         active: activeSection === "corporation",
+      },
+      {
+        id: "audit",
+        label: "監査・不審アクセス",
+        href: "/tenant/audit",
+        active: activeSection === "audit",
       },
     );
   }
