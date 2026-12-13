@@ -175,9 +175,11 @@ sources:
 | --- | --- | --- | --- | --- | --- |
 | 開設者 | `-` | Concept | `-` | 基準日時点の店舗の所属法人が担う役割 | 法人型と店舗の所属履歴で表す |
 | 管理主体 | `-` | Concept | `-` | 品質・インシデント案件を管理する発生店舗の開設法人 | 親法人には自動委任しない |
-| 企業グループ | `-` | Concept | `-` | 法人間の関係で説明される法人のまとまり | 各法人のテナントは独立する |
-| テナント | `-` | Concept | `-` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
-| 屋号 | `-` | Concept | `-` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
+| 企業グループ | `-` | Concept | `domain/corporate/entities.py::CorporateRelation` | 法人間の関係で説明される法人のまとまり | 各法人のテナントは独立する |
+| 薬歴設定 | `-` | Concept | `application/medication_history/service.py::MedicationHistoryService.set_settings` | 法人の既定値または店舗の上書き値として管理する薬歴設定。 | — |
+| 薬歴イベント種別 | `-` | Concept | `application/medication_history/service.py::MedicationHistoryService.add_event_type` | 法人が薬歴で使うために追加するイベントの分類。 | — |
+| テナント | `-` | Concept | `domain/auth/identifiers.py::TenantId` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
+| 屋号 | `-` | Concept | `application/store/brand_commands.py::StoreBrandCommandService.register_brand` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
 | 薬局名 | `-` | Concept | `-` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
 | 法人所属（所属契約） | `-` | Concept | `-` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
 | 店舗配属 | `-` | Concept | `-` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |

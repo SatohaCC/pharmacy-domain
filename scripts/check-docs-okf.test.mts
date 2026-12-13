@@ -55,6 +55,7 @@ function storeDoc(extra = ""): string {
 
 interface UseCaseDocOptions {
   status?: string;
+  includeTerms?: boolean;
   sections?: readonly string[];
   includeAcTable?: boolean;
   acHeader?: string;
@@ -96,6 +97,7 @@ function useCaseDoc(options: UseCaseDocOptions = {}): string {
     ...sourcesBlock(["/01-organization/store.md"]).split("\n"),
   ];
   lines.push("---", "", "# 新しい店舗を登録する", "");
+  if (options.includeTerms !== false) lines.push("## 用語", "", "- `店舗`", "");
   for (const section of sections) {
     if (section === "受入条件") {
       lines.push("## 受入条件", "");
@@ -437,6 +439,23 @@ test("検査 CLI は問題なしで終了し、不正な文書で非ゼロ終了
   assert.equal(bad.status, 1);
   assert.match(bad.output, /フロントマター/);
   assert.equal(readFileSync(path.join(root, STORE_REL), "utf8"), "# 店舗\n", "検査で書き換えない");
+});
+
+test("用語参照の適用領域では安定版の用語セクションを必須とする", (t) => {
+  const root = makeFixture(t);
+  const rel = "docs/pharmacy/01-organization/use-cases/01-corporation/register-corporation.md";
+  for (const content of ["", "\n## 用語\n\n", "\n<!--\n## 用語\n\n- `店舗`\n-->\n"]) {
+    writeFixtureFile(root, rel, useCaseDoc({ includeTerms: false }) + content);
+    assert.ok(validateUseCaseDocument(root, rel).some((p) => p.includes("業務語を1件以上")));
+  }
+  writeFixtureFile(
+    root,
+    rel,
+    useCaseDoc({ includeTerms: false }) + "\n## 用語\n\n- `法人（個人開設者を含む）`\n",
+  );
+  assert.deepEqual(validateUseCaseDocument(root, rel), []);
+  writeFixtureFile(root, rel, useCaseDoc({ status: "draft", includeTerms: false }));
+  assert.deepEqual(validateUseCaseDocument(root, rel), []);
 });
 
 test("draft は受入条件を先に記載でき、stable では AC–TC 対応表を要求する", (t) => {
