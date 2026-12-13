@@ -23,6 +23,7 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.facility_compliance.service import GroupAssessmentService
 from app.application.medication_history.service import MedicationHistoryService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
@@ -70,6 +71,10 @@ from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.persistence.facility_license_repository import (
     SqlAlchemyFacilityLicenseQueryGateway,
 )
+from app.infrastructure.persistence.group_assessment_repository import (
+    SqlAlchemyGroupAssessmentQueryGateway,
+    SqlAlchemyGroupAssessmentUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.insurance_designation_repository import (
     SqlAlchemyInsuranceDesignationQueryGateway,
 )
@@ -99,6 +104,18 @@ from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
 from app.presentation.routes.corporations import tenant_router as tenant_corporation_router
 from app.presentation.routes.facility_licenses import router as facility_licenses_router
+from app.presentation.routes.group_assessments import (
+    four_point_tenant_router as tenant_four_point_router,
+)
+from app.presentation.routes.group_assessments import (
+    four_point_vendor_router as vendor_four_point_router,
+)
+from app.presentation.routes.group_assessments import (
+    tenant_router as tenant_group_assessment_router,
+)
+from app.presentation.routes.group_assessments import (
+    vendor_router as vendor_group_assessment_router,
+)
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
 from app.presentation.routes.medication_history import router as medication_history_router
 from app.presentation.routes.staff import router as staff_router
@@ -227,6 +244,14 @@ def create_app(
             )
             application.state.corporate_relation_queries = CorporateRelationQueryService(
                 SqlAlchemyCorporateRelationQueryPort(engine),
+            )
+            application.state.group_assessment_service = GroupAssessmentService(
+                uow_factory=SqlAlchemyGroupAssessmentUnitOfWorkFactory(engine),
+                query_gateway=SqlAlchemyGroupAssessmentQueryGateway(engine),
+                relation_gateway=SqlAlchemyCorporateRelationQueryPort(engine),
+                corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
+                clock=clock,
+                id_generator=id_generator,
             )
             store_uow_factory = SqlAlchemyStoreUnitOfWorkFactory(engine)
             application.state.store_commands = StoreCommandService(
@@ -395,6 +420,10 @@ def create_app(
     application.include_router(corporations_router)
     application.include_router(tenant_corporation_router)
     application.include_router(corporate_relations_router)
+    application.include_router(vendor_group_assessment_router)
+    application.include_router(tenant_group_assessment_router)
+    application.include_router(vendor_four_point_router)
+    application.include_router(tenant_four_point_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)

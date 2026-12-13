@@ -218,7 +218,20 @@ sources:
 | 薬局認定 | `-` | Concept | `-` | 薬局の機能・体制を対象にした認定 | 行政許可や行政届出と区別する |
 | 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
 | 施設基準の行政届出 | `FacilityStandardNotification` | Planned | `-` | 施設基準の提出・補正・取下げ等を管理する予定の型 | 提出状態と算定適用を分ける |
-| 報酬上の同一グループ判定 | `GroupAssessment` | Planned | `-` | 制度版・基準日・対象期間に基づく判定結果 | 施設基準が所有する予定。法人間関係そのものとは区別 |
+
+## 施設基準・届出
+
+[施設基準・届出の仕様](facility-compliance.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 同一グループ判定 | `GroupAssessment` | Entity | `facility_compliance/entities.py` | 版・基準日・対象法人・根拠・結果を固定し確定後は不変とする同一グループ判定。 | 法人間関係そのものとは区別 |
+| 判定根拠スナップショット | `CorporateRelationEvidence` | VO | `facility_compliance/value_objects.py` | 判定時に参照した法人間関係の適用期間と記録時点の固定スナップショット。 | — |
+| 判定状態 | `GroupAssessmentStatus` | VO | `facility_compliance/value_objects.py` | 同一グループ判定の確定状態（下書き・確定済み）。 | — |
+| 報酬制度版 | `ReimbursementRegimeVersion` | Primitive | `facility_compliance/primitives.py` | 報酬算定に用いる制度の版を表す Domain Primitive。 | — |
+| 同一グループ判定ID | `GroupAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 同一グループ判定を一意に識別する ID。 | — |
+| 判定記録 | `GroupAssessmentRecord` | VO | `facility_compliance/history.py` | 追記順に保持する判定レコードの読取表現。 | history.py 内の分類例外 |
+| 調剤時点4点セット | `DispensingPointInTime` | VO | `facility_compliance/history.py` | 調剤実施日時点の開設者・管理薬剤師・保険薬局コード・確認済み施設基準。 | history.py 内の分類例外 |
 
 ## 共有する列挙値
 

@@ -23,6 +23,10 @@ from app.application.corporate.contracts import (
     CorporationCommandPort,
     CorporationQueryPort,
 )
+from app.application.facility_compliance.contracts import (
+    GroupAssessmentCommandPort,
+    GroupAssessmentQueryPort,
+)
 from app.application.foundation.errors import (
     ApplicationAuthenticationError,
     ApplicationAuthorizationError,
@@ -80,6 +84,22 @@ def get_corporate_relation_queries(request: Request) -> CorporateRelationQueryPo
     if queries is None:
         raise RuntimeError("CorporateRelationQueryService が初期化されていません。")
     return cast(CorporateRelationQueryPort, queries)
+
+
+def get_group_assessment_commands(request: Request) -> GroupAssessmentCommandPort:
+    """配線済みの同一グループ判定の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "group_assessment_service", None)
+    if commands is None:
+        raise RuntimeError("GroupAssessmentService が初期化されていません。")
+    return cast(GroupAssessmentCommandPort, commands)
+
+
+def get_group_assessment_queries(request: Request) -> GroupAssessmentQueryPort:
+    """配線済みの同一グループ判定の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "group_assessment_service", None)
+    if queries is None:
+        raise RuntimeError("GroupAssessmentService が初期化されていません。")
+    return cast(GroupAssessmentQueryPort, queries)
 
 
 def get_store_commands(request: Request) -> StoreCommandPort:
