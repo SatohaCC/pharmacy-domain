@@ -641,6 +641,168 @@ export function validateUseCaseDocs(root: string): string[] {
   return problems;
 }
 
+/**
+ * `sources` の依存方向ルール（Issue #453 Phase 1）の適用範囲。
+ * 共通用語集と `01-organization` 配下の登録文書だけを対象とし、
+ * `Workflow` と 02〜08 の文書は後続フェーズに委ねる。
+ */
+const COMMON_GLOSSARY_REL = "docs/pharmacy/glossary.md";
+const DIRECTION_SCOPE_PREFIX = "docs/pharmacy/01-organization/";
+
+function isDirectionScoped(rel: string): boolean {
+  return rel === COMMON_GLOSSARY_REL || rel.startsWith(DIRECTION_SCOPE_PREFIX);
+}
+
+/** 参照元 `type` から許可する内部参照先の `type`（領域 Glossary は共通 Glossary のみに限定する）。 */
+function allowedSourceTypes(fromRel: string, fromType: string): readonly string[] | null {
+  if (fromRel === COMMON_GLOSSARY_REL) return [];
+  switch (fromType) {
+    case "Glossary":
+      return ["Glossary"];
+    case "DomainContract":
+      return ["Glossary"];
+    case "DomainModel":
+      return ["Glossary", "DomainContract", "DomainModel"];
+    case "UseCase":
+      return ["DomainModel", "DomainContract"];
+    default:
+      return null;
+  }
+}
+
+/**
+ * 内部 `sources` 参照をリポジトリ相対の POSIX パスへ解決する。
+ * 外部 URL・外部資料名・解決できない参照は `null`（方向検査の対象外）を返す。
+ * 実在検査自体は `validateConceptData` が担当する。
+ */
+function resolveSourceTarget(root: string, fromRel: string, resource: string): string | null {
+  const reference = resource.trim();
+  if (reference === "" || /^[A-Za-z]:/.test(reference) || URI_SCHEME.test(reference)) {
+    return null;
+  }
+  const rawPath = reference.split(/[?#]/, 1)[0];
+  const fromDirRel = path.posix.dirname(fromRel);
+  // 拡張子もスラッシュもない名前は外部資料名として扱う（同名ファイルがある場合を除く）。
+  if (!PATH_LIKE.test(rawPath)) {
+    const candidate = path.posix.join(fromDirRel, rawPath);
+    if (!existsSync(path.join(root, candidate))) return null;
+  }
+  let joined: string;
+  if (rawPath.startsWith("/")) {
+    joined = path.posix.join(BUNDLE_DIR, rawPath.replace(/^\//, ""));
+  } else {
+    joined = path.posix.join(fromDirRel, rawPath);
+  }
+  const decoded = joined
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+  const normalized = path.posix.normalize(decoded);
+  if (normalized === ".." || normalized.startsWith("../") || path.posix.isAbsolute(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
+interface DirectionDoc {
+  type: string;
+  status: string;
+  /** 解決済み内部参照先（リポジトリ相対 POSIX パス）。重複は除く。 */
+  targets: string[];
+}
+
+function readDirectionDoc(root: string, rel: string): DirectionDoc | null {
+  const absolute = path.join(root, rel);
+  if (!existsSync(absolute)) return null;
+  const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
+  if (!parsed.ok) return null;
+  const { type, status } = parsed.data;
+  if (typeof type !== "string" || typeof status !== "string") return null;
+  const targets: string[] = [];
+  if (parsed.data.sources !== undefined) {
+    for (const entry of asList(parsed.data.sources)) {
+      if (!isRecord(entry) || typeof entry.resource !== "string") continue;
+      const target = resolveSourceTarget(root, rel, entry.resource);
+      if (target !== null && !targets.includes(target)) targets.push(target);
+    }
+  }
+  return { type, status, targets };
+}
+
+/**
+ * 登録済み文書の `sources` 依存グラフに、許可しない方向・循環・自己参照がないかを検査する。
+ * 安定版 UseCase に DomainModel への参照が1件以上あることも求める（draft は参照の記載があれば方向検査のみ行う）。
+ */
+export function validateSourceDirections(root: string): string[] {
+  const problems: string[] = [];
+  const docs = new Map<string, DirectionDoc>();
+  for (const rel of TARGET_DOCS) {
+    if (!isDirectionScoped(rel)) continue;
+    const doc = readDirectionDoc(root, rel);
+    if (doc !== null) docs.set(rel, doc);
+  }
+
+  for (const [rel, doc] of docs) {
+    const allowed = allowedSourceTypes(rel, doc.type);
+    if (allowed === null) continue;
+    let hasModelTarget = false;
+    for (const target of doc.targets) {
+      if (target === rel) {
+        problems.push(`${rel}: sources の参照 ${target} は自己参照です`);
+        continue;
+      }
+      const targetDoc = docs.get(target);
+      // 登録済み文書でない参照先は型判定できないため、実在検査（validateConceptData）に委ねる。
+      if (targetDoc === undefined) continue;
+      if (targetDoc.type === "DomainModel") hasModelTarget = true;
+      const permitted =
+        allowed.includes(targetDoc.type) &&
+        // 領域用語集が参照できる Glossary は共通用語集に限る。
+        !(doc.type === "Glossary" && target !== COMMON_GLOSSARY_REL);
+      if (!permitted) {
+        problems.push(
+          `${rel}: sources の参照 ${target}（${targetDoc.type}）は ${doc.type} から許可されていません`,
+        );
+      }
+    }
+    if (doc.type === "UseCase" && doc.status === "stable" && !hasModelTarget) {
+      problems.push(
+        `${rel}: 安定版 UseCase は DomainModel への sources 参照が1件以上必要です`,
+      );
+    }
+  }
+
+  // 循環検出（表記ゆれは解決済みパスで同一ノードに正規化される）。
+  const state = new Map<string, "visiting" | "done">();
+  const stack: string[] = [];
+  const visit = (rel: string): void => {
+    state.set(rel, "visiting");
+    stack.push(rel);
+    for (const target of docs.get(rel)?.targets ?? []) {
+      if (!docs.has(target) || target === rel) continue;
+      if (state.get(target) === "visiting") {
+        const cycle = [...stack.slice(stack.indexOf(target)), target];
+        problems.push(`${cycle.join(" → ")}: sources の参照が循環しています`);
+      } else if (!state.has(target)) {
+        visit(target);
+      }
+    }
+    stack.pop();
+    state.set(rel, "done");
+  };
+  for (const rel of docs.keys()) {
+    if (!state.has(rel)) visit(rel);
+  }
+
+  return problems;
+}
+
 function readConceptMeta(root: string, rel: string): ConceptMeta {
   const absolute = path.join(root, rel);
   if (!existsSync(absolute)) {
@@ -848,6 +1010,7 @@ export function checkDocsOkf({ root }: { root: string }): string[] {
     ...validateRootIndexFrontmatter(root),
     ...findUnregisteredConcepts(root),
     ...validateUseCaseDocs(root),
+    ...validateSourceDirections(root),
   ];
 }
 

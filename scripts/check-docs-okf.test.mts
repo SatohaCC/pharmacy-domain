@@ -8,6 +8,7 @@ import {
   checkDocsOkf,
   TARGET_DOCS,
   isValidRfc3339DateTime,
+  validateSourceDirections,
   validateTargetDocs,
   validateUseCaseDocument,
   validateUseCaseDocs,
@@ -58,6 +59,7 @@ interface UseCaseDocOptions {
   includeTermsSection?: boolean;
   sections?: readonly string[];
   acceptanceLines?: readonly string[];
+  sources?: readonly string[];
 }
 
 /** 必須セクションと箇条書きの期待結果を持つ有効な UseCase 文書を組み立てる。 */
@@ -79,7 +81,7 @@ function useCaseDoc(options: UseCaseDocOptions = {}): string {
     "title: 店舗ライフサイクル",
     "description: 店舗登録の操作手順と受入条件を示す。",
     `status: ${status}`,
-    ...sourcesBlock(["/01-organization/store.md"]).split("\n"),
+    ...sourcesBlock([...(options.sources ?? ["/01-organization/store.md"])]).split("\n"),
   ];
   lines.push("---", "", "# 新しい店舗を登録する", "");
   if (options.includeTermsSection) lines.push("## 用語", "", "- `店舗`", "");
@@ -550,4 +552,145 @@ test("インデントしたコードブロック内の期待結果は受理し�
   const example = useCaseDoc({ acceptanceLines: ["    - 条件1のとき、結果1である。"] });
   writeFixtureFile(root, USECASE_REL, example);
   assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("期待結果")));
+});
+
+test("sources の許可する依存方向は通る（TC-01）", (t) => {
+  const root = makeFixture(t);
+
+  // 領域用語集 → 共通用語集、モデル → 契約・別モデル、UseCase → モデル・契約は許可する。
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/glossary.md",
+    conceptDoc("組織用語集", "Glossary", sourcesBlock(["/glossary.md"])),
+  );
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/organization-contracts.md",
+    conceptDoc("用語・履歴", "DomainContract", sourcesBlock(["/glossary.md"])),
+  );
+  writeFixtureFile(
+    root,
+    STORE_REL,
+    conceptDoc(
+      "店舗",
+      "DomainModel",
+      sourcesBlock(["organization-contracts.md", "/01-organization/vendor-auth.md", "https://example.com/law"]),
+    ),
+  );
+  // 本文からの用語集リンクは方向検査の対象外であり、相対パス表記のモデル参照も解決する。
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ sources: ["../../store.md", "../../organization-contracts.md"] }),
+  );
+  assert.deepEqual(validateSourceDirections(root), [], "許可する方向の参照を受け入れる");
+});
+
+test("sources の許可しない依存方向を検出する（TC-02）", (t) => {
+  const root = makeFixture(t);
+  const orgGlossary = "docs/pharmacy/01-organization/glossary.md";
+  const contracts = "docs/pharmacy/01-organization/organization-contracts.md";
+
+  // 共通用語集 → 領域用語集は内部参照を持てない。
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/glossary.md",
+    conceptDoc("共通用語集", "Glossary", sourcesBlock(["/01-organization/glossary.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes("docs/pharmacy/glossary.md") && p.includes("01-organization/glossary.md")),
+    "共通用語集から領域用語集への参照を検出する",
+  );
+  writeFixtureFile(root, "docs/pharmacy/glossary.md", conceptDoc("共通用語集", "Glossary"));
+
+  // 領域用語集 → DomainContract は逆向き。
+  writeFixtureFile(
+    root,
+    orgGlossary,
+    conceptDoc("組織用語集", "Glossary", sourcesBlock(["/01-organization/organization-contracts.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(orgGlossary) && p.includes("organization-contracts.md")),
+    "領域用語集から契約への参照を検出する",
+  );
+  writeFixtureFile(root, orgGlossary, conceptDoc("組織用語集", "Glossary"));
+
+  // DomainContract → DomainModel は逆向き。
+  writeFixtureFile(
+    root,
+    contracts,
+    conceptDoc("用語・履歴", "DomainContract", sourcesBlock(["/01-organization/store.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(contracts) && p.includes(STORE_REL)),
+    "契約からモデルへの参照を検出する",
+  );
+  writeFixtureFile(root, contracts, conceptDoc("用語・履歴", "DomainContract"));
+
+  // DomainModel → UseCase は逆向き。
+  writeFixtureFile(
+    root,
+    STORE_REL,
+    conceptDoc("店舗", "DomainModel", sourcesBlock(["/01-organization/use-cases/02-store/register-store.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(STORE_REL) && p.includes(USECASE_REL)),
+    "モデルからユースケースへの参照を検出する",
+  );
+  writeFixtureFile(root, STORE_REL, storeDoc());
+
+  // UseCase → Glossary は許可しない。
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ sources: ["/glossary.md"] }));
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("許可されていません")),
+    "ユースケースから用語集への参照を検出する",
+  );
+});
+
+test("sources の循環と自己参照を検出する（TC-02）", (t) => {
+  const root = makeFixture(t);
+  const tenantAccess = "docs/pharmacy/01-organization/tenant-access.md";
+  const vendorAuth = "docs/pharmacy/01-organization/vendor-auth.md";
+
+  // 同層の相互参照は、相対パスと絶対パスの表記が混ざっても循環として検出する。
+  writeFixtureFile(root, tenantAccess, conceptDoc("テナント・アクセス", "DomainModel", sourcesBlock(["vendor-auth.md"])));
+  writeFixtureFile(root, vendorAuth, conceptDoc("ベンダー認証", "DomainModel", sourcesBlock(["/01-organization/tenant-access.md"])));
+  const cycleProblems = validateSourceDirections(root).filter((p) => p.includes("循環しています"));
+  assert.ok(
+    cycleProblems.some((p) => p.includes(tenantAccess) && p.includes(vendorAuth)),
+    "モデル間の循環を検出する",
+  );
+
+  // 自己参照は相対表記でも検出する。
+  writeFixtureFile(root, STORE_REL, conceptDoc("店舗", "DomainModel", sourcesBlock(["./store.md"])));
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(STORE_REL) && p.includes("自己参照")),
+    "自己参照を検出する",
+  );
+});
+
+test("安定版 UseCase のモデル参照を必須とし、draft の不正参照は失敗させる（TC-03）", (t) => {
+  const root = makeFixture(t);
+
+  // DomainModel への参照がない安定版は失敗する。
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ sources: ["../../organization-contracts.md"] }));
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("DomainModel")),
+    "モデル参照のない安定版ユースケースを検出する",
+  );
+
+  // モデル参照がない draft は許容する。
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ status: "draft", sources: ["../../organization-contracts.md"] }),
+  );
+  assert.deepEqual(validateSourceDirections(root), [], "モデル参照のない draft は許容する");
+
+  // 不正な内部参照を記載した draft は失敗する。
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "draft", sources: ["/glossary.md"] }));
+  assert.ok(
+    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("許可されていません")),
+    "不正な参照を持つ draft を検出する",
+  );
 });
