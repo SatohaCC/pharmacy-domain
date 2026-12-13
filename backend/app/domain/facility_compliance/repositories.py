@@ -1,4 +1,4 @@
-"""同一グループ判定の保存・参照ポート。"""
+"""同一グループ判定・施設基準届出の保存・参照ポート。"""
 
 from datetime import date
 from typing import Protocol
@@ -6,9 +6,22 @@ from typing import Protocol
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.history import DispensingPointInTime
-from app.domain.facility_compliance.identifiers import GroupAssessmentId
+from app.domain.facility_compliance.identifiers import (
+    ComplianceAssessmentId,
+    ExternalPerformanceSummaryId,
+    FacilityStandardNotificationId,
+    FacilityStandardRequirementVersionId,
+    GroupAssessmentId,
+)
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
+from app.domain.facility_compliance.standards import (
+    ComplianceAssessment,
+    ExternalPerformanceSummary,
+    FacilityStandardNotification,
+    FacilityStandardRequirementVersion,
+)
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.identifiers import StoreId
 
 
 class GroupAssessmentRepository(Protocol):
@@ -37,3 +50,63 @@ class DispensingPointQuery(Protocol):
         as_of: date,
         recorded_as_of: AwareDatetime | None,
     ) -> DispensingPointInTime | None: ...
+
+
+class FacilityStandardRequirementVersionRepository(Protocol):
+    """要件版の登録・取得を担う。"""
+
+    def add_version(self, version: FacilityStandardRequirementVersion) -> None: ...
+
+    def get_version(
+        self, version_id: FacilityStandardRequirementVersionId
+    ) -> FacilityStandardRequirementVersion | None: ...
+
+
+class ExternalPerformanceSummaryRepository(Protocol):
+    """外部実績サマリーの登録・取得を担う。"""
+
+    def add_summary(self, summary: ExternalPerformanceSummary) -> None: ...
+
+    def get_summary(
+        self, summary_id: ExternalPerformanceSummaryId
+    ) -> ExternalPerformanceSummary | None: ...
+
+    def list_summaries_for_store(
+        self, store_id: StoreId
+    ) -> tuple[ExternalPerformanceSummary, ...]: ...
+
+
+class ComplianceAssessmentRepository(Protocol):
+    """適合性評価の追記・取得を担う。"""
+
+    def add_assessment(self, assessment: ComplianceAssessment) -> None: ...
+
+    def get_assessment(
+        self, assessment_id: ComplianceAssessmentId
+    ) -> ComplianceAssessment | None: ...
+
+    def list_assessments(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        requirement_version_id: FacilityStandardRequirementVersionId | None = None,
+    ) -> tuple[ComplianceAssessment, ...]: ...
+
+
+class FacilityStandardNotificationRepository(Protocol):
+    """行政届出の改訂追記・最新取得を担う。提出済み内容の暗黙変更は行わない。"""
+
+    def append_notification(
+        self, notification: FacilityStandardNotification, *, recorded_at: AwareDatetime
+    ) -> None: ...
+
+    def get_notification(
+        self, notification_id: FacilityStandardNotificationId
+    ) -> FacilityStandardNotification | None: ...
+
+    def list_notifications(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        requirement_version_id: FacilityStandardRequirementVersionId | None = None,
+    ) -> tuple[FacilityStandardNotification, ...]: ...

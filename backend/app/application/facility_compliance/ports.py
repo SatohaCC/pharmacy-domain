@@ -1,16 +1,38 @@
-"""同一グループ判定の保存・参照ポート。"""
+"""同一グループ判定・施設基準届出の保存・参照ポート。"""
 
 from datetime import date
 from types import TracebackType
 from typing import Protocol
 
 from app.application.facility_compliance.contracts import FourPointSetView
+from app.application.store.contracts import StoreItem
+from app.application.tenant_access.ports import TenantAccessRepository
+from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.history import DispensingPointInTime
-from app.domain.facility_compliance.identifiers import GroupAssessmentId
+from app.domain.facility_compliance.identifiers import (
+    ComplianceAssessmentId,
+    ExternalPerformanceSummaryId,
+    FacilityStandardNotificationId,
+    FacilityStandardRequirementVersionId,
+    GroupAssessmentId,
+)
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
+from app.domain.facility_compliance.repositories import (
+    ComplianceAssessmentRepository,
+    ExternalPerformanceSummaryRepository,
+    FacilityStandardNotificationRepository,
+    FacilityStandardRequirementVersionRepository,
+)
+from app.domain.facility_compliance.standards import (
+    ComplianceAssessment,
+    ExternalPerformanceSummary,
+    FacilityStandardNotification,
+    FacilityStandardRequirementVersion,
+)
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.identifiers import StoreId
 
 
 class GroupAssessmentUnitOfWork(Protocol):
@@ -84,6 +106,131 @@ class GroupAssessmentRepositoryPort(Protocol):
         basis_date: date | None = None,
         corporation_id: CorporationId | None = None,
     ) -> tuple[GroupAssessment, ...]: ...
+
+
+class FacilityStandardRepositoryPort(
+    FacilityStandardRequirementVersionRepository,
+    ExternalPerformanceSummaryRepository,
+    ComplianceAssessmentRepository,
+    FacilityStandardNotificationRepository,
+    Protocol,
+):
+    """施設基準の追記・復元を担う。ドメインの保存ポートを束ねる。"""
+
+    def is_verified_evidence(self, evidence_id: str, corporation_id: str) -> bool:
+        """自法人の研修・地域活動実績の最新改訂が確認済みかを返す。"""
+        ...
+
+
+class FacilityComplianceUnitOfWork(Protocol):
+    """施設基準の追記と監査ログを同じ書込境界に置く。"""
+
+    @property
+    def facility(self) -> FacilityStandardRepositoryPort:
+        """同一トランザクション内の施設基準リポジトリを返す。"""
+        ...
+
+    @property
+    def users(self) -> AuthUserRepository:
+        """同一トランザクション内の利用者リポジトリを返す。"""
+        ...
+
+    @property
+    def role_assignments(self) -> RoleAssignmentRepository:
+        """同一トランザクション内の権限割当リポジトリを返す。"""
+        ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository:
+        """同一トランザクション内のテナントアクセスリポジトリを返す。"""
+        ...
+
+    def add_audit_log(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        operation: str,
+        resource_type: str,
+        resource_id: str | None,
+        store_id: str | None,
+        after_summary: dict[str, object] | None,
+        occurred_at: AwareDatetime,
+        audit_id: str,
+    ) -> None:
+        """包括監査ログを追記する。"""
+        ...
+
+    def commit(self) -> None:
+        """変更を確定する。"""
+        ...
+
+    def __enter__(self) -> FacilityComplianceUnitOfWork:
+        """トランザクションを開始する。"""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """未確定の変更を破棄する。"""
+        ...
+
+
+class FacilityComplianceUnitOfWorkFactory(Protocol):
+    """操作ごとに独立した Unit of Work を生成する。"""
+
+    def __call__(self) -> FacilityComplianceUnitOfWork:
+        """新しい Unit of Work を返す。"""
+        ...
+
+
+class FacilityStoreLookupPort(Protocol):
+    """対象店舗の所属法人を解決する。"""
+
+    def get_store(self, store_id: str) -> StoreItem | None: ...
+
+
+class FacilityStandardQueryGateway(Protocol):
+    """施設基準の読取と確認済み実績の判定を担う。"""
+
+    def get_version(
+        self, version_id: FacilityStandardRequirementVersionId
+    ) -> FacilityStandardRequirementVersion | None: ...
+
+    def get_summary(
+        self, summary_id: ExternalPerformanceSummaryId
+    ) -> ExternalPerformanceSummary | None: ...
+
+    def list_summaries_for_store(
+        self, store_id: StoreId
+    ) -> tuple[ExternalPerformanceSummary, ...]: ...
+
+    def get_assessment(
+        self, assessment_id: ComplianceAssessmentId
+    ) -> ComplianceAssessment | None: ...
+
+    def list_assessments(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        requirement_version_id: FacilityStandardRequirementVersionId | None = None,
+    ) -> tuple[ComplianceAssessment, ...]: ...
+
+    def get_notification(
+        self, notification_id: FacilityStandardNotificationId
+    ) -> FacilityStandardNotification | None: ...
+
+    def list_notifications(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        requirement_version_id: FacilityStandardRequirementVersionId | None = None,
+    ) -> tuple[FacilityStandardNotification, ...]: ...
+
+    def is_verified_evidence(self, evidence_id: str, corporation_id: str) -> bool: ...
 
 
 class GroupAssessmentQueryGateway(Protocol):

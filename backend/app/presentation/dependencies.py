@@ -24,6 +24,8 @@ from app.application.corporate.contracts import (
     CorporationQueryPort,
 )
 from app.application.facility_compliance.contracts import (
+    FacilityStandardCommandPort,
+    FacilityStandardQueryPort,
     GroupAssessmentCommandPort,
     GroupAssessmentQueryPort,
 )
@@ -100,6 +102,22 @@ def get_group_assessment_queries(request: Request) -> GroupAssessmentQueryPort:
     if queries is None:
         raise RuntimeError("GroupAssessmentService が初期化されていません。")
     return cast(GroupAssessmentQueryPort, queries)
+
+
+def get_facility_standard_commands(request: Request) -> FacilityStandardCommandPort:
+    """配線済みの施設基準の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "facility_standard_service", None)
+    if commands is None:
+        raise RuntimeError("FacilityStandardService が初期化されていません。")
+    return cast(FacilityStandardCommandPort, commands)
+
+
+def get_facility_standard_queries(request: Request) -> FacilityStandardQueryPort:
+    """配線済みの施設基準の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "facility_standard_service", None)
+    if queries is None:
+        raise RuntimeError("FacilityStandardService が初期化されていません。")
+    return cast(FacilityStandardQueryPort, queries)
 
 
 def get_store_commands(request: Request) -> StoreCommandPort:

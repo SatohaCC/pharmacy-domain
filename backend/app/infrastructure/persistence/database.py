@@ -58,6 +58,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "group_assessment_targets",
         "group_assessment_members",
         "group_assessment_evidences",
+        "facility_standard_requirement_versions",
+        "facility_standard_external_summaries",
+        "facility_compliance_assessments",
+        "facility_standard_notification_revisions",
         "care_settings_revisions",
     }
 )
@@ -1091,6 +1095,88 @@ group_assessment_evidences_table = Table(
     CheckConstraint("source_corporation_id <> target_corporation_id"),
     CheckConstraint("relation_type IN ('parent_child', 'affiliate', 'fc_vc')"),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+)
+
+
+facility_standard_requirement_versions_table = Table(
+    "facility_standard_requirement_versions",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("regime_version", Text, nullable=False),
+    Column("standard_code", Text, nullable=False),
+    Column("applicable_from", Date, nullable=False),
+    Column("applicable_to", Date, nullable=True),
+    CheckConstraint("applicable_to IS NULL OR applicable_from <= applicable_to"),
+)
+
+
+facility_standard_external_summaries_table = Table(
+    "facility_standard_external_summaries",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("target_period_start", Date, nullable=False),
+    Column("target_period_end", Date, nullable=False),
+    Column("source_note", Text, nullable=False),
+    Column("confirmed_at", Text, nullable=False),
+    Column("summary_values", sa.JSON, nullable=False),
+    CheckConstraint("target_period_start <= target_period_end"),
+    Index("idx_facility_external_summaries_store", "store_id", "id"),
+)
+
+
+facility_compliance_assessments_table = Table(
+    "facility_compliance_assessments",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column(
+        "requirement_version_id",
+        Text,
+        ForeignKey("facility_standard_requirement_versions.id"),
+        nullable=False,
+    ),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("result", Text, nullable=False),
+    Column("assessed_at", Text, nullable=False),
+    Column("assessed_by", Text, nullable=False),
+    Column("reasons", sa.JSON, nullable=False),
+    Column("evidence", sa.JSON, nullable=False),
+    Column("external_summary_id", Text, nullable=True),
+    Column("group_assessment_id", Text, ForeignKey("group_assessments.id"), nullable=True),
+    Column("verified_evidence_ids", sa.JSON, nullable=False),
+    CheckConstraint("result IN ('satisfied', 'insufficient', 'indeterminate')"),
+    Index("idx_facility_compliance_assessments", "store_id", "requirement_version_id", "id"),
+)
+
+
+facility_standard_notification_revisions_table = Table(
+    "facility_standard_notification_revisions",
+    metadata,
+    Column("notification_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column(
+        "requirement_version_id",
+        Text,
+        ForeignKey("facility_standard_requirement_versions.id"),
+        nullable=False,
+    ),
+    Column("assessment_id", Text, nullable=True),
+    Column("evidence", sa.JSON, nullable=False),
+    Column("applicable_from", Date, nullable=True),
+    Column("applicable_to", Date, nullable=True),
+    Column("submitted_at", Text, nullable=True),
+    Column("confirmed_at", Text, nullable=True),
+    Column("withdrawn_at", Text, nullable=True),
+    Column("history", sa.JSON, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint("kind IN ('new', 'change', 'withdrawal')"),
+    CheckConstraint("status IN ('preparing', 'submitted', 'confirmed', 'correcting', 'withdrawn')"),
+    CheckConstraint("applicable_to IS NULL OR applicable_from IS NOT NULL"),
+    CheckConstraint("applicable_to IS NULL OR applicable_from <= applicable_to"),
+    Index("idx_facility_standard_notifications", "store_id", "notification_id", "recorded_at"),
 )
 
 

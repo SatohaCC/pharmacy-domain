@@ -29,6 +29,20 @@ class GroupAssessmentNotFoundError(FacilityComplianceError, DomainNotFoundError)
         )
 
 
+class InvalidFacilityStandardError(FacilityComplianceError, DomainValidationError):
+    """施設基準の要件版・評価・届出の内容が不正であることを表す例外。"""
+
+    default_code: ClassVar[str] = "INVALID_FACILITY_STANDARD"
+
+    def __init__(
+        self,
+        message: str = "施設基準の内容が不正です。",
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
 class InvalidGroupAssessmentError(FacilityComplianceError, DomainValidationError):
     """同一グループ判定の内容が不正であることを表す例外。"""
 
