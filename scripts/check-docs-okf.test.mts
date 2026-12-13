@@ -453,6 +453,31 @@ test("期待結果は自然文・箇条書き・表で記載でき、欠けれ�
     validateUseCaseDocs(root).some((p) => p.includes("期待結果")),
     "期待結果の欠落を検出する",
   );
+
+  // 表の見出しと区切り行だけでは期待結果として扱わない
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ acceptanceLines: ["| 条件 | 結果 |", "| --- | --- |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("期待結果")),
+    "見出しのみの表を検出する",
+  );
+
+  // 水平線だけでは期待結果として扱わない
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ acceptanceLines: ["---"] }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("期待結果")),
+    "水平線のみを検出する",
+  );
+
+  // 空の箇条書きだけでは期待結果として扱わない
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ acceptanceLines: ["-", "- [ ]"] }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("期待結果")),
+    "空の箇条書きを検出する",
+  );
 });
 
 test("UseCase の必須セクションと期待結果の記載を検査する", (t) => {

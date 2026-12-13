@@ -545,6 +545,45 @@ function removeFencedCodeBlocks(lines: readonly string[]): string[] {
 }
 
 /**
+ * 受入条件セクションに期待結果の実質的な記載があるかを判定する。
+ * 表の見出しのみ・区切り行のみ・水平線・空の箇条書きは記載として扱わない。
+ */
+function hasExpectedResultLines(lines: string[]): boolean {
+  let inTable = false;
+  let tableDataStarted = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === "" || parseHeading(line) !== null) continue;
+    // 水平線は記載として扱わない
+    if (/^[-*_]{3,}$/.test(trimmed.replace(/\s/g, ""))) {
+      inTable = false;
+      tableDataStarted = false;
+      continue;
+    }
+    if (trimmed.startsWith("|")) {
+      const cells = trimmed.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      if (cells.every((c) => c === "")) continue;
+      // 区切り行（| --- | --- |）以降をデータ行とする
+      if (cells.every((c) => /^:?-{1,}:?$/.test(c))) {
+        tableDataStarted = true;
+        inTable = true;
+        continue;
+      }
+      if (inTable && tableDataStarted) return true;
+      // 区切り前の行は表の見出しとして扱い、記載には数えない
+      inTable = true;
+      continue;
+    }
+    inTable = false;
+    tableDataStarted = false;
+    // 空の箇条書きは記載として扱わない
+    if (/^[-*+](\s+\[[ xX]\])?\s*$/.test(trimmed)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
  * 登録済み UseCase 文書1件の固有検査を行う。
  * 受入条件には期待結果の記載を必須とするが、形式（自然文・箇条書き・表）は問わない。
  * 参照値そのものの実在検査は `validateConceptData` が担当する。
@@ -573,9 +612,9 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
     .join("\n")
     .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
     .split("\n");
-  const hasExpectedResults = sectionLines(commentStrippedLines, (text) =>
-    text.includes("受入条件"),
-  ).some((line) => line.trim() !== "" && parseHeading(line) === null);
+  const hasExpectedResults = hasExpectedResultLines(
+    sectionLines(commentStrippedLines, (text) => text.includes("受入条件")),
+  );
   if (!hasExpectedResults) {
     problems.push(
       `${rel}: 受入条件（期待結果）が不足しています（自然文・箇条書き・表で期待結果を記載してください）`,
