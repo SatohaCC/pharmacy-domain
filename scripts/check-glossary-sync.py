@@ -62,7 +62,6 @@ SYMBOL = r"[A-Za-z_][A-Za-z0-9_]*"
 CODE_REF = re.compile(
     rf"((?:domain|application)/(?:{SYMBOL}/)+{SYMBOL}\.py)::({SYMBOL}(?:\.{SYMBOL})?)"
 )
-TERM_REF = re.compile(r"- `([^`]+)`")
 ENUM_PAIR = re.compile(r"- `([^`]+)` = `([^`]+)`")
 type Model = tuple[str, str]
 
@@ -328,27 +327,6 @@ def check_glossary(
     return terms
 
 
-def check_use_case_terms(
-    root: Path, glossaries: dict[str, dict[str, tuple[str, str]]], problems: list[str]
-) -> None:
-    common = glossaries["docs/pharmacy/glossary.md"]
-    for glossary, local in glossaries.items():
-        directory = (root / glossary).parent / "use-cases"
-        for file in sorted(directory.rglob("*.md")):
-            for line, item in section_items(file, "用語"):
-                location = f"{file.relative_to(root).as_posix()}:{line}"
-                match = TERM_REF.fullmatch(item)
-                if match is None:
-                    problems.append(f"{location}: 業務語は - `業務語` で指定してください")
-                    continue
-                term = match[1]
-                entry = local.get(term, common.get(term))
-                if entry is None:
-                    problems.append(f"{location}: 業務語「{term}」が用語集にありません")
-                elif entry == ("Concept", "-"):
-                    problems.append(f"{location}: Concept「{term}」のコード参照が未登録です")
-
-
 def check(root: Path) -> list[str]:
     read_module.cache_clear()
     problems: list[str] = []
@@ -376,13 +354,8 @@ def check(root: Path) -> list[str]:
         else:
             expected[glossary][key] = category
 
-    glossaries = {
-        glossary: check_glossary(
-            root, glossary, packages, expected[glossary], domain_types, problems
-        )
-        for glossary, packages in GLOSSARIES.items()
-    }
-    check_use_case_terms(root, glossaries, problems)
+    for glossary, packages in GLOSSARIES.items():
+        check_glossary(root, glossary, packages, expected[glossary], domain_types, problems)
     return problems
 
 

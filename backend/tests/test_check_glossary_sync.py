@@ -121,11 +121,11 @@ def test_tc07_ignores_example_tables_inside_code_fences(repo: Path) -> None:
     assert "6列の用語表がありません" in result.stderr
 
 
-def test_checks_referenced_business_terms_and_concept_members(repo: Path) -> None:
+def test_use_case_term_lists_are_not_checked_and_concept_members_are(repo: Path) -> None:
     glossary = repo / "docs/pharmacy/01-organization/glossary.md"
     use_case = "docs/pharmacy/01-organization/use-cases/register.md"
-    write(repo, use_case, "# 登録\n\n## 用語\n\n- `店舗`\n- `開設者`\n")
-    assert "Concept「開設者」のコード参照が未登録です" in verify(repo).stderr
+    write(repo, use_case, "# 登録\n\n## 用語\n\n- `未登録語`\n- `開設者`\n")
+    assert verify(repo).returncode == 0
 
     reference = "domain/store/entities.py::Store.validate"
     glossary.write_text(
@@ -151,7 +151,6 @@ def test_checks_referenced_business_terms_and_concept_members(repo: Path) -> Non
     assert result.returncode == 1
     assert "「開設者」のコード参照" in result.stderr
     assert "Store.corporation_id に実装がありません" in result.stderr
-    assert "業務語「未登録語」が用語集にありません" in result.stderr
 
 
 @pytest.mark.parametrize("member", ["_validate_owner", "__post_init__"])

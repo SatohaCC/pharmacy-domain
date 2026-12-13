@@ -12,13 +12,6 @@ sources:
 
 監査項目 CORP-M01 に対応する。
 
-## 用語
-
-- `法人（個人開設者を含む）`
-- `法人履歴`
-- `法人名`
-- `法人所在地`
-
 ## 事前条件・認可境界
 
 - 主アクターはベンダースタッフ（履歴の訂正はベンダー管理者）。
@@ -32,16 +25,7 @@ sources:
 
 基本情報の変更と履歴の訂正には、対応する入口の認可が適用される。
 
-## 受入条件（AC）と検証マッピング
+## 受入条件
 
-| AC ID | 観点 | 条件（Given / When） | 観測可能な結果（Then） | 推奨テストレベル |
-| --- | --- | --- | --- | --- |
-| AC-01 | 法人の基本情報を変更・訂正する | 効力日に合わせて基本情報を変更する | 変更前後を基準日で照会できる | API 統合 |
-| AC-02 | 履歴訂正 | 合併後の法人の過去記録を訂正する | 訂正を記録し、現在の法人情報を保持する | API 統合 |
-
-### AC–TC 対応
-
-| AC ID | TC ID | テストファイル・ケース名 | 検証状態 |
-| --- | --- | --- | --- |
-| AC-01 | TC-01 | backend/tests/integration/test_corporation_history_api.py の test_backdated_update_returns_current_state_period（記載した操作・条件） | 対応する既存テストあり |
-| AC-02 | TC-02 | backend/tests/integration/test_corporation_history_api.py の test_corrections_after_merger_preserve_recorded_state_and_latest_identity（合併後の履歴訂正） | 対応する既存テストあり |
+- 法人の基本情報を変更・訂正する：効力日に合わせて基本情報を変更する → 変更前後を基準日で照会できる。
+- 履歴訂正：合併後の法人の過去記録を訂正する → 訂正を記録し、現在の法人情報を保持する。
