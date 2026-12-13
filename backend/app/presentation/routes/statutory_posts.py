@@ -13,7 +13,11 @@ from app.application.staff.contracts import (
     StatutoryPostPort,
     StatutoryPostTypeLiteral,
 )
-from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
+from app.presentation.dependencies import (
+    require_tenant_user,
+    require_vendor_admin,
+    verify_csrf_origin,
+)
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.routes.staff import _Admin, _tenant, _Vendor
 
@@ -35,6 +39,7 @@ def _service(request: Request) -> StatutoryPostPort:
 
 _Service = Annotated[StatutoryPostPort, Depends(_service)]
 _TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
+_VendorAdmin = Annotated[AuthPrincipal, Depends(require_vendor_admin)]
 
 router = APIRouter(
     prefix="/api/tenant/statutory-posts",
@@ -80,7 +85,7 @@ def assign_vendor_statutory_post(
     corporation_id: str,
     post_type: StatutoryPostTypeLiteral,
     body: AssignStatutoryPostRequest,
-    actor: _Vendor,
+    actor: _VendorAdmin,
     service: _Service,
 ) -> StatutoryPostAssignmentView:
     """ベンダーが対象法人の法定・責任者ポストを設定または交代する。"""
@@ -104,7 +109,7 @@ def assign_vendor_statutory_post(
 def clear_vendor_statutory_post(
     corporation_id: str,
     post_type: StatutoryPostTypeLiteral,
-    actor: _Vendor,
+    actor: _VendorAdmin,
     service: _Service,
     store_id: str | None = None,
 ) -> None:

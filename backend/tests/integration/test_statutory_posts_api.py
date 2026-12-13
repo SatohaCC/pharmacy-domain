@@ -373,3 +373,126 @@ def test_security_officer_rejects_future_valid_from(
         current = admin.get("/api/tenant/statutory-posts/security-officer")
         assert current.status_code == 200
         assert current.json()["staff_id"] == staff_a["id"]
+
+
+def test_vendor_statutory_post_requires_vendor_admin(
+    store_access_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#461: 法定ポストのベンダー更新はベンダー管理者に限定する。"""
+    monkeypatch.setenv("DATABASE_PATH", str(store_access_db))
+    app = create_app(Settings(database_path=str(store_access_db)))
+
+    with ExitStack() as stack:
+        vendor_admin = stack.enter_context(TestClient(app))
+        vendor_member = stack.enter_context(TestClient(app))
+
+        tenant_admin = stack.enter_context(TestClient(app))
+        _login_tenant(tenant_admin, "corp-a", "admin")
+        first = tenant_admin.post(
+            "/api/tenant/staff",
+            headers=_HEADERS,
+            json={
+                "family_name": "責任",
+                "given_name": "前任",
+                "login_id": "vendor-officer-first",
+                "password": _PASSWORD,
+            },
+        ).json()
+        second = tenant_admin.post(
+            "/api/tenant/staff",
+            headers=_HEADERS,
+            json={
+                "family_name": "責任",
+                "given_name": "後任",
+                "login_id": "vendor-officer-second",
+                "password": _PASSWORD,
+            },
+        ).json()
+
+        assert (
+            vendor_admin.post(
+                "/api/auth/login",
+                json={
+                    "scope_type": "vendor",
+                    "email": "vendor@example.com",
+                    "password": "VendorExample123!",
+                },
+            ).status_code
+            == 200
+        )
+        assigned = vendor_admin.put(
+            "/api/vendor/corporations/corp-a/statutory-posts/security_officer",
+            headers=_HEADERS,
+            json={"staff_id": first["id"]},
+        )
+        assert assigned.status_code == 200, assigned.text
+
+        member_password = "StaffUser1234!"
+        assert (
+            vendor_admin.post(
+                "/api/vendor/users",
+                headers=_HEADERS,
+                json={
+                    "email": "statutory-member@example.com",
+                    "display_name": "一般 社員",
+                    "roles": ["vendor_member"],
+                    "password": member_password,
+                },
+            ).status_code
+            == 201
+        )
+        assert (
+            vendor_member.post(
+                "/api/auth/login",
+                json={"email": "statutory-member@example.com", "password": member_password},
+            ).status_code
+            == 200
+        )
+        assert (
+            vendor_member.post(
+                "/api/auth/change-password",
+                headers=_HEADERS,
+                json={
+                    "current_password": member_password,
+                    "new_password": f"{member_password}New",
+                },
+            ).status_code
+            == 200
+        )
+
+        rejected_put = vendor_member.put(
+            "/api/vendor/corporations/corp-a/statutory-posts/security_officer",
+            headers=_HEADERS,
+            json={"staff_id": second["id"]},
+        )
+        assert rejected_put.status_code == 403, rejected_put.text
+        current = vendor_member.get(
+            "/api/vendor/corporations/corp-a/statutory-posts/security-officer"
+        )
+        assert current.status_code == 200
+        assert current.json()["staff_id"] == first["id"]
+
+        rejected_delete = vendor_member.delete(
+            "/api/vendor/corporations/corp-a/statutory-posts/security_officer",
+            headers=_HEADERS,
+        )
+        assert rejected_delete.status_code == 403, rejected_delete.text
+        assert (
+            vendor_member.get(
+                "/api/vendor/corporations/corp-a/statutory-posts/security-officer"
+            ).json()["staff_id"]
+            == first["id"]
+        )
+
+        cleared = vendor_admin.delete(
+            "/api/vendor/corporations/corp-a/statutory-posts/security_officer",
+            headers=_HEADERS,
+        )
+        assert cleared.status_code == 204, cleared.text
+        assert (
+            vendor_admin.get(
+                "/api/vendor/corporations/corp-a/statutory-posts/security-officer"
+            ).json()
+            is None
+        )
