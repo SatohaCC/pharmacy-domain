@@ -11,6 +11,7 @@ from app.application.corporate.contracts import (
     CorporateRelationQueryPort,
     CorporationCommandPort,
     CorporationQueryPort,
+    DataSuccessionCommandPort,
     ListCorporateRelationsQuery,
 )
 from app.application.foundation.errors import (
@@ -27,6 +28,7 @@ from app.presentation.dependencies import (
     get_corporate_relation_queries,
     get_corporation_commands,
     get_corporation_queries,
+    get_data_succession_commands,
     get_store_brand_commands,
     get_store_brand_queries,
     require_tenant_corporation_reader,
@@ -290,13 +292,16 @@ def merge_corporation(
     corporation_id: str,
     payload: CorporationMergerRequest,
     principal: Annotated[AuthPrincipal, Depends(require_vendor_admin)],
-    commands: Annotated[CorporationCommandPort, Depends(get_corporation_commands)],
+    succession_commands: Annotated[
+        DataSuccessionCommandPort, Depends(get_data_succession_commands)
+    ],
 ) -> CorporationResponse:
     """存続法人・効力日・根拠を記録して吸収合併を確定する。"""
     return to_corporation_response(
-        commands.change_status(
+        succession_commands.merge_corporation(
             corporation_id,
             to_merger_input(payload, recorded_by=principal.user_id),
+            actor_user_id=principal.user_id,
         )
     )
 

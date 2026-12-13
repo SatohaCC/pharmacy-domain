@@ -60,9 +60,11 @@ sources:
 | --- | --- | --- | --- | --- | --- |
 | 法人（個人開設者を含む） | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割。「企業」は画面上の別名 |
 | 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
+| データ承継 | `DataSuccession` | Entity | `corporate/succession.py` | 承継元から承継先へのデータ承継。承認フロー・冪等実行・店舗コピー対応を保持する。 | 重複コピー禁止。消滅法人レコードは削除しない |
 | 法人履歴 | `CorporationHistory` | VO | `corporate/history.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
 | 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
 | 法人間関係ID | `CorporateRelationId` | Identifier | `corporate/identifiers.py` | 法人間関係を一意に識別する ID。 | — |
+| データ承継ID | `DataSuccessionId` | Identifier | `corporate/identifiers.py` | データ承継を一意に識別する ID。 | — |
 | 法人名 | `CorporationName` | Primitive | `corporate/primitives.py` | 法人名（個人区分の場合は氏名・屋号等）を表す Domain Primitive。 | — |
 | 代表者名 | `RepresentativeName` | Primitive | `corporate/primitives.py` | 代表者名（個人区分の場合は開設者氏名）を表す Domain Primitive。 | — |
 | 法人番号 | `CorporateNumber` | Primitive | `corporate/primitives.py` | 13 桁の法人番号を表す Domain Primitive。 | 法人ID・法人キーと区別 |
@@ -78,6 +80,13 @@ sources:
 | 法人スナップショット | `CorporationSnapshot` | VO | `corporate/value_objects.py` | 指定日・指定記録時点または現在時点における法人の投影スナップショット。 | — |
 | 法人間関係種別 | `CorporateRelationType` | VO | `corporate/value_objects.py` | 法人間関係の種別。親子関係の方向は親から子。 | — |
 | 法人間関係改訂 | `CorporateRelationRevision` | VO | `corporate/value_objects.py` | 関係の適用期間を、システム記録日時ごとに保持する。 | — |
+| 承継実行の冪等キー | `SuccessionIdempotencyKey` | Primitive | `corporate/succession.py` | 承継実行を冪等にするキー。同じキー再試行は同一結果を返す。 | — |
+| 承継種別 | `SuccessionKind` | VO | `corporate/succession.py` | 事業譲渡・吸収合併・法人成りの発生要因。 | — |
+| 店舗ID継続判断 | `StoreIdContinuity` | VO | `corporate/succession.py` | 承継時に店舗IDを継続するか新規発行するかの判断。 | — |
+| 承継状態 | `SuccessionStatus` | VO | `corporate/succession.py` | 下書き・承認済み・実行済みの処理状態。 | — |
+| 承継記録種別 | `SuccessionRecordType` | VO | `corporate/succession.py` | 承継範囲の記録種別。譲渡前の調剤・請求実績を保護する対象を含む。 | — |
+| 同意・共同利用方針 | `ConsentPolicy` | VO | `corporate/succession.py` | 患者情報の承継を正当化する同意・共同利用方針。 | — |
+| 承継範囲 | `SuccessionScope` | VO | `corporate/succession.py` | 承認対象の店舗・記録種別と同意・共同利用方針の範囲。 | 空の範囲は承認できない |
 
 ## 店舗
 

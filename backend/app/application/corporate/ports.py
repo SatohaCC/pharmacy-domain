@@ -12,10 +12,16 @@ from app.application.corporate.contracts import (
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.entities import CorporateRelation
 from app.domain.corporate.history import CorporationHistory
-from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
+from app.domain.corporate.identifiers import (
+    CorporateRelationId,
+    CorporationId,
+    DataSuccessionId,
+)
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
+from app.domain.corporate.succession import DataSuccession
 from app.domain.corporate.value_objects import CorporateRelationRevision, CorporateRelationType
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.repositories import StoreRepository
 
 
 class TenantTemplateInitializer(Protocol):
@@ -132,4 +138,161 @@ class CorporateRelationQueryGateway(Protocol):
         relation_type: CorporateRelationType | None = None,
     ) -> tuple[AuditedAggregate[CorporateRelation], ...]:
         """有効日・記録日時・関係する法人・種別で絞り込む。"""
+        ...
+
+
+class DataSuccessionRepository(Protocol):
+    """承継集約の保存・復元を担うリポジトリ契約。"""
+
+    def add(
+        self,
+        succession: DataSuccession,
+        *,
+        recorded_by: str | None,
+        evidence: str | None = None,
+    ) -> None: ...
+
+    def save(
+        self,
+        succession: DataSuccession,
+        *,
+        evidence: str | None = None,
+        recorded_by: str | None = None,
+    ) -> None: ...
+
+    def get(self, succession_id: DataSuccessionId) -> DataSuccession | None: ...
+
+    def list_by_corporation(
+        self,
+        corporation_id: CorporationId | None = None,
+    ) -> tuple[DataSuccession, ...]: ...
+
+    def get_audit_fields(
+        self,
+        succession_id: DataSuccessionId,
+    ) -> tuple[str | None, str | None]: ...
+
+    def get_store_corporation_id(self, store_id: str) -> str | None: ...
+
+
+class DataSuccessionUnitOfWork(Protocol):
+    """承継更新の原子性境界を表す Unit of Work 契約。"""
+
+    @property
+    def successions(self) -> DataSuccessionRepository:
+        """同一トランザクション内の承継リポジトリを返す。"""
+        ...
+
+    @property
+    def corporations(self) -> CorporationRepository:
+        """同一トランザクション内の法人リポジトリを返す。"""
+        ...
+
+    @property
+    def relations(self) -> CorporateRelationRepository:
+        """同一トランザクション内の法人関係リポジトリを返す。"""
+        ...
+
+    @property
+    def stores(self) -> StoreRepository:
+        """同一トランザクション内の店舗リポジトリを返す。"""
+        ...
+
+    def list_active_relation_ids(
+        self,
+        corporation_id: CorporationId,
+        effective_date: date,
+    ) -> tuple[CorporateRelationId, ...]:
+        """合併効力日時点で終了対象となる法人関係 ID 一覧を返す。"""
+        ...
+
+    def list_store_ids_by_corporation(
+        self,
+        corporation_id: CorporationId,
+    ) -> tuple[str, ...]:
+        """法人に所属する店舗 ID 一覧を返す。"""
+        ...
+
+    def __enter__(self) -> DataSuccessionUnitOfWork:
+        """トランザクションスコープを開始する。"""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """未確定の変更を破棄して資源を解放する。"""
+        ...
+
+    def commit(self) -> None:
+        """変更を確定する。"""
+        ...
+
+    def rollback(self) -> None:
+        """変更を破棄する。"""
+        ...
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        ...
+
+    def add_audit_log(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        on_behalf_of_user_id: str | None,
+        operation_type: str,
+        resource_type: str,
+        resource_id: str | None,
+        store_id: str | None,
+        outcome: str,
+        after_summary: dict[str, object] | None,
+        occurred_at: AwareDatetime,
+    ) -> None:
+        """包括監査ログへ追記する。"""
+        ...
+
+    def find_active_delegated_session(
+        self,
+        *,
+        vendor_user_id: str,
+        tenant_id: str,
+        at: AwareDatetime,
+    ) -> str | None:
+        """有効な保守代行セッションの代行元を返す。"""
+        ...
+
+
+class DataSuccessionUnitOfWorkFactory(Protocol):
+    """操作ごとに独立した Unit of Work を生成するファクトリ。"""
+
+    def __call__(self) -> DataSuccessionUnitOfWork:
+        """新しい Unit of Work を返す。"""
+        ...
+
+
+class DataSuccessionQueryGateway(Protocol):
+    """承継の参照・検索を担う永続化クエリポート。"""
+
+    def get(self, succession_id: DataSuccessionId) -> DataSuccession | None:
+        """ID に一致する承継を返す。"""
+        ...
+
+    def list_history(
+        self,
+        *,
+        corporation_id: CorporationId | None = None,
+        status: str | None = None,
+    ) -> tuple[DataSuccession, ...]:
+        """条件に一致する承継を追記順に返す。"""
+        ...
+
+    def get_audit_fields(
+        self,
+        succession_id: DataSuccessionId,
+    ) -> tuple[str | None, str | None]:
+        """承継に記録された根拠と記録者を返す。"""
         ...

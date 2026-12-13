@@ -27,12 +27,35 @@ def _vendor_principal() -> AuthPrincipal:
     )
 
 
+def _seed_vendor_admin(db_path: Path) -> None:
+    from sqlalchemy import text as _text
+
+    from app.infrastructure.persistence.database import create_app_engine
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                _text(
+                    "INSERT OR IGNORE INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, "
+                    "status, password_hash, created_at, updated_at, token_version) "
+                    "VALUES ('vendor-admin-1', 'admin@vendor.example.com', NULL, "
+                    "'システム管理者', 'vendor', NULL, 'active', 'x', "
+                    "'2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00', 0)"
+                )
+            )
+    finally:
+        engine.dispose()
+
+
 def test_corporations_api_crud_and_validation_flow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = tmp_path / "api.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     prepare_head_sqlite_db(db_path)
+    _seed_vendor_admin(db_path)
     app = create_app(Settings(database_path=str(db_path)))
     app.dependency_overrides[get_current_auth_principal] = _vendor_principal
 

@@ -22,6 +22,8 @@ from app.application.corporate.contracts import (
     CorporateRelationQueryPort,
     CorporationCommandPort,
     CorporationQueryPort,
+    DataSuccessionCommandPort,
+    DataSuccessionQueryPort,
 )
 from app.application.facility_compliance.contracts import (
     FacilityStandardCommandPort,
@@ -102,6 +104,22 @@ def get_group_assessment_queries(request: Request) -> GroupAssessmentQueryPort:
     if queries is None:
         raise RuntimeError("GroupAssessmentService が初期化されていません。")
     return cast(GroupAssessmentQueryPort, queries)
+
+
+def get_data_succession_commands(request: Request) -> DataSuccessionCommandPort:
+    """配線済みのデータ承継の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "data_succession_service", None)
+    if commands is None:
+        raise RuntimeError("DataSuccessionService が初期化されていません。")
+    return cast(DataSuccessionCommandPort, commands)
+
+
+def get_data_succession_queries(request: Request) -> DataSuccessionQueryPort:
+    """配線済みのデータ承継の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "data_succession_service", None)
+    if queries is None:
+        raise RuntimeError("DataSuccessionService が初期化されていません。")
+    return cast(DataSuccessionQueryPort, queries)
 
 
 def get_facility_standard_commands(request: Request) -> FacilityStandardCommandPort:

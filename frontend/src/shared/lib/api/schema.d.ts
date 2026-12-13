@@ -3596,6 +3596,220 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/data-successions": {
+    get: {
+      parameters: {
+        query: {
+          status?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionInitiateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/data-successions/{succession_id}": {
+    get: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/data-successions/{succession_id}/approve": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionApproveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/data-successions/{succession_id}/copies": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionCopyRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/data-successions/{succession_id}/execute": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionExecuteRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/data-successions/{succession_id}/retroactive-check": {
+    get: {
+      parameters: {
+        query: {
+          confirmed?: boolean;
+          record_date: string;
+        };
+        path: {
+          succession_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionRetroactiveCheckResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/facility-standards/assessments": {
     get: {
       parameters: {
@@ -8989,6 +9203,221 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/data-successions": {
+    get: {
+      parameters: {
+        query: {
+          corporation_id?: string | null;
+          status?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionInitiateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/data-successions/{succession_id}": {
+    get: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/data-successions/{succession_id}/approve": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionApproveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/data-successions/{succession_id}/copies": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionCopyRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/data-successions/{succession_id}/execute": {
+    post: {
+      parameters: {
+        path: {
+          succession_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SuccessionExecuteRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/data-successions/{succession_id}/retroactive-check": {
+    get: {
+      parameters: {
+        query: {
+          confirmed?: boolean;
+          record_date: string;
+        };
+        path: {
+          succession_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuccessionRetroactiveCheckResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/default-job-titles": {
     get: {
       responses: {
@@ -11144,6 +11573,56 @@ export interface components {
     SubmitNotificationRequest: {
       assessment_id?: string | null;
       evidence_refs?: Array<string> | null;
+    };
+    SuccessionApproveRequest: {
+      evidence?: string | null;
+    };
+    SuccessionCopyRequest: {
+      source_store_id: string;
+      target_store_id: string;
+    };
+    SuccessionExecuteRequest: {
+      evidence?: string | null;
+      idempotency_key: string;
+    };
+    SuccessionInitiateRequest: {
+      consent_policy: "patient_consent" | "joint_use";
+      evidence?: string | null;
+      kind: "business_transfer" | "absorption_merger" | "incorporation";
+      migration_date: string;
+      record_types: Array<string>;
+      source_corporation_id: string;
+      store_id_continuity: "continue_existing" | "issue_new";
+      store_ids: Array<string>;
+      target_corporation_id: string;
+    };
+    SuccessionListResponse: {
+      items: Array<components["schemas"]["SuccessionResponse"]>;
+      total: number;
+    };
+    SuccessionResponse: {
+      approved_at?: string | null;
+      approved_by?: string | null;
+      consent_policy: string;
+      copied_store_ids?: Array<string>;
+      evidence?: string | null;
+      executed_at?: string | null;
+      id: string;
+      id_mapping?: Array<Array<string>>;
+      idempotency_key?: string | null;
+      kind: string;
+      migration_date: string;
+      pending_store_ids?: Array<string>;
+      record_types: Array<string>;
+      recorded_by?: string | null;
+      source_corporation_id: string;
+      status: string;
+      store_id_continuity: string;
+      store_ids: Array<string>;
+      target_corporation_id: string;
+    };
+    SuccessionRetroactiveCheckResponse: {
+      allowed: boolean;
     };
     SuspiciousAccessItemView: {
       actor_display_name: string | null;
