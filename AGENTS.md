@@ -18,7 +18,8 @@
 
 ## 薬局ドメイン文書の参照と同期
 
-- [docs/INDEX.md](docs/INDEX.md) → 対象コンテキストの `index.md` → 該当する `use-cases/*.md` → `sources` の参照先と `glossary.md` の順で仕様を読む。モデルだけを調べる場合は対象索引からモデル仕様へ進む。
+- [docs/INDEX.md](docs/INDEX.md) → 該当領域の索引 → 対象ユースケース → `sources` の参照先と `glossary.md` の順で仕様を読む。モデルだけを調べる場合は対象索引からモデル仕様へ進む。
+- 業務仕様を変える場合は、[仕様を先に記載する](docs/INDEX.md#仕様を先に記載する) に従い、文書の受入条件を定めてからテストと実装を変更する。
 - 正本はフロントマターを持つ移行対象文書（`scripts/docs-okf.mts` の `TARGET_DOCS`）である。02〜08 の仕様は既存 README から案内し、OKF 検査には含めない。`discussion-log.md` と HTML 図解（`*.html`）は、ユーザーが明示した場合にのみ読む。
 - 移行対象文書を変更したら `pnpm gen:docs-index` で索引を再生成し、`pnpm check:docs` を通す。生成された `index.md` は直接編集しない。
 - 対象コンテキストで Entity、VO、Primitive、Identifier を追加・改名・削除したら、同じ PR で対応する用語集を更新し、`pnpm gen:docs-index` と `pnpm check` を実行する。対象と分類は [docs/INDEX.md](docs/INDEX.md#用語集と型の同期) を参照する。

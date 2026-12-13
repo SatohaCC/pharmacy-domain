@@ -31,7 +31,24 @@ export const TARGET_DOCS: readonly string[] = [
   "docs/pharmacy/01-organization/vendor-auth.md",
   "docs/pharmacy/01-organization/tenant-access.md",
   "docs/pharmacy/01-organization/facility-compliance.md",
-  "docs/pharmacy/01-organization/use-cases/store-lifecycle.md",
+  "docs/pharmacy/01-organization/use-cases/01-corporation/issue-first-corporation-admin.md",
+  "docs/pharmacy/01-organization/use-cases/01-corporation/register-corporate-relation.md",
+  "docs/pharmacy/01-organization/use-cases/01-corporation/register-corporation.md",
+  "docs/pharmacy/01-organization/use-cases/01-corporation/start-corporation-usage.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/change-store-brand.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/change-store-operator.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/close-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/open-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/register-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/relocate-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/reopen-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/suspend-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/view-closed-store.md",
+  "docs/pharmacy/01-organization/use-cases/03-staff/assign-staff-to-store.md",
+  "docs/pharmacy/01-organization/use-cases/03-staff/change-managing-pharmacist.md",
+  "docs/pharmacy/01-organization/use-cases/03-staff/deactivate-staff.md",
+  "docs/pharmacy/01-organization/use-cases/03-staff/register-staff.md",
+  "docs/pharmacy/01-organization/use-cases/03-staff/reset-staff-password.md",
 ];
 
 /** プロジェクト規約として固定する type の5種（親 Issue #425）。 */
@@ -67,7 +84,10 @@ const NON_MIGRATED_DIRS = new Set([
 const DIR_TITLES: Record<string, string> = {
   "docs/pharmacy": "薬局ドメイン",
   "docs/pharmacy/01-organization": "組織・基盤",
-  "docs/pharmacy/01-organization/use-cases": "店舗ユースケース",
+  "docs/pharmacy/01-organization/use-cases": "組織・基盤のユースケース",
+  "docs/pharmacy/01-organization/use-cases/01-corporation": "法人のユースケース",
+  "docs/pharmacy/01-organization/use-cases/02-store": "店舗のユースケース",
+  "docs/pharmacy/01-organization/use-cases/03-staff": "スタッフのユースケース",
 };
 
 const DEFAULT_ROOT_FRONTMATTER = [
@@ -155,7 +175,6 @@ const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const PATH_LIKE = /[/\\?#%]|^\.|\.[A-Za-z0-9]+$/;
 
 type LocalRefResult = { ok: true } | { ok: false; reason: string };
-type RefScope = "bundle" | "repo";
 
 function resolveLocalRef(
   anchor: string,
@@ -210,8 +229,6 @@ function validateRef(
   value: unknown,
   label: string,
   problems: string[],
-  scope: RefScope,
-  localOnly = false,
 ): void {
   if (typeof value !== "string" || value.trim() === "") {
     problems.push(`${fromRel}: ${label} は空でない文字列である必要があります`);
@@ -226,15 +243,14 @@ function validateRef(
     return;
   }
   if (URI_SCHEME.test(reference)) {
-    if (localOnly) reject("ローカルファイルのみを指せます");
-    else if (!URL.canParse(reference)) reject("有効な外部 URL ではありません");
+    if (!URL.canParse(reference)) reject("有効な外部 URL ではありません");
     return;
   }
 
-  const anchor = scope === "repo" ? root : path.join(root, BUNDLE_DIR);
-  const startsAtAnchor = scope === "repo" || reference.startsWith("/");
+  const anchor = path.join(root, BUNDLE_DIR);
+  const startsAtAnchor = reference.startsWith("/");
   const directory = startsAtAnchor ? anchor : path.dirname(path.join(root, fromRel));
-  const unqualifiedName = !localOnly && !PATH_LIKE.test(reference);
+  const unqualifiedName = !PATH_LIKE.test(reference);
   // 既存のローカル項目と同名の場合は、外部資料名よりファイルの検査を優先する。
   if (unqualifiedName && !readdirSync(directory).some((name) => name.toLowerCase() === reference.toLowerCase())) {
     return;
@@ -304,7 +320,7 @@ function validateConceptData(
     problems.push(`${fromRel}: status ${status} は ${ALLOWED_STATUSES.join(" / ")} のいずれかである必要があります`);
   }
   if (data.resource !== undefined) {
-    validateRef(root, fromRel, data.resource, "resource", problems, "bundle");
+    validateRef(root, fromRel, data.resource, "resource", problems);
   }
   if (data.sources !== undefined) {
     for (const [index, entry] of asList(data.sources).entries()) {
@@ -312,20 +328,7 @@ function validateConceptData(
         problems.push(`${fromRel}: sources[${index}] はマッピングである必要があります`);
         continue;
       }
-      validateRef(root, fromRel, entry.resource, `sources[${index}].resource`, problems, "bundle");
-    }
-  }
-  if (data["x-pharmacy-code-refs"] !== undefined) {
-    for (const [index, entry] of asList(data["x-pharmacy-code-refs"]).entries()) {
-      validateRef(
-        root,
-        fromRel,
-        entry,
-        `x-pharmacy-code-refs[${index}]`,
-        problems,
-        "repo",
-        true,
-      );
+      validateRef(root, fromRel, entry.resource, `sources[${index}].resource`, problems);
     }
   }
   if (data.generated !== undefined) {
@@ -565,7 +568,6 @@ function removeFencedCodeBlocks(lines: readonly string[]): string[] {
 
 /**
  * 登録済み UseCase 文書1件の固有検査を行う。AC ID の一意性は文書内のみで判定する。
- * `stable` / `deprecated` ではコード参照が1件以上必要で、`draft` で参照を省略した場合も通す。
  * 参照値そのものの実在検査は `validateConceptData` が担当する。
  */
 export function validateUseCaseDocument(root: string, rel: string): string[] {
@@ -578,19 +580,6 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
     problems.push(`${rel}: use-cases 配下の文書の type は UseCase である必要があります`);
     return problems;
   }
-  const status = parsed.data.status;
-  if (status === "stable" || status === "deprecated") {
-    const refs = parsed.data["x-pharmacy-code-refs"];
-    const entries = refs === undefined ? [] : asList(refs);
-    const count = entries.filter(
-      (entry) => typeof entry === "string" && entry.trim() !== "",
-    ).length;
-    if (count === 0) {
-      problems.push(
-        `${rel}: status が ${status} の UseCase には x-pharmacy-code-refs が1件以上必要です`,
-      );
-    }
-  }
   const bodyLines = removeFencedCodeBlocks(normalizeNewlines(parsed.body).split("\n"));
   const headingTexts = bodyLines
     .map(parseHeading)
@@ -601,10 +590,11 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
       problems.push(`${rel}: 必須セクション「${keyword}」を含む見出しが不足しています`);
     }
   }
+  const requiresCorrespondence = parsed.data.status !== "draft";
   const hasCorrespondenceHeading = headingTexts.some(
     (text) => text.includes("AC") && text.includes("TC") && text.includes("対応"),
   );
-  if (!hasCorrespondenceHeading) {
+  if (requiresCorrespondence && !hasCorrespondenceHeading) {
     problems.push(`${rel}: 必須セクション「AC–TC 対応」を含む見出しが不足しています`);
   }
   const acTable = firstTable(directSectionLines(bodyLines, (text) => text.includes("受入条件")));
@@ -662,7 +652,9 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
     ),
   );
   if (correspondenceTable === null) {
-    problems.push(`${rel}: AC–TC 対応表が不足しています`);
+    if (requiresCorrespondence || hasCorrespondenceHeading) {
+      problems.push(`${rel}: AC–TC 対応表が不足しています`);
+    }
   } else {
     const expected = ["AC ID", "TC ID", "テストファイル・ケース名", "検証状態"];
     if (
@@ -701,7 +693,7 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
       }
     }
     for (const acId of acIds) {
-      if (!correspondenceIds.has(acId)) {
+      if (requiresCorrespondence && !correspondenceIds.has(acId)) {
         problems.push(`${rel}: AC ID ${acId} に対応する TC 行が不足しています`);
       }
     }

@@ -8,6 +8,7 @@ import {
   findStaleIndexes,
   generateDocsIndex,
   renderDocsIndexes,
+  TARGET_DOCS,
 } from "./docs-okf.mts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -49,11 +50,9 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     conceptDoc("用語・履歴", "DomainContract"),
   );
   writeFixtureFile(root, "docs/pharmacy/01-organization/store.md", conceptDoc("店舗", "DomainModel"));
-  writeFixtureFile(
-    root,
-    "docs/pharmacy/01-organization/use-cases/store-lifecycle.md",
-    conceptDoc("店舗ライフサイクル", "UseCase"),
-  );
+  for (const rel of TARGET_DOCS.filter((target) => target.includes("/use-cases/"))) {
+    writeFixtureFile(root, rel, conceptDoc(path.basename(rel, ".md"), "UseCase"));
+  }
   for (const name of ["corporate", "staff", "vendor-auth", "tenant-access", "facility-compliance"]) {
     writeFixtureFile(
       root,
@@ -108,6 +107,9 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   const written = generateDocsIndex({ root });
   assert.deepEqual(written, [
     "docs/pharmacy/01-organization/index.md",
+    "docs/pharmacy/01-organization/use-cases/01-corporation/index.md",
+    "docs/pharmacy/01-organization/use-cases/02-store/index.md",
+    "docs/pharmacy/01-organization/use-cases/03-staff/index.md",
     "docs/pharmacy/01-organization/use-cases/index.md",
     "docs/pharmacy/index.md",
   ]);
@@ -129,12 +131,16 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   for (const name of ["corporate", "facility-compliance", "organization-contracts", "staff", "store", "tenant-access", "vendor-auth"]) {
     assert.match(organizationIndex, new RegExp(`\\(${name}\\.md\\)`), `${name}.md へのリンクがある`);
   }
-  assert.match(organizationIndex, /\(use-cases\/index\.md\)/, "店舗ユースケースの子索引へ到達できる");
+  assert.match(organizationIndex, /\(use-cases\/index\.md\)/, "組織・基盤のユースケースの子索引へ到達できる");
   const useCaseIndex = firstBytes.get("docs/pharmacy/01-organization/use-cases/index.md") ?? "";
-  assert.match(useCaseIndex, /\(store-lifecycle\.md\)/, "店舗ユースケース文書へのリンクがある");
+  assert.deepEqual(
+    [...useCaseIndex.matchAll(/\(([^/]+)\/index\.md\)/g)].map((match) => match[1]),
+    ["01-corporation", "02-store", "03-staff"],
+    "法人・店舗・スタッフの順で子索引を表示する",
+  );
 });
 
-test("TC-14（AC-04）親索引から店舗ユースケース索引へ到達できる", (t) => {
+test("TC-14（AC-04）親索引から組織・基盤のユースケース索引へ到達できる", (t) => {
   const root = makeFixture(t);
 
   generateDocsIndex({ root });
@@ -148,14 +154,23 @@ test("TC-14（AC-04）親索引から店舗ユースケース索引へ到達で�
   assert.match(
     organizationIndex,
     /\(use-cases\/index\.md\)/,
-    "組織の索引から店舗ユースケース索引へ到達できる",
+    "組織の索引から組織・基盤のユースケース索引へ到達できる",
   );
   const useCaseIndex = readFileSync(
     path.join(root, "docs/pharmacy/01-organization/use-cases/index.md"),
     "utf8",
   );
-  assert.match(useCaseIndex, /店舗ユースケース/, "店舗ユースケース索引の見出しがある");
-  assert.match(useCaseIndex, /\(store-lifecycle\.md\)/, "店舗ユースケース文書へ到達できる");
+  assert.match(useCaseIndex, /組織・基盤のユースケース/, "組織・基盤のユースケース索引の見出しがある");
+  const examples = {
+    "01-corporation": "register-corporation.md",
+    "02-store": "register-store.md",
+    "03-staff": "register-staff.md",
+  };
+  for (const [section, document] of Object.entries(examples)) {
+    assert.ok(useCaseIndex.includes("(" + section + "/index.md)"));
+    const sectionIndex = readFileSync(path.join(root, "docs/pharmacy/01-organization/use-cases", section, "index.md"), "utf8");
+    assert.ok(sectionIndex.includes("(" + document + ")"), document + " へ到達できる");
+  }
 });
 
 test("TC-04（AC-04）ルート索引のフロントマターを保持し、手書きの docs/INDEX.md を書き換えない", (t) => {
