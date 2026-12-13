@@ -23,6 +23,7 @@ from app.domain.store.history import (
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     JAPAN_TIME,
+    StoreSchedule,
 )
 
 
@@ -73,6 +74,13 @@ class StoreOperationCommandService:
                     raise InvalidStoreUpdateError(
                         "店舗の登録開始日より前の日付は指定できません。",
                         details={"field": "valid_from"},
+                    )
+                if not store.business_status.allows_schedule_update and any(
+                    isinstance(item, StoreSchedule) for item in values
+                ):
+                    raise InvalidStoreUpdateError(
+                        "閉店・休止中の店舗の営業時間は保存できません。",
+                        details={"business_status": store.business_status.value},
                     )
                 previous = uow.operations.latest_recorded_at(target) or store.created_at
                 operations: list[AuditedStoreOperation] = []

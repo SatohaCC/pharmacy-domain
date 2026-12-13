@@ -372,3 +372,66 @@ def test_basic_operations_supports_optional_evidence(
     )
     assert with_evidence.status_code == 201, with_evidence.text
     assert with_evidence.json()[0]["evidence"] == "電話回線切替案内"
+
+
+def test_schedule_save_rejected_for_closed_and_suspended_stores(
+    registered_store: tuple[FastAPI, TestClient, str, str, str],
+) -> None:
+    """閉店・休止店舗の営業時間保存が拒否され、既存記録が残ることを検証する。"""
+    _, client, path, other_path, _ = registered_store
+    weekly = [{"weekday": 1, "intervals": [{"start": "09:00", "end": "17:00"}]}]
+
+    saved = client.post(
+        f"{path}/operations/schedule", json={"valid_from": "2026-01-01", "data": {"weekly": weekly}}
+    )
+    assert saved.status_code == 201, saved.text
+
+    closed = client.patch(
+        f"{path}/business-status",
+        json={"business_status": "closed", "effective_date": "2026-06-01"},
+    )
+    assert closed.status_code == 200, closed.text
+
+    rejected = client.post(
+        f"{path}/operations/schedule",
+        json={"valid_from": "2026-06-15", "data": {"weekly": []}},
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["code"] == "INVALID_STORE_UPDATE"
+    assert rejected.json()["details"] == {"business_status": "closed"}
+
+    basic_rejected = client.post(
+        f"{path}/operations/basic",
+        json={
+            "valid_from": "2026-06-15",
+            "contact": {"phone": "03-9999-9999"},
+            "schedule": {"weekly": weekly},
+        },
+    )
+    assert basic_rejected.status_code == 422, basic_rejected.text
+    snapshot = client.get(f"{path}/operations", params={"as_of": "2026-06-15"}).json()
+    assert snapshot["contact"] is None
+
+    hours = client.get(f"{path}/opening-hours", params={"on": "2026-06-15"})
+    assert hours.status_code == 200, hours.text
+    assert hours.json()["regular_intervals"] == [{"start": "09:00", "end": "17:00"}]
+
+    contact = client.post(
+        f"{path}/operations/contact",
+        json={"valid_from": "2026-06-15", "data": {"phone": "03-1234-5678"}},
+    )
+    assert contact.status_code == 201, contact.text
+
+    suspended = client.patch(
+        f"{other_path}/business-status",
+        json={"business_status": "suspended", "effective_date": "2026-06-01"},
+    )
+    assert suspended.status_code == 200, suspended.text
+
+    rejected_suspended = client.post(
+        f"{other_path}/operations/schedule",
+        json={"valid_from": "2026-06-15", "data": {"weekly": weekly}},
+    )
+    assert rejected_suspended.status_code == 422, rejected_suspended.text
+    assert rejected_suspended.json()["code"] == "INVALID_STORE_UPDATE"
+    assert rejected_suspended.json()["details"] == {"business_status": "suspended"}

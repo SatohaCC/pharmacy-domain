@@ -30,6 +30,7 @@ class StoreBusinessStatusRule:
     allowed_next: frozenset[str]
     is_terminal: bool
     allows_name_update: bool
+    allows_schedule_update: bool
 
 
 class StoreBusinessStatus(StrEnum):
@@ -52,6 +53,7 @@ class StoreBusinessStatus(StrEnum):
             allowed_next=frozenset({"open", "preparation_cancelled"}),
             is_terminal=False,
             allows_name_update=True,
+            allows_schedule_update=True,
         ),
     )
     PREPARATION_CANCELLED = (
@@ -61,6 +63,7 @@ class StoreBusinessStatus(StrEnum):
             allowed_next=frozenset(),
             is_terminal=True,
             allows_name_update=False,
+            allows_schedule_update=True,
         ),
     )
     OPEN = (
@@ -70,6 +73,7 @@ class StoreBusinessStatus(StrEnum):
             allowed_next=frozenset({"suspended", "closed"}),
             is_terminal=False,
             allows_name_update=True,
+            allows_schedule_update=True,
         ),
     )
     SUSPENDED = (
@@ -79,6 +83,7 @@ class StoreBusinessStatus(StrEnum):
             allowed_next=frozenset({"open", "closed"}),
             is_terminal=False,
             allows_name_update=True,
+            allows_schedule_update=False,
         ),
     )
     CLOSED = (
@@ -88,6 +93,7 @@ class StoreBusinessStatus(StrEnum):
             allowed_next=frozenset({"open", "preparing"}),
             is_terminal=False,
             allows_name_update=True,
+            allows_schedule_update=False,
         ),
     )
 
@@ -105,6 +111,11 @@ class StoreBusinessStatus(StrEnum):
     def allows_name_update(self) -> bool:
         """通常の名称変更を許可する状態かを返す。"""
         return self._rule.allows_name_update
+
+    @property
+    def allows_schedule_update(self) -> bool:
+        """営業時間の保存を許可する状態かを返す。"""
+        return self._rule.allows_schedule_update
 
     def can_transition_to(self, target: StoreBusinessStatus) -> bool:
         """指定した営業状態への遷移が許可されているかを返す。"""
