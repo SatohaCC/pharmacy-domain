@@ -6,7 +6,10 @@ from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
-from app.application.staff.contracts import VendorTenantUserSummary
+from app.application.staff.contracts import (
+    StoredFamilyPharmacistAssessment,
+    VendorTenantUserSummary,
+)
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
@@ -15,7 +18,7 @@ from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.appointments import StaffAppointment
 from app.domain.staff.attendance import WorkRecord, WorkSpan
 from app.domain.staff.entities import Staff
-from app.domain.staff.identifiers import StaffId
+from app.domain.staff.identifiers import FamilyPharmacistAssessmentId, StaffId
 from app.domain.staff.leave import StaffLeaveRecord
 from app.domain.staff.professional_development import ProfessionalDevelopmentRecord
 from app.domain.staff.qualifications import StaffQualification
@@ -276,3 +279,44 @@ class StaffLeaveUnitOfWork(StaffRelationsUnitOfWork, Protocol):
 
 
 type StaffLeaveFactory = Callable[[], StaffLeaveUnitOfWork]
+
+
+class FamilyPharmacistAssessmentRepository(Protocol):
+    """追記専用のかかりつけ薬剤師要件評価の保管先。"""
+
+    def latest_for_staff(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[StoredFamilyPharmacistAssessment, ...]: ...
+
+    def get(
+        self, assessment_id: FamilyPharmacistAssessmentId
+    ) -> StoredFamilyPharmacistAssessment | None: ...
+
+    def append(self, stored: StoredFamilyPharmacistAssessment) -> None: ...
+
+
+class StaffFamilyPharmacistUnitOfWork(StaffRelationsUnitOfWork, Protocol):
+    """スタッフ・配属・勤務・資格・実績・休業・要件評価を同一トランザクションで扱う。"""
+
+    @property
+    def qualifications(self) -> StaffQualificationsRepository: ...
+
+    @property
+    def professional_development(self) -> StaffProfessionalDevelopmentRepository: ...
+
+    @property
+    def staff_leave(self) -> StaffLeaveRepository: ...
+
+    @property
+    def appointments(self) -> StaffAppointmentsRepository: ...
+
+    @property
+    def attendance(self) -> StaffAttendanceRepository: ...
+
+    @property
+    def family_pharmacist_assessments(self) -> FamilyPharmacistAssessmentRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
+
+
+type StaffFamilyPharmacistFactory = Callable[[], StaffFamilyPharmacistUnitOfWork]

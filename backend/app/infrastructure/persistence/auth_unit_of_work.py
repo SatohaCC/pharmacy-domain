@@ -40,6 +40,9 @@ from app.infrastructure.persistence.staff_appointment_repository import (
 from app.infrastructure.persistence.staff_attendance_repository import (
     SqlAlchemyStaffAttendanceRepository,
 )
+from app.infrastructure.persistence.staff_family_pharmacist_repository import (
+    SqlAlchemyFamilyPharmacistAssessmentRepository,
+)
 from app.infrastructure.persistence.staff_leave_repository import (
     SqlAlchemyStaffLeaveRepository,
 )
@@ -232,6 +235,15 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffLeaveRepository(self._connection, self._audit_context)
+
+    @property
+    def family_pharmacist_assessments(
+        self,
+    ) -> SqlAlchemyFamilyPharmacistAssessmentRepository:
+        """同じ接続上のかかりつけ薬剤師要件評価リポジトリ。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyFamilyPharmacistAssessmentRepository(self._connection, self._audit_context)
 
     @property
     def appointments(self) -> SqlAlchemyStaffAppointmentsRepository:

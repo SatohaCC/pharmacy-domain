@@ -9,3 +9,7 @@ class StaffId(EntityId):
 
 class StaffLeaveId(EntityId):
     """スタッフの休業記録を識別する。"""
+
+
+class FamilyPharmacistAssessmentId(EntityId):
+    """かかりつけ薬剤師要件評価を識別する。"""

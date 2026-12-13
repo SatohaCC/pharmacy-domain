@@ -1533,3 +1533,116 @@ export function fetchVendorStaffTenureBasis(
     },
   );
 }
+
+export const familyPharmacistAssessmentSchema = z.object({
+  id: z.string(),
+  staff_id: z.string(),
+  store_id: z.string(),
+  as_of: z.string(),
+  weekly_hours: z.string(),
+  store_tenure_start: z.string(),
+  experience_years: z.string(),
+  certified_pharmacist_verified: z.boolean(),
+  community_activity_verified: z.boolean(),
+  full_time_average_tenure_years: z.string(),
+  managing_pharmacist_tenure_years: z.string(),
+  person_missing: z.array(
+    z.enum([
+      "weekly_hours",
+      "store_tenure",
+      "pharmacy_experience",
+      "certified_pharmacist",
+      "community_activity",
+    ]),
+  ),
+  store_missing: z.array(z.enum(["full_time_average_tenure", "managing_pharmacist_tenure"])),
+  unverified_evidence_ids: z.array(z.string()),
+  tenure_basis: z.string(),
+  finalized: z.boolean(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type FamilyPharmacistAssessment = z.infer<typeof familyPharmacistAssessmentSchema>;
+
+/** 要件評価の一覧を取得する。 */
+export function fetchFamilyPharmacistAssessments(staffId: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/family-pharmacist-assessments", {
+    method: "get",
+    params: { staff_id: staffId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(familyPharmacistAssessmentSchema), data),
+  });
+}
+
+/** 要件を自動評価する。 */
+export function assessFamilyPharmacist(
+  staffId: string,
+  body: components["schemas"]["FamilyPharmacistAssessRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/family-pharmacist-assessments", {
+    method: "post",
+    params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(familyPharmacistAssessmentSchema, data),
+  });
+}
+
+/** 要件評価を確定する。 */
+export function finalizeFamilyPharmacistAssessment(staffId: string, assessmentId: string) {
+  return authApiRequest(
+    "/api/tenant/staff/{staff_id}/family-pharmacist-assessments/{assessment_id}/finalize",
+    {
+      method: "post",
+      params: { staff_id: staffId, assessment_id: assessmentId },
+      parse: (data) => parseZodResponse(familyPharmacistAssessmentSchema, data),
+    },
+  );
+}
+
+/** 担当店舗の店舗管理者が要件を自動評価する。 */
+export function assessFamilyPharmacistAsStoreAdmin(
+  staffId: string,
+  body: components["schemas"]["FamilyPharmacistAssessRequest"],
+) {
+  return authApiRequest(
+    "/api/tenant/staff/{staff_id}/family-pharmacist-assessments/store-admin/assess",
+    {
+      method: "post",
+      params: { staff_id: staffId },
+      body,
+      parse: (data) => parseZodResponse(familyPharmacistAssessmentSchema, data),
+    },
+  );
+}
+
+/** 担当店舗の店舗管理者が要件評価を確定する。 */
+export function finalizeFamilyPharmacistAssessmentAsStoreAdmin(
+  staffId: string,
+  assessmentId: string,
+) {
+  return authApiRequest(
+    "/api/tenant/staff/{staff_id}/family-pharmacist-assessments/store-admin/{assessment_id}/finalize",
+    {
+      method: "post",
+      params: { staff_id: staffId, assessment_id: assessmentId },
+      parse: (data) => parseZodResponse(familyPharmacistAssessmentSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の要件評価の一覧を取得する。 */
+export function fetchVendorFamilyPharmacistAssessments(
+  corporationId: string,
+  staffId: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/family-pharmacist-assessments",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      signal,
+      parse: (data) => parseZodResponse(z.array(familyPharmacistAssessmentSchema), data),
+    },
+  );
+}

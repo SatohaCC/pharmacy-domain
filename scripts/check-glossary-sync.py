@@ -43,6 +43,8 @@ CLASSIFICATIONS = {
     ("staff/leave.py", "LeaveCategory"): "VO",
     ("staff/leave.py", "StaffLeaveRecord"): "Entity",
     ("staff/leave.py", "CombinedStoreTenure"): "VO",
+    ("staff/family_pharmacist_assessment.py", "FamilyPharmacistAssessment"): "Entity",
+    ("staff/family_pharmacist_assessment.py", "FamilyPharmacistRequirementInput"): "VO",
     ("facility_compliance/history.py", "DispensingPointInTime"): "VO",
     ("facility_compliance/history.py", "GroupAssessmentRecord"): "VO",
     ("staff/relations.py", "StaffRelationLabel"): "Primitive",
