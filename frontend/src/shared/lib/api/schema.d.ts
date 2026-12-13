@@ -4605,6 +4605,186 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/staff/{staff_id}/leave": {
+    get: {
+      parameters: {
+        query: {
+          recorded_as_of?: string | null;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffLeaveView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StaffLeaveRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StaffLeaveView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/leave/{record_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          record_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RecordStaffReturnRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffLeaveView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/leave/tenure-basis": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          store_id: string;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenureBasisView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff/{staff_id}/professional-development": {
     get: {
       parameters: {
@@ -7082,6 +7262,190 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave": {
+    get: {
+      parameters: {
+        query: {
+          recorded_as_of?: string | null;
+        };
+        path: {
+          corporation_id: string;
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["StaffLeaveView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StaffLeaveRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StaffLeaveView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave/{record_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+          record_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RecordStaffReturnRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StaffLeaveView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave/tenure-basis": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          store_id: string;
+        };
+        path: {
+          corporation_id: string;
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TenureBasisView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development": {
     get: {
       parameters: {
@@ -8929,6 +9293,10 @@ export interface components {
       valid_from: string;
       valid_to?: string | null;
     };
+    RecordStaffReturnRequest: {
+      return_date: string;
+      return_store_id: string;
+    };
     RecordStoreBrand: {
       data: components["schemas"]["StoreBrandCreateRequest"];
       kind: "brand_record";
@@ -9089,6 +9457,24 @@ export interface components {
       target_scope: "corporation" | "store" | "self";
       valid_from?: string | null;
       valid_to?: string | null;
+    };
+    StaffLeaveRequest: {
+      category: "maternity" | "childcare" | "caregiving";
+      end_date?: string | null;
+      start_date: string;
+      store_id: string;
+    };
+    StaffLeaveView: {
+      category: "maternity" | "childcare" | "caregiving";
+      end_date: string | null;
+      id: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      return_date: string | null;
+      return_store_id: string | null;
+      staff_id: string;
+      start_date: string;
+      store_id: string;
     };
     StaffProfileRequest: {
       contact?: string | null;
@@ -9549,6 +9935,14 @@ export interface components {
       is_corporation_viewer?: boolean;
       recommended_route: string;
       stores: Array<components["schemas"]["AccessibleStoreView"]>;
+    };
+    TenureBasisView: {
+      basis: string;
+      carried_over: boolean;
+      combined_days: number;
+      post_return_days: number;
+      pre_leave_days: number;
+      store_id: string;
     };
     TerminalCertificateListResponse: {
       items: Array<components["schemas"]["TerminalCertificateResponse"]>;

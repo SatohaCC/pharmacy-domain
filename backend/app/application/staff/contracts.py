@@ -829,3 +829,126 @@ class StaffProfessionalDevelopmentPort(Protocol):
         record_id: str,
         data: VerifyProfessionalDevelopmentInput,
     ) -> ProfessionalDevelopmentView: ...
+
+
+LeaveCategoryLiteral = Literal["maternity", "childcare", "caregiving"]
+
+
+@dataclass(frozen=True, slots=True)
+class StaffLeaveInput:
+    """休業登録の入力。"""
+
+    category: LeaveCategoryLiteral
+    store_id: str
+    start_date: date
+    end_date: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordStaffReturnInput:
+    """復職登録の入力。"""
+
+    return_date: date
+    return_store_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class StaffLeaveView:
+    """休業・復職記録の公開表現。"""
+
+    id: str
+    staff_id: str
+    category: LeaveCategoryLiteral
+    store_id: str
+    start_date: date
+    end_date: date | None
+    return_date: date | None
+    return_store_id: str | None
+    recorded_at: datetime
+    recorded_by: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TenureBasisView:
+    """店舗別の合算在籍期間と算定根拠。"""
+
+    store_id: str
+    pre_leave_days: int
+    post_return_days: int
+    combined_days: int
+    carried_over: bool
+    basis: str
+
+
+class StaffLeavePort(Protocol):
+    """法人管理者がスタッフの休業・復職を登録・参照する。"""
+
+    def list_records(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        *,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[StaffLeaveView, ...]: ...
+
+    def register_leave(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        data: StaffLeaveInput,
+    ) -> StaffLeaveView: ...
+
+    def record_return(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        record_id: str,
+        data: RecordStaffReturnInput,
+    ) -> StaffLeaveView: ...
+
+    def get_tenure_basis(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        store_id: str,
+        as_of: date | None = None,
+    ) -> TenureBasisView: ...
+
+    def list_vendor_records(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        *,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[StaffLeaveView, ...]: ...
+
+    def register_vendor_leave(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        data: StaffLeaveInput,
+    ) -> StaffLeaveView: ...
+
+    def record_vendor_return(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        record_id: str,
+        data: RecordStaffReturnInput,
+    ) -> StaffLeaveView: ...
+
+    def get_vendor_tenure_basis(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        store_id: str,
+        as_of: date | None = None,
+    ) -> TenureBasisView: ...

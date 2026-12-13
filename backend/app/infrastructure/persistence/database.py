@@ -45,6 +45,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "staff_appointment_revisions",
         "staff_qualification_revisions",
         "staff_professional_development_revisions",
+        "staff_leave_revisions",
         "tenant_permission_audit_logs",
         "store_events",
         "store_location_revisions",
@@ -302,6 +303,34 @@ staff_qualification_revisions_table = Table(
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
     CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
     Index("idx_staff_qualification_revisions", "staff_id", "qualification_id", "recorded_at"),
+)
+
+staff_leave_revisions_table = Table(
+    "staff_leave_revisions",
+    metadata,
+    Column("record_id", Text, primary_key=True),
+    Column("recorded_at", Text, primary_key=True),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("category", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("start_date", Text, nullable=False),
+    Column("end_date", Text, nullable=True),
+    Column("return_date", Text, nullable=True),
+    Column("return_store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    CheckConstraint("category IN ('maternity', 'childcare', 'caregiving')"),
+    CheckConstraint("end_date IS NULL OR start_date <= end_date"),
+    CheckConstraint("return_date IS NULL OR start_date <= return_date"),
+    CheckConstraint(
+        "(return_date IS NULL AND return_store_id IS NULL) OR "
+        "(return_date IS NOT NULL AND return_store_id IS NOT NULL)"
+    ),
+    Index(
+        "idx_staff_leave_revisions",
+        "staff_id",
+        "record_id",
+        "recorded_at",
+    ),
 )
 
 staff_professional_development_revisions_table = Table(

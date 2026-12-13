@@ -16,6 +16,7 @@ from app.domain.staff.appointments import StaffAppointment
 from app.domain.staff.attendance import WorkRecord, WorkSpan
 from app.domain.staff.entities import Staff
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.leave import StaffLeaveRecord
 from app.domain.staff.professional_development import ProfessionalDevelopmentRecord
 from app.domain.staff.qualifications import StaffQualification
 from app.domain.staff.relations import StaffRelation
@@ -253,3 +254,25 @@ class StaffProfessionalDevelopmentUnitOfWork(StaffRelationsUnitOfWork, Protocol)
 
 
 type StaffProfessionalDevelopmentFactory = Callable[[], StaffProfessionalDevelopmentUnitOfWork]
+
+
+class StaffLeaveRepository(Protocol):
+    """追記専用の休業・復職記録の保管先。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffLeaveRecord], ...]: ...
+
+    def append(self, item: StaffLeaveRecord) -> None: ...
+
+
+class StaffLeaveUnitOfWork(StaffRelationsUnitOfWork, Protocol):
+    """スタッフ・配属・休業・復職記録を同一トランザクションで扱う。"""
+
+    @property
+    def staff_leave(self) -> StaffLeaveRepository: ...
+
+    def set_audit(self, audit: AuditMetadata) -> None: ...
+
+
+type StaffLeaveFactory = Callable[[], StaffLeaveUnitOfWork]

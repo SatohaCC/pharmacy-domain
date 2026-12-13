@@ -1396,3 +1396,140 @@ export function verifyVendorStaffProfessionalDevelopment(
     },
   );
 }
+
+export const staffLeaveRecordSchema = z.object({
+  id: z.string(),
+  staff_id: z.string(),
+  category: z.enum(["maternity", "childcare", "caregiving"]),
+  store_id: z.string(),
+  start_date: z.string(),
+  end_date: z.string().nullable(),
+  return_date: z.string().nullable(),
+  return_store_id: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type StaffLeaveRecord = z.infer<typeof staffLeaveRecordSchema>;
+
+export const tenureBasisSchema = z.object({
+  store_id: z.string(),
+  pre_leave_days: z.number(),
+  post_return_days: z.number(),
+  combined_days: z.number(),
+  carried_over: z.boolean(),
+  basis: z.string(),
+});
+export type TenureBasis = z.infer<typeof tenureBasisSchema>;
+
+/** スタッフの休業・復職記録一覧を取得する。 */
+export function fetchStaffLeave(staffId: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/leave", {
+    method: "get",
+    params: { staff_id: staffId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffLeaveRecordSchema), data),
+  });
+}
+
+/** スタッフの休業を登録する。 */
+export function registerStaffLeave(
+  staffId: string,
+  body: components["schemas"]["StaffLeaveRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/leave", {
+    method: "post",
+    params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(staffLeaveRecordSchema, data),
+  });
+}
+
+/** スタッフの復職を記録する。 */
+export function recordStaffReturn(
+  staffId: string,
+  recordId: string,
+  body: components["schemas"]["RecordStaffReturnRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/leave/{record_id}/return", {
+    method: "post",
+    params: { staff_id: staffId, record_id: recordId },
+    body,
+    parse: (data) => parseZodResponse(staffLeaveRecordSchema, data),
+  });
+}
+
+/** 店舗別の合算在籍期間と算定根拠を参照する。 */
+export function fetchStaffTenureBasis(staffId: string, storeId: string, signal?: AbortSignal) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/leave/tenure-basis", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: { store_id: storeId },
+    signal,
+    parse: (data) => parseZodResponse(tenureBasisSchema, data),
+  });
+}
+
+/** ベンダーが対象法人の休業・復職記録一覧を取得する。 */
+export function fetchVendorStaffLeave(
+  corporationId: string,
+  staffId: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave", {
+    method: "get",
+    params: { corporation_id: corporationId, staff_id: staffId },
+    signal,
+    parse: (data) => parseZodResponse(z.array(staffLeaveRecordSchema), data),
+  });
+}
+
+/** ベンダーが対象法人の休業を登録する。 */
+export function registerVendorStaffLeave(
+  corporationId: string,
+  staffId: string,
+  body: components["schemas"]["StaffLeaveRequest"],
+) {
+  return authApiRequest("/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave", {
+    method: "post",
+    params: { corporation_id: corporationId, staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(staffLeaveRecordSchema, data),
+  });
+}
+
+/** ベンダーが対象法人の復職を記録する。 */
+export function recordVendorStaffReturn(
+  corporationId: string,
+  staffId: string,
+  recordId: string,
+  body: components["schemas"]["RecordStaffReturnRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave/{record_id}/return",
+    {
+      method: "post",
+      params: { corporation_id: corporationId, staff_id: staffId, record_id: recordId },
+      body,
+      parse: (data) => parseZodResponse(staffLeaveRecordSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人の店舗別合算在籍期間と算定根拠を参照する。 */
+export function fetchVendorStaffTenureBasis(
+  corporationId: string,
+  staffId: string,
+  storeId: string,
+  signal?: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/leave/tenure-basis",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      query: { store_id: storeId },
+      signal,
+      parse: (data) => parseZodResponse(tenureBasisSchema, data),
+    },
+  );
+}
