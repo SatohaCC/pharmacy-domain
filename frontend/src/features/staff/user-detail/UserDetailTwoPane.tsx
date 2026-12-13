@@ -48,6 +48,7 @@ import {
   type TenantOperation,
 } from "../api";
 import { formatValidityPeriod } from "./assignmentHistory";
+import { FamilyPharmacistPanel } from "./FamilyPharmacistPanel";
 import { ProfessionalDevelopmentPanel } from "./ProfessionalDevelopmentPanel";
 import { StaffLeavePanel } from "./StaffLeavePanel";
 import { userDetailStyles as s } from "./UserDetailTwoPane.styles";
@@ -1375,6 +1376,15 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
           staffId={staffId}
           corporationId={mode === "vendor" ? corporationId : undefined}
           canEdit={canManageVendorOrCorp}
+          stores={availableStores}
+        />
+      )}
+      {staffId && (canManageVendorOrCorp || isViewer || isStoreAdmin) && (
+        <FamilyPharmacistPanel
+          key={`family-pharmacist-${corporationId ?? ""}-${staffId}`}
+          staffId={staffId}
+          corporationId={mode === "vendor" ? corporationId : undefined}
+          assessMode={isCorpAdmin ? "admin" : isStoreAdmin ? "store-admin" : "readonly"}
           stores={availableStores}
         />
       )}

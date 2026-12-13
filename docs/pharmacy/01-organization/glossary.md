@@ -162,6 +162,9 @@ sources:
 | 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/statutory_posts.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
 | その他法定・責任者ポスト就任 | `StatutoryPostAssignment` | Entity | `staff/statutory_posts.py` | 情報セキュリティ責任者等の就任を法人または店舗単位で記録する。 | 管理薬剤師の就任記録と分ける。操作権限とは別 |
 | 常勤換算の規則 | `FteRule` | VO | `staff/work_fte.py` | 対象期間全体の分母と丸め規則。 | — |
+| かかりつけ薬剤師要件評価 | `FamilyPharmacistAssessment` | Entity | `staff/family_pharmacist_assessment.py` | 本人・店舗の不足と未確認根拠を分離して保持する要件評価。 | 不足・未確認がある評価は確定できない |
+| 要件評価の確認済み入力 | `FamilyPharmacistRequirementInput` | VO | `staff/family_pharmacist_assessment.py` | 休業合算・確認済み実績を反映した評価入力。未確認根拠は含めない。 | 確認済みのみ充足判定に使う |
+| 要件評価ID | `FamilyPharmacistAssessmentId` | Identifier | `staff/identifiers.py` | かかりつけ薬剤師要件評価を一意に識別する ID。 | — |
 
 ## テナント・アクセス管理
 

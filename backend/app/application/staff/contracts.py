@@ -952,3 +952,122 @@ class StaffLeavePort(Protocol):
         store_id: str,
         as_of: date | None = None,
     ) -> TenureBasisView: ...
+
+
+type MissingFamilyPharmacistPersonRequirementLiteral = Literal[
+    "weekly_hours",
+    "store_tenure",
+    "pharmacy_experience",
+    "certified_pharmacist",
+    "community_activity",
+]
+type MissingFamilyPharmacistStoreRequirementLiteral = Literal[
+    "full_time_average_tenure",
+    "managing_pharmacist_tenure",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyPharmacistAssessInput:
+    """かかりつけ薬剤師要件の評価入力。"""
+
+    store_id: str
+    as_of: date
+
+
+@dataclass(frozen=True, slots=True)
+class StoredFamilyPharmacistAssessment:
+    """永続化された要件評価と評価時点の入力・算定根拠。"""
+
+    id: str
+    staff_id: str
+    store_id: str
+    as_of: date
+    weekly_hours: Decimal
+    store_tenure_start: date
+    experience_years: Decimal
+    certified_pharmacist_verified: bool
+    community_activity_verified: bool
+    full_time_average_tenure_years: Decimal
+    managing_pharmacist_tenure_years: Decimal
+    person_missing: tuple[str, ...]
+    store_missing: tuple[str, ...]
+    unverified_evidence_ids: tuple[str, ...]
+    tenure_basis: str
+    finalized: bool
+    recorded_at: datetime
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyPharmacistAssessmentView:
+    """かかりつけ薬剤師要件評価の公開表現。"""
+
+    id: str
+    staff_id: str
+    store_id: str
+    as_of: date
+    weekly_hours: Decimal
+    store_tenure_start: date
+    experience_years: Decimal
+    certified_pharmacist_verified: bool
+    community_activity_verified: bool
+    full_time_average_tenure_years: Decimal
+    managing_pharmacist_tenure_years: Decimal
+    person_missing: tuple[MissingFamilyPharmacistPersonRequirementLiteral, ...]
+    store_missing: tuple[MissingFamilyPharmacistStoreRequirementLiteral, ...]
+    unverified_evidence_ids: tuple[str, ...]
+    tenure_basis: str
+    finalized: bool
+    recorded_at: datetime
+    recorded_by: str | None
+
+
+class StaffFamilyPharmacistPort(Protocol):
+    """かかりつけ薬剤師要件の評価・確定・参照を提供する。"""
+
+    def assess(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        data: FamilyPharmacistAssessInput,
+    ) -> FamilyPharmacistAssessmentView: ...
+
+    def finalize(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        assessment_id: str,
+    ) -> FamilyPharmacistAssessmentView: ...
+
+    def get_assessment(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        assessment_id: str,
+    ) -> FamilyPharmacistAssessmentView: ...
+
+    def list_assessments(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+    ) -> tuple[FamilyPharmacistAssessmentView, ...]: ...
+
+    def list_vendor_assessments(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+    ) -> tuple[FamilyPharmacistAssessmentView, ...]: ...
+
+    def get_vendor_assessment(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        assessment_id: str,
+    ) -> FamilyPharmacistAssessmentView: ...

@@ -27,6 +27,7 @@ from app.application.facility_compliance.service import GroupAssessmentService
 from app.application.medication_history.service import MedicationHistoryService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
+from app.application.staff.family_pharmacist_service import StaffFamilyPharmacistService
 from app.application.staff.fte_service import StaffFteService
 from app.application.staff.leave_service import StaffLeaveService
 from app.application.staff.professional_development_service import (
@@ -129,6 +130,12 @@ from app.presentation.routes.staff_appointments import (
     vendor_router as vendor_staff_appointments_router,
 )
 from app.presentation.routes.staff_attendance import router as staff_attendance_router
+from app.presentation.routes.staff_family_pharmacist import (
+    router as staff_family_pharmacist_router,
+)
+from app.presentation.routes.staff_family_pharmacist import (
+    vendor_router as vendor_staff_family_pharmacist_router,
+)
 from app.presentation.routes.staff_fte import router as staff_fte_router
 from app.presentation.routes.staff_leave import router as staff_leave_router
 from app.presentation.routes.staff_leave import vendor_router as vendor_staff_leave_router
@@ -333,6 +340,9 @@ def create_app(
             application.state.staff_leave_service = StaffLeaveService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.family_pharmacist_service = StaffFamilyPharmacistService(
+                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+            )
             application.state.medication_history_service = MedicationHistoryService(
                 lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine), clock, id_generator
             )
@@ -453,6 +463,8 @@ def create_app(
     application.include_router(statutory_posts_router)
     application.include_router(vendor_statutory_posts_router)
     application.include_router(staff_attendance_router)
+    application.include_router(staff_family_pharmacist_router)
+    application.include_router(vendor_staff_family_pharmacist_router)
     application.include_router(staff_fte_router)
     application.include_router(medication_history_router)
     application.include_router(tenant_access_router)

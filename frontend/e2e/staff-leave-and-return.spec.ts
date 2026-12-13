@@ -180,7 +180,7 @@ test("休業登録から復職登録を経て在籍期間合算根拠を表示�
     await expect(page.getByRole("heading", { name: "休業・復職" })).toBeVisible();
     await expect(page.getByText("育児休業").first()).toBeVisible();
 
-    await page.getByRole("combobox", { name: "対象店舗" }).click();
+    await page.getByRole("combobox", { name: "対象店舗" }).first().click();
     await page.getByRole("option", { name: new RegExp(`休業検証店舗-${tag}`) }).click();
     await page.getByRole("button", { name: "算定根拠を表示" }).click();
     await expect(page.getByText(/合算在籍期間:/)).toBeVisible();

@@ -55,6 +55,9 @@ function stubFetch(
     if (req.method === "GET" && req.pathname.endsWith("/leave")) {
       return jsonResponse([]);
     }
+    if (req.method === "GET" && req.pathname.endsWith("/family-pharmacist-assessments")) {
+      return jsonResponse([]);
+    }
     requests.push(req);
     return handler(req);
   });
