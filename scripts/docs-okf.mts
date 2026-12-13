@@ -625,6 +625,17 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
     return problems;
   }
   const bodyLines = removeFencedCodeBlocks(normalizeNewlines(parsed.body).split("\n"));
+  const requiresTerms =
+    parsed.data.status === "stable" && rel.includes("/use-cases/01-corporation/");
+  if (
+    requiresTerms &&
+    !directSectionLines(
+      bodyLines.join("\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "").split("\n"),
+      (text) => text === "用語",
+    ).some((line) => /^- `[^`]+`$/.test(line.trim()))
+  ) {
+    problems.push(`${rel}: 「用語」セクションに業務語を1件以上記載してください`);
+  }
   const headingTexts = bodyLines
     .map(parseHeading)
     .filter((heading): heading is { level: number; text: string } => heading !== null)

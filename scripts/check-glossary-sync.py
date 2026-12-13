@@ -101,8 +101,14 @@ def cells(line: str) -> tuple[str, ...]:
 
 def section_items(file: Path, heading: str) -> Iterator[tuple[int, str]]:
     in_section = False
+    in_comment = False
     fence = ""
     for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if in_comment:
+            _, end, line = line.partition("-->")
+            if not end:
+                continue
+            in_comment = False
         marker = FENCE.match(line)
         if marker and not fence:
             fence = marker[1]
@@ -111,8 +117,12 @@ def section_items(file: Path, heading: str) -> Iterator[tuple[int, str]]:
             if marker and marker[1].startswith(fence) and not line[marker.end() :].strip():
                 fence = ""
             continue
-        if re.match(r"^#{1,6} ", line):
-            in_section = line == f"## {heading}"
+        line = re.sub(r"<!--.*?-->", "", line)
+        line, comment, _ = line.partition("<!--")
+        in_comment = bool(comment)
+        heading_match = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
+        if heading_match:
+            in_section = heading_match[1] == heading
         elif in_section and line.strip():
             yield number, line.strip()
 
