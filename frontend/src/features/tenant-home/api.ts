@@ -150,6 +150,13 @@ export function fetchTenantStoreDetail(
   });
 }
 
+export async function saveTenantStoreVisit(storeId: string): Promise<void> {
+  await authApiRequest("/api/tenant/stores/{store_id}/last-visit", {
+    method: "put",
+    params: { store_id: storeId },
+  });
+}
+
 export function fetchTenantCorporation(signal?: AbortSignal): Promise<TenantCorporation> {
   return authApiRequest("/api/tenant/corporation", {
     method: "get",

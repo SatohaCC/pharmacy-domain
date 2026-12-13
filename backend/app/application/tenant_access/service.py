@@ -2117,14 +2117,20 @@ class TenantAccessService:
                     empty_kind: LandingEmptyStateKind = (
                         "corporation_admin_empty" if not stores_tuple else "none"
                     )
-                elif len(stores_tuple) == 1:
-                    recommended_route = f"/tenant/stores/{stores_tuple[0].id}"
-                    empty_kind = "none"
                 elif not stores_tuple:
                     recommended_route = "/tenant"
                     empty_kind = "store_user_no_stores"
                 else:
-                    recommended_route = "/tenant"
+                    last_store_id = uow.tenant_access.get_last_store_visit(
+                        parsed_tenant, ctx.user.id
+                    )
+                    available_ids = {store.id for store in stores_tuple}
+                    if last_store_id in available_ids:
+                        recommended_route = f"/tenant/stores/{last_store_id}"
+                    elif len(stores_tuple) == 1:
+                        recommended_route = f"/tenant/stores/{stores_tuple[0].id}"
+                    else:
+                        recommended_route = "/tenant"
                     empty_kind = "none"
 
                 return TenantStoresLandingView(
@@ -2142,6 +2148,15 @@ class TenantAccessService:
         self, actor_id: str, tenant_id: str, store_id: str
     ) -> TenantStoreDetailView:
         """対象店舗へのアクセス可否をサーバーで検証し、許可時のみ店舗詳細を返す。"""
+        return self._visit_accessible_store(actor_id, tenant_id, store_id, record_visit=False)
+
+    def record_store_visit(self, actor_id: str, tenant_id: str, store_id: str) -> None:
+        """対象アカウントの店舗訪問を、現在の閲覧権限を確認して保存する。"""
+        self._visit_accessible_store(actor_id, tenant_id, store_id, record_visit=True)
+
+    def _visit_accessible_store(
+        self, actor_id: str, tenant_id: str, store_id: str, *, record_visit: bool
+    ) -> TenantStoreDetailView:
         try:
             now = AwareDatetime(self._clock.now())
             parsed_tenant = TenantId.parse(tenant_id)
@@ -2189,6 +2204,12 @@ class TenantAccessService:
                             "指定された店舗にアクセスする権限がありません。",
                             code="STORE_ACCESS_DENIED",
                         )
+
+                    if record_visit:
+                        uow.tenant_access.save_last_store_visit(
+                            parsed_tenant, ctx.user.id, parsed_store_id
+                        )
+                        uow.commit()
 
                 detail_access_mode = StoreAccessMode.READ_ONLY if ctx.is_corp_viewer else mode
                 return TenantStoreDetailView(

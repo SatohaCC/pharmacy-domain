@@ -9,7 +9,12 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { fetchTenantStoreDetail, STORE_OPERATION_LABELS, STORE_STATUS_LABELS } from "./api";
+import {
+  fetchTenantStoreDetail,
+  STORE_OPERATION_LABELS,
+  STORE_STATUS_LABELS,
+  saveTenantStoreVisit,
+} from "./api";
 import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
@@ -69,6 +74,26 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   ]);
 
   const detail = detailQuery.data;
+  const visitedStoreId =
+    user &&
+    !requiresTenantLogin &&
+    !requiresPasswordChange &&
+    !isLoggingOut &&
+    !detailQuery.error &&
+    detail &&
+    !detail.is_corporation_admin &&
+    !detail.is_corporation_viewer
+      ? detail.id
+      : undefined;
+  const visitorId = user?.id;
+  useEffect(() => {
+    if (visitorId && visitedStoreId === storeId) {
+      void saveTenantStoreVisit(storeId).catch(() => {
+        // 記録に失敗しても、すでに許可された店舗の閲覧は継続できる。
+      });
+    }
+  }, [storeId, visitedStoreId, visitorId]);
+
   const managementHref =
     detail?.is_corporation_admin || detail?.is_corporation_viewer
       ? "/tenant"

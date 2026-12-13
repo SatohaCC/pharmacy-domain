@@ -575,3 +575,86 @@ def test_open_store_with_read_only_system_input_status_blocks_writes(
         sa_res = client.put(f"/api/tenant/access/accounts/{target_uid}/store-admins/{open_store}")
         assert sa_res.status_code == 403
         assert sa_res.json()["code"] == "STORE_READ_ONLY"
+
+
+def test_last_store_visit_is_account_specific_and_rechecks_access(store_access_db: Path) -> None:
+    app = create_app(Settings(database_path=str(store_access_db)))
+    today = datetime.now(JAPAN_TIME).date()
+    landing = "/api/tenant/stores"
+
+    with TestClient(app, headers=_HEADERS) as client:
+        stores = [
+            app.state.store_commands.register_store(
+                RegisterStoreInput(name, "corp-a", effective_from=today, business_status="open")
+            ).id
+            for name in ("一号店", "二号店", "三号店")
+        ]
+        other_store = app.state.store_commands.register_store(
+            RegisterStoreInput("他法人店", "corp-b", effective_from=today, business_status="open")
+        ).id
+        assert _login_tenant(client, "corp-a", "admin") == 200
+        user_ids: dict[str, str] = {}
+        for login in ("preferred", "no-preference"):
+            staff = client.post(
+                "/api/tenant/staff",
+                json={
+                    "family_name": "店舗",
+                    "given_name": "担当者",
+                    "login_id": login,
+                    "password": _PASSWORD,
+                },
+            )
+            assert staff.status_code == 201, staff.text
+            user_id = staff.json()["user_id"]
+            user_ids[login] = user_id
+            for store in stores:
+                grant = client.post(
+                    f"/api/tenant/access/accounts/{user_id}/permissions/grant",
+                    json={
+                        "operation": "medication_history_read",
+                        "target_scope": "store",
+                        "store_id": store,
+                    },
+                )
+                assert grant.status_code == 200, grant.text
+
+        assert _login_tenant(client, "corp-a", "preferred") == 200
+        first, second, _ = stores
+        assert client.get(landing).json()["recommended_route"] == "/tenant"
+        assert client.get(f"{landing}/{first}").status_code == 200
+        assert client.get(landing).json()["recommended_route"] == "/tenant"
+        for store in (first, second, second):
+            assert client.put(f"{landing}/{store}/last-visit").status_code == 204
+        assert client.put(f"{landing}/{other_store}/last-visit").status_code == 403
+        with TestClient(app, cookies=client.cookies) as no_csrf:
+            assert no_csrf.put(f"{landing}/{first}/last-visit").status_code == 403
+        assert client.post("/api/auth/logout").status_code == 204
+
+    with TestClient(app, headers=_HEADERS) as new_session:
+        assert _login_tenant(new_session, "corp-a", "no-preference") == 200
+        assert new_session.get(landing).json()["recommended_route"] == "/tenant"
+        assert _login_tenant(new_session, "corp-a", "preferred") == 200
+        assert new_session.get(landing).json()["recommended_route"] == f"/tenant/stores/{second}"
+
+        app.state.store_commands.change_business_status(
+            second, ChangeStoreBusinessStatusInput("suspended", effective_date=today)
+        )
+        result = new_session.get(landing).json()
+        assert {row["id"] for row in result["stores"]} == set(stores) - {second}
+        assert result["recommended_route"] == "/tenant"
+        assert new_session.put(f"{landing}/{second}/last-visit").status_code == 403
+        assert _login_tenant(new_session, "corp-a", "admin") == 200
+        assert new_session.get(landing).json()["recommended_route"] == "/tenant"
+        preferred = user_ids["preferred"]
+        revoked = new_session.post(
+            f"/api/tenant/access/accounts/{preferred}/permissions/revoke",
+            json={
+                "operation": "medication_history_read",
+                "target_scope": "store",
+                "store_id": stores[2],
+            },
+        )
+        assert revoked.status_code == 200, revoked.text
+        assert _login_tenant(new_session, "corp-a", "preferred") == 200
+        assert new_session.get(landing).json()["recommended_route"] == f"/tenant/stores/{first}"
+        assert new_session.put(f"{landing}/{stores[2]}/last-visit").status_code == 403
