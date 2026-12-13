@@ -20,7 +20,9 @@
 
 - 仕様の参照起点は [docs/INDEX.md](docs/INDEX.md)（手書きルーティング表）とし、作業別の参照順に従って対象文書を読む。OKF バンドルは `docs/pharmacy/` で、バンドルルートの索引は `docs/pharmacy/index.md`（生成物・フロントマター保持）である。
 - 正本はフロントマターを持つ移行対象文書（`scripts/docs-okf.mts` の `TARGET_DOCS`）である。02〜08 の仕様は既存 README から案内し、OKF 検査には含めない。`discussion-log.md` と HTML 図解（`*.html`）は、ユーザーが明示した場合にのみ読む。
-- 移行対象文書を変更したら `pnpm gen:docs-index` で索引を再生成し、`pnpm check:docs`（`check:docs-okf` と `check:docs-index`）を通す。索引ファイル（`docs/pharmacy/index.md`、`docs/pharmacy/01-organization/index.md`）は直接編集しない。
+- 移行対象文書を変更したら `pnpm gen:docs-index` で索引を再生成し、`pnpm check:docs` を通す。索引ファイル（`docs/pharmacy/index.md`、`docs/pharmacy/01-organization/index.md`）は直接編集しない。
+
+- 対象コンテキストで Entity、VO、Primitive、Identifier を追加・改名・削除したら、同じ PR で対応する用語集を更新し、`pnpm gen:docs-index` と `pnpm check` を実行する。対象と分類は [docs/INDEX.md](docs/INDEX.md#用語集と型の同期) を参照する。
 
 ## Git・コミット
 

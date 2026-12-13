@@ -1,0 +1,171 @@
+---
+type: Glossary
+title: 組織・基盤の用語集
+description: 認証・法人・店舗・スタッフ・テナントアクセスの業務用語とドメイン型を対応付ける。
+status: stable
+tags: [01-organization, glossary]
+sources:
+  - resource: /01-organization/organization-contracts.md
+  - resource: /01-organization/facility-compliance.md
+---
+# 組織・基盤の用語集
+
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パス。
+
+## 認証
+
+[認証の仕様](vendor-auth.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 認証ユーザー | `User` | Entity | `auth/entities.py` | 認証主体（1 ユーザー 1 所属スコープ）。 | 業務上のアカウント。スタッフと区別 |
+| ロール付与 | `RoleAssignment` | Entity | `auth/entities.py` | ユーザーへのスコープ付きロール付与（半開区間 [valid_from, valid_to)）。 | — |
+| 更新用セッション | `RefreshSession` | Entity | `auth/entities.py` | 更新トークンのセッション状態とローテーション履歴を保持する。 | — |
+| ユーザーID | `UserId` | Identifier | `auth/identifiers.py` | 認証ユーザーを一意に識別する ID。 | — |
+| ロール付与ID | `RoleAssignmentId` | Identifier | `auth/identifiers.py` | ロール付与を一意に識別する ID。 | — |
+| 更新用セッションID | `RefreshSessionId` | Identifier | `auth/identifiers.py` | リフレッシュトークンセッション（JWT jti）を一意に識別する ID。 | — |
+| 更新トークン系列ID | `RefreshTokenFamilyId` | Identifier | `auth/identifiers.py` | ローテーション系列（ファミリー）を一意に識別する ID。 | — |
+| テナントID | `TenantId` | Identifier | `auth/identifiers.py` | 薬局テナント（法人 ID）を表す識別子。 | 法人ごとのデータ分離境界を指す |
+| 認証メールアドレス | `UserEmail` | Primitive | `auth/primitives.py` | 小文字正規化と形式検証を行うユーザーメールアドレス。 | — |
+| ログインID | `UserLoginId` | Primitive | `auth/primitives.py` | 法人ログイン用のID。小文字に正規化して形式を検証する。 | — |
+| 表示名 | `UserDisplayName` | Primitive | `auth/primitives.py` | ユーザー表示名（1〜100 文字・制御文字禁止）。 | — |
+| 平文パスワード | `PlainPassword` | Primitive | `auth/primitives.py` | 入力制約を検証し、表示時に値をマスクする平文パスワード。 | — |
+| パスワードハッシュ | `PasswordHash` | Primitive | `auth/primitives.py` | 永続化用のハッシュ化済みパスワード。 | — |
+| トークンハッシュ | `TokenHash` | Primitive | `auth/primitives.py` | 永続化用のトークンハッシュ。 | — |
+| 所属スコープ種別 | `AffiliationType` | VO | `auth/value_objects.py` | 認証主体およびロール付与先の所属スコープ種別。 | — |
+| アカウント状態 | `UserStatus` | VO | `auth/value_objects.py` | 認証ユーザーのアカウント状態。 | — |
+| トークン種別 | `TokenType` | VO | `auth/value_objects.py` | JWT トークンの種別。 | — |
+| ロール名 | `RoleName` | VO | `auth/value_objects.py` | スコープ付きロール名。 | — |
+| 認可スコープ | `AuthScope` | VO | `auth/value_objects.py` | 認可対象となるスコープ（ベンダー全体または特定薬局テナント）。 | — |
+
+## 法人
+
+[法人の仕様](corporate.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 法人 | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割 |
+| 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
+| 法人履歴 | `CorporationHistory` | VO | `corporate/history.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
+| 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
+| 法人間関係ID | `CorporateRelationId` | Identifier | `corporate/identifiers.py` | 法人間関係を一意に識別する ID。 | — |
+| 法人名 | `CorporationName` | Primitive | `corporate/primitives.py` | 法人名（個人区分の場合は氏名・屋号等）を表す Domain Primitive。 | — |
+| 代表者名 | `RepresentativeName` | Primitive | `corporate/primitives.py` | 代表者名（個人区分の場合は開設者氏名）を表す Domain Primitive。 | — |
+| 法人番号 | `CorporateNumber` | Primitive | `corporate/primitives.py` | 13 桁の法人番号を表す Domain Primitive。 | 法人ID・法人キーと区別 |
+| 法人所在地 | `CorporateAddress` | Primitive | `corporate/primitives.py` | 法人の所在地を表す Domain Primitive。未設定時は空文字を許容する。 | — |
+| 法人キー | `CorporationKey` | Primitive | `corporate/primitives.py` | ログインおよび顧客識別用の英数字 6 文字（大文字正規化）の法人 Key。 | — |
+| 法人間関係の検証規則 | `CorporateRelationValidationRule` | VO | `corporate/services.py` | 法人間関係の種別ごとに適用する不変条件ルール。 | — |
+| 法人区分 | `CorporationCategory` | VO | `corporate/value_objects.py` | 法人の区分。個人開設者も同一モデルで管理する。 | — |
+| 法人存続状態の規則 | `CorporationStatusRule` | VO | `corporate/value_objects.py` | 法人の存続状態ごとに適用される遷移・更新・利用制限のルール。 | — |
+| 法人存続状態 | `CorporationStatus` | VO | `corporate/value_objects.py` | 法人の存続状態。合併消滅や解散でもレコードは削除せず保持する。 | システム利用状態と区別 |
+| 法人の利用状態 | `CorporationUsageStatus` | VO | `corporate/value_objects.py` | 法人のシステム利用状態。関係図上の参照専用（未利用）とシステム利用中を区別する。 | — |
+| 法人変更種別 | `CorporationChangeKind` | VO | `corporate/value_objects.py` | 法人履歴に残す業務操作。 | — |
+| 法人改訂 | `CorporationRevision` | VO | `corporate/value_objects.py` | 法人の登録・移行・基本情報変更・訂正・状態遷移の追記レコード。 | — |
+| 法人スナップショット | `CorporationSnapshot` | VO | `corporate/value_objects.py` | 指定日・指定記録時点または現在時点における法人の投影スナップショット。 | — |
+| 法人間関係種別 | `CorporateRelationType` | VO | `corporate/value_objects.py` | 法人間関係の種別。親子関係の方向は親から子。 | — |
+| 法人間関係改訂 | `CorporateRelationRevision` | VO | `corporate/value_objects.py` | 関係の適用期間を、システム記録日時ごとに保持する。 | — |
+
+## 店舗
+
+[店舗の仕様](store.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 店舗 | `PharmacyStore` | Entity | `store/entities.py` | 基準日時点の店舗。更新操作は検証済みの変更イベントを返す。 | 物理拠点・許可世代と分けて識別 |
+| 店舗履歴 | `StoreHistory` | VO | `store/history.py` | 店舗の時点照会と履歴参照に使う追記済みイベント列。 | — |
+| 店舗運営情報の改訂 | `StoreOperationRevision` | VO | `store/history.py` | 連絡先・営業日時・掲示のいずれか一つの、効力日付き追記改訂。 | — |
+| 物理拠点 | `StoreLocation` | Entity | `store/history.py` | 店舗の所在地・設備・確認事項を適用期間付きで記録する。 | — |
+| 店舗屋号割当 | `StoreBrandAssignment` | Entity | `store/history.py` | 店舗で使う屋号と適用期間を記録する。 | — |
+| 店舗の行政許可 | `FacilityLicense` | Entity | `store/history.py` | 一つの店舗に紐づく許可世代の指定記録時点での状態。 | 保険薬局指定と区別 |
+| 保険薬局指定 | `InsuranceDesignation` | Entity | `store/history.py` | 店舗に対する保険薬局指定の改訂を表す。 | 指定の状態と保険薬局コードそのものは区別 |
+| 店舗ID | `StoreId` | Identifier | `store/identifiers.py` | 薬局店舗を一意に識別する ID。 | 許可番号・保険薬局コードと区別 |
+| 店舗名 | `StoreName` | Primitive | `store/primitives.py` | 空白のみ・制御文字を許さない店舗名。長さの制約を持つ。 | — |
+| 店舗所在地 | `StoreAddress` | Primitive | `store/primitives.py` | 物理拠点の所在地を表す不変 Domain Primitive。 | — |
+| 建物内区画 | `StoreBuildingSection` | Primitive | `store/primitives.py` | 物理拠点の区画・建物名・階数を表す不変 Domain Primitive。 | — |
+| 緯度 | `Latitude` | Primitive | `store/primitives.py` | 物理拠点の緯度（-90.0 〜 90.0）を表す不変 Domain Primitive。 | — |
+| 経度 | `Longitude` | Primitive | `store/primitives.py` | 物理拠点の経度（-180.0 〜 180.0）を表す不変 Domain Primitive。 | — |
+| 店舗屋号 | `StoreBrandName` | Primitive | `store/primitives.py` | 店舗に割り当てる屋号・ブランド名を表す不変 Domain Primitive。 | — |
+| 保険薬局コード | `InsurancePharmacyCode` | Primitive | `store/primitives.py` | 都道府県・点数表区分・機関コードを構成要素とし、先頭ゼロを保持する。 | — |
+| 店舗営業状態の規則 | `StoreBusinessStatusRule` | VO | `store/value_objects.py` | 店舗の営業状態ごとに適用される初期許可・遷移先・更新可否のルール。 | — |
+| 店舗営業状態 | `StoreBusinessStatus` | VO | `store/value_objects.py` | 店舗の営業状態。過去店舗取込と閉店後の再開を含む 5 状態を定義する。 | 法人アクセス制御での評価用状態は StoreBusinessState |
+| 店舗の入力状態 | `StoreSystemInputStatus` | VO | `store/value_objects.py` | 店舗のシステム入力状態。実世界の営業状態とは独立に管理する。 | 法人アクセス制御での評価用状態は StoreSystemInputState |
+| 店舗変更種別 | `StoreChangeKind` | VO | `store/value_objects.py` | 店舗履歴に残す業務操作の種別。 | — |
+| 店舗登録イベント | `StoreRegistered` | VO | `store/value_objects.py` | 店舗の新規開設・過去店舗取込イベント。 | — |
+| 店舗改称イベント | `StoreRenamed` | VO | `store/value_objects.py` | 店舗の名称変更イベント。 | — |
+| 店舗営業状態変更イベント | `StoreBusinessStatusChanged` | VO | `store/value_objects.py` | 店舗の営業状態変更イベント。 | — |
+| 店舗入力状態変更イベント | `StoreSystemInputStatusChanged` | VO | `store/value_objects.py` | 店舗のシステム入力状態変更イベント。 | — |
+| 店舗所属法人変更イベント | `StoreCorporationChanged` | VO | `store/value_objects.py` | 店舗の所属法人（開設者）変更イベント。 | — |
+| 店舗スナップショット | `StoreSnapshot` | VO | `store/value_objects.py` | 指定日・記録時点で解決された店舗の状態スナップショット。 | — |
+| 店舗所属法人の有効期間 | `StoreCorporationPeriod` | VO | `store/value_objects.py` | 店舗の所属法人（開設者）の有効期間投影 Value Object。 | — |
+| 緯度経度 | `GeoCoordinates` | VO | `store/value_objects.py` | 物理拠点の緯度・経度ペアを表す Value Object。 | — |
+| 物理拠点の確認状態 | `StoreLocationCompliance` | VO | `store/value_objects.py` | 物理拠点の設備・敷地内禁煙・医療機関独立性の確認状態を表す Value Object。 | — |
+| 物理拠点改訂 | `StoreLocationRevision` | VO | `store/value_objects.py` | 物理拠点の記録時点ごとの改訂内容を表す Value Object。 | — |
+| 屋号割当改訂 | `StoreBrandAssignmentRevision` | VO | `store/value_objects.py` | 店舗屋号割当の記録時点ごとの改訂内容を表す Value Object。 | — |
+| 行政許可種別 | `FacilityLicenseKind` | VO | `store/value_objects.py` | 店舗に紐づく行政許可の種別。 | — |
+| 店舗連絡先 | `StoreContact` | VO | `store/value_objects.py` | 店舗の公開連絡先。各連絡手段は登録されていない場合がある。 | — |
+| 営業時間帯 | `OpeningInterval` | VO | `store/value_objects.py` | 日本時間の半開区間 [start, end)。翌日にまたがる場合は日ごとに登録する。 | — |
+| 曜日別営業時間 | `WeeklyOpeningHours` | VO | `store/value_objects.py` | ISO 曜日（月曜 1 から日曜 7）ごとの通常営業時間。 | — |
+| 営業日の例外 | `OpeningDayException` | VO | `store/value_objects.py` | 指定日に通常営業時間を上書きする特別営業・臨時休業・祝日例外。 | — |
+| 休日輪番 | `HolidayRotation` | VO | `store/value_objects.py` | 指定日に休日輪番として対応する時間帯。 | — |
+| 日別営業時間 | `DailyOpeningHours` | VO | `store/value_objects.py` | 指定日の通常・例外適用後・休日輪番の各営業時間。 | — |
+| 営業日時の設定 | `StoreSchedule` | VO | `store/value_objects.py` | 曜日別営業時間と日付別の上書き・輪番を持つ営業日時の設定。 | — |
+| 掲示・掲載確認 | `PostingConfirmation` | VO | `store/value_objects.py` | 一つの掲示項目について薬局内外と自局サイトを個別に確認する。 | — |
+| 店舗の掲示・掲載 | `StorePostings` | VO | `store/value_objects.py` | 店舗の掲示・掲載確認項目。省略された項目は未確認として扱う。 | — |
+
+## スタッフ
+
+[スタッフの仕様](staff.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 他法人兼務申告状態 | `DeclarationState` | VO | `staff/appointments.py` | 他法人での兼務に関する申告・確認の状態。 | — |
+| 店舗への就任 | `StaffAppointment` | Entity | `staff/appointments.py` | 許可の世代をまたいで、同じ店舗への就任を保持する。 | 責任者ポストと操作権限は別 |
+| 勤務区分 | `WorkKind` | VO | `staff/attendance.py` | 予定と実績を区別する。 | — |
+| 勤務・休憩時間帯 | `WorkSpan` | VO | `staff/attendance.py` | 勤務または休憩を半開時間区間で表す。 | — |
+| 勤務記録 | `WorkRecord` | Entity | `staff/attendance.py` | 一つの勤務予定・実績の改訂。 | — |
+| スタッフ | `Staff` | Entity | `staff/entities.py` | ログイン主体と区別してスタッフの人物情報を保持する。 | 認証ユーザー・店舗権限と区別 |
+| スタッフID | `StaffId` | Identifier | `staff/identifiers.py` | 法人テナント内のスタッフを識別する。 | — |
+| スタッフの氏名要素 | `StaffNamePart` | Primitive | `staff/primitives.py` | 名字または名前を表す。 | — |
+| スタッフの業務連絡先 | `StaffContact` | Primitive | `staff/primitives.py` | スタッフの任意の業務連絡先を表す。 | — |
+| 資格区分 | `QualificationKind` | Primitive | `staff/qualifications.py` | 資格を分類する名称。 | — |
+| 資格登録番号 | `QualificationIdentifier` | Primitive | `staff/qualifications.py` | 資格の登録番号等を表す。 | — |
+| スタッフ資格 | `StaffQualification` | Entity | `staff/qualifications.py` | 時点照会に使う資格の一つの改訂。 | — |
+| 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
+| 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
+| 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの任命スコープ。 | — |
+| 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/statutory_posts.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
+| 責任者ポストへの任命 | `StatutoryPostAssignment` | Entity | `staff/statutory_posts.py` | 法人または店舗単位の法定・責任者ポスト就任記録。 | システム操作権限とは別の業務・法定ポスト |
+| 常勤換算の規則 | `FteRule` | VO | `staff/work_fte.py` | 対象期間全体の分母と丸め規則。 | — |
+
+## テナント・アクセス管理
+
+[テナント・アクセス管理の仕様](tenant-access.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 職種 | `JobTitle` | Entity | `tenant_access/entities.py` | 法人ごとに管理する職種と既定権限テンプレート。 | — |
+| 店舗管理者権限付与 | `StoreAdminGrant` | Entity | `tenant_access/entities.py` | 法人アカウントへの店舗単位の店舗管理者権限付与。 | — |
+| 直接操作権限 | `OperationPermission` | Entity | `tenant_access/entities.py` | 個人アカウントに直接付与する操作権限（アカウント・操作・対象範囲・適用条件）。 | — |
+| 権限監査ログ | `PermissionAuditLog` | Entity | `tenant_access/entities.py` | 権限付与・取消の Append-only 監査記録。 | — |
+| 職種ID | `JobTitleId` | Identifier | `tenant_access/identifiers.py` | 法人内職種マスタを一意に識別する ID。 | — |
+| 店舗管理者権限付与ID | `StoreAdminGrantId` | Identifier | `tenant_access/identifiers.py` | 店舗管理者権限の付与レコードを一意に識別する ID。 | — |
+| 直接操作権限付与ID | `OperationPermissionId` | Identifier | `tenant_access/identifiers.py` | アカウントへの直接操作権限付与レコードを一意に識別する ID。 | — |
+| 権限監査ログID | `PermissionAuditLogId` | Identifier | `tenant_access/identifiers.py` | 権限付与・取消の監査記録を一意に識別する ID。 | — |
+| 権限対象範囲 | `PermissionTargetScope` | VO | `tenant_access/value_objects.py` | 権限の対象範囲。 | — |
+| 管理者区分 | `AdminTier` | VO | `tenant_access/value_objects.py` | 法人テナント内の管理者区分。 | — |
+| 権限監査操作 | `AuditAction` | VO | `tenant_access/value_objects.py` | 権限監査ログの操作種別。 | — |
+| アクセス判定用営業状態 | `StoreBusinessState` | VO | `tenant_access/value_objects.py` | 店舗の営業状態（法人アクセス制御での評価用）。 | 店舗モデルの営業状態は StoreBusinessStatus |
+| アクセス判定用入力状態 | `StoreSystemInputState` | VO | `tenant_access/value_objects.py` | 店舗マスタのシステム入力状態（店舗コンテキストとの結合を避ける値）。 | 店舗モデルの入力状態は StoreSystemInputStatus |
+| 店舗アクセスモード | `StoreAccessMode` | VO | `tenant_access/value_objects.py` | 営業状態・システム入力状態と閲覧オプションに基づく店舗へのアクセス許可モード。 | — |
+| テナントの操作 | `TenantOperation` | VO | `tenant_access/value_objects.py` | アカウント単位で直接付与する業務・設定操作権限。 | — |
+| 職種名 | `JobTitleName` | Primitive | `tenant_access/value_objects.py` | 法人内の職種名（1〜60 文字・制御文字禁止）。 | value_objects.py 内の分類例外 |
+
+## 既存モデルで表す概念と今後の実装
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 開設者 | `-` | Concept | `-` | 基準日時点の店舗の所属法人が担う役割 | 法人型と店舗の所属履歴で表す |
+| 管理主体 | `-` | Concept | `-` | 品質・インシデント案件を管理する発生店舗の開設法人 | 親法人には自動委任しない |
+| 企業グループ | `-` | Concept | `-` | 法人間の関係で説明される法人のまとまり | 各法人のテナントは独立する |
+| テナント | `-` | Concept | `-` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
+| 報酬上の同一グループ判定 | `GroupAssessment` | Planned | `-` | 制度版・基準日・対象期間に基づく判定結果 | 施設基準が所有する予定。法人間関係そのものとは区別 |

@@ -51,6 +51,8 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   t.after(() => rmSync(root, { recursive: true, force: true }));
 
   writeFixtureFile(root, "docs/pharmacy/workflow.md", conceptDoc("全体業務フロー", "Workflow"));
+  writeFixtureFile(root, "docs/pharmacy/glossary.md", conceptDoc("共通用語集", "Glossary"));
+  writeFixtureFile(root, "docs/pharmacy/01-organization/glossary.md", conceptDoc("組織用語集", "Glossary"));
   writeFixtureFile(
     root,
     "docs/pharmacy/01-organization/organization-contracts.md",
