@@ -319,3 +319,198 @@ class GroupAssessmentQueryPort(Protocol):
         tenant_id: str | None,
         actor_user_id: str,
     ) -> FourPointSetView: ...
+
+
+PeriodicReportKindLiteral = Literal["g_mis", "narcotics_annual", "july_periodic"]
+PeriodicReportStatusLiteral = Literal["preparing", "submitted", "accepted", "returned"]
+InspectionItemResultLiteral = Literal["compliant", "non_compliant", "not_applicable"]
+
+
+@dataclass(frozen=True, slots=True)
+class DraftPeriodicReportInput:
+    """定期行政報告の下書き入力。"""
+
+    store_id: str
+    kind: PeriodicReportKindLiteral
+    target_period_start: date
+    target_period_end: date
+    submission_deadline: date
+    recipient: str
+    submission_copy_refs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodicReportItem:
+    """定期行政報告の公開読取結果。"""
+
+    id: str
+    kind: PeriodicReportKindLiteral
+    status: PeriodicReportStatusLiteral
+    store_id: str
+    target_period_start: date
+    target_period_end: date
+    submission_deadline: date
+    recipient: str
+    submission_copy_refs: tuple[str, ...]
+    submitted_at: datetime | None
+    accepted_at: datetime | None
+    returned_at: datetime | None
+    return_reason: str | None
+    history: tuple[str, ...]
+    is_accepted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SubmitPeriodicReportInput:
+    """定期行政報告の提出入力。提出控えを固定する。"""
+
+    submission_copy_refs: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnPeriodicReportInput:
+    """定期行政報告の差戻し入力。"""
+
+    return_reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListPeriodicReportsQuery:
+    """定期行政報告履歴の絞込条件。"""
+
+    store_id: str | None = None
+    kind: PeriodicReportKindLiteral | None = None
+    status: PeriodicReportStatusLiteral | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InspectionItemInput:
+    """医療安全点検項目の入力。"""
+
+    item_code: str
+    item_name: str
+    result: InspectionItemResultLiteral
+    note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordInspectionInput:
+    """医療安全点検結果の記録入力。"""
+
+    store_id: str
+    target_period_start: date
+    target_period_end: date
+    guideline_ref: str
+    items: tuple[InspectionItemInput, ...]
+    procedure_refs: tuple[str, ...] = ()
+    findings: tuple[str, ...] = ()
+    inspected_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InspectionItemView:
+    """医療安全点検項目の公開読取結果。"""
+
+    item_code: str
+    item_name: str
+    result: InspectionItemResultLiteral
+    note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MedicalSafetyInspectionItemView:
+    """医療安全点検記録の公開読取結果。"""
+
+    id: str
+    store_id: str
+    target_period_start: date
+    target_period_end: date
+    inspected_at: datetime
+    inspected_by: str
+    guideline_ref: str
+    procedure_refs: tuple[str, ...]
+    findings: tuple[str, ...]
+    items: tuple[InspectionItemView, ...]
+    has_non_compliance: bool
+
+
+class PeriodicReportCommandPort(Protocol):
+    """定期行政報告・医療安全点検の更新を実行する。"""
+
+    def draft_report(
+        self,
+        data: DraftPeriodicReportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PeriodicReportItem: ...
+
+    def submit_report(
+        self,
+        report_id: str,
+        data: SubmitPeriodicReportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PeriodicReportItem: ...
+
+    def accept_report(
+        self,
+        report_id: str,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PeriodicReportItem: ...
+
+    def return_report(
+        self,
+        report_id: str,
+        data: ReturnPeriodicReportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PeriodicReportItem: ...
+
+    def record_inspection(
+        self,
+        data: RecordInspectionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> MedicalSafetyInspectionItemView: ...
+
+
+class PeriodicReportQueryPort(Protocol):
+    """定期行政報告・医療安全点検の履歴を参照する。"""
+
+    def list_reports(
+        self,
+        query: ListPeriodicReportsQuery,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+        actor_user_id: str | None = None,
+    ) -> tuple[PeriodicReportItem, ...]: ...
+
+    def get_report(
+        self,
+        report_id: str,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+        actor_user_id: str | None = None,
+    ) -> PeriodicReportItem: ...
+
+    def list_inspections(
+        self,
+        store_id: str | None,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+        actor_user_id: str | None = None,
+    ) -> tuple[MedicalSafetyInspectionItemView, ...]: ...

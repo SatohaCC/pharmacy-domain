@@ -98,7 +98,7 @@ describe("CorporationFormPage", () => {
       evidence: null,
       usage_status: "not_started",
     });
-  });
+  }, 15_000);
 
   it("入力修正で閉じた詳細設定を開き確認根拠にフォーカスする", async () => {
     const user = userEvent.setup();

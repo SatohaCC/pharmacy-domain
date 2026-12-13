@@ -30,6 +30,8 @@ from app.application.facility_compliance.contracts import (
     FacilityStandardQueryPort,
     GroupAssessmentCommandPort,
     GroupAssessmentQueryPort,
+    PeriodicReportCommandPort,
+    PeriodicReportQueryPort,
 )
 from app.application.foundation.errors import (
     ApplicationAuthenticationError,
@@ -136,6 +138,22 @@ def get_facility_standard_queries(request: Request) -> FacilityStandardQueryPort
     if queries is None:
         raise RuntimeError("FacilityStandardService が初期化されていません。")
     return cast(FacilityStandardQueryPort, queries)
+
+
+def get_periodic_report_commands(request: Request) -> PeriodicReportCommandPort:
+    """配線済みの定期行政報告の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "periodic_report_service", None)
+    if commands is None:
+        raise RuntimeError("PeriodicReportService が初期化されていません。")
+    return cast(PeriodicReportCommandPort, commands)
+
+
+def get_periodic_report_queries(request: Request) -> PeriodicReportQueryPort:
+    """配線済みの定期行政報告の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "periodic_report_service", None)
+    if queries is None:
+        raise RuntimeError("PeriodicReportService が初期化されていません。")
+    return cast(PeriodicReportQueryPort, queries)
 
 
 def get_store_commands(request: Request) -> StoreCommandPort:

@@ -66,6 +66,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "facility_standard_external_summaries",
         "facility_compliance_assessments",
         "facility_standard_notification_revisions",
+        "periodic_regulatory_report_revisions",
+        "medical_safety_inspections",
         "care_settings_revisions",
     }
 )
@@ -1265,6 +1267,51 @@ facility_standard_notification_revisions_table = Table(
     CheckConstraint("applicable_to IS NULL OR applicable_from IS NOT NULL"),
     CheckConstraint("applicable_to IS NULL OR applicable_from <= applicable_to"),
     Index("idx_facility_standard_notifications", "store_id", "notification_id", "recorded_at"),
+)
+
+
+periodic_regulatory_report_revisions_table = Table(
+    "periodic_regulatory_report_revisions",
+    metadata,
+    Column("report_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("target_period_start", Date, nullable=False),
+    Column("target_period_end", Date, nullable=False),
+    Column("submission_deadline", Date, nullable=False),
+    Column("recipient", Text, nullable=False),
+    Column("submission_copy", sa.JSON, nullable=False),
+    Column("submitted_at", Text, nullable=True),
+    Column("accepted_at", Text, nullable=True),
+    Column("returned_at", Text, nullable=True),
+    Column("return_reason", Text, nullable=True),
+    Column("history", sa.JSON, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint("kind IN ('g_mis', 'narcotics_annual', 'july_periodic')"),
+    CheckConstraint("status IN ('preparing', 'submitted', 'accepted', 'returned')"),
+    CheckConstraint("target_period_start <= target_period_end"),
+    CheckConstraint("submission_deadline >= target_period_start"),
+    Index("idx_periodic_regulatory_reports", "store_id", "report_id", "recorded_at"),
+)
+
+
+medical_safety_inspections_table = Table(
+    "medical_safety_inspections",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("target_period_start", Date, nullable=False),
+    Column("target_period_end", Date, nullable=False),
+    Column("inspected_at", Text, nullable=False),
+    Column("inspected_by", Text, nullable=False),
+    Column("guideline_ref", Text, nullable=False),
+    Column("procedure_refs", sa.JSON, nullable=False),
+    Column("findings", sa.JSON, nullable=False),
+    Column("items", sa.JSON, nullable=False),
+    CheckConstraint("target_period_start <= target_period_end"),
+    Index("idx_medical_safety_inspections_store", "store_id", "id"),
 )
 
 

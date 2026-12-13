@@ -5264,6 +5264,559 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/periodic-reports/inspections": {
+    get: {
+      parameters: {
+        query: {
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["MedicalSafetyInspectionListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RecordInspectionRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["MedicalSafetyInspectionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports": {
+    get: {
+      parameters: {
+        query: {
+          kind?: string | null;
+          status?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports/{report_id}": {
+    get: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports/{report_id}/accept": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports/{report_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ReturnPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports/{report_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/reports/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/store-admin/inspections": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RecordInspectionRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["MedicalSafetyInspectionResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/store-admin/reports/{report_id}/accept": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/store-admin/reports/{report_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ReturnPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/store-admin/reports/{report_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/periodic-reports/store-admin/reports/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftPeriodicReportRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff": {
     get: {
       responses: {
@@ -9764,6 +10317,116 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/periodic-reports/inspections": {
+    get: {
+      parameters: {
+        query: {
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["MedicalSafetyInspectionListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/periodic-reports/reports": {
+    get: {
+      parameters: {
+        query: {
+          kind?: string | null;
+          status?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/periodic-reports/reports/{report_id}": {
+    get: {
+      parameters: {
+        path: {
+          report_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PeriodicReportResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/stores/{store_id}/dispensing-point": {
     get: {
       parameters: {
@@ -10614,6 +11277,15 @@ export interface components {
       requirement_version_id: string;
       store_id: string;
     };
+    DraftPeriodicReportRequest: {
+      kind: string;
+      recipient: string;
+      store_id: string;
+      submission_copy_refs?: Array<string>;
+      submission_deadline: string;
+      target_period_end: string;
+      target_period_start: string;
+    };
     DraftRequest: {
       entries: {
         [key: string]: string;
@@ -10804,6 +11476,18 @@ export interface components {
       password: string;
       valid_until?: string | null;
     };
+    InspectionItemRequest: {
+      item_code: string;
+      item_name: string;
+      note?: string | null;
+      result: string;
+    };
+    InspectionItemResponse: {
+      item_code: string;
+      item_name: string;
+      note?: string | null;
+      result: string;
+    };
     InsuranceDesignationItem: {
       activated_at: string | null;
       code: string;
@@ -10864,6 +11548,23 @@ export interface components {
       store_id: string;
     };
     ManagingPharmacistRequirementWarning: "pharmacy_experience" | "weekly_hours" | "continuous_tenure";
+    MedicalSafetyInspectionListResponse: {
+      items: Array<components["schemas"]["MedicalSafetyInspectionResponse"]>;
+      total: number;
+    };
+    MedicalSafetyInspectionResponse: {
+      findings: Array<string>;
+      guideline_ref: string;
+      has_non_compliance: boolean;
+      id: string;
+      inspected_at: string;
+      inspected_by: string;
+      items: Array<components["schemas"]["InspectionItemResponse"]>;
+      procedure_refs: Array<string>;
+      store_id: string;
+      target_period_end: string;
+      target_period_start: string;
+    };
     MissingFamilyPharmacistPersonRequirementLiteral: "weekly_hours" | "store_tenure" | "pharmacy_experience" | "certified_pharmacist" | "community_activity";
     MissingFamilyPharmacistStoreRequirementLiteral: "full_time_average_tenure" | "managing_pharmacist_tenure";
     NarcoticsRetailLicenseCheck: {
@@ -10918,6 +11619,27 @@ export interface components {
       adverse_reactions: Array<string>;
       allergies: Array<string>;
       events: Array<components["schemas"]["EventView"]>;
+    };
+    PeriodicReportListResponse: {
+      items: Array<components["schemas"]["PeriodicReportResponse"]>;
+      total: number;
+    };
+    PeriodicReportResponse: {
+      accepted_at?: string | null;
+      history: Array<string>;
+      id: string;
+      is_accepted: boolean;
+      kind: string;
+      recipient: string;
+      return_reason?: string | null;
+      returned_at?: string | null;
+      status: string;
+      store_id: string;
+      submission_copy_refs: Array<string>;
+      submission_deadline: string;
+      submitted_at?: string | null;
+      target_period_end: string;
+      target_period_start: string;
     };
     PermissionAuditLogView: {
       action: components["schemas"]["AuditActionLiteral"];
@@ -11001,6 +11723,16 @@ export interface components {
       data: components["schemas"]["FacilityLicenseRequest"];
       kind: "license_record";
     };
+    RecordInspectionRequest: {
+      findings?: Array<string>;
+      guideline_ref: string;
+      inspected_by?: string | null;
+      items: Array<components["schemas"]["InspectionItemRequest"]>;
+      procedure_refs?: Array<string>;
+      store_id: string;
+      target_period_end: string;
+      target_period_start: string;
+    };
     RecordPendingDesignation: {
       corporation_id?: string | null;
       designated_on: string;
@@ -11057,6 +11789,9 @@ export interface components {
       corporation_version: string | null;
       nsips_change_policy: components["schemas"]["NsipsPolicy"];
       store_version: string | null;
+    };
+    ReturnPeriodicReportRequest: {
+      return_reason: string;
     };
     RevokeTerminalCertificateRequest: {
       reason?: string | null;
@@ -11573,6 +12308,9 @@ export interface components {
     SubmitNotificationRequest: {
       assessment_id?: string | null;
       evidence_refs?: Array<string> | null;
+    };
+    SubmitPeriodicReportRequest: {
+      submission_copy_refs?: Array<string> | null;
     };
     SuccessionApproveRequest: {
       evidence?: string | null;

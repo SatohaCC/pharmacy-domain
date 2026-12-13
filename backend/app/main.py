@@ -24,6 +24,7 @@ from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
 from app.application.corporate.succession_service import DataSuccessionService
+from app.application.facility_compliance.periodic_service import PeriodicReportService
 from app.application.facility_compliance.service import GroupAssessmentService
 from app.application.facility_compliance.standard_service import FacilityStandardService
 from app.application.medication_history.service import MedicationHistoryService
@@ -90,6 +91,10 @@ from app.infrastructure.persistence.group_assessment_repository import (
 from app.infrastructure.persistence.insurance_designation_repository import (
     SqlAlchemyInsuranceDesignationQueryGateway,
 )
+from app.infrastructure.persistence.periodic_report_repository import (
+    SqlAlchemyPeriodicReportQueryGateway,
+    SqlAlchemyPeriodicReportUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
 from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
 from app.infrastructure.persistence.store_operation_repository import (
@@ -140,6 +145,10 @@ from app.presentation.routes.group_assessments import (
 )
 from app.presentation.routes.insurance_designations import router as insurance_designations_router
 from app.presentation.routes.medication_history import router as medication_history_router
+from app.presentation.routes.periodic_reports import router as periodic_reports_router
+from app.presentation.routes.periodic_reports import (
+    vendor_router as vendor_periodic_reports_router,
+)
 from app.presentation.routes.staff import router as staff_router
 from app.presentation.routes.staff import vendor_router as tenant_admin_router
 from app.presentation.routes.staff import (
@@ -294,6 +303,13 @@ def create_app(
                 uow_factory=SqlAlchemyFacilityComplianceUnitOfWorkFactory(engine),
                 queries=SqlAlchemyFacilityComplianceQueryGateway(engine),
                 group_queries=SqlAlchemyGroupAssessmentQueryGateway(engine),
+                store_queries=SqlAlchemyStoreQueryGateway(engine),
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.periodic_report_service = PeriodicReportService(
+                uow_factory=SqlAlchemyPeriodicReportUnitOfWorkFactory(engine),
+                queries=SqlAlchemyPeriodicReportQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
                 clock=clock,
                 id_generator=id_generator,
@@ -479,6 +495,8 @@ def create_app(
     application.include_router(tenant_four_point_router)
     application.include_router(facility_standards_router)
     application.include_router(vendor_facility_standards_router)
+    application.include_router(periodic_reports_router)
+    application.include_router(vendor_periodic_reports_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)
