@@ -16,11 +16,6 @@ sources:
 
 ベンダースタッフは、開設準備を終えた店舗を営業中として登録する。
 
-## 用語
-
-- `店舗`
-- `店舗営業状態`
-
 ## 事前条件・認可境界
 
 - 主アクターはベンダースタッフ。
@@ -39,17 +34,6 @@ sources:
 - 開設準備から休止中や閉店への直接変更は拒否される。
 - 未来の効力日や許可されない状態遷移を指定した場合は、営業状態は変わらない。
 
-## 受入条件（AC）と検証マッピング
+## 受入条件
 
-| AC ID | 観点 | 条件（Given / When） | 観測可能な結果（Then） | 推奨テストレベル |
-| --- | --- | --- | --- | --- |
-| AC-03 | 営業状態の変更 | 開設準備中の店舗に営業中への変更を指定する | 指定日から営業中になる。開設準備から休止中や閉店への直接変更は拒否される。 | 単体（ドメイン） |
-
-### AC–TC 対応
-
-| AC ID | TC ID | テストファイル・ケース名 | 検証状態 |
-| --- | --- | --- | --- |
-| AC-03 | TC-12 | backend/tests/domain/store/test_stores.py の test_store_business_status_allows_all_eight_valid_transitions と test_store_business_status_rejects_invalid_transitions | 検証済み |
-| AC-03 | TC-10 | backend/tests/integration/test_stores_api.py の test_stores_api_lifecycle_bitemporal_and_corporation_transfer（開設準備で登録し、営業中に更新） | 検証済み |
-
-既存の E2E によるこの画面操作の検証は確認できていない。
+- 営業状態の変更：開設準備中の店舗に営業中への変更を指定する → 指定日から営業中になる。開設準備から休止中や閉店への直接変更は拒否される。
