@@ -73,7 +73,9 @@ test("法人間関係を登録・訂正・終了し、不正な登録と根拠�
 
   await test.step("同一法人同士の登録を拒否する", async () => {
     await registerRelation(thirdName, thirdName);
-    await expect(page.getByRole("alert")).toBeVisible();
+    // Next.js の route announcer（role=alert）との厳密一致違反を避けるため領域内に限定する。
+    const form = page.getByRole("region", { name: "親子関係・関連会社・FC/VC" });
+    await expect(form.getByRole("alert")).toBeVisible();
     await expect(page).toHaveURL(/\/vendor\/corporations\/relations\/new/);
   });
 
