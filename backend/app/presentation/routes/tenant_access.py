@@ -11,15 +11,21 @@ from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.tenant_access.contracts import (
     ApplyJobTitleDefaultsInput,
     ApplyJobTitleDefaultsResult,
+    AuditOperationTypeLiteral,
+    AuditReviewRecordView,
+    ComprehensiveAuditLogView,
     CorporationRoleLiteral,
+    CreateAuditReviewInput,
     CreateJobTitleInput,
     DirectPermissionSpec,
     JobTitleDefaultOperationLiteral,
     JobTitleView,
+    ListComprehensiveAuditLogsQuery,
     ListPermissionAuditLogsQuery,
     PermissionAuditLogView,
     PermissionTargetScopeLiteral,
     StoreClosedViewOptionView,
+    SuspiciousAccessReportView,
     SyncAccountPermissionsInput,
     TenantAccessPort,
     TenantAccountAccessView,
@@ -34,6 +40,16 @@ from app.presentation.dependencies import (
     verify_csrf_origin,
 )
 from app.presentation.dto.error import ErrorResponse
+
+
+class CreateAuditReviewRequest(BaseModel):
+    """不審アクセス定期レビュー記録の作成リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    period_from: date
+    period_to: date
+    summary_note: str = Field(min_length=1, max_length=2000)
 
 
 class SetClosedViewOptionRequest(BaseModel):
@@ -351,6 +367,63 @@ def list_audit_logs(
             target_user_id=target_user_id,
             store_id=store_id,
             limit=limit,
+        ),
+    )
+
+
+@router.get("/comprehensive-audit-logs")
+def list_comprehensive_audit_logs(
+    actor: _TenantUser,
+    service: _Service,
+    operation_type: AuditOperationTypeLiteral | None = None,
+    actor_user_id: str | None = None,
+    store_id: str | None = None,
+    proxy_only: bool = False,
+    only_anomalies: bool = False,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> tuple[ComprehensiveAuditLogView, ...]:
+    """認証・閲覧・更新・確定・権限変更等の包括的監査ログを照会する。"""
+    return service.list_comprehensive_audit_logs(
+        actor.user_id,
+        _tenant(actor),
+        ListComprehensiveAuditLogsQuery(
+            operation_type=operation_type,
+            actor_user_id=actor_user_id,
+            store_id=store_id,
+            proxy_only=proxy_only,
+            only_anomalies=only_anomalies,
+            limit=limit,
+        ),
+    )
+
+
+@router.get("/suspicious-access")
+def get_suspicious_access_report(
+    actor: _TenantUser,
+    service: _Service,
+) -> SuspiciousAccessReportView:
+    """不審アクセス検知ビューと定期レビュー履歴を取得する。"""
+    return service.get_suspicious_access_report(actor.user_id, _tenant(actor))
+
+
+@router.post(
+    "/audit-reviews",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def create_audit_review(
+    body: CreateAuditReviewRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> AuditReviewRecordView:
+    """不審アクセス定期レビュー記録を登録する。"""
+    return service.create_audit_review(
+        actor.user_id,
+        _tenant(actor),
+        CreateAuditReviewInput(
+            period_from=body.period_from,
+            period_to=body.period_to,
+            summary_note=body.summary_note,
         ),
     )
 

@@ -4,24 +4,32 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import cast
 
-from sqlalchemy import Connection, RowMapping, and_, delete, desc, insert, select, update
+from sqlalchemy import Connection, RowMapping, and_, delete, desc, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_postgresql
 from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 from sqlalchemy.exc import IntegrityError
 
-from app.application.tenant_access.ports import TenantStoreRecord
+from app.application.tenant_access.ports import (
+    TenantStoreRecord,
+    UnconfirmedProxyDraftRecord,
+)
 from app.domain.auth.entities import User
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import (
+    AuditLog,
+    AuditReviewRecord,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
     StoreAdminGrant,
+    is_off_hours_jst,
 )
 from app.domain.tenant_access.exceptions import DuplicateJobTitleNameError
 from app.domain.tenant_access.identifiers import (
+    AuditLogId,
+    AuditReviewRecordId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -29,6 +37,9 @@ from app.domain.tenant_access.identifiers import (
 )
 from app.domain.tenant_access.value_objects import (
     AuditAction,
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
     JobTitleName,
     PermissionTargetScope,
     StoreBusinessState,
@@ -39,12 +50,16 @@ from app.domain.tenant_access.value_objects import (
 from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
 from app.infrastructure.persistence.database import (
     auth_users_table,
+    care_events_table,
     stores_table,
     tenant_account_job_titles_table,
+    tenant_audit_logs_table,
+    tenant_audit_review_records_table,
     tenant_job_titles_table,
     tenant_last_store_visits_table,
     tenant_operation_permissions_table,
     tenant_permission_audit_logs_table,
+    tenant_statutory_posts_table,
     tenant_store_admins_table,
     tenant_store_view_options_table,
     vendor_default_job_titles_table,
@@ -767,7 +782,7 @@ class SqlAlchemyTenantAccessRepository:
         return revoked
 
     def add_audit_log(self, log: PermissionAuditLog) -> None:
-        """権限変更の Append-only 監査記録を INSERT する。"""
+        """権限変更の Append-only 監査記録を INSERT し、包括的監査ログへも同時記録する。"""
         self._connection.execute(
             insert(tenant_permission_audit_logs_table).values(
                 id=log.id.value,
@@ -781,6 +796,33 @@ class SqlAlchemyTenantAccessRepository:
                 conditions=dict(log.conditions),
                 reason=log.reason,
                 occurred_at=_iso_utc(log.occurred_at),
+            )
+        )
+        anomaly_flags: tuple[AuditAnomalyType, ...] = (
+            (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(log.occurred_at) else ()
+        )
+        summary: dict[str, object] = {
+            "target_user_id": log.target_user_id.value,
+            "action": log.action.value,
+            "permission": log.permission,
+            "target_scope": log.target_scope.value,
+        }
+        if log.reason:
+            summary["reason"] = log.reason
+        self.add_comprehensive_audit_log(
+            AuditLog(
+                id=AuditLogId(f"perm-{log.id.value}"),
+                tenant_id=log.tenant_id,
+                actor_user_id=log.actor_user_id,
+                operation_type=AuditOperationType.PERMISSION_CHANGE,
+                resource_type="permission",
+                resource_id=log.target_user_id.value,
+                store_id=log.store_id,
+                outcome=AuditOutcome.SUCCESS,
+                before_summary=summary if log.action == AuditAction.REVOKE else None,
+                after_summary=summary if log.action == AuditAction.GRANT else None,
+                anomaly_flags=anomaly_flags,
+                occurred_at=log.occurred_at,
             )
         )
 
@@ -817,3 +859,175 @@ class SqlAlchemyTenantAccessRepository:
         ).limit(limit)
         rows = self._connection.execute(stmt).mappings().all()
         return tuple(_row_to_audit_log(row) for row in rows)
+
+    def add_comprehensive_audit_log(self, log: AuditLog) -> None:
+        """包括的監査ログを Append-only テーブルへ INSERT する。"""
+        self._connection.execute(
+            insert(tenant_audit_logs_table).values(
+                id=log.id.value,
+                tenant_id=log.tenant_id.value,
+                actor_user_id=log.actor_user_id.value,
+                on_behalf_of_user_id=log.on_behalf_of_user_id.value
+                if log.on_behalf_of_user_id
+                else None,
+                operation_type=log.operation_type.value,
+                resource_type=log.resource_type,
+                resource_id=log.resource_id,
+                store_id=log.store_id.value if log.store_id else None,
+                patient_id=log.patient_id,
+                outcome=log.outcome.value,
+                before_summary=dict(log.before_summary) if log.before_summary is not None else None,
+                after_summary=dict(log.after_summary) if log.after_summary is not None else None,
+                anomaly_flags=[flag.value for flag in log.anomaly_flags],
+                occurred_at=_iso_utc(log.occurred_at),
+            )
+        )
+
+    def list_comprehensive_audit_logs(
+        self,
+        tenant_id: TenantId,
+        *,
+        operation_type: AuditOperationType | None = None,
+        actor_user_id: UserId | None = None,
+        store_id: StoreId | None = None,
+        proxy_only: bool = False,
+        only_anomalies: bool = False,
+        limit: int = 100,
+    ) -> tuple[AuditLog, ...]:
+        """自法人の包括的監査ログを新しい順で照会する。"""
+        stmt = select(tenant_audit_logs_table).where(
+            tenant_audit_logs_table.c.tenant_id == tenant_id.value
+        )
+        if operation_type is not None:
+            stmt = stmt.where(tenant_audit_logs_table.c.operation_type == operation_type.value)
+        if actor_user_id is not None:
+            stmt = stmt.where(tenant_audit_logs_table.c.actor_user_id == actor_user_id.value)
+        if store_id is not None:
+            stmt = stmt.where(tenant_audit_logs_table.c.store_id == store_id.value)
+        if proxy_only:
+            stmt = stmt.where(tenant_audit_logs_table.c.on_behalf_of_user_id.is_not(None))
+        if only_anomalies:
+            stmt = stmt.where(func.json_array_length(tenant_audit_logs_table.c.anomaly_flags) > 0)
+        stmt = stmt.order_by(
+            desc(tenant_audit_logs_table.c.occurred_at),
+            desc(tenant_audit_logs_table.c.id),
+        ).limit(limit)
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(
+            AuditLog(
+                id=AuditLogId(str(row["id"])),
+                tenant_id=TenantId(str(row["tenant_id"])),
+                actor_user_id=UserId(str(row["actor_user_id"])),
+                on_behalf_of_user_id=UserId(str(row["on_behalf_of_user_id"]))
+                if row["on_behalf_of_user_id"] is not None
+                else None,
+                operation_type=AuditOperationType(str(row["operation_type"])),
+                resource_type=str(row["resource_type"]),
+                resource_id=str(row["resource_id"]) if row["resource_id"] is not None else None,
+                store_id=StoreId(str(row["store_id"])) if row["store_id"] is not None else None,
+                patient_id=str(row["patient_id"]) if row["patient_id"] is not None else None,
+                outcome=AuditOutcome(str(row["outcome"])),
+                before_summary=cast(Mapping[str, object] | None, row["before_summary"]),
+                after_summary=cast(Mapping[str, object] | None, row["after_summary"]),
+                anomaly_flags=tuple(
+                    AuditAnomalyType(str(flag)) for flag in cast(list[object], row["anomaly_flags"])
+                ),
+                occurred_at=AwareDatetime(datetime.fromisoformat(str(row["occurred_at"]))),
+            )
+            for row in rows
+        )
+
+    def list_unconfirmed_proxy_drafts(
+        self, tenant_id: TenantId
+    ) -> tuple[UnconfirmedProxyDraftRecord, ...]:
+        """未確定のまま残っている代行入力薬歴下書きを取得する。"""
+        stmt = (
+            select(
+                care_events_table.c.id,
+                care_events_table.c.store_id,
+                care_events_table.c.patient_id,
+                care_events_table.c.author_id,
+                care_events_table.c.draft_on_behalf_of_user_id,
+                care_events_table.c.occurred_at,
+                care_events_table.c.created_at,
+            )
+            .where(
+                care_events_table.c.tenant_id == tenant_id.value,
+                care_events_table.c.confirmed_at.is_(None),
+                care_events_table.c.draft_on_behalf_of_user_id.is_not(None),
+                care_events_table.c.author_id.is_not(None),
+            )
+            .order_by(desc(care_events_table.c.created_at), desc(care_events_table.c.id))
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(
+            UnconfirmedProxyDraftRecord(
+                event_id=str(row["id"]),
+                store_id=StoreId(str(row["store_id"])),
+                patient_id=str(row["patient_id"]),
+                author_user_id=UserId(str(row["author_id"])),
+                on_behalf_of_user_id=UserId(str(row["draft_on_behalf_of_user_id"])),
+                occurred_at=AwareDatetime(datetime.fromisoformat(str(row["occurred_at"]))),
+                created_at=AwareDatetime(datetime.fromisoformat(str(row["created_at"]))),
+            )
+            for row in rows
+        )
+
+    def add_audit_review_record(self, record: AuditReviewRecord) -> None:
+        """不審アクセス定期レビュー記録を INSERT する。"""
+        self._connection.execute(
+            insert(tenant_audit_review_records_table).values(
+                id=record.id.value,
+                tenant_id=record.tenant_id.value,
+                reviewer_user_id=record.reviewer_user_id.value,
+                period_from=record.period_from.isoformat(),
+                period_to=record.period_to.isoformat(),
+                summary_note=record.summary_note,
+                reviewed_at=_iso_utc(record.reviewed_at),
+            )
+        )
+
+    def list_audit_review_records(
+        self, tenant_id: TenantId, *, limit: int = 50
+    ) -> tuple[AuditReviewRecord, ...]:
+        """自法人の不審アクセス定期レビュー記録を新しい順で返す。"""
+        stmt = (
+            select(tenant_audit_review_records_table)
+            .where(tenant_audit_review_records_table.c.tenant_id == tenant_id.value)
+            .order_by(
+                desc(tenant_audit_review_records_table.c.reviewed_at),
+                desc(tenant_audit_review_records_table.c.id),
+            )
+            .limit(limit)
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(
+            AuditReviewRecord(
+                id=AuditReviewRecordId(str(row["id"])),
+                tenant_id=TenantId(str(row["tenant_id"])),
+                reviewer_user_id=UserId(str(row["reviewer_user_id"])),
+                period_from=date.fromisoformat(str(row["period_from"])),
+                period_to=date.fromisoformat(str(row["period_to"])),
+                summary_note=str(row["summary_note"]),
+                reviewed_at=AwareDatetime(datetime.fromisoformat(str(row["reviewed_at"]))),
+            )
+            for row in rows
+        )
+
+    def is_active_security_officer(
+        self, tenant_id: TenantId, user_id: UserId, at: AwareDatetime
+    ) -> bool:
+        """指定ユーザーが指定時点で有効な情報セキュリティ責任者であるかを返す。"""
+        today_jst = at.value.astimezone(timezone(timedelta(hours=9))).date()
+        stmt = select(tenant_statutory_posts_table.c.id).where(
+            tenant_statutory_posts_table.c.tenant_id == tenant_id.value,
+            tenant_statutory_posts_table.c.post_type == "security_officer",
+            tenant_statutory_posts_table.c.user_id == user_id.value,
+            tenant_statutory_posts_table.c.ended_at.is_(None),
+            tenant_statutory_posts_table.c.valid_from <= today_jst,
+            (
+                tenant_statutory_posts_table.c.valid_to.is_(None)
+                | (tenant_statutory_posts_table.c.valid_to >= today_jst)
+            ),
+        )
+        return self._connection.execute(stmt).first() is not None

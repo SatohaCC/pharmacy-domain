@@ -56,6 +56,22 @@ class AuthUnitOfWork(Protocol):
         """トランザクションを破棄する。"""
         ...
 
+    def record_tenant_audit_event(
+        self,
+        *,
+        audit_id: str,
+        tenant_id: str,
+        actor_user_id: str,
+        operation_type: str,
+        resource_type: str,
+        outcome: str,
+        occurred_at: datetime,
+        resource_id: str | None = None,
+        anomaly_flags: Sequence[str] = (),
+    ) -> None:
+        """法人テナントの包括的監査ログを同一トランザクションへ追記する。"""
+        ...
+
 
 class AuthUnitOfWorkFactory(Protocol):
     """操作ごとの AuthUnitOfWork を生成するファクトリ。"""

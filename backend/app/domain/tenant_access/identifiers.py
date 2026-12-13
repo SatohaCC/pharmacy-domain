@@ -23,3 +23,13 @@ class OperationPermissionId(EntityId):
 @dataclass(frozen=True, slots=True)
 class PermissionAuditLogId(EntityId):
     """権限付与・取消の監査記録を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class AuditLogId(EntityId):
+    """包括的監査ログの 1 レコードを一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class AuditReviewRecordId(EntityId):
+    """不審アクセス定期レビュー記録を一意に識別する ID。"""

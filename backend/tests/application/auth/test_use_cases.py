@@ -202,6 +202,21 @@ class _FakeUoW:
     def rollback(self) -> None:
         return None
 
+    def record_tenant_audit_event(
+        self,
+        *,
+        audit_id: str,
+        tenant_id: str,
+        actor_user_id: str,
+        operation_type: str,
+        resource_type: str,
+        outcome: str,
+        occurred_at: datetime,
+        resource_id: str | None = None,
+        anomaly_flags: Sequence[str] = (),
+    ) -> None:
+        return None
+
 
 class _FakeReadGateway:
     def __init__(self, users: dict[str, User], roles: dict[str, RoleAssignment]) -> None:

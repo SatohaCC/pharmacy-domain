@@ -155,13 +155,20 @@ sources:
 | 店舗管理者権限付与 | `StoreAdminGrant` | Entity | `tenant_access/entities.py` | 法人アカウントへの店舗単位の店舗管理者権限付与。 | — |
 | 直接操作権限 | `OperationPermission` | Entity | `tenant_access/entities.py` | 個人アカウントに直接付与する操作権限（アカウント・操作・対象範囲・適用条件）。 | — |
 | 権限監査ログ | `PermissionAuditLog` | Entity | `tenant_access/entities.py` | 権限付与・取消の Append-only 監査記録。 | — |
+| 包括的監査ログ | `AuditLog` | Entity | `tenant_access/entities.py` | 認証・閲覧・更新・確定・権限変更等の Append-only 包括的監査記録。 | DB レベルで更新・削除を禁止 |
+| 監査定期レビュー記録 | `AuditReviewRecord` | Entity | `tenant_access/entities.py` | 法人管理者または情報セキュリティ責任者による不審アクセス定期レビュー記録。 | — |
 | 職種ID | `JobTitleId` | Identifier | `tenant_access/identifiers.py` | 法人内職種マスタを一意に識別する ID。 | — |
 | 店舗管理者権限付与ID | `StoreAdminGrantId` | Identifier | `tenant_access/identifiers.py` | 店舗管理者権限の付与レコードを一意に識別する ID。 | — |
 | 直接操作権限付与ID | `OperationPermissionId` | Identifier | `tenant_access/identifiers.py` | アカウントへの直接操作権限付与レコードを一意に識別する ID。 | — |
 | 権限監査ログID | `PermissionAuditLogId` | Identifier | `tenant_access/identifiers.py` | 権限付与・取消の監査記録を一意に識別する ID。 | — |
+| 包括的監査ログID | `AuditLogId` | Identifier | `tenant_access/identifiers.py` | 包括的監査ログの 1 レコードを一意に識別する ID。 | — |
+| 監査定期レビュー記録ID | `AuditReviewRecordId` | Identifier | `tenant_access/identifiers.py` | 不審アクセス定期レビュー記録を一意に識別する ID。 | — |
 | 権限対象範囲 | `PermissionTargetScope` | VO | `tenant_access/value_objects.py` | 権限の対象範囲。 | — |
 | 管理者区分 | `AdminTier` | VO | `tenant_access/value_objects.py` | 法人テナント内の管理者区分。 | — |
 | 権限監査操作 | `AuditAction` | VO | `tenant_access/value_objects.py` | 権限監査ログの操作種別。 | — |
+| 包括監査操作種別 | `AuditOperationType` | VO | `tenant_access/value_objects.py` | 包括的監査ログの操作種別（ログイン・閲覧・更新・確定・権限変更等）。 | — |
+| 包括監査結果 | `AuditOutcome` | VO | `tenant_access/value_objects.py` | 包括的監査ログの実行結果（成功・拒否・失敗）。 | — |
+| 不審アクセス異常分類 | `AuditAnomalyType` | VO | `tenant_access/value_objects.py` | 不審アクセス検知ビューで抽出する異常分類。 | — |
 | アクセス判定用営業状態 | `StoreBusinessState` | VO | `tenant_access/value_objects.py` | 店舗の営業状態（法人アクセス制御での評価用）。 | 店舗モデルの営業状態は StoreBusinessStatus |
 | アクセス判定用入力状態 | `StoreSystemInputState` | VO | `tenant_access/value_objects.py` | 店舗マスタのシステム入力状態（店舗コンテキストとの結合を避ける値）。 | 店舗モデルの入力状態は StoreSystemInputStatus |
 | 店舗アクセスモード | `StoreAccessMode` | VO | `tenant_access/value_objects.py` | 営業状態・システム入力状態と閲覧オプションに基づく店舗へのアクセス許可モード。 | — |

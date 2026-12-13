@@ -127,12 +127,15 @@ class MedicationDraft:
 
     author_id: UserId
     entries: Mapping[CheckItem, str] = field(repr=False)
+    on_behalf_of_user_id: UserId | None = None
 
     def __post_init__(self) -> None:
         if len(self.entries) > 80 or any(len(value) > 8000 for value in self.entries.values()):
             raise DomainValidationError(
                 "記載は80項目以内、各項目は8000文字以内で入力してください。"
             )
+        if self.on_behalf_of_user_id is not None and self.on_behalf_of_user_id == self.author_id:
+            raise DomainValidationError("代行入力の対象者には入力者本人以外を指定してください。")
 
 
 @dataclass(frozen=True, slots=True)

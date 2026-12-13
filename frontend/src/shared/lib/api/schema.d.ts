@@ -2916,6 +2916,93 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/access/audit-reviews": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateAuditReviewRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["AuditReviewRecordView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/comprehensive-audit-logs": {
+    get: {
+      parameters: {
+        query: {
+          actor_user_id?: string | null;
+          limit?: number;
+          only_anomalies?: boolean;
+          operation_type?: components["schemas"]["AuditOperationTypeLiteral"] | null;
+          proxy_only?: boolean;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["ComprehensiveAuditLogView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/access/job-titles": {
     get: {
       responses: {
@@ -3089,6 +3176,42 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["TenantAccountAccessView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/suspicious-access": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SuspiciousAccessReportView"];
           };
         };
         401: {
@@ -6705,7 +6828,19 @@ export interface components {
       valid_from?: string | null;
     };
     AuditActionLiteral: "grant" | "revoke";
+    AuditAnomalyTypeLiteral: "off_hours_access" | "inactive_account_access" | "unconfirmed_proxy_draft" | "bulk_patient_read" | "repeated_denied_access";
+    AuditOperationTypeLiteral: "login" | "logout" | "read" | "search" | "create" | "update" | "confirm" | "export" | "permission_change" | "maintenance";
+    AuditOutcomeLiteral: "success" | "denied" | "failure";
     AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "corporation_viewer" | "store_admin";
+    AuditReviewRecordView: {
+      id: string;
+      period_from: string;
+      period_to: string;
+      reviewed_at: string;
+      reviewer_display_name: string | null;
+      reviewer_user_id: string;
+      summary_note: string;
+    };
     AuthLoginRequest: {
       corporation_key?: string | null;
       email?: string | null;
@@ -6748,6 +6883,28 @@ export interface components {
       evidence?: string | null;
       kind: "insurance_designation_ready";
       valid_from: string;
+    };
+    ComprehensiveAuditLogView: {
+      actor_display_name: string | null;
+      actor_user_id: string;
+      after_summary: {
+        [key: string]: unknown;
+      } | null;
+      anomaly_flags: Array<components["schemas"]["AuditAnomalyTypeLiteral"]>;
+      before_summary: {
+        [key: string]: unknown;
+      } | null;
+      id: string;
+      occurred_at: string;
+      on_behalf_of_display_name: string | null;
+      on_behalf_of_user_id: string | null;
+      operation_type: components["schemas"]["AuditOperationTypeLiteral"];
+      outcome: components["schemas"]["AuditOutcomeLiteral"];
+      patient_id: string | null;
+      resource_id: string | null;
+      resource_type: string;
+      store_id: string | null;
+      store_name: string | null;
     };
     ConfirmCertificateRequest: {
       electronic_certificate_installed_at: string;
@@ -6901,6 +7058,11 @@ export interface components {
       span: components["schemas"]["WorkSpanRequest"];
       store_id: string;
     };
+    CreateAuditReviewRequest: {
+      period_from: string;
+      period_to: string;
+      summary_note: string;
+    };
     CreateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       name: string;
@@ -6946,6 +7108,7 @@ export interface components {
       entries: {
         [key: string]: string;
       };
+      on_behalf_of_user_id?: string | null;
       version: number;
     };
     EndStoreBrand: {
@@ -6998,6 +7161,7 @@ export interface components {
       draft: {
         [key: string]: string;
       } | null;
+      draft_on_behalf_of_user_id?: string | null;
       event_type_id: string;
       event_type_name: string;
       id: string;
@@ -7723,6 +7887,33 @@ export interface components {
       effective_date?: string | null;
       evidence?: string | null;
       system_input_status: "enabled" | "read_only";
+    };
+    SuspiciousAccessItemView: {
+      actor_display_name: string | null;
+      actor_user_id: string;
+      anomaly_type: components["schemas"]["AuditAnomalyTypeLiteral"];
+      detail: string;
+      occurred_at: string;
+      on_behalf_of_display_name: string | null;
+      on_behalf_of_user_id: string | null;
+      resource_id: string | null;
+      severity: "high" | "medium";
+      store_id: string | null;
+      store_name: string | null;
+    };
+    SuspiciousAccessReportView: {
+      can_record_review: boolean;
+      items: Array<components["schemas"]["SuspiciousAccessItemView"]>;
+      reviews: Array<components["schemas"]["AuditReviewRecordView"]>;
+      summary: components["schemas"]["SuspiciousAccessSummaryView"];
+    };
+    SuspiciousAccessSummaryView: {
+      bulk_patient_read_count: number;
+      inactive_account_count: number;
+      off_hours_count: number;
+      repeated_denied_count: number;
+      total_count: number;
+      unconfirmed_proxy_draft_count: number;
     };
     SwitchStoreBrand: {
       data: components["schemas"]["StoreBrandSwitchRequest"];

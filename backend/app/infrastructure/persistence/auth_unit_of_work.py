@@ -1,11 +1,22 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
+from collections.abc import Sequence
+from datetime import datetime
 from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
+from app.domain.tenant_access.identifiers import AuditLogId
+from app.domain.tenant_access.value_objects import (
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
+)
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.auth_refresh_session_repository import (
     SqlAlchemyRefreshSessionRepository,
@@ -124,6 +135,40 @@ class SqlAlchemyAuthUnitOfWork:
         """現在のトランザクションを破棄する。"""
         if self._transaction is not None and self._transaction.is_active:
             self._transaction.rollback()
+
+    def record_tenant_audit_event(
+        self,
+        *,
+        audit_id: str,
+        tenant_id: str,
+        actor_user_id: str,
+        operation_type: str,
+        resource_type: str,
+        outcome: str,
+        occurred_at: datetime,
+        resource_id: str | None = None,
+        anomaly_flags: Sequence[str] = (),
+    ) -> None:
+        """法人テナントの包括的監査ログを同一トランザクションへ追記する。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        aware_at = AwareDatetime(occurred_at)
+        flags: list[AuditAnomalyType] = [AuditAnomalyType(flag) for flag in anomaly_flags]
+        if is_off_hours_jst(aware_at):
+            flags.append(AuditAnomalyType.OFF_HOURS_ACCESS)
+        SqlAlchemyTenantAccessRepository(self._connection).add_comprehensive_audit_log(
+            AuditLog(
+                id=AuditLogId(audit_id),
+                tenant_id=TenantId(tenant_id),
+                actor_user_id=UserId(actor_user_id),
+                operation_type=AuditOperationType(operation_type),
+                resource_type=resource_type,
+                resource_id=resource_id,
+                outcome=AuditOutcome(outcome),
+                anomaly_flags=tuple(flags),
+                occurred_at=aware_at,
+            )
+        )
 
 
 class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):

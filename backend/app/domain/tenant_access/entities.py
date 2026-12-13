@@ -10,6 +10,8 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.exceptions import InvalidPermissionTargetError
 from app.domain.tenant_access.identifiers import (
+    AuditLogId,
+    AuditReviewRecordId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -19,6 +21,9 @@ from app.domain.tenant_access.value_objects import (
     AUDIT_PERMISSION_VALUES,
     JOB_TITLE_TEMPLATE_OPERATIONS,
     AuditAction,
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
     JobTitleName,
     PermissionTargetScope,
     SystemJobTitleKey,
@@ -268,3 +273,90 @@ class PermissionAuditLog:
                 )
         frozen_conditions = _freeze_conditions(self.conditions)
         object.__setattr__(self, "conditions", frozen_conditions)
+
+
+# 営業時間外アクセス判定の既定時間帯（日本標準時 22:00〜翌 05:59）。
+OFF_HOURS_START_HOUR_JST = 22
+OFF_HOURS_END_HOUR_JST = 6
+
+
+def is_off_hours_jst(at: AwareDatetime) -> bool:
+    """指定日時が日本標準時の深夜帯（営業時間外）に該当するかを返す。"""
+    jst_hour = at.value.astimezone(_JAPAN_TIME).hour
+    return jst_hour >= OFF_HOURS_START_HOUR_JST or jst_hour < OFF_HOURS_END_HOUR_JST
+
+
+def _freeze_summary(summary: Mapping[str, object] | None) -> Mapping[str, object] | None:
+    if summary is None:
+        return None
+    return MappingProxyType(dict(summary))
+
+
+@dataclass(frozen=True, slots=True)
+class AuditLog:
+    """医療情報安全管理ガイドライン準拠の Append-only 包括的監査ログ。"""
+
+    id: AuditLogId
+    tenant_id: TenantId
+    actor_user_id: UserId
+    operation_type: AuditOperationType
+    resource_type: str
+    outcome: AuditOutcome
+    occurred_at: AwareDatetime
+    on_behalf_of_user_id: UserId | None = None
+    resource_id: str | None = None
+    store_id: StoreId | None = None
+    patient_id: str | None = None
+    before_summary: Mapping[str, object] | None = None
+    after_summary: Mapping[str, object] | None = None
+    anomaly_flags: tuple[AuditAnomalyType, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.resource_type.strip() or len(self.resource_type) > 64:
+            raise InvalidPermissionTargetError(
+                "監査対象のリソース種別は 1〜64 文字で指定してください。",
+                code="INVALID_AUDIT_RESOURCE",
+            )
+        if (
+            self.on_behalf_of_user_id is not None
+            and self.on_behalf_of_user_id == self.actor_user_id
+        ):
+            raise InvalidPermissionTargetError(
+                "代行入力の被代行者には実行者本人以外を指定してください。",
+                code="INVALID_PROXY_ACTOR",
+            )
+        object.__setattr__(self, "resource_type", self.resource_type.strip())
+        object.__setattr__(self, "before_summary", _freeze_summary(self.before_summary))
+        object.__setattr__(self, "after_summary", _freeze_summary(self.after_summary))
+        deduped_flags: list[AuditAnomalyType] = []
+        for flag in self.anomaly_flags:
+            if flag not in deduped_flags:
+                deduped_flags.append(flag)
+        object.__setattr__(self, "anomaly_flags", tuple(deduped_flags))
+
+
+@dataclass(frozen=True, slots=True)
+class AuditReviewRecord:
+    """法人管理者・情報セキュリティ責任者による不審アクセス定期レビュー記録。"""
+
+    id: AuditReviewRecordId
+    tenant_id: TenantId
+    reviewer_user_id: UserId
+    period_from: date
+    period_to: date
+    summary_note: str
+    reviewed_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        if self.period_from > self.period_to:
+            raise InvalidPermissionTargetError(
+                "レビュー対象期間の開始日は終了日以前で指定してください。",
+                code="INVALID_REVIEW_PERIOD",
+            )
+        trimmed = self.summary_note.strip()
+        if not trimmed or len(trimmed) > 2000:
+            raise InvalidPermissionTargetError(
+                "レビュー確認メモは 1〜2000 文字で入力してください。",
+                code="INVALID_REVIEW_NOTE",
+            )
+        object.__setattr__(self, "summary_note", trimmed)

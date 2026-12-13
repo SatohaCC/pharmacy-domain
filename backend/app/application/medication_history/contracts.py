@@ -49,6 +49,7 @@ class NewEventInput:
 class DraftInput:
     version: int
     entries: dict[str, str] = field(repr=False)
+    on_behalf_of_user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,7 @@ class EventView:
     author_id: str | None
     confirmed_by: str | None
     confirmed_at: datetime | None
+    draft_on_behalf_of_user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

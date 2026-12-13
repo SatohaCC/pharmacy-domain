@@ -36,7 +36,7 @@ from app.application.tenant_access.service import (
     _resolve_actor,
     _store_access_mode,
 )
-from app.domain.auth.identifiers import TenantId
+from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -55,7 +55,15 @@ from app.domain.medication_history.model import (
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
-from app.domain.tenant_access.value_objects import StoreAccessMode, TenantOperation
+from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
+from app.domain.tenant_access.identifiers import AuditLogId
+from app.domain.tenant_access.value_objects import (
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
+    StoreAccessMode,
+    TenantOperation,
+)
 
 
 def _deny() -> ApplicationAuthorizationError:
@@ -128,6 +136,11 @@ def _event_view(event: CareEvent) -> EventView:
         author_id=draft.author_id.value if draft else None,
         confirmed_by=event.confirmed_by.value if event.confirmed_by else None,
         confirmed_at=event.confirmed_at.value if event.confirmed_at else None,
+        draft_on_behalf_of_user_id=(
+            draft.on_behalf_of_user_id.value
+            if draft and draft.on_behalf_of_user_id is not None
+            else None
+        ),
     )
 
 
@@ -226,6 +239,25 @@ class MedicationHistoryService:
                 key=lambda item: (item.occurred_at, item.id.value),
                 reverse=newest_first,
             )
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.READ,
+                    resource_type="patient_history",
+                    resource_id=patient.value,
+                    store_id=store,
+                    patient_id=patient.value,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={"event_count": len(events)},
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
+            uow.commit()
             return PatientHistoryView(
                 profile.allergies, profile.adverse_reactions, tuple(map(_event_view, events))
             )
@@ -266,6 +298,24 @@ class MedicationHistoryService:
                 settings,
             )
             repo.add_event(event)
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.CREATE,
+                    resource_type="care_event",
+                    resource_id=event.id.value,
+                    store_id=store,
+                    patient_id=patient.value,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={"event_type_id": event.event_type_id, "version": event.version},
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
             uow.commit()
             return EventVersion(event.id.value, event.version)
 
@@ -276,11 +326,60 @@ class MedicationHistoryService:
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
             event = _require_event(uow, ctx, store, event_id)
+            on_behalf_of_uid: UserId | None = None
+            if data.on_behalf_of_user_id is not None:
+                on_behalf_of_uid = UserId.parse(data.on_behalf_of_user_id)
+                behalf_user = uow.users.get_by_id(on_behalf_of_uid)
+                if behalf_user is None or behalf_user.affiliation.tenant_id != ctx.tenant_id:
+                    raise ApplicationValidationError(
+                        "代行入力の対象者は同一法人のアカウントを指定してください。",
+                        code="INVALID_PROXY_TARGET",
+                    )
+            before_summary: dict[str, object] | None = (
+                {
+                    "version": event.version,
+                    "entry_count": len(event.draft.entries),
+                    "on_behalf_of_user_id": event.draft.on_behalf_of_user_id.value
+                    if event.draft.on_behalf_of_user_id
+                    else None,
+                }
+                if event.draft is not None
+                else None
+            )
             entries = {CheckItem(item): text for item, text in data.entries.items()}
             event = event.record_draft(
-                MedicationDraft(ctx.user.id, MappingProxyType(entries)), data.version
+                MedicationDraft(
+                    ctx.user.id,
+                    MappingProxyType(entries),
+                    on_behalf_of_user_id=on_behalf_of_uid,
+                ),
+                data.version,
             )
             uow.medication_history.update_event(event)
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    on_behalf_of_user_id=on_behalf_of_uid,
+                    operation_type=AuditOperationType.UPDATE,
+                    resource_type="care_event_draft",
+                    resource_id=event.id.value,
+                    store_id=store,
+                    patient_id=event.patient_id.value,
+                    outcome=AuditOutcome.SUCCESS,
+                    before_summary=before_summary,
+                    after_summary={
+                        "version": event.version,
+                        "entry_count": len(entries),
+                        "is_proxy": on_behalf_of_uid is not None,
+                    },
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
             uow.commit()
             return EventVersion(event.id.value, event.version)
 
@@ -298,8 +397,30 @@ class MedicationHistoryService:
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM, now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
+            before_version = event.version
+            proxy_uid = event.draft.on_behalf_of_user_id if event.draft is not None else None
             event = event.confirm(ctx.user.id, now, version, acknowledge_missing)
             uow.medication_history.update_event(event)
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    on_behalf_of_user_id=proxy_uid if proxy_uid != ctx.user.id else None,
+                    operation_type=AuditOperationType.CONFIRM,
+                    resource_type="care_event",
+                    resource_id=event.id.value,
+                    store_id=store,
+                    patient_id=event.patient_id.value,
+                    outcome=AuditOutcome.SUCCESS,
+                    before_summary={"version": before_version, "confirmed": False},
+                    after_summary={"version": event.version, "confirmed": True},
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
             uow.commit()
             return EventVersion(event.id.value, event.version)
 

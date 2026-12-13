@@ -35,6 +35,39 @@ class AuditAction(StrEnum):
     REVOKE = "revoke"
 
 
+class AuditOperationType(StrEnum):
+    """包括的監査ログの操作種別。"""
+
+    LOGIN = "login"
+    LOGOUT = "logout"
+    READ = "read"
+    SEARCH = "search"
+    CREATE = "create"
+    UPDATE = "update"
+    CONFIRM = "confirm"
+    EXPORT = "export"
+    PERMISSION_CHANGE = "permission_change"
+    MAINTENANCE = "maintenance"
+
+
+class AuditOutcome(StrEnum):
+    """包括的監査ログの実行結果。"""
+
+    SUCCESS = "success"
+    DENIED = "denied"
+    FAILURE = "failure"
+
+
+class AuditAnomalyType(StrEnum):
+    """不審アクセス検知の異常分類。"""
+
+    OFF_HOURS_ACCESS = "off_hours_access"
+    INACTIVE_ACCOUNT_ACCESS = "inactive_account_access"
+    UNCONFIRMED_PROXY_DRAFT = "unconfirmed_proxy_draft"
+    BULK_PATIENT_READ = "bulk_patient_read"
+    REPEATED_DENIED_ACCESS = "repeated_denied_access"
+
+
 class StoreBusinessState(StrEnum):
     """店舗の営業状態（法人アクセス制御での評価用）。"""
 
