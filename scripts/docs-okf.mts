@@ -39,6 +39,7 @@ export const TARGET_DOCS: readonly string[] = [
   "docs/pharmacy/01-organization/use-cases/02-store/change-store-operator.md",
   "docs/pharmacy/01-organization/use-cases/02-store/close-store.md",
   "docs/pharmacy/01-organization/use-cases/02-store/open-store.md",
+  "docs/pharmacy/01-organization/use-cases/02-store/register-and-update-facility-license.md",
   "docs/pharmacy/01-organization/use-cases/02-store/register-store.md",
   "docs/pharmacy/01-organization/use-cases/02-store/relocate-store.md",
   "docs/pharmacy/01-organization/use-cases/02-store/reopen-store.md",

@@ -18,7 +18,7 @@ sources:
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
-| 認証ユーザー | `User` | Entity | `auth/entities.py` | 認証主体（1 ユーザー 1 所属スコープ）。 | 業務上のアカウント。スタッフと区別 |
+| アカウント | `User` | Entity | `auth/entities.py` | 認証主体（1 ユーザー 1 所属スコープ）。 | `User` は認証領域内の認証ユーザー型。スタッフ本人と区別 |
 | ロール付与 | `RoleAssignment` | Entity | `auth/entities.py` | ユーザーへのスコープ付きロール付与（半開区間 [valid_from, valid_to)）。 | — |
 | 更新用セッション | `RefreshSession` | Entity | `auth/entities.py` | 更新トークンのセッション状態とローテーション履歴を保持する。 | — |
 | ユーザーID | `UserId` | Identifier | `auth/identifiers.py` | 認証ユーザーを一意に識別する ID。 | — |
@@ -38,13 +38,22 @@ sources:
 | ロール名 | `RoleName` | VO | `auth/value_objects.py` | スコープ付きロール名。 | — |
 | 認可スコープ | `AuthScope` | VO | `auth/value_objects.py` | 認可対象となるスコープ（ベンダー全体または特定薬局テナント）。 | — |
 
+### ベンダー側の呼称
+
+| 呼称 | 適用範囲 |
+| --- | --- |
+| ベンダー管理者 | `vendor_admin` |
+| ベンダー担当者 | `vendor_member` |
+| ベンダースタッフ | 上記2区分の総称 |
+| 保守代行者 | 対象法人・理由・短期有効期限を伴う `AssumeRole` で保守を代行する人。将来仕様 |
+
 ## 法人
 
 [法人の仕様](corporate.md)
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
-| 法人 | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割 |
+| 法人（個人開設者を含む） | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割。「企業」は画面上の別名 |
 | 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
 | 法人履歴 | `CorporationHistory` | VO | `corporate/history.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
 | 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
@@ -75,7 +84,7 @@ sources:
 | 店舗履歴 | `StoreHistory` | VO | `store/history.py` | 店舗の時点照会と履歴参照に使う追記済みイベント列。 | — |
 | 店舗運営情報の改訂 | `StoreOperationRevision` | VO | `store/history.py` | 連絡先・営業日時・掲示のいずれか一つの、効力日付き追記改訂。 | — |
 | 物理拠点 | `StoreLocation` | Entity | `store/history.py` | 店舗の所在地・設備・確認事項を適用期間付きで記録する。 | — |
-| 店舗屋号割当 | `StoreBrandAssignment` | Entity | `store/history.py` | 店舗で使う屋号と適用期間を記録する。 | — |
+| 屋号割当 | `StoreBrandAssignment` | Entity | `store/history.py` | 店舗で使う屋号と適用期間を記録する。 | — |
 | 店舗の行政許可 | `FacilityLicense` | Entity | `store/history.py` | 一つの店舗に紐づく許可世代の指定記録時点での状態。 | 保険薬局指定と区別 |
 | 保険薬局指定 | `InsuranceDesignation` | Entity | `store/history.py` | 店舗に対する保険薬局指定の改訂を表す。 | 指定の状態と保険薬局コードそのものは区別 |
 | 店舗ID | `StoreId` | Identifier | `store/identifiers.py` | 薬局店舗を一意に識別する ID。 | 許可番号・保険薬局コードと区別 |
@@ -84,7 +93,7 @@ sources:
 | 建物内区画 | `StoreBuildingSection` | Primitive | `store/primitives.py` | 物理拠点の区画・建物名・階数を表す不変 Domain Primitive。 | — |
 | 緯度 | `Latitude` | Primitive | `store/primitives.py` | 物理拠点の緯度（-90.0 〜 90.0）を表す不変 Domain Primitive。 | — |
 | 経度 | `Longitude` | Primitive | `store/primitives.py` | 物理拠点の経度（-180.0 〜 180.0）を表す不変 Domain Primitive。 | — |
-| 店舗屋号 | `StoreBrandName` | Primitive | `store/primitives.py` | 店舗に割り当てる屋号・ブランド名を表す不変 Domain Primitive。 | — |
+| 屋号名 | `StoreBrandName` | Primitive | `store/primitives.py` | 店舗に割り当てる屋号・ブランド名を表す不変 Domain Primitive。 | — |
 | 保険薬局コード | `InsurancePharmacyCode` | Primitive | `store/primitives.py` | 都道府県・点数表区分・機関コードを構成要素とし、先頭ゼロを保持する。 | — |
 | 店舗営業状態の規則 | `StoreBusinessStatusRule` | VO | `store/value_objects.py` | 店舗の営業状態ごとに適用される初期許可・遷移先・更新可否のルール。 | — |
 | 店舗営業状態 | `StoreBusinessStatus` | VO | `store/value_objects.py` | 店舗の営業状態。過去店舗取込と閉店後の再開を含む 5 状態を定義する。 | 法人アクセス制御での評価用状態は StoreBusinessState |
@@ -119,7 +128,7 @@ sources:
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
 | 他法人兼務申告状態 | `DeclarationState` | VO | `staff/appointments.py` | 他法人での兼務に関する申告・確認の状態。 | — |
-| 店舗への就任 | `StaffAppointment` | Entity | `staff/appointments.py` | 許可の世代をまたいで、同じ店舗への就任を保持する。 | 責任者ポストと操作権限は別 |
+| 管理薬剤師就任 | `StaffAppointment` | Entity | `staff/appointments.py` | 管理薬剤師の就任期間・店舗在籍期間・週勤務時間を店舗単位で記録し、専任の判定に使う。 | 1店舗1名。別店舗での期間重複を制限し、他法人兼務は申告・確認を記録する |
 | 勤務区分 | `WorkKind` | VO | `staff/attendance.py` | 予定と実績を区別する。 | — |
 | 勤務・休憩時間帯 | `WorkSpan` | VO | `staff/attendance.py` | 勤務または休憩を半開時間区間で表す。 | — |
 | 勤務記録 | `WorkRecord` | Entity | `staff/attendance.py` | 一つの勤務予定・実績の改訂。 | — |
@@ -132,9 +141,9 @@ sources:
 | スタッフ資格 | `StaffQualification` | Entity | `staff/qualifications.py` | 時点照会に使う資格の一つの改訂。 | — |
 | 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
 | 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
-| 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの任命スコープ。 | — |
+| 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの就任対象範囲。 | — |
 | 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/statutory_posts.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
-| 責任者ポストへの任命 | `StatutoryPostAssignment` | Entity | `staff/statutory_posts.py` | 法人または店舗単位の法定・責任者ポスト就任記録。 | システム操作権限とは別の業務・法定ポスト |
+| その他法定・責任者ポスト就任 | `StatutoryPostAssignment` | Entity | `staff/statutory_posts.py` | 情報セキュリティ責任者等の就任を法人または店舗単位で記録する。 | 管理薬剤師の就任記録と分ける。操作権限とは別 |
 | 常勤換算の規則 | `FteRule` | VO | `staff/work_fte.py` | 対象期間全体の分母と丸め規則。 | — |
 
 ## テナント・アクセス管理
@@ -168,4 +177,18 @@ sources:
 | 管理主体 | `-` | Concept | `-` | 品質・インシデント案件を管理する発生店舗の開設法人 | 親法人には自動委任しない |
 | 企業グループ | `-` | Concept | `-` | 法人間の関係で説明される法人のまとまり | 各法人のテナントは独立する |
 | テナント | `-` | Concept | `-` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
+| 屋号 | `-` | Concept | `-` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
+| 薬局名 | `-` | Concept | `-` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
+| 法人所属（所属契約） | `-` | Concept | `-` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
+| 店舗配属 | `-` | Concept | `-` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
+| 利用可能店舗 | `-` | Concept | `-` | アカウントに利用権限があり、営業状態や閲覧オプション等の利用条件を満たす店舗 | 参照と編集の可否は操作権限で判定する |
+| 店舗在籍期間 | `-` | Concept | `-` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
+| 法定・責任者ポスト就任 | `-` | Concept | `-` | 管理薬剤師就任とその他の責任者ポスト就任の総称 | システム上の認可区分とは別 |
+| 適用期間 | `-` | Concept | `-` | 日単位の業務上の効力を表す半開区間 `[valid_from, valid_to)` | 切替日から新しい記録が適用される |
+| 有効期限・利用終了日 | `-` | Concept | `-` | `expires_on` や `valid_until` で指定する暦日の終わりまで有効 | 期限当日を含む。半開区間の終了日と区別する |
+| 行政許可・免許 | `-` | Concept | `-` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
+| 保険・公費指定 | `-` | Concept | `-` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は将来拡張 |
+| 薬局認定 | `-` | Concept | `-` | 薬局の機能・体制を対象にした認定 | 行政許可や行政届出と区別する |
+| 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
+| 施設基準の行政届出 | `FacilityStandardNotification` | Planned | `-` | 施設基準の提出・補正・取下げ等を管理する予定の型 | 提出状態と算定適用を分ける |
 | 報酬上の同一グループ判定 | `GroupAssessment` | Planned | `-` | 制度版・基準日・対象期間に基づく判定結果 | 施設基準が所有する予定。法人間関係そのものとは区別 |
