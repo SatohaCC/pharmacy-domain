@@ -12,6 +12,7 @@ from app.domain.tenant_access.exceptions import InvalidPermissionTargetError
 from app.domain.tenant_access.identifiers import (
     AuditLogId,
     AuditReviewRecordId,
+    DelegatedSupportSessionId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -24,6 +25,8 @@ from app.domain.tenant_access.value_objects import (
     AuditAnomalyType,
     AuditOperationType,
     AuditOutcome,
+    DelegatedSupportOperation,
+    DelegatedSupportStatus,
     JobTitleName,
     PermissionTargetScope,
     SystemJobTitleKey,
@@ -360,3 +363,210 @@ class AuditReviewRecord:
                 code="INVALID_REVIEW_NOTE",
             )
         object.__setattr__(self, "summary_note", trimmed)
+
+
+# 保守代行セッションの作業理由の文字数上限と有効期間の上限（短期期限）。
+_DELEGATED_SUPPORT_REASON_MAX_LENGTH = 500
+_DELEGATED_SUPPORT_MAX_DURATION = timedelta(hours=24)
+
+
+def _validate_support_reason(reason: str) -> str:
+    """保守代行セッションの作業理由の形式を検証し、前後空白を除去して返す。"""
+    trimmed = reason.strip()
+    if not trimmed or len(trimmed) > _DELEGATED_SUPPORT_REASON_MAX_LENGTH:
+        raise InvalidPermissionTargetError(
+            "保守代行の作業理由は 1〜500 文字で入力してください。",
+            code="INVALID_DELEGATED_SUPPORT_REASON",
+        )
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in trimmed):
+        raise InvalidPermissionTargetError(
+            "保守代行の作業理由に制御文字を含めることはできません。",
+            code="INVALID_DELEGATED_SUPPORT_REASON",
+        )
+    return trimmed
+
+
+def _normalize_support_operations(
+    operations: Sequence[DelegatedSupportOperation],
+) -> tuple[DelegatedSupportOperation, ...]:
+    """保守代行で許可する操作種別を重複排除して正規化する。"""
+    normalized: list[DelegatedSupportOperation] = []
+    for operation in operations:
+        if operation not in normalized:
+            normalized.append(operation)
+    if not normalized:
+        raise InvalidPermissionTargetError(
+            "保守代行で許可する操作を 1 件以上指定してください。",
+            code="INVALID_DELEGATED_SUPPORT_OPERATION",
+        )
+    return tuple(normalized)
+
+
+@dataclass(slots=True)
+class DelegatedSupportSession:
+    """法人管理者の承認のもとで保守代行者が対象法人で作業する短期セッション。"""
+
+    id: DelegatedSupportSessionId
+    tenant_id: TenantId
+    vendor_user_id: UserId
+    requested_by: UserId
+    reason: str
+    allowed_operations: tuple[DelegatedSupportOperation, ...]
+    valid_from: AwareDatetime
+    valid_to: AwareDatetime
+    status: DelegatedSupportStatus
+    requested_at: AwareDatetime
+    store_id: StoreId | None = None
+    approved_by: UserId | None = None
+    approved_at: AwareDatetime | None = None
+    started_at: AwareDatetime | None = None
+    ended_at: AwareDatetime | None = None
+    ended_by: UserId | None = None
+    revoked_at: AwareDatetime | None = None
+    revoked_by: UserId | None = None
+
+    def __post_init__(self) -> None:
+        if self.valid_from.value >= self.valid_to.value:
+            raise InvalidPermissionTargetError(
+                "保守代行セッションの有効期間開始日時は終了日時より前である必要があります。",
+                code="INVALID_DELEGATED_SUPPORT_PERIOD",
+            )
+        if self.valid_to.value - self.valid_from.value > _DELEGATED_SUPPORT_MAX_DURATION:
+            raise InvalidPermissionTargetError(
+                "保守代行セッションの有効期間は 24 時間以内で指定してください。",
+                code="INVALID_DELEGATED_SUPPORT_PERIOD",
+            )
+        self.reason = _validate_support_reason(self.reason)
+        self.allowed_operations = _normalize_support_operations(self.allowed_operations)
+
+    @classmethod
+    def request(
+        cls,
+        *,
+        session_id: DelegatedSupportSessionId,
+        tenant_id: TenantId,
+        vendor_user_id: UserId,
+        requested_by: UserId,
+        reason: str,
+        allowed_operations: Sequence[DelegatedSupportOperation],
+        valid_from: AwareDatetime,
+        valid_to: AwareDatetime,
+        requested_at: AwareDatetime,
+        store_id: StoreId | None = None,
+    ) -> DelegatedSupportSession:
+        """保守代行セッションの発行要求を作成する（承認待ち状態）。"""
+        return cls(
+            id=session_id,
+            tenant_id=tenant_id,
+            vendor_user_id=vendor_user_id,
+            requested_by=requested_by,
+            reason=reason,
+            allowed_operations=_normalize_support_operations(allowed_operations),
+            valid_from=valid_from,
+            valid_to=valid_to,
+            status=DelegatedSupportStatus.REQUESTED,
+            requested_at=requested_at,
+            store_id=store_id,
+        )
+
+    def _ensure_status(self, expected: DelegatedSupportStatus, *, action_label: str) -> None:
+        if self.status != expected:
+            raise InvalidPermissionTargetError(
+                f"保守代行セッションは{action_label}できる状態ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_STATE",
+            )
+
+    def approve(self, *, approver_id: UserId, at: AwareDatetime) -> None:
+        """法人管理者が発行要求を承認し、開始待ち状態へ遷移する。"""
+        self._ensure_status(DelegatedSupportStatus.REQUESTED, action_label="承認")
+        self.status = DelegatedSupportStatus.APPROVED
+        self.approved_by = approver_id
+        self.approved_at = at
+
+    def start(self, *, at: AwareDatetime) -> None:
+        """承認済みセッションを有効期間内で開始する。"""
+        self._ensure_status(DelegatedSupportStatus.APPROVED, action_label="開始")
+        if not (self.valid_from.value <= at.value <= self.valid_to.value):
+            raise InvalidPermissionTargetError(
+                "保守代行セッションは有効期間内のみ開始できます。",
+                code="INVALID_DELEGATED_SUPPORT_STATE",
+            )
+        self.status = DelegatedSupportStatus.ACTIVE
+        self.started_at = at
+
+    def end(self, *, actor_id: UserId, at: AwareDatetime) -> None:
+        """実行中の保守代行セッションを終了する。"""
+        self._ensure_status(DelegatedSupportStatus.ACTIVE, action_label="終了")
+        self.status = DelegatedSupportStatus.ENDED
+        self.ended_at = at
+        self.ended_by = actor_id
+
+    def revoke(self, *, actor_id: UserId, at: AwareDatetime) -> None:
+        """要求・承認済み・実行中の保守代行セッションを取り消す。"""
+        if self.status not in (
+            DelegatedSupportStatus.REQUESTED,
+            DelegatedSupportStatus.APPROVED,
+            DelegatedSupportStatus.ACTIVE,
+        ):
+            raise InvalidPermissionTargetError(
+                "保守代行セッションは取消できる状態ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_STATE",
+            )
+        self.status = DelegatedSupportStatus.REVOKED
+        self.revoked_at = at
+        self.revoked_by = actor_id
+
+    def is_expired_at(self, now: AwareDatetime) -> bool:
+        """指定時点で有効期限を過ぎているかを返す。"""
+        return now.value > self.valid_to.value
+
+    def is_usable_at(
+        self, now: AwareDatetime, *, operation: DelegatedSupportOperation | None = None
+    ) -> bool:
+        """指定時点で代行操作に利用可能（開始済み・有効期間内・許可操作）かを返す。"""
+        if self.status != DelegatedSupportStatus.ACTIVE:
+            return False
+        if not (self.valid_from.value <= now.value <= self.valid_to.value):
+            return False
+        return operation is None or operation in self.allowed_operations
+
+    def authorize_use(
+        self,
+        *,
+        vendor_user_id: UserId,
+        tenant_id: TenantId,
+        operation: DelegatedSupportOperation,
+        store_id: StoreId | None,
+        now: AwareDatetime,
+    ) -> None:
+        """代行操作の実行可否を検証し、範囲外・期限外・未承認を拒否する。"""
+        if vendor_user_id != self.vendor_user_id:
+            raise InvalidPermissionTargetError(
+                "この保守代行セッションを利用できる保守代行者ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_SCOPE",
+            )
+        if tenant_id != self.tenant_id:
+            raise InvalidPermissionTargetError(
+                "この保守代行セッションの対象法人ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_SCOPE",
+            )
+        if self.store_id is not None and store_id != self.store_id:
+            raise InvalidPermissionTargetError(
+                "この保守代行セッションの対象店舗ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_SCOPE",
+            )
+        if operation not in self.allowed_operations:
+            raise InvalidPermissionTargetError(
+                "この保守代行セッションで許可されていない操作です。",
+                code="INVALID_DELEGATED_SUPPORT_SCOPE",
+            )
+        if self.status != DelegatedSupportStatus.ACTIVE:
+            raise InvalidPermissionTargetError(
+                "保守代行セッションが利用可能な状態ではありません。",
+                code="INVALID_DELEGATED_SUPPORT_STATE",
+            )
+        if not (self.valid_from.value <= now.value <= self.valid_to.value):
+            raise InvalidPermissionTargetError(
+                "保守代行セッションの有効期間外は利用できません。",
+                code="INVALID_DELEGATED_SUPPORT_STATE",
+            )

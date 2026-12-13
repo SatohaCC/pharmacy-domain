@@ -33,3 +33,8 @@ class AuditLogId(EntityId):
 @dataclass(frozen=True, slots=True)
 class AuditReviewRecordId(EntityId):
     """不審アクセス定期レビュー記録を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class DelegatedSupportSessionId(EntityId):
+    """保守代行セッションを一意に識別する ID。"""

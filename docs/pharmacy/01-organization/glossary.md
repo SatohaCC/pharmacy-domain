@@ -50,7 +50,7 @@ sources:
 | ベンダー管理者 | `vendor_admin` |
 | ベンダー担当者 | `vendor_member` |
 | ベンダースタッフ | 上記2区分の総称 |
-| 保守代行者 | 対象法人・理由・短期有効期限を伴う `AssumeRole` で保守を代行する人。将来仕様 |
+| 保守代行者 | 対象法人・理由・短期有効期限を伴う `AssumeRole` セッションで保守を代行するベンダーユーザー。 |
 
 ## 法人
 
@@ -179,6 +179,10 @@ sources:
 | アクセス判定用入力状態 | `StoreSystemInputState` | VO | `tenant_access/value_objects.py` | 店舗マスタのシステム入力状態（店舗コンテキストとの結合を避ける値）。 | 店舗モデルの入力状態は StoreSystemInputStatus |
 | 店舗アクセスモード | `StoreAccessMode` | VO | `tenant_access/value_objects.py` | 営業状態・システム入力状態と閲覧オプションに基づく店舗へのアクセス許可モード。 | — |
 | テナントの操作 | `TenantOperation` | VO | `tenant_access/value_objects.py` | アカウント単位で直接付与する業務・設定操作権限。 | — |
+| 保守代行セッション | `DelegatedSupportSession` | Entity | `tenant_access/entities.py` | 法人管理者の承認のもとで保守代行者が対象法人で作業する短期セッション。 | — |
+| 保守代行セッションID | `DelegatedSupportSessionId` | Identifier | `tenant_access/identifiers.py` | 保守代行セッションを一意に識別する ID。 | — |
+| 保守代行セッション状態 | `DelegatedSupportStatus` | VO | `tenant_access/value_objects.py` | 保守代行セッションの状態（要求・承認済み・実行中・終了済み・取消済み）。 | — |
+| 保守代行の許可操作 | `DelegatedSupportOperation` | VO | `tenant_access/value_objects.py` | 保守代行セッションで許可できる操作種別（閲覧・検索・保守）。 | — |
 | 職種名 | `JobTitleName` | Primitive | `tenant_access/value_objects.py` | 法人内の職種名（1〜60 文字・制御文字禁止）。 | value_objects.py 内の分類例外 |
 
 ## 既存モデルで表す概念と今後の実装

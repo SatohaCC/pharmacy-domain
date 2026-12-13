@@ -113,8 +113,8 @@
     4. 事務員等の代行入力における代行記録（「誰の代行が・いつ・誰によって」）
     5. 年次システム監査報告・教育訓練実施記録・BYOD台帳・ID棚卸し・NTP同期検証・設定変更自動検知・法定保存ポリシー管理
 - **実装側の事実**:
-  - **Backend / Frontend**: `#470` で包括的 `AuditLog`（`tenant_audit_logs`、SQLite/PostgreSQL 両対応の DB トリガーによる Append-only 更新・削除防止）、不審アクセス検知ビュー（営業時間外・無効/期限切れアカウント・未確定代行入力・大量患者閲覧・連続拒否）、定期レビュー記録（`tenant_audit_review_records`）、薬歴下書きの代行入力記録（`draft_on_behalf_of_user_id`）、および法人管理画面 `/tenant/audit` を実装済み。
-  - **残件**: 保守要員専用 `AssumeRole` セッション（`#471` で実装予定）、およびインフラ・運用規程責務（年次システム監査報告・教育訓練・BYOD台帳・NTP同期等）。
+  - **Backend / Frontend**: `#470` で包括的 `AuditLog`（`tenant_audit_logs`、SQLite/PostgreSQL 両対応の DB トリガーによる Append-only 更新・削除防止）、不審アクセス検知ビュー（営業時間外・無効/期限切れアカウント・未確定代行入力・大量患者閲覧・連続拒否）、定期レビュー記録（`tenant_audit_review_records`）、薬歴下書きの代行入力記録（`draft_on_behalf_of_user_id`）、および法人管理画面 `/tenant/audit` を実装済み。`#471` で保守要員専用 `AssumeRole` セッション（`DelegatedSupportSession`：発行要求・承認・開始・終了・取消、対象範囲と期限の検証、包括的監査ログ連携、`/tenant/audit` の保守代行セッション一覧・監査履歴）を実装済み。
+  - **残件**: インフラ・運用規程責務（年次システム監査報告・教育訓練・BYOD台帳・NTP同期等）。
 - **論点 / 想定される選択肢**:
   - ガイドライン対応・監査ログ基盤を独立したフェーズ／複数 Issue に分割して計画するか。
 - **▶ 判断・修正方針（記入欄）**:

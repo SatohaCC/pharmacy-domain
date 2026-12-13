@@ -20,16 +20,21 @@ from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import (
     AuditLog,
     AuditReviewRecord,
+    DelegatedSupportSession,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
     StoreAdminGrant,
     is_off_hours_jst,
 )
-from app.domain.tenant_access.exceptions import DuplicateJobTitleNameError
+from app.domain.tenant_access.exceptions import (
+    DuplicateDelegatedSupportSessionError,
+    DuplicateJobTitleNameError,
+)
 from app.domain.tenant_access.identifiers import (
     AuditLogId,
     AuditReviewRecordId,
+    DelegatedSupportSessionId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -40,6 +45,8 @@ from app.domain.tenant_access.value_objects import (
     AuditAnomalyType,
     AuditOperationType,
     AuditOutcome,
+    DelegatedSupportOperation,
+    DelegatedSupportStatus,
     JobTitleName,
     PermissionTargetScope,
     StoreBusinessState,
@@ -51,6 +58,7 @@ from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
 from app.infrastructure.persistence.database import (
     auth_users_table,
     care_events_table,
+    delegated_support_sessions_table,
     stores_table,
     tenant_account_job_titles_table,
     tenant_audit_logs_table,
@@ -120,6 +128,70 @@ def _parse_optional_date(raw: object) -> date | None:
     if isinstance(raw, date):
         return raw
     return date.fromisoformat(str(raw))
+
+
+def _delegated_support_session_values(session: DelegatedSupportSession) -> dict[str, object]:
+    """保守代行セッションの永続化値を組み立てる。"""
+    return {
+        "id": session.id.value,
+        "tenant_id": session.tenant_id.value,
+        "vendor_user_id": session.vendor_user_id.value,
+        "requested_by": session.requested_by.value,
+        "reason": session.reason,
+        "allowed_operations": [operation.value for operation in session.allowed_operations],
+        "store_id": session.store_id.value if session.store_id else None,
+        "status": session.status.value,
+        "valid_from": _iso_utc(session.valid_from),
+        "valid_to": _iso_utc(session.valid_to),
+        "requested_at": _iso_utc(session.requested_at),
+        "approved_by": session.approved_by.value if session.approved_by else None,
+        "approved_at": _iso_utc(session.approved_at) if session.approved_at else None,
+        "started_at": _iso_utc(session.started_at) if session.started_at else None,
+        "ended_at": _iso_utc(session.ended_at) if session.ended_at else None,
+        "ended_by": session.ended_by.value if session.ended_by else None,
+        "revoked_at": _iso_utc(session.revoked_at) if session.revoked_at else None,
+        "revoked_by": session.revoked_by.value if session.revoked_by else None,
+    }
+
+
+def _row_to_delegated_support_session(row: RowMapping) -> DelegatedSupportSession:
+    """保守代行セッションの DB 行をドメインエンティティへ復元する。"""
+    store_raw = row["store_id"]
+    approved_by_raw = row["approved_by"]
+    approved_at_raw = row["approved_at"]
+    started_at_raw = row["started_at"]
+    ended_at_raw = row["ended_at"]
+    ended_by_raw = row["ended_by"]
+    revoked_at_raw = row["revoked_at"]
+    revoked_by_raw = row["revoked_by"]
+    raw_ops = row["allowed_operations"]
+    operations = (
+        tuple(DelegatedSupportOperation(str(item)) for item in raw_ops)
+        if isinstance(raw_ops, list)
+        else ()
+    )
+    return DelegatedSupportSession(
+        id=DelegatedSupportSessionId(str(row["id"])),
+        tenant_id=TenantId(str(row["tenant_id"])),
+        vendor_user_id=UserId(str(row["vendor_user_id"])),
+        requested_by=UserId(str(row["requested_by"])),
+        reason=str(row["reason"]),
+        allowed_operations=operations,
+        valid_from=AwareDatetime.parse(str(row["valid_from"])),
+        valid_to=AwareDatetime.parse(str(row["valid_to"])),
+        status=DelegatedSupportStatus(str(row["status"])),
+        requested_at=AwareDatetime.parse(str(row["requested_at"])),
+        store_id=StoreId(str(store_raw)) if store_raw is not None else None,
+        approved_by=UserId(str(approved_by_raw)) if approved_by_raw is not None else None,
+        approved_at=AwareDatetime.parse(str(approved_at_raw))
+        if approved_at_raw is not None
+        else None,
+        started_at=AwareDatetime.parse(str(started_at_raw)) if started_at_raw is not None else None,
+        ended_at=AwareDatetime.parse(str(ended_at_raw)) if ended_at_raw is not None else None,
+        ended_by=UserId(str(ended_by_raw)) if ended_by_raw is not None else None,
+        revoked_at=AwareDatetime.parse(str(revoked_at_raw)) if revoked_at_raw is not None else None,
+        revoked_by=UserId(str(revoked_by_raw)) if revoked_by_raw is not None else None,
+    )
 
 
 def _row_to_permission(row: RowMapping) -> OperationPermission:
@@ -1031,3 +1103,68 @@ class SqlAlchemyTenantAccessRepository:
             ),
         )
         return self._connection.execute(stmt).first() is not None
+
+    def add_delegated_support_session(self, session: DelegatedSupportSession) -> None:
+        """保守代行セッションの発行要求を INSERT する。"""
+        try:
+            self._connection.execute(
+                insert(delegated_support_sessions_table).values(
+                    **_delegated_support_session_values(session)
+                )
+            )
+        except IntegrityError as exc:
+            err_text = str(exc.orig) if exc.orig is not None else str(exc)
+            # 一意制約違反のみを重複とみなし、外部キー違反等はそのまま送出する。
+            if (
+                "uq_delegated_support_sessions_vendor_open" in err_text
+                or "UNIQUE constraint failed: delegated_support_sessions" in err_text
+            ):
+                raise DuplicateDelegatedSupportSessionError(
+                    "この保守代行者には未完了の保守代行セッションが既にあります。"
+                ) from exc
+            raise
+
+    def get_delegated_support_session(
+        self, tenant_id: TenantId, session_id: DelegatedSupportSessionId
+    ) -> DelegatedSupportSession | None:
+        """対象法人の保守代行セッションを ID で取得する（他法人は取得不可）。"""
+        stmt = select(delegated_support_sessions_table).where(
+            delegated_support_sessions_table.c.id == session_id.value,
+            delegated_support_sessions_table.c.tenant_id == tenant_id.value,
+        )
+        row = self._connection.execute(stmt).mappings().first()
+        return _row_to_delegated_support_session(row) if row is not None else None
+
+    def save_delegated_support_session(self, session: DelegatedSupportSession) -> None:
+        """保守代行セッションの状態遷移結果を UPDATE する。"""
+        values = _delegated_support_session_values(session)
+        values.pop("id")
+        values.pop("tenant_id")
+        self._connection.execute(
+            update(delegated_support_sessions_table)
+            .where(
+                delegated_support_sessions_table.c.id == session.id.value,
+                delegated_support_sessions_table.c.tenant_id == session.tenant_id.value,
+            )
+            .values(**values)
+        )
+
+    def list_delegated_support_sessions(
+        self,
+        tenant_id: TenantId,
+        *,
+        status: DelegatedSupportStatus | None = None,
+        limit: int = 100,
+    ) -> tuple[DelegatedSupportSession, ...]:
+        """対象法人の保守代行セッションを新しい順で返す。"""
+        stmt = select(delegated_support_sessions_table).where(
+            delegated_support_sessions_table.c.tenant_id == tenant_id.value
+        )
+        if status is not None:
+            stmt = stmt.where(delegated_support_sessions_table.c.status == status.value)
+        stmt = stmt.order_by(
+            desc(delegated_support_sessions_table.c.requested_at),
+            desc(delegated_support_sessions_table.c.id),
+        ).limit(limit)
+        rows = self._connection.execute(stmt).mappings().all()
+        return tuple(_row_to_delegated_support_session(row) for row in rows)
