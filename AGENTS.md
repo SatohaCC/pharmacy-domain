@@ -23,6 +23,10 @@
 - 移行対象文書を変更したら `pnpm gen:docs-index` で索引を再生成し、`pnpm check:docs` を通す。生成された `index.md` は直接編集しない。
 - 対象コンテキストで Entity、VO、Primitive、Identifier を追加・改名・削除したら、同じ PR で対応する用語集を更新し、`pnpm gen:docs-index` と `pnpm check` を実行する。対象と分類は [docs/INDEX.md](docs/INDEX.md#用語集と型の同期) を参照する。
 
+## コマンド出力
+
+- 出力は対象を絞り、対応コマンドは `rtk` で圧縮する。生出力が必要なら `rtk proxy` を使い、検証はワークスペースの `pnpm` コマンドを使う。例外・計測時は [RTK 共通ルール](.agents/rules/rtk-rules.md) の該当節を読む。
+
 ## Git・コミット
 
 - 作業前に `git status`・`git diff` で既存のユーザー変更を確認し、依頼された作業範囲と区別する。`git checkout --` / `git reset --hard` / `git clean` 等で既存変更を消去したりエラーを隠蔽したりしない。
