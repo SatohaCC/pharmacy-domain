@@ -21,8 +21,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 ### T3 Code の着手とモデル選択
 
 - [難易度ラベルの判定と付与](../../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
-- サブ Issue の起票後に親子関係と依存関係を確認し、依存する先行作業が完了して着手承認を得た Issue を `issue-router` に明示的に渡す。
-- `complexity:trivial` は GPT-6 Luna、`complexity:low` と `complexity:mid` は Muse Ember 1.1 を使う。`complexity:high` は人間の事前承認後に GPT-6.2 Sol を推論設定 `high` で起動する。
+- サブ Issue の起票後は親子関係と依存関係を確認する。依存する先行作業が完了し、着手承認を得た Issue を実装対象にする。
 
 ## 2. コードレビュー時に渡すプロジェクト固有情報
 
