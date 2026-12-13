@@ -21,7 +21,7 @@
     "format": "pnpm format:frontend && pnpm format:backend",
     "format:frontend": "pnpm --filter frontend format",
     "format:backend": "pnpm -C backend exec ruff format .",
-    "check": "pnpm check:deps && pnpm check:paths && concurrently --group -n fe-lint,fe-type,scripts-type,be-lint,be-type,api-types \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check .\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\"",
+    "check": "pnpm check:deps && pnpm check:paths && concurrently --group -n fe-lint,fe-type,scripts-type,be-lint,be-type,api-types,docs \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check .\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\" \"pnpm check:docs\"",
     "check:deps": "node scripts/check-dependencies.mts",
     "check:frontend-boundaries": "node frontend/scripts/check-source-boundaries.mts",
     "check:paths": "node scripts/check-local-paths.mts",
@@ -39,6 +39,10 @@
     "test:storybook": "pnpm --filter frontend test:storybook",
     "gen:api-types": "node scripts/generate-api-types.mts",
     "check:api-types": "node scripts/generate-api-types.mts --check",
+    "gen:docs-index": "node scripts/generate-docs-index.mts",
+    "check:docs-okf": "node scripts/check-docs-okf.mts",
+    "check:docs-index": "node scripts/generate-docs-index.mts --check",
+    "check:docs": "pnpm check:docs-okf && pnpm check:docs-index",
     "eval:agent": "node scripts/eval-agent-loop.mts",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
@@ -48,6 +52,7 @@
     "db:bootstrap-admin": "node scripts/run-dev-backend.mts -m app.cli.bootstrap_vendor_admin"
   },
   "devDependencies": {
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "yaml": "^2.9.1"
   }
 }

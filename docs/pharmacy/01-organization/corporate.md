@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 法人と法人間の関係
+description: 法人（法人・個人区分）と法人間関係（親子・関連会社・FC/VC契約）の識別と履歴を定義する。
+status: stable
+sources:
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # 法人と法人間の関係
 
 ## 基本方針

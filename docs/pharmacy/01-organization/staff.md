@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: スタッフ
+description: スタッフとアカウントの対応、所属・配属・勤務と保険薬剤師資格・管理薬剤師就任を定義する。
+status: stable
+sources:
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # スタッフ
 
 給与計算や人事評価は外部システムの責務とし、本ドメインではスタッフが誰で、どの法人テナントに所属し、どの店舗でどの資格・役割・勤務を担うかを管理する。

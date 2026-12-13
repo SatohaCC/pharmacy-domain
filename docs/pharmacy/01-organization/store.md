@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 店舗
+description: 店舗の識別・所在地・営業状態・所属法人履歴と開設許可・保険指定を定義する。
+status: stable
+sources:
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # 店舗
 
 用語の定義は [用語・履歴と領域間の受け渡し](organization-contracts.md#用語) を参照。
