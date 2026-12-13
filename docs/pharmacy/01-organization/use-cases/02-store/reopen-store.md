@@ -18,6 +18,8 @@ sources:
 
 ## 事前条件・認可境界
 
+- 主アクターはベンダースタッフ。
+
 - ベンダー管理コンソールで対象店舗を操作できる `vendor_admin` または `vendor_member` が行う。更新 API には CSRF 対策ヘッダが必要。
 - 対象店舗は休止中または閉店している。
 - 店舗編集の「店舗設定」は `PATCH /api/stores/{store_id}/settings` を使う。営業状態だけを効力日付きで変更する API は `PATCH /api/stores/{store_id}/business-status`。

@@ -18,6 +18,8 @@ sources:
 
 ## 事前条件・認可境界
 
+- 主アクターはベンダースタッフ。
+
 - ベンダー管理コンソールで対象店舗を操作できる `vendor_admin` または `vendor_member` が行う。更新 API には CSRF 対策ヘッダが必要。
 - 開設準備として登録する場合、開設者の法人は存続（`active`）状態である。登録 API は `POST /api/stores`。
 
