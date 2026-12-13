@@ -7,6 +7,7 @@
 | 作業 | 参照順 |
 | --- | --- |
 | 組織・基盤の仕様変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md)（用語・履歴ルール） |
+| 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
 | 領域横断の用語・履歴ルールの変更 | [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 
@@ -42,4 +43,11 @@
 - `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
 - `x-pharmacy-code-refs`: リポジトリルート起点のローカルファイルのみを指せます（先頭 `/` は取り除きます）。URL や外部資料名は使えません。
 - 日時（`generated.at`・`verified[].at`・`stale_after`）は時差付き RFC 3339 でなければなりません（日付のみ・時差なしは拒否します）。
-- 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、両方をまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
+- 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、`pnpm check:docs-glossary`（用語集とドメイン型）、これらをまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
+
+## 用語集と型の同期
+
+- 共通用語集は `foundation/`、組織・基盤の用語集は `auth/`・`corporate/`・`store/`・`staff/`・`tenant_access/` の公開対象型を扱います。モジュール列は `backend/app/domain/` からの相対パスです。
+- 標準モジュールの分類は `entities.py` が Entity、`value_objects.py` が VO、`primitives.py` が Primitive、`identifiers.py` が Identifier です。履歴・就任など複数の種類を含む補助モジュールと `JobTitleName` は [検査スクリプト](../scripts/check-glossary-sync.py) の型単位の分類を参照します。
+- 対象6パッケージで公開クラスを追加した場合は、分類の指定と用語表への登録を確認し、索引を再生成します。非公開クラス、抽象メソッドの定義を持つ型、リポジトリの Protocol、例外モジュールのエラー型を除外します。用語表の前後は空行で区切ります。共通基盤では、抽象型の `DomainPrimitive` と具象の共通基底も記載します。型エイリアス・関数・定数はクラス照合の対象外です。
+- 未実装の型は Planned として記載します。ドメイン内にその型名の公開クラスが追加されると、実装済み分類への更新が必要です。

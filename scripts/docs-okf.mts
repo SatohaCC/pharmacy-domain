@@ -18,10 +18,12 @@ export const ROOT_INDEX_PATH = "docs/pharmacy/index.md";
 
 /**
  * 初回移行対象の一覧。対象文書は OKF Concept として検査し、索引に載せる。
- * 用語集（Issue #427）と店舗ユースケース（Issue #428）は各担当作業でここへ追加する。
+ * 新規に移行した文書もこの一覧で管理する。
  */
 export const TARGET_DOCS: readonly string[] = [
   "docs/pharmacy/workflow.md",
+  "docs/pharmacy/glossary.md",
+  "docs/pharmacy/01-organization/glossary.md",
   "docs/pharmacy/01-organization/organization-contracts.md",
   "docs/pharmacy/01-organization/corporate.md",
   "docs/pharmacy/01-organization/store.md",
