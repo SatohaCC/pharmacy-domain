@@ -119,3 +119,85 @@ def test_tc07_ignores_example_tables_inside_code_fences(repo: Path) -> None:
     result = verify(repo)
     assert result.returncode == 1
     assert "6列の用語表がありません" in result.stderr
+
+
+def test_checks_referenced_business_terms_and_concept_members(repo: Path) -> None:
+    glossary = repo / "docs/pharmacy/01-organization/glossary.md"
+    use_case = "docs/pharmacy/01-organization/use-cases/register.md"
+    write(repo, use_case, "# 登録\n\n## 用語\n\n- `店舗`\n- `開設者`\n")
+    assert "Concept「開設者」のコード参照が未登録です" in verify(repo).stderr
+
+    reference = "domain/store/entities.py::Store.validate"
+    glossary.write_text(
+        glossary.read_text(encoding="utf-8").replace("Concept | `-`", f"Concept | `{reference}`"),
+        encoding="utf-8",
+    )
+    assert verify(repo).returncode == 0
+
+    file = repo / "backend/app/domain/store/entities.py"
+    with file.open("a", encoding="utf-8") as code:
+        code.write("    corporation_id: str\n")
+    glossary.write_text(
+        glossary.read_text(encoding="utf-8").replace("Store.validate", "Store.corporation_id"),
+        encoding="utf-8",
+    )
+    assert verify(repo).returncode == 0
+
+    file.write_text(
+        file.read_text(encoding="utf-8").replace("corporation_id", "owner_id"), encoding="utf-8"
+    )
+    write(repo, use_case, "# 登録\n\n## 用語\n\n- `開設者`\n- `未登録語`\n")
+    result = verify(repo)
+    assert result.returncode == 1
+    assert "「開設者」のコード参照" in result.stderr
+    assert "Store.corporation_id に実装がありません" in result.stderr
+    assert "業務語「未登録語」が用語集にありません" in result.stderr
+
+
+@pytest.mark.parametrize("member", ["_validate_owner", "__post_init__"])
+def test_accepts_declared_members_with_leading_underscores(repo: Path, member: str) -> None:
+    glossary = repo / "docs/pharmacy/01-organization/glossary.md"
+    glossary.write_text(
+        glossary.read_text(encoding="utf-8").replace(
+            "Concept | `-`", f"Concept | `domain/store/entities.py::Store.{member}`"
+        ),
+        encoding="utf-8",
+    )
+    file = repo / "backend/app/domain/store/entities.py"
+    with file.open("a", encoding="utf-8") as code:
+        code.write(f"    def {member}(self): ...\n")
+
+    assert verify(repo).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "member", ['PAUSED = "paused"', 'PAUSED: str = "paused"', '_PAUSED = "paused"']
+)
+def test_compares_shared_enum_values(repo: Path, member: str) -> None:
+    for module, declaration in (
+        ("store", '    OPEN = ("open", True)\n    CLOSED = ("closed", False)\n'),
+        ("tenant_access", '    OPEN = "open"\n    CLOSED = "closed"\n'),
+    ):
+        write(
+            repo,
+            f"backend/app/domain/{module}/value_objects.py",
+            "from enum import StrEnum\nclass Status(StrEnum):\n" + declaration,
+        )
+    glossary = repo / "docs/pharmacy/01-organization/glossary.md"
+    with glossary.open("a", encoding="utf-8") as document:
+        document.write(
+            "| 営業状態 | `Status` | VO | `store/value_objects.py` | 定義 | — |\n"
+            "| 判定用営業状態 | `Status` | VO | `tenant_access/value_objects.py` | 定義 | — |\n"
+            "\n## 共有する列挙値\n\n"
+            "- `domain/store/value_objects.py::Status` = "
+            "`domain/tenant_access/value_objects.py::Status`\n"
+        )
+    assert verify(repo).returncode == 0
+
+    file = repo / "backend/app/domain/tenant_access/value_objects.py"
+    with file.open("a", encoding="utf-8") as code:
+        code.write(f"    {member}\n")
+    result = verify(repo)
+    assert result.returncode == 1
+    assert "列挙値が不一致" in result.stderr
+    assert "tenant_access/value_objects.py::Status のみ: ['paused']" in result.stderr

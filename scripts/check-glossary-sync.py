@@ -6,6 +6,7 @@ import re
 import sys
 from collections import defaultdict
 from collections.abc import Iterator
+from functools import cache
 from pathlib import Path
 
 GLOSSARIES = {
@@ -57,6 +58,12 @@ TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
 CELL_SEPARATOR = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 IMPLEMENTED_CATEGORIES = frozenset(STANDARD_MODULES.values())
+SYMBOL = r"[A-Za-z_][A-Za-z0-9_]*"
+CODE_REF = re.compile(
+    rf"((?:domain|application)/(?:{SYMBOL}/)+{SYMBOL}\.py)::({SYMBOL}(?:\.{SYMBOL})?)"
+)
+TERM_REF = re.compile(r"- `([^`]+)`")
+ENUM_PAIR = re.compile(r"- `([^`]+)` = `([^`]+)`")
 type Model = tuple[str, str]
 
 
@@ -90,6 +97,107 @@ def cells(line: str) -> tuple[str, ...]:
         cell.strip()
         for cell in CELL_SEPARATOR.split(line.strip().removeprefix("|").removesuffix("|"))
     )
+
+
+def section_items(file: Path, heading: str) -> Iterator[tuple[int, str]]:
+    in_section = False
+    fence = ""
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        marker = FENCE.match(line)
+        if marker and not fence:
+            fence = marker[1]
+            continue
+        if fence:
+            if marker and marker[1].startswith(fence) and not line[marker.end() :].strip():
+                fence = ""
+            continue
+        if re.match(r"^#{1,6} ", line):
+            in_section = line == f"## {heading}"
+        elif in_section and line.strip():
+            yield number, line.strip()
+
+
+def declared_value(node: ast.stmt, name: str) -> bool:
+    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        return node.name == name
+    if isinstance(node, ast.AnnAssign):
+        return isinstance(node.target, ast.Name) and node.target.id == name
+    if isinstance(node, ast.Assign):
+        return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+    return False
+
+
+@cache
+def read_module(file: Path) -> ast.Module:
+    return ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+
+
+def resolve_symbol(app: Path, reference: str) -> ast.stmt | None:
+    match = CODE_REF.fullmatch(reference)
+    if match is None:
+        return None
+    module, symbol = match.groups()
+    file = (app / module).resolve()
+    if not file.is_relative_to(app.resolve()) or not file.is_file():
+        return None
+    owner, _, member = symbol.partition(".")
+    declaration = next(
+        (node for node in read_module(file).body if declared_value(node, owner)), None
+    )
+    if member:
+        if not isinstance(declaration, ast.ClassDef):
+            return None
+        return next((node for node in declaration.body if declared_value(node, member)), None)
+    return declaration
+
+
+def enum_values(app: Path, reference: str) -> set[str] | None:
+    declaration = resolve_symbol(app, reference)
+    if not isinstance(declaration, ast.ClassDef) or not any(
+        ast.unparse(base).rsplit(".", 1)[-1] in {"Enum", "StrEnum"} for base in declaration.bases
+    ):
+        return None
+    values: set[str] = set()
+    for node in declaration.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        names = [target.id for target in targets if isinstance(target, ast.Name)]
+        if any(
+            name.startswith("_") and name.endswith("_") and not name.startswith("__")
+            for name in names
+        ):
+            return None
+        if not any(not name.startswith("__") for name in names):
+            continue
+        if isinstance(value, ast.Tuple) and value.elts:
+            value = value.elts[0]
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            return None
+        values.add(value.value)
+    return values or None
+
+
+def check_shared_enums(app: Path, file: Path, glossary: str, problems: list[str]) -> None:
+    for line, item in section_items(file, "共有する列挙値"):
+        location = f"{glossary}:{line}"
+        match = ENUM_PAIR.fullmatch(item)
+        if match is None:
+            problems.append(f"{location}: 列挙は - `コード参照` = `コード参照` で指定してください")
+            continue
+        left, right = match.groups()
+        left_values, right_values = enum_values(app, left), enum_values(app, right)
+        if left_values is None or right_values is None:
+            problems.append(f"{location}: {left} / {right} の列挙値を読み取れません")
+        elif left_values != right_values:
+            problems.append(
+                f"{location}: 列挙値が不一致です。"
+                f"{left} のみ: {sorted(left_values - right_values)} / "
+                f"{right} のみ: {sorted(right_values - left_values)}"
+            )
 
 
 def read_rows(
@@ -148,21 +256,29 @@ def check_glossary(
     expected: dict[Model, str],
     domain_types: dict[str, list[str]],
     problems: list[str],
-) -> None:
+) -> dict[str, tuple[str, str]]:
     file = root / glossary
     if not file.is_file():
         problems.append(f"{glossary}: 用語集がありません")
-        return
+        return {}
 
+    terms: dict[str, tuple[str, str]] = {}
     seen: set[Model] = set()
     planned: set[str] = set()
-    for location, (_, name_cell, category, module_cell, _, _) in read_rows(
+    for location, (term, name_cell, category, module_cell, _, _) in read_rows(
         file, glossary, problems
     ):
         name, module = name_cell.strip("`"), module_cell.strip("`")
+        if term in terms:
+            problems.append(f"{location}: 業務語「{term}」が重複しています")
+        terms[term] = (category, module)
         if category == "Concept":
-            if (name, module) != ("-", "-"):
-                problems.append(f"{location}: Concept の型名とモジュールは - にしてください")
+            if name != "-":
+                problems.append(f"{location}: Concept の型名とモジュール欄の形式を確認してください")
+            elif (
+                module not in {"-", "呼称"} and resolve_symbol(root / "backend/app", module) is None
+            ):
+                problems.append(f"{location}: 「{term}」のコード参照 {module} に実装がありません")
         elif category == "Planned":
             if not name.isidentifier() or name.startswith("_") or module != "-":
                 problems.append(f"{location}: Planned は型名とモジュール - が必要です")
@@ -198,9 +314,33 @@ def check_glossary(
 
     for module, name in sorted(expected.keys() - seen):
         problems.append(f"{glossary}: {module}::{name} は未登録です")
+    check_shared_enums(root / "backend/app", file, glossary, problems)
+    return terms
+
+
+def check_use_case_terms(
+    root: Path, glossaries: dict[str, dict[str, tuple[str, str]]], problems: list[str]
+) -> None:
+    common = glossaries["docs/pharmacy/glossary.md"]
+    for glossary, local in glossaries.items():
+        directory = (root / glossary).parent / "use-cases"
+        for file in sorted(directory.rglob("*.md")):
+            for line, item in section_items(file, "用語"):
+                location = f"{file.relative_to(root).as_posix()}:{line}"
+                match = TERM_REF.fullmatch(item)
+                if match is None:
+                    problems.append(f"{location}: 業務語は - `業務語` で指定してください")
+                    continue
+                term = match[1]
+                entry = local.get(term, common.get(term))
+                if entry is None:
+                    problems.append(f"{location}: 業務語「{term}」が用語集にありません")
+                elif entry == ("Concept", "-"):
+                    problems.append(f"{location}: Concept「{term}」のコード参照が未登録です")
 
 
 def check(root: Path) -> list[str]:
+    read_module.cache_clear()
     problems: list[str] = []
     expected: dict[str, dict[Model, str]] = {glossary: {} for glossary in GLOSSARIES}
     owners = {
@@ -226,8 +366,13 @@ def check(root: Path) -> list[str]:
         else:
             expected[glossary][key] = category
 
-    for glossary, packages in GLOSSARIES.items():
-        check_glossary(root, glossary, packages, expected[glossary], domain_types, problems)
+    glossaries = {
+        glossary: check_glossary(
+            root, glossary, packages, expected[glossary], domain_types, problems
+        )
+        for glossary, packages in GLOSSARIES.items()
+    }
+    check_use_case_terms(root, glossaries, problems)
     return problems
 
 
