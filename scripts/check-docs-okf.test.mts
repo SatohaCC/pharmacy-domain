@@ -4,11 +4,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkDocsOkf, isValidRfc3339DateTime, validateTargetDocs } from "./docs-okf.mts";
+import {
+  checkDocsOkf,
+  isValidRfc3339DateTime,
+  validateTargetDocs,
+  validateUseCaseDocument,
+  validateUseCaseDocs,
+} from "./docs-okf.mts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHECK_SCRIPT = path.join(REPO_ROOT, "scripts", "check-docs-okf.mts");
 const STORE_REL = "docs/pharmacy/01-organization/store.md";
+const USECASE_REL = "docs/pharmacy/01-organization/use-cases/store-lifecycle.md";
 
 function writeFixtureFile(root: string, rel: string, content: string): void {
   const absolute = path.join(root, rel);
@@ -45,6 +52,86 @@ function storeDoc(extra = ""): string {
   return conceptDoc("店舗", "DomainModel", sourcesBlock(["organization-contracts.md"]) + (extra === "" ? "" : `\n${extra}`));
 }
 
+interface UseCaseDocOptions {
+  status?: string;
+  refs?: string[] | null;
+  sections?: readonly string[];
+  includeAcTable?: boolean;
+  acHeader?: string;
+  acSeparator?: string;
+  omitAcSeparator?: boolean;
+  fenceTables?: boolean;
+  acRows?: string[];
+  corrRows?: string[];
+}
+
+/** 必須セクションと固定5列の AC 表、AC–TC 対応表を持つ有効な UseCase 文書を組み立てる。 */
+function useCaseDoc(options: UseCaseDocOptions = {}): string {
+  const status = options.status ?? "stable";
+  const refs = options.refs === undefined ? ["backend/app/domain/store/entities.py"] : options.refs;
+  const sections = options.sections ?? ["事前条件・認可境界", "基本フロー", "例外・拒否フロー", "受入条件"];
+  const includeAcTable = options.includeAcTable ?? true;
+  const acHeader = options.acHeader ?? "| AC ID | 観点 | 条件（Given / When） | 観測可能な結果（Then） | 推奨テストレベル |";
+  const acSeparator = options.acSeparator ?? "| --- | --- | --- | --- | --- |";
+  const omitAcSeparator = options.omitAcSeparator ?? false;
+  const fenceTables = options.fenceTables ?? false;
+  const acRows = options.acRows ?? [
+    "| AC-01 | 条件1 | 前提1 | 結果1 | API |",
+    "| AC-02 | 条件2 | 前提2 | 結果2 | 単体 |",
+  ];
+  const corrRows = options.corrRows ?? [
+    "| AC-01 | TC-01 | test_a.py の test_a | 検証済み |",
+    "| AC-02 | TC-02 | test_b.py の test_b | 検証済み |",
+  ];
+  const sectionBodies: Record<string, string[]> = {
+    "事前条件・認可境界": ["## 事前条件・認可境界", "", "- ベンダー管理者でログインする。", ""],
+    基本フロー: ["## 基本フロー", "", "1. 店舗を登録する。", ""],
+    "例外・拒否フロー": ["## 例外・拒否フロー", "", "- 許可されない遷移は拒否される。", ""],
+  };
+  const lines: string[] = [
+    "---",
+    "type: UseCase",
+    "title: 店舗ライフサイクル",
+    "description: 店舗登録の操作手順と受入条件を示す。",
+    `status: ${status}`,
+    ...sourcesBlock(["../store.md"]).split("\n"),
+  ];
+  if (refs !== null) {
+    if (refs.length === 0) {
+      lines.push("x-pharmacy-code-refs: []");
+    } else {
+      lines.push("x-pharmacy-code-refs:");
+      for (const ref of refs) lines.push(`  - ${ref}`);
+    }
+  }
+  lines.push("---", "", "# 店舗ライフサイクル", "");
+  for (const section of sections) {
+    if (section === "受入条件") {
+      lines.push("## 受入条件", "");
+      if (includeAcTable) {
+        if (fenceTables) lines.push("```md");
+        lines.push(acHeader);
+        if (!omitAcSeparator) lines.push(acSeparator);
+        lines.push(...acRows);
+        if (fenceTables) lines.push("```");
+        lines.push("");
+      }
+      lines.push("### AC–TC 対応", "");
+      if (fenceTables) lines.push("```md");
+      lines.push(
+        "| AC ID | TC ID | テストファイル・ケース名 | 検証状態 |",
+        "| --- | --- | --- | --- |",
+        ...corrRows,
+      );
+      if (fenceTables) lines.push("```");
+      lines.push("");
+    } else {
+      lines.push(...(sectionBodies[section] ?? []));
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 /** 有効な移行対象文書一式を持つフィクスチャを作成する。 */
 function makeFixture(t: { after: (fn: () => void) => void }): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "docs-okf-check-"));
@@ -66,6 +153,7 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
       conceptDoc(name, "DomainModel"),
     );
   }
+  writeFixtureFile(root, USECASE_REL, useCaseDoc());
   writeFixtureFile(
     root,
     "docs/pharmacy/index.md",
@@ -384,4 +472,237 @@ test("検査 CLI は問題なしで終了し、不正な文書で非ゼロ終了
   assert.equal(bad.status, 1);
   assert.match(bad.output, /フロントマター/);
   assert.equal(readFileSync(path.join(root, STORE_REL), "utf8"), "# 店舗\n", "検査で書き換えない");
+});
+
+test("TC-13（AC-03）UseCase の必須セクション・AC 表・対応行とコード参照を検査する", (t) => {
+  const root = makeFixture(t);
+
+  assert.deepEqual(validateUseCaseDocs(root), [], "有効な UseCase を受け入れる");
+
+  writeFixtureFile(root, USECASE_REL, "# 店舗ライフサイクル\n\n本文。\n");
+  assert.ok(
+    checkDocsOkf({ root }).some((p) => p.includes(USECASE_REL) && p.includes("フロントマター")),
+    "メタデータ消失を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ sections: ["事前条件・認可境界", "基本フロー", "受入条件"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some(
+      (p) => p.includes(USECASE_REL) && p.includes("必須セクション「例外・拒否フロー」"),
+    ),
+    "必須セクションの欠落を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ includeAcTable: false }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("AC 表が不足")),
+    "AC 表の欠落を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ acRows: [] }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("AC 表が空です")),
+    "空の AC 表を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({
+      acHeader: "| AC ID | 受入条件 | 期待結果 | 検証レベル |",
+      acRows: [
+        "| AC-01 | 条件1 | 結果1 | API |",
+        "| AC-02 | 条件2 | 結果2 | 単体 |",
+      ],
+    }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("固定5列")),
+    "固定5列でない AC 表を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ acRows: ["| AC-X | 条件1 | 前提1 | 結果1 | API |", "| AC-02 | 条件2 | 前提2 | 結果2 | 単体 |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("AC ID「AC-X」の形式が不正")),
+    "不正な AC ID を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ acRows: ["| AC-01 | 条件1 | 前提1 | 結果1 | API |", "| AC-01 | 条件1別 | 前提1 | 結果1 | 単体 |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("AC ID AC-01 が重複")),
+    "重複する AC ID を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ corrRows: ["| AC-01 | TC-01 | test_a.py の test_a | 検証済み |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("AC-02 に対応する TC 行が不足")),
+    "対応行の欠落を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ refs: null }));
+  assert.ok(
+    validateUseCaseDocs(root).some(
+      (p) => p.includes("status が stable") && p.includes("1件以上必要"),
+    ),
+    "stable の空参照を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "deprecated", refs: [] }));
+  assert.ok(
+    validateUseCaseDocs(root).some(
+      (p) => p.includes("status が deprecated") && p.includes("1件以上必要"),
+    ),
+    "deprecated の空参照を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "draft", refs: null }));
+  assert.deepEqual(validateUseCaseDocs(root), [], "draft で参照を省略した場合は通す");
+  assert.deepEqual(checkDocsOkf({ root }), [], "draft の参照省略は文書検査も通す");
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ status: "draft", refs: ["backend/app/domain/store/missing.py"] }),
+  );
+  assert.ok(
+    checkDocsOkf({ root }).some(
+      (p) => p.includes("x-pharmacy-code-refs[0]") && p.includes("実在しません"),
+    ),
+    "draft の存在しない参照を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({
+      acHeader: "| 観点 | AC ID | 条件（Given / When） | 観測可能な結果（Then） | 推奨テストレベル |",
+    }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("見出しは「AC ID / 観点 /")),
+    "見出し名と順序が固定と異なる AC 表を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ acSeparator: "| --- | --- | --- |" }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("区切り行は5列")),
+    "区切り行の列数が固定と異なる AC 表を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ omitAcSeparator: true }));
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("区切り行が不足")),
+    "区切り行のない AC 表を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ corrRows: ["| AC-01 | TC-01 |  | 検証済み |", "| AC-02 | TC-02 | test_b.py の test_b | 検証済み |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("テストファイル・ケース名が空")),
+    "テスト名の空の対応行を検出する",
+  );
+
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    useCaseDoc({ corrRows: ["| AC-01 | TC-01 | test_a.py の test_a | 検証済み |", "| AC-02 | TC-02 | test_b.py の test_b |  |"] }),
+  );
+  assert.ok(
+    validateUseCaseDocs(root).some((p) => p.includes("検証状態が空")),
+    "検証状態の空の対応行を検出する",
+  );
+
+  writeFixtureFile(root, USECASE_REL, useCaseDoc({ fenceTables: true }));
+  const fencedProblems = validateUseCaseDocs(root);
+  assert.ok(
+    fencedProblems.some((p) => p.includes("AC 表が不足しています")),
+    "コードフェンス内の AC 表を通さない",
+  );
+  assert.ok(
+    fencedProblems.some((p) => p.includes("AC–TC 対応表が不足しています")),
+    "コードフェンス内の対応表を通さない",
+  );
+});
+
+test("別の UseCase の同じ AC ID を重複として扱わない", (t) => {
+  const root = makeFixture(t);
+  const otherRel = "docs/pharmacy/01-organization/use-cases/another.md";
+  writeFixtureFile(root, otherRel, useCaseDoc());
+
+  assert.deepEqual(validateUseCaseDocument(root, USECASE_REL), [], "登録済み文書の AC ID を検証する");
+  assert.deepEqual(
+    validateUseCaseDocument(root, otherRel),
+    [],
+    "別の文書の AC-01 は文書内の重複ではない",
+  );
+});
+
+test("use-cases 配下の再帰スキャンで未登録文書を必須登録として検出する", (t) => {
+  const root = makeFixture(t);
+
+  writeFixtureFile(root, "docs/pharmacy/01-organization/use-cases/nested/extra.md", "# 追加メモ\n");
+  assert.ok(
+    validateUseCaseDocs(root).some(
+      (p) => p.includes("use-cases/nested/extra.md") && p.includes("必須登録"),
+    ),
+    "フロントマターのない未登録文書を検出する",
+  );
+
+  writeFixtureFile(root, "docs/pharmacy/01-organization/use-cases/nested/extra.md", useCaseDoc());
+  assert.ok(
+    validateUseCaseDocs(root).some(
+      (p) => p.includes("use-cases/nested/extra.md") && p.includes("必須登録"),
+    ),
+    "type を持つ未登録文書を検出する",
+  );
+});
+
+
+test("TC-13 対応表の区切り行と、先頭に区切り記号のない AC 行を検査する", (t) => {
+  const root = makeFixture(t);
+  const withoutSeparator = useCaseDoc().replace(/^\| --- \| --- \| --- \| --- \|\n/m, "");
+  writeFixtureFile(root, USECASE_REL, withoutSeparator);
+  assert.ok(
+    validateUseCaseDocs(root).some((problem) => problem.includes("4列の見出しと区切り行")),
+  );
+
+  const duplicate = useCaseDoc({
+    acRows: [
+      "| AC-01 | 条件1 | 前提1 | 結果1 | API |",
+      "AC-01 | 条件2 | 前提2 | 結果2 | 単体",
+    ],
+  });
+  writeFixtureFile(root, USECASE_REL, duplicate);
+  assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("AC ID AC-01 が重複")));
+
+  const exampleOnly = useCaseDoc({ fenceTables: true }).replaceAll("```", "~~~");
+  writeFixtureFile(root, USECASE_REL, exampleOnly);
+  assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("受入条件の AC 表が不足")));
+});
+
+
+test("TC-13 インデントしたコードブロック内の表は受理しない", (t) => {
+  const root = makeFixture(t);
+  const example = useCaseDoc().replace(/^\|/gm, "    |");
+  writeFixtureFile(root, USECASE_REL, example);
+  assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("受入条件の AC 表が不足")));
 });
