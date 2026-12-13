@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 施設基準・届出
+description: 施設基準の要件版・根拠実績と届出の適用期間、報酬算定上の同一グループ判定を定義する。
+status: draft
+sources:
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # 施設基準・届出
 
 ## 責務

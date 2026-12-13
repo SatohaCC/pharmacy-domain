@@ -16,6 +16,12 @@
 
 - Issue の起票・分割・テンプレート確認、作業単位ごとの PR 提出・CI 確認、PR レビュー指摘への返信確認はすべて `dev-workflow`（および `project-context.md`）の所定手順に従う。
 
+## 薬局ドメイン文書の参照と同期
+
+- 仕様の参照起点は [docs/INDEX.md](docs/INDEX.md)（手書きルーティング表）とし、作業別の参照順に従って対象文書を読む。OKF バンドルは `docs/pharmacy/` で、バンドルルートの索引は `docs/pharmacy/index.md`（生成物・フロントマター保持）である。
+- 正本はフロントマターを持つ移行対象文書（`scripts/docs-okf.mts` の `TARGET_DOCS`）である。02〜08 の仕様は既存 README から案内し、OKF 検査には含めない。`discussion-log.md` と HTML 図解（`*.html`）は、ユーザーが明示した場合にのみ読む。
+- 移行対象文書を変更したら `pnpm gen:docs-index` で索引を再生成し、`pnpm check:docs`（`check:docs-okf` と `check:docs-index`）を通す。索引ファイル（`docs/pharmacy/index.md`、`docs/pharmacy/01-organization/index.md`）は直接編集しない。
+
 ## Git・コミット
 
 - 作業前に `git status`・`git diff` で既存のユーザー変更を確認し、依頼された作業範囲と区別する。`git checkout --` / `git reset --hard` / `git clean` 等で既存変更を消去したりエラーを隠蔽したりしない。

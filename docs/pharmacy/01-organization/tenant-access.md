@@ -1,3 +1,15 @@
+---
+type: DomainModel
+title: テナント・アクセス管理
+description: 法人単位のテナント分離と4層権限モデル・直接操作権限による認可を定義する。
+status: stable
+sources:
+  - resource: vendor-auth.md
+    title: 共通認証・スコープ付きロール・権限管理（ベンダー・薬局共通基盤）
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # テナント・アクセス管理
 
 ## 基本方針

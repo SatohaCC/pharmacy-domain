@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 共通認証・スコープ付きロール・権限管理（ベンダー・薬局共通基盤）
+description: ベンダー・薬局共通の認証基盤とスコープ付きロール・権限管理を定義する。
+status: stable
+sources:
+  - resource: organization-contracts.md
+    title: 用語・履歴と領域間の受け渡し
+---
+
 # 共通認証・スコープ付きロール・権限管理（ベンダー・薬局共通基盤）
 
 ## 基本方針とドメイン境界（案 B）

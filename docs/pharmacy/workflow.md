@@ -1,3 +1,17 @@
+---
+type: Workflow
+title: レセコン入力からフォローアップまで（全体業務フロー）
+description: レセコン入力から調剤・服薬指導・薬歴確定・フォローアップまでの全体業務フローと法定ゲートを定義する。
+status: draft
+sources:
+  - resource: 03-patient-coverage/patient.md
+    title: 患者
+  - resource: 04-prescription-dispensing/prescription.md
+    title: 処方箋
+  - resource: 05-pharmaceutical-care/medication-history.md
+    title: 薬歴記載
+---
+
 # レセコン入力からフォローアップまで（全体業務フロー）
 
 レセコン・電子薬歴の一体型クラウドシステムにおける一連の業務フローと法定ゲートを定義する。「レセコン機能」「薬歴機能」は同一システム内の業務機能の区分を表し、内部では患者・受付・処方情報を直接共有する（NSIPSは外部連携時に用いる）。
