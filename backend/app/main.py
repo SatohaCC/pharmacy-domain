@@ -27,6 +27,9 @@ from app.application.medication_history.service import MedicationHistoryService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
 from app.application.staff.fte_service import StaffFteService
+from app.application.staff.professional_development_service import (
+    StaffProfessionalDevelopmentService,
+)
 from app.application.staff.qualification_service import StaffQualificationsService
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.staff.schedule_service import StaffScheduleService
@@ -109,7 +112,16 @@ from app.presentation.routes.staff_appointments import (
 )
 from app.presentation.routes.staff_attendance import router as staff_attendance_router
 from app.presentation.routes.staff_fte import router as staff_fte_router
+from app.presentation.routes.staff_qualifications import (
+    me_prof_dev_router as me_staff_professional_development_router,
+)
+from app.presentation.routes.staff_qualifications import (
+    prof_dev_router as staff_professional_development_router,
+)
 from app.presentation.routes.staff_qualifications import router as staff_qualifications_router
+from app.presentation.routes.staff_qualifications import (
+    vendor_prof_dev_router as vendor_staff_professional_development_router,
+)
 from app.presentation.routes.staff_qualifications import (
     vendor_router as vendor_staff_qualifications_router,
 )
@@ -285,6 +297,11 @@ def create_app(
             application.state.staff_qualifications_service = StaffQualificationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
+            application.state.staff_professional_development_service = (
+                StaffProfessionalDevelopmentService(
+                    lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+                )
+            )
             application.state.medication_history_service = MedicationHistoryService(
                 lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine), clock, id_generator
             )
@@ -390,6 +407,9 @@ def create_app(
     application.include_router(vendor_staff_relations_router)
     application.include_router(staff_qualifications_router)
     application.include_router(vendor_staff_qualifications_router)
+    application.include_router(staff_professional_development_router)
+    application.include_router(me_staff_professional_development_router)
+    application.include_router(vendor_staff_professional_development_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
     application.include_router(vendor_staff_appointments_router)

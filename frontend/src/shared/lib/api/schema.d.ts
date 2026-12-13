@@ -3596,6 +3596,136 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/me/professional-development": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          category?: "certification_renewal" | "training" | "community_activity" | null;
+          recorded_as_of?: string | null;
+          verification_status?: "unverified" | "verified" | "rejected" | null;
+          verified_only?: boolean;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["ProfessionalDevelopmentView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/me/professional-development/{record_id}": {
+    put: {
+      parameters: {
+        path: {
+          record_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/settings/corporation": {
     get: {
       responses: {
@@ -4393,6 +4523,192 @@ export interface paths {
         422: {
           content: {
             "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/professional-development": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          category?: "certification_renewal" | "training" | "community_activity" | null;
+          recorded_as_of?: string | null;
+          verification_status?: "unverified" | "verified" | "rejected" | null;
+          verified_only?: boolean;
+        };
+        path: {
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["ProfessionalDevelopmentView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/professional-development/{record_id}": {
+    put: {
+      parameters: {
+        path: {
+          record_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/staff/{staff_id}/professional-development/{record_id}/verify": {
+    post: {
+      parameters: {
+        path: {
+          record_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["VerifyProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
           };
         };
       };
@@ -6659,6 +6975,148 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          category?: "certification_renewal" | "training" | "community_activity" | null;
+          recorded_as_of?: string | null;
+          verification_status?: "unverified" | "verified" | "rejected" | null;
+          verified_only?: boolean;
+        };
+        path: {
+          corporation_id: string;
+          staff_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["ProfessionalDevelopmentView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development/{record_id}/verify": {
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+          record_id: string;
+          staff_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["VerifyProfessionalDevelopmentRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ProfessionalDevelopmentView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/qualifications": {
     get: {
       parameters: {
@@ -8161,6 +8619,34 @@ export interface components {
       website_confirmed: boolean;
     };
     PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
+    ProfessionalDevelopmentRequest: {
+      category: "certification_renewal" | "training" | "community_activity";
+      evaluation_framework: string;
+      evidence_reference?: string | null;
+      occurred_on: string;
+      organizer: string;
+      title: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
+    ProfessionalDevelopmentView: {
+      category: "certification_renewal" | "training" | "community_activity";
+      evaluation_framework: string;
+      evidence_reference: string | null;
+      id: string;
+      occurred_on: string;
+      organizer: string;
+      recorded_at: string;
+      recorded_by: string | null;
+      staff_id: string;
+      title: string;
+      valid_from: string;
+      valid_to: string | null;
+      verification_note: string | null;
+      verification_status: "unverified" | "verified" | "rejected";
+      verified_at: string | null;
+      verified_by: string | null;
+    };
     QualificationRequest: {
       experience_years: number | string;
       identifier: string;
@@ -8888,6 +9374,10 @@ export interface components {
       store_ids: Array<string>;
       user_id: string;
       valid_until: string | null;
+    };
+    VerifyProfessionalDevelopmentRequest: {
+      verification_note?: string | null;
+      verification_status: "verified" | "rejected";
     };
     WeeklyOpeningHoursData: {
       intervals: Array<components["schemas"]["OpeningIntervalData-Output"]>;

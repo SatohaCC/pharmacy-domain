@@ -144,6 +144,14 @@ sources:
 | 資格区分 | `QualificationKind` | Primitive | `staff/qualifications.py` | 資格を分類する名称。 | — |
 | 資格登録番号 | `QualificationIdentifier` | Primitive | `staff/qualifications.py` | 資格の登録番号等を表す。 | — |
 | スタッフ資格 | `StaffQualification` | Entity | `staff/qualifications.py` | 時点照会に使う資格の一つの改訂。 | — |
+| 自己研鑽区分 | `DevelopmentCategory` | VO | `staff/professional_development.py` | 認定資格更新・研修・地域活動実績の種別を区別する。 | — |
+| 実績確認状態 | `VerificationStatus` | VO | `staff/professional_development.py` | 資格更新・研修・地域活動実績の根拠確認状態（未確認・確認済み・差戻し）。 | 根拠未確認は集計対象外 |
+| 自己研鑽名称 | `DevelopmentTitle` | Primitive | `staff/professional_development.py` | 研修名・認定資格名・地域活動名。 | — |
+| 主催者・認定機関 | `OrganizerName` | Primitive | `staff/professional_development.py` | 主催者または認定機関の名称。 | — |
+| 評価制度区分 | `EvaluationFramework` | Primitive | `staff/professional_development.py` | 実績を利用する評価制度名。 | — |
+| 実績証憑情報 | `EvidenceReference` | Primitive | `staff/professional_development.py` | 証憑番号・保管場所・URL などの根拠情報。 | — |
+| 実績確認メモ | `VerificationNote` | Primitive | `staff/professional_development.py` | 確認または差戻し時の補足メモ。 | — |
+| 資格更新・研修・地域活動実績 | `ProfessionalDevelopmentRecord` | Entity | `staff/professional_development.py` | 資格更新・研修・地域活動実績の一つの改訂と根拠確認状態を保持する。 | 証憑未登録では確認済みにできない |
 | 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
 | 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
 | 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの就任対象範囲。 | — |

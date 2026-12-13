@@ -2,7 +2,7 @@
 type: UseCase
 title: 資格更新・研修・地域活動の実績を記録する
 description: 資格更新・研修・地域活動の実績を記録するための操作と受入条件を定める。
-status: draft
+status: stable
 sources:
   - resource: ../../staff.md
     title: 関連する組織仕様

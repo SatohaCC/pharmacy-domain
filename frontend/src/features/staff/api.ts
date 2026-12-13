@@ -1246,3 +1246,153 @@ export function calculateStoreFte(storeId: string, body: components["schemas"]["
     parse: (data) => parseZodResponse(staffFteResultSchema, data),
   });
 }
+
+export const professionalDevelopmentRecordSchema = z.object({
+  id: z.string(),
+  staff_id: z.string(),
+  category: z.enum(["certification_renewal", "training", "community_activity"]),
+  title: z.string(),
+  organizer: z.string(),
+  occurred_on: z.string(),
+  valid_from: z.string(),
+  valid_to: z.string().nullable(),
+  evaluation_framework: z.string(),
+  evidence_reference: z.string().nullable(),
+  verification_status: z.enum(["unverified", "verified", "rejected"]),
+  verified_by: z.string().nullable(),
+  verified_at: z.string().nullable(),
+  verification_note: z.string().nullable(),
+  recorded_at: z.string(),
+  recorded_by: z.string().nullable(),
+});
+export type ProfessionalDevelopmentRecord = z.infer<typeof professionalDevelopmentRecordSchema>;
+
+export type ProfessionalDevelopmentFilters = {
+  category?: "certification_renewal" | "training" | "community_activity";
+  verification_status?: "unverified" | "verified" | "rejected";
+  as_of?: string;
+  verified_only?: boolean;
+};
+
+/** スタッフの資格更新・研修・地域活動実績一覧を取得する。 */
+export function fetchStaffProfessionalDevelopment(
+  staffId: string,
+  filters: ProfessionalDevelopmentFilters = {},
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/professional-development", {
+    method: "get",
+    params: { staff_id: staffId },
+    query: filters,
+    signal,
+    parse: (data) => parseZodResponse(z.array(professionalDevelopmentRecordSchema), data),
+  });
+}
+
+/** スタッフの資格更新・研修・地域活動実績を登録する。 */
+export function registerStaffProfessionalDevelopment(
+  staffId: string,
+  body: components["schemas"]["ProfessionalDevelopmentRequest"],
+) {
+  return authApiRequest("/api/tenant/staff/{staff_id}/professional-development", {
+    method: "post",
+    params: { staff_id: staffId },
+    body,
+    parse: (data) => parseZodResponse(professionalDevelopmentRecordSchema, data),
+  });
+}
+
+/** 管理者がスタッフの資格更新・研修・地域活動実績の根拠確認状態を更新する。 */
+export function verifyStaffProfessionalDevelopment(
+  staffId: string,
+  recordId: string,
+  body: components["schemas"]["VerifyProfessionalDevelopmentRequest"],
+) {
+  return authApiRequest(
+    "/api/tenant/staff/{staff_id}/professional-development/{record_id}/verify",
+    {
+      method: "post",
+      params: { staff_id: staffId, record_id: recordId },
+      body,
+      parse: (data) => parseZodResponse(professionalDevelopmentRecordSchema, data),
+    },
+  );
+}
+
+/** アカウント本人の資格更新・研修・地域活動実績一覧を取得する。 */
+export function fetchMyProfessionalDevelopment(
+  filters: ProfessionalDevelopmentFilters = {},
+  signal?: AbortSignal,
+) {
+  return authApiRequest("/api/tenant/me/professional-development", {
+    method: "get",
+    query: filters,
+    signal,
+    parse: (data) => parseZodResponse(z.array(professionalDevelopmentRecordSchema), data),
+  });
+}
+
+/** アカウント本人が自身の資格更新・研修・地域活動実績を登録する。 */
+export function registerMyProfessionalDevelopment(
+  body: components["schemas"]["ProfessionalDevelopmentRequest"],
+) {
+  return authApiRequest("/api/tenant/me/professional-development", {
+    method: "post",
+    body,
+    parse: (data) => parseZodResponse(professionalDevelopmentRecordSchema, data),
+  });
+}
+
+/** ベンダーが対象法人のスタッフ実績一覧を取得する。 */
+export function fetchVendorStaffProfessionalDevelopment(
+  corporationId: string,
+  staffId: string,
+  filters: ProfessionalDevelopmentFilters = {},
+  signal?: AbortSignal,
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development",
+    {
+      method: "get",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      query: filters,
+      signal,
+      parse: (data) => parseZodResponse(z.array(professionalDevelopmentRecordSchema), data),
+    },
+  );
+}
+
+/** ベンダーが対象法人のスタッフ実績を登録する。 */
+export function registerVendorStaffProfessionalDevelopment(
+  corporationId: string,
+  staffId: string,
+  body: components["schemas"]["ProfessionalDevelopmentRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development",
+    {
+      method: "post",
+      params: { corporation_id: corporationId, staff_id: staffId },
+      body,
+      parse: (data) => parseZodResponse(professionalDevelopmentRecordSchema, data),
+    },
+  );
+}
+
+/** ベンダーが対象法人のスタッフ実績の根拠確認状態を更新する。 */
+export function verifyVendorStaffProfessionalDevelopment(
+  corporationId: string,
+  staffId: string,
+  recordId: string,
+  body: components["schemas"]["VerifyProfessionalDevelopmentRequest"],
+) {
+  return authApiRequest(
+    "/api/vendor/corporations/{corporation_id}/staff/{staff_id}/professional-development/{record_id}/verify",
+    {
+      method: "post",
+      params: { corporation_id: corporationId, staff_id: staffId, record_id: recordId },
+      body,
+      parse: (data) => parseZodResponse(professionalDevelopmentRecordSchema, data),
+    },
+  );
+}

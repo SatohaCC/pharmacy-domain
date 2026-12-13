@@ -40,6 +40,9 @@ from app.infrastructure.persistence.staff_appointment_repository import (
 from app.infrastructure.persistence.staff_attendance_repository import (
     SqlAlchemyStaffAttendanceRepository,
 )
+from app.infrastructure.persistence.staff_professional_development_repository import (
+    SqlAlchemyStaffProfessionalDevelopmentRepository,
+)
 from app.infrastructure.persistence.staff_qualification_repository import (
     SqlAlchemyStaffQualificationsRepository,
 )
@@ -210,6 +213,15 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyStaffQualificationsRepository(self._connection, self._audit_context)
+
+    @property
+    def professional_development(self) -> SqlAlchemyStaffProfessionalDevelopmentRepository:
+        """同じ接続上の資格更新・研修・地域活動実績リポジトリ。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyStaffProfessionalDevelopmentRepository(
+            self._connection, self._audit_context
+        )
 
     @property
     def appointments(self) -> SqlAlchemyStaffAppointmentsRepository:

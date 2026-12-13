@@ -679,3 +679,153 @@ class StatutoryPostPort(Protocol):
         *,
         store_id: str | None = None,
     ) -> None: ...
+
+
+ProfessionalDevelopmentCategoryLiteral = Literal[
+    "certification_renewal", "training", "community_activity"
+]
+VerificationStatusLiteral = Literal["unverified", "verified", "rejected"]
+
+
+@dataclass(frozen=True, slots=True)
+class ProfessionalDevelopmentInput:
+    """資格更新・研修・地域活動実績の登録・訂正入力。"""
+
+    category: ProfessionalDevelopmentCategoryLiteral
+    title: str
+    organizer: str
+    occurred_on: date
+    valid_from: date
+    valid_to: date | None
+    evaluation_framework: str
+    evidence_reference: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class VerifyProfessionalDevelopmentInput:
+    """実績・資格更新の確認状態更新入力。"""
+
+    verification_status: Literal["verified", "rejected"]
+    verification_note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProfessionalDevelopmentView:
+    """資格更新・研修・地域活動実績の公開表現。"""
+
+    id: str
+    staff_id: str
+    category: ProfessionalDevelopmentCategoryLiteral
+    title: str
+    organizer: str
+    occurred_on: date
+    valid_from: date
+    valid_to: date | None
+    evaluation_framework: str
+    evidence_reference: str | None
+    verification_status: VerificationStatusLiteral
+    verified_by: str | None
+    verified_at: datetime | None
+    verification_note: str | None
+    recorded_at: datetime
+    recorded_by: str | None
+
+
+class StaffProfessionalDevelopmentPort(Protocol):
+    """スタッフの資格更新・研修・地域活動実績を管理する。"""
+
+    def list_records(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        *,
+        category: ProfessionalDevelopmentCategoryLiteral | None = None,
+        verification_status: VerificationStatusLiteral | None = None,
+        as_of: date | None = None,
+        verified_only: bool = False,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[ProfessionalDevelopmentView, ...]: ...
+
+    def list_my_records(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        *,
+        category: ProfessionalDevelopmentCategoryLiteral | None = None,
+        verification_status: VerificationStatusLiteral | None = None,
+        as_of: date | None = None,
+        verified_only: bool = False,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[ProfessionalDevelopmentView, ...]: ...
+
+    def register(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        data: ProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def register_my_record(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        data: ProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def correct(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        record_id: str,
+        data: ProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def correct_my_record(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        record_id: str,
+        data: ProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def verify(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        staff_id: str,
+        record_id: str,
+        data: VerifyProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def list_vendor_records(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        *,
+        category: ProfessionalDevelopmentCategoryLiteral | None = None,
+        verification_status: VerificationStatusLiteral | None = None,
+        as_of: date | None = None,
+        verified_only: bool = False,
+        recorded_as_of: datetime | None = None,
+    ) -> tuple[ProfessionalDevelopmentView, ...]: ...
+
+    def register_vendor_record(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        data: ProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
+
+    def verify_vendor_record(
+        self,
+        actor_id: str,
+        corporation_id: str,
+        staff_id: str,
+        record_id: str,
+        data: VerifyProfessionalDevelopmentInput,
+    ) -> ProfessionalDevelopmentView: ...
