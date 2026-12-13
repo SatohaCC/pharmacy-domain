@@ -17,10 +17,14 @@ import {
   type AuditAnomalyType,
   type AuditOperationType,
   createAuditReview,
+  type DelegatedSupportOperation,
   fetchComprehensiveAuditLogs,
+  fetchDelegatedSupportSessions,
   fetchSuspiciousAccessReport,
   fetchTenantStoresLanding,
+  requestDelegatedSupportSession,
 } from "./api";
+import { DelegatedSupportSessionCard } from "./DelegatedSupportSessionCard";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantWorkShell } from "./TenantWorkShell";
@@ -49,6 +53,17 @@ const ANOMALY_LABELS: Record<AuditAnomalyType, string> = {
 function todayIsoDate(): string {
   return formatBusinessDateInTokyo();
 }
+
+function toLocalDatetimeInputValue(time: number): string {
+  const local = new Date(time - new Date().getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+const DELEGATED_OPERATION_LABELS: Array<{ value: DelegatedSupportOperation; label: string }> = [
+  { value: "read", label: "閲覧（read）" },
+  { value: "search", label: "検索（search）" },
+  { value: "maintenance", label: "保守（maintenance）" },
+];
 
 function formatJstDatetime(iso: string): string {
   const d = new Date(iso);
@@ -81,6 +96,22 @@ export function TenantAuditContainer() {
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+  const [vendorUserId, setVendorUserId] = useState("");
+  const [supportReason, setSupportReason] = useState("");
+  const [supportOperations, setSupportOperations] = useState<DelegatedSupportOperation[]>([
+    "read",
+    "search",
+  ]);
+  const [supportValidFrom, setSupportValidFrom] = useState(() =>
+    toLocalDatetimeInputValue(Date.now()),
+  );
+  const [supportValidTo, setSupportValidTo] = useState(() =>
+    toLocalDatetimeInputValue(Date.now() + 2 * 60 * 60 * 1_000),
+  );
+  const [supportStoreId, setSupportStoreId] = useState("");
+  const [supportSubmitting, setSupportSubmitting] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportSuccess, setSupportSuccess] = useState<string | null>(null);
 
   const requiresTenantLogin =
     session.isAuthError ||
@@ -128,6 +159,13 @@ export function TenantAuditContainer() {
     retry: false,
   });
 
+  const sessionsQuery = useAppQuery({
+    queryKey: ["tenant", "audit", "delegated-support-sessions", user?.tenant_id ?? ""],
+    queryFn: ({ signal }) => fetchDelegatedSupportSessions(signal),
+    enabled: canQueryAudit,
+    retry: false,
+  });
+
   useEffect(() => {
     if (requiresTenantLogin) {
       clearAuthCache();
@@ -143,6 +181,51 @@ export function TenantAuditContainer() {
       await logout.mutateAsync();
     } finally {
       setIsLoggingOut(false);
+    }
+  }
+
+  function toggleSupportOperation(operation: DelegatedSupportOperation) {
+    setSupportOperations((current) =>
+      current.includes(operation)
+        ? current.filter((item) => item !== operation)
+        : [...current, operation],
+    );
+  }
+
+  async function handleSubmitSupportSession(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSupportError(null);
+    setSupportSuccess(null);
+    if (!vendorUserId.trim()) {
+      setSupportError("保守代行者ユーザーIDを入力してください。");
+      return;
+    }
+    if (!supportReason.trim()) {
+      setSupportError("作業理由を入力してください。");
+      return;
+    }
+    if (supportOperations.length === 0) {
+      setSupportError("許可操作を1件以上選択してください。");
+      return;
+    }
+    setSupportSubmitting(true);
+    try {
+      await requestDelegatedSupportSession({
+        vendor_user_id: vendorUserId.trim(),
+        reason: supportReason.trim(),
+        allowed_operations: supportOperations,
+        valid_from: new Date(supportValidFrom).toISOString(),
+        valid_to: new Date(supportValidTo).toISOString(),
+        ...(supportStoreId.trim() ? { store_id: supportStoreId.trim() } : {}),
+      });
+      setSupportReason("");
+      setSupportStoreId("");
+      setSupportSuccess("保守代行セッションの発行要求を作成しました。");
+      await sessionsQuery.refetch();
+    } catch (error) {
+      setSupportError(error instanceof Error ? error.message : "発行要求の作成に失敗しました。");
+    } finally {
+      setSupportSubmitting(false);
     }
   }
 
@@ -330,6 +413,93 @@ export function TenantAuditContainer() {
           </section>
         </>
       )}
+
+      <section aria-labelledby="delegated-support-heading" {...stylex.props(s.profileCard)}>
+        <h2 id="delegated-support-heading">保守代行セッション</h2>
+        {landing?.admin_tier === "corporation_admin" && (
+          <form
+            aria-label="保守代行セッションの発行"
+            onSubmit={handleSubmitSupportSession}
+            {...stylex.props(s.section)}
+          >
+            {supportError && <Alert tone="error">{supportError}</Alert>}
+            {supportSuccess && <Alert tone="success">{supportSuccess}</Alert>}
+            <TextField
+              label="保守代行者ユーザーID"
+              value={vendorUserId}
+              onValueChange={setVendorUserId}
+              placeholder="ベンダーユーザーのID"
+              required
+            />
+            <Textarea
+              label="作業理由"
+              rows={2}
+              value={supportReason}
+              onValueChange={setSupportReason}
+              placeholder="障害調査のため表示確認を代行する"
+              required
+            />
+            <div {...stylex.props(s.badgeRow)}>
+              {DELEGATED_OPERATION_LABELS.map(({ value, label }) => (
+                <Checkbox
+                  key={value}
+                  label={label}
+                  checked={supportOperations.includes(value)}
+                  onCheckedChange={() => toggleSupportOperation(value)}
+                />
+              ))}
+            </div>
+            <div {...stylex.props(s.badgeRow)}>
+              <TextField
+                label="有効期間（開始）"
+                type="datetime-local"
+                value={supportValidFrom}
+                onValueChange={setSupportValidFrom}
+                required
+              />
+              <TextField
+                label="有効期間（終了）"
+                type="datetime-local"
+                value={supportValidTo}
+                onValueChange={setSupportValidTo}
+                required
+              />
+            </div>
+            <TextField
+              label="対象店舗ID（任意）"
+              value={supportStoreId}
+              onValueChange={setSupportStoreId}
+              placeholder="未指定の場合は法人全体"
+            />
+            <div>
+              <Button type="submit" disabled={supportSubmitting}>
+                {supportSubmitting ? "作成中…" : "発行要求を作成"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {sessionsQuery.isLoading && <Spinner label="保守代行セッションを読み込み中…" />}
+        {sessionsQuery.errorMessage && <Alert tone="error">{sessionsQuery.errorMessage}</Alert>}
+        {sessionsQuery.data && sessionsQuery.data.length === 0 && (
+          <p>保守代行セッションはありません。</p>
+        )}
+        {sessionsQuery.data && sessionsQuery.data.length > 0 && (
+          <ul {...stylex.props(s.list)}>
+            {sessionsQuery.data.map((session) => (
+              <li key={session.id} {...stylex.props(s.card)}>
+                <DelegatedSupportSessionCard
+                  session={session}
+                  canManage={landing?.admin_tier === "corporation_admin"}
+                  onChanged={async () => {
+                    await sessionsQuery.refetch();
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby="comprehensive-logs-heading" {...stylex.props(s.profileCard)}>
         <h2 id="comprehensive-logs-heading">包括的監査ログ</h2>

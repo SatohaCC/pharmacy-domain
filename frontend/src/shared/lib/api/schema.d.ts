@@ -3003,6 +3003,297 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/access/delegated-support-sessions": {
+    get: {
+      parameters: {
+        query: {
+          limit?: number;
+          status?: components["schemas"]["DelegatedSupportStatusLiteral"] | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["DelegatedSupportSessionView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateDelegatedSupportSessionRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportSessionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/delegated-support-sessions/{session_id}/approve": {
+    post: {
+      parameters: {
+        path: {
+          session_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportSessionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/delegated-support-sessions/{session_id}/authorize-use": {
+    post: {
+      parameters: {
+        path: {
+          session_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AuthorizeDelegatedSupportUseRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportAuthorizationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/delegated-support-sessions/{session_id}/end": {
+    post: {
+      parameters: {
+        path: {
+          session_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportSessionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/delegated-support-sessions/{session_id}/revoke": {
+    post: {
+      parameters: {
+        path: {
+          session_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportSessionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/access/delegated-support-sessions/{session_id}/start": {
+    post: {
+      parameters: {
+        path: {
+          session_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportSessionView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/access/job-titles": {
     get: {
       responses: {
@@ -5581,6 +5872,94 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/corporations/{corporation_id}/access/delegated-support-sessions": {
+    get: {
+      parameters: {
+        path: {
+          corporation_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["DelegatedSupportSessionView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/corporations/{corporation_id}/access/delegated-support-sessions/{session_id}/authorize-use": {
+    post: {
+      parameters: {
+        path: {
+          corporation_id: string;
+          session_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AuthorizeDelegatedSupportUseRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DelegatedSupportAuthorizationView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/corporations/{corporation_id}/access/job-titles": {
     get: {
       parameters: {
@@ -7235,6 +7614,10 @@ export interface components {
       scope_type?: "vendor" | "tenant";
       tenant_id?: string | null;
     };
+    AuthorizeDelegatedSupportUseRequest: {
+      operation: components["schemas"]["DelegatedSupportOperationLiteral"];
+      store_id?: string | null;
+    };
     AuthSessionResponse: {
       access_token_expires_in_seconds: number;
       refresh_token_expires_in_seconds: number;
@@ -7449,6 +7832,14 @@ export interface components {
       period_to: string;
       summary_note: string;
     };
+    CreateDelegatedSupportSessionRequest: {
+      allowed_operations: Array<components["schemas"]["DelegatedSupportOperationLiteral"]>;
+      reason: string;
+      store_id?: string | null;
+      valid_from: string;
+      valid_to: string;
+      vendor_user_id: string;
+    };
     CreateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       name: string;
@@ -7461,6 +7852,37 @@ export interface components {
       valid_until?: string | null;
     };
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
+    DelegatedSupportAuthorizationView: {
+      allowed: boolean;
+      session_id: string;
+      status: components["schemas"]["DelegatedSupportStatusLiteral"];
+      valid_from: string;
+      valid_to: string;
+    };
+    DelegatedSupportOperationLiteral: "read" | "search" | "maintenance";
+    DelegatedSupportSessionView: {
+      allowed_operations: Array<components["schemas"]["DelegatedSupportOperationLiteral"]>;
+      approved_at: string | null;
+      approved_by: string | null;
+      ended_at: string | null;
+      ended_by: string | null;
+      id: string;
+      reason: string;
+      requested_at: string;
+      requested_by: string;
+      revoked_at: string | null;
+      revoked_by: string | null;
+      started_at: string | null;
+      status: components["schemas"]["DelegatedSupportStatusLiteral"];
+      store_id: string | null;
+      store_name: string | null;
+      tenant_id: string;
+      valid_from: string;
+      valid_to: string;
+      vendor_display_name: string | null;
+      vendor_user_id: string;
+    };
+    DelegatedSupportStatusLiteral: "requested" | "approved" | "active" | "ended" | "revoked";
     DesignationAuditRequest: {
       evidence?: string | null;
     };

@@ -11,14 +11,16 @@ from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import (
     AuditLog,
     AuditReviewRecord,
+    DelegatedSupportSession,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
     StoreAdminGrant,
 )
-from app.domain.tenant_access.identifiers import JobTitleId
+from app.domain.tenant_access.identifiers import DelegatedSupportSessionId, JobTitleId
 from app.domain.tenant_access.value_objects import (
     AuditOperationType,
+    DelegatedSupportStatus,
     JobTitleName,
     StoreBusinessState,
     StoreSystemInputState,
@@ -185,3 +187,16 @@ class TenantAccessRepository(Protocol):
     def is_active_security_officer(
         self, tenant_id: TenantId, user_id: UserId, at: AwareDatetime
     ) -> bool: ...
+
+    def add_delegated_support_session(self, session: DelegatedSupportSession) -> None: ...
+    def get_delegated_support_session(
+        self, tenant_id: TenantId, session_id: DelegatedSupportSessionId
+    ) -> DelegatedSupportSession | None: ...
+    def save_delegated_support_session(self, session: DelegatedSupportSession) -> None: ...
+    def list_delegated_support_sessions(
+        self,
+        tenant_id: TenantId,
+        *,
+        status: DelegatedSupportStatus | None = None,
+        limit: int = 100,
+    ) -> tuple[DelegatedSupportSession, ...]: ...

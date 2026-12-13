@@ -55,6 +55,8 @@ type AuditPermissionLiteral = Literal[
     "corporation_viewer",
     "store_admin",
 ]
+type DelegatedSupportStatusLiteral = Literal["requested", "approved", "active", "ended", "revoked"]
+type DelegatedSupportOperationLiteral = Literal["read", "search", "maintenance"]
 type StoreBusinessStatusLiteral = Literal[
     "preparing",
     "preparation_cancelled",
@@ -411,6 +413,42 @@ class TenantAccessPort(Protocol):
         self, actor_id: str, tenant_id: str, input_data: CreateAuditReviewInput
     ) -> AuditReviewRecordView: ...
 
+    def request_delegated_support_session(
+        self, actor_id: str, tenant_id: str, input_data: CreateDelegatedSupportSessionInput
+    ) -> DelegatedSupportSessionView: ...
+
+    def list_delegated_support_sessions(
+        self, actor_id: str, tenant_id: str, query: ListDelegatedSupportSessionsQuery
+    ) -> tuple[DelegatedSupportSessionView, ...]: ...
+
+    def list_own_delegated_support_sessions(
+        self, actor_id: str, corporation_id: str
+    ) -> tuple[DelegatedSupportSessionView, ...]: ...
+
+    def approve_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView: ...
+
+    def start_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView: ...
+
+    def end_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView: ...
+
+    def revoke_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView: ...
+
+    def authorize_delegated_support_use(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        session_id: str,
+        input_data: AuthorizeDelegatedSupportUseInput,
+    ) -> DelegatedSupportAuthorizationView: ...
+
     def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView: ...
 
     def set_store_closed_view_option(
@@ -531,3 +569,68 @@ class SuspiciousAccessReportView:
     items: tuple[SuspiciousAccessItemView, ...]
     reviews: tuple[AuditReviewRecordView, ...]
     can_record_review: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CreateDelegatedSupportSessionInput:
+    """保守代行セッションの発行要求入力契約。"""
+
+    vendor_user_id: str
+    reason: str
+    allowed_operations: tuple[DelegatedSupportOperationLiteral, ...]
+    valid_from: datetime
+    valid_to: datetime
+    store_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DelegatedSupportSessionView:
+    """保守代行セッションの公開表現。"""
+
+    id: str
+    tenant_id: str
+    vendor_user_id: str
+    vendor_display_name: str | None
+    requested_by: str
+    reason: str
+    allowed_operations: tuple[DelegatedSupportOperationLiteral, ...]
+    store_id: str | None
+    store_name: str | None
+    status: DelegatedSupportStatusLiteral
+    valid_from: datetime
+    valid_to: datetime
+    requested_at: datetime
+    approved_by: str | None
+    approved_at: datetime | None
+    started_at: datetime | None
+    ended_at: datetime | None
+    ended_by: str | None
+    revoked_at: datetime | None
+    revoked_by: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListDelegatedSupportSessionsQuery:
+    """保守代行セッション一覧の照会条件。"""
+
+    status: DelegatedSupportStatusLiteral | None = None
+    limit: int = 100
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizeDelegatedSupportUseInput:
+    """保守代行セッションを利用した操作実行の検証入力契約。"""
+
+    operation: DelegatedSupportOperationLiteral
+    store_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DelegatedSupportAuthorizationView:
+    """保守代行セッション利用可否の判定結果。"""
+
+    session_id: str
+    allowed: bool
+    status: DelegatedSupportStatusLiteral
+    valid_from: datetime
+    valid_to: datetime

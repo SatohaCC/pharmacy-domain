@@ -58,6 +58,24 @@ class AuditOutcome(StrEnum):
     FAILURE = "failure"
 
 
+class DelegatedSupportStatus(StrEnum):
+    """保守代行セッションの状態（承認・開始・終了・取消の遷移を表す）。"""
+
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    ACTIVE = "active"
+    ENDED = "ended"
+    REVOKED = "revoked"
+
+
+class DelegatedSupportOperation(StrEnum):
+    """保守代行セッションで許可できる操作種別（対象範囲内の操作のみ）。"""
+
+    READ = "read"
+    SEARCH = "search"
+    MAINTENANCE = "maintenance"
+
+
 class AuditAnomalyType(StrEnum):
     """不審アクセス検知の異常分類。"""
 

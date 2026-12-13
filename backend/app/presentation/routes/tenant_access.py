@@ -1,6 +1,6 @@
 """法人職種・管理者区分・直接操作権限・監査記録 API ルーター。"""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -13,14 +13,21 @@ from app.application.tenant_access.contracts import (
     ApplyJobTitleDefaultsResult,
     AuditOperationTypeLiteral,
     AuditReviewRecordView,
+    AuthorizeDelegatedSupportUseInput,
     ComprehensiveAuditLogView,
     CorporationRoleLiteral,
     CreateAuditReviewInput,
+    CreateDelegatedSupportSessionInput,
     CreateJobTitleInput,
+    DelegatedSupportAuthorizationView,
+    DelegatedSupportOperationLiteral,
+    DelegatedSupportSessionView,
+    DelegatedSupportStatusLiteral,
     DirectPermissionSpec,
     JobTitleDefaultOperationLiteral,
     JobTitleView,
     ListComprehensiveAuditLogsQuery,
+    ListDelegatedSupportSessionsQuery,
     ListPermissionAuditLogsQuery,
     PermissionAuditLogView,
     PermissionTargetScopeLiteral,
@@ -50,6 +57,28 @@ class CreateAuditReviewRequest(BaseModel):
     period_from: date
     period_to: date
     summary_note: str = Field(min_length=1, max_length=2000)
+
+
+class CreateDelegatedSupportSessionRequest(BaseModel):
+    """保守代行セッションの発行要求リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vendor_user_id: str
+    reason: str = Field(min_length=1, max_length=500)
+    allowed_operations: list[DelegatedSupportOperationLiteral] = Field(min_length=1)
+    valid_from: datetime
+    valid_to: datetime
+    store_id: str | None = None
+
+
+class AuthorizeDelegatedSupportUseRequest(BaseModel):
+    """保守代行セッションを利用した操作実行の検証リクエスト。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: DelegatedSupportOperationLiteral
+    store_id: str | None = None
 
 
 class SetClosedViewOptionRequest(BaseModel):
@@ -428,6 +457,112 @@ def create_audit_review(
     )
 
 
+@router.post(
+    "/delegated-support-sessions",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def request_delegated_support_session(
+    body: CreateDelegatedSupportSessionRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> DelegatedSupportSessionView:
+    """法人管理者が保守代行セッションの発行要求を作成する（承認待ち状態）。"""
+    return service.request_delegated_support_session(
+        actor.user_id,
+        _tenant(actor),
+        CreateDelegatedSupportSessionInput(
+            vendor_user_id=body.vendor_user_id,
+            reason=body.reason,
+            allowed_operations=tuple(body.allowed_operations),
+            valid_from=body.valid_from,
+            valid_to=body.valid_to,
+            store_id=body.store_id,
+        ),
+    )
+
+
+@router.get("/delegated-support-sessions")
+def list_delegated_support_sessions(
+    actor: _TenantUser,
+    service: _Service,
+    status: DelegatedSupportStatusLiteral | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> tuple[DelegatedSupportSessionView, ...]:
+    """自法人の保守代行セッション一覧を照会する。"""
+    return service.list_delegated_support_sessions(
+        actor.user_id,
+        _tenant(actor),
+        ListDelegatedSupportSessionsQuery(status=status, limit=limit),
+    )
+
+
+@router.post(
+    "/delegated-support-sessions/{session_id}/approve",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def approve_delegated_support_session(
+    session_id: str, actor: _TenantUser, service: _Service
+) -> DelegatedSupportSessionView:
+    """法人管理者が保守代行セッションの発行要求を承認する。"""
+    return service.approve_delegated_support_session(actor.user_id, _tenant(actor), session_id)
+
+
+@router.post(
+    "/delegated-support-sessions/{session_id}/start",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def start_delegated_support_session(
+    session_id: str, actor: _TenantUser, service: _Service
+) -> DelegatedSupportSessionView:
+    """法人管理者が承認済みの保守代行セッションを開始する。"""
+    return service.start_delegated_support_session(actor.user_id, _tenant(actor), session_id)
+
+
+@router.post(
+    "/delegated-support-sessions/{session_id}/end",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def end_delegated_support_session(
+    session_id: str, actor: _TenantUser, service: _Service
+) -> DelegatedSupportSessionView:
+    """法人管理者が実行中の保守代行セッションを終了する。"""
+    return service.end_delegated_support_session(actor.user_id, _tenant(actor), session_id)
+
+
+@router.post(
+    "/delegated-support-sessions/{session_id}/revoke",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def revoke_delegated_support_session(
+    session_id: str, actor: _TenantUser, service: _Service
+) -> DelegatedSupportSessionView:
+    """法人管理者が保守代行セッションを取り消す。"""
+    return service.revoke_delegated_support_session(actor.user_id, _tenant(actor), session_id)
+
+
+@router.post(
+    "/delegated-support-sessions/{session_id}/authorize-use",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def authorize_delegated_support_use(
+    session_id: str,
+    body: AuthorizeDelegatedSupportUseRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> DelegatedSupportAuthorizationView:
+    """保守代行セッションを利用した操作実行の可否を検証し、結果を監査記録する。"""
+    return service.authorize_delegated_support_use(
+        actor.user_id,
+        _tenant(actor),
+        session_id,
+        AuthorizeDelegatedSupportUseInput(
+            operation=body.operation,
+            store_id=body.store_id,
+        ),
+    )
+
+
 vendor_router = APIRouter(
     prefix="/api/stores",
     tags=["stores"],
@@ -592,6 +727,37 @@ def set_vendor_account_job_title(
     """ベンダーが対象法人アカウントの職種紐付けを更新する。"""
     return service.set_vendor_account_job_title(
         actor.user_id, corporation_id, user_id, body.job_title_id
+    )
+
+
+@vendor_access_router.get("/delegated-support-sessions")
+def list_vendor_delegated_support_sessions(
+    corporation_id: str, actor: _VendorUser, service: _Service
+) -> tuple[DelegatedSupportSessionView, ...]:
+    """ベンダーユーザーが対象法人の自身の保守代行セッション一覧を照会する。"""
+    return service.list_own_delegated_support_sessions(actor.user_id, corporation_id)
+
+
+@vendor_access_router.post(
+    "/delegated-support-sessions/{session_id}/authorize-use",
+    dependencies=[Depends(verify_csrf_origin)],
+)
+def authorize_vendor_delegated_support_use(
+    corporation_id: str,
+    session_id: str,
+    body: AuthorizeDelegatedSupportUseRequest,
+    actor: _VendorUser,
+    service: _Service,
+) -> DelegatedSupportAuthorizationView:
+    """保守代行者が自身の保守代行セッションの利用可否を確認し、結果を監査記録する。"""
+    return service.authorize_delegated_support_use(
+        actor.user_id,
+        corporation_id,
+        session_id,
+        AuthorizeDelegatedSupportUseInput(
+            operation=body.operation,
+            store_id=body.store_id,
+        ),
     )
 
 

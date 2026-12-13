@@ -27,16 +27,23 @@ from app.application.tenant_access.contracts import (
     AuditOutcomeLiteral,
     AuditPermissionLiteral,
     AuditReviewRecordView,
+    AuthorizeDelegatedSupportUseInput,
     ComprehensiveAuditLogView,
     CorporationRoleLiteral,
     CreateAuditReviewInput,
+    CreateDelegatedSupportSessionInput,
     CreateJobTitleInput,
+    DelegatedSupportAuthorizationView,
+    DelegatedSupportOperationLiteral,
+    DelegatedSupportSessionView,
+    DelegatedSupportStatusLiteral,
     DirectPermissionSpec,
     DirectPermissionView,
     JobTitleDefaultOperationLiteral,
     JobTitleView,
     LandingEmptyStateKind,
     ListComprehensiveAuditLogsQuery,
+    ListDelegatedSupportSessionsQuery,
     ListPermissionAuditLogsQuery,
     ManagedStoreSummary,
     PermissionAuditLogView,
@@ -74,6 +81,7 @@ from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
     AuditLog,
     AuditReviewRecord,
+    DelegatedSupportSession,
     JobTitle,
     OperationPermission,
     PermissionAuditLog,
@@ -82,7 +90,9 @@ from app.domain.tenant_access.entities import (
     normalize_permission_conditions,
 )
 from app.domain.tenant_access.identifiers import (
+    AuditLogId,
     AuditReviewRecordId,
+    DelegatedSupportSessionId,
     JobTitleId,
     OperationPermissionId,
     PermissionAuditLogId,
@@ -96,6 +106,8 @@ from app.domain.tenant_access.value_objects import (
     AuditAnomalyType,
     AuditOperationType,
     AuditOutcome,
+    DelegatedSupportOperation,
+    DelegatedSupportStatus,
     JobTitleName,
     PermissionTargetScope,
     StoreAccessMode,
@@ -583,6 +595,68 @@ def _staff_assignment_categories(
         ):
             result.setdefault(relation.store_id.value, []).append(relation.category.value)
     return result
+
+
+def _require_corporation_admin(ctx: _ActorContext) -> None:
+    """法人管理者のみ許可される操作の実行者を検証する。"""
+    if not ctx.is_corp_admin:
+        raise ApplicationAuthorizationError(
+            "この操作は法人管理者のみ実行できます。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+
+
+def _to_delegated_support_session_view(
+    session: DelegatedSupportSession,
+    vendor_names: Mapping[str, str],
+    store_names: Mapping[str, str],
+) -> DelegatedSupportSessionView:
+    """保守代行セッションのドメイン表現を公開表現へ変換する。"""
+    store_id = session.store_id.value if session.store_id is not None else None
+    return DelegatedSupportSessionView(
+        id=session.id.value,
+        tenant_id=session.tenant_id.value,
+        vendor_user_id=session.vendor_user_id.value,
+        vendor_display_name=vendor_names.get(session.vendor_user_id.value),
+        requested_by=session.requested_by.value,
+        reason=session.reason,
+        allowed_operations=tuple(
+            cast(DelegatedSupportOperationLiteral, operation.value)
+            for operation in session.allowed_operations
+        ),
+        store_id=store_id,
+        store_name=store_names.get(store_id) if store_id is not None else None,
+        status=cast(DelegatedSupportStatusLiteral, session.status.value),
+        valid_from=session.valid_from.value,
+        valid_to=session.valid_to.value,
+        requested_at=session.requested_at.value,
+        approved_by=session.approved_by.value if session.approved_by is not None else None,
+        approved_at=session.approved_at.value if session.approved_at is not None else None,
+        started_at=session.started_at.value if session.started_at is not None else None,
+        ended_at=session.ended_at.value if session.ended_at is not None else None,
+        ended_by=session.ended_by.value if session.ended_by is not None else None,
+        revoked_at=session.revoked_at.value if session.revoked_at is not None else None,
+        revoked_by=session.revoked_by.value if session.revoked_by is not None else None,
+    )
+
+
+def _parse_delegated_operations(
+    raw_operations: Sequence[str],
+) -> tuple[DelegatedSupportOperation, ...]:
+    """保守代行で許可する操作種別の入力値を検証して正規化する。"""
+    try:
+        parsed = tuple(DelegatedSupportOperation(raw) for raw in raw_operations)
+    except ValueError as exc:
+        raise ApplicationValidationError(
+            "保守代行で許可できる操作は read・search・maintenance のみです。",
+            code="INVALID_DELEGATED_SUPPORT_OPERATION",
+        ) from exc
+    if not parsed:
+        raise ApplicationValidationError(
+            "保守代行で許可する操作を 1 件以上指定してください。",
+            code="INVALID_DELEGATED_SUPPORT_OPERATION",
+        )
+    return parsed
 
 
 class TenantAccessService:
@@ -2191,6 +2265,385 @@ class TenantAccessService:
                 )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
+
+    def request_delegated_support_session(
+        self, actor_id: str, tenant_id: str, input_data: CreateDelegatedSupportSessionInput
+    ) -> DelegatedSupportSessionView:
+        """法人管理者が保守代行セッションの発行要求を作成する（承認待ち状態）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corporation_admin(ctx)
+                vendor_uid = UserId.parse(input_data.vendor_user_id)
+                vendor = uow.users.get_by_id(vendor_uid)
+                if (
+                    vendor is None
+                    or vendor.affiliation != AuthScope.vendor()
+                    or not vendor.is_active_at(now)
+                ):
+                    raise ApplicationValidationError(
+                        "保守代行者には有効なベンダーユーザーを指定してください。",
+                        code="INVALID_DELEGATED_SUPPORT_USER",
+                    )
+                operations = _parse_delegated_operations(input_data.allowed_operations)
+                store_id = (
+                    StoreId.parse(input_data.store_id) if input_data.store_id is not None else None
+                )
+                if store_id is not None and not uow.tenant_access.store_belongs_to_tenant(
+                    parsed_tenant, store_id
+                ):
+                    raise ApplicationValidationError(
+                        "対象店舗は自法人に所属している必要があります。",
+                        code="INVALID_DELEGATED_SUPPORT_SCOPE",
+                    )
+                valid_from = AwareDatetime(input_data.valid_from)
+                valid_to = AwareDatetime(input_data.valid_to)
+                if valid_to.value <= now.value:
+                    raise ApplicationValidationError(
+                        "保守代行セッションの有効期限は現在時刻より後に設定してください。",
+                        code="INVALID_DELEGATED_SUPPORT_PERIOD",
+                    )
+                for existing in uow.tenant_access.list_delegated_support_sessions(
+                    parsed_tenant, limit=100
+                ):
+                    if existing.vendor_user_id == vendor_uid and existing.status in (
+                        DelegatedSupportStatus.REQUESTED,
+                        DelegatedSupportStatus.APPROVED,
+                        DelegatedSupportStatus.ACTIVE,
+                    ):
+                        raise ApplicationConflictError(
+                            "この保守代行者には未完了の保守代行セッションが既にあります。",
+                            code="DELEGATED_SUPPORT_SESSION_CONFLICT",
+                        )
+                session = DelegatedSupportSession.request(
+                    session_id=DelegatedSupportSessionId(self._ids.new_id()),
+                    tenant_id=parsed_tenant,
+                    vendor_user_id=vendor_uid,
+                    requested_by=ctx.user.id,
+                    reason=input_data.reason,
+                    allowed_operations=operations,
+                    valid_from=valid_from,
+                    valid_to=valid_to,
+                    requested_at=now,
+                    store_id=store_id,
+                )
+                uow.tenant_access.add_delegated_support_session(session)
+                self._record_delegated_support_audit(
+                    uow,
+                    session=session,
+                    actor_id=ctx.user.id,
+                    action="request",
+                    outcome=AuditOutcome.SUCCESS,
+                    now=now,
+                )
+                uow.commit()
+                vendor_names = {
+                    uid.value: user.display_name.value
+                    for uid, user in uow.users.list_by_ids([vendor_uid]).items()
+                }
+                return _to_delegated_support_session_view(session, vendor_names, store_names)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_delegated_support_sessions(
+        self, actor_id: str, tenant_id: str, query: ListDelegatedSupportSessionsQuery
+    ) -> tuple[DelegatedSupportSessionView, ...]:
+        """自法人の保守代行セッション一覧を照会する（法人管理者・法人一般者・情報セキュリティ責任者）。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            status = DelegatedSupportStatus(query.status) if query.status is not None else None
+            limit = min(max(query.limit, 1), 500)
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                is_officer = uow.tenant_access.is_active_security_officer(
+                    parsed_tenant, ctx.user.id, now
+                )
+                if not (ctx.is_corp_admin or ctx.is_corp_viewer or is_officer):
+                    raise ApplicationAuthorizationError(
+                        "保守代行セッション一覧は法人管理者・法人一般者または情報セキュリティ責任者のみ照会できます。",
+                        code="INSUFFICIENT_PERMISSION_SCOPE",
+                    )
+                sessions = uow.tenant_access.list_delegated_support_sessions(
+                    parsed_tenant, status=status, limit=limit
+                )
+                vendor_ids = list({session.vendor_user_id for session in sessions})
+                vendor_names = (
+                    {
+                        uid.value: user.display_name.value
+                        for uid, user in uow.users.list_by_ids(vendor_ids).items()
+                    }
+                    if vendor_ids
+                    else {}
+                )
+                return tuple(
+                    _to_delegated_support_session_view(session, vendor_names, store_names)
+                    for session in sessions
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def list_own_delegated_support_sessions(
+        self, actor_id: str, corporation_id: str
+    ) -> tuple[DelegatedSupportSessionView, ...]:
+        """ベンダーユーザーが対象法人の自身の保守代行セッション一覧を照会する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                actor, parsed_tenant = _resolve_vendor_actor(uow, actor_id, corporation_id, now)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                sessions = tuple(
+                    session
+                    for session in uow.tenant_access.list_delegated_support_sessions(
+                        parsed_tenant, limit=100
+                    )
+                    if session.vendor_user_id == actor.id
+                )
+                vendor_names = {actor.id.value: actor.display_name.value}
+                return tuple(
+                    _to_delegated_support_session_view(session, vendor_names, store_names)
+                    for session in sessions
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _load_delegated_support_session(
+        self,
+        uow: StaffUnitOfWork,
+        tenant_id: TenantId,
+        session_id: str,
+    ) -> DelegatedSupportSession:
+        session = uow.tenant_access.get_delegated_support_session(
+            tenant_id, DelegatedSupportSessionId.parse(session_id)
+        )
+        if session is None:
+            raise ApplicationNotFoundError("対象の保守代行セッションが見つかりません。")
+        return session
+
+    def _record_delegated_support_audit(
+        self,
+        uow: StaffUnitOfWork,
+        *,
+        session: DelegatedSupportSession,
+        actor_id: UserId,
+        action: str,
+        outcome: AuditOutcome,
+        now: AwareDatetime,
+        operation: DelegatedSupportOperation | None = None,
+        store_id: StoreId | None = None,
+    ) -> None:
+        """保守代行セッションのライフサイクル・利用判定を包括的監査ログへ記録する。"""
+        after_summary: dict[str, object] = {
+            "delegated_support_session_id": session.id.value,
+            "action": action,
+            "status": session.status.value,
+            "vendor_user_id": session.vendor_user_id.value,
+            "reason": session.reason,
+            "allowed_operations": [op.value for op in session.allowed_operations],
+            "valid_from": session.valid_from.value.isoformat(),
+            "valid_to": session.valid_to.value.isoformat(),
+        }
+        effective_store = store_id if operation is not None else session.store_id
+        uow.tenant_access.add_comprehensive_audit_log(
+            AuditLog(
+                id=AuditLogId(self._ids.new_id()),
+                tenant_id=session.tenant_id,
+                actor_user_id=actor_id,
+                operation_type=AuditOperationType.MAINTENANCE,
+                resource_type="delegated_support_session",
+                resource_id=session.id.value,
+                store_id=effective_store,
+                outcome=outcome,
+                after_summary=after_summary,
+                anomaly_flags=(
+                    (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                ),
+                occurred_at=now,
+            )
+        )
+
+    def _transition_delegated_support_session(
+        self,
+        *,
+        actor_id: str,
+        tenant_id: str,
+        session_id: str,
+        action: str,
+    ) -> DelegatedSupportSessionView:
+        """法人管理者による保守代行セッションの状態遷移（承認・開始・終了・取消）を実行する。"""
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                _require_corporation_admin(ctx)
+                session = self._load_delegated_support_session(uow, parsed_tenant, session_id)
+                if action == "approve":
+                    session.approve(approver_id=ctx.user.id, at=now)
+                elif action == "start":
+                    session.start(at=now)
+                elif action == "end":
+                    session.end(actor_id=ctx.user.id, at=now)
+                elif action == "revoke":
+                    session.revoke(actor_id=ctx.user.id, at=now)
+                else:
+                    raise ApplicationValidationError(
+                        "不明な保守代行セッション操作です。",
+                        code="INVALID_DELEGATED_SUPPORT_STATE",
+                    )
+                uow.tenant_access.save_delegated_support_session(session)
+                self._record_delegated_support_audit(
+                    uow,
+                    session=session,
+                    actor_id=ctx.user.id,
+                    action=action,
+                    outcome=AuditOutcome.SUCCESS,
+                    now=now,
+                )
+                uow.commit()
+                vendor_names = {
+                    uid.value: user.display_name.value
+                    for uid, user in uow.users.list_by_ids([session.vendor_user_id]).items()
+                }
+                return _to_delegated_support_session_view(session, vendor_names, store_names)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def approve_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView:
+        """法人管理者が保守代行セッションの発行要求を承認する。"""
+        return self._transition_delegated_support_session(
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            action="approve",
+        )
+
+    def start_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView:
+        """法人管理者が承認済みの保守代行セッションを開始する。"""
+        return self._transition_delegated_support_session(
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            action="start",
+        )
+
+    def end_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView:
+        """法人管理者が実行中の保守代行セッションを終了する。"""
+        return self._transition_delegated_support_session(
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            action="end",
+        )
+
+    def revoke_delegated_support_session(
+        self, actor_id: str, tenant_id: str, session_id: str
+    ) -> DelegatedSupportSessionView:
+        """法人管理者が保守代行セッションを取り消す。"""
+        return self._transition_delegated_support_session(
+            actor_id=actor_id,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            action="revoke",
+        )
+
+    def authorize_delegated_support_use(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        session_id: str,
+        input_data: AuthorizeDelegatedSupportUseInput,
+    ) -> DelegatedSupportAuthorizationView:
+        """保守代行セッションを利用した操作実行の可否を検証し、結果を監査記録する。"""
+        now = AwareDatetime(self._clock.now())
+        with self._uow() as uow:
+            parsed_tenant = TenantId.parse(tenant_id)
+            store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+            try:
+                operation = DelegatedSupportOperation(input_data.operation)
+            except ValueError as exc:
+                raise ApplicationValidationError(
+                    "保守代行で許可できる操作は read・search・maintenance のみです。",
+                    code="INVALID_DELEGATED_SUPPORT_OPERATION",
+                ) from exc
+            store_id = (
+                StoreId.parse(input_data.store_id) if input_data.store_id is not None else None
+            )
+            actor_uid = UserId.parse(actor_id)
+            session = self._load_delegated_support_session(uow, parsed_tenant, session_id)
+            actor = uow.users.get_by_id(actor_uid)
+            is_vendor_owner = actor_uid == session.vendor_user_id
+            if not is_vendor_owner:
+                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                if not ctx.is_corp_admin:
+                    raise ApplicationAuthorizationError(
+                        "この保守代行セッションの利用可否は法人管理者または対象の保守代行者のみ確認できます。",
+                        code="INSUFFICIENT_PERMISSION_SCOPE",
+                    )
+            elif actor is None or not actor.is_active_at(now):
+                raise ApplicationAuthorizationError(
+                    "有効な保守代行者アカウントが必要です。",
+                    code="INSUFFICIENT_PERMISSION_SCOPE",
+                )
+            if store_id is not None and not uow.tenant_access.store_belongs_to_tenant(
+                parsed_tenant, store_id
+            ):
+                raise ApplicationValidationError(
+                    "対象店舗は自法人に所属している必要があります。",
+                    code="INVALID_DELEGATED_SUPPORT_SCOPE",
+                )
+            try:
+                # 保守代行者本人による利用は本人性も検証し、法人管理者による確認は
+                # セッションの利用可能性（対象範囲・期限・許可操作）の検証に限定する。
+                session.authorize_use(
+                    vendor_user_id=actor_uid if is_vendor_owner else session.vendor_user_id,
+                    tenant_id=parsed_tenant,
+                    operation=operation,
+                    store_id=store_id if store_id is not None else session.store_id,
+                    now=now,
+                )
+            except DomainError as exc:
+                self._record_delegated_support_audit(
+                    uow,
+                    session=session,
+                    actor_id=actor_uid,
+                    action="authorize_denied",
+                    outcome=AuditOutcome.DENIED,
+                    now=now,
+                    operation=operation,
+                    store_id=store_id,
+                )
+                uow.commit()
+                raise from_domain_error(exc) from exc
+            self._record_delegated_support_audit(
+                uow,
+                session=session,
+                actor_id=actor_uid,
+                action="authorize",
+                outcome=AuditOutcome.SUCCESS,
+                now=now,
+                operation=operation,
+                store_id=store_id,
+            )
+            uow.commit()
+            return DelegatedSupportAuthorizationView(
+                session_id=session.id.value,
+                allowed=True,
+                status=cast(DelegatedSupportStatusLiteral, session.status.value),
+                valid_from=session.valid_from.value,
+                valid_to=session.valid_to.value,
+            )
 
     def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView:
         """店舗の閉店・休止店舗閲覧オプション設定を取得する（ベンダー向け）。"""

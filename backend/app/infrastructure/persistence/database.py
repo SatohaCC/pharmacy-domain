@@ -563,6 +563,54 @@ Index(
     tenant_audit_review_records_table.c.id,
 )
 
+delegated_support_sessions_table = Table(
+    "delegated_support_sessions",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("vendor_user_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("requested_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("allowed_operations", sa.JSON, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=True),
+    Column("status", Text, nullable=False),
+    Column("valid_from", Text, nullable=False),
+    Column("valid_to", Text, nullable=False),
+    Column("requested_at", Text, nullable=False),
+    Column("approved_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("approved_at", Text, nullable=True),
+    Column("started_at", Text, nullable=True),
+    Column("ended_at", Text, nullable=True),
+    Column("ended_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("revoked_at", Text, nullable=True),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint("status IN ('requested', 'approved', 'active', 'ended', 'revoked')"),
+    CheckConstraint("valid_from < valid_to"),
+    CheckConstraint(
+        "(status = 'approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL)"
+        " OR (status != 'approved')"
+    ),
+    CheckConstraint("(status != 'active' OR started_at IS NOT NULL)"),
+)
+Index(
+    "idx_delegated_support_sessions_tenant",
+    delegated_support_sessions_table.c.tenant_id,
+    sa.text("requested_at DESC"),  # type: ignore[arg-type]
+    delegated_support_sessions_table.c.id,
+)
+Index(
+    "idx_delegated_support_sessions_vendor",
+    delegated_support_sessions_table.c.vendor_user_id,
+    delegated_support_sessions_table.c.status,
+)
+Index(
+    "uq_delegated_support_sessions_vendor_open",
+    delegated_support_sessions_table.c.vendor_user_id,
+    unique=True,
+    sqlite_where=sa.text("status IN ('requested', 'approved', 'active')"),
+    postgresql_where=sa.text("status IN ('requested', 'approved', 'active')"),
+)
+
 tenant_last_store_visits_table = Table(
     "tenant_last_store_visits",
     metadata,

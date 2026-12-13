@@ -312,3 +312,145 @@ export function createAuditReview(input: {
     parse: (data) => parseZodResponse(auditReviewRecordSchema, data),
   });
 }
+
+const delegatedSupportOperationSchema = z.enum(["read", "search", "maintenance"]);
+
+const delegatedSupportStatusSchema = z.enum([
+  "requested",
+  "approved",
+  "active",
+  "ended",
+  "revoked",
+]);
+
+const delegatedSupportSessionSchema: z.ZodType<
+  ApiJsonResponse<"/api/tenant/access/delegated-support-sessions", "get">[number]
+> = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  vendor_user_id: z.string(),
+  vendor_display_name: z.string().nullable(),
+  requested_by: z.string(),
+  reason: z.string(),
+  allowed_operations: z.array(delegatedSupportOperationSchema),
+  store_id: z.string().nullable(),
+  store_name: z.string().nullable(),
+  status: delegatedSupportStatusSchema,
+  valid_from: z.string(),
+  valid_to: z.string(),
+  requested_at: z.string(),
+  approved_by: z.string().nullable(),
+  approved_at: z.string().nullable(),
+  started_at: z.string().nullable(),
+  ended_at: z.string().nullable(),
+  ended_by: z.string().nullable(),
+  revoked_at: z.string().nullable(),
+  revoked_by: z.string().nullable(),
+});
+
+const delegatedSupportAuthorizationSchema: z.ZodType<
+  ApiJsonResponse<
+    "/api/tenant/access/delegated-support-sessions/{session_id}/authorize-use",
+    "post"
+  >
+> = z.object({
+  session_id: z.string(),
+  allowed: z.boolean(),
+  status: delegatedSupportStatusSchema,
+  valid_from: z.string(),
+  valid_to: z.string(),
+});
+
+export type DelegatedSupportOperation = z.infer<typeof delegatedSupportOperationSchema>;
+export type DelegatedSupportStatus = z.infer<typeof delegatedSupportStatusSchema>;
+export type DelegatedSupportSession = z.infer<typeof delegatedSupportSessionSchema>;
+export type DelegatedSupportAuthorization = z.infer<typeof delegatedSupportAuthorizationSchema>;
+
+export interface RequestDelegatedSupportSessionInput {
+  vendor_user_id: string;
+  reason: string;
+  allowed_operations: DelegatedSupportOperation[];
+  valid_from: string;
+  valid_to: string;
+  store_id?: string | null;
+}
+
+export function fetchDelegatedSupportSessions(
+  signal?: AbortSignal,
+): Promise<DelegatedSupportSession[]> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions", {
+    method: "get",
+    query: { limit: 100 },
+    signal,
+    parse: (data) => parseZodResponse(z.array(delegatedSupportSessionSchema), data),
+  });
+}
+
+export function approveDelegatedSupportSession(
+  sessionId: string,
+): Promise<DelegatedSupportSession> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions/{session_id}/approve", {
+    method: "post",
+    params: { session_id: sessionId },
+    parse: (data) => parseZodResponse(delegatedSupportSessionSchema, data),
+  });
+}
+
+export function startDelegatedSupportSession(sessionId: string): Promise<DelegatedSupportSession> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions/{session_id}/start", {
+    method: "post",
+    params: { session_id: sessionId },
+    parse: (data) => parseZodResponse(delegatedSupportSessionSchema, data),
+  });
+}
+
+export function endDelegatedSupportSession(sessionId: string): Promise<DelegatedSupportSession> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions/{session_id}/end", {
+    method: "post",
+    params: { session_id: sessionId },
+    parse: (data) => parseZodResponse(delegatedSupportSessionSchema, data),
+  });
+}
+
+export function revokeDelegatedSupportSession(sessionId: string): Promise<DelegatedSupportSession> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions/{session_id}/revoke", {
+    method: "post",
+    params: { session_id: sessionId },
+    parse: (data) => parseZodResponse(delegatedSupportSessionSchema, data),
+  });
+}
+
+export function requestDelegatedSupportSession(
+  input: RequestDelegatedSupportSessionInput,
+): Promise<DelegatedSupportSession> {
+  return authApiRequest("/api/tenant/access/delegated-support-sessions", {
+    method: "post",
+    body: {
+      vendor_user_id: input.vendor_user_id,
+      reason: input.reason,
+      allowed_operations: input.allowed_operations,
+      valid_from: input.valid_from,
+      valid_to: input.valid_to,
+      ...(input.store_id ? { store_id: input.store_id } : {}),
+    },
+    parse: (data) => parseZodResponse(delegatedSupportSessionSchema, data),
+  });
+}
+
+export function authorizeDelegatedSupportUse(
+  sessionId: string,
+  input: { operation: DelegatedSupportOperation; store_id?: string | null },
+): Promise<DelegatedSupportAuthorization> {
+  return authApiRequest(
+    "/api/tenant/access/delegated-support-sessions/{session_id}/authorize-use",
+    {
+      method: "post",
+      params: { session_id: sessionId },
+      body: {
+        operation: input.operation,
+        ...(input.store_id ? { store_id: input.store_id } : {}),
+      },
+      parse: (data) => parseZodResponse(delegatedSupportAuthorizationSchema, data),
+    },
+  );
+}
