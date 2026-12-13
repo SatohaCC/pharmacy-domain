@@ -15,4 +15,4 @@ description: 薬局ドメインの作業別参照順と移行対象文書の索�
 
 ## 子索引
 
-* [組織・基盤](01-organization/index.md) - 文書 9 件を含む索引
+* [組織・基盤](01-organization/index.md) - 文書 26 件を含む索引

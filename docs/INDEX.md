@@ -6,7 +6,9 @@
 
 | 作業 | 参照順 |
 | --- | --- |
-| 店舗の登録・開設者切替・閉店 | [組織・基盤の索引](pharmacy/01-organization/index.md) → [ユースケース索引](pharmacy/01-organization/use-cases/index.md) → [店舗ライフサイクル](pharmacy/01-organization/use-cases/store-lifecycle.md) → `sources` の参照先と[組織・基盤の用語集](pharmacy/01-organization/glossary.md) |
+| 法人の操作 | [法人のユースケース](pharmacy/01-organization/use-cases/01-corporation/index.md) |
+| 店舗の操作 | [店舗のユースケース](pharmacy/01-organization/use-cases/02-store/index.md) |
+| スタッフの操作 | [スタッフのユースケース](pharmacy/01-organization/use-cases/03-staff/index.md) |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 | 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
@@ -34,7 +36,7 @@
 
 ## 正本の区別
 
-- フロントマターを持つ移行対象文書（`type`・`title`・`description`・`status`）が正本です。索引は `pnpm gen:docs-index` で生成します（`docs/pharmacy/index.md`、`docs/pharmacy/01-organization/index.md`、`docs/pharmacy/01-organization/use-cases/index.md`。直接編集しません）。
+- フロントマターを持つ移行対象文書（`type`・`title`・`description`・`status`）が正本です。バンドル、組織・基盤、ユースケースの索引（領域別の子索引を含む）は `pnpm gen:docs-index` で生成します。索引は直接編集しません。
 - README 群は案内であり、正本ではありません。
 - 移行対象文書の一覧は `scripts/docs-okf.mts` の `TARGET_DOCS` を正とします。
 
@@ -42,7 +44,6 @@
 
 - `type` は DomainModel / DomainContract / Workflow / Glossary / UseCase の5種、`title` と1文の `description`、`status`（stable / draft / deprecated）はいずれも必須です。
 - `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
-- `x-pharmacy-code-refs`: リポジトリルート起点のローカルファイルのみを指せます（先頭 `/` は取り除きます）。URL や外部資料名は使えません。
 - 日時（`generated.at`・`verified[].at`・`stale_after`）は時差付き RFC 3339 でなければなりません（日付のみ・時差なしは拒否します）。
 - 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、`pnpm check:docs-glossary`（用語集とドメイン型）、これらをまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
 
@@ -51,10 +52,19 @@
 - 共通用語集は `foundation/`、組織・基盤の用語集は `auth/`・`corporate/`・`store/`・`staff/`・`tenant_access/` の公開対象型を扱います。モジュール列は `backend/app/domain/` からの相対パスです。
 - 標準モジュールの分類は `entities.py` が Entity、`value_objects.py` が VO、`primitives.py` が Primitive、`identifiers.py` が Identifier です。履歴・就任など複数の種類を含む補助モジュールと `JobTitleName` は [検査スクリプト](../scripts/check-glossary-sync.py) の型単位の分類を参照します。
 - 対象6パッケージで公開クラスを追加した場合は、分類の指定と用語表への登録を確認し、索引を再生成します。非公開クラス、抽象メソッドの定義を持つ型、リポジトリの Protocol、例外モジュールのエラー型を除外します。用語表の前後は空行で区切ります。共通基盤では、抽象型の `DomainPrimitive` と具象の共通基底も記載します。型エイリアス・関数・定数はクラス照合の対象外です。
+- 実装済みの Entity・VO・Primitive・Identifier の「型名」には、指定モジュールの Python クラス名をそのまま記載します。`pnpm check:docs-glossary` で型名・モジュール・分類を実装と突合します。
 - 未実装の型は Planned として記載します。ドメイン内にその型名の公開クラスが追加されると、実装済み分類への更新が必要です。
+
+## 仕様を先に記載する
+
+- 業務上の用語、操作、認可と期待結果を変更する場合は、先に用語集・ユースケース・関連するドメイン仕様を更新します。受入条件からテストを設計し、仕様に沿って実装します。
+- 実装前の用語は、型を作ることが決まっていれば `Planned`、業務上の呼称なら `Concept` として記載します。実装後に実際のクラス名と分類を反映します。
+- 実装前のユースケースは `draft` にし、操作主体、前提と認可、基本・拒否フロー、受入条件を記載します。合意した受入条件を実装の基準にします。テスト実装前は AC–TC 対応表を省略できます。実装と検証が揃ったらテストとの対応を記録し、`stable` にします。
 
 ## ユースケースの記載
 
+- ユースケースは `use-cases/` 配下の `01-corporation`（法人）、`02-store`（店舗）、`03-staff`（スタッフ）に配置します。操作文書からは `sources` のドメイン仕様を参照します。
+- 1文書に、利用者またはベンダースタッフが一つの業務結果を得る操作を記載します。タイトルは「新しい店舗を登録する」のように利用者の言葉で操作を表し、冒頭に誰が、何をきっかけに、何を完了するかを示します。画面・API は操作の入口として記載します。
+
 - `use-cases/` の文書は `TARGET_DOCS` に登録し、`type: UseCase` を指定します。事前条件・認可境界、基本フロー / 例外・拒否フロー、受入条件（AC）と検証マッピングを記載します。
-- AC 表は「AC ID / 観点 / 条件（Given / When） / 観測可能な結果（Then） / 推奨テストレベル」の5列です。AC ID は文書内で一意にし、その下の AC–TC 対応表で「AC ID / TC ID / テストファイル・ケース名 / 検証状態」を対応付けます。
-- `stable` と `deprecated` には `x-pharmacy-code-refs` を1件以上記載します。`draft` も参照を記載した場合はリンク切れを検査します。
+- AC 表は「AC ID / 観点 / 条件（Given / When） / 観測可能な結果（Then） / 推奨テストレベル」の5列です。AC ID は文書内で一意にします。検証時はその下の AC–TC 対応表で「AC ID / TC ID / テストファイル・ケース名 / 検証状態」を対応付けます。ケース名はテストで定義した関数名またはテストタイトルを記載します。

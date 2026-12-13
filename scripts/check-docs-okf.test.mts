@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   checkDocsOkf,
+  TARGET_DOCS,
   isValidRfc3339DateTime,
   validateTargetDocs,
   validateUseCaseDocument,
@@ -15,7 +16,7 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHECK_SCRIPT = path.join(REPO_ROOT, "scripts", "check-docs-okf.mts");
 const STORE_REL = "docs/pharmacy/01-organization/store.md";
-const USECASE_REL = "docs/pharmacy/01-organization/use-cases/store-lifecycle.md";
+const USECASE_REL = "docs/pharmacy/01-organization/use-cases/02-store/register-store.md";
 
 function writeFixtureFile(root: string, rel: string, content: string): void {
   const absolute = path.join(root, rel);
@@ -54,7 +55,6 @@ function storeDoc(extra = ""): string {
 
 interface UseCaseDocOptions {
   status?: string;
-  refs?: string[] | null;
   sections?: readonly string[];
   includeAcTable?: boolean;
   acHeader?: string;
@@ -68,7 +68,6 @@ interface UseCaseDocOptions {
 /** 必須セクションと固定5列の AC 表、AC–TC 対応表を持つ有効な UseCase 文書を組み立てる。 */
 function useCaseDoc(options: UseCaseDocOptions = {}): string {
   const status = options.status ?? "stable";
-  const refs = options.refs === undefined ? ["backend/app/domain/store/entities.py"] : options.refs;
   const sections = options.sections ?? ["事前条件・認可境界", "基本フロー", "例外・拒否フロー", "受入条件"];
   const includeAcTable = options.includeAcTable ?? true;
   const acHeader = options.acHeader ?? "| AC ID | 観点 | 条件（Given / When） | 観測可能な結果（Then） | 推奨テストレベル |";
@@ -94,17 +93,9 @@ function useCaseDoc(options: UseCaseDocOptions = {}): string {
     "title: 店舗ライフサイクル",
     "description: 店舗登録の操作手順と受入条件を示す。",
     `status: ${status}`,
-    ...sourcesBlock(["../store.md"]).split("\n"),
+    ...sourcesBlock(["/01-organization/store.md"]).split("\n"),
   ];
-  if (refs !== null) {
-    if (refs.length === 0) {
-      lines.push("x-pharmacy-code-refs: []");
-    } else {
-      lines.push("x-pharmacy-code-refs:");
-      for (const ref of refs) lines.push(`  - ${ref}`);
-    }
-  }
-  lines.push("---", "", "# 店舗ライフサイクル", "");
+  lines.push("---", "", "# 新しい店舗を登録する", "");
   for (const section of sections) {
     if (section === "受入条件") {
       lines.push("## 受入条件", "");
@@ -153,7 +144,9 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
       conceptDoc(name, "DomainModel"),
     );
   }
-  writeFixtureFile(root, USECASE_REL, useCaseDoc());
+  for (const rel of TARGET_DOCS.filter((target) => target.includes("/use-cases/"))) {
+    writeFixtureFile(root, rel, useCaseDoc());
+  }
   writeFixtureFile(
     root,
     "docs/pharmacy/index.md",
@@ -172,7 +165,6 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   );
   writeFixtureFile(root, "docs/INDEX.md", "# 手書きルーティング\n\n本文。\n");
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
-  writeFixtureFile(root, "backend/app/domain/store/entities.py", "# fixture\n");
   return root;
 }
 
@@ -338,7 +330,6 @@ test("TC-02（AC-05）sources 参照の欠落・ディレクトリ・大小文�
 
 test("TC-02（AC-05）正当なローカル参照と外部資料を受け入れる", (t) => {
   const root = makeFixture(t);
-  writeFixtureFile(root, "LICENSE", "License\n");
   writeFixtureFile(root, "docs/pharmacy/01-organization/policy#draft.md", "# 資料\n");
 
   rewriteStore(
@@ -352,36 +343,10 @@ test("TC-02（AC-05）正当なローカル参照と外部資料を受け入れ�
         "https://example.com/spec",
         "外部カタログ全体",
       ]),
-      "x-pharmacy-code-refs:",
-      "  - backend/app/domain/store/entities.py",
-      "  - /backend/app/domain/store/entities.py",
-      "  - LICENSE",
     ].join("\n"),
   );
 
   assert.deepEqual(validateTargetDocs(root), []);
-});
-
-test("TC-02（AC-05）x-pharmacy-code-refs はリポジトリルート起点のローカルファイルのみ許可する", (t) => {
-  const root = makeFixture(t);
-
-  const cases: Array<{ ref: string; expected: string }> = [
-    { ref: "backend/app/domain/store/missing.py", expected: "実在しません" },
-    { ref: "../outside.py", expected: "範囲外" },
-    { ref: "organization-contracts.md", expected: "実在しません" },
-    { ref: "https://example.com/entities.py", expected: "ローカルファイルのみ" },
-  ];
-  for (const { ref, expected } of cases) {
-    rewriteStore(
-      root,
-      [sourcesBlock(["organization-contracts.md"]), "x-pharmacy-code-refs:", `  - ${ref}`].join("\n"),
-    );
-    const problems = validateTargetDocs(root);
-    assert.ok(
-      problems.some((p) => p.includes("x-pharmacy-code-refs[0]") && p.includes(expected)),
-      `${ref} を拒否する（期待: ${expected}）`,
-    );
-  }
 });
 
 test("TC-02（AC-05）symlink 経由でバンドル外を指す参照を拒否する", (t) => {
@@ -474,12 +439,23 @@ test("検査 CLI は問題なしで終了し、不正な文書で非ゼロ終了
   assert.equal(readFileSync(path.join(root, STORE_REL), "utf8"), "# 店舗\n", "検査で書き換えない");
 });
 
-test("TC-13（AC-03）UseCase の必須セクション・AC 表・対応行とコード参照を検査する", (t) => {
+test("draft は受入条件を先に記載でき、stable では AC–TC 対応表を要求する", (t) => {
+  const root = makeFixture(t);
+  const withoutCorrespondence = (status: string) => useCaseDoc({ status }).split("### AC–TC 対応", 1)[0] ?? "";
+
+  writeFixtureFile(root, USECASE_REL, withoutCorrespondence("draft"));
+  assert.deepEqual(validateUseCaseDocs(root), []);
+
+  writeFixtureFile(root, USECASE_REL, withoutCorrespondence("stable"));
+  assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("AC–TC 対応表が不足")));
+});
+
+test("TC-13（AC-03）UseCase の必須セクション・AC 表と対応行を検査する", (t) => {
   const root = makeFixture(t);
 
   assert.deepEqual(validateUseCaseDocs(root), [], "有効な UseCase を受け入れる");
 
-  writeFixtureFile(root, USECASE_REL, "# 店舗ライフサイクル\n\n本文。\n");
+  writeFixtureFile(root, USECASE_REL, "# 新しい店舗を登録する\n\n本文。\n");
   assert.ok(
     checkDocsOkf({ root }).some((p) => p.includes(USECASE_REL) && p.includes("フロントマター")),
     "メタデータ消失を検出する",
@@ -553,38 +529,6 @@ test("TC-13（AC-03）UseCase の必須セクション・AC 表・対応行と�
   assert.ok(
     validateUseCaseDocs(root).some((p) => p.includes("AC-02 に対応する TC 行が不足")),
     "対応行の欠落を検出する",
-  );
-
-  writeFixtureFile(root, USECASE_REL, useCaseDoc({ refs: null }));
-  assert.ok(
-    validateUseCaseDocs(root).some(
-      (p) => p.includes("status が stable") && p.includes("1件以上必要"),
-    ),
-    "stable の空参照を検出する",
-  );
-
-  writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "deprecated", refs: [] }));
-  assert.ok(
-    validateUseCaseDocs(root).some(
-      (p) => p.includes("status が deprecated") && p.includes("1件以上必要"),
-    ),
-    "deprecated の空参照を検出する",
-  );
-
-  writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "draft", refs: null }));
-  assert.deepEqual(validateUseCaseDocs(root), [], "draft で参照を省略した場合は通す");
-  assert.deepEqual(checkDocsOkf({ root }), [], "draft の参照省略は文書検査も通す");
-
-  writeFixtureFile(
-    root,
-    USECASE_REL,
-    useCaseDoc({ status: "draft", refs: ["backend/app/domain/store/missing.py"] }),
-  );
-  assert.ok(
-    checkDocsOkf({ root }).some(
-      (p) => p.includes("x-pharmacy-code-refs[0]") && p.includes("実在しません"),
-    ),
-    "draft の存在しない参照を検出する",
   );
 
   writeFixtureFile(
