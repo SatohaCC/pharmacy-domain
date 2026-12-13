@@ -5,12 +5,11 @@ description: 認証・法人・店舗・スタッフ・テナントアクセス�
 status: stable
 tags: [01-organization, glossary]
 sources:
-  - resource: /01-organization/organization-contracts.md
-  - resource: /01-organization/facility-compliance.md
+  - resource: /glossary.md
 ---
 # 組織・基盤の用語集
 
-分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パス。
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パス。正本の所有領域と履歴ルールは [領域間契約](organization-contracts.md)、施設基準の詳細は [施設基準・法令順守モデル](facility-compliance.md) を参照する。
 
 ## 認証
 
