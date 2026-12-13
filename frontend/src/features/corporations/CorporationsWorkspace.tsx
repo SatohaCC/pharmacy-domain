@@ -306,12 +306,20 @@ export function CorporationsWorkspace({
                         </Badge>
                       </td>
                       <td {...stylex.props(s.tableCell)}>
-                        <Link
-                          href={`/vendor/corporations/${item.id}/edit`}
-                          {...stylex.props(s.outlinedLinkButton)}
-                        >
-                          {item.status === "active" ? "編集・管理" : "履歴を確認"}
-                        </Link>
+                        <div {...stylex.props(s.actionRow)}>
+                          <Link
+                            href={`/vendor/corporations/${item.id}/edit`}
+                            {...stylex.props(s.outlinedLinkButton)}
+                          >
+                            {item.status === "active" ? "編集・管理" : "履歴を確認"}
+                          </Link>
+                          <Link
+                            href={`/vendor/corporations/${item.id}/terminal-certificates`}
+                            {...stylex.props(s.outlinedLinkButton)}
+                          >
+                            端末証明書
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}

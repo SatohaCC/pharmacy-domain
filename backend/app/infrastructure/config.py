@@ -27,6 +27,7 @@ class Settings:
     auth_cookie_secure: bool = False
     client_cert_auth_enabled: bool = False
     client_cert_tenant_header: str = "X-Client-Cert-Corporation-Key"
+    client_cert_fingerprint_header: str = "X-Client-Cert-Fingerprint"
     otel_enabled: bool = False
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str | None = None
@@ -88,6 +89,7 @@ def load_settings() -> Settings:
     raw_cookie_secure = os.environ.get("AUTH_COOKIE_SECURE", "")
     raw_client_cert_enabled = os.environ.get("CLIENT_CERT_AUTH_ENABLED", "")
     raw_client_cert_header = os.environ.get("CLIENT_CERT_TENANT_HEADER", "")
+    raw_client_cert_fingerprint_header = os.environ.get("CLIENT_CERT_FINGERPRINT_HEADER", "")
     raw_otel_endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
     raw_otel_service_name = os.environ.get("OTEL_SERVICE_NAME", "")
     raw_otel_enabled = os.environ.get("OTEL_ENABLED", "")
@@ -110,6 +112,11 @@ def load_settings() -> Settings:
         if raw_client_cert_header.strip()
         else "X-Client-Cert-Corporation-Key"
     )
+    client_cert_fingerprint_header = (
+        raw_client_cert_fingerprint_header.strip()
+        if raw_client_cert_fingerprint_header.strip()
+        else "X-Client-Cert-Fingerprint"
+    )
     otel_exporter_otlp_endpoint = raw_otel_endpoint.strip() or None
     otel_service_name = raw_otel_service_name.strip() or None
     otel_enabled = (
@@ -129,6 +136,7 @@ def load_settings() -> Settings:
         auth_cookie_secure=auth_cookie_secure,
         client_cert_auth_enabled=client_cert_auth_enabled,
         client_cert_tenant_header=client_cert_tenant_header,
+        client_cert_fingerprint_header=client_cert_fingerprint_header,
         otel_enabled=otel_enabled,
         otel_exporter_otlp_endpoint=otel_exporter_otlp_endpoint,
         otel_service_name=otel_service_name,

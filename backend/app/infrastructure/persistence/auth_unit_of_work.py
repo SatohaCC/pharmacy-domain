@@ -56,6 +56,9 @@ from app.infrastructure.persistence.statutory_post_repository import (
 from app.infrastructure.persistence.tenant_access_repository import (
     SqlAlchemyTenantAccessRepository,
 )
+from app.infrastructure.persistence.terminal_certificate_repository import (
+    SqlAlchemyTerminalCertificateRepository,
+)
 
 
 class SqlAlchemyAuthUnitOfWork:
@@ -69,6 +72,7 @@ class SqlAlchemyAuthUnitOfWork:
         self._users: SqlAlchemyAuthUserRepository
         self._role_assignments: SqlAlchemyRoleAssignmentRepository
         self._refresh_sessions: SqlAlchemyRefreshSessionRepository
+        self._terminal_certificates: SqlAlchemyTerminalCertificateRepository
 
     @property
     def users(self) -> SqlAlchemyAuthUserRepository:
@@ -84,6 +88,11 @@ class SqlAlchemyAuthUnitOfWork:
     def refresh_sessions(self) -> SqlAlchemyRefreshSessionRepository:
         """同一トランザクション内のリフレッシュセッションリポジトリを返す。"""
         return self._refresh_sessions
+
+    @property
+    def terminal_certificates(self) -> SqlAlchemyTerminalCertificateRepository:
+        """同一トランザクション内の端末証明書リポジトリを返す。"""
+        return self._terminal_certificates
 
     def __enter__(self) -> SqlAlchemyAuthUnitOfWork:
         connection = self._engine.connect()
@@ -103,6 +112,7 @@ class SqlAlchemyAuthUnitOfWork:
         self._users = SqlAlchemyAuthUserRepository(connection)
         self._role_assignments = SqlAlchemyRoleAssignmentRepository(connection)
         self._refresh_sessions = SqlAlchemyRefreshSessionRepository(connection)
+        self._terminal_certificates = SqlAlchemyTerminalCertificateRepository(connection)
         return self
 
     def __exit__(

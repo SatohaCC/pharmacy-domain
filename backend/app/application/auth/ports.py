@@ -6,7 +6,7 @@ from datetime import datetime
 from types import TracebackType
 from typing import Protocol
 
-from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.entities import RoleAssignment, TerminalCertificate, User
 from app.domain.auth.identifiers import (
     RefreshSessionId,
     RefreshTokenFamilyId,
@@ -17,6 +17,7 @@ from app.domain.auth.repositories import (
     AuthUserRepository,
     RefreshSessionRepository,
     RoleAssignmentRepository,
+    TerminalCertificateRepository,
 )
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName, TokenType
 
@@ -37,6 +38,11 @@ class AuthUnitOfWork(Protocol):
     @property
     def refresh_sessions(self) -> RefreshSessionRepository:
         """同一トランザクション内のリフレッシュセッションリポジトリ。"""
+        ...
+
+    @property
+    def terminal_certificates(self) -> TerminalCertificateRepository:
+        """同一トランザクション内の端末証明書リポジトリ。"""
         ...
 
     def __enter__(self) -> AuthUnitOfWork: ...
@@ -107,6 +113,18 @@ class AuthUserReadGateway(Protocol):
 
     def is_tenant_active(self, tenant_id: str) -> bool:
         """所属法人が存続中（active）かつ利用中（active）であるかを返す。"""
+        ...
+
+
+class TerminalCertificateReadGateway(Protocol):
+    """端末証明書参照系クエリ用ゲートウェイ。"""
+
+    def get_by_id(self, certificate_id: str) -> TerminalCertificate | None:
+        """ID で端末証明書を取得する。"""
+        ...
+
+    def list_for_tenant(self, tenant_id: str) -> Sequence[TerminalCertificate]:
+        """指定法人テナントの端末証明書一覧を発行日時の降順で取得する。"""
         ...
 
 

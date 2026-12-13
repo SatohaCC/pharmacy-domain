@@ -116,6 +116,9 @@ export function TenantHomeContainer() {
             <Link href="/tenant/staff" {...stylex.props(s.primaryLink)}>
               スタッフ・権限管理を開く
             </Link>
+            <Link href="/tenant/corporation/terminal-certificates" {...stylex.props(s.primaryLink)}>
+              端末証明書を管理
+            </Link>
           </div>
         </section>
         {!isLoggingOut && isCorpScope && (

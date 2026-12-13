@@ -657,6 +657,46 @@ auth_refresh_sessions_table = Table(
     Index("idx_auth_refresh_sessions_user_id", "user_id"),
 )
 
+terminal_certificates_table = Table(
+    "terminal_certificates",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("terminal_label", Text, nullable=False),
+    Column("fingerprint", Text, nullable=False),
+    Column("serial", Text, nullable=False),
+    Column("issuer", Text, nullable=True),
+    Column("subject", Text, nullable=True),
+    Column("valid_from", Text, nullable=False),
+    Column("valid_to", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("issued_at", Text, nullable=False),
+    Column("issued_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("revoked_at", Text, nullable=True),
+    Column("revoked_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("revocation_reason", Text, nullable=True),
+    Column("replaced_by_certificate_id", Text, nullable=True),
+    Column("notes", Text, nullable=True),
+    CheckConstraint("status IN ('active', 'revoked')"),
+    CheckConstraint("valid_from < valid_to"),
+    CheckConstraint(
+        "(status = 'active' AND revoked_at IS NULL) OR "
+        "(status = 'revoked' AND revoked_at IS NOT NULL)"
+    ),
+    sa.ForeignKeyConstraint(
+        ["replaced_by_certificate_id"],
+        ["terminal_certificates.id"],
+        name="fk_terminal_certificates_replaced_by",
+    ),
+    Index("idx_terminal_certificates_tenant_id", "tenant_id"),
+)
+
+Index(
+    "uq_terminal_certificates_fingerprint",
+    terminal_certificates_table.c.fingerprint,
+    unique=True,
+)
+
 stores_table = Table(
     "stores",
     metadata,

@@ -5304,6 +5304,194 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/terminal-certificates": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["IssueTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/terminal-certificates/{certificate_id}": {
+    get: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/terminal-certificates/{certificate_id}/renew": {
+    post: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RenewTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/terminal-certificates/{certificate_id}/revoke": {
+    post: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RevokeTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/corporations/{corporation_id}/access/accounts/{user_id}": {
     get: {
       parameters: {
@@ -6596,6 +6784,204 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/terminal-certificates": {
+    get: {
+      parameters: {
+        query: {
+          tenant_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["VendorIssueTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/terminal-certificates/{certificate_id}": {
+    get: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/terminal-certificates/{certificate_id}/renew": {
+    post: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RenewTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/terminal-certificates/{certificate_id}/revoke": {
+    post: {
+      parameters: {
+        path: {
+          certificate_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RevokeTerminalCertificateRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TerminalCertificateResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/users": {
     get: {
       responses: {
@@ -7256,6 +7642,16 @@ export interface components {
       valid_from: string;
       valid_to?: string | null;
     };
+    IssueTerminalCertificateRequest: {
+      fingerprint: string;
+      issuer?: string | null;
+      notes?: string | null;
+      serial: string;
+      subject?: string | null;
+      terminal_label: string;
+      valid_from?: string | null;
+      valid_to: string;
+    };
     JobTitleDefaultOperationLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "personal_settings_manage";
     JobTitleView: {
       created_at: string;
@@ -7388,6 +7784,16 @@ export interface components {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
     };
+    RenewTerminalCertificateRequest: {
+      fingerprint: string;
+      issuer?: string | null;
+      notes?: string | null;
+      revocation_reason?: string | null;
+      serial: string;
+      subject?: string | null;
+      valid_from?: string | null;
+      valid_to: string;
+    };
     ResetStaffPasswordRequest: {
       password: string;
     };
@@ -7399,6 +7805,9 @@ export interface components {
       corporation_version: string | null;
       nsips_change_policy: components["schemas"]["NsipsPolicy"];
       store_version: string | null;
+    };
+    RevokeTerminalCertificateRequest: {
+      reason?: string | null;
     };
     SetAccountJobTitleRequest: {
       job_title_id?: string | null;
@@ -7981,6 +8390,29 @@ export interface components {
       recommended_route: string;
       stores: Array<components["schemas"]["AccessibleStoreView"]>;
     };
+    TerminalCertificateListResponse: {
+      items: Array<components["schemas"]["TerminalCertificateResponse"]>;
+      total: number;
+    };
+    TerminalCertificateResponse: {
+      fingerprint: string;
+      id: string;
+      issued_at: string;
+      issued_by?: string | null;
+      issuer?: string | null;
+      notes?: string | null;
+      replaced_by_certificate_id?: string | null;
+      revocation_reason?: string | null;
+      revoked_at?: string | null;
+      revoked_by?: string | null;
+      serial: string;
+      status: "active" | "revoked";
+      subject?: string | null;
+      tenant_id: string;
+      terminal_label: string;
+      valid_from: string;
+      valid_to: string;
+    };
     UpdateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       name: string;
@@ -8000,6 +8432,17 @@ export interface components {
       loc: Array<string | number>;
       msg: string;
       type: string;
+    };
+    VendorIssueTerminalCertificateRequest: {
+      fingerprint: string;
+      issuer?: string | null;
+      notes?: string | null;
+      serial: string;
+      subject?: string | null;
+      tenant_id: string;
+      terminal_label: string;
+      valid_from?: string | null;
+      valid_to: string;
     };
     VendorStaffRegistrationRequest: {
       contact?: string | null;

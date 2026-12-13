@@ -13,6 +13,7 @@ type RoleNameLiteral = Literal[
 ]
 type VendorRoleNameLiteral = Literal["vendor_admin", "vendor_member"]
 type UserStatusLiteral = Literal["active", "disabled"]
+type TerminalCertificateStatusLiteral = Literal["active", "revoked"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +79,7 @@ class AuthLoginInput:
     tenant_id: str | None = None
     corporation_key: str | None = None
     client_cert_corporation_key: str | None = None
+    client_cert_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -205,4 +207,111 @@ class AuthTokenVerifierPort(Protocol):
 
     def verify_access_token(self, raw_token: str) -> AuthPrincipal:
         """アクセストークンを検証し最新の有効ユーザー主体と有効ロールを返す。"""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalCertificateView:
+    """外部公開用の端末クライアント証明書表現（秘密鍵は含まない）。"""
+
+    id: str
+    tenant_id: str
+    terminal_label: str
+    fingerprint: str
+    serial: str
+    valid_from: datetime
+    valid_to: datetime
+    status: TerminalCertificateStatusLiteral
+    issued_at: datetime
+    issuer: str | None = None
+    subject: str | None = None
+    issued_by: str | None = None
+    revoked_at: datetime | None = None
+    revoked_by: str | None = None
+    revocation_reason: str | None = None
+    replaced_by_certificate_id: str | None = None
+    notes: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalCertificateListResult:
+    """端末クライアント証明書一覧取得結果。"""
+
+    items: tuple[TerminalCertificateView, ...]
+    total: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class IssueTerminalCertificateInput:
+    """端末クライアント証明書の台帳登録コマンド入力。"""
+
+    tenant_id: str
+    terminal_label: str
+    fingerprint: str
+    serial: str
+    valid_to: datetime
+    valid_from: datetime | None = None
+    issuer: str | None = None
+    subject: str | None = None
+    notes: str | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class RenewTerminalCertificateInput:
+    """端末クライアント証明書の更新切替コマンド入力（端末名は旧証明書を引き継ぐ）。"""
+
+    fingerprint: str
+    serial: str
+    valid_to: datetime
+    valid_from: datetime | None = None
+    issuer: str | None = None
+    subject: str | None = None
+    notes: str | None = None
+    revocation_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RevokeTerminalCertificateInput:
+    """端末クライアント証明書の失効コマンド入力。"""
+
+    reason: str | None = None
+
+
+class TerminalCertificateCommandPort(Protocol):
+    """端末クライアント証明書の発行・更新・失効 Inbound Port。"""
+
+    def issue_certificate(
+        self, actor_id: str, input_data: IssueTerminalCertificateInput
+    ) -> TerminalCertificateView:
+        """対象法人テナントの端末証明書メタデータを台帳登録する。"""
+        ...
+
+    def renew_certificate(
+        self,
+        actor_id: str,
+        certificate_id: str,
+        input_data: RenewTerminalCertificateInput,
+    ) -> TerminalCertificateView:
+        """新しい証明書を登録し旧証明書を失効させて切り替える。"""
+        ...
+
+    def revoke_certificate(
+        self,
+        actor_id: str,
+        certificate_id: str,
+        input_data: RevokeTerminalCertificateInput,
+    ) -> TerminalCertificateView:
+        """端末証明書を失効させる。"""
+        ...
+
+
+class TerminalCertificateQueryPort(Protocol):
+    """端末クライアント証明書の参照系 Inbound Port。"""
+
+    def list_certificates(self, actor_id: str, tenant_id: str) -> TerminalCertificateListResult:
+        """対象法人テナントの端末証明書一覧を返す。"""
+        ...
+
+    def get_certificate(self, actor_id: str, certificate_id: str) -> TerminalCertificateView:
+        """ID で端末証明書を1件取得する。"""
         ...
