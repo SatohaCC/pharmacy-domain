@@ -173,24 +173,28 @@ sources:
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
-| 開設者 | `-` | Concept | `-` | 基準日時点の店舗の所属法人が担う役割 | 法人型と店舗の所属履歴で表す |
+| 開設者 | `-` | Concept | `domain/store/value_objects.py::StoreSnapshot.corporation_id` | 基準日時点の店舗の所属法人が担う役割 | `StoreHistory.snapshot_at` で指定日の店舗状態を求める |
 | 管理主体 | `-` | Concept | `-` | 品質・インシデント案件を管理する発生店舗の開設法人 | 親法人には自動委任しない |
 | 企業グループ | `-` | Concept | `domain/corporate/entities.py::CorporateRelation` | 法人間の関係で説明される法人のまとまり | 各法人のテナントは独立する |
 | 薬歴設定 | `-` | Concept | `application/medication_history/service.py::MedicationHistoryService.set_settings` | 法人の既定値または店舗の上書き値として管理する薬歴設定。 | — |
 | 薬歴イベント種別 | `-` | Concept | `application/medication_history/service.py::MedicationHistoryService.add_event_type` | 法人が薬歴で使うために追加するイベントの分類。 | — |
 | テナント | `-` | Concept | `domain/auth/identifiers.py::TenantId` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
 | 屋号 | `-` | Concept | `application/store/brand_commands.py::StoreBrandCommandService.register_brand` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
-| 薬局名 | `-` | Concept | `-` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
+| 薬局名 | `-` | Concept | `application/store/contracts.py::format_pharmacy_name` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
 | 法人所属（所属契約） | `-` | Concept | `-` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
 | 店舗配属 | `-` | Concept | `-` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
-| 利用可能店舗 | `-` | Concept | `-` | アカウントに利用権限があり、営業状態や閲覧オプション等の利用条件を満たす店舗 | 参照と編集の可否は操作権限で判定する |
+| 利用可能店舗 | `-` | Concept | `application/tenant_access/service.py::TenantAccessService.list_accessible_stores` | アカウントに利用権限があり、営業状態や閲覧オプション等の利用条件を満たす店舗 | 参照と編集の可否は操作権限で判定する |
 | 店舗在籍期間 | `-` | Concept | `-` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
 | 法定・責任者ポスト就任 | `-` | Concept | `-` | 管理薬剤師就任とその他の責任者ポスト就任の総称 | システム上の認可区分とは別 |
 | 適用期間 | `-` | Concept | `-` | 日単位の業務上の効力を表す半開区間 `[valid_from, valid_to)` | 切替日から新しい記録が適用される |
 | 有効期限・利用終了日 | `-` | Concept | `-` | `expires_on` や `valid_until` で指定する暦日の終わりまで有効 | 期限当日を含む。半開区間の終了日と区別する |
-| 行政許可・免許 | `-` | Concept | `-` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
+| 行政許可・免許 | `-` | Concept | `domain/store/history.py::FacilityLicense` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
 | 保険・公費指定 | `-` | Concept | `-` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は将来拡張 |
 | 薬局認定 | `-` | Concept | `-` | 薬局の機能・体制を対象にした認定 | 行政許可や行政届出と区別する |
 | 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
 | 施設基準の行政届出 | `FacilityStandardNotification` | Planned | `-` | 施設基準の提出・補正・取下げ等を管理する予定の型 | 提出状態と算定適用を分ける |
 | 報酬上の同一グループ判定 | `GroupAssessment` | Planned | `-` | 制度版・基準日・対象期間に基づく判定結果 | 施設基準が所有する予定。法人間関係そのものとは区別 |
+
+## 共有する列挙値
+
+- `domain/store/value_objects.py::StoreBusinessStatus` = `domain/tenant_access/value_objects.py::StoreBusinessState`

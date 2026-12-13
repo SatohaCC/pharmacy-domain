@@ -626,7 +626,7 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
   }
   const bodyLines = removeFencedCodeBlocks(normalizeNewlines(parsed.body).split("\n"));
   const requiresTerms =
-    parsed.data.status === "stable" && rel.includes("/use-cases/01-corporation/");
+    parsed.data.status === "stable" && /\/use-cases\/(?:01-corporation|02-store)\//.test(rel);
   if (
     requiresTerms &&
     !directSectionLines(
