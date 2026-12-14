@@ -7,6 +7,7 @@ from datetime import date
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import (
+    InvalidPharmacyRecognitionTransitionError,
     OverlappingPharmacyRecognitionPeriodError,
     OverlappingPublicProgramPeriodError,
     OverlappingStoreBrandPeriodError,
@@ -128,6 +129,39 @@ def validate_pharmacy_recognition_no_overlap(
             and candidate.period.overlaps(other.period)
         ):
             raise OverlappingPharmacyRecognitionPeriodError()
+
+
+_ALLOWED_PHARMACY_RECOGNITION_TRANSITIONS: dict[
+    PharmacyRecognitionStatus, frozenset[PharmacyRecognitionStatus]
+] = {
+    PharmacyRecognitionStatus.APPLICATION_PENDING: frozenset(
+        {
+            PharmacyRecognitionStatus.APPLICATION_PENDING,
+            PharmacyRecognitionStatus.CONFIRMED,
+            PharmacyRecognitionStatus.REVOKED,
+        }
+    ),
+    PharmacyRecognitionStatus.CONFIRMED: frozenset(
+        {PharmacyRecognitionStatus.CONFIRMED, PharmacyRecognitionStatus.REVOKED}
+    ),
+    PharmacyRecognitionStatus.REVOKED: frozenset({PharmacyRecognitionStatus.REVOKED}),
+}
+
+
+def validate_pharmacy_recognition_status_transition(
+    current: PharmacyRecognitionStatus, new: PharmacyRecognitionStatus
+) -> None:
+    """薬局認定の改訂で許可される状態遷移かを検証する。
+
+    認定確認済みを申請中へ戻す操作と、失効からの復活は認めない。
+    認定の終了は失効への遷移で行い、確定の取消しには使わない。
+    """
+    if new in _ALLOWED_PHARMACY_RECOGNITION_TRANSITIONS[current]:
+        return
+    raise InvalidPharmacyRecognitionTransitionError(
+        "指定された状態へは遷移できません。",
+        details={"current_status": current.value, "new_status": new.value},
+    )
 
 
 def validate_store_brand_no_overlap(

@@ -128,6 +128,13 @@ class OverlappingPharmacyRecognitionPeriodError(DomainConflictError):
         )
 
 
+class InvalidPharmacyRecognitionTransitionError(DomainConflictError):
+    """許可されていない薬局認定の状態遷移時に送出する例外。"""
+
+    def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:
+        super().__init__(message, code="INVALID_PHARMACY_RECOGNITION_TRANSITION", details=details)
+
+
 class OverlappingStoreBrandPeriodError(DomainConflictError):
     """同一店舗内で屋号の適用期間が重複する場合に送出する例外。"""
 

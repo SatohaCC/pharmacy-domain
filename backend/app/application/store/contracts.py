@@ -957,6 +957,7 @@ class ConfirmPharmacyRecognitionInput:
     valid_to: date | None
     evidence: str | None
     recorded_by: str
+    update_valid_to: bool = False
 
 
 @dataclass(frozen=True, slots=True)

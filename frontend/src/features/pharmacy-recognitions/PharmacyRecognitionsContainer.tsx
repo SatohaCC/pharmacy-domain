@@ -1,25 +1,40 @@
 "use client";
 
 import { useState } from "react";
-import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { useCurrentAuthUser } from "@/features/auth/useAuth";
+import { fetchMyAccess } from "@/features/staff/api";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { PharmacyRecognitionsWorkspace } from "./PharmacyRecognitionsWorkspace";
 import {
+  type PharmacyRecognitionApiMode,
   useConfirmPharmacyRecognition,
   usePharmacyRecognitions,
   useRegisterPharmacyRecognition,
   useUpdatePharmacyRecognition,
 } from "./usePharmacyRecognitions";
 
-/** 薬局認定画面のコンテナ。 */
+/** 薬局認定画面のコンテナ。店舗管理者は店舗管理者向け API 経路で操作する。 */
 export function PharmacyRecognitionsContainer() {
   const [storeId, setStoreId] = useState("");
   const [asOf, setAsOf] = useState("");
+  const session = useCurrentAuthUser();
+  const user = session.data;
+  const myAccess = useAppQuery({
+    queryKey: ["auth", "access", "me", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchMyAccess(signal),
+    enabled: Boolean(
+      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+    ),
+    retry: false,
+  });
+  const apiMode: PharmacyRecognitionApiMode =
+    myAccess.data && !myAccess.data.is_corporation_admin ? "store-admin" : "admin";
   const recognitionsQuery = usePharmacyRecognitions(storeId.trim(), asOf.trim(), true);
-  const registerMutation = useRegisterPharmacyRecognition();
-  const updateMutation = useUpdatePharmacyRecognition();
-  const confirmMutation = useConfirmPharmacyRecognition();
+  const registerMutation = useRegisterPharmacyRecognition(apiMode);
+  const updateMutation = useUpdatePharmacyRecognition(apiMode);
+  const confirmMutation = useConfirmPharmacyRecognition(apiMode);
 
-  const error =
+  const mutationError =
     registerMutation.error instanceof Error
       ? registerMutation.error.message
       : updateMutation.error instanceof Error
@@ -27,12 +42,11 @@ export function PharmacyRecognitionsContainer() {
         : confirmMutation.error instanceof Error
           ? confirmMutation.error.message
           : null;
+  const listError =
+    recognitionsQuery.error instanceof Error ? recognitionsQuery.error.message : null;
+  const error = mutationError ?? listError;
   const isWorking =
     registerMutation.isPending || updateMutation.isPending || confirmMutation.isPending;
-
-  if (recognitionsQuery.isLoading) {
-    return <Spinner size="lg" label="薬局認定を読み込み中…" showLabel />;
-  }
 
   return (
     <PharmacyRecognitionsWorkspace
@@ -41,6 +55,7 @@ export function PharmacyRecognitionsContainer() {
       recognitions={recognitionsQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
+      isLoadingList={recognitionsQuery.isLoading}
       onStoreIdChange={setStoreId}
       onAsOfChange={setAsOf}
       onRegister={(input) => registerMutation.mutate(input)}

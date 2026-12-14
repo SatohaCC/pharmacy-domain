@@ -7,10 +7,12 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from app.application.facility_compliance.ports import FacilityStoreLookupPort
+from app.application.foundation.audit import normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthorizationError,
     ApplicationNotFoundError,
+    ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.store.contracts import (
@@ -45,7 +47,10 @@ from app.domain.store.exceptions import (
 from app.domain.store.history import PharmacyRecognition
 from app.domain.store.identifiers import PharmacyRecognitionId, StoreId
 from app.domain.store.primitives import PharmacyRecognitionAuthority
-from app.domain.store.services import validate_pharmacy_recognition_no_overlap
+from app.domain.store.services import (
+    validate_pharmacy_recognition_no_overlap,
+    validate_pharmacy_recognition_status_transition,
+)
 from app.domain.store.value_objects import (
     PharmacyRecognitionKind,
     PharmacyRecognitionStatus,
@@ -175,8 +180,10 @@ class PharmacyRecognitionService:
         operation: str,
         recognition: PharmacyRecognition,
         now: AwareDatetime,
+        evidence: str | None = None,
+        closed_predecessor_id: str | None = None,
     ) -> None:
-        """包括監査ログへ追記する。"""
+        """包括監査ログへ追記する。根拠の有無と旧認定の終了先を含める。"""
         uow.add_audit_log(
             tenant_id=tenant_id,
             actor_user_id=actor_user_id,
@@ -195,10 +202,32 @@ class PharmacyRecognitionService:
                 "predecessor_id": (
                     recognition.predecessor_id.value if recognition.predecessor_id else None
                 ),
+                "evidence": evidence,
+                "closed_predecessor_id": closed_predecessor_id,
             },
             occurred_at=now,
             audit_id=self._ids.new_id(),
         )
+
+    @staticmethod
+    def _effective_evidence(
+        data_evidence: str | None,
+        *,
+        previous_evidence: str | None,
+        require_for_confirmed: bool,
+    ) -> str | None:
+        """認定確認済みの記録に根拠メモを必須とし、未指定時は直前の根拠を引き継ぐ。"""
+        effective = (
+            normalize_evidence(data_evidence, max_length=500, allow_multiline=False)
+            if data_evidence is not None
+            else previous_evidence
+        )
+        if require_for_confirmed and effective is None:
+            raise ApplicationValidationError(
+                "根拠を指定してください。",
+                details={"field": "evidence"},
+            )
+        return effective
 
     def _recorded_at(
         self,
@@ -247,7 +276,12 @@ class PharmacyRecognitionService:
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(target, tenant_id)
-            audit = store_audit_metadata(data.evidence, data.recorded_by)
+            effective_evidence = self._effective_evidence(
+                data.evidence,
+                previous_evidence=None,
+                require_for_confirmed=data.status == "confirmed",
+            )
+            audit = store_audit_metadata(effective_evidence, data.recorded_by)
             with self._authorized(actor_user_id, scope_type, tenant_id, target) as (uow, now):
                 store = uow.stores.get(target)
                 if store is None:
@@ -273,7 +307,21 @@ class PharmacyRecognitionService:
                             "更新元認定と異なる認定種別は指定できません。",
                             details={"field": "kind"},
                         )
-                    if any(item.predecessor_id == predecessor_id for item in items.values()):
+                    if predecessor.status is not PharmacyRecognitionStatus.CONFIRMED:
+                        raise InvalidStoreUpdateError(
+                            "更新元には認定確認済みの薬局認定を指定してください。",
+                            details={"field": "predecessor_id"},
+                        )
+                    if data.valid_from <= predecessor.period.valid_from:
+                        raise InvalidStoreUpdateError(
+                            "更新申請の開始日は更新元認定の開始日より後にしてください。",
+                            details={"field": "valid_from"},
+                        )
+                    if any(
+                        item.predecessor_id == predecessor_id
+                        and item.status is not PharmacyRecognitionStatus.REVOKED
+                        for item in items.values()
+                    ):
                         raise DomainConflictError("指定された薬局認定には後継認定が登録済みです。")
                 new = PharmacyRecognition(
                     id=PharmacyRecognitionId(self._ids.new_id()),
@@ -298,6 +346,8 @@ class PharmacyRecognitionService:
                     operation="create",
                     recognition=new,
                     now=now,
+                    evidence=audit.evidence,
+                    closed_predecessor_id=closed.id.value if closed is not None else None,
                 )
                 uow.commit()
             return to_pharmacy_recognition_item((new, audit))
@@ -322,7 +372,6 @@ class PharmacyRecognitionService:
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(target, tenant_id)
-            audit = store_audit_metadata(data.evidence, data.recorded_by)
             with self._authorized(actor_user_id, scope_type, tenant_id, target) as (uow, now):
                 store = uow.stores.get(target)
                 if store is None:
@@ -334,14 +383,45 @@ class PharmacyRecognitionService:
                     )
                 existing = uow.recognitions.list_for_store(target)
                 items = {item.id.value: item for item, _ in existing}
+                audits = {item.id.value: audit for item, audit in existing}
                 current = items.get(parsed_id.value)
                 if current is None:
                     raise PharmacyRecognitionNotFoundError(recognition_id)
+                new_status = PharmacyRecognitionStatus(data.status)
+                validate_pharmacy_recognition_status_transition(current.status, new_status)
+                if (
+                    current.predecessor_id is not None
+                    and current.status is PharmacyRecognitionStatus.CONFIRMED
+                    and data.valid_from != current.period.valid_from
+                ):
+                    raise DomainConflictError(
+                        "認定確認済みの後継認定の開始日は変更できません。",
+                        details={"field": "valid_from"},
+                    )
+                period_changed = data.valid_from != current.period.valid_from or (
+                    data.valid_to != current.period.valid_to
+                )
+                has_confirmed_successor = any(
+                    item.predecessor_id == current.id
+                    and item.status is PharmacyRecognitionStatus.CONFIRMED
+                    for item in items.values()
+                )
+                if period_changed and has_confirmed_successor:
+                    raise DomainConflictError(
+                        "認定確認済みの後継がある認定の認定期間は変更できません。",
+                        details={"field": "valid_to"},
+                    )
+                effective_evidence = self._effective_evidence(
+                    data.evidence,
+                    previous_evidence=audits[parsed_id.value].evidence,
+                    require_for_confirmed=new_status is PharmacyRecognitionStatus.CONFIRMED,
+                )
+                audit = store_audit_metadata(effective_evidence, data.recorded_by)
                 updated = replace(
                     current,
                     authority=PharmacyRecognitionAuthority.parse(data.authority),
                     period=EffectiveDateRange(data.valid_from, data.valid_to),
-                    status=PharmacyRecognitionStatus(data.status),
+                    status=new_status,
                     recorded_at=self._recorded_at(existing, store.created_at),
                 )
                 items[parsed_id.value] = updated
@@ -357,6 +437,8 @@ class PharmacyRecognitionService:
                     operation="update",
                     recognition=updated,
                     now=now,
+                    evidence=audit.evidence,
+                    closed_predecessor_id=closed.id.value if closed is not None else None,
                 )
                 uow.commit()
             return to_pharmacy_recognition_item((updated, audit))
@@ -381,13 +463,13 @@ class PharmacyRecognitionService:
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(target, tenant_id)
-            audit = store_audit_metadata(data.evidence, data.recorded_by)
             with self._authorized(actor_user_id, scope_type, tenant_id, target) as (uow, now):
                 store = uow.stores.get(target)
                 if store is None:
                     raise ApplicationNotFoundError("対象の店舗が見つかりません。")
                 existing = uow.recognitions.list_for_store(target)
                 items = {item.id.value: item for item, _ in existing}
+                audits = {item.id.value: audit for item, audit in existing}
                 current = items.get(parsed_id.value)
                 if current is None:
                     raise PharmacyRecognitionNotFoundError(recognition_id)
@@ -399,6 +481,12 @@ class PharmacyRecognitionService:
                         "店舗の登録開始日より前の日付は指定できません。",
                         details={"field": "valid_from"},
                     )
+                effective_evidence = self._effective_evidence(
+                    data.evidence,
+                    previous_evidence=audits[parsed_id.value].evidence,
+                    require_for_confirmed=True,
+                )
+                audit = store_audit_metadata(effective_evidence, data.recorded_by)
                 confirmed = replace(
                     current,
                     authority=(
@@ -408,7 +496,7 @@ class PharmacyRecognitionService:
                     ),
                     period=EffectiveDateRange(
                         valid_from,
-                        data.valid_to if data.valid_to is not None else current.period.valid_to,
+                        data.valid_to if data.update_valid_to else current.period.valid_to,
                     ),
                     status=PharmacyRecognitionStatus.CONFIRMED,
                     recorded_at=self._recorded_at(existing, store.created_at),
@@ -426,6 +514,8 @@ class PharmacyRecognitionService:
                     operation="confirm",
                     recognition=confirmed,
                     now=now,
+                    evidence=audit.evidence,
+                    closed_predecessor_id=closed.id.value if closed is not None else None,
                 )
                 uow.commit()
             return to_pharmacy_recognition_item((confirmed, audit))
