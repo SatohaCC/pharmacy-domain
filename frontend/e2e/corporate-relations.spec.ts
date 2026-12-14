@@ -113,7 +113,7 @@ test("法人間関係を登録・訂正・終了し、不正な登録と根拠�
     await showTable();
     await expect(targetRow().getByText(`2025-01-01 〜 ${todayInTokyo}`)).toBeVisible();
     await targetRow().getByRole("button", { name: "改訂履歴" }).click();
-    await expect(page.getByText("事業譲渡契約")).toBeVisible();
+    await expect(page.getByText("根拠: 事業譲渡契約")).toBeVisible();
   });
 
   await test.step("根拠のない終了を拒否する", async () => {
