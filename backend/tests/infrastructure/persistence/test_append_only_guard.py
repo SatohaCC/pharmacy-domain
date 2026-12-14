@@ -34,6 +34,35 @@ def test_append_only_guard_blocks_update_and_delete_on_normal_connection(tmp_pat
         engine.dispose()
 
 
+def test_append_only_guard_blocks_comprehensive_audit_tables(tmp_path: Path) -> None:
+    """AC-03 / TC-03: 包括監査ログとレビュー記録がランタイム追記専用ガード対象であること。"""
+    db_path = prepare_head_sqlite_db(tmp_path / "append_only_audit.db")
+    engine = create_app_engine(str(db_path))
+    try:
+        assert "tenant_audit_logs" in APPEND_ONLY_TABLES
+        assert "tenant_audit_review_records" in APPEND_ONLY_TABLES
+        with engine.begin() as connection:
+            with pytest.raises(RuntimeError, match="追記専用テーブル 'tenant_audit_logs'"):
+                connection.execute(text("UPDATE tenant_audit_logs SET outcome = 'tamper'"))
+
+            with pytest.raises(RuntimeError, match="追記専用テーブル 'tenant_audit_logs'"):
+                connection.execute(text("DELETE FROM tenant_audit_logs"))
+
+            with pytest.raises(
+                RuntimeError, match="追記専用テーブル 'tenant_audit_review_records'"
+            ):
+                connection.execute(
+                    text("UPDATE tenant_audit_review_records SET reviewer_user_id = 'tamper'")
+                )
+
+            with pytest.raises(
+                RuntimeError, match="追記専用テーブル 'tenant_audit_review_records'"
+            ):
+                connection.execute(text("DELETE FROM tenant_audit_review_records"))
+    finally:
+        engine.dispose()
+
+
 def test_migration_connection_allows_append_only_mutation_for_alembic(tmp_path: Path) -> None:
     """migration_connection 配下ではマイグレーション向け操作が許可されること。"""
     db_path = prepare_head_sqlite_db(tmp_path / "migration_guard.db")

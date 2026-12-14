@@ -2396,12 +2396,8 @@ class TenantAccessService:
             with self._uow() as uow:
                 actor, parsed_tenant = _resolve_vendor_actor(uow, actor_id, corporation_id, now)
                 store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-                sessions = tuple(
-                    session
-                    for session in uow.tenant_access.list_delegated_support_sessions(
-                        parsed_tenant, limit=100
-                    )
-                    if session.vendor_user_id == actor.id
+                sessions = uow.tenant_access.list_delegated_support_sessions(
+                    parsed_tenant, vendor_user_id=actor.id, limit=100
                 )
                 vendor_names = {actor.id.value: actor.display_name.value}
                 return tuple(
@@ -2566,84 +2562,87 @@ class TenantAccessService:
         input_data: AuthorizeDelegatedSupportUseInput,
     ) -> DelegatedSupportAuthorizationView:
         """保守代行セッションを利用した操作実行の可否を検証し、結果を監査記録する。"""
-        now = AwareDatetime(self._clock.now())
-        with self._uow() as uow:
-            parsed_tenant = TenantId.parse(tenant_id)
-            store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
-            try:
-                operation = DelegatedSupportOperation(input_data.operation)
-            except ValueError as exc:
-                raise ApplicationValidationError(
-                    "保守代行で許可できる操作は read・search・maintenance のみです。",
-                    code="INVALID_DELEGATED_SUPPORT_OPERATION",
-                ) from exc
-            store_id = (
-                StoreId.parse(input_data.store_id) if input_data.store_id is not None else None
-            )
-            actor_uid = UserId.parse(actor_id)
-            session = self._load_delegated_support_session(uow, parsed_tenant, session_id)
-            actor = uow.users.get_by_id(actor_uid)
-            is_vendor_owner = actor_uid == session.vendor_user_id
-            if not is_vendor_owner:
-                ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
-                if not ctx.is_corp_admin:
+        try:
+            now = AwareDatetime(self._clock.now())
+            with self._uow() as uow:
+                parsed_tenant = TenantId.parse(tenant_id)
+                store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
+                try:
+                    operation = DelegatedSupportOperation(input_data.operation)
+                except ValueError as exc:
+                    raise ApplicationValidationError(
+                        "保守代行で許可できる操作は read・search・maintenance のみです。",
+                        code="INVALID_DELEGATED_SUPPORT_OPERATION",
+                    ) from exc
+                store_id = (
+                    StoreId.parse(input_data.store_id) if input_data.store_id is not None else None
+                )
+                actor_uid = UserId.parse(actor_id)
+                session = self._load_delegated_support_session(uow, parsed_tenant, session_id)
+                actor = uow.users.get_by_id(actor_uid)
+                is_vendor_owner = actor_uid == session.vendor_user_id
+                if not is_vendor_owner:
+                    ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
+                    if not ctx.is_corp_admin:
+                        raise ApplicationAuthorizationError(
+                            "この保守代行セッションの利用可否は法人管理者または対象の保守代行者のみ確認できます。",
+                            code="INSUFFICIENT_PERMISSION_SCOPE",
+                        )
+                elif actor is None or not actor.is_active_at(now):
                     raise ApplicationAuthorizationError(
-                        "この保守代行セッションの利用可否は法人管理者または対象の保守代行者のみ確認できます。",
+                        "有効な保守代行者アカウントが必要です。",
                         code="INSUFFICIENT_PERMISSION_SCOPE",
                     )
-            elif actor is None or not actor.is_active_at(now):
-                raise ApplicationAuthorizationError(
-                    "有効な保守代行者アカウントが必要です。",
-                    code="INSUFFICIENT_PERMISSION_SCOPE",
-                )
-            if store_id is not None and not uow.tenant_access.store_belongs_to_tenant(
-                parsed_tenant, store_id
-            ):
-                raise ApplicationValidationError(
-                    "対象店舗は自法人に所属している必要があります。",
-                    code="INVALID_DELEGATED_SUPPORT_SCOPE",
-                )
-            try:
-                # 保守代行者本人による利用は本人性も検証し、法人管理者による確認は
-                # セッションの利用可能性（対象範囲・期限・許可操作）の検証に限定する。
-                session.authorize_use(
-                    vendor_user_id=actor_uid if is_vendor_owner else session.vendor_user_id,
-                    tenant_id=parsed_tenant,
-                    operation=operation,
-                    store_id=store_id if store_id is not None else session.store_id,
-                    now=now,
-                )
-            except DomainError as exc:
+                if store_id is not None and not uow.tenant_access.store_belongs_to_tenant(
+                    parsed_tenant, store_id
+                ):
+                    raise ApplicationValidationError(
+                        "対象店舗は自法人に所属している必要があります。",
+                        code="INVALID_DELEGATED_SUPPORT_SCOPE",
+                    )
+                try:
+                    # 保守代行者本人による利用は本人性も検証し、法人管理者による確認は
+                    # セッションの利用可能性（対象範囲・期限・許可操作）の検証に限定する。
+                    session.authorize_use(
+                        vendor_user_id=actor_uid if is_vendor_owner else session.vendor_user_id,
+                        tenant_id=parsed_tenant,
+                        operation=operation,
+                        store_id=store_id,
+                        now=now,
+                    )
+                except DomainError as exc:
+                    self._record_delegated_support_audit(
+                        uow,
+                        session=session,
+                        actor_id=actor_uid,
+                        action="authorize_denied",
+                        outcome=AuditOutcome.DENIED,
+                        now=now,
+                        operation=operation,
+                        store_id=store_id,
+                    )
+                    uow.commit()
+                    raise from_domain_error(exc) from exc
                 self._record_delegated_support_audit(
                     uow,
                     session=session,
                     actor_id=actor_uid,
-                    action="authorize_denied",
-                    outcome=AuditOutcome.DENIED,
+                    action="authorize",
+                    outcome=AuditOutcome.SUCCESS,
                     now=now,
                     operation=operation,
                     store_id=store_id,
                 )
                 uow.commit()
-                raise from_domain_error(exc) from exc
-            self._record_delegated_support_audit(
-                uow,
-                session=session,
-                actor_id=actor_uid,
-                action="authorize",
-                outcome=AuditOutcome.SUCCESS,
-                now=now,
-                operation=operation,
-                store_id=store_id,
-            )
-            uow.commit()
-            return DelegatedSupportAuthorizationView(
-                session_id=session.id.value,
-                allowed=True,
-                status=cast(DelegatedSupportStatusLiteral, session.status.value),
-                valid_from=session.valid_from.value,
-                valid_to=session.valid_to.value,
-            )
+                return DelegatedSupportAuthorizationView(
+                    session_id=session.id.value,
+                    allowed=True,
+                    status=cast(DelegatedSupportStatusLiteral, session.status.value),
+                    valid_from=session.valid_from.value,
+                    valid_to=session.valid_to.value,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
 
     def get_store_closed_view_option(self, store_id: str) -> StoreClosedViewOptionView:
         """店舗の閉店・休止店舗閲覧オプション設定を取得する（ベンダー向け）。"""

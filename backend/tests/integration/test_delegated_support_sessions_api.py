@@ -447,3 +447,90 @@ def test_ac02_duplicate_across_tenants_is_rejected(
         _assert_error(_request_session(admin_a), 409, "DELEGATED_SUPPORT_SESSION_CONFLICT")
         # 他法人からの発行要求も未完了セッションの一意制約により拒否される（409）。
         _assert_error(_request_session(admin_b), 409, "DELEGATED_SUPPORT_SESSION_CONFLICT")
+
+
+def test_ac01_store_scoped_session_rejects_missing_store_id_and_audits_denial(
+    store_access_db: Path,
+) -> None:
+    """AC-01 / TC-01: 店舗限定セッションへの店舗未指定利用が拒否され、拒否が監査に残ること。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, headers=_HEADERS))
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        _login(admin, "corp-a")
+        assert _login_vendor(vendor) == 200
+        store_a = _register_store(vendor, "corp-a", "店舗限定セッション店舗")
+
+        scoped = _request_session(admin, store_id=store_a)
+        assert scoped.status_code == 201, scoped.text
+        scoped_id = str(scoped.json()["id"])
+        assert admin.post(f"{_ACCESS}/{scoped_id}/approve").status_code == 200
+        assert admin.post(f"{_ACCESS}/{scoped_id}/start").status_code == 200
+
+        # 店舗未指定（法人全体）の利用は拒否される（店舗スコープ外）。
+        _assert_error(
+            admin.post(f"{_ACCESS}/{scoped_id}/authorize-use", json={"operation": "read"}),
+            422,
+            "INVALID_DELEGATED_SUPPORT_SCOPE",
+        )
+        # 対象店舗を指定すれば利用できる。
+        assert (
+            admin.post(
+                f"{_ACCESS}/{scoped_id}/authorize-use",
+                json={"operation": "read", "store_id": store_a},
+            )
+        ).status_code == 200
+
+        denied = [
+            item
+            for item in _maintenance_entries(admin, scoped_id)
+            if item["after_summary"]["action"] == "authorize_denied"
+        ]
+        assert denied, _maintenance_entries(admin, scoped_id)
+        assert all(item["outcome"] == "denied" for item in denied)
+
+
+def test_ac02_invalid_identifier_formats_return_422_not_500(store_access_db: Path) -> None:
+    """AC-02 / TC-02: 不正形式の tenant_id / store_id / session_id が 500 でなく 422 になること。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, headers=_HEADERS))
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        _login(admin, "corp-a")
+        assert _login_vendor(vendor) == 200
+
+        created = _request_session(admin)
+        assert created.status_code == 201, created.text
+        session_id = str(created.json()["id"])
+        assert admin.post(f"{_ACCESS}/{session_id}/approve").status_code == 200
+        assert admin.post(f"{_ACCESS}/{session_id}/start").status_code == 200
+
+        # 不正形式の session_id は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            admin.post(f"{_ACCESS}/不正なID!/authorize-use", json={"operation": "read"}),
+            422,
+            "INVALID_ID_FORMAT",
+        )
+        # 不正形式の store_id は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            admin.post(
+                f"{_ACCESS}/{session_id}/authorize-use",
+                json={"operation": "read", "store_id": "不正な店舗ID!"},
+            ),
+            422,
+            "INVALID_ID_FORMAT",
+        )
+        # 不正形式の tenant_id（corporation_id）は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            vendor.post(
+                _VENDOR_ACCESS.format(corporation_id="不正な法人ID!")
+                + f"/{session_id}/authorize-use",
+                json={"operation": "read"},
+            ),
+            422,
+            "INVALID_ID_FORMAT",
+        )

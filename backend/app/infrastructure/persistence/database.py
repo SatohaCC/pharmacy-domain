@@ -48,6 +48,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "staff_leave_revisions",
         "family_pharmacist_assessment_revisions",
         "tenant_permission_audit_logs",
+        "tenant_audit_logs",
+        "tenant_audit_review_records",
         "store_events",
         "store_location_revisions",
         "store_brand_assignment_revisions",

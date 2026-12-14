@@ -1154,6 +1154,7 @@ class SqlAlchemyTenantAccessRepository:
         tenant_id: TenantId,
         *,
         status: DelegatedSupportStatus | None = None,
+        vendor_user_id: UserId | None = None,
         limit: int = 100,
     ) -> tuple[DelegatedSupportSession, ...]:
         """対象法人の保守代行セッションを新しい順で返す。"""
@@ -1162,6 +1163,10 @@ class SqlAlchemyTenantAccessRepository:
         )
         if status is not None:
             stmt = stmt.where(delegated_support_sessions_table.c.status == status.value)
+        if vendor_user_id is not None:
+            stmt = stmt.where(
+                delegated_support_sessions_table.c.vendor_user_id == vendor_user_id.value
+            )
         stmt = stmt.order_by(
             desc(delegated_support_sessions_table.c.requested_at),
             desc(delegated_support_sessions_table.c.id),
