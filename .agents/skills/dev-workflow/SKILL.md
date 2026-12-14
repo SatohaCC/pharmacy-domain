@@ -21,10 +21,9 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | 要求分析・仕様化・受入条件の精査・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
 | 受入条件からのケース設計、単体・統合・ブラウザテストの追加・修正・レビュー | [test-design](../test-design/SKILL.md) | 担当の受入条件・リスク・未決事項、[検証手順](references/verification.md) |
 | E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | [検証手順](references/verification.md) |
-| 事前調査パック作成（読み取り専用・Phase A） | 本 Skill（[フェーズ別ハンドオフ契約](references/phase-handoff.md#phase-a-事前調査パック読み取り専用)） | 対象 Issue・[変更領域別の Skill 選択表](#変更領域別の-skill-選択表オンデマンド読込) |
-| 契約骨格・TDD の Red（実装前に書く失敗テスト）作成（Phase B） | [test-design](../test-design/SKILL.md) | [フェーズ別ハンドオフ契約](references/phase-handoff.md#phase-b-契約tdd-の-red実装前に書く失敗テスト作成)・調査パック |
-| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止・Phase C） | 本 Skill（[フェーズ別ハンドオフ契約](references/phase-handoff.md#phase-c-tdd-の-greenテストを通す実装検証確認証跡作成)） | 該当領域 Skill・[検証手順](references/verification.md) |
-| レビュー通過後の仕上げ（ゲート〜コミット〜PR・Phase D） | [git-commit](../git-commit/SKILL.md) | [フェーズ別ハンドオフ契約](references/phase-handoff.md#phase-d-仕上げゲートコミットpr-提出ci-確認)・[リンター化判断ゲート](references/lint-review-gate.md)・[プロジェクト固有手順](references/project-context.md) |
+| 実装前の事前調査パック作成（読み取り専用） | [pre-impl-research](../pre-impl-research/SKILL.md) | 対象 Issue・[変更領域別の Skill 選択表](#変更領域別の-skill-選択表オンデマンド読込) |
+| TDD の Red（実装前に書く失敗テスト）作成 | [test-design](../test-design/SKILL.md) | 対象 Issue・事前調査パック・[検証手順](references/verification.md) |
+| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 該当領域 Skill・[検証手順](references/verification.md) |
 | 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
 | Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |
@@ -47,7 +46,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
-   - 調査・TDD の Red 作成・Green 実装・仕上げを複数フェーズや別担当者へ分けて実行する場合は、[フェーズ別ハンドオフ契約](references/phase-handoff.md) の入出力・禁止ルール・停止条件に従う。
+   - 調査・TDD の Red 作成・Green 実装を複数フェーズや別担当者へ分けて実行する場合は、[pre-impl-research](../pre-impl-research/SKILL.md) → [test-design](../test-design/SKILL.md)（TDD の Red）→ [tdd-green-impl](../tdd-green-impl/SKILL.md) の順で各 Skill の入出力・禁止ルールに従う。
    - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
