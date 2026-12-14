@@ -13,3 +13,7 @@ class StaffLeaveId(EntityId):
 
 class FamilyPharmacistAssessmentId(EntityId):
     """かかりつけ薬剤師要件評価を識別する。"""
+
+
+class PharmacistRegulatoryNoticeId(EntityId):
+    """薬剤師異動に伴う行政届出を識別する。"""

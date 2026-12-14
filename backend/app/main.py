@@ -38,6 +38,7 @@ from app.application.staff.professional_development_service import (
     StaffProfessionalDevelopmentService,
 )
 from app.application.staff.qualification_service import StaffQualificationsService
+from app.application.staff.regulatory_notice_service import PharmacistNoticeService
 from app.application.staff.relations_service import StaffRelationsService
 from app.application.staff.schedule_service import StaffScheduleService
 from app.application.staff.service import StaffService
@@ -99,6 +100,10 @@ from app.infrastructure.persistence.periodic_report_repository import (
 from app.infrastructure.persistence.retention_export_repository import (
     SqlAlchemyRetentionExportQueryGateway,
     SqlAlchemyRetentionExportUnitOfWorkFactory,
+)
+from app.infrastructure.persistence.staff_regulatory_notice_repository import (
+    SqlAlchemyPharmacistNoticeQueryGateway,
+    SqlAlchemyPharmacistNoticeUnitOfWorkFactory,
 )
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
 from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
@@ -191,6 +196,12 @@ from app.presentation.routes.staff_qualifications import (
 )
 from app.presentation.routes.staff_qualifications import (
     vendor_router as vendor_staff_qualifications_router,
+)
+from app.presentation.routes.staff_regulatory_notices import (
+    router as pharmacist_notices_router,
+)
+from app.presentation.routes.staff_regulatory_notices import (
+    vendor_router as vendor_pharmacist_notices_router,
 )
 from app.presentation.routes.staff_relations import router as staff_relations_router
 from app.presentation.routes.staff_relations import vendor_router as vendor_staff_relations_router
@@ -328,6 +339,13 @@ def create_app(
             application.state.periodic_report_service = PeriodicReportService(
                 uow_factory=SqlAlchemyPeriodicReportUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPeriodicReportQueryGateway(engine),
+                store_queries=SqlAlchemyStoreQueryGateway(engine),
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.pharmacist_notice_service = PharmacistNoticeService(
+                uow_factory=SqlAlchemyPharmacistNoticeUnitOfWorkFactory(engine),
+                queries=SqlAlchemyPharmacistNoticeQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
                 clock=clock,
                 id_generator=id_generator,
@@ -517,6 +535,8 @@ def create_app(
     application.include_router(vendor_facility_standards_router)
     application.include_router(periodic_reports_router)
     application.include_router(vendor_periodic_reports_router)
+    application.include_router(pharmacist_notices_router)
+    application.include_router(vendor_pharmacist_notices_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)

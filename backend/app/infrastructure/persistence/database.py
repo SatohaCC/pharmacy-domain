@@ -72,6 +72,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "facility_standard_notification_revisions",
         "periodic_regulatory_report_revisions",
         "medical_safety_inspections",
+        "pharmacist_regulatory_notice_revisions",
         "care_settings_revisions",
         "nsips_difference_confirmations",
         "care_event_links",
@@ -1397,6 +1398,45 @@ periodic_regulatory_report_revisions_table = Table(
     CheckConstraint("target_period_start <= target_period_end"),
     CheckConstraint("submission_deadline >= target_period_start"),
     Index("idx_periodic_regulatory_reports", "store_id", "report_id", "recorded_at"),
+)
+
+
+pharmacist_regulatory_notice_revisions_table = Table(
+    "pharmacist_regulatory_notice_revisions",
+    metadata,
+    Column("notice_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("staff_id", Text, ForeignKey("staff.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("movement_kind", Text, nullable=False),
+    Column("recipient_kind", Text, nullable=False),
+    Column("recipient", Text, nullable=False),
+    Column("effective_date", Date, nullable=False),
+    Column("submission_deadline", Date, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("submission_copy", sa.JSON, nullable=False),
+    Column("submitted_at", Text, nullable=True),
+    Column("accepted_at", Text, nullable=True),
+    Column("returned_at", Text, nullable=True),
+    Column("return_reason", Text, nullable=True),
+    Column("history", sa.JSON, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint(
+        "movement_kind IN ('hire', 'resignation', 'transfer', 'managing_pharmacist_change')"
+    ),
+    CheckConstraint(
+        "recipient_kind IN ('regional_bureau', 'health_center', 'public_assistance', "
+        "'independence_support', 'other')"
+    ),
+    CheckConstraint("status IN ('preparing', 'submitted', 'accepted', 'returned')"),
+    CheckConstraint("submission_deadline >= effective_date"),
+    Index(
+        "idx_pharmacist_regulatory_notices",
+        "store_id",
+        "staff_id",
+        "notice_id",
+        "recorded_at",
+    ),
 )
 
 

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import date
+from types import TracebackType
 from typing import Protocol, Self
 
 from app.application.auth.ports import AuthUnitOfWork
@@ -12,17 +13,29 @@ from app.application.staff.contracts import (
 )
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.appointments import StaffAppointment
 from app.domain.staff.attendance import WorkRecord, WorkSpan
 from app.domain.staff.entities import Staff
-from app.domain.staff.identifiers import FamilyPharmacistAssessmentId, StaffId
+from app.domain.staff.identifiers import (
+    FamilyPharmacistAssessmentId,
+    PharmacistRegulatoryNoticeId,
+    StaffId,
+)
 from app.domain.staff.leave import StaffLeaveRecord
 from app.domain.staff.professional_development import ProfessionalDevelopmentRecord
 from app.domain.staff.qualifications import StaffQualification
+from app.domain.staff.regulatory_notices import (
+    PharmacistMovementKind,
+    PharmacistNoticeRecipientKind,
+    PharmacistNoticeStatus,
+    PharmacistRegulatoryNotice,
+)
 from app.domain.staff.relations import StaffRelation
+from app.domain.staff.repositories import PharmacistRegulatoryNoticeRepository
 from app.domain.staff.statutory_posts import (
     StatutoryPostAssignment,
     StatutoryPostScope,
@@ -320,3 +333,91 @@ class StaffFamilyPharmacistUnitOfWork(StaffRelationsUnitOfWork, Protocol):
 
 
 type StaffFamilyPharmacistFactory = Callable[[], StaffFamilyPharmacistUnitOfWork]
+
+
+class PharmacistNoticeUnitOfWork(Protocol):
+    """届出の追記と監査ログを同じ書込境界に置く。"""
+
+    @property
+    def notices(self) -> PharmacistRegulatoryNoticeRepository:
+        """同一トランザクション内の届出リポジトリを返す。"""
+        ...
+
+    @property
+    def staff(self) -> StaffRepository:
+        """同一トランザクション内のスタッフリポジトリを返す。"""
+        ...
+
+    @property
+    def users(self) -> AuthUserRepository:
+        """同一トランザクション内の利用者リポジトリを返す。"""
+        ...
+
+    @property
+    def role_assignments(self) -> RoleAssignmentRepository:
+        """同一トランザクション内の権限割当リポジトリを返す。"""
+        ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository:
+        """同一トランザクション内のテナントアクセスリポジトリを返す。"""
+        ...
+
+    def add_audit_log(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        operation: str,
+        resource_type: str,
+        resource_id: str | None,
+        store_id: str | None,
+        after_summary: dict[str, object] | None,
+        occurred_at: AwareDatetime,
+        audit_id: str,
+    ) -> None:
+        """包括監査ログを追記する。"""
+        ...
+
+    def commit(self) -> None:
+        """変更を確定する。"""
+        ...
+
+    def __enter__(self) -> PharmacistNoticeUnitOfWork:
+        """トランザクションを開始する。"""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """未確定の変更を破棄する。"""
+        ...
+
+
+class PharmacistNoticeUnitOfWorkFactory(Protocol):
+    """操作ごとに独立した Unit of Work を生成する。"""
+
+    def __call__(self) -> PharmacistNoticeUnitOfWork:
+        """新しい Unit of Work を返す。"""
+        ...
+
+
+class PharmacistNoticeQueryGateway(Protocol):
+    """薬剤師異動届出の読取を担う。"""
+
+    def get_notice(
+        self, notice_id: PharmacistRegulatoryNoticeId
+    ) -> PharmacistRegulatoryNotice | None: ...
+
+    def list_notices(
+        self,
+        *,
+        store_id: StoreId | None = None,
+        staff_id: StaffId | None = None,
+        movement_kind: PharmacistMovementKind | None = None,
+        recipient_kind: PharmacistNoticeRecipientKind | None = None,
+        status: PharmacistNoticeStatus | None = None,
+    ) -> tuple[PharmacistRegulatoryNotice, ...]: ...
