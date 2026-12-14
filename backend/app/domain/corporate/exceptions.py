@@ -134,6 +134,20 @@ class CorporateRelationCycleError(DomainConflictError):
         super().__init__("指定された期間に親子関係が循環します。")
 
 
+class InvalidRetentionExportTransitionError(DomainValidationError):
+    """許可されない法定保存出力の状態遷移を表す例外。"""
+
+    default_code: ClassVar[str] = "INVALID_RETENTION_EXPORT_TRANSITION"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
 class DuplicateSuccessionCopyError(DomainValidationError):
     """承認範囲外または重複する店舗コピーを表す例外。"""
 

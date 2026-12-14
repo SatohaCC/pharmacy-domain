@@ -24,6 +24,8 @@ from app.application.corporate.contracts import (
     CorporationQueryPort,
     DataSuccessionCommandPort,
     DataSuccessionQueryPort,
+    RetentionExportCommandPort,
+    RetentionExportQueryPort,
 )
 from app.application.facility_compliance.contracts import (
     FacilityStandardCommandPort,
@@ -122,6 +124,22 @@ def get_data_succession_queries(request: Request) -> DataSuccessionQueryPort:
     if queries is None:
         raise RuntimeError("DataSuccessionService が初期化されていません。")
     return cast(DataSuccessionQueryPort, queries)
+
+
+def get_retention_export_commands(request: Request) -> RetentionExportCommandPort:
+    """配線済みの法定保存出力の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "retention_export_service", None)
+    if commands is None:
+        raise RuntimeError("RetentionExportService が初期化されていません。")
+    return cast(RetentionExportCommandPort, commands)
+
+
+def get_retention_export_queries(request: Request) -> RetentionExportQueryPort:
+    """配線済みの法定保存出力の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "retention_export_service", None)
+    if queries is None:
+        raise RuntimeError("RetentionExportService が初期化されていません。")
+    return cast(RetentionExportQueryPort, queries)
 
 
 def get_facility_standard_commands(request: Request) -> FacilityStandardCommandPort:

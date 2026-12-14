@@ -87,6 +87,14 @@ sources:
 | 承継記録種別 | `SuccessionRecordType` | VO | `corporate/succession.py` | 承継範囲の記録種別。譲渡前の調剤・請求実績を保護する対象を含む。 | — |
 | 同意・共同利用方針 | `ConsentPolicy` | VO | `corporate/succession.py` | 患者情報の承継を正当化する同意・共同利用方針。 | — |
 | 承継範囲 | `SuccessionScope` | VO | `corporate/succession.py` | 承認対象の店舗・記録種別と同意・共同利用方針の範囲。 | 空の範囲は承認できない |
+| 法定保存出力 | `RetentionExportJob` | Entity | `corporate/retention_export.py` | 解約・廃業に伴う法定保存データの出力手続。承認から復元確認まで単調に遷移する。 | 消滅法人レコードは削除しない |
+| 法定保存出力ID | `RetentionExportId` | Identifier | `corporate/retention_export.py` | 法定保存出力を一意に識別する ID。 | — |
+| 法定保存出力の冪等キー | `RetentionExportIdempotencyKey` | Primitive | `corporate/retention_export.py` | 法定保存出力の実行を冪等にするキー。 | — |
+| 保管担当者名 | `CustodianName` | Primitive | `corporate/retention_export.py` | 出力データの保管担当者名を表す Domain Primitive。 | — |
+| 法定保存出力状態 | `RetentionExportStatus` | VO | `corporate/retention_export.py` | 法定保存出力の処理状態。承認から復元確認まで順に進む。 | — |
+| 法定保存対象記録種別 | `RetentionRecordType` | VO | `corporate/retention_export.py` | 法定保存の対象記録種別。新しい保存対象はこの列挙へ追加する。 | — |
+| 法定保存の承認対象範囲 | `RetentionScope` | VO | `corporate/retention_export.py` | 承認対象となる法人・店舗・記録種別と保管期限・保管担当者の範囲。 | 空の範囲は承認できない |
+| 法定保存マニフェスト | `RetentionExportManifest` | VO | `corporate/retention_export.py` | 記録種別ごとに出力手段を対応付ける拡張可能なマニフェスト。 | 未実装領域は出力手段の登録が必要 |
 
 ## 店舗
 

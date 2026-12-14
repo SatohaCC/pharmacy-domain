@@ -9,6 +9,12 @@ SuccessionContinuityLiteral = Literal["continue_existing", "issue_new"]
 SuccessionStatusLiteral = Literal["draft", "approved", "executed"]
 SuccessionRecordTypeLiteral = Literal["dispensing", "billing"]
 SuccessionConsentLiteral = Literal["patient_consent", "joint_use"]
+RetentionExportStatusLiteral = Literal[
+    "preparing", "approved", "exported", "handed_over", "received", "restored"
+]
+RetentionExportRecordTypeLiteral = Literal[
+    "medication_history", "dispensing_record", "prescription"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,3 +444,176 @@ class DataSuccessionQueryPort(Protocol):
         scope_type: str,
         tenant_id: str | None,
     ) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CreateRetentionExportInput:
+    """法定保存出力の作成入力。"""
+
+    corporation_id: str
+    store_ids: tuple[str, ...]
+    record_types: tuple[str, ...]
+    retention_until: date
+    custodian_name: str
+    storage_contract_confirmed: bool = False
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ApproveRetentionExportInput:
+    """法定保存出力の承認入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExportRetentionExportInput:
+    """法定保存出力の出力入力。"""
+
+    idempotency_key: str
+    record_counts: tuple[tuple[str, int], ...] = ()
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HandoverRetentionExportInput:
+    """法定保存出力の引渡し入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReceiveRetentionExportInput:
+    """法定保存出力の受領入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmRestoreRetentionExportInput:
+    """法定保存出力の復元確認入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionExportItem:
+    """法定保存出力の公開読取結果。"""
+
+    id: str
+    corporation_id: str
+    store_ids: tuple[str, ...]
+    record_types: tuple[RetentionExportRecordTypeLiteral, ...]
+    retention_until: date
+    custodian_name: str
+    status: RetentionExportStatusLiteral
+    storage_contract_confirmed: bool = False
+    record_counts: tuple[tuple[str, int], ...] = ()
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    exported_at: datetime | None = None
+    idempotency_key: str | None = None
+    handed_over_at: datetime | None = None
+    received_by: str | None = None
+    received_at: datetime | None = None
+    restore_verified_by: str | None = None
+    restore_verified_at: datetime | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListRetentionExportsQuery:
+    """法定保存出力履歴の絞込条件。"""
+
+    corporation_id: str | None = None
+    status: str | None = None
+
+
+class RetentionExportCommandPort(Protocol):
+    """法定保存出力の作成・承認・出力・引渡し・受領・復元確認を実行する。"""
+
+    def create_export(
+        self,
+        data: CreateRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def approve_export(
+        self,
+        export_id: str,
+        data: ApproveRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def export_output(
+        self,
+        export_id: str,
+        data: ExportRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def hand_over_output(
+        self,
+        export_id: str,
+        data: HandoverRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def receive_output(
+        self,
+        export_id: str,
+        data: ReceiveRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def confirm_restore(
+        self,
+        export_id: str,
+        data: ConfirmRestoreRetentionExportInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+
+class RetentionExportQueryPort(Protocol):
+    """法定保存出力の参照を実行する。"""
+
+    def get_export(
+        self,
+        export_id: str,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> RetentionExportItem: ...
+
+    def list_exports(
+        self,
+        query: ListRetentionExportsQuery,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> tuple[RetentionExportItem, ...]: ...

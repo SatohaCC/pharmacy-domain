@@ -18,6 +18,7 @@ from app.domain.corporate.identifiers import (
     DataSuccessionId,
 )
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
+from app.domain.corporate.retention_export import RetentionExportId, RetentionExportJob
 from app.domain.corporate.succession import DataSuccession
 from app.domain.corporate.value_objects import CorporateRelationRevision, CorporateRelationType
 from app.domain.foundation.primitives import AwareDatetime
@@ -295,4 +296,131 @@ class DataSuccessionQueryGateway(Protocol):
         succession_id: DataSuccessionId,
     ) -> tuple[str | None, str | None]:
         """承継に記録された根拠と記録者を返す。"""
+        ...
+
+
+class RetentionExportRepository(Protocol):
+    """法定保存出力集約の保存・復元を担うリポジトリ契約。"""
+
+    def add(
+        self,
+        job: RetentionExportJob,
+        *,
+        recorded_by: str | None,
+        evidence: str | None = None,
+    ) -> None: ...
+
+    def save(
+        self,
+        job: RetentionExportJob,
+        *,
+        evidence: str | None = None,
+        recorded_by: str | None = None,
+    ) -> None: ...
+
+    def get(self, export_id: RetentionExportId) -> RetentionExportJob | None: ...
+
+    def list_by_corporation(
+        self,
+        corporation_id: CorporationId | None = None,
+    ) -> tuple[RetentionExportJob, ...]: ...
+
+    def get_audit_fields(
+        self,
+        export_id: RetentionExportId,
+    ) -> tuple[str | None, str | None]: ...
+
+    def get_store_corporation_id(self, store_id: str) -> str | None: ...
+
+
+class RetentionExportUnitOfWork(Protocol):
+    """法定保存出力更新の原子性境界を表す Unit of Work 契約。"""
+
+    @property
+    def retention_exports(self) -> RetentionExportRepository:
+        """同一トランザクション内の法定保存出力リポジトリを返す。"""
+        ...
+
+    def __enter__(self) -> RetentionExportUnitOfWork:
+        """トランザクションスコープを開始する。"""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """未確定の変更を破棄して資源を解放する。"""
+        ...
+
+    def commit(self) -> None:
+        """変更を確定する。"""
+        ...
+
+    def rollback(self) -> None:
+        """変更を破棄する。"""
+        ...
+
+    def set_audit(self, audit: AuditMetadata) -> None:
+        """現在の操作に付随する監査メタデータを設定する。"""
+        ...
+
+    def add_audit_log(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        on_behalf_of_user_id: str | None,
+        operation_type: str,
+        resource_type: str,
+        resource_id: str | None,
+        store_id: str | None,
+        outcome: str,
+        after_summary: dict[str, object] | None,
+        occurred_at: AwareDatetime,
+    ) -> None:
+        """包括監査ログへ追記する。"""
+        ...
+
+    def find_active_delegated_session(
+        self,
+        *,
+        vendor_user_id: str,
+        tenant_id: str,
+        at: AwareDatetime,
+    ) -> str | None:
+        """有効な保守代行セッションの代行元を返す。"""
+        ...
+
+
+class RetentionExportUnitOfWorkFactory(Protocol):
+    """操作ごとに独立した Unit of Work を生成するファクトリ。"""
+
+    def __call__(self) -> RetentionExportUnitOfWork:
+        """新しい Unit of Work を返す。"""
+        ...
+
+
+class RetentionExportQueryGateway(Protocol):
+    """法定保存出力の参照・検索を担う永続化クエリポート。"""
+
+    def get(self, export_id: RetentionExportId) -> RetentionExportJob | None:
+        """ID に一致する出力手続を返す。"""
+        ...
+
+    def list_history(
+        self,
+        *,
+        corporation_id: CorporationId | None = None,
+        status: str | None = None,
+    ) -> tuple[RetentionExportJob, ...]:
+        """条件に一致する出力手続を作成順に返す。"""
+        ...
+
+    def get_audit_fields(
+        self,
+        export_id: RetentionExportId,
+    ) -> tuple[str | None, str | None]:
+        """出力手続に記録された根拠と記録者を返す。"""
         ...

@@ -62,6 +62,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "succession_store_scopes",
         "succession_idempotency",
         "succession_store_copies",
+        "retention_export_revisions",
+        "retention_export_scopes",
+        "retention_export_idempotency",
+        "retention_export_receipts",
         "facility_standard_requirement_versions",
         "facility_standard_external_summaries",
         "facility_compliance_assessments",
@@ -1188,6 +1192,102 @@ data_succession_revisions_table = Table(
     sa.PrimaryKeyConstraint("succession_id", "recorded_at"),
     CheckConstraint("status IN ('draft', 'approved', 'executed')"),
     Index("idx_data_succession_revisions_lookup", "succession_id", "recorded_at"),
+)
+
+
+retention_export_jobs_table = Table(
+    "retention_export_jobs",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("retention_until", Date, nullable=False),
+    Column("custodian_name", Text, nullable=False),
+    Column("record_types", Text, nullable=False),
+    Column("manifest_builders", sa.JSON, nullable=False),
+    Column("record_counts", sa.JSON, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("storage_contract_confirmed", Boolean, nullable=False, server_default=sa.false()),
+    Column("approved_by", Text, nullable=True),
+    Column("approved_at", Text, nullable=True),
+    Column("exported_at", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Column("handed_over_at", Text, nullable=True),
+    Column("received_by", Text, nullable=True),
+    Column("received_at", Text, nullable=True),
+    Column("restore_verified_by", Text, nullable=True),
+    Column("restore_verified_at", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    CheckConstraint(
+        "status IN ('preparing', 'approved', 'exported', 'handed_over', 'received', 'restored')"
+    ),
+    CheckConstraint(
+        "(status = 'preparing' AND approved_by IS NULL AND approved_at IS NULL "
+        "AND exported_at IS NULL) OR "
+        "(status = 'approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL "
+        "AND exported_at IS NULL) OR "
+        "(status IN ('exported', 'handed_over', 'received', 'restored') "
+        "AND approved_by IS NOT NULL AND approved_at IS NOT NULL "
+        "AND exported_at IS NOT NULL AND idempotency_key IS NOT NULL)"
+    ),
+    Index("idx_retention_exports_corporation", "corporation_id", "id"),
+    Index("idx_retention_exports_status", "status", "id"),
+)
+
+retention_export_scopes_table = Table(
+    "retention_export_scopes",
+    metadata,
+    Column("export_id", Text, ForeignKey("retention_export_jobs.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    sa.PrimaryKeyConstraint("export_id", "store_id"),
+    Index("idx_retention_export_scopes_store", "store_id", "export_id"),
+)
+
+retention_export_idempotency_table = Table(
+    "retention_export_idempotency",
+    metadata,
+    Column("idempotency_key", Text, primary_key=True, nullable=False),
+    Column("export_id", Text, ForeignKey("retention_export_jobs.id"), nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+
+retention_export_receipts_table = Table(
+    "retention_export_receipts",
+    metadata,
+    Column("export_id", Text, ForeignKey("retention_export_jobs.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("event", Text, nullable=False),
+    Column("actor_user_id", Text, nullable=True),
+    Column("note", Text, nullable=True),
+    sa.PrimaryKeyConstraint("export_id", "recorded_at"),
+    CheckConstraint("event IN ('handed_over', 'received', 'restored')"),
+    Index("idx_retention_export_receipts_lookup", "export_id", "recorded_at"),
+)
+
+retention_export_revisions_table = Table(
+    "retention_export_revisions",
+    metadata,
+    Column("export_id", Text, ForeignKey("retention_export_jobs.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("approved_by", Text, nullable=True),
+    Column("approved_at", Text, nullable=True),
+    Column("exported_at", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
+    Column("handed_over_at", Text, nullable=True),
+    Column("received_by", Text, nullable=True),
+    Column("received_at", Text, nullable=True),
+    Column("restore_verified_by", Text, nullable=True),
+    Column("restore_verified_at", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, nullable=True),
+    sa.PrimaryKeyConstraint("export_id", "recorded_at"),
+    CheckConstraint(
+        "status IN ('preparing', 'approved', 'exported', 'handed_over', 'received', 'restored')"
+    ),
+    Index("idx_retention_export_revisions_lookup", "export_id", "recorded_at"),
 )
 
 
