@@ -113,6 +113,22 @@ const RESERVED_FILENAMES = new Set(["index.md", "log.md"]);
 /** 移行対象外として明示的に除外するファイル名（小文字）。 */
 const EXCLUDED_FILENAMES = new Set(["readme.md", "discussion-log.md"]);
 
+/** `01-organization` 配下で Phase 1 の移行対象外として明示管理する文書。 */
+export const EXCLUDED_01_ORG_DOCS: ReadonlySet<string> = new Set([
+  "docs/pharmacy/01-organization/organization.md",
+  "docs/pharmacy/01-organization/cross-cutting-issues.md",
+  "docs/pharmacy/01-organization/doc-impl-gap-review.md",
+]);
+
+/**
+ * コンテキスト（領域）間の許可する `sources` 依存方向。
+ * まず `01-organization` を最上流（他領域への依存なし）として固定し、
+ * 02〜08 を OKF 移行する際は下流→上流のみをここへ追加する。
+ */
+export const ALLOWED_CONTEXT_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
+  "01-organization": [],
+};
+
 /** Phase 1 の移行対象に含めない、`docs/pharmacy/` 直下の領域ディレクトリ。 */
 const NON_MIGRATED_DIRS = new Set([
   "02-reference",
@@ -453,6 +469,13 @@ export function findUnregisteredConcepts(root: string): string[] {
     if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2])) continue;
     const filename = segments[segments.length - 1].toLowerCase();
     if (RESERVED_FILENAMES.has(filename) || EXCLUDED_FILENAMES.has(filename)) continue;
+    if (rel.startsWith(DIRECTION_SCOPE_PREFIX)) {
+      if (EXCLUDED_01_ORG_DOCS.has(rel)) continue;
+      problems.push(
+        `${rel}: 01-organization 配下の未登録文書です。TARGET_DOCS への登録または対象外リストの更新が必要です`,
+      );
+      continue;
+    }
     const content = readFileSync(path.join(root, rel), "utf8");
     if (!normalizeNewlines(content).startsWith("---\n")) continue;
     const parsed = parseFrontmatter(content);
@@ -653,6 +676,15 @@ function isDirectionScoped(rel: string): boolean {
   return rel === COMMON_GLOSSARY_REL || rel.startsWith(DIRECTION_SCOPE_PREFIX);
 }
 
+/** `docs/pharmacy/<NN-context>/...` から領域ディレクトリ名を返す（共通文書は `null`）。 */
+function contextNameOf(rel: string): string | null {
+  const segments = rel.split("/");
+  if (segments.length <= 3 || segments[0] !== "docs" || segments[1] !== "pharmacy") {
+    return null;
+  }
+  return /^\d{2}-/.test(segments[2]) ? segments[2] : null;
+}
+
 /** 参照元 `type` から許可する内部参照先の `type`（領域 Glossary は共通 Glossary のみに限定する）。 */
 function allowedSourceTypes(fromRel: string, fromType: string): readonly string[] | null {
   if (fromRel === COMMON_GLOSSARY_REL) return [];
@@ -757,6 +789,17 @@ export function validateSourceDirections(root: string): string[] {
         problems.push(`${rel}: sources の参照 ${target} は自己参照です`);
         continue;
       }
+      const fromContext = contextNameOf(rel);
+      const targetContext = contextNameOf(target);
+      if (fromContext !== null && targetContext !== null && fromContext !== targetContext) {
+        const allowedContexts = ALLOWED_CONTEXT_DEPENDENCIES[fromContext];
+        if (allowedContexts !== undefined && !allowedContexts.includes(targetContext)) {
+          problems.push(
+            `${rel}: sources の参照 ${target}（領域 ${targetContext}）は領域 ${fromContext} から許可されていません`,
+          );
+          continue;
+        }
+      }
       const targetDoc = docs.get(target);
       // 登録済み文書でない参照先は型判定できないため、実在検査（validateConceptData）に委ねる。
       if (targetDoc === undefined) continue;
@@ -800,6 +843,71 @@ export function validateSourceDirections(root: string): string[] {
     if (!state.has(rel)) visit(rel);
   }
 
+  return problems;
+}
+
+/**
+ * `01-organization` 配下の登録文書について、本文中の内部 Markdown リンクを検査する。
+ * 1. リンク先ファイルの実在（リンク切れ検出）
+ * 2. UseCase 本文から DomainModel / DomainContract へのリンクが `sources` に記載されていること
+ */
+export function validateBodyLinks(root: string): string[] {
+  const problems: string[] = [];
+  const docs = new Map<string, DirectionDoc>();
+  for (const rel of TARGET_DOCS) {
+    if (!isDirectionScoped(rel)) continue;
+    const doc = readDirectionDoc(root, rel);
+    if (doc !== null) docs.set(rel, doc);
+  }
+
+  const linkPattern = /(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  for (const [rel, doc] of docs) {
+    if (!rel.startsWith(DIRECTION_SCOPE_PREFIX)) continue;
+    const absolute = path.join(root, rel);
+    if (!existsSync(absolute)) continue;
+    const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
+    if (!parsed.ok) continue;
+    const bodyLines = removeFencedCodeBlocks(normalizeNewlines(parsed.body).split("\n"));
+    const sourceSet = new Set(doc.targets);
+    const seenMissingSources = new Set<string>();
+    const seenBroken = new Set<string>();
+
+    for (const line of bodyLines) {
+      // インラインコード内の例示リンクは除外する。
+      const stripped = line.replace(/`[^`]*`/g, "");
+      for (const match of stripped.matchAll(linkPattern)) {
+        const raw = match[1].trim();
+        if (raw === "" || raw.startsWith("#") || URI_SCHEME.test(raw) || /^[A-Za-z]:/.test(raw)) {
+          continue;
+        }
+        const rawPath = raw.split(/[?#]/, 1)[0];
+        if (rawPath === "") continue;
+        const resolved = resolveSourceTarget(root, rel, rawPath);
+        if (resolved === null) continue;
+        if (!existsSync(path.join(root, resolved))) {
+          if (!seenBroken.has(resolved)) {
+            seenBroken.add(resolved);
+            problems.push(`${rel}: 本文リンク ${raw}（解決先 ${resolved}）が存在しません`);
+          }
+          continue;
+        }
+        if (doc.type === "UseCase") {
+          const targetDoc = docs.get(resolved);
+          if (
+            targetDoc !== undefined &&
+            (targetDoc.type === "DomainModel" || targetDoc.type === "DomainContract") &&
+            !sourceSet.has(resolved) &&
+            !seenMissingSources.has(resolved)
+          ) {
+            seenMissingSources.add(resolved);
+            problems.push(
+              `${rel}: 本文で参照している ${resolved}（${targetDoc.type}）が sources に記載されていません`,
+            );
+          }
+        }
+      }
+    }
+  }
   return problems;
 }
 
@@ -1011,6 +1119,7 @@ export function checkDocsOkf({ root }: { root: string }): string[] {
     ...findUnregisteredConcepts(root),
     ...validateUseCaseDocs(root),
     ...validateSourceDirections(root),
+    ...validateBodyLinks(root),
   ];
 }
 

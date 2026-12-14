@@ -6,8 +6,10 @@ import path from "node:path";
 import test from "node:test";
 import {
   checkDocsOkf,
+  findUnregisteredConcepts,
   TARGET_DOCS,
   isValidRfc3339DateTime,
+  validateBodyLinks,
   validateSourceDirections,
   validateTargetDocs,
   validateUseCaseDocument,
@@ -692,5 +694,80 @@ test("安定版 UseCase のモデル参照を必須とし、draft の不正参�
   assert.ok(
     validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("許可されていません")),
     "不正な参照を持つ draft を検出する",
+  );
+});
+
+test("01-organization から他領域（02〜08）への sources 参照を禁止する", (t) => {
+  const root = makeFixture(t);
+  writeFixtureFile(root, "docs/pharmacy/04-prescription-dispensing/dispensing.md", "# 調剤\n");
+  writeFixtureFile(
+    root,
+    STORE_REL,
+    conceptDoc("店舗", "DomainModel", sourcesBlock(["../04-prescription-dispensing/dispensing.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some(
+      (p) => p.includes(STORE_REL) && p.includes("領域 04-prescription-dispensing") && p.includes("許可されていません"),
+    ),
+    "01-organization から 04-prescription-dispensing への sources 参照を検出する",
+  );
+});
+
+test("UseCase 本文の DomainModel/DomainContract リンクが sources から漏れている場合とリンク切れを検出する", (t) => {
+  const root = makeFixture(t);
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    [
+      "---",
+      "type: UseCase",
+      "title: 店舗を登録する",
+      "description: 店舗を新規登録する。",
+      "status: stable",
+      "sources:",
+      "  - resource: ../../store.md",
+      "---",
+      "",
+      "# 店舗を登録する",
+      "",
+      "## 事前条件・認可境界",
+      "- [用語・履歴](../../organization-contracts.md) に従う。",
+      "- [不在ファイル](../../not-found.md) を参照する。",
+      "",
+      "## 基本フロー",
+      "- 登録する。",
+      "",
+      "## 例外・拒否フロー",
+      "- 拒否する。",
+      "",
+      "## 受入条件",
+      "- 店舗が登録される。",
+      "",
+    ].join("\n"),
+  );
+  const problems = validateBodyLinks(root);
+  assert.ok(
+    problems.some((p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません")),
+    "UseCase 本文の DomainContract 参照が sources に未記載であることを検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("not-found.md") && p.includes("存在しません")),
+    "本文リンク切れを検出する",
+  );
+});
+
+test("01-organization 配下の未登録文書はフロントマターがなくても検出する", (t) => {
+  const root = makeFixture(t);
+  // 明示対象外（organization.md 等）は許容する。
+  writeFixtureFile(root, "docs/pharmacy/01-organization/organization.md", "# 組織概要\n");
+  assert.deepEqual(findUnregisteredConcepts(root), []);
+
+  // 明示対象外リストにない新規 .md はフロントマターなしでも検出する。
+  writeFixtureFile(root, "docs/pharmacy/01-organization/unregistered-spec.md", "# 未登録仕様\n");
+  assert.ok(
+    findUnregisteredConcepts(root).some(
+      (p) => p.includes("unregistered-spec.md") && p.includes("未登録文書"),
+    ),
+    "01-organization 配下のフロントマターなし未登録文書を検出する",
   );
 });
