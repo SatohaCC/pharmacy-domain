@@ -23,6 +23,7 @@ from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
+from app.application.corporate.retention_export_service import RetentionExportService
 from app.application.corporate.succession_service import DataSuccessionService
 from app.application.facility_compliance.periodic_service import PeriodicReportService
 from app.application.facility_compliance.service import GroupAssessmentService
@@ -95,6 +96,10 @@ from app.infrastructure.persistence.periodic_report_repository import (
     SqlAlchemyPeriodicReportQueryGateway,
     SqlAlchemyPeriodicReportUnitOfWorkFactory,
 )
+from app.infrastructure.persistence.retention_export_repository import (
+    SqlAlchemyRetentionExportQueryGateway,
+    SqlAlchemyRetentionExportUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
 from app.infrastructure.persistence.store_location_query import SqlAlchemyStoreLocationQueryGateway
 from app.infrastructure.persistence.store_operation_repository import (
@@ -148,6 +153,12 @@ from app.presentation.routes.medication_history import router as medication_hist
 from app.presentation.routes.periodic_reports import router as periodic_reports_router
 from app.presentation.routes.periodic_reports import (
     vendor_router as vendor_periodic_reports_router,
+)
+from app.presentation.routes.retention_exports import (
+    tenant_router as tenant_retention_export_router,
+)
+from app.presentation.routes.retention_exports import (
+    vendor_router as vendor_retention_export_router,
 )
 from app.presentation.routes.staff import router as staff_router
 from app.presentation.routes.staff import vendor_router as tenant_admin_router
@@ -287,6 +298,13 @@ def create_app(
             application.state.data_succession_service = DataSuccessionService(
                 uow_factory=SqlAlchemyDataSuccessionUnitOfWorkFactory(engine),
                 query_gateway=SqlAlchemyDataSuccessionQueryGateway(engine),
+                corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.retention_export_service = RetentionExportService(
+                uow_factory=SqlAlchemyRetentionExportUnitOfWorkFactory(engine),
+                query_gateway=SqlAlchemyRetentionExportQueryGateway(engine),
                 corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
                 clock=clock,
                 id_generator=id_generator,
@@ -489,6 +507,8 @@ def create_app(
     application.include_router(corporate_relations_router)
     application.include_router(vendor_data_succession_router)
     application.include_router(tenant_data_succession_router)
+    application.include_router(vendor_retention_export_router)
+    application.include_router(tenant_retention_export_router)
     application.include_router(vendor_group_assessment_router)
     application.include_router(tenant_group_assessment_router)
     application.include_router(vendor_four_point_router)

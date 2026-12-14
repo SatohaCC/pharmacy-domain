@@ -6175,6 +6175,262 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/retention-exports": {
+    get: {
+      parameters: {
+        query: {
+          status?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportCreateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}": {
+    get: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}/approve": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportApproveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}/export": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportOutputRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}/handover": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportHandoverRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}/receive": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportReceiveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/retention-exports/{export_id}/restore": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportRestoreRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/staff": {
     get: {
       responses: {
@@ -10785,6 +11041,263 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/retention-exports": {
+    get: {
+      parameters: {
+        query: {
+          corporation_id?: string | null;
+          status?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportListResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportCreateRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}": {
+    get: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}/approve": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportApproveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}/export": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportOutputRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}/handover": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportHandoverRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}/receive": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportReceiveRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/retention-exports/{export_id}/restore": {
+    post: {
+      parameters: {
+        path: {
+          export_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetentionExportRestoreRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RetentionExportResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/stores/{store_id}/dispensing-point": {
     get: {
       parameters: {
@@ -12190,6 +12703,58 @@ export interface components {
       corporation_version: string | null;
       nsips_change_policy: components["schemas"]["NsipsPolicy"];
       store_version: string | null;
+    };
+    RetentionExportApproveRequest: {
+      evidence?: string | null;
+    };
+    RetentionExportCreateRequest: {
+      corporation_id: string;
+      custodian_name: string;
+      evidence?: string | null;
+      record_types: Array<string>;
+      retention_until: string;
+      storage_contract_confirmed?: boolean;
+      store_ids: Array<string>;
+    };
+    RetentionExportHandoverRequest: {
+      evidence?: string | null;
+    };
+    RetentionExportListResponse: {
+      items: Array<components["schemas"]["RetentionExportResponse"]>;
+      total: number;
+    };
+    RetentionExportOutputRequest: {
+      evidence?: string | null;
+      idempotency_key: string;
+      record_counts?: Array<Array<string | number>>;
+    };
+    RetentionExportReceiveRequest: {
+      evidence?: string | null;
+    };
+    RetentionExportResponse: {
+      approved_at?: string | null;
+      approved_by?: string | null;
+      corporation_id: string;
+      custodian_name: string;
+      evidence?: string | null;
+      exported_at?: string | null;
+      handed_over_at?: string | null;
+      id: string;
+      idempotency_key?: string | null;
+      received_at?: string | null;
+      received_by?: string | null;
+      record_counts?: Array<Array<string | number>>;
+      record_types: Array<string>;
+      recorded_by?: string | null;
+      restore_verified_at?: string | null;
+      restore_verified_by?: string | null;
+      retention_until: string;
+      status: string;
+      storage_contract_confirmed?: boolean;
+      store_ids: Array<string>;
+    };
+    RetentionExportRestoreRequest: {
+      evidence?: string | null;
     };
     ReturnPeriodicReportRequest: {
       return_reason: string;
