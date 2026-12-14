@@ -39,6 +39,10 @@ from app.application.foundation.errors import (
     ApplicationAuthenticationError,
     ApplicationAuthorizationError,
 )
+from app.application.staff.contracts import (
+    PharmacistNoticeCommandPort,
+    PharmacistNoticeQueryPort,
+)
 from app.application.store.contracts import (
     FacilityLicensePort,
     InsuranceDesignationPort,
@@ -172,6 +176,22 @@ def get_periodic_report_queries(request: Request) -> PeriodicReportQueryPort:
     if queries is None:
         raise RuntimeError("PeriodicReportService が初期化されていません。")
     return cast(PeriodicReportQueryPort, queries)
+
+
+def get_pharmacist_notice_commands(request: Request) -> PharmacistNoticeCommandPort:
+    """配線済みの薬剤師異動届出の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "pharmacist_notice_service", None)
+    if commands is None:
+        raise RuntimeError("PharmacistNoticeService が初期化されていません。")
+    return cast(PharmacistNoticeCommandPort, commands)
+
+
+def get_pharmacist_notice_queries(request: Request) -> PharmacistNoticeQueryPort:
+    """配線済みの薬剤師異動届出の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "pharmacist_notice_service", None)
+    if queries is None:
+        raise RuntimeError("PharmacistNoticeService が初期化されていません。")
+    return cast(PharmacistNoticeQueryPort, queries)
 
 
 def get_store_commands(request: Request) -> StoreCommandPort:

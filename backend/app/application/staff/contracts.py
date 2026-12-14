@@ -1071,3 +1071,137 @@ class StaffFamilyPharmacistPort(Protocol):
         staff_id: str,
         assessment_id: str,
     ) -> FamilyPharmacistAssessmentView: ...
+
+
+PharmacistMovementKindLiteral = Literal[
+    "hire", "resignation", "transfer", "managing_pharmacist_change"
+]
+PharmacistNoticeRecipientKindLiteral = Literal[
+    "regional_bureau", "health_center", "public_assistance", "independence_support", "other"
+]
+PharmacistNoticeStatusLiteral = Literal["preparing", "submitted", "accepted", "returned"]
+
+
+@dataclass(frozen=True, slots=True)
+class DraftPharmacistNoticeInput:
+    """薬剤師異動届出の下書き入力。"""
+
+    staff_id: str
+    store_id: str
+    movement_kind: PharmacistMovementKindLiteral
+    recipient_kind: PharmacistNoticeRecipientKindLiteral
+    recipient: str
+    effective_date: date
+    submission_deadline: date
+    submission_copy_refs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PharmacistNoticeItem:
+    """薬剤師異動届出の公開読取結果。"""
+
+    id: str
+    staff_id: str
+    store_id: str
+    movement_kind: PharmacistMovementKindLiteral
+    recipient_kind: PharmacistNoticeRecipientKindLiteral
+    recipient: str
+    effective_date: date
+    submission_deadline: date
+    status: PharmacistNoticeStatusLiteral
+    submission_copy_refs: tuple[str, ...]
+    submitted_at: datetime | None
+    accepted_at: datetime | None
+    returned_at: datetime | None
+    return_reason: str | None
+    history: tuple[str, ...]
+    is_accepted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SubmitPharmacistNoticeInput:
+    """薬剤師異動届出の提出入力。提出控えを固定する。"""
+
+    submission_copy_refs: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnPharmacistNoticeInput:
+    """薬剤師異動届出の差戻し入力。"""
+
+    return_reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListPharmacistNoticesQuery:
+    """薬剤師異動届出履歴の絞込条件。"""
+
+    store_id: str | None = None
+    staff_id: str | None = None
+    movement_kind: PharmacistMovementKindLiteral | None = None
+    recipient_kind: PharmacistNoticeRecipientKindLiteral | None = None
+    status: PharmacistNoticeStatusLiteral | None = None
+
+
+class PharmacistNoticeCommandPort(Protocol):
+    """薬剤師異動届出の更新を実行する。"""
+
+    def draft_notice(
+        self,
+        data: DraftPharmacistNoticeInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacistNoticeItem: ...
+
+    def submit_notice(
+        self,
+        notice_id: str,
+        data: SubmitPharmacistNoticeInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacistNoticeItem: ...
+
+    def accept_notice(
+        self,
+        notice_id: str,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacistNoticeItem: ...
+
+    def return_notice(
+        self,
+        notice_id: str,
+        data: ReturnPharmacistNoticeInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacistNoticeItem: ...
+
+
+class PharmacistNoticeQueryPort(Protocol):
+    """薬剤師異動届出の履歴を参照する。"""
+
+    def list_notices(
+        self,
+        query: ListPharmacistNoticesQuery,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+        actor_user_id: str | None = None,
+    ) -> tuple[PharmacistNoticeItem, ...]: ...
+
+    def get_notice(
+        self,
+        notice_id: str,
+        *,
+        scope_type: str,
+        tenant_id: str | None,
+        actor_user_id: str | None = None,
+    ) -> PharmacistNoticeItem: ...

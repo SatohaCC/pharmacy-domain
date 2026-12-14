@@ -157,6 +157,7 @@ sources:
 | スタッフ | `Staff` | Entity | `staff/entities.py` | ログイン主体と区別してスタッフの人物情報を保持する。 | 認証ユーザー・店舗権限と区別 |
 | スタッフID | `StaffId` | Identifier | `staff/identifiers.py` | 法人テナント内のスタッフを識別する。 | — |
 | 休業記録ID | `StaffLeaveId` | Identifier | `staff/identifiers.py` | スタッフの休業記録を識別する。 | — |
+| 薬剤師異動届出ID | `PharmacistRegulatoryNoticeId` | Identifier | `staff/identifiers.py` | 薬剤師異動に伴う行政届出を識別する。 | — |
 | スタッフの氏名要素 | `StaffNamePart` | Primitive | `staff/primitives.py` | 名字または名前を表す。 | — |
 | スタッフの業務連絡先 | `StaffContact` | Primitive | `staff/primitives.py` | スタッフの任意の業務連絡先を表す。 | — |
 | 資格区分 | `QualificationKind` | Primitive | `staff/qualifications.py` | 資格を分類する名称。 | — |
@@ -173,6 +174,10 @@ sources:
 | 休業区分 | `LeaveCategory` | VO | `staff/leave.py` | 産前産後・育児・介護の休業区分を区別する。 | — |
 | 休業・復職記録 | `StaffLeaveRecord` | Entity | `staff/leave.py` | 一つの休業と復職の改訂。復職日と復職先店舗は合わせて指定する。 | 退職と区別。記録しても権限・セッションは自動変更しない |
 | 合算在籍期間 | `CombinedStoreTenure` | VO | `staff/leave.py` | 同一店舗復職時の休業前後の合算在籍日数と算定根拠。 | 別店舗復職・復職前は非合算 |
+| 薬剤師異動種別 | `PharmacistMovementKind` | VO | `staff/regulatory_notices.py` | 入職・退職・異動・管理薬剤師変更の異動種別。 | — |
+| 届出提出先種別 | `PharmacistNoticeRecipientKind` | VO | `staff/regulatory_notices.py` | 地方厚生局・保健所・生活保護・自立支援等の提出先種別。 | 提出先名とは区別する |
+| 薬剤師異動届出状態 | `PharmacistNoticeStatus` | VO | `staff/regulatory_notices.py` | 準備中・提出済み・受理済み・差戻しの届出状態。 | 宛先ごとに独立して遷移する |
+| 薬剤師異動届出 | `PharmacistRegulatoryNotice` | Entity | `staff/regulatory_notices.py` | 一つの薬剤師異動に対し提出先ごとに提出・受理・差戻しと提出控えを記録する届出。 | 提出控えがない届出は受理済みにしない |
 | 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
 | 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
 | 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの就任対象範囲。 | — |

@@ -6175,6 +6175,440 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/pharmacist-notices": {
+    get: {
+      parameters: {
+        query: {
+          movement_kind?: string | null;
+          recipient_kind?: string | null;
+          staff_id?: string | null;
+          status?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/{notice_id}": {
+    get: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/{notice_id}/accept": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/{notice_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ReturnPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/{notice_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/store-admin/{notice_id}/accept": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/store-admin/{notice_id}/return": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ReturnPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/store-admin/{notice_id}/submit": {
+    post: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SubmitPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/pharmacist-notices/store-admin/drafts": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DraftPharmacistNoticeRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/retention-exports": {
     get: {
       parameters: {
@@ -11041,6 +11475,82 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/pharmacist-notices": {
+    get: {
+      parameters: {
+        query: {
+          movement_kind?: string | null;
+          recipient_kind?: string | null;
+          staff_id?: string | null;
+          status?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/pharmacist-notices/{notice_id}": {
+    get: {
+      parameters: {
+        path: {
+          notice_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PharmacistNoticeResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/retention-exports": {
     get: {
       parameters: {
@@ -12157,6 +12667,16 @@ export interface components {
       target_period_end: string;
       target_period_start: string;
     };
+    DraftPharmacistNoticeRequest: {
+      effective_date: string;
+      movement_kind: string;
+      recipient: string;
+      recipient_kind: string;
+      staff_id: string;
+      store_id: string;
+      submission_copy_refs?: Array<string>;
+      submission_deadline: string;
+    };
     DraftRequest: {
       entries: {
         [key: string]: string;
@@ -12576,6 +13096,28 @@ export interface components {
     PersonalSettingsView: {
       history_order: components["schemas"]["PersonalOrder"];
     };
+    PharmacistNoticeListResponse: {
+      items: Array<components["schemas"]["PharmacistNoticeResponse"]>;
+      total: number;
+    };
+    PharmacistNoticeResponse: {
+      accepted_at?: string | null;
+      effective_date: string;
+      history: Array<string>;
+      id: string;
+      is_accepted: boolean;
+      movement_kind: string;
+      recipient: string;
+      recipient_kind: string;
+      return_reason?: string | null;
+      returned_at?: string | null;
+      staff_id: string;
+      status: string;
+      store_id: string;
+      submission_copy_refs: Array<string>;
+      submission_deadline: string;
+      submitted_at?: string | null;
+    };
     PostingConfirmationData: {
       premises_confirmed: boolean;
       topic: components["schemas"]["PostingTopicValue"];
@@ -12757,6 +13299,9 @@ export interface components {
       evidence?: string | null;
     };
     ReturnPeriodicReportRequest: {
+      return_reason: string;
+    };
+    ReturnPharmacistNoticeRequest: {
       return_reason: string;
     };
     RevisionKindInput: "addendum" | "correction";
@@ -13303,6 +13848,9 @@ export interface components {
       evidence_refs?: Array<string> | null;
     };
     SubmitPeriodicReportRequest: {
+      submission_copy_refs?: Array<string> | null;
+    };
+    SubmitPharmacistNoticeRequest: {
       submission_copy_refs?: Array<string> | null;
     };
     SuccessionApproveRequest: {
