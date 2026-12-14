@@ -8,7 +8,18 @@ from typing import Any
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.identifiers import RoleAssignmentId, UserId
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.value_objects import RoleName
+from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
+from app.infrastructure.persistence.database import (
+    create_app_engine,
+    delegated_support_sessions_table,
+)
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
 from tests.integration.test_medication_history_api import _HEADERS, _login
 from tests.integration.test_tenant_store_access_api import _login_vendor
@@ -534,3 +545,91 @@ def test_ac02_invalid_identifier_formats_return_422_not_500(store_access_db: Pat
             422,
             "INVALID_ID_FORMAT",
         )
+
+
+def test_ac_own_sessions_not_displaced_by_other_vendor_history_over_limit(
+    store_access_db: Path,
+) -> None:
+    """PR #526 Blocking対応: 他ベンダー履歴が100件を超えても自セッションが欠落しないこと。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+    other_vendor_id = "vendor-other-1"
+
+    # 他ベンダーユーザーを作り、直近の履歴105件と古い自セッション1件を直接投入する。
+    engine = create_app_engine(database)
+    try:
+        stamp = AwareDatetime(datetime.now(UTC))
+        with SqlAlchemyAuthUnitOfWork(engine) as uow:
+            other = User.create_vendor_user(
+                actor_id=UserId(other_vendor_id),
+                user_id=UserId(other_vendor_id),
+                email=UserEmail("vendor-other@example.com"),
+                display_name=UserDisplayName("他ベンダー管理者"),
+                password_hash=ScryptPasswordHasher().hash(PlainPassword("VendorExample123!")),
+                now=stamp,
+                must_change_password=False,
+            )
+            uow.users.add(other)
+            uow.role_assignments.add(
+                RoleAssignment.grant_to_user(
+                    assignment_id=RoleAssignmentId("role-vendor-other-1"),
+                    user=other,
+                    role=RoleName.VENDOR_ADMIN,
+                    scope=other.affiliation,
+                    valid_from=stamp,
+                    valid_to=None,
+                    granted_at=stamp,
+                    granted_by=None,
+                )
+            )
+            uow.commit()
+
+        base = datetime(2026, 1, 1, tzinfo=UTC)
+
+        def _session_row(
+            session_id: str, vendor_id: str, requested_at: datetime
+        ) -> dict[str, object]:
+            return {
+                "id": session_id,
+                "tenant_id": "corp-a",
+                "vendor_user_id": vendor_id,
+                "requested_by": _VENDOR_ID,
+                "reason": "一覧の絞り込み回帰テスト用",
+                "allowed_operations": ["read"],
+                "store_id": None,
+                "status": "ended",
+                "valid_from": "2026-01-01T00:00:00+00:00",
+                "valid_to": "2026-01-02T00:00:00+00:00",
+                "requested_at": requested_at.isoformat(),
+            }
+
+        own_session_id = "own-old-session"
+        with engine.begin() as conn:
+            conn.execute(
+                delegated_support_sessions_table.insert().values(
+                    _session_row(own_session_id, _VENDOR_ID, base)
+                )
+            )
+            conn.execute(
+                delegated_support_sessions_table.insert(),
+                [
+                    _session_row(
+                        f"other-session-{index:03d}",
+                        other_vendor_id,
+                        base + timedelta(hours=1, minutes=index),
+                    )
+                    for index in range(105)
+                ],
+            )
+    finally:
+        engine.dispose()
+
+    with ExitStack() as stack:
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        assert _login_vendor(vendor) == 200
+
+        own = vendor.get(_VENDOR_ACCESS.format(corporation_id="corp-a"))
+        assert own.status_code == 200, own.text
+        own_ids = {item["id"] for item in own.json()}
+        assert own_session_id in own_ids, own_ids
+        assert all(item["vendor_user_id"] == _VENDOR_ID for item in own.json())
