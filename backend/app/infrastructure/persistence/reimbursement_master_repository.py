@@ -47,6 +47,9 @@ from app.infrastructure.persistence.tenant_access_repository import (
 _rollouts = reimbursement_master_rollouts_table
 _applications = store_master_application_revisions_table
 
+# IN句の変数上限（SQLiteの旧来の上限999）に収めるための分割単位。
+_IN_CLAUSE_CHUNK_SIZE = 500
+
 
 def _time(stamp: AwareDatetime) -> str:
     """記録日時をUTCのISO文字列へ変換する。"""
@@ -381,8 +384,14 @@ class SqlAlchemyReimbursementMasterQueryGateway:
         """複数配信版に紐づく店舗別適用記録の最新改訂を一括で取得する。"""
         if not rollout_ids:
             return ()
+        collected: list[AuditedStoreApplication] = []
         with self._engine.connect() as connection:
-            return _audited_application_rows(
-                connection,
-                _applications.c.rollout_id.in_([rollout_id.value for rollout_id in rollout_ids]),
-            )
+            for offset in range(0, len(rollout_ids), _IN_CLAUSE_CHUNK_SIZE):
+                chunk = rollout_ids[offset : offset + _IN_CLAUSE_CHUNK_SIZE]
+                collected.extend(
+                    _audited_application_rows(
+                        connection,
+                        _applications.c.rollout_id.in_([rollout_id.value for rollout_id in chunk]),
+                    )
+                )
+        return tuple(collected)

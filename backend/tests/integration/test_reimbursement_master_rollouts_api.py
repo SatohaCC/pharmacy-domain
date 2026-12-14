@@ -437,12 +437,17 @@ def _run_concurrent_posts(app: FastAPI, calls: list[tuple[str, str, dict]]) -> d
     """複数スレッドでAPIを同時実行し、呼び名ごとのHTTP状態を返す。"""
     barrier = threading.Barrier(len(calls))
     outcomes: dict[str, int] = {}
+    errors: dict[str, Exception] = {}
 
     def _attempt(name: str, url: str, payload: dict) -> None:
-        with TestClient(app) as thread_client:
-            _login_vendor(thread_client)
-            barrier.wait(timeout=30)
-            outcomes[name] = thread_client.post(url, json=payload, headers=_HEADERS).status_code
+        try:
+            with TestClient(app) as thread_client:
+                _login_vendor(thread_client)
+                barrier.wait(timeout=30)
+                outcomes[name] = thread_client.post(url, json=payload, headers=_HEADERS).status_code
+        except Exception as exc:  # noqa: BLE001 - 主スレッドへ伝播させるために記録する。
+            errors[name] = exc
+            barrier.abort()
 
     threads = [
         threading.Thread(target=_attempt, args=(name, url, payload)) for name, url, payload in calls
@@ -452,6 +457,13 @@ def _run_concurrent_posts(app: FastAPI, calls: list[tuple[str, str, dict]]) -> d
     for thread in threads:
         thread.join(timeout=120)
         assert not thread.is_alive()
+    if errors:
+        # 連鎖した BrokenBarrierError より根本原因を優先して報告する。
+        name, exc = next(
+            ((n, e) for n, e in errors.items() if not isinstance(e, threading.BrokenBarrierError)),
+            next(iter(errors.items())),
+        )
+        raise AssertionError(f"concurrent worker {name} failed") from exc
     return outcomes
 
 

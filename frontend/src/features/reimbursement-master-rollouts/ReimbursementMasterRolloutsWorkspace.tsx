@@ -1,7 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   MarkStoreMasterApplicationAppliedInput,
   MarkStoreMasterApplicationFailedInput,
@@ -85,6 +85,30 @@ export function ReimbursementMasterRolloutsWorkspace({
   const [sourceReference, setSourceReference] = useState("");
   // 失敗理由は適用記録ごとに入力し、他店舗への誤送信を防ぐ。
   const [failureReasons, setFailureReasons] = useState<Record<string, string>>({});
+  // 送信済みの適用記録ID。成功確定（pendingでなくなる）後に理由入力を消去する。
+  const submittedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const pendingIds = new Set(
+      rollouts.flatMap((rollout) =>
+        (rollout.store_applications ?? [])
+          .filter((application) => application.status === "pending")
+          .map((application) => application.id),
+      ),
+    );
+    for (const submittedId of submittedIdsRef.current) {
+      if (!pendingIds.has(submittedId)) {
+        submittedIdsRef.current.delete(submittedId);
+        setFailureReasons((previous) => {
+          if (!(submittedId in previous)) {
+            return previous;
+          }
+          const next = { ...previous };
+          delete next[submittedId];
+          return next;
+        });
+      }
+    }
+  }, [rollouts]);
 
   const storeIds = storeIdsText
     .split(/[\s,]+/)
@@ -227,11 +251,8 @@ export function ReimbursementMasterRolloutsWorkspace({
                             }
                             onClick={() => {
                               const reason = (failureReasons[application.id] ?? "").trim();
-                              // 送信後は入力を消し、再配信時の古い理由の再送を防ぐ。
-                              setFailureReasons((previous) => ({
-                                ...previous,
-                                [application.id]: "",
-                              }));
+                              // 送信を記録する。成功確定後に理由入力を消去し、失敗時は再送のため残す。
+                              submittedIdsRef.current.add(application.id);
                               onFailed({
                                 rolloutId: rollout.id,
                                 applicationId: application.id,
