@@ -83,6 +83,26 @@ describe("RetentionExportWorkspace", () => {
     expect(handlers.onHandOver).toHaveBeenCalledWith("retention-exported");
   });
 
+  it.each([
+    "medication_history:",
+    "medication_history:-1",
+    "medication_history:1.5",
+    "medication_history:1e3",
+    "medication_history:1:2",
+    "medication_history:9007199254740993",
+  ])("件数が不正な出力件数「%s」はエラーになりAPIを呼ばない", async (raw) => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace();
+
+    await user.type(screen.getByLabelText("retention-1の出力件数"), raw);
+    await user.click(screen.getByRole("button", { name: "出力する" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `出力件数は「記録種別:件数」の形式で指定してください: ${raw}`,
+    );
+    expect(handlers.onExport).not.toHaveBeenCalled();
+  });
+
   it("作成時に法人・店舗・期限・保管担当者を渡す", async () => {
     const user = userEvent.setup();
     const handlers = renderWorkspace({ exports: [] });

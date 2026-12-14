@@ -4,6 +4,7 @@
 - docs/pharmacy/01-organization/use-cases/01-corporation/export-records-for-retention.md
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -293,3 +294,128 @@ def test_retention_export_tenant_boundary(tmp_path: Path, monkeypatch: pytest.Mo
         )
         assert approved.status_code == 200, approved.text
         assert approved.json()["status"] == "approved"
+
+
+def _audit_rows(db_path: Path, export_id: str) -> list[tuple[str, str]]:
+    from sqlalchemy import text as _text
+
+    from app.infrastructure.persistence.database import create_app_engine
+
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                _text(
+                    "SELECT operation_type, anomaly_flags FROM tenant_audit_logs "
+                    "WHERE resource_type = 'retention_export' AND resource_id = :export_id "
+                    "ORDER BY occurred_at, id"
+                ),
+                {"export_id": export_id},
+            ).all()
+            return [(str(row[0]), str(row[1])) for row in rows]
+    finally:
+        engine.dispose()
+
+
+def test_export_output_audit_log_uses_export_operation_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-01 / TC-01: 出力実行の監査ログが operation_type='export' で記録されること。"""
+    with _client(tmp_path, monkeypatch) as client:
+        corporation_id = _register_corporation(client, "監査種別法人")
+        store_id = _register_store(client, corporation_id, "監査種別店舗")
+        export_id = _create_export(client, corporation_id, store_id)
+        assert (
+            client.post(
+                f"/api/vendor/retention-exports/{export_id}/approve",
+                json={"evidence": "監査種別確認"},
+            ).status_code
+            == 200
+        )
+        exported = client.post(
+            f"/api/vendor/retention-exports/{export_id}/export",
+            json={"idempotency_key": "retention-key-audit-type"},
+        )
+        assert exported.status_code == 200, exported.text
+
+    rows = _audit_rows(tmp_path / "retention_export_api.db", export_id)
+    operation_types = [row[0] for row in rows]
+    assert "export" in operation_types, rows
+
+
+def test_retention_audit_log_flags_off_hours_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-02 / TC-02: JST深夜帯の監査ログに OFF_HOURS_ACCESS が付き、昼間は付かないこと。"""
+    from app.domain.foundation.primitives import AwareDatetime
+    from app.infrastructure.persistence.database import create_app_engine
+    from app.infrastructure.persistence.retention_export_repository import (
+        SqlAlchemyRetentionExportUnitOfWork,
+    )
+
+    with _client(tmp_path, monkeypatch) as client:
+        corporation_id = _register_corporation(client, "深夜監査法人")
+        store_id = _register_store(client, corporation_id, "深夜監査店舗")
+        export_id = _create_export(client, corporation_id, store_id)
+
+    engine = create_app_engine(str(tmp_path / "retention_export_api.db"))
+    try:
+        # 2026-01-01T15:00Z は JST 2026-01-02 00:00（深夜帯）。昼間は 03:00Z（JST 12:00）。
+        for occurred_at in (
+            AwareDatetime(datetime(2026, 1, 1, 15, 0, tzinfo=UTC)),
+            AwareDatetime(datetime(2026, 1, 1, 3, 0, tzinfo=UTC)),
+        ):
+            with SqlAlchemyRetentionExportUnitOfWork(engine) as uow:
+                uow.add_audit_log(
+                    tenant_id=corporation_id,
+                    actor_user_id="vendor-1",
+                    on_behalf_of_user_id=None,
+                    operation_type="export",
+                    resource_type="retention_export",
+                    resource_id=export_id,
+                    store_id=None,
+                    outcome="success",
+                    after_summary={"status": "exported"},
+                    occurred_at=occurred_at,
+                )
+                uow.commit()
+    finally:
+        engine.dispose()
+
+    rows = _audit_rows(tmp_path / "retention_export_api.db", export_id)
+    export_rows = [flags for operation, flags in rows if operation == "export"]
+    assert any("off_hours_access" in flags for flags in export_rows), rows
+    assert any(flags.strip() in ("[]", "") for flags in export_rows), rows
+
+
+def test_list_exports_rejects_unknown_scope_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-03 / TC-03: 未知の scope_type では全法人一覧を返さず認可エラーになること。"""
+    from app.application.corporate.contracts import ListRetentionExportsQuery
+    from app.application.corporate.retention_export_service import RetentionExportService
+    from app.application.foundation.errors import ApplicationAuthorizationError
+    from app.infrastructure.clock import SystemClock, Uuid4Generator
+    from app.infrastructure.persistence.corporation_query import SqlAlchemyCorporationQueryPort
+    from app.infrastructure.persistence.database import create_app_engine
+    from app.infrastructure.persistence.retention_export_repository import (
+        SqlAlchemyRetentionExportQueryGateway,
+        SqlAlchemyRetentionExportUnitOfWorkFactory,
+    )
+
+    with _client(tmp_path, monkeypatch) as client:
+        _register_corporation(client, "スコープ検証法人")
+
+    engine = create_app_engine(str(tmp_path / "retention_export_api.db"))
+    try:
+        service = RetentionExportService(
+            uow_factory=SqlAlchemyRetentionExportUnitOfWorkFactory(engine),
+            query_gateway=SqlAlchemyRetentionExportQueryGateway(engine),
+            corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
+            clock=SystemClock(),
+            id_generator=Uuid4Generator(),
+        )
+        with pytest.raises(ApplicationAuthorizationError):
+            service.list_exports(ListRetentionExportsQuery(), scope_type="unknown", tenant_id=None)
+    finally:
+        engine.dispose()

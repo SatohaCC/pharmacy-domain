@@ -332,7 +332,7 @@ class RetentionExportService:
                     tenant_id=current.corporation_id.value,
                     actor_user_id=actor_user_id,
                     on_behalf_of_user_id=on_behalf,
-                    operation_type="update",
+                    operation_type="export",
                     resource_type="retention_export",
                     resource_id=exported.id.value,
                     store_id=None,
@@ -535,6 +535,8 @@ class RetentionExportService:
     ) -> tuple[RetentionExportItem, ...]:
         """条件に一致する出力手続を作成順に取得し、テナント境界で絞り込む。"""
         try:
+            if scope_type not in ("vendor", "tenant"):
+                raise ApplicationAuthorizationError("実行権限がありません。")
             corporation = (
                 CorporationId.parse(query.corporation_id)
                 if query.corporation_id is not None
