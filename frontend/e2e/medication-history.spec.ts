@@ -8,8 +8,10 @@ import {
 } from "./helpers/auth-e2e";
 
 /**
- * 対応ユースケース:
+ * 対応ユースケース・仕様:
  * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
+ * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14)
+ * - docs/pharmacy/01-organization/tenant-access.md
  */
 test("確定後に追記・訂正しても原記載が残り履歴として参照できる", async ({ page }) => {
   test.setTimeout(120_000);
@@ -163,8 +165,10 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
 });
 
 /**
- * 対応ユースケース:
+ * 対応ユースケース・仕様:
  * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
+ * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14)
+ * - docs/pharmacy/01-organization/tenant-access.md
  */
 test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う", async ({ page }) => {
   test.setTimeout(120_000);

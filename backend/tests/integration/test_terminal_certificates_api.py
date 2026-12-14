@@ -349,6 +349,25 @@ def test_tenant_admin_full_lifecycle_and_conflicts(certificate_db: Path) -> None
         assert history.json()["total"] == 2
         assert {item["status"] for item in history.json()["items"]} == {"revoked"}
 
+        from sqlalchemy import text as _text
+
+        engine = create_app_engine(str(certificate_db))
+        try:
+            with engine.connect() as connection:
+                audit_rows = connection.execute(
+                    _text(
+                        "SELECT operation_type, resource_id FROM tenant_audit_logs "
+                        "WHERE resource_type = 'terminal_certificate' "
+                        "ORDER BY occurred_at ASC, id ASC"
+                    )
+                ).fetchall()
+        finally:
+            engine.dispose()
+        assert [row[0] for row in audit_rows] == ["create", "update", "update"]
+        assert audit_rows[0][1] == certificate_id
+        assert audit_rows[1][1] == renewed.json()["id"]
+        assert audit_rows[2][1] == renewed.json()["id"]
+
         missing = client.get("/api/tenant/terminal-certificates/cert-999")
         assert missing.status_code == 404
         assert missing.json()["code"] == "TERMINAL_CERTIFICATE_NOT_FOUND"

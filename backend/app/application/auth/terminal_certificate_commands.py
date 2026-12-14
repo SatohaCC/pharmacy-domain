@@ -92,6 +92,16 @@ class TerminalCertificateCommandService:
                     notes=input_data.notes,
                 )
                 uow.terminal_certificates.add(certificate)
+                uow.record_tenant_audit_event(
+                    audit_id=self._id_generator.new_id(),
+                    tenant_id=tenant_id.value,
+                    actor_user_id=actor.id.value,
+                    operation_type="create",
+                    resource_type="terminal_certificate",
+                    resource_id=certificate.id.value,
+                    outcome="success",
+                    occurred_at=now.value,
+                )
                 uow.commit()
                 return to_terminal_certificate_view(certificate)
         except DomainError as exc:
@@ -152,6 +162,16 @@ class TerminalCertificateCommandService:
                     replaced_by=renewed.id,
                 )
                 uow.terminal_certificates.save(old)
+                uow.record_tenant_audit_event(
+                    audit_id=self._id_generator.new_id(),
+                    tenant_id=old.tenant_id.value,
+                    actor_user_id=actor.id.value,
+                    operation_type="update",
+                    resource_type="terminal_certificate",
+                    resource_id=renewed.id.value,
+                    outcome="success",
+                    occurred_at=now.value,
+                )
                 uow.commit()
                 return to_terminal_certificate_view(renewed)
         except DomainError as exc:
@@ -181,6 +201,16 @@ class TerminalCertificateCommandService:
                 )
                 certificate.revoke(at=now, revoked_by=actor.id, reason=input_data.reason)
                 uow.terminal_certificates.save(certificate)
+                uow.record_tenant_audit_event(
+                    audit_id=self._id_generator.new_id(),
+                    tenant_id=certificate.tenant_id.value,
+                    actor_user_id=actor.id.value,
+                    operation_type="update",
+                    resource_type="terminal_certificate",
+                    resource_id=certificate.id.value,
+                    outcome="success",
+                    occurred_at=now.value,
+                )
                 uow.commit()
                 return to_terminal_certificate_view(certificate)
         except DomainError as exc:
