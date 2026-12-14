@@ -599,6 +599,158 @@ class RetentionExportCommandPort(Protocol):
     ) -> RetentionExportItem: ...
 
 
+ReimbursementMasterKindLiteral = Literal["drug_price", "dispensing_fee", "local_public", "other"]
+StoreMasterApplicationStatusLiteral = Literal["pending", "applied", "failed"]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterReimbursementMasterRolloutInput:
+    """算定用マスタ配信版の登録と対象店舗への配信の入力。"""
+
+    kind: ReimbursementMasterKindLiteral
+    version: str
+    region: str
+    effective_date: date
+    store_ids: tuple[str, ...]
+    source_reference: str | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MarkStoreMasterApplicationAppliedInput:
+    """店舗別適用記録を適用済みへ進める入力。適用日時は省略時に記録日時を使う。"""
+
+    applied_at: datetime | None = None
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MarkStoreMasterApplicationFailedInput:
+    """店舗別適用記録を配信失敗へ進める入力。失敗理由は必須である。"""
+
+    failure_reason: str
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RetryStoreMasterApplicationInput:
+    """配信失敗の店舗別適用記録を再配信として適用予定へ戻す入力。"""
+
+    evidence: str | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoreMasterApplicationItem:
+    """店舗別適用記録の公開読取結果。"""
+
+    id: str
+    rollout_id: str
+    store_id: str
+    corporation_id: str
+    status: StoreMasterApplicationStatusLiteral
+    failure_reason: str | None = None
+    applied_at: datetime | None = None
+    recorded_at: datetime | None = None
+    recorded_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReimbursementMasterRolloutItem:
+    """算定用マスタ配信版と店舗別適用記録の公開読取結果。"""
+
+    id: str
+    kind: ReimbursementMasterKindLiteral
+    version: str
+    region: str
+    effective_date: date
+    source_reference: str | None = None
+    recorded_at: datetime | None = None
+    recorded_by: str | None = None
+    evidence: str | None = None
+    store_applications: tuple[StoreMasterApplicationItem, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ListReimbursementMasterRolloutsQuery:
+    """算定用マスタ配信版一覧の絞込条件。"""
+
+    kind: ReimbursementMasterKindLiteral | None = None
+    region: str | None = None
+    store_id: str | None = None
+
+
+class ReimbursementMasterRolloutCommandPort(Protocol):
+    """算定用マスタ配信版の登録と店舗別適用結果の記録を実行する。"""
+
+    def register_rollout(
+        self,
+        data: RegisterReimbursementMasterRolloutInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> ReimbursementMasterRolloutItem: ...
+
+    def mark_applied(
+        self,
+        rollout_id: str,
+        application_id: str,
+        data: MarkStoreMasterApplicationAppliedInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> StoreMasterApplicationItem: ...
+
+    def mark_failed(
+        self,
+        rollout_id: str,
+        application_id: str,
+        data: MarkStoreMasterApplicationFailedInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> StoreMasterApplicationItem: ...
+
+    def retry_application(
+        self,
+        rollout_id: str,
+        application_id: str,
+        data: RetryStoreMasterApplicationInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> StoreMasterApplicationItem: ...
+
+
+class ReimbursementMasterRolloutQueryPort(Protocol):
+    """算定用マスタ配信版と店舗別適用記録の参照を実行する。"""
+
+    def get_rollout(
+        self,
+        rollout_id: str,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> ReimbursementMasterRolloutItem: ...
+
+    def list_rollouts(
+        self,
+        query: ListReimbursementMasterRolloutsQuery,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> tuple[ReimbursementMasterRolloutItem, ...]: ...
+
+
 class RetentionExportQueryPort(Protocol):
     """法定保存出力の参照を実行する。"""
 

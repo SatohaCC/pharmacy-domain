@@ -95,6 +95,15 @@ sources:
 | 法定保存対象記録種別 | `RetentionRecordType` | VO | `corporate/retention_export.py` | 法定保存の対象記録種別。新しい保存対象はこの列挙へ追加する。 | — |
 | 法定保存の承認対象範囲 | `RetentionScope` | VO | `corporate/retention_export.py` | 承認対象となる法人・店舗・記録種別と保管期限・保管担当者の範囲。 | 空の範囲は承認できない |
 | 法定保存マニフェスト | `RetentionExportManifest` | VO | `corporate/retention_export.py` | 記録種別ごとに出力手段を対応付ける拡張可能なマニフェスト。 | 未実装領域は出力手段の登録が必要 |
+| 算定用マスタ配信版 | `ReimbursementMasterRollout` | Entity | `corporate/reimbursement_master.py` | 種別・対象地域・適用日・バージョン識別子で固定する算定用マスタの配信単位。 | 02-reference のマスタ本体とは切り離し配信・適用追跡だけを扱う |
+| 店舗別適用記録 | `StoreMasterApplication` | Entity | `corporate/reimbursement_master.py` | 配信版と店舗の組ごとの適用予定・適用済み・配信失敗と失敗理由。配信失敗だけを再配信できる。 | 適用済みは失敗理由を持たない |
+| 算定用マスタ配信版ID | `ReimbursementMasterRolloutId` | Identifier | `corporate/reimbursement_master.py` | 算定用マスタ配信版を一意に識別する ID。 | — |
+| 店舗別適用記録ID | `StoreMasterApplicationId` | Identifier | `corporate/reimbursement_master.py` | 店舗別適用記録を一意に識別する ID。 | — |
+| 算定用マスタ種別 | `ReimbursementMasterKind` | VO | `corporate/reimbursement_master.py` | 薬価・調剤報酬・地方公費・その他を区別する。 | — |
+| 店舗別適用状態 | `StoreMasterApplicationStatus` | VO | `corporate/reimbursement_master.py` | 適用予定・適用済み・配信失敗を表す。 | — |
+| バージョン識別子 | `MasterVersion` | Primitive | `corporate/reimbursement_master.py` | 種別・地域ごとに一意な配信版の識別子（空白・制御文字禁止）。 | — |
+| 対象地域 | `MasterRegion` | Primitive | `corporate/reimbursement_master.py` | 算定用マスタ配信の対象地域（都道府県名・地域コード等）。 | — |
+| 配信失敗理由 | `MasterFailureReason` | Primitive | `corporate/reimbursement_master.py` | 店舗への配信・適用が失敗した理由。失敗記録には必須。 | — |
 
 ## 店舗
 

@@ -12186,6 +12186,270 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/reimbursement-master-rollouts": {
+    get: {
+      parameters: {
+        query: {
+          kind?: string | null;
+          region?: string | null;
+          store_id?: string | null;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ReimbursementMasterRolloutListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterReimbursementMasterRolloutRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["ReimbursementMasterRolloutResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/reimbursement-master-rollouts/{rollout_id}": {
+    get: {
+      parameters: {
+        path: {
+          rollout_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["ReimbursementMasterRolloutResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/reimbursement-master-rollouts/{rollout_id}/store-applications/{application_id}/applied": {
+    post: {
+      parameters: {
+        path: {
+          application_id: string;
+          rollout_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["MarkStoreMasterApplicationAppliedRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreMasterApplicationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/reimbursement-master-rollouts/{rollout_id}/store-applications/{application_id}/failed": {
+    post: {
+      parameters: {
+        path: {
+          application_id: string;
+          rollout_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["MarkStoreMasterApplicationFailedRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreMasterApplicationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/reimbursement-master-rollouts/{rollout_id}/store-applications/{application_id}/retry": {
+    post: {
+      parameters: {
+        path: {
+          application_id: string;
+          rollout_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetryStoreMasterApplicationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreMasterApplicationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/retention-exports": {
     get: {
       parameters: {
@@ -14010,6 +14274,14 @@ export interface components {
       store_id: string;
     };
     ManagingPharmacistRequirementWarning: "pharmacy_experience" | "weekly_hours" | "continuous_tenure";
+    MarkStoreMasterApplicationAppliedRequest: {
+      applied_at?: string | null;
+      evidence?: string | null;
+    };
+    MarkStoreMasterApplicationFailedRequest: {
+      evidence?: string | null;
+      failure_reason: string;
+    };
     MedicalSafetyInspectionListResponse: {
       items: Array<components["schemas"]["MedicalSafetyInspectionResponse"]>;
       total: number;
@@ -14318,6 +14590,31 @@ export interface components {
       valid_from: string;
       valid_to?: string | null;
     };
+    RegisterReimbursementMasterRolloutRequest: {
+      effective_date: string;
+      evidence?: string | null;
+      kind: string;
+      region: string;
+      source_reference?: string | null;
+      store_ids: Array<string>;
+      version: string;
+    };
+    ReimbursementMasterRolloutListResponse: {
+      items: Array<components["schemas"]["ReimbursementMasterRolloutResponse"]>;
+      total: number;
+    };
+    ReimbursementMasterRolloutResponse: {
+      effective_date: string;
+      evidence?: string | null;
+      id: string;
+      kind: string;
+      recorded_at?: string | null;
+      recorded_by?: string | null;
+      region: string;
+      source_reference?: string | null;
+      store_applications?: Array<components["schemas"]["StoreMasterApplicationResponse"]>;
+      version: string;
+    };
     RelationTypeInput: "related" | "follow_up_source";
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
@@ -14395,6 +14692,9 @@ export interface components {
       store_ids: Array<string>;
     };
     RetentionExportRestoreRequest: {
+      evidence?: string | null;
+    };
+    RetryStoreMasterApplicationRequest: {
       evidence?: string | null;
     };
     ReturnPeriodicReportRequest: {
@@ -14836,6 +15136,17 @@ export interface components {
       latitude?: number | null;
       longitude?: number | null;
       section?: string | null;
+    };
+    StoreMasterApplicationResponse: {
+      applied_at?: string | null;
+      corporation_id: string;
+      failure_reason?: string | null;
+      id: string;
+      recorded_at?: string | null;
+      recorded_by?: string | null;
+      rollout_id: string;
+      status: string;
+      store_id: string;
     };
     StoreOperationalSnapshot: {
       as_of: string;

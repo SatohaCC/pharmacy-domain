@@ -24,6 +24,8 @@ from app.application.corporate.contracts import (
     CorporationQueryPort,
     DataSuccessionCommandPort,
     DataSuccessionQueryPort,
+    ReimbursementMasterRolloutCommandPort,
+    ReimbursementMasterRolloutQueryPort,
     RetentionExportCommandPort,
     RetentionExportQueryPort,
 )
@@ -132,6 +134,26 @@ def get_data_succession_queries(request: Request) -> DataSuccessionQueryPort:
     if queries is None:
         raise RuntimeError("DataSuccessionService が初期化されていません。")
     return cast(DataSuccessionQueryPort, queries)
+
+
+def get_reimbursement_master_rollout_commands(
+    request: Request,
+) -> ReimbursementMasterRolloutCommandPort:
+    """配線済みの算定用マスタ配信の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "reimbursement_master_rollout_service", None)
+    if commands is None:
+        raise RuntimeError("ReimbursementMasterRolloutService が初期化されていません。")
+    return cast(ReimbursementMasterRolloutCommandPort, commands)
+
+
+def get_reimbursement_master_rollout_queries(
+    request: Request,
+) -> ReimbursementMasterRolloutQueryPort:
+    """配線済みの算定用マスタ配信の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "reimbursement_master_rollout_service", None)
+    if queries is None:
+        raise RuntimeError("ReimbursementMasterRolloutService が初期化されていません。")
+    return cast(ReimbursementMasterRolloutQueryPort, queries)
 
 
 def get_retention_export_commands(request: Request) -> RetentionExportCommandPort:

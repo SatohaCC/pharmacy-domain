@@ -176,6 +176,46 @@ class InvalidSuccessionTransitionError(DomainValidationError):
         super().__init__(message, code=self.default_code, details=details)
 
 
+class InvalidStoreMasterApplicationTransitionError(DomainConflictError):
+    """許可されない店舗別適用記録の状態遷移を表す例外。"""
+
+    default_code: ClassVar[str] = "INVALID_STORE_MASTER_APPLICATION_TRANSITION"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: ErrorDetails | None = None,
+    ) -> None:
+        super().__init__(message, code=self.default_code, details=details)
+
+
+class ReimbursementMasterRolloutNotFoundError(DomainNotFoundError):
+    """指定された算定用マスタ配信版が存在しないことを表す例外。"""
+
+    default_code: ClassVar[str] = "REIMBURSEMENT_MASTER_ROLLOUT_NOT_FOUND"
+
+    def __init__(self, rollout_id: str) -> None:
+        super().__init__(
+            "指定された算定用マスタ配信版が見つかりません。",
+            code=self.default_code,
+            details={"rollout_id": rollout_id},
+        )
+
+
+class StoreMasterApplicationNotFoundError(DomainNotFoundError):
+    """指定された店舗別適用記録が存在しないことを表す例外。"""
+
+    default_code: ClassVar[str] = "STORE_MASTER_APPLICATION_NOT_FOUND"
+
+    def __init__(self, application_id: str) -> None:
+        super().__init__(
+            "指定された店舗別適用記録が見つかりません。",
+            code=self.default_code,
+            details={"application_id": application_id},
+        )
+
+
 class RetroactiveModificationError(DomainValidationError):
     """譲渡前の確定済み実績の遡及修正を表す例外。"""
 

@@ -75,6 +75,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "pharmacist_regulatory_notice_revisions",
         "public_program_designation_revisions",
         "pharmacy_recognition_revisions",
+        "reimbursement_master_rollouts",
+        "store_master_application_revisions",
         "care_settings_revisions",
         "nsips_difference_confirmations",
         "care_event_links",
@@ -1499,6 +1501,79 @@ pharmacy_recognition_revisions_table = Table(
         "idx_pharmacy_recognition_store_revision",
         "store_id",
         "recognition_id",
+        "recorded_at",
+    ),
+)
+
+
+reimbursement_master_rollouts_table = Table(
+    "reimbursement_master_rollouts",
+    metadata,
+    Column("id", Text, primary_key=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("version", Text, nullable=False),
+    Column("region", Text, nullable=False),
+    Column("effective_date", Date, nullable=False),
+    Column("source_reference", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    Column("recorded_at", Text, nullable=False),
+    CheckConstraint(
+        "kind IN ('drug_price', 'dispensing_fee', 'local_public', 'other')",
+        name="ck_reimbursement_master_rollout_kind",
+    ),
+    sa.UniqueConstraint(
+        "kind",
+        "region",
+        "version",
+        name="uq_reimbursement_master_rollout_kind_region_version",
+    ),
+    Index(
+        "idx_reimbursement_master_rollout_kind_region",
+        "kind",
+        "region",
+        "effective_date",
+    ),
+)
+
+
+store_master_application_revisions_table = Table(
+    "store_master_application_revisions",
+    metadata,
+    Column("application_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column(
+        "rollout_id",
+        Text,
+        ForeignKey("reimbursement_master_rollouts.id"),
+        nullable=False,
+    ),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("failure_reason", Text, nullable=True),
+    Column("applied_at", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint(
+        "status IN ('pending', 'applied', 'failed')",
+        name="ck_store_master_application_status",
+    ),
+    CheckConstraint(
+        "(status = 'failed' AND failure_reason IS NOT NULL AND applied_at IS NULL) "
+        "OR (status = 'applied' AND failure_reason IS NULL AND applied_at IS NOT NULL) "
+        "OR (status = 'pending' AND failure_reason IS NULL AND applied_at IS NULL)",
+        name="ck_store_master_application_status_fields",
+    ),
+    Index(
+        "idx_store_master_application_rollout_revision",
+        "rollout_id",
+        "application_id",
+        "recorded_at",
+    ),
+    Index(
+        "idx_store_master_application_store_revision",
+        "store_id",
+        "application_id",
         "recorded_at",
     ),
 )
