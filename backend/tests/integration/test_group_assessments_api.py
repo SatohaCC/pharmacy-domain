@@ -135,6 +135,9 @@ def test_confirm_traverses_relations_and_keeps_history_append_only(
     )
     assert first.status_code == 201, first.text
     assert sorted(first.json()["member_corporation_ids"]) == sorted([parent, child, grandchild])
+    # AC-01: 確定応答にも根拠と記録者がそのまま返る。
+    assert first.json()["evidence"] == "関係図を確認"
+    assert first.json()["recorded_by"] == "vendor-1"
 
     second = vendor_client.post(
         "/api/vendor/group-assessments",
@@ -151,9 +154,16 @@ def test_confirm_traverses_relations_and_keeps_history_append_only(
     history = vendor_client.get("/api/vendor/group-assessments", params={"corporation_id": child})
     assert history.status_code == 200, history.text
     assert history.json()["total"] == 2
+    # AC-01: 一覧でも各判定の根拠と記録者が復元される。
+    assert [item["evidence"] for item in history.json()["items"]] == [
+        "関係図を確認",
+        "関係図を再確認",
+    ]
+    assert all(item["recorded_by"] == "vendor-1" for item in history.json()["items"])
     detail = vendor_client.get(f"/api/vendor/group-assessments/{first.json()['id']}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["evidence"] is None or True
+    assert detail.json()["evidence"] == "関係図を確認"
+    assert detail.json()["recorded_by"] == "vendor-1"
 
 
 def test_confirm_rejects_missing_evidence_and_unknown_regime(
@@ -206,6 +216,33 @@ def test_tenant_boundary_and_four_point_set(
     )
     assert store.status_code == 201, store.text
     store_id = str(store.json()["id"])
+
+    # 記録時点（recorded_as_of）での復元を検証するため、土台レコードの記録時刻を
+    # 過去時点へ揃える（店舗イベント・法人履歴は追記専用のため migration 接続で更新する）。
+    from sqlalchemy import text as _text
+
+    from app.infrastructure.persistence.database import create_app_engine, migration_connection
+
+    seed_engine = create_app_engine(database_path)
+    try:
+        with migration_connection(seed_engine) as conn:
+            conn.execute(
+                _text(
+                    "UPDATE store_events SET recorded_at = '2025-01-01T00:00:00+00:00' "
+                    "WHERE store_id = :store_id"
+                ),
+                {"store_id": store_id},
+            )
+            conn.execute(
+                _text(
+                    "UPDATE corporation_history "
+                    "SET recorded_at = '2025-01-01T00:00:00+00:00' "
+                    "WHERE corporation_id = :opener_id"
+                ),
+                {"opener_id": opener},
+            )
+    finally:
+        seed_engine.dispose()
 
     _ensure_tenant_user(database_path, opener)
     _app.dependency_overrides[get_current_auth_principal] = lambda: _tenant(opener)
@@ -311,3 +348,82 @@ def test_tenant_boundary_and_four_point_set(
     )
     assert after_correction.status_code == 200, after_correction.text
     assert after_correction.json()["confirmed_facility_standards"] == []
+
+
+def test_four_point_set_restores_historical_opener_name(
+    vendor_client: tuple[TestClient, str, FastAPI],
+) -> None:
+    """AC-02 / TC-02: 社名変更後も過去時点では旧社名が履歴から復元されること。"""
+    vendor_client, _database_path, _app = vendor_client
+    opener = _corporation(vendor_client, "旧開設法人")
+    brand = vendor_client.post(
+        f"/api/corporations/{opener}/store-brands", json={"name": "ひかり薬局"}
+    )
+    assert brand.status_code == 201, brand.text
+    store = vendor_client.post(
+        "/api/stores",
+        json={
+            "brand_id": brand.json()["id"],
+            "name": "本店",
+            "corporation_id": opener,
+            "business_status": "open",
+            "effective_from": "2025-01-01",
+        },
+    )
+    assert store.status_code == 201, store.text
+    store_id = str(store.json()["id"])
+
+    renamed = vendor_client.patch(
+        f"/api/corporations/{opener}",
+        json={
+            "name": "新開設法人",
+            "valid_from": "2026-03-01",
+            "evidence": "社名変更登記",
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "新開設法人"
+
+    before_rename = vendor_client.get(
+        f"/api/vendor/stores/{store_id}/dispensing-point",
+        params={"as_of": "2026-02-01"},
+    )
+    assert before_rename.status_code == 200, before_rename.text
+    assert before_rename.json()["opener_corporation_name"] == "旧開設法人"
+
+    after_rename = vendor_client.get(
+        f"/api/vendor/stores/{store_id}/dispensing-point",
+        params={"as_of": "2026-04-01"},
+    )
+    assert after_rename.status_code == 200, after_rename.text
+    assert after_rename.json()["opener_corporation_name"] == "新開設法人"
+
+
+def test_four_point_set_before_opening_returns_404(
+    vendor_client: tuple[TestClient, str, FastAPI],
+) -> None:
+    """AC-03 / TC-03: 店舗開設前時点では現在開設者へフォールバックせず404になること。"""
+    vendor_client, _database_path, _app = vendor_client
+    opener = _corporation(vendor_client, "開設前検証法人")
+    brand = vendor_client.post(
+        f"/api/corporations/{opener}/store-brands", json={"name": "ひかり薬局"}
+    )
+    assert brand.status_code == 201, brand.text
+    store = vendor_client.post(
+        "/api/stores",
+        json={
+            "brand_id": brand.json()["id"],
+            "name": "本店",
+            "corporation_id": opener,
+            "business_status": "open",
+            "effective_from": "2025-01-01",
+        },
+    )
+    assert store.status_code == 201, store.text
+    store_id = str(store.json()["id"])
+
+    before_opening = vendor_client.get(
+        f"/api/vendor/stores/{store_id}/dispensing-point",
+        params={"as_of": "2024-06-01"},
+    )
+    assert before_opening.status_code == 404, before_opening.text

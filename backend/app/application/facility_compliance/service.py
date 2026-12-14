@@ -101,45 +101,49 @@ class GroupAssessmentService:
                     )
             evidence_text = normalize_evidence(data.evidence, required=True)
             audit_recorded_by = data.recorded_by or actor_user_id
-            for target in targets:
-                if self._corporations.get_corporation(target.value) is None:
-                    raise ApplicationNotFoundError("対象の法人が見つかりません。")
-            relations = self._relations.list_relations(
-                None,
-                data.basis_date,
-                None,
-                None,
-            )
-            evidences = tuple(
-                CorporateRelationEvidence(
-                    relation_id=item.aggregate.id,
-                    source_corporation_id=item.aggregate.source_corporation_id,
-                    target_corporation_id=item.aggregate.target_corporation_id,
-                    relation_type=item.aggregate.relation_type,
-                    valid_from=item.aggregate.period.valid_from,
-                    valid_to=item.aggregate.period.valid_to,
-                    recorded_at=item.aggregate.recorded_at,
-                )
-                for item in relations
-            )
             now = AwareDatetime(self._clock.now())
-            draft = GroupAssessment.draft(
-                id=GroupAssessmentId(self._ids.new_id()),
-                regime_version=regime,
-                basis_date=data.basis_date,
-                targets=targets,
-                evidences=evidences,
-                created_at=now,
-            )
-            confirmed = draft.confirm(confirmed_by=actor_user_id, confirmed_at=now)
             audit_tenant = tenant_id or sorted(item.value for item in targets)[0]
+            # 法人・法人関係の読込から確定・追記までを書込ロック境界内で行い、
+            # 同一ロックを共有する法人関係更新・合併と直列化する（TOCTOU防止）。
             with self._uow_factory() as uow:
+                for target in targets:
+                    if self._corporations.get_corporation(target.value) is None:
+                        raise ApplicationNotFoundError("対象の法人が見つかりません。")
+                relations = self._relations.list_relations(
+                    None,
+                    data.basis_date,
+                    None,
+                    None,
+                )
+                evidences = tuple(
+                    CorporateRelationEvidence(
+                        relation_id=item.aggregate.id,
+                        source_corporation_id=item.aggregate.source_corporation_id,
+                        target_corporation_id=item.aggregate.target_corporation_id,
+                        relation_type=item.aggregate.relation_type,
+                        valid_from=item.aggregate.period.valid_from,
+                        valid_to=item.aggregate.period.valid_to,
+                        recorded_at=item.aggregate.recorded_at,
+                    )
+                    for item in relations
+                )
+                draft = GroupAssessment.draft(
+                    id=GroupAssessmentId(self._ids.new_id()),
+                    regime_version=regime,
+                    basis_date=data.basis_date,
+                    targets=targets,
+                    evidences=evidences,
+                    created_at=now,
+                )
+                confirmed = draft.confirm(confirmed_by=actor_user_id, confirmed_at=now)
                 on_behalf = None
                 if scope_type == "vendor":
                     on_behalf = uow.find_active_delegated_session(
                         vendor_user_id=actor_user_id, tenant_id=audit_tenant, at=now
                     )
-                uow.assessments.add(confirmed, recorded_by=audit_recorded_by)
+                uow.assessments.add(
+                    confirmed, recorded_by=audit_recorded_by, evidence=evidence_text
+                )
                 uow.add_audit_log(
                     tenant_id=audit_tenant,
                     actor_user_id=actor_user_id,
@@ -153,6 +157,8 @@ class GroupAssessmentService:
                         "regime_version": regime.value,
                         "basis_date": data.basis_date.isoformat(),
                         "members": sorted(item.value for item in confirmed.members),
+                        "evidence": evidence_text,
+                        "recorded_by": audit_recorded_by,
                     },
                     occurred_at=now,
                 )
@@ -185,9 +191,10 @@ class GroupAssessmentService:
                         "他法人の判定は参照できません。",
                         conceal_as_not_found=True,
                     )
+            evidence, recorded_by = self._queries.get_audit_fields(parsed)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return _to_item(assessment, evidence=None, recorded_by=None)
+        return _to_item(assessment, evidence=evidence, recorded_by=recorded_by)
 
     def list_assessments(
         self,
@@ -217,9 +224,14 @@ class GroupAssessmentService:
                 basis_date=query.basis_date,
                 corporation_id=corporation,
             )
+            audit_fields_by_id = self._queries.list_audit_fields(tuple(item.id for item in items))
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        return tuple(_to_item(item, evidence=None, recorded_by=None) for item in items)
+        results: list[GroupAssessmentItem] = []
+        for item in items:
+            evidence, recorded_by = audit_fields_by_id.get(item.id, (None, None))
+            results.append(_to_item(item, evidence=evidence, recorded_by=recorded_by))
+        return tuple(results)
 
     def get_four_point_set(
         self,

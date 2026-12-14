@@ -1075,6 +1075,7 @@ group_assessments_table = Table(
     Column("confirmed_at", Text, nullable=True),
     Column("confirmed_by", Text, nullable=True),
     Column("recorded_by", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
     CheckConstraint("status IN ('draft', 'confirmed')"),
     CheckConstraint(
         "(status = 'confirmed' AND confirmed_at IS NOT NULL) OR (status != 'confirmed')"
