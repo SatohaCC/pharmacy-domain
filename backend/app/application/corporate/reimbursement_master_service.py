@@ -146,9 +146,10 @@ class ReimbursementMasterRolloutService:
         rollout: ReimbursementMasterRollout,
         corporation_id: str,
         store_id: str,
+        evidence: str | None,
         now: AwareDatetime,
     ) -> None:
-        """包括監査ログへ配信登録を追記する。"""
+        """包括監査ログへ配信登録を追記する。根拠と配信元資料を要約に含める。"""
         uow.add_audit_log(
             tenant_id=corporation_id,
             actor_user_id=actor_user_id,
@@ -161,6 +162,8 @@ class ReimbursementMasterRolloutService:
                 "version": rollout.version.value,
                 "region": rollout.region.value,
                 "effective_date": rollout.effective_date.isoformat(),
+                "source_reference": rollout.source_reference,
+                "evidence": evidence,
             },
             occurred_at=now,
             audit_id=self._ids.new_id(),
@@ -260,6 +263,7 @@ class ReimbursementMasterRolloutService:
                         rollout=rollout,
                         corporation_id=corporation_id_str,
                         store_id=store_id.value,
+                        evidence=data.evidence,
                         now=now,
                     )
                 uow.commit()
@@ -418,14 +422,18 @@ class ReimbursementMasterRolloutService:
             with self._vendor_authorized(actor_user_id, scope_type):
                 pass
             kind_filter = ReimbursementMasterKind(query.kind) if query.kind is not None else None
+            audited_rollouts = self._queries.list_rollouts_filtered(
+                kind=kind_filter, region=query.region
+            )
+            applications_by_rollout: dict[str, list[AuditedStoreApplication]] = {}
+            if audited_rollouts:
+                for item in self._queries.list_applications_for_rollouts(
+                    tuple(audited[0].id for audited in audited_rollouts)
+                ):
+                    applications_by_rollout.setdefault(item[0].rollout_id.value, []).append(item)
             items: list[ReimbursementMasterRolloutItem] = []
-            for audited in self._queries.list_rollouts():
-                rollout = audited[0]
-                if kind_filter is not None and rollout.kind is not kind_filter:
-                    continue
-                if query.region is not None and rollout.region.value != query.region:
-                    continue
-                applications = self._queries.list_applications_for_rollout(rollout.id)
+            for audited in audited_rollouts:
+                applications = tuple(applications_by_rollout.get(audited[0].id.value, ()))
                 if query.store_id is not None and not any(
                     item[0].store_id.value == query.store_id for item in applications
                 ):

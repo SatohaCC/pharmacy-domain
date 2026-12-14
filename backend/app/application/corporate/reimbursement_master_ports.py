@@ -5,6 +5,7 @@ from typing import Protocol
 
 from app.domain.auth.repositories import AuthUserRepository
 from app.domain.corporate.reimbursement_master import (
+    ReimbursementMasterKind,
     ReimbursementMasterRollout,
     ReimbursementMasterRolloutId,
     StoreMasterApplication,
@@ -97,6 +98,14 @@ class ReimbursementMasterQueryGateway(Protocol):
 
     def list_rollouts(self) -> tuple[AuditedRollout, ...]: ...
 
+    def list_rollouts_filtered(
+        self, *, kind: ReimbursementMasterKind | None, region: str | None
+    ) -> tuple[AuditedRollout, ...]: ...
+
     def list_applications_for_rollout(
         self, rollout_id: ReimbursementMasterRolloutId
+    ) -> tuple[AuditedStoreApplication, ...]: ...
+
+    def list_applications_for_rollouts(
+        self, rollout_ids: tuple[ReimbursementMasterRolloutId, ...]
     ) -> tuple[AuditedStoreApplication, ...]: ...

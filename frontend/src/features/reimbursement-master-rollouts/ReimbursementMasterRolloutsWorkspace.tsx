@@ -83,7 +83,8 @@ export function ReimbursementMasterRolloutsWorkspace({
   const [effectiveDate, setEffectiveDate] = useState("2026-04-01");
   const [storeIdsText, setStoreIdsText] = useState("");
   const [sourceReference, setSourceReference] = useState("");
-  const [failureReason, setFailureReason] = useState("");
+  // 失敗理由は適用記録ごとに入力し、他店舗への誤送信を防ぐ。
+  const [failureReasons, setFailureReasons] = useState<Record<string, string>>({});
 
   const storeIds = storeIdsText
     .split(/[\s,]+/)
@@ -162,14 +163,6 @@ export function ReimbursementMasterRolloutsWorkspace({
               onChange={(e) => setSourceReference(e.target.value)}
             />
           </label>
-          <label {...stylex.props(styles.field)}>
-            失敗理由
-            <input
-              aria-label="失敗理由"
-              value={failureReason}
-              onChange={(e) => setFailureReason(e.target.value)}
-            />
-          </label>
           {actionError ? (
             <p role="alert" {...stylex.props(styles.error)}>
               {actionError}
@@ -213,16 +206,38 @@ export function ReimbursementMasterRolloutsWorkspace({
                           >
                             適用済みにする
                           </button>{" "}
+                          <label {...stylex.props(styles.field)}>
+                            失敗理由（{application.store_id}）
+                            <input
+                              aria-label={`失敗理由（${application.store_id}）`}
+                              value={failureReasons[application.id] ?? ""}
+                              onChange={(e) =>
+                                setFailureReasons((previous) => ({
+                                  ...previous,
+                                  [application.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </label>{" "}
                           <button
                             type="button"
-                            disabled={isWorking}
-                            onClick={() =>
+                            disabled={
+                              isWorking ||
+                              (failureReasons[application.id] ?? "").trim().length === 0
+                            }
+                            onClick={() => {
+                              const reason = (failureReasons[application.id] ?? "").trim();
+                              // 送信後は入力を消し、再配信時の古い理由の再送を防ぐ。
+                              setFailureReasons((previous) => ({
+                                ...previous,
+                                [application.id]: "",
+                              }));
                               onFailed({
                                 rolloutId: rollout.id,
                                 applicationId: application.id,
-                                body: { failure_reason: failureReason.trim() },
-                              })
-                            }
+                                body: { failure_reason: reason },
+                              });
+                            }}
                           >
                             配信失敗にする
                           </button>

@@ -126,9 +126,14 @@ describe("ReimbursementMasterRolloutsWorkspace", () => {
     const user = userEvent.setup();
     const props = renderWorkspace();
 
-    // Act: 失敗理由を入れて適用予定の店舗を配信失敗にする。
-    await user.type(screen.getByRole("textbox", { name: "失敗理由" }), "回線エラー");
-    await user.click(screen.getByRole("button", { name: "配信失敗にする" }));
+    // Assert: 失敗理由が空の間は配信失敗にできない。
+    const failButton = screen.getByRole("button", { name: "配信失敗にする" });
+    expect(failButton).toBeDisabled();
+
+    // Act: 対象店舗の失敗理由を入れて適用予定の店舗を配信失敗にする。
+    await user.type(screen.getByRole("textbox", { name: "失敗理由（store-c）" }), "回線エラー");
+    expect(failButton).toBeEnabled();
+    await user.click(failButton);
 
     // Assert
     expect(props.onFailed).toHaveBeenCalledWith(
@@ -138,6 +143,8 @@ describe("ReimbursementMasterRolloutsWorkspace", () => {
         body: { failure_reason: "回線エラー" },
       }),
     );
+    // 送信後は入力が消え、再配信時に古い理由が残らない。
+    expect(screen.getByRole("textbox", { name: "失敗理由（store-c）" })).toHaveValue("");
 
     // Act: 適用予定の店舗を適用済みにする。
     await user.click(screen.getByRole("button", { name: "適用済みにする" }));
