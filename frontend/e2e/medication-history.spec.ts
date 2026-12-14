@@ -275,7 +275,7 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
         data: {
           patient_id: patientId,
           event_type_id: "prescription",
-          occurred_at: "2026-01-01T10:00:00+09:00",
+          occurred_at: index === 0 ? "2026-01-01T10:00:00+09:00" : "2026-01-01T09:00:00+09:00",
         },
       });
       expect(created.status(), await created.text()).toBe(201);
