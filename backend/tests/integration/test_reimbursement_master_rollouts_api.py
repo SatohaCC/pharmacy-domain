@@ -1,8 +1,10 @@
 """算定用マスタ配信・店舗別適用確認と認可境界の統合テスト。"""
 
+import threading
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -209,6 +211,33 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
         # 同じ種別・地域・バージョンの再登録は409で拒否される。
         duplicate = client.post(base, json=_register_body([store_a]), headers=_HEADERS)
         assert duplicate.status_code == 409, duplicate.text
+        assert duplicate.json()["code"] == "DUPLICATE_REIMBURSEMENT_MASTER_ROLLOUT"
+
+        # 配信登録の監査要約に根拠メモと配信元資料が記録される。
+        from sqlalchemy import text as _audit_text
+
+        rollout_engine = create_app_engine(db_path)
+        try:
+            with rollout_engine.connect() as connection:
+                rollout_summaries = connection.execute(
+                    _audit_text(
+                        "SELECT after_summary FROM tenant_audit_logs "
+                        "WHERE resource_type = 'reimbursement_master_rollout' "
+                        "AND resource_id = :rollout_id"
+                    ),
+                    {"rollout_id": tokyo_json["id"]},
+                ).all()
+        finally:
+            rollout_engine.dispose()
+        import json as _rollout_json
+
+        assert len(rollout_summaries) == 2
+        for (raw_summary,) in rollout_summaries:
+            summary = (
+                _rollout_json.loads(raw_summary) if isinstance(raw_summary, str) else raw_summary
+            )
+            assert summary["evidence"] == "配信元資料確認済み"
+            assert summary["source_reference"] == "薬価基準収載資料"
 
         # 存在しない店舗を含む配信は404で全体を保存しない。
         missing = client.post(
@@ -248,6 +277,19 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
         )
         assert reapply.status_code == 409, reapply.text
 
+        # 終端状態の適用済みに対する再配信も409で拒否され、状態は保たれる。
+        stale_retry = client.post(
+            f"{base}/{tokyo_json['id']}/store-applications/{app_a['id']}/retry",
+            json={},
+            headers=_HEADERS,
+        )
+        assert stale_retry.status_code == 409, stale_retry.text
+        stayed = {
+            item["store_id"]: item
+            for item in client.get(f"{base}/{tokyo_json['id']}").json()["store_applications"]
+        }
+        assert stayed[store_a]["status"] == "applied"
+
         # AC-03: 配信失敗の店舗だけを再配信し、適用済みへ進める。
         retried = client.post(
             f"{base}/{tokyo_json['id']}/store-applications/{app_b['id']}/retry",
@@ -274,7 +316,7 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
         )
         assert future_applied.status_code == 422, future_applied.text
 
-        # 監査ログの after_summary に根拠メモが記録される。
+        # 監査ログの after_summary に根拠メモが記録される。対象の適用記録に絞って取得する。
         from sqlalchemy import text as _text
 
         engine = create_app_engine(db_path)
@@ -284,9 +326,13 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
                     _text(
                         "SELECT after_summary FROM tenant_audit_logs "
                         "WHERE resource_type = :resource_type "
+                        "AND resource_id = :application_id "
                         "ORDER BY occurred_at DESC, id DESC LIMIT 1"
                     ),
-                    {"resource_type": "store_master_application"},
+                    {
+                        "resource_type": "store_master_application",
+                        "application_id": app_b["id"],
+                    },
                 ).scalar_one_or_none()
         finally:
             engine.dispose()
@@ -311,6 +357,25 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
         assert listed.status_code == 200, listed.text
         assert [item["id"] for item in listed.json()["items"]] == [osaka_json["id"]]
 
+        # 一覧は種別でも絞り込め、種別と店舗の併用では対象店舗の版だけが残る。
+        by_kind = client.get(base, params={"kind": "drug_price"})
+        assert by_kind.status_code == 200, by_kind.text
+        assert [item["id"] for item in by_kind.json()["items"]] == [
+            tokyo_json["id"],
+            osaka_json["id"],
+        ]
+        by_other_kind = client.get(base, params={"kind": "dispensing_fee"})
+        assert by_other_kind.status_code == 200, by_other_kind.text
+        assert by_other_kind.json()["items"] == []
+        by_kind_store = client.get(base, params={"kind": "drug_price", "store_id": store_b})
+        assert by_kind_store.status_code == 200, by_kind_store.text
+        assert [item["id"] for item in by_kind_store.json()["items"]] == [tokyo_json["id"]]
+        by_kind_missing_store = client.get(
+            base, params={"kind": "drug_price", "store_id": "store-does-not-exist"}
+        )
+        assert by_kind_missing_store.status_code == 200, by_kind_missing_store.text
+        assert by_kind_missing_store.json()["items"] == []
+
         # 監査ログに配信登録と適用結果の記録が残る。
         assert _audit_count(db_path, "reimbursement_master_rollout") >= 3
         assert _audit_count(db_path, "store_master_application") >= 4
@@ -325,3 +390,131 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
             headers=_HEADERS,
         )
         assert denied_apply.status_code == 403, denied_apply.text
+
+
+def test_duplicate_rollout_insert_maps_to_conflict(tmp_path: Path) -> None:
+    """AC-02/TC-02: 事前照合をすり抜けた重複登録でもDB一意制約で競合になる。"""
+    from app.domain.corporate.exceptions import DomainConflictError
+    from app.domain.corporate.reimbursement_master import (
+        MasterRegion,
+        MasterVersion,
+        ReimbursementMasterKind,
+        ReimbursementMasterRollout,
+        ReimbursementMasterRolloutId,
+    )
+    from app.infrastructure.persistence.reimbursement_master_repository import (
+        SqlAlchemyReimbursementMasterUnitOfWork,
+    )
+
+    db_path = tmp_path / "reimbursement-master-duplicate.db"
+    prepare_head_sqlite_db(db_path)
+    engine = create_app_engine(str(db_path))
+
+    def _rollout(rollout_id: str) -> ReimbursementMasterRollout:
+        return ReimbursementMasterRollout(
+            id=ReimbursementMasterRolloutId(rollout_id),
+            kind=ReimbursementMasterKind.DRUG_PRICE,
+            version=MasterVersion("2026-04"),
+            region=MasterRegion("東京都"),
+            effective_date=date(2026, 4, 1),
+            recorded_at=AwareDatetime(datetime.now(UTC)),
+            source_reference="薬価基準収載資料",
+        )
+
+    try:
+        with SqlAlchemyReimbursementMasterUnitOfWork(engine) as uow:
+            uow.rollouts.add(_rollout("rollout-first"), recorded_by=None, evidence="根拠")
+            uow.commit()
+        with SqlAlchemyReimbursementMasterUnitOfWork(engine) as uow:
+            with pytest.raises(DomainConflictError) as exc:
+                uow.rollouts.add(_rollout("rollout-second"), recorded_by=None, evidence="根拠")
+            assert exc.value.code == "DUPLICATE_REIMBURSEMENT_MASTER_ROLLOUT"
+    finally:
+        engine.dispose()
+
+
+def _run_concurrent_posts(app: FastAPI, calls: list[tuple[str, str, dict]]) -> dict[str, int]:
+    """複数スレッドでAPIを同時実行し、呼び名ごとのHTTP状態を返す。"""
+    barrier = threading.Barrier(len(calls))
+    outcomes: dict[str, int] = {}
+    errors: dict[str, Exception] = {}
+
+    def _attempt(name: str, url: str, payload: dict) -> None:
+        try:
+            with TestClient(app) as thread_client:
+                _login_vendor(thread_client)
+                barrier.wait(timeout=30)
+                outcomes[name] = thread_client.post(url, json=payload, headers=_HEADERS).status_code
+        except Exception as exc:  # noqa: BLE001 - 主スレッドへ伝播させるために記録する。
+            errors[name] = exc
+            barrier.abort()
+
+    threads = [
+        threading.Thread(target=_attempt, args=(name, url, payload)) for name, url, payload in calls
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+        assert not thread.is_alive()
+    if errors:
+        # 連鎖した BrokenBarrierError より根本原因を優先して報告する。
+        name, exc = next(
+            ((n, e) for n, e in errors.items() if not isinstance(e, threading.BrokenBarrierError)),
+            next(iter(errors.items())),
+        )
+        raise AssertionError(f"concurrent worker {name} failed") from exc
+    return outcomes
+
+
+def test_concurrent_transitions_keep_single_winner(tmp_path: Path) -> None:
+    """AC-01/TC-01: 同時状態遷移では一方が200・他方が409となり終端状態は上書きされない。"""
+    app, client = _setup_app(tmp_path)
+    base = "/api/vendor/reimbursement-master-rollouts"
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("同時遷移店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login_vendor(client)
+        rollout = client.post(base, json=_register_body([store_id]), headers=_HEADERS)
+        assert rollout.status_code == 201, rollout.text
+        rollout_id = rollout.json()["id"]
+        application_id = rollout.json()["store_applications"][0]["id"]
+        target = f"{base}/{rollout_id}/store-applications/{application_id}"
+
+        outcomes = _run_concurrent_posts(
+            app,
+            [
+                ("applied", f"{target}/applied", {"applied_at": "2026-04-01T09:00:00+09:00"}),
+                ("failed", f"{target}/failed", {"failure_reason": "同時実行の失敗記録"}),
+            ],
+        )
+        assert sorted(outcomes.values()) == [200, 409]
+
+        final = client.get(f"{base}/{rollout_id}")
+        assert final.status_code == 200, final.text
+        expected = "applied" if outcomes["applied"] == 200 else "failed"
+        assert final.json()["store_applications"][0]["status"] == expected
+
+
+def test_concurrent_duplicate_registers_reject_one(tmp_path: Path) -> None:
+    """AC-02/TC-02: 同時重複登録では一方が201・他方が409となり版は一つだけ作られる。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "reimbursement-master-rollouts.db")
+    base = "/api/vendor/reimbursement-master-rollouts"
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("同時登録店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login_vendor(client)
+        before = _rollout_count(db_path)
+
+        outcomes = _run_concurrent_posts(
+            app,
+            [
+                ("first", base, _register_body([store_id])),
+                ("second", base, _register_body([store_id])),
+            ],
+        )
+        assert sorted(outcomes.values()) == [201, 409]
+        assert _rollout_count(db_path) == before + 1

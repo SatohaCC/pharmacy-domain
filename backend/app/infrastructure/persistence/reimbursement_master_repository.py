@@ -47,6 +47,9 @@ from app.infrastructure.persistence.tenant_access_repository import (
 _rollouts = reimbursement_master_rollouts_table
 _applications = store_master_application_revisions_table
 
+# IN句の変数上限（SQLiteの旧来の上限999）に収めるための分割単位。
+_IN_CLAUSE_CHUNK_SIZE = 500
+
 
 def _time(stamp: AwareDatetime) -> str:
     """記録日時をUTCのISO文字列へ変換する。"""
@@ -348,9 +351,20 @@ class SqlAlchemyReimbursementMasterQueryGateway:
 
     def list_rollouts(self) -> tuple[AuditedRollout, ...]:
         """配信版を適用日・バージョンの昇順で取得する。"""
+        return self.list_rollouts_filtered(kind=None, region=None)
+
+    def list_rollouts_filtered(
+        self, *, kind: ReimbursementMasterKind | None, region: str | None
+    ) -> tuple[AuditedRollout, ...]:
+        """配信版を種別・対象地域で絞り込み、適用日・バージョンの昇順で取得する。"""
         with self._engine.connect() as connection:
             cols = _rollouts.c
-            statement = select(_rollouts).order_by(
+            statement = select(_rollouts)
+            if kind is not None:
+                statement = statement.where(cols.kind == kind.value)
+            if region is not None:
+                statement = statement.where(cols.region == region)
+            statement = statement.order_by(
                 cols.effective_date, cols.kind, cols.region, cols.version, cols.id
             )
             return tuple(
@@ -362,7 +376,22 @@ class SqlAlchemyReimbursementMasterQueryGateway:
         self, rollout_id: ReimbursementMasterRolloutId
     ) -> tuple[AuditedStoreApplication, ...]:
         """配信版に紐づく店舗別適用記録の最新改訂を監査情報込みで取得する。"""
+        return self.list_applications_for_rollouts((rollout_id,))
+
+    def list_applications_for_rollouts(
+        self, rollout_ids: tuple[ReimbursementMasterRolloutId, ...]
+    ) -> tuple[AuditedStoreApplication, ...]:
+        """複数配信版に紐づく店舗別適用記録の最新改訂を一括で取得する。"""
+        if not rollout_ids:
+            return ()
+        collected: list[AuditedStoreApplication] = []
         with self._engine.connect() as connection:
-            return _audited_application_rows(
-                connection, _applications.c.rollout_id == rollout_id.value
-            )
+            for offset in range(0, len(rollout_ids), _IN_CLAUSE_CHUNK_SIZE):
+                chunk = rollout_ids[offset : offset + _IN_CLAUSE_CHUNK_SIZE]
+                collected.extend(
+                    _audited_application_rows(
+                        connection,
+                        _applications.c.rollout_id.in_([rollout_id.value for rollout_id in chunk]),
+                    )
+                )
+        return tuple(collected)

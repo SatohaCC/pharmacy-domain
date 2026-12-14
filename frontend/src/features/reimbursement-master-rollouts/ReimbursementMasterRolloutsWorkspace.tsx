@@ -1,7 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   MarkStoreMasterApplicationAppliedInput,
   MarkStoreMasterApplicationFailedInput,
@@ -83,7 +83,32 @@ export function ReimbursementMasterRolloutsWorkspace({
   const [effectiveDate, setEffectiveDate] = useState("2026-04-01");
   const [storeIdsText, setStoreIdsText] = useState("");
   const [sourceReference, setSourceReference] = useState("");
-  const [failureReason, setFailureReason] = useState("");
+  // 失敗理由は適用記録ごとに入力し、他店舗への誤送信を防ぐ。
+  const [failureReasons, setFailureReasons] = useState<Record<string, string>>({});
+  // 送信済みの適用記録ID。成功確定（pendingでなくなる）後に理由入力を消去する。
+  const submittedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const pendingIds = new Set(
+      rollouts.flatMap((rollout) =>
+        (rollout.store_applications ?? [])
+          .filter((application) => application.status === "pending")
+          .map((application) => application.id),
+      ),
+    );
+    for (const submittedId of submittedIdsRef.current) {
+      if (!pendingIds.has(submittedId)) {
+        submittedIdsRef.current.delete(submittedId);
+        setFailureReasons((previous) => {
+          if (!(submittedId in previous)) {
+            return previous;
+          }
+          const next = { ...previous };
+          delete next[submittedId];
+          return next;
+        });
+      }
+    }
+  }, [rollouts]);
 
   const storeIds = storeIdsText
     .split(/[\s,]+/)
@@ -162,14 +187,6 @@ export function ReimbursementMasterRolloutsWorkspace({
               onChange={(e) => setSourceReference(e.target.value)}
             />
           </label>
-          <label {...stylex.props(styles.field)}>
-            失敗理由
-            <input
-              aria-label="失敗理由"
-              value={failureReason}
-              onChange={(e) => setFailureReason(e.target.value)}
-            />
-          </label>
           {actionError ? (
             <p role="alert" {...stylex.props(styles.error)}>
               {actionError}
@@ -213,16 +230,35 @@ export function ReimbursementMasterRolloutsWorkspace({
                           >
                             適用済みにする
                           </button>{" "}
+                          <label {...stylex.props(styles.field)}>
+                            失敗理由（{application.store_id}）
+                            <input
+                              aria-label={`失敗理由（${application.store_id}）`}
+                              value={failureReasons[application.id] ?? ""}
+                              onChange={(e) =>
+                                setFailureReasons((previous) => ({
+                                  ...previous,
+                                  [application.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </label>{" "}
                           <button
                             type="button"
-                            disabled={isWorking}
-                            onClick={() =>
+                            disabled={
+                              isWorking ||
+                              (failureReasons[application.id] ?? "").trim().length === 0
+                            }
+                            onClick={() => {
+                              const reason = (failureReasons[application.id] ?? "").trim();
+                              // 送信を記録する。成功確定後に理由入力を消去し、失敗時は再送のため残す。
+                              submittedIdsRef.current.add(application.id);
                               onFailed({
                                 rolloutId: rollout.id,
                                 applicationId: application.id,
-                                body: { failure_reason: failureReason.trim() },
-                              })
-                            }
+                                body: { failure_reason: reason },
+                              });
+                            }}
                           >
                             配信失敗にする
                           </button>
