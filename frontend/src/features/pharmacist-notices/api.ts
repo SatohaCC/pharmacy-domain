@@ -55,9 +55,12 @@ export function transitionPharmacistNotice(
   });
 }
 
+/** 届出状態による絞り込み値（API の列挙値に合わせる）。 */
+export type PharmacistNoticeStatusFilter = "accepted" | "preparing" | "returned" | "submitted";
+
 /** 薬剤師異動届出の履歴を取得する。 */
 export function fetchPharmacistNotices(
-  filter: { store_id?: string; staff_id?: string; status?: string } = {},
+  filter: { store_id?: string; staff_id?: string; status?: PharmacistNoticeStatusFilter } = {},
   signal?: AbortSignal,
 ): Promise<PharmacistNoticeList> {
   return authApiRequest("/api/tenant/pharmacist-notices", {

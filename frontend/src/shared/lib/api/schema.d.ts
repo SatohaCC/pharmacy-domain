@@ -6179,10 +6179,10 @@ export interface paths {
     get: {
       parameters: {
         query: {
-          movement_kind?: string | null;
-          recipient_kind?: string | null;
+          movement_kind?: "hire" | "resignation" | "transfer" | "managing_pharmacist_change" | null;
+          recipient_kind?: "regional_bureau" | "health_center" | "public_assistance" | "independence_support" | "other" | null;
           staff_id?: string | null;
-          status?: string | null;
+          status?: "preparing" | "submitted" | "accepted" | "returned" | null;
           store_id?: string | null;
         };
       };
@@ -12114,10 +12114,10 @@ export interface paths {
     get: {
       parameters: {
         query: {
-          movement_kind?: string | null;
-          recipient_kind?: string | null;
+          movement_kind?: "hire" | "resignation" | "transfer" | "managing_pharmacist_change" | null;
+          recipient_kind?: "regional_bureau" | "health_center" | "public_assistance" | "independence_support" | "other" | null;
           staff_id?: string | null;
-          status?: string | null;
+          status?: "preparing" | "submitted" | "accepted" | "returned" | null;
           store_id?: string | null;
         };
       };

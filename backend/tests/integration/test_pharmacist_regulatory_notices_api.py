@@ -1,5 +1,6 @@
 """薬剤師異動届出と認可境界の統合テスト。"""
 
+import io
 from datetime import date
 from pathlib import Path
 
@@ -271,3 +272,187 @@ def test_multiple_recipients_independent_transitions_and_authorization(tmp_path:
         _login(client, "corp-b", "admin")
         cross = client.get(f"/api/tenant/pharmacist-notices/{bureau_id}")
         assert cross.status_code == 404
+
+
+def test_list_without_store_filter_rejects_general_staff(tmp_path: Path) -> None:
+    """AC-01 / TC-01: 店舗未指定の一覧取得でも一般スタッフは拒否されること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        target_staff = _register_staff(client, "pharm-1")
+        _register_staff(client, "staff-1")
+
+        draft = client.post(
+            "/api/tenant/pharmacist-notices/drafts",
+            json=_draft_body(target_staff["id"], store_a, "regional_bureau", "地方厚生局"),
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+
+        # 一般スタッフは店舗指定なしの一覧取得も拒否される。
+        _login(client, "corp-a", "staff-1")
+        denied_list = client.get("/api/tenant/pharmacist-notices")
+        assert denied_list.status_code == 403, denied_list.text
+        denied_staff_filter = client.get(
+            "/api/tenant/pharmacist-notices", params={"staff_id": target_staff["id"]}
+        )
+        assert denied_staff_filter.status_code == 403, denied_staff_filter.text
+
+
+def test_invalid_list_params_and_notice_id_return_422(tmp_path: Path) -> None:
+    """AC-02 / AC-03 / TC-02・TC-03: 不正な一覧パラメータ・届出IDが500でなく422になること。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "pharmacist-notices.db")
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        target_staff = _register_staff(client, "pharm-1")
+
+        draft = client.post(
+            "/api/tenant/pharmacist-notices/drafts",
+            json=_draft_body(target_staff["id"], store_a, "regional_bureau", "地方厚生局"),
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        notice_id = draft.json()["id"]
+
+        # 不正な列挙値・店舗IDは422（500にしない）。
+        for params in (
+            {"movement_kind": "bogus"},
+            {"recipient_kind": "bogus"},
+            {"status": "bogus"},
+            {"store_id": "不正な店舗ID!"},
+        ):
+            response = client.get("/api/tenant/pharmacist-notices", params=params)
+            assert response.status_code == 422, (params, response.text)
+
+        # 空白のみ・不正形式の届出IDでの提出は422（500にしない）。
+        blank_submit = client.post(
+            "/api/tenant/pharmacist-notices/%20%20/submit",
+            json={"submission_copy_refs": ["copy-1"]},
+            headers=_HEADERS,
+        )
+        assert blank_submit.status_code == 422, blank_submit.text
+        invalid_submit = client.post(
+            "/api/tenant/pharmacist-notices/不正なID!/submit",
+            json={"submission_copy_refs": ["copy-1"]},
+            headers=_HEADERS,
+        )
+        assert invalid_submit.status_code == 422, invalid_submit.text
+
+        # 正常な提出は成功し、改訂の記録者に操作者が保存される。
+        submitted = client.post(
+            f"/api/tenant/pharmacist-notices/{notice_id}/submit",
+            json={"submission_copy_refs": ["copy-1"]},
+            headers=_HEADERS,
+        )
+        assert submitted.status_code == 200, submitted.text
+
+    from sqlalchemy import text as _text
+
+    engine = create_app_engine(db_path)
+    try:
+        with engine.connect() as connection:
+            admin_user_id = connection.execute(
+                _text("SELECT id FROM auth_users WHERE login_id = 'admin' AND tenant_id = 'corp-a'")
+            ).scalar_one()
+            recorded_by_values = (
+                connection.execute(
+                    _text(
+                        "SELECT DISTINCT recorded_by FROM pharmacist_regulatory_notice_revisions "
+                        "WHERE notice_id = :notice_id"
+                    ),
+                    {"notice_id": notice_id},
+                )
+                .scalars()
+                .all()
+            )
+            assert recorded_by_values == [admin_user_id]
+    finally:
+        engine.dispose()
+
+
+def test_vendor_list_requires_active_vendor_role(tmp_path: Path, monkeypatch) -> None:
+    """AC-04 / TC-04: ベンダー一覧は有効なベンダーロールを持つアカウントのみ参照できること。"""
+    from app.cli.bootstrap_vendor_admin import main as cli_main
+
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "pharmacist-notices.db")
+    monkeypatch.setenv("DATABASE_PATH", db_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("VendorAdmin123!\n"))
+    assert (
+        cli_main(
+            [
+                "--email",
+                "admin@vendor.example.com",
+                "--name",
+                "ベンダー管理者",
+                "--password-stdin",
+            ]
+        )
+        == 0
+    )
+    with client:
+        # ベンダー管理者は一覧を参照できる。
+        admin_login = client.post(
+            "/api/auth/login",
+            json={"email": "admin@vendor.example.com", "password": "VendorAdmin123!"},
+            headers=_HEADERS,
+        )
+        assert admin_login.status_code == 200, admin_login.text
+        admin_list = client.get("/api/vendor/pharmacist-notices")
+        assert admin_list.status_code == 200, admin_list.text
+
+        # ベンダー社員を作成し、パスワード変更後に一覧を参照できる。
+        created_member = client.post(
+            "/api/vendor/users",
+            json={
+                "email": "member@vendor.example.com",
+                "password": "VendorMember123!",
+                "display_name": "ベンダー社員",
+                "roles": ["vendor_member"],
+            },
+            headers=_HEADERS,
+        )
+        assert created_member.status_code == 201, created_member.text
+        client.post("/api/auth/logout", headers=_HEADERS)
+        member_login = client.post(
+            "/api/auth/login",
+            json={"email": "member@vendor.example.com", "password": "VendorMember123!"},
+            headers=_HEADERS,
+        )
+        assert member_login.status_code == 200, member_login.text
+        changed = client.post(
+            "/api/auth/change-password",
+            headers=_HEADERS,
+            json={
+                "current_password": "VendorMember123!",
+                "new_password": "VendorMemberChanged123!",
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        member_list = client.get("/api/vendor/pharmacist-notices")
+        assert member_list.status_code == 200, member_list.text
+
+        # ロールを失ったベンダーアカウントは参照できない。
+        from sqlalchemy import text as _text
+
+        engine = create_app_engine(db_path)
+        try:
+            with engine.begin() as connection:
+                member_user_id = connection.execute(
+                    _text("SELECT id FROM auth_users WHERE email = 'member@vendor.example.com'")
+                ).scalar_one()
+                connection.execute(
+                    _text("DELETE FROM auth_role_assignments WHERE user_id = :user_id"),
+                    {"user_id": member_user_id},
+                )
+        finally:
+            engine.dispose()
+        denied_list = client.get("/api/vendor/pharmacist-notices")
+        assert denied_list.status_code == 403, denied_list.text

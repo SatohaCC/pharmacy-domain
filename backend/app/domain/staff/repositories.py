@@ -17,7 +17,11 @@ class PharmacistRegulatoryNoticeRepository(Protocol):
     """薬剤師異動届出の改訂追記・最新取得を担う。提出控えの暗黙変更は行わない。"""
 
     def append_notice(
-        self, notice: PharmacistRegulatoryNotice, *, recorded_at: AwareDatetime
+        self,
+        notice: PharmacistRegulatoryNotice,
+        *,
+        recorded_at: AwareDatetime,
+        recorded_by: str,
     ) -> None: ...
 
     def get_notice(
