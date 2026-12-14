@@ -21,6 +21,9 @@ from app.application.auth.terminal_certificate_commands import TerminalCertifica
 from app.application.auth.terminal_certificate_queries import TerminalCertificateQueryService
 from app.application.corporate.commands import CorporationCommandService
 from app.application.corporate.queries import CorporationQueryService
+from app.application.corporate.reimbursement_master_service import (
+    ReimbursementMasterRolloutService,
+)
 from app.application.corporate.relation_commands import CorporateRelationCommandService
 from app.application.corporate.relation_queries import CorporateRelationQueryService
 from app.application.corporate.retention_export_service import RetentionExportService
@@ -111,6 +114,10 @@ from app.infrastructure.persistence.public_program_designation_repository import
     SqlAlchemyPublicProgramDesignationQueryGateway,
     SqlAlchemyPublicProgramDesignationUnitOfWorkFactory,
 )
+from app.infrastructure.persistence.reimbursement_master_repository import (
+    SqlAlchemyReimbursementMasterQueryGateway,
+    SqlAlchemyReimbursementMasterUnitOfWorkFactory,
+)
 from app.infrastructure.persistence.retention_export_repository import (
     SqlAlchemyRetentionExportQueryGateway,
     SqlAlchemyRetentionExportUnitOfWorkFactory,
@@ -184,6 +191,9 @@ from app.presentation.routes.public_program_designations import (
 )
 from app.presentation.routes.public_program_designations import (
     vendor_router as vendor_public_program_designations_router,
+)
+from app.presentation.routes.reimbursement_master_rollouts import (
+    router as vendor_reimbursement_master_rollouts_router,
 )
 from app.presentation.routes.retention_exports import (
     tenant_router as tenant_retention_export_router,
@@ -383,6 +393,14 @@ def create_app(
                 clock=clock,
                 id_generator=id_generator,
             )
+            application.state.reimbursement_master_rollout_service = (
+                ReimbursementMasterRolloutService(
+                    uow_factory=SqlAlchemyReimbursementMasterUnitOfWorkFactory(engine),
+                    queries=SqlAlchemyReimbursementMasterQueryGateway(engine),
+                    clock=clock,
+                    id_generator=id_generator,
+                )
+            )
             application.state.pharmacist_notice_service = PharmacistNoticeService(
                 uow_factory=SqlAlchemyPharmacistNoticeUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPharmacistNoticeQueryGateway(engine),
@@ -581,6 +599,7 @@ def create_app(
     application.include_router(vendor_public_program_designations_router)
     application.include_router(pharmacy_recognitions_router)
     application.include_router(vendor_pharmacy_recognitions_router)
+    application.include_router(vendor_reimbursement_master_rollouts_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)
