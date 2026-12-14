@@ -109,7 +109,9 @@ sources:
 | 屋号割当 | `StoreBrandAssignment` | Entity | `store/history.py` | 店舗で使う屋号と適用期間を記録する。 | — |
 | 店舗の行政許可 | `FacilityLicense` | Entity | `store/history.py` | 一つの店舗に紐づく許可世代の指定記録時点での状態。 | 保険薬局指定と区別 |
 | 保険薬局指定 | `InsuranceDesignation` | Entity | `store/history.py` | 店舗に対する保険薬局指定の改訂を表す。 | 指定の状態と保険薬局コードそのものは区別 |
+| 公費・労災・介護指定 | `PublicProgramDesignation` | Entity | `store/history.py` | 店舗に対する公費負担医療・労災・介護保険等の指定の改訂。同一制度の期間重複を拒否する。 | 保険薬局指定・行政許可と区別 |
 | 店舗ID | `StoreId` | Identifier | `store/identifiers.py` | 薬局店舗を一意に識別する ID。 | 許可番号・保険薬局コードと区別 |
+| 公費指定ID | `PublicProgramDesignationId` | Identifier | `store/identifiers.py` | 公費負担医療・労災・介護指定を一意に識別する ID。 | — |
 | 店舗名 | `StoreName` | Primitive | `store/primitives.py` | 空白のみ・制御文字を許さない店舗名。長さの制約を持つ。 | — |
 | 店舗所在地 | `StoreAddress` | Primitive | `store/primitives.py` | 物理拠点の所在地を表す不変 Domain Primitive。 | — |
 | 建物内区画 | `StoreBuildingSection` | Primitive | `store/primitives.py` | 物理拠点の区画・建物名・階数を表す不変 Domain Primitive。 | — |
@@ -117,6 +119,8 @@ sources:
 | 経度 | `Longitude` | Primitive | `store/primitives.py` | 物理拠点の経度（-180.0 〜 180.0）を表す不変 Domain Primitive。 | — |
 | 屋号名 | `StoreBrandName` | Primitive | `store/primitives.py` | 店舗に割り当てる屋号・ブランド名を表す不変 Domain Primitive。 | — |
 | 保険薬局コード | `InsurancePharmacyCode` | Primitive | `store/primitives.py` | 都道府県・点数表区分・機関コードを構成要素とし、先頭ゼロを保持する。 | — |
+| 公費指定番号 | `PublicProgramDesignationNumber` | Primitive | `store/primitives.py` | 公費・労災・介護指定の指定番号（1〜100 文字・制御文字禁止）と必須条件を表す。 | 欠けると確認済みにできない |
+| 公費指定の根拠機関 | `PublicProgramAuthority` | Primitive | `store/primitives.py` | 指定を行った行政機関等の名称（1〜200 文字・制御文字禁止）を表す。 | — |
 | 店舗営業状態の規則 | `StoreBusinessStatusRule` | VO | `store/value_objects.py` | 店舗の営業状態ごとに適用される初期許可・遷移先・更新可否のルール。 | — |
 | 店舗営業状態 | `StoreBusinessStatus` | VO | `store/value_objects.py` | 店舗の営業状態。過去店舗取込と閉店後の再開を含む 5 状態を定義する。 | 法人アクセス制御での評価用状態は StoreBusinessState |
 | 店舗の入力状態 | `StoreSystemInputStatus` | VO | `store/value_objects.py` | 店舗のシステム入力状態。実世界の営業状態とは独立に管理する。 | 法人アクセス制御での評価用状態は StoreSystemInputState |
@@ -133,6 +137,7 @@ sources:
 | 物理拠点改訂 | `StoreLocationRevision` | VO | `store/value_objects.py` | 物理拠点の記録時点ごとの改訂内容を表す Value Object。 | — |
 | 屋号割当改訂 | `StoreBrandAssignmentRevision` | VO | `store/value_objects.py` | 店舗屋号割当の記録時点ごとの改訂内容を表す Value Object。 | — |
 | 行政許可種別 | `FacilityLicenseKind` | VO | `store/value_objects.py` | 店舗に紐づく行政許可の種別。 | — |
+| 公費指定の制度種別 | `PublicProgramKind` | VO | `store/value_objects.py` | 生活保護・自立支援（精神/更生/育成）・難病・結核・労災・介護保険等の制度種別。 | 保険薬局指定とは区別 |
 | 店舗連絡先 | `StoreContact` | VO | `store/value_objects.py` | 店舗の公開連絡先。各連絡手段は登録されていない場合がある。 | — |
 | 営業時間帯 | `OpeningInterval` | VO | `store/value_objects.py` | 日本時間の半開区間 [start, end)。翌日にまたがる場合は日ごとに登録する。 | — |
 | 曜日別営業時間 | `WeeklyOpeningHours` | VO | `store/value_objects.py` | ISO 曜日（月曜 1 から日曜 7）ごとの通常営業時間。 | — |
@@ -273,7 +278,7 @@ sources:
 | アカウント利用終了日 | `-` | Concept | `domain/auth/entities.py::User.valid_until` | アカウントを利用できる最終日。 | 指定した暦日の終わりまで利用可能。 |
 | 有効期限・利用終了日 | `-` | Concept | `-` | `expires_on` や `valid_until` で指定する暦日の終わりまで有効 | 期限当日を含む。半開区間の終了日と区別する |
 | 行政許可・免許 | `-` | Concept | `domain/store/history.py::FacilityLicense` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
-| 保険・公費指定 | `-` | Concept | `-` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は将来拡張 |
+| 保険・公費指定 | `-` | Concept | `domain/store/history.py::PublicProgramDesignation` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は `PublicProgramDesignation` |
 | 薬局認定 | `-` | Concept | `-` | 薬局の機能・体制を対象にした認定 | 行政許可や行政届出と区別する |
 | 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
 | 施設基準の行政届出 | `-` | Concept | `domain/facility_compliance/standards.py::FacilityStandardNotification` | 提出・補正・取下げ等の手続と確認済み適用期間の管理 | 提出状態と算定適用を分ける |

@@ -73,6 +73,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "periodic_regulatory_report_revisions",
         "medical_safety_inspections",
         "pharmacist_regulatory_notice_revisions",
+        "public_program_designation_revisions",
         "care_settings_revisions",
         "nsips_difference_confirmations",
         "care_event_links",
@@ -1435,6 +1436,38 @@ pharmacist_regulatory_notice_revisions_table = Table(
         "store_id",
         "staff_id",
         "notice_id",
+        "recorded_at",
+    ),
+)
+
+
+public_program_designation_revisions_table = Table(
+    "public_program_designation_revisions",
+    metadata,
+    Column("designation_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("number", Text, nullable=False),
+    Column("authority", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("confirmed", Boolean, nullable=False),
+    Column("predecessor_id", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint(
+        "kind IN ('public_assistance', 'independence_support_mental', "
+        "'independence_support_rehabilitation', 'independence_support_development', "
+        "'intractable_disease', 'tuberculosis', 'workers_compensation', "
+        "'long_term_care', 'other')"
+    ),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index(
+        "idx_public_program_designation_store_revision",
+        "store_id",
+        "designation_id",
         "recorded_at",
     ),
 )

@@ -122,6 +122,7 @@ CLASSIFICATIONS = {
     ("staff/work_fte.py", "FteRule"): "VO",
     ("store/history.py", "FacilityLicense"): "Entity",
     ("store/history.py", "InsuranceDesignation"): "Entity",
+    ("store/history.py", "PublicProgramDesignation"): "Entity",
     ("store/history.py", "StoreBrandAssignment"): "Entity",
     ("store/history.py", "StoreHistory"): "VO",
     ("store/history.py", "StoreLocation"): "Entity",

@@ -46,6 +46,8 @@ from app.application.staff.contracts import (
 from app.application.store.contracts import (
     FacilityLicensePort,
     InsuranceDesignationPort,
+    PublicProgramDesignationCommandPort,
+    PublicProgramDesignationQueryPort,
     StoreBrandCommandPort,
     StoreBrandQueryPort,
     StoreCommandPort,
@@ -176,6 +178,26 @@ def get_periodic_report_queries(request: Request) -> PeriodicReportQueryPort:
     if queries is None:
         raise RuntimeError("PeriodicReportService が初期化されていません。")
     return cast(PeriodicReportQueryPort, queries)
+
+
+def get_public_program_designation_commands(
+    request: Request,
+) -> PublicProgramDesignationCommandPort:
+    """配線済みの公費指定の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "public_program_designation_service", None)
+    if commands is None:
+        raise RuntimeError("PublicProgramDesignationService が初期化されていません。")
+    return cast(PublicProgramDesignationCommandPort, commands)
+
+
+def get_public_program_designation_queries(
+    request: Request,
+) -> PublicProgramDesignationQueryPort:
+    """配線済みの公費指定の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "public_program_designation_service", None)
+    if queries is None:
+        raise RuntimeError("PublicProgramDesignationService が初期化されていません。")
+    return cast(PublicProgramDesignationQueryPort, queries)
 
 
 def get_pharmacist_notice_commands(request: Request) -> PharmacistNoticeCommandPort:

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import FiniteFloatPrimitive, NonEmptyString
 
+_MAX_PUBLIC_PROGRAM_NUMBER_LENGTH = 100
+_MAX_PUBLIC_PROGRAM_AUTHORITY_LENGTH = 200
 _MAX_STORE_NAME_LENGTH = 120
 _MAX_STORE_ADDRESS_LENGTH = 500
 _MAX_STORE_SECTION_LENGTH = 200
@@ -112,6 +114,34 @@ class StoreBrandName(NonEmptyString):
             max_length=_MAX_STORE_BRAND_NAME_LENGTH,
             field="brand_name",
             label="屋号・ブランド名",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PublicProgramDesignationNumber(NonEmptyString):
+    """公費・労災・介護指定の指定番号を表す不変 Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MAX_PUBLIC_PROGRAM_NUMBER_LENGTH,
+            field="number",
+            label="指定番号",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PublicProgramAuthority(NonEmptyString):
+    """指定を行った行政機関等の根拠機関名を表す不変 Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MAX_PUBLIC_PROGRAM_AUTHORITY_LENGTH,
+            field="authority",
+            label="根拠機関",
         )
 
 

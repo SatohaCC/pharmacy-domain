@@ -86,6 +86,27 @@ class OverlappingStoreLocationPeriodError(DomainConflictError):
         )
 
 
+class PublicProgramDesignationNotFoundError(DomainNotFoundError):
+    """指定された公費・労災・介護指定が存在しない場合に送出する例外。"""
+
+    def __init__(self, designation_id: str) -> None:
+        super().__init__(
+            "指定された公費負担医療などの指定が見つかりません。",
+            code="PUBLIC_PROGRAM_DESIGNATION_NOT_FOUND",
+            details={"designation_id": designation_id},
+        )
+
+
+class OverlappingPublicProgramPeriodError(DomainConflictError):
+    """同一店舗・同一制度内で指定の適用期間が重複する場合に送出する例外。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "同じ制度の指定の適用期間が既存の指定と重複しています。",
+            code="OVERLAPPING_PUBLIC_PROGRAM_PERIOD",
+        )
+
+
 class OverlappingStoreBrandPeriodError(DomainConflictError):
     """同一店舗内で屋号の適用期間が重複する場合に送出する例外。"""
 
