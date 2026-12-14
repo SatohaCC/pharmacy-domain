@@ -69,6 +69,9 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "periodic_regulatory_report_revisions",
         "medical_safety_inspections",
         "care_settings_revisions",
+        "nsips_difference_confirmations",
+        "care_event_links",
+        "follow_up_handover_records",
     }
 )
 _SQL_COMMENT_OR_STRING_RE = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
@@ -1404,16 +1407,103 @@ care_events_table = Table(
     Column("draft_on_behalf_of_user_id", Text),
     Column("confirmed_by", Text, ForeignKey("auth_users.id")),
     Column("confirmed_at", Text),
+    Column("nsips_receipt_version", Integer, nullable=True),
+    Column(
+        "reopen_pending",
+        Boolean,
+        nullable=False,
+        server_default=sa.false(),
+    ),
+    Column(
+        "nsips_change_visible",
+        Boolean,
+        nullable=False,
+        server_default=sa.false(),
+    ),
     sa.ForeignKeyConstraint(
         ("tenant_id", "patient_id"),
         ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
     ),
     CheckConstraint("nsips_change_policy IN ('reopen', 'keep_completed')"),
     CheckConstraint("version >= 1"),
+    CheckConstraint("nsips_receipt_version IS NULL OR nsips_receipt_version >= 1"),
     CheckConstraint("(draft_entries IS NULL) = (author_id IS NULL)"),
     CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
     CheckConstraint("confirmed_at IS NULL OR draft_entries IS NOT NULL"),
     Index("idx_care_events_patient", "tenant_id", "patient_id", "store_id"),
+)
+
+medication_revision_records_table = Table(
+    "medication_revision_records",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("event_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("author_id", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("before_entries", sa.JSON, nullable=False),
+    Column("entries", sa.JSON, nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("base_event_version", Integer, nullable=False),
+    Column("confirmed_by", Text, ForeignKey("auth_users.id")),
+    Column("confirmed_at", Text),
+    CheckConstraint("kind IN ('addendum', 'correction')"),
+    CheckConstraint("base_event_version >= 1"),
+    CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
+    Index("idx_medication_revision_event", "tenant_id", "event_id", "recorded_at"),
+)
+
+nsips_difference_confirmations_table = Table(
+    "nsips_difference_confirmations",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("event_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("receipt_version", Integer, nullable=False),
+    Column("confirmed_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("confirmed_at", Text, nullable=False),
+    Column("base_event_version", Integer, nullable=False),
+    CheckConstraint("receipt_version >= 1"),
+    CheckConstraint("base_event_version >= 1"),
+    Index("idx_nsips_confirmation_event", "tenant_id", "event_id", "receipt_version"),
+)
+
+care_event_links_table = Table(
+    "care_event_links",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("source_event_id", Text, nullable=False),
+    Column("target_event_id", Text, nullable=False),
+    Column("relation_type", Text, nullable=False),
+    Column("registered_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("registered_at", Text, nullable=False),
+    CheckConstraint("source_event_id <> target_event_id"),
+    CheckConstraint("relation_type IN ('related', 'follow_up_source')"),
+    Index("idx_care_event_links_source", "tenant_id", "source_event_id"),
+    Index("idx_care_event_links_target", "tenant_id", "target_event_id"),
+)
+
+follow_up_handover_records_table = Table(
+    "follow_up_handover_records",
+    metadata,
+    Column("record_id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("source_event_id", Text, nullable=False),
+    Column("source_store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("receiving_store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("receiving_event_id", Text, nullable=False),
+    Column("implemented_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("implemented_at", Text, nullable=False),
+    CheckConstraint("source_store_id <> receiving_store_id"),
+    Index("idx_follow_up_handover_source", "tenant_id", "source_event_id"),
+    Index("idx_follow_up_handover_receiving", "tenant_id", "receiving_event_id"),
 )
 
 

@@ -1,7 +1,7 @@
 # ドキュメントと実装のギャップ確認・判断シート（法人・店舗・ユーザー）
 
 - **確認日**: 2026-12-06
-- **最終更新日**: 2026-12-14（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目を整理、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除、[#485](https://github.com/SatohaCC/pharmacy-domain/issues/485) で X-05 を実装済みに更新）
+- **最終更新日**: 2026-12-14（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目を整理、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除、[#485](https://github.com/SatohaCC/pharmacy-domain/issues/485) で X-05 を実装済みに更新、[#474](https://github.com/SatohaCC/pharmacy-domain/issues/474) で A-14 を実装済みに更新）
 - **対象ドキュメント**: `docs/pharmacy/01-organization/` 配下（`README.md`, `organization.md`, `organization-contracts.md`, `cross-cutting-issues.md`, `corporate.md`, `store.md`, `staff.md`, `tenant-access.md`, `vendor-auth.md`, `diagram.html`）
 - **対象実装**: `backend/app/`（ドメイン・アプリケーション・インフラ・プレゼンテーション）および `frontend/src/`（画面・APIクライアント・フォーム）
 - **対象スコープ**: 法人（法人間関係含む）、店舗（物理拠点・屋号・営業日時・許認可・保険指定含む）、ユーザー（スタッフ・勤務・FTE・資格・管理薬剤師・法定ポスト・認証・RBAC／4層権限・画面導線）
@@ -27,21 +27,21 @@
 
 ---
 
-## 全体サマリ（未解決 3 項目）
+## 全体サマリ（未解決 2 項目）
 
 | 区分 | 高 | 中 | 低 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
 | `矛盾` | 0 | 0 | 0 | 0 |
 | `実装先行` | 0 | 0 | 0 | 0 |
-| `実装済み` | 1 | 0 | 0 | 1 |
-| `未実装` | 1 | 2 | 0 | 3 |
+| `実装済み` | 1 | 1 | 0 | 2 |
+| `未実装` | 1 | 1 | 0 | 2 |
 | `ドキュメント間不整合` | 0 | 0 | 0 | 0 |
 | **合計** | **2** | **2** | **0** | **4** |
 
 ### 対応順
 
 1. ユーザー無効化・権限変更など管理操作の監査（A-12）を優先する。
-2. 薬歴の閲覧・下書き・初回確定と、その操作の監査を整備する。確定後の追記・訂正は次に扱う（A-12、A-14）。
+2. 薬歴の閲覧・下書き・初回確定と、その操作の監査を整備する。確定後の追記・訂正・NSIPS再完了・関連・引継ぎは #474 で完了（A-12 は継続、A-14 は解消済み）。
 3. M&A・店舗譲渡では、店舗の継続判断・移行日・承継範囲・承認の記録から始め、その記録に基づくデータ移行・閲覧権限の切替へ進む（X-05）。
 4. 調剤実施日時点の同一グループ判定を、調剤・請求への接続に合わせて実装する（X-04：#480 で完了）。
 
@@ -53,7 +53,7 @@
 | [X-05](#x-05-maデータ承継datasuccessionシステム移行日店舗id継続判断記録) | 横断 | `実装済み` | 高 | M&A・データ承継（`DataSuccession`）・システム移行日・店舗ID継続判断・合併連動 |
 | [A-05](#a-05-ログイン後の最終利用店舗への復帰) | 認証/アクセス | `実装済み` | 中 | ユーザーごとの最終利用店舗の記録と、次回ログイン時の復帰 |
 | [A-12](#a-12-医療情報安全管理ガイドライン第70版関連の包括監査運用統制) | 認証/アクセス | `未実装` | 高 | 医療情報安全管理ガイドライン（第7.0版）関連の包括監査・不審アクセス検知・代行入力・保守等 |
-| [A-14](#a-14-薬歴の拡張仕様追記訂正nsips再完了関連引継ぎおよび薬歴業務-ui) | 認証/アクセス | `未実装` | 中 | 薬歴の拡張仕様（追記/訂正・NSIPS再完了・関連・引継ぎ）および薬歴業務 Frontend UI |
+| [A-14](#a-14-薬歴の拡張仕様追記訂正nsips再完了関連引継ぎおよび薬歴業務-ui) | 認証/アクセス | `実装済み` | 中 | 薬歴の拡張仕様（追記/訂正・NSIPS再完了・関連・引継ぎ）および薬歴業務 Frontend UI |
 
 ---
 
@@ -126,14 +126,14 @@
 
 ### A-14. 薬歴の拡張仕様（追記/訂正・NSIPS再完了・関連・引継ぎ）および薬歴業務 UI
 
-- **区分**: `未実装` ｜ **重要度**: 中
+- **区分**: `実装済み` ｜ **重要度**: 中
 - **Docs 側の記述**:
   - [tenant-access.md](tenant-access.md#L71-L72,L92-L93): 確定済み薬歴への追記・訂正、完了後 NSIPS 変更時の差分確認再完了、イベント間関連登録、フォローアップの店舗間引継ぎ。
 - **実装側の事実**:
-  - **Backend**: `CareEvent`（`domain/medication_history/model.py:138-178`, `application/medication_history/service.py:205-305`）は患者履歴参照・イベント作成・下書き・初回確定のみ（確定後追記/訂正は拒否）。NSIPS 連携・関連・引継ぎは未実装。
-  - **Frontend**: 薬歴設定 UI のみ実装され、薬歴閲覧・記載・確定 UI は未実装。
+  - **Backend**: `domain/medication_history/revisions.py` に追記・訂正（本人確定・記録元店舗限定・保険薬剤師要件・版競合）・NSIPS 差分確認再完了・イベント間関連・店舗間引継ぎ（権限昇格なし・閉店除外）を実装。`application/medication_history/service.py` が認可境界（記録元店舗の操作権限・保険薬剤師資格）と包括監査ログ（#470）を担い、`0049_medication_history_extensions`（追記訂正・差分確認・関連・引継ぎテーブルと `care_events` の NSIPS 状態列）で永続化する。公開 API（`/api/tenant/medication-history`）に追記・訂正の作成・確定・一覧、NSIPS 変更反映・差分再完了、関連登録・一覧、引継ぎ作成を追加。統合テスト（`test_medication_history_extensions_api.py`、AC-01/AC-02/AC-03）で検証する。
+  - **Frontend**: 薬歴閲覧・記載・確定・確定後追記訂正履歴（抹消相当表示）・NSIPS 差分確認再完了・イベント関連・店舗間引継ぎの画面（`frontend/src/features/medication-history/`、`/tenant/medication-history`）と Vitest 単体テスト、Playwright E2E（`frontend/e2e/medication-history.spec.ts`、AC-01/AC-02）を実装。
 - **論点 / 想定される選択肢**:
   - 臨床ケア領域（`05-pharmaceutical-care`）の実装フェーズとして別 Issue 化する。
 - **▶ 判断・修正方針（記入欄）**:
-  - 方針: `[ ] 実装をDocsに合わせる` / `[ ] Docsを実装に合わせる` / `[ ] 両方修正` / `[x] 別Issue化・保留` / `[ ] 対応不要`
-  - メモ: 後続フェーズ（薬歴業務 UI および追記/訂正・NSIPS再完了・関連・引継ぎ実装として別 Issue 化）。
+  - 方針: `[x] 実装をDocsに合わせる` / `[ ] Docsを実装に合わせる` / `[ ] 両方修正` / `[ ] 別Issue化・保留` / `[ ] 対応不要`
+  - メモ: #474 で実装済み。新規ドメイン型は組織・基盤の用語集の `## 薬歴` に登録し、`check-glossary-sync.py` と同期する。

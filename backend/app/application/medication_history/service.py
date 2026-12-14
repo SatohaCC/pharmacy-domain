@@ -15,14 +15,23 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.medication_history.contracts import (
     DraftInput,
+    EventLinkInput,
+    EventLinkView,
     EventTypeView,
     EventVersion,
     EventView,
+    FollowUpHandoverInput,
+    FollowUpHandoverView,
     NewEventInput,
+    NsipsChangeInput,
+    NsipsRecompleteInput,
+    NsipsStateView,
     PatientHistoryView,
     PersonalOrder,
     PersonalSettingsView,
     ResolvedSettingsView,
+    RevisionInput,
+    RevisionView,
     SettingsInput,
     SettingsView,
 )
@@ -40,6 +49,11 @@ from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.identifiers import (
+    CareEventLinkId,
+    FollowUpRecordId,
+    MedicationRevisionId,
+)
 from app.domain.medication_history.model import (
     COMMON_EVENT_TYPES,
     CareEvent,
@@ -52,6 +66,16 @@ from app.domain.medication_history.model import (
     HistoryOrder,
     MedicationDraft,
     NsipsChangePolicy,
+)
+from app.domain.medication_history.revisions import (
+    CareEventLink,
+    CareEventRelationType,
+    FollowUpHandover,
+    MedicationRevision,
+    NsipsDifferenceConfirmation,
+    NsipsReceiptVersion,
+    RevisionKind,
+    RevisionReason,
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
@@ -141,6 +165,37 @@ def _event_view(event: CareEvent) -> EventView:
             if draft and draft.on_behalf_of_user_id is not None
             else None
         ),
+        nsips_receipt_version=event.nsips_receipt_version,
+        reopen_pending=event.reopen_pending,
+        nsips_change_visible=event.nsips_change_visible,
+    )
+
+
+def _revision_view(revision: MedicationRevision) -> RevisionView:
+    return RevisionView(
+        revision.id.value,
+        revision.event_id.value,
+        revision.store_id.value,
+        revision.author_id.value,
+        revision.kind.value,  # type: ignore[arg-type]
+        revision.reason.value,
+        {item.value: value for item, value in revision.before_entries.items()},
+        {item.value: value for item, value in revision.entries.items()},
+        revision.recorded_at.value,
+        revision.base_event_version,
+        revision.confirmed_by.value if revision.confirmed_by else None,
+        revision.confirmed_at.value if revision.confirmed_at else None,
+    )
+
+
+def _link_view(link: CareEventLink) -> EventLinkView:
+    return EventLinkView(
+        link.id.value,
+        link.source_event_id.value,
+        link.target_event_id.value,
+        link.relation_type.value,  # type: ignore[arg-type]
+        link.registered_by.value,
+        link.registered_at.value,
     )
 
 
@@ -192,6 +247,72 @@ def _require_event(
     if event is None:
         raise ApplicationNotFoundError("対象のイベントが見つかりません。")
     return event
+
+
+def _require_visible_event(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, event_id: str
+) -> CareEvent:
+    """同一テナント内で店舗を問わずイベントを取得し、閉店店舗の記録は隠す。"""
+    event = uow.medication_history.get_event_any_store(ctx.tenant_id, CareEventId.parse(event_id))
+    if event is None:
+        raise ApplicationNotFoundError("対象のイベントが見つかりません。")
+    record = uow.tenant_access.get_store_access_record(event.store_id)
+    if (
+        record is None
+        or record.tenant_id != ctx.tenant_id
+        or _store_access_mode(record) == StoreAccessMode.DENIED
+    ):
+        raise ApplicationNotFoundError("対象のイベントが見つかりません。")
+    return event
+
+
+def _require_confirmed(event: CareEvent) -> None:
+    if event.confirmed_at is None:
+        raise ApplicationValidationError("確定済み薬歴のみ対象にできます。")
+
+
+def _resolve_event_type(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, event_type_id: str
+) -> tuple[str, str]:
+    item = next(
+        (entry for entry in _event_types(uow, ctx) if entry.active and entry.id == event_type_id),
+        None,
+    )
+    if item is None:
+        raise ApplicationValidationError("利用可能なイベント種別を指定してください。")
+    return item.id, item.name
+
+
+def _audit(
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext,
+    ids: IdGenerator,
+    now: AwareDatetime,
+    operation: AuditOperationType,
+    resource_type: str,
+    resource_id: str,
+    store: StoreId,
+    patient_id: str,
+    before: dict[str, object] | None = None,
+    after: dict[str, object] | None = None,
+) -> None:
+    uow.tenant_access.add_comprehensive_audit_log(
+        AuditLog(
+            id=AuditLogId(ids.new_id()),
+            tenant_id=ctx.tenant_id,
+            actor_user_id=ctx.user.id,
+            operation_type=operation,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            store_id=store,
+            patient_id=patient_id,
+            outcome=AuditOutcome.SUCCESS,
+            before_summary=before,
+            after_summary=after,
+            anomaly_flags=((AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()),
+            occurred_at=now,
+        )
+    )
 
 
 class MedicationHistoryService:
@@ -325,6 +446,7 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             on_behalf_of_uid: UserId | None = None
             if data.on_behalf_of_user_id is not None:
@@ -423,6 +545,366 @@ class MedicationHistoryService:
             )
             uow.commit()
             return EventVersion(event.id.value, event.version)
+
+    def create_revision(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: RevisionInput
+    ) -> RevisionView:
+        """確定済み薬歴への追記・訂正履歴を作成する（原記載は変更しない）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_insurance_pharmacist(uow, ctx, now)
+            event = _require_event(uow, ctx, store, event_id)
+            _require_confirmed(event)
+            if data.base_version != event.version:
+                raise ApplicationConflictError(
+                    "薬歴の版が更新されています。再読込してから追記・訂正してください。"
+                )
+            if event.draft is None:
+                raise ApplicationValidationError("確定済み薬歴の記載が見つかりません。")
+            revision = MedicationRevision(
+                id=MedicationRevisionId(self._ids.new_id()),
+                event_id=event.id,
+                tenant_id=ctx.tenant_id,
+                patient_id=event.patient_id,
+                store_id=event.store_id,
+                author_id=ctx.user.id,
+                kind=RevisionKind(data.kind),
+                reason=RevisionReason(data.reason),
+                before_entries=MappingProxyType(dict(event.draft.entries)),
+                entries=MappingProxyType(
+                    {CheckItem(item): text for item, text in data.entries.items()}
+                ),
+                recorded_at=now,
+                base_event_version=event.version,
+            )
+            uow.medication_history.add_revision(revision)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CREATE,
+                "medication_revision",
+                revision.id.value,
+                store,
+                event.patient_id.value,
+                after={
+                    "event_id": event.id.value,
+                    "kind": data.kind,
+                    "base_event_version": event.version,
+                },
+            )
+            uow.commit()
+            return _revision_view(revision)
+
+    def confirm_revision(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str, revision_id: str
+    ) -> RevisionView:
+        """追記・訂正履歴を実施薬剤師本人が確定する（確定済み行の上書きはしない）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM, now)
+            _require_insurance_pharmacist(uow, ctx, now)
+            event = _require_event(uow, ctx, store, event_id)
+            revision = uow.medication_history.get_revision(
+                ctx.tenant_id, MedicationRevisionId.parse(revision_id)
+            )
+            if revision is None or revision.event_id != event.id:
+                raise ApplicationNotFoundError("対象の追記・訂正履歴が見つかりません。")
+            confirmed = revision.confirm(
+                ctx.user.id,
+                actor_store_id=store,
+                is_insurance_pharmacist=True,
+                at=now,
+                expected_version=event.version,
+            )
+            uow.medication_history.confirm_revision(confirmed)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CONFIRM,
+                "medication_revision",
+                revision.id.value,
+                store,
+                event.patient_id.value,
+                before={"confirmed": False, "base_event_version": revision.base_event_version},
+                after={"confirmed": True, "base_event_version": revision.base_event_version},
+            )
+            uow.commit()
+            return _revision_view(confirmed)
+
+    def list_revisions(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str
+    ) -> tuple[RevisionView, ...]:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            event = _require_visible_event(uow, ctx, event_id)
+            revisions = uow.medication_history.list_revisions(ctx.tenant_id, event.id)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.READ,
+                "medication_revision",
+                event.id.value,
+                store,
+                event.patient_id.value,
+                after={"revision_count": len(revisions)},
+            )
+            uow.commit()
+            return tuple(map(_revision_view, revisions))
+
+    def record_nsips_change(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        event_id: str,
+        data: NsipsChangeInput,
+    ) -> NsipsStateView:
+        """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_insurance_pharmacist(uow, ctx, now)
+            event = _require_event(uow, ctx, store, event_id)
+            before_version = event.version
+            updated = event.apply_nsips_change(data.receipt_version, data.base_version)
+            uow.medication_history.update_event_nsips_state(updated, before_version)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.UPDATE,
+                "care_event_nsips",
+                event.id.value,
+                store,
+                event.patient_id.value,
+                before={"version": before_version, "reopen_pending": event.reopen_pending},
+                after={
+                    "version": updated.version,
+                    "receipt_version": updated.nsips_receipt_version,
+                    "reopen_pending": updated.reopen_pending,
+                    "change_visible": updated.nsips_change_visible,
+                },
+            )
+            uow.commit()
+            return NsipsStateView(
+                updated.nsips_receipt_version,
+                updated.reopen_pending,
+                updated.nsips_change_visible,
+                updated.version,
+            )
+
+    def reconfirm_nsips_difference(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        event_id: str,
+        data: NsipsRecompleteInput,
+    ) -> NsipsStateView:
+        """差分確認のみで再完了する（記載修正は不要、記録元店舗の操作権限で実行できる）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_insurance_pharmacist(uow, ctx, now)
+            event = _require_event(uow, ctx, store, event_id)
+            receipt = NsipsReceiptVersion(data.receipt_version)
+            confirmation = NsipsDifferenceConfirmation(
+                event_id=event.id,
+                tenant_id=ctx.tenant_id,
+                store_id=store,
+                receipt_version=receipt,
+                confirmed_by=ctx.user.id,
+                confirmed_at=now,
+                base_event_version=event.version,
+            )
+            confirmation.require_applicable(
+                actor_store_id=store,
+                receipt_version=receipt,
+                expected_version=data.base_version,
+            )
+            before_version = event.version
+            updated = event.reconfirm_nsips_difference(confirmation, data.base_version)
+            uow.medication_history.add_nsips_confirmation(self._ids.new_id(), confirmation)
+            uow.medication_history.update_event_nsips_state(updated, before_version)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CONFIRM,
+                "care_event_nsips",
+                event.id.value,
+                store,
+                event.patient_id.value,
+                before={"version": before_version, "reopen_pending": True},
+                after={
+                    "version": updated.version,
+                    "reopen_pending": False,
+                    "receipt_version": updated.nsips_receipt_version,
+                },
+            )
+            uow.commit()
+            return NsipsStateView(
+                updated.nsips_receipt_version,
+                updated.reopen_pending,
+                updated.nsips_change_visible,
+                updated.version,
+            )
+
+    def register_event_link(
+        self, actor_id: str, tenant_id: str, store_id: str, data: EventLinkInput
+    ) -> EventLinkView:
+        """同一テナント・同一患者のイベント間に関連を登録する（権限昇格なし）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            source = _require_visible_event(uow, ctx, data.source_event_id)
+            target = _require_visible_event(uow, ctx, data.target_event_id)
+            if source.patient_id != target.patient_id:
+                raise ApplicationValidationError("同一患者のイベント同士のみ関連づけできます。")
+            if store != source.store_id and store != target.store_id:
+                raise ApplicationAuthorizationError(
+                    "関連元・関連先いずれかの記録元店舗で登録してください。"
+                )
+            relation = CareEventRelationType(data.relation_type)
+            for existing in uow.medication_history.list_event_links(ctx.tenant_id, source.id):
+                if {existing.source_event_id, existing.target_event_id} == {
+                    source.id,
+                    target.id,
+                } and existing.relation_type == relation:
+                    raise ApplicationConflictError("この関連は登録済みです。")
+            link = CareEventLink(
+                id=CareEventLinkId(self._ids.new_id()),
+                tenant_id=ctx.tenant_id,
+                patient_id=source.patient_id,
+                source_event_id=source.id,
+                target_event_id=target.id,
+                relation_type=relation,
+                registered_by=ctx.user.id,
+                registered_at=now,
+            )
+            uow.medication_history.add_event_link(link)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CREATE,
+                "care_event_link",
+                link.id.value,
+                store,
+                source.patient_id.value,
+                after={
+                    "source_event_id": source.id.value,
+                    "target_event_id": target.id.value,
+                    "relation_type": data.relation_type,
+                },
+            )
+            uow.commit()
+            return _link_view(link)
+
+    def list_event_links(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str
+    ) -> tuple[EventLinkView, ...]:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            event = _require_visible_event(uow, ctx, event_id)
+            return tuple(
+                map(_link_view, uow.medication_history.list_event_links(ctx.tenant_id, event.id))
+            )
+
+    def handover_follow_up(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        receiving_store_id: str,
+        data: FollowUpHandoverInput,
+    ) -> FollowUpHandoverView:
+        """フォローアップを別店舗へ引き継ぎ、引継ぎ先に新しい実施記録を作成する。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            receiving_store = StoreId.parse(receiving_store_id)
+            _require_store(uow, ctx, receiving_store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            source = _require_visible_event(uow, ctx, data.source_event_id)
+            if source.store_id == receiving_store:
+                raise ApplicationValidationError(
+                    "引継ぎ先には元店舗と異なる店舗を指定してください。"
+                )
+            _require_confirmed(source)
+            event_type_id, event_type_name = _resolve_event_type(uow, ctx, data.event_type_id)
+            settings = uow.medication_history.get_settings(ctx.tenant_id, None).resolve(
+                uow.medication_history.get_settings(ctx.tenant_id, receiving_store),
+                event_type_id,
+            )
+            receiving_event = CareEvent(
+                CareEventId(self._ids.new_id()),
+                ctx.tenant_id,
+                source.patient_id,
+                receiving_store,
+                event_type_id,
+                event_type_name,
+                AwareDatetime(data.occurred_at),
+                now,
+                ctx.user.id,
+                settings,
+            )
+            uow.medication_history.add_event(receiving_event)
+            handover = FollowUpHandover(
+                record_id=FollowUpRecordId(self._ids.new_id()),
+                tenant_id=ctx.tenant_id,
+                patient_id=source.patient_id,
+                source_event_id=source.id,
+                source_store_id=source.store_id,
+                receiving_store_id=receiving_store,
+                receiving_event_id=receiving_event.id.value,
+                implemented_by=ctx.user.id,
+                implemented_at=now,
+            )
+            uow.medication_history.add_follow_up_handover(handover)
+            link = CareEventLink(
+                id=CareEventLinkId(self._ids.new_id()),
+                tenant_id=ctx.tenant_id,
+                patient_id=source.patient_id,
+                source_event_id=source.id,
+                target_event_id=receiving_event.id,
+                relation_type=CareEventRelationType.FOLLOW_UP_SOURCE,
+                registered_by=ctx.user.id,
+                registered_at=now,
+            )
+            uow.medication_history.add_event_link(link)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CREATE,
+                "follow_up_handover",
+                handover.record_id.value,
+                receiving_store,
+                source.patient_id.value,
+                after={
+                    "source_event_id": source.id.value,
+                    "source_store_id": source.store_id.value,
+                    "receiving_event_id": receiving_event.id.value,
+                },
+            )
+            uow.commit()
+            return FollowUpHandoverView(
+                handover.record_id.value,
+                source.id.value,
+                source.store_id.value,
+                receiving_store.value,
+                receiving_event.id.value,
+            )
 
     def get_settings(self, actor_id: str, tenant_id: str, store_id: str | None) -> SettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):

@@ -9,14 +9,25 @@ from app.application.auth.contracts import AuthPrincipal
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.medication_history.contracts import (
     DraftInput,
+    EventLinkInput,
+    EventLinkView,
     EventTypeView,
     EventVersion,
+    FollowUpHandoverInput,
+    FollowUpHandoverView,
     MedicationHistoryPort,
     NewEventInput,
+    NsipsChangeInput,
     NsipsPolicy,
+    NsipsRecompleteInput,
+    NsipsStateView,
     PatientHistoryView,
     PersonalOrder,
     PersonalSettingsView,
+    RelationTypeInput,
+    RevisionInput,
+    RevisionKindInput,
+    RevisionView,
     SettingsInput,
     SettingsView,
 )
@@ -74,6 +85,55 @@ class PersonalSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     history_order: PersonalOrder
+
+
+class RevisionRequest(BaseModel):
+    """確定済み薬歴への追記・訂正の作成要求。原記載は変更しない。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: RevisionKindInput = Field(min_length=1, max_length=16)
+    entries: dict[str, str] = Field(max_length=80, repr=False)
+    reason: str = Field(min_length=1, max_length=500, repr=False)
+    base_version: int = Field(ge=1, strict=True)
+
+
+class NsipsChangeRequest(BaseModel):
+    """完了後の NSIPS 再受信の反映要求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    receipt_version: int = Field(ge=1, strict=True)
+    base_version: int = Field(ge=1, strict=True)
+
+
+class NsipsRecompleteRequest(BaseModel):
+    """差分確認のみによる再完了の要求。記載内容は変更しない。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    receipt_version: int = Field(ge=1, strict=True)
+    base_version: int = Field(ge=1, strict=True)
+
+
+class EventLinkRequest(BaseModel):
+    """同一患者のイベント間に関連を登録する要求。権限昇格はしない。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_event_id: str = Field(min_length=1, max_length=128)
+    target_event_id: str = Field(min_length=1, max_length=128)
+    relation_type: RelationTypeInput = Field(min_length=1, max_length=32)
+
+
+class FollowUpHandoverRequest(BaseModel):
+    """フォローアップの引継ぎ先店舗での新規実施記録の作成要求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_event_id: str = Field(min_length=1, max_length=128)
+    event_type_id: str = Field(min_length=1, max_length=128)
+    occurred_at: AwareDatetime
 
 
 def _service(request: Request) -> MedicationHistoryPort:
@@ -192,3 +252,106 @@ def set_personal_settings(
     body: PersonalSettingsRequest, actor: _Actor, service: _Service
 ) -> PersonalSettingsView:
     return service.set_personal(*_identity(actor), body.history_order)
+
+
+@router.post(
+    "/stores/{store_id}/events/{event_id}/revisions",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def create_revision(
+    store_id: _StoreId, event_id: _EventId, body: RevisionRequest, actor: _Actor, service: _Service
+) -> RevisionView:
+    return service.create_revision(
+        *_identity(actor),
+        store_id,
+        event_id,
+        RevisionInput(body.kind, body.entries, body.reason, body.base_version),
+    )
+
+
+@router.post(
+    "/stores/{store_id}/events/{event_id}/revisions/{revision_id}/confirm", dependencies=_CSRF
+)
+def confirm_revision(
+    store_id: _StoreId,
+    event_id: _EventId,
+    revision_id: _EventId,
+    actor: _Actor,
+    service: _Service,
+) -> RevisionView:
+    return service.confirm_revision(*_identity(actor), store_id, event_id, revision_id)
+
+
+@router.get("/stores/{store_id}/events/{event_id}/revisions")
+def list_revisions(
+    store_id: _StoreId, event_id: _EventId, actor: _Actor, service: _Service
+) -> list[RevisionView]:
+    return list(service.list_revisions(*_identity(actor), store_id, event_id))
+
+
+@router.post("/stores/{store_id}/events/{event_id}/nsips-change", dependencies=_CSRF)
+def record_nsips_change(
+    store_id: _StoreId,
+    event_id: _EventId,
+    body: NsipsChangeRequest,
+    actor: _Actor,
+    service: _Service,
+) -> NsipsStateView:
+    return service.record_nsips_change(
+        *_identity(actor),
+        store_id,
+        event_id,
+        NsipsChangeInput(body.receipt_version, body.base_version),
+    )
+
+
+@router.post("/stores/{store_id}/events/{event_id}/nsips-recomplete", dependencies=_CSRF)
+def reconfirm_nsips_difference(
+    store_id: _StoreId,
+    event_id: _EventId,
+    body: NsipsRecompleteRequest,
+    actor: _Actor,
+    service: _Service,
+) -> NsipsStateView:
+    return service.reconfirm_nsips_difference(
+        *_identity(actor),
+        store_id,
+        event_id,
+        NsipsRecompleteInput(body.receipt_version, body.base_version),
+    )
+
+
+@router.post(
+    "/stores/{store_id}/event-links", status_code=status.HTTP_201_CREATED, dependencies=_CSRF
+)
+def register_event_link(
+    store_id: _StoreId, body: EventLinkRequest, actor: _Actor, service: _Service
+) -> EventLinkView:
+    return service.register_event_link(
+        *_identity(actor),
+        store_id,
+        EventLinkInput(body.source_event_id, body.target_event_id, body.relation_type),
+    )
+
+
+@router.get("/stores/{store_id}/events/{event_id}/event-links")
+def list_event_links(
+    store_id: _StoreId, event_id: _EventId, actor: _Actor, service: _Service
+) -> list[EventLinkView]:
+    return list(service.list_event_links(*_identity(actor), store_id, event_id))
+
+
+@router.post(
+    "/stores/{store_id}/follow-up-handovers",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def handover_follow_up(
+    store_id: _StoreId, body: FollowUpHandoverRequest, actor: _Actor, service: _Service
+) -> FollowUpHandoverView:
+    return service.handover_follow_up(
+        *_identity(actor),
+        store_id,
+        FollowUpHandoverInput(body.source_event_id, store_id, body.event_type_id, body.occurred_at),
+    )

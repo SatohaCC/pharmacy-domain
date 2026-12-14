@@ -1,0 +1,195 @@
+import { authApiRequest } from "@/features/auth/api";
+import { parseZodResponse } from "@/shared/lib/api/zodResponse";
+import {
+  type CareEventLink,
+  type EventVersion,
+  eventLinkSchema,
+  eventVersionSchema,
+  type FollowUpHandover,
+  handoverSchema,
+  type MedicationRevision,
+  type NsipsState,
+  nsipsStateSchema,
+  type PatientHistory,
+  patientHistorySchema,
+  revisionSchema,
+} from "./schemas";
+
+const BASE = "/api/tenant/medication-history";
+
+/** 患者の薬歴（頭書きとイベント一覧）を取得する。 */
+export function fetchPatientHistory(
+  storeId: string,
+  patientId: string,
+  signal?: AbortSignal,
+): Promise<PatientHistory> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patient-history`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: { patient_id: patientId },
+    signal,
+    parse: (data: unknown) => parseZodResponse(patientHistorySchema, data),
+  });
+}
+
+/** イベントを作成する。 */
+export function createCareEvent(
+  storeId: string,
+  input: { patient_id: string; event_type_id: string; occurred_at: string },
+): Promise<EventVersion> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
+  });
+}
+
+/** 下書きを記録する。 */
+export function recordDraft(
+  storeId: string,
+  eventId: string,
+  input: { version: number; entries: Record<string, string>; on_behalf_of_user_id?: string },
+): Promise<EventVersion> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/draft`, {
+    method: "put",
+    params: { store_id: storeId, event_id: eventId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
+  });
+}
+
+/** イベントを確定する。 */
+export function confirmCareEvent(
+  storeId: string,
+  eventId: string,
+  input: { version: number; acknowledge_missing?: boolean },
+): Promise<EventVersion> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/confirm`, {
+    method: "post",
+    params: { store_id: storeId, event_id: eventId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
+  });
+}
+
+/** 確定済み薬歴への追記・訂正を作成する（原記載は変更しない）。 */
+export function createRevision(
+  storeId: string,
+  eventId: string,
+  input: {
+    kind: "addendum" | "correction";
+    entries: Record<string, string>;
+    reason: string;
+    base_version: number;
+  },
+): Promise<MedicationRevision> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/revisions`, {
+    method: "post",
+    params: { store_id: storeId, event_id: eventId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(revisionSchema, data),
+  });
+}
+
+/** 追記・訂正を実施薬剤師本人が確定する。 */
+export function confirmRevision(
+  storeId: string,
+  eventId: string,
+  revisionId: string,
+): Promise<MedicationRevision> {
+  return authApiRequest(
+    `${BASE}/stores/{store_id}/events/{event_id}/revisions/{revision_id}/confirm`,
+    {
+      method: "post",
+      params: { store_id: storeId, event_id: eventId, revision_id: revisionId },
+      parse: (data: unknown) => parseZodResponse(revisionSchema, data),
+    },
+  );
+}
+
+/** 追記・訂正履歴を一覧する。 */
+export function fetchRevisions(
+  storeId: string,
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<MedicationRevision[]> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/revisions`, {
+    method: "get",
+    params: { store_id: storeId, event_id: eventId },
+    signal,
+    parse: (data: unknown) => parseZodResponse(revisionSchema.array(), data),
+  });
+}
+
+/** NSIPS 再受信を反映する。 */
+export function recordNsipsChange(
+  storeId: string,
+  eventId: string,
+  input: { receipt_version: number; base_version: number },
+): Promise<NsipsState> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/nsips-change`, {
+    method: "post",
+    params: { store_id: storeId, event_id: eventId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(nsipsStateSchema, data),
+  });
+}
+
+/** 差分確認のみで再完了する。 */
+export function reconfirmNsipsDifference(
+  storeId: string,
+  eventId: string,
+  input: { receipt_version: number; base_version: number },
+): Promise<NsipsState> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/nsips-recomplete`, {
+    method: "post",
+    params: { store_id: storeId, event_id: eventId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(nsipsStateSchema, data),
+  });
+}
+
+/** イベント間に関連を登録する。 */
+export function registerEventLink(
+  storeId: string,
+  input: {
+    source_event_id: string;
+    target_event_id: string;
+    relation_type: "related" | "follow_up_source";
+  },
+): Promise<CareEventLink> {
+  return authApiRequest(`${BASE}/stores/{store_id}/event-links`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(eventLinkSchema, data),
+  });
+}
+
+/** イベントの関連を一覧する。 */
+export function fetchEventLinks(
+  storeId: string,
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<CareEventLink[]> {
+  return authApiRequest(`${BASE}/stores/{store_id}/events/{event_id}/event-links`, {
+    method: "get",
+    params: { store_id: storeId, event_id: eventId },
+    signal,
+    parse: (data: unknown) => parseZodResponse(eventLinkSchema.array(), data),
+  });
+}
+
+/** フォローアップを引継ぎ先店舗へ引き継ぐ。 */
+export function handoverFollowUp(
+  receivingStoreId: string,
+  input: { source_event_id: string; event_type_id: string; occurred_at: string },
+): Promise<FollowUpHandover> {
+  return authApiRequest(`${BASE}/stores/{store_id}/follow-up-handovers`, {
+    method: "post",
+    params: { store_id: receivingStoreId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(handoverSchema, data),
+  });
+}

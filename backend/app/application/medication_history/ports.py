@@ -6,6 +6,7 @@ from typing import Protocol, Self
 from app.application.staff.ports import StaffQualificationsUnitOfWork
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.identifiers import MedicationRevisionId
 from app.domain.medication_history.model import (
     CareEvent,
     CareEventId,
@@ -14,6 +15,12 @@ from app.domain.medication_history.model import (
     ClinicalProfile,
     CustomEventType,
     HistoryOrder,
+)
+from app.domain.medication_history.revisions import (
+    CareEventLink,
+    FollowUpHandover,
+    MedicationRevision,
+    NsipsDifferenceConfirmation,
 )
 from app.domain.store.identifiers import StoreId
 
@@ -52,6 +59,31 @@ class MedicationHistoryRepository(Protocol):
     def set_personal_order(
         self, tenant_id: TenantId, user_id: UserId, order: HistoryOrder
     ) -> None: ...
+
+    def get_event_any_store(
+        self, tenant_id: TenantId, event_id: CareEventId
+    ) -> CareEvent | None: ...
+    def update_event_nsips_state(self, event: CareEvent, expected_version: int) -> None: ...
+
+    def add_revision(self, revision: MedicationRevision) -> None: ...
+    def confirm_revision(self, revision: MedicationRevision) -> None: ...
+    def get_revision(
+        self, tenant_id: TenantId, revision_id: MedicationRevisionId
+    ) -> MedicationRevision | None: ...
+    def list_revisions(
+        self, tenant_id: TenantId, event_id: CareEventId
+    ) -> tuple[MedicationRevision, ...]: ...
+
+    def add_nsips_confirmation(
+        self, record_id: str, confirmation: NsipsDifferenceConfirmation
+    ) -> None: ...
+
+    def add_event_link(self, link: CareEventLink) -> None: ...
+    def list_event_links(
+        self, tenant_id: TenantId, event_id: CareEventId
+    ) -> tuple[CareEventLink, ...]: ...
+
+    def add_follow_up_handover(self, handover: FollowUpHandover) -> None: ...
 
 
 class MedicationHistoryUnitOfWork(StaffQualificationsUnitOfWork, Protocol):
