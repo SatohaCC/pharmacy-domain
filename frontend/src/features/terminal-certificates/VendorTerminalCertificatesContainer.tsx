@@ -144,6 +144,8 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
         onIssue={handleIssue}
         onRenew={handleRenew}
         onRevoke={handleRevoke}
+        onResetRenewError={() => renewMutation.reset()}
+        onResetRevokeError={() => revokeMutation.reset()}
       />
     </VendorManagementShell>
   );

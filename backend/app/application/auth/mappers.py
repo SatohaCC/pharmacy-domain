@@ -1,6 +1,7 @@
 """共通認証ドメインモデルと公開契約 DTO の変換マッパー。"""
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from app.application.auth.contracts import (
     AuthPrincipal,
@@ -62,6 +63,11 @@ def extract_role_names(assignments: Sequence[RoleAssignment]) -> tuple[RoleName,
     return tuple(seen)
 
 
+def _to_utc(value: datetime) -> datetime:
+    """日時を UTC へ正規化する。"""
+    return value.astimezone(UTC)
+
+
 def to_terminal_certificate_view(certificate: TerminalCertificate) -> TerminalCertificateView:
     """TerminalCertificate を公開用 TerminalCertificateView へ変換する。"""
     return TerminalCertificateView(
@@ -70,14 +76,14 @@ def to_terminal_certificate_view(certificate: TerminalCertificate) -> TerminalCe
         terminal_label=certificate.terminal_label.value,
         fingerprint=certificate.fingerprint.value,
         serial=certificate.serial.value,
-        valid_from=certificate.valid_from.value,
-        valid_to=certificate.valid_to.value,
+        valid_from=_to_utc(certificate.valid_from.value),
+        valid_to=_to_utc(certificate.valid_to.value),
         status=certificate.status.value,  # type: ignore[arg-type]
-        issued_at=certificate.issued_at.value,
+        issued_at=_to_utc(certificate.issued_at.value),
         issuer=certificate.issuer,
         subject=certificate.subject,
         issued_by=certificate.issued_by.value if certificate.issued_by else None,
-        revoked_at=certificate.revoked_at.value if certificate.revoked_at else None,
+        revoked_at=_to_utc(certificate.revoked_at.value) if certificate.revoked_at else None,
         revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
         revocation_reason=certificate.revocation_reason,
         replaced_by_certificate_id=(

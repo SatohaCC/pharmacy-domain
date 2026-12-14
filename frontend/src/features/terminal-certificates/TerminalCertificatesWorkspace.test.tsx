@@ -161,6 +161,55 @@ describe("TerminalCertificatesWorkspace", () => {
     expect(onRevoke).toHaveBeenCalledWith("cert-1", "端末紛失");
   });
 
+  it("更新・失効ダイアログを開き直すと前回の入力とエラーが初期化される", async () => {
+    const user = userEvent.setup();
+    const secondCertificate: TerminalCertificate = {
+      ...activeCertificate,
+      id: "cert-2",
+      terminal_label: "受付端末2",
+      fingerprint: "c".repeat(64),
+    };
+    const onResetRenewError = vi.fn();
+    const onResetRevokeError = vi.fn();
+    const onRenew = vi.fn(async () => false);
+    renderWorkspace({
+      certificates: [activeCertificate, secondCertificate],
+      renewErrorMessage: "前回の更新エラー",
+      revokeErrorMessage: "前回の失効エラー",
+      onResetRenewError,
+      onResetRevokeError,
+      onRenew,
+    });
+
+    // 更新ダイアログ: 入力して失敗表示のまま閉じ、別証明書で開き直す。
+    await user.click(screen.getByRole("button", { name: "受付端末1の証明書を更新する" }));
+    let dialog = screen.getByRole("dialog", { name: "端末証明書を更新する" });
+    await user.type(within(dialog).getByLabelText(/新しいフィンガープリント/), "d".repeat(64));
+    await user.type(within(dialog).getByLabelText(/新しいシリアル番号/), "00:11:55");
+    await user.type(within(dialog).getByLabelText(/新しい有効期限/), "2031-01-31");
+    await user.click(within(dialog).getByRole("button", { name: "更新して切り替える" }));
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    await user.click(screen.getByRole("button", { name: "受付端末2の証明書を更新する" }));
+    dialog = screen.getByRole("dialog", { name: "端末証明書を更新する" });
+    expect(within(dialog).getByLabelText(/新しいフィンガープリント/)).toHaveValue("");
+    expect(within(dialog).getByLabelText(/新しいシリアル番号/)).toHaveValue("");
+    expect(onResetRenewError).toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    // 失効ダイアログ: 理由を入力して閉じ、開き直すと空に戻る。
+    await user.click(screen.getByRole("button", { name: "受付端末1の証明書を失効させる" }));
+    dialog = screen.getByRole("dialog", { name: "端末証明書を失効させる" });
+    await user.type(within(dialog).getByLabelText("失効理由"), "端末紛失");
+    await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    await user.click(screen.getByRole("button", { name: "受付端末1の証明書を失効させる" }));
+    dialog = screen.getByRole("dialog", { name: "端末証明書を失効させる" });
+    expect(within(dialog).getByLabelText("失効理由")).toHaveValue("");
+    expect(onResetRevokeError).toHaveBeenCalled();
+  });
+
   it("読込中・空・取得失敗の各状態を表示する", () => {
     const { rerender } = render(
       <TerminalCertificatesWorkspace

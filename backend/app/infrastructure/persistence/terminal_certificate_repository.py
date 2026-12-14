@@ -1,5 +1,7 @@
 """SQLAlchemy を用いた TerminalCertificateRepository 実装。"""
 
+from datetime import UTC
+
 from sqlalchemy import Connection, insert, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +17,17 @@ from app.domain.auth.primitives import (
 from app.domain.auth.value_objects import TerminalCertificateStatus
 from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.persistence.database import terminal_certificates_table
+
+
+def _utc_iso(value: AwareDatetime) -> str:
+    """日時を UTC のマイクロ秒精度 ISO 文字列へ正規化する。"""
+    return value.value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _is_fingerprint_unique_violation(exc: IntegrityError) -> bool:
+    """フィンガープリント一意制約違反かどうかを判定する。"""
+    message = str(exc.orig) if exc.orig is not None else str(exc)
+    return "fingerprint" in message and "UNIQUE" in message.upper()
 
 
 def row_to_terminal_certificate(row: RowMapping) -> TerminalCertificate:
@@ -90,12 +103,12 @@ class SqlAlchemyTerminalCertificateRepository:
             serial=certificate.serial.value,
             issuer=certificate.issuer,
             subject=certificate.subject,
-            valid_from=certificate.valid_from.value.isoformat(),
-            valid_to=certificate.valid_to.value.isoformat(),
+            valid_from=_utc_iso(certificate.valid_from),
+            valid_to=_utc_iso(certificate.valid_to),
             status=certificate.status.value,
-            issued_at=certificate.issued_at.value.isoformat(),
+            issued_at=_utc_iso(certificate.issued_at),
             issued_by=certificate.issued_by.value if certificate.issued_by else None,
-            revoked_at=certificate.revoked_at.value.isoformat() if certificate.revoked_at else None,
+            revoked_at=_utc_iso(certificate.revoked_at) if certificate.revoked_at else None,
             revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
             revocation_reason=certificate.revocation_reason,
             replaced_by_certificate_id=(
@@ -108,6 +121,8 @@ class SqlAlchemyTerminalCertificateRepository:
         try:
             self._connection.execute(stmt)
         except IntegrityError as exc:
+            if not _is_fingerprint_unique_violation(exc):
+                raise
             raise DuplicateTerminalCertificateFingerprintError(
                 "このフィンガープリントの証明書は既に登録されています。",
                 code="DUPLICATE_CERTIFICATE_FINGERPRINT",
@@ -120,9 +135,7 @@ class SqlAlchemyTerminalCertificateRepository:
             .where(terminal_certificates_table.c.id == certificate.id.value)
             .values(
                 status=certificate.status.value,
-                revoked_at=(
-                    certificate.revoked_at.value.isoformat() if certificate.revoked_at else None
-                ),
+                revoked_at=_utc_iso(certificate.revoked_at) if certificate.revoked_at else None,
                 revoked_by=certificate.revoked_by.value if certificate.revoked_by else None,
                 revocation_reason=certificate.revocation_reason,
                 replaced_by_certificate_id=(

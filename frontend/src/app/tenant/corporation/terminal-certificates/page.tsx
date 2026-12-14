@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function TenantTerminalCertificatesPage() {
-  return (
-    <main id="main-content" tabIndex={-1}>
-      <TenantTerminalCertificatesContainer />
-    </main>
-  );
+  return <TenantTerminalCertificatesContainer />;
 }
