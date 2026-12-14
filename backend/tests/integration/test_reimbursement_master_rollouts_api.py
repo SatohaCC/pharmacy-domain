@@ -260,11 +260,43 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
 
         reapplied = client.post(
             f"{base}/{tokyo_json['id']}/store-applications/{app_b['id']}/applied",
-            json={},
+            json={"evidence": "適用完了ログ確認済み"},
             headers=_HEADERS,
         )
         assert reapplied.status_code == 200, reapplied.text
         assert reapplied.json()["status"] == "applied"
+
+        # 未来の適用日時は422で拒否される。
+        future_applied = client.post(
+            f"{base}/{osaka_json['id']}/store-applications/{osaka_json['store_applications'][0]['id']}/applied",
+            json={"applied_at": "2099-01-01T00:00:00Z"},
+            headers=_HEADERS,
+        )
+        assert future_applied.status_code == 422, future_applied.text
+
+        # 監査ログの after_summary に根拠メモが記録される。
+        from sqlalchemy import text as _text
+
+        engine = create_app_engine(db_path)
+        try:
+            with engine.connect() as connection:
+                latest_summary = connection.execute(
+                    _text(
+                        "SELECT after_summary FROM tenant_audit_logs "
+                        "WHERE resource_type = :resource_type "
+                        "ORDER BY occurred_at DESC, id DESC LIMIT 1"
+                    ),
+                    {"resource_type": "store_master_application"},
+                ).scalar_one_or_none()
+        finally:
+            engine.dispose()
+        import json
+
+        assert latest_summary is not None
+        summary_data = (
+            json.loads(latest_summary) if isinstance(latest_summary, str) else latest_summary
+        )
+        assert summary_data["evidence"] == "適用完了ログ確認済み"
 
         # 詳細照会で各店舗の適用版・適用日・状態を確認できる。店舗Aは変わっていない。
         detail = client.get(f"{base}/{tokyo_json['id']}")

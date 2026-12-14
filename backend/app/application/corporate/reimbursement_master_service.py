@@ -174,6 +174,7 @@ class ReimbursementMasterRolloutService:
         operation: str,
         application: StoreMasterApplication,
         now: AwareDatetime,
+        evidence: str | None = None,
     ) -> None:
         """包括監査ログへ店舗別適用結果を追記する。"""
         uow.add_audit_log(
@@ -194,6 +195,7 @@ class ReimbursementMasterRolloutService:
                     if application.applied_at
                     else None
                 ),
+                "evidence": evidence,
             },
             occurred_at=now,
             audit_id=self._ids.new_id(),
@@ -312,6 +314,7 @@ class ReimbursementMasterRolloutService:
                     operation="update",
                     application=updated,
                     now=now,
+                    evidence=data.evidence,
                 )
                 uow.commit()
             return to_application_item((updated, actor_user_id))
@@ -344,6 +347,7 @@ class ReimbursementMasterRolloutService:
                     operation="update",
                     application=updated,
                     now=now,
+                    evidence=data.evidence,
                 )
                 uow.commit()
             return to_application_item((updated, actor_user_id))
@@ -373,6 +377,7 @@ class ReimbursementMasterRolloutService:
                     operation="update",
                     application=updated,
                     now=now,
+                    evidence=data.evidence,
                 )
                 uow.commit()
             return to_application_item((updated, actor_user_id))

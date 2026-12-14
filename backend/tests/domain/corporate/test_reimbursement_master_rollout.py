@@ -146,6 +146,11 @@ def test_store_application_invariants() -> None:
         )
     with pytest.raises(DomainValidationError, match="適用予定"):
         _application(applied_at=_RECORDED)
+    with pytest.raises(DomainValidationError, match="未来"):
+        _application(
+            status=StoreMasterApplicationStatus.APPLIED,
+            applied_at=_LATER,
+        )
 
 
 def test_version_and_region_validation() -> None:

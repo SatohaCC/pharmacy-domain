@@ -255,6 +255,11 @@ class StoreMasterApplication:
                     "適用済みには適用日時が必要です。",
                     details={"field": "applied_at"},
                 )
+            if self.applied_at.value.astimezone(UTC) > self.recorded_at.value.astimezone(UTC):
+                raise DomainValidationError(
+                    "適用日時は記録日時より未来にできません。",
+                    details={"field": "applied_at"},
+                )
             if self.failure_reason is not None:
                 raise DomainValidationError(
                     "適用済みの適用記録に失敗理由は設定できません。",
