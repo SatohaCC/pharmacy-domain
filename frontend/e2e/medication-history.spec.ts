@@ -407,8 +407,10 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await expect(patientInput).toHaveValue(patientId);
     const historyLoaded = page.waitForResponse(
       (response) =>
-        response.url().includes(`/api/tenant/medication-history/stores/${storeA}/patients/`) &&
-        response.request().method() === "GET",
+        response
+          .url()
+          .includes(`/api/tenant/medication-history/stores/${storeA}/patient-history`) &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "薬歴を検索" }).click();
     await historyLoaded;
