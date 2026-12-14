@@ -386,3 +386,39 @@ class SqlAlchemyPharmacistNoticeQueryGateway:
             )
         finally:
             connection.close()
+
+
+class SqlAlchemyPharmacistNoticeReadAuditWriter:
+    """薬剤師異動届出の参照時監査ログを書込ロックなしで追記する。"""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def append_read_audit(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        operation: str,
+        resource_id: str | None,
+        store_id: str | None,
+        after_summary: dict[str, object],
+        occurred_at: AwareDatetime,
+        audit_id: str,
+    ) -> None:
+        """参照監査ログを通常接続で追記して確定する。"""
+        log = AuditLog(
+            id=AuditLogId(audit_id),
+            tenant_id=TenantId(tenant_id),
+            actor_user_id=UserId(actor_user_id),
+            operation_type=AuditOperationType(operation),
+            resource_type="pharmacist_regulatory_notice",
+            outcome=AuditOutcome.SUCCESS,
+            occurred_at=occurred_at,
+            resource_id=resource_id,
+            store_id=StoreId(store_id) if store_id is not None else None,
+            after_summary=after_summary,
+        )
+        with self._engine.connect() as connection:
+            SqlAlchemyTenantAccessRepository(connection).add_comprehensive_audit_log(log)
+            connection.commit()

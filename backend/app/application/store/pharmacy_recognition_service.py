@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import cast
 
+from app.application.auth.ports import AuthorizationReadGateway
 from app.application.facility_compliance.ports import FacilityStoreLookupPort
 from app.application.foundation.audit import normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
@@ -93,10 +94,12 @@ class PharmacyRecognitionService:
         uow_factory: PharmacyRecognitionUnitOfWorkFactory,
         queries: PharmacyRecognitionQueryGateway,
         store_queries: FacilityStoreLookupPort,
+        read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
         self._uow_factory = uow_factory
+        self._read_gateway = read_gateway
         self._queries = queries
         self._store_queries = store_queries
         self._clock = clock
@@ -162,6 +165,55 @@ class PharmacyRecognitionService:
                     yield uow, now
                     return
                 raise ApplicationAuthorizationError("薬局認定を操作する権限がありません。")
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _verify_read(
+        self,
+        actor_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+        target_store_id: StoreId,
+    ) -> None:
+        """参照権限を読取専用接続で検証する。書込ロックは取得しない。"""
+        try:
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            actor_id_value = UserId.parse(actor_id).value
+            if scope_type == "vendor":
+                vendor_actor = self._read_gateway.get_user(actor_id_value)
+                if (
+                    vendor_actor is None
+                    or not vendor_actor.is_active_at(now)
+                    or vendor_actor.affiliation != AuthScope.vendor()
+                ):
+                    raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
+                return
+            if scope_type != "tenant" or tenant_id is None:
+                raise ApplicationAuthorizationError("所属法人が必要です。")
+            parsed_tenant = TenantId.parse(tenant_id)
+            scope = AuthScope.tenant(parsed_tenant)
+            tenant_actor = self._read_gateway.get_user(actor_id_value)
+            if (
+                tenant_actor is None
+                or not tenant_actor.is_active_at(now)
+                or tenant_actor.affiliation != scope
+            ):
+                raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
+            roles = {
+                role.role
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
+                if role.scope == scope
+            }
+            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+                return
+            if (
+                self._read_gateway.get_active_store_admin(
+                    tenant_id, actor_id_value, target_store_id.value
+                )
+                is not None
+            ):
+                return
+            raise ApplicationAuthorizationError("薬局認定を操作する権限がありません。")
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -389,6 +441,15 @@ class PharmacyRecognitionService:
                     raise PharmacyRecognitionNotFoundError(recognition_id)
                 new_status = PharmacyRecognitionStatus(data.status)
                 validate_pharmacy_recognition_status_transition(current.status, new_status)
+                if current.predecessor_id is not None:
+                    predecessor = items.get(current.predecessor_id.value)
+                    if predecessor is None:
+                        raise PharmacyRecognitionNotFoundError(current.predecessor_id.value)
+                    if data.valid_from <= predecessor.period.valid_from:
+                        raise InvalidStoreUpdateError(
+                            "更新申請の開始日は更新元認定の開始日より後にしてください。",
+                            details={"field": "valid_from"},
+                        )
                 if (
                     current.predecessor_id is not None
                     and current.status is PharmacyRecognitionStatus.CONFIRMED
@@ -542,8 +603,8 @@ class PharmacyRecognitionService:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(target, tenant_id)
             cutoff = parse_recorded_cutoff(recorded_as_of) if recorded_as_of is not None else None
-            with self._authorized(actor_user_id, scope_type, tenant_id, target, allow_write=False):
-                items = self._queries.list_for_store(target, recorded_as_of=cutoff)
+            self._verify_read(actor_user_id, scope_type, tenant_id, target)
+            items = self._queries.list_for_store(target, recorded_as_of=cutoff)
             if items is None:
                 raise ApplicationNotFoundError("対象の店舗が見つかりません。")
             kind_filter = PharmacyRecognitionKind(kind) if kind is not None else None
@@ -574,8 +635,7 @@ class PharmacyRecognitionService:
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(target, tenant_id)
-            with self._authorized(actor_user_id, scope_type, tenant_id, target, allow_write=False):
-                pass
+            self._verify_read(actor_user_id, scope_type, tenant_id, target)
             parsed = PharmacyRecognitionId.parse(recognition_id)
             found = self._queries.get_recognition(parsed)
             if found is None or found[0].store_id != target:

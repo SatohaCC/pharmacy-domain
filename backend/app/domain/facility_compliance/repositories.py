@@ -124,7 +124,7 @@ class PeriodicRegulatoryReportRepository(Protocol):
     """定期行政報告の改訂追記・最新取得を担う。提出控えの暗黙変更は行わない。"""
 
     def append_report(
-        self, report: PeriodicRegulatoryReport, *, recorded_at: AwareDatetime
+        self, report: PeriodicRegulatoryReport, *, recorded_at: AwareDatetime, recorded_by: str
     ) -> None: ...
 
     def get_report(

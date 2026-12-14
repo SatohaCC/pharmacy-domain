@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC
 
+from app.application.auth.ports import AuthorizationReadGateway
 from app.application.facility_compliance.ports import FacilityStoreLookupPort
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
@@ -22,6 +23,7 @@ from app.application.staff.contracts import (
 )
 from app.application.staff.ports import (
     PharmacistNoticeQueryGateway,
+    PharmacistNoticeReadAuditWriter,
     PharmacistNoticeUnitOfWork,
     PharmacistNoticeUnitOfWorkFactory,
 )
@@ -76,10 +78,14 @@ class PharmacistNoticeService:
         uow_factory: PharmacistNoticeUnitOfWorkFactory,
         queries: PharmacistNoticeQueryGateway,
         store_queries: FacilityStoreLookupPort,
+        read_gateway: AuthorizationReadGateway,
+        read_audit_writer: PharmacistNoticeReadAuditWriter,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
         self._uow_factory = uow_factory
+        self._read_gateway = read_gateway
+        self._read_audit_writer = read_audit_writer
         self._queries = queries
         self._store_queries = store_queries
         self._clock = clock
@@ -145,6 +151,51 @@ class PharmacistNoticeService:
                     yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
                 raise ApplicationAuthorizationError("薬剤師異動届出を操作する権限がありません。")
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _verify_read(
+        self,
+        actor_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+        target_store_id: StoreId | None,
+    ) -> None:
+        """参照権限を読取専用接続で検証する。書込ロックは取得しない。"""
+        try:
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            actor_id_value = UserId.parse(actor_id).value
+            if scope_type == "vendor":
+                vendor_actor = self._read_gateway.get_user(actor_id_value)
+                if vendor_actor is None or not vendor_actor.is_active_at(now):
+                    raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
+                return
+            if scope_type != "tenant" or tenant_id is None:
+                raise ApplicationAuthorizationError("所属法人が必要です。")
+            parsed_tenant = TenantId.parse(tenant_id)
+            scope = AuthScope.tenant(parsed_tenant)
+            tenant_actor = self._read_gateway.get_user(actor_id_value)
+            if (
+                tenant_actor is None
+                or not tenant_actor.is_active_at(now)
+                or tenant_actor.affiliation != scope
+            ):
+                raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
+            roles = {
+                role.role
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
+                if role.scope == scope
+            }
+            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+                return
+            if target_store_id is not None and (
+                self._read_gateway.get_active_store_admin(
+                    tenant_id, actor_id_value, target_store_id.value
+                )
+                is not None
+            ):
+                return
+            raise ApplicationAuthorizationError("薬剤師異動届出を操作する権限がありません。")
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -419,16 +470,17 @@ class PharmacistNoticeService:
         tenant_stores = self._tenant_store_ids(items, tenant_id)
         if actor_user_id is None or not tenant_stores:
             return tenant_stores
-        with self._uow_factory() as uow:
-            now = AwareDatetime(self._clock.now())
+        try:
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
             parsed_tenant = TenantId.parse(tenant_id)
             scope = AuthScope.tenant(parsed_tenant)
-            actor = uow.users.get_by_id(UserId.parse(actor_user_id))
+            actor_id_value = UserId.parse(actor_user_id).value
+            actor = self._read_gateway.get_user(actor_id_value)
             if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
-                for role in uow.role_assignments.list_active_for_user(actor.id, now)
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
                 if role.scope == scope
             }
             if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
@@ -436,9 +488,11 @@ class PharmacistNoticeService:
             return {
                 sid
                 for sid in tenant_stores
-                if uow.tenant_access.get_active_store_admin(parsed_tenant, actor.id, StoreId(sid))
+                if self._read_gateway.get_active_store_admin(tenant_id, actor_id_value, sid)
                 is not None
             }
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
 
     def list_notices(
         self,
@@ -469,13 +523,9 @@ class PharmacistNoticeService:
                 if store_id is not None:
                     self._require_tenant_store(store_id, tenant_id)
                     if actor_user_id is not None:
-                        with self._authorized(
-                            actor_user_id, scope_type, tenant_id, store_id, allow_write=False
-                        ):
-                            pass
+                        self._verify_read(actor_user_id, scope_type, tenant_id, store_id)
             elif scope_type == "vendor" and actor_user_id is not None:
-                with self._authorized(actor_user_id, scope_type, None, None, allow_write=False):
-                    pass
+                self._verify_read(actor_user_id, scope_type, None, None)
             items = self._queries.list_notices(
                 store_id=store_id,
                 staff_id=staff_id,
@@ -493,20 +543,16 @@ class PharmacistNoticeService:
                 items = tuple(item for item in items if item.store_id.value in allowed)
             if scope_type == "tenant" and actor_user_id is not None:
                 assert tenant_id is not None  # noqa: S101 - 直上で検証済み
-                with self._uow_factory() as uow:
-                    now = AwareDatetime(self._clock.now().astimezone(UTC))
-                    self._audit(
-                        uow,
-                        tenant_id=tenant_id,
-                        actor_user_id=actor_user_id,
-                        operation="read",
-                        resource_type="pharmacist_regulatory_notice",
-                        resource_id=None,
-                        store_id=store_id.value if store_id is not None else None,
-                        after_summary={"count": len(items)},
-                        now=now,
-                    )
-                    uow.commit()
+                self._read_audit_writer.append_read_audit(
+                    tenant_id=tenant_id,
+                    actor_user_id=actor_user_id,
+                    operation="read",
+                    resource_id=None,
+                    store_id=store_id.value if store_id is not None else None,
+                    after_summary={"count": len(items)},
+                    occurred_at=AwareDatetime(self._clock.now().astimezone(UTC)),
+                    audit_id=self._ids.new_id(),
+                )
         except DomainError as exc:
             raise from_domain_error(exc) from exc
         return tuple(_to_notice_item(item) for item in items)
@@ -530,24 +576,19 @@ class PharmacistNoticeService:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(notice.store_id, tenant_id)
                 if actor_user_id is not None:
-                    with self._authorized(
-                        actor_user_id, scope_type, tenant_id, notice.store_id, allow_write=False
-                    ) as (uow, now, _audit):
-                        self._audit(
-                            uow,
-                            tenant_id=tenant_id,
-                            actor_user_id=actor_user_id,
-                            operation="read",
-                            resource_type="pharmacist_regulatory_notice",
-                            resource_id=notice.id.value,
-                            store_id=notice.store_id.value,
-                            after_summary={"status": notice.status.value},
-                            now=now,
-                        )
-                        uow.commit()
+                    self._verify_read(actor_user_id, scope_type, tenant_id, notice.store_id)
+                    self._read_audit_writer.append_read_audit(
+                        tenant_id=tenant_id,
+                        actor_user_id=actor_user_id,
+                        operation="read",
+                        resource_id=notice.id.value,
+                        store_id=notice.store_id.value,
+                        after_summary={"status": notice.status.value},
+                        occurred_at=AwareDatetime(self._clock.now().astimezone(UTC)),
+                        audit_id=self._ids.new_id(),
+                    )
             elif scope_type == "vendor" and actor_user_id is not None:
-                with self._authorized(actor_user_id, scope_type, None, None, allow_write=False):
-                    pass
+                self._verify_read(actor_user_id, scope_type, None, None)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
         return _to_notice_item(notice)
