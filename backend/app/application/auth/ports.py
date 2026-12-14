@@ -1,6 +1,6 @@
 """共通認証コンテキストの Outbound Port 定義。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
@@ -74,6 +74,7 @@ class AuthUnitOfWork(Protocol):
         occurred_at: datetime,
         resource_id: str | None = None,
         anomaly_flags: Sequence[str] = (),
+        after_summary: Mapping[str, object] | None = None,
     ) -> None:
         """法人テナントの包括的監査ログを同一トランザクションへ追記する。"""
         ...

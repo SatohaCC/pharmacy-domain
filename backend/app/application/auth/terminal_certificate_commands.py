@@ -155,10 +155,11 @@ class TerminalCertificateCommandService:
                     notes=input_data.notes,
                 )
                 uow.terminal_certificates.add(renewed)
+                revocation_reason = input_data.revocation_reason or _RENEW_REVOCATION_REASON
                 old.revoke(
                     at=now,
                     revoked_by=actor.id,
-                    reason=input_data.revocation_reason or _RENEW_REVOCATION_REASON,
+                    reason=revocation_reason,
                     replaced_by=renewed.id,
                 )
                 uow.terminal_certificates.save(old)
@@ -171,6 +172,12 @@ class TerminalCertificateCommandService:
                     resource_id=renewed.id.value,
                     outcome="success",
                     occurred_at=now.value,
+                    after_summary={
+                        "transition": "renew",
+                        "revoked_certificate_id": old.id.value,
+                        "replaced_by": renewed.id.value,
+                        "revocation_reason": revocation_reason,
+                    },
                 )
                 uow.commit()
                 return to_terminal_certificate_view(renewed)
@@ -210,6 +217,10 @@ class TerminalCertificateCommandService:
                     resource_id=certificate.id.value,
                     outcome="success",
                     occurred_at=now.value,
+                    after_summary={
+                        "transition": "revoke",
+                        "revocation_reason": input_data.reason,
+                    },
                 )
                 uow.commit()
                 return to_terminal_certificate_view(certificate)

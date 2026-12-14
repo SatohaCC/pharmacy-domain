@@ -1,6 +1,6 @@
 """共通認証アプリケーションユースケースの単体テスト（Fake ポート）。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
 
@@ -261,6 +261,7 @@ class _FakeUoW:
         occurred_at: datetime,
         resource_id: str | None = None,
         anomaly_flags: Sequence[str] = (),
+        after_summary: Mapping[str, object] | None = None,
     ) -> None:
         return None
 
