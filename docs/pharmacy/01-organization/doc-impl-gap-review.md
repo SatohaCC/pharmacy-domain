@@ -1,7 +1,7 @@
 # ドキュメントと実装のギャップ確認・判断シート（法人・店舗・ユーザー）
 
 - **確認日**: 2026-12-06
-- **最終更新日**: 2026-12-14（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目を整理、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除、[#485](https://github.com/SatohaCC/pharmacy-domain/issues/485) で X-05 を実装済みに更新、[#474](https://github.com/SatohaCC/pharmacy-domain/issues/474) で A-14 を実装済みに更新）
+- **最終更新日**: 2026-12-14（[#332](https://github.com/SatohaCC/pharmacy-domain/issues/332) で 51 項目を整理、[#357](https://github.com/SatohaCC/pharmacy-domain/issues/357) / サブ Issue `#358`〜`#370`・PR `#371`〜`#383` で Phase 1 の 15 項目を削除、[#480](https://github.com/SatohaCC/pharmacy-domain/issues/480) で X-04 を実装済みに更新、[#485](https://github.com/SatohaCC/pharmacy-domain/issues/485) で X-05 を実装済みに更新、[#474](https://github.com/SatohaCC/pharmacy-domain/issues/474) で A-14 を実装済みに更新、[#470](https://github.com/SatohaCC/pharmacy-domain/issues/470)・[#471](https://github.com/SatohaCC/pharmacy-domain/issues/471) で A-12 のアプリ側責務を実装済みに更新）
 - **対象ドキュメント**: `docs/pharmacy/01-organization/` 配下（`README.md`, `organization.md`, `organization-contracts.md`, `cross-cutting-issues.md`, `corporate.md`, `store.md`, `staff.md`, `tenant-access.md`, `vendor-auth.md`, `diagram.html`）
 - **対象実装**: `backend/app/`（ドメイン・アプリケーション・インフラ・プレゼンテーション）および `frontend/src/`（画面・APIクライアント・フォーム）
 - **対象スコープ**: 法人（法人間関係含む）、店舗（物理拠点・屋号・営業日時・許認可・保険指定含む）、ユーザー（スタッフ・勤務・FTE・資格・管理薬剤師・法定ポスト・認証・RBAC／4層権限・画面導線）
@@ -27,22 +27,22 @@
 
 ---
 
-## 全体サマリ（未解決 2 項目）
+## 全体サマリ（アプリ側 4 項目実装済み／インフラ・運用規程残件は別管理）
 
 | 区分 | 高 | 中 | 低 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
 | `矛盾` | 0 | 0 | 0 | 0 |
 | `実装先行` | 0 | 0 | 0 | 0 |
-| `実装済み` | 1 | 1 | 0 | 2 |
-| `未実装` | 1 | 1 | 0 | 2 |
+| `実装済み` | 3 | 1 | 0 | 4 |
+| `未実装` | 0 | 0 | 0 | 0 |
 | `ドキュメント間不整合` | 0 | 0 | 0 | 0 |
-| **合計** | **2** | **2** | **0** | **4** |
+| **合計** | **3** | **1** | **0** | **4** |
 
 ### 対応順
 
-1. ユーザー無効化・権限変更など管理操作の監査（A-12）を優先する。
-2. 薬歴の閲覧・下書き・初回確定と、その操作の監査を整備する。確定後の追記・訂正・NSIPS再完了・関連・引継ぎは #474 で完了（A-12 は継続、A-14 は解消済み）。
-3. M&A・店舗譲渡では、店舗の継続判断・移行日・承継範囲・承認の記録から始め、その記録に基づくデータ移行・閲覧権限の切替へ進む（X-05）。
+1. ユーザー無効化・権限変更など管理操作の監査（A-12：アプリ側は #470・#471 で完了、インフラ・運用規程残件は別 Issue 管理）。
+2. 薬歴の閲覧・下書き・初回確定と、その操作の監査を整備する。確定後の追記・訂正・NSIPS再完了・関連・引継ぎは #474 で完了（A-14 は解消済み）。
+3. M&A・店舗譲渡では、店舗の継続判断・移行日・承継範囲・承認の記録から始め、その記録に基づくデータ移行・閲覧権限の切替へ進む（X-05：#485 で完了、調剤・請求領域の遡及修正禁止ガード統合は後続領域で接続）。
 4. 調剤実施日時点の同一グループ判定を、調剤・請求への接続に合わせて実装する（X-04：#480 で完了）。
 
 ### 一覧インデックス
@@ -52,7 +52,7 @@
 | [X-04](#x-04-報酬上の同一グループ判定groupassessment調剤実施日4点セット復元) | 横断 | `実装済み` | 高 | 報酬上の同一グループ判定（`GroupAssessment`）・調剤実施日4点セット復元 |
 | [X-05](#x-05-maデータ承継datasuccessionシステム移行日店舗id継続判断記録) | 横断 | `実装済み` | 高 | M&A・データ承継（`DataSuccession`）・システム移行日・店舗ID継続判断・合併連動 |
 | [A-05](#a-05-ログイン後の最終利用店舗への復帰) | 認証/アクセス | `実装済み` | 中 | ユーザーごとの最終利用店舗の記録と、次回ログイン時の復帰 |
-| [A-12](#a-12-医療情報安全管理ガイドライン第70版関連の包括監査運用統制) | 認証/アクセス | `未実装` | 高 | 医療情報安全管理ガイドライン（第7.0版）関連の包括監査・不審アクセス検知・代行入力・保守等 |
+| [A-12](#a-12-医療情報安全管理ガイドライン第70版関連の包括監査運用統制) | 認証/アクセス | `実装済み` | 高 | 医療情報安全管理ガイドライン（第7.0版）関連の包括監査・不審アクセス検知・代行入力・保守等（アプリ側完了、インフラ・運用規程は別管理） |
 | [A-14](#a-14-薬歴の拡張仕様追記訂正nsips再完了関連引継ぎおよび薬歴業務-ui) | 認証/アクセス | `実装済み` | 中 | 薬歴の拡張仕様（追記/訂正・NSIPS再完了・関連・引継ぎ）および薬歴業務 Frontend UI |
 
 ---
@@ -85,7 +85,7 @@
   - M&A・データ承継を後続フェーズ（別 Issue）として切り出すか、少なくとも合併時の `CorporateRelation`／店舗チェックや警告等を先に実装するか。
 - **▶ 判断・修正方針（記入欄）**:
   - 方針: `[x] 実装をDocsに合わせる` / `[ ] Docsを実装に合わせる` / `[ ] 両方修正` / `[ ] 別Issue化・保留` / `[ ] 対応不要`
-  - メモ: #485 で実装済み。`execute-data-succession.md` は `status: stable` に昇格。
+  - メモ: #485 で実装済み。`execute-data-succession.md` は `status: stable` に昇格。`guard_no_retroactive_modification`（`backend/app/domain/corporate/succession.py`）は後続の調剤・請求実績領域（`04-dispensing` / `07-reimbursement-billing`）実装時の更新フローへ接続する。
 
 ---
 
@@ -107,7 +107,7 @@
 
 ### A-12. 医療情報安全管理ガイドライン（第7.0版）関連の包括監査・運用統制
 
-- **区分**: `未実装` ｜ **重要度**: 高
+- **区分**: `実装済み`（アプリ側責務完了・インフラ/運用規程は別管理） ｜ **重要度**: 高
 - **Docs 側の記述**:
   - [tenant-access.md](tenant-access.md#L40,L61-L69) / [vendor-auth.md](vendor-auth.md#L22) / [cross-cutting-issues.md](cross-cutting-issues.md#L70):
     1. 包括的 `AuditLog`（ログイン・閲覧・検索・作成・更新・確定・出力・保守操作、更新前後情報、DBレベル Append-only 改ざん/削除禁止保護）
