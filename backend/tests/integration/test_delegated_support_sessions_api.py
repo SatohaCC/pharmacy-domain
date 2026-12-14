@@ -8,7 +8,18 @@ from typing import Any
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from app.domain.auth.entities import RoleAssignment, User
+from app.domain.auth.identifiers import RoleAssignmentId, UserId
+from app.domain.auth.primitives import PlainPassword, UserDisplayName, UserEmail
+from app.domain.auth.value_objects import RoleName
+from app.domain.foundation.primitives import AwareDatetime
 from app.infrastructure.config import Settings
+from app.infrastructure.persistence.auth_unit_of_work import SqlAlchemyAuthUnitOfWork
+from app.infrastructure.persistence.database import (
+    create_app_engine,
+    delegated_support_sessions_table,
+)
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
 from tests.integration.test_medication_history_api import _HEADERS, _login
 from tests.integration.test_tenant_store_access_api import _login_vendor
@@ -447,3 +458,178 @@ def test_ac02_duplicate_across_tenants_is_rejected(
         _assert_error(_request_session(admin_a), 409, "DELEGATED_SUPPORT_SESSION_CONFLICT")
         # 他法人からの発行要求も未完了セッションの一意制約により拒否される（409）。
         _assert_error(_request_session(admin_b), 409, "DELEGATED_SUPPORT_SESSION_CONFLICT")
+
+
+def test_ac01_store_scoped_session_rejects_missing_store_id_and_audits_denial(
+    store_access_db: Path,
+) -> None:
+    """AC-01 / TC-01: 店舗限定セッションへの店舗未指定利用が拒否され、拒否が監査に残ること。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, headers=_HEADERS))
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        _login(admin, "corp-a")
+        assert _login_vendor(vendor) == 200
+        store_a = _register_store(vendor, "corp-a", "店舗限定セッション店舗")
+
+        scoped = _request_session(admin, store_id=store_a)
+        assert scoped.status_code == 201, scoped.text
+        scoped_id = str(scoped.json()["id"])
+        assert admin.post(f"{_ACCESS}/{scoped_id}/approve").status_code == 200
+        assert admin.post(f"{_ACCESS}/{scoped_id}/start").status_code == 200
+
+        # 店舗未指定（法人全体）の利用は拒否される（店舗スコープ外）。
+        _assert_error(
+            admin.post(f"{_ACCESS}/{scoped_id}/authorize-use", json={"operation": "read"}),
+            422,
+            "INVALID_DELEGATED_SUPPORT_SCOPE",
+        )
+        # 対象店舗を指定すれば利用できる。
+        assert (
+            admin.post(
+                f"{_ACCESS}/{scoped_id}/authorize-use",
+                json={"operation": "read", "store_id": store_a},
+            )
+        ).status_code == 200
+
+        denied = [
+            item
+            for item in _maintenance_entries(admin, scoped_id)
+            if item["after_summary"]["action"] == "authorize_denied"
+        ]
+        assert denied, _maintenance_entries(admin, scoped_id)
+        assert all(item["outcome"] == "denied" for item in denied)
+
+
+def test_ac02_invalid_identifier_formats_return_422_not_500(store_access_db: Path) -> None:
+    """AC-02 / TC-02: 不正形式の tenant_id / store_id / session_id が 500 でなく 422 になること。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, headers=_HEADERS))
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        _login(admin, "corp-a")
+        assert _login_vendor(vendor) == 200
+
+        created = _request_session(admin)
+        assert created.status_code == 201, created.text
+        session_id = str(created.json()["id"])
+        assert admin.post(f"{_ACCESS}/{session_id}/approve").status_code == 200
+        assert admin.post(f"{_ACCESS}/{session_id}/start").status_code == 200
+
+        # 不正形式の session_id は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            admin.post(f"{_ACCESS}/不正なID!/authorize-use", json={"operation": "read"}),
+            422,
+            "INVALID_ID_FORMAT",
+        )
+        # 不正形式の store_id は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            admin.post(
+                f"{_ACCESS}/{session_id}/authorize-use",
+                json={"operation": "read", "store_id": "不正な店舗ID!"},
+            ),
+            422,
+            "INVALID_ID_FORMAT",
+        )
+        # 不正形式の tenant_id（corporation_id）は 422（INVALID_ID_FORMAT）。
+        _assert_error(
+            vendor.post(
+                _VENDOR_ACCESS.format(corporation_id="不正な法人ID!")
+                + f"/{session_id}/authorize-use",
+                json={"operation": "read"},
+            ),
+            422,
+            "INVALID_ID_FORMAT",
+        )
+
+
+def test_ac_own_sessions_not_displaced_by_other_vendor_history_over_limit(
+    store_access_db: Path,
+) -> None:
+    """PR #526 Blocking対応: 他ベンダー履歴が100件を超えても自セッションが欠落しないこと。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+    other_vendor_id = "vendor-other-1"
+
+    # 他ベンダーユーザーを作り、直近の履歴105件と古い自セッション1件を直接投入する。
+    engine = create_app_engine(database)
+    try:
+        stamp = AwareDatetime(datetime.now(UTC))
+        with SqlAlchemyAuthUnitOfWork(engine) as uow:
+            other = User.create_vendor_user(
+                actor_id=UserId(other_vendor_id),
+                user_id=UserId(other_vendor_id),
+                email=UserEmail("vendor-other@example.com"),
+                display_name=UserDisplayName("他ベンダー管理者"),
+                password_hash=ScryptPasswordHasher().hash(PlainPassword("VendorExample123!")),
+                now=stamp,
+                must_change_password=False,
+            )
+            uow.users.add(other)
+            uow.role_assignments.add(
+                RoleAssignment.grant_to_user(
+                    assignment_id=RoleAssignmentId("role-vendor-other-1"),
+                    user=other,
+                    role=RoleName.VENDOR_ADMIN,
+                    scope=other.affiliation,
+                    valid_from=stamp,
+                    valid_to=None,
+                    granted_at=stamp,
+                    granted_by=None,
+                )
+            )
+            uow.commit()
+
+        base = datetime(2026, 1, 1, tzinfo=UTC)
+
+        def _session_row(
+            session_id: str, vendor_id: str, requested_at: datetime
+        ) -> dict[str, object]:
+            return {
+                "id": session_id,
+                "tenant_id": "corp-a",
+                "vendor_user_id": vendor_id,
+                "requested_by": _VENDOR_ID,
+                "reason": "一覧の絞り込み回帰テスト用",
+                "allowed_operations": ["read"],
+                "store_id": None,
+                "status": "ended",
+                "valid_from": "2026-01-01T00:00:00+00:00",
+                "valid_to": "2026-01-02T00:00:00+00:00",
+                "requested_at": requested_at.isoformat(),
+            }
+
+        own_session_id = "own-old-session"
+        with engine.begin() as conn:
+            conn.execute(
+                delegated_support_sessions_table.insert().values(
+                    _session_row(own_session_id, _VENDOR_ID, base)
+                )
+            )
+            conn.execute(
+                delegated_support_sessions_table.insert(),
+                [
+                    _session_row(
+                        f"other-session-{index:03d}",
+                        other_vendor_id,
+                        base + timedelta(hours=1, minutes=index),
+                    )
+                    for index in range(105)
+                ],
+            )
+    finally:
+        engine.dispose()
+
+    with ExitStack() as stack:
+        vendor = stack.enter_context(TestClient(app, headers=_HEADERS))
+        assert _login_vendor(vendor) == 200
+
+        own = vendor.get(_VENDOR_ACCESS.format(corporation_id="corp-a"))
+        assert own.status_code == 200, own.text
+        own_ids = {item["id"] for item in own.json()}
+        assert own_session_id in own_ids, own_ids
+        assert all(item["vendor_user_id"] == _VENDOR_ID for item in own.json())

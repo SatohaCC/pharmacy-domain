@@ -198,5 +198,6 @@ class TenantAccessRepository(Protocol):
         tenant_id: TenantId,
         *,
         status: DelegatedSupportStatus | None = None,
+        vendor_user_id: UserId | None = None,
         limit: int = 100,
     ) -> tuple[DelegatedSupportSession, ...]: ...

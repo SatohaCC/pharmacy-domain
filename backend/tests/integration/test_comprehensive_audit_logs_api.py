@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import DatabaseError
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
@@ -216,7 +215,7 @@ def test_ac01_comprehensive_audit_logs_and_proxy_draft_recording(store_access_db
 
 
 def test_ac02_tenant_audit_logs_db_level_append_only_protection(store_access_db: Path) -> None:
-    """AC-02: tenant_audit_logs に対する UPDATE / DELETE が DB トリガーで拒否される。"""
+    """AC-02: tenant_audit_logs に対する UPDATE / DELETE がランタイムガードで拒否される。"""
     database = str(store_access_db)
     app = create_app(Settings(database_path=database))
     with TestClient(app, headers=_HEADERS) as admin:
@@ -231,16 +230,22 @@ def test_ac02_tenant_audit_logs_db_level_append_only_protection(store_access_db:
             assert before_count >= 1
             first_id = conn.execute(sa.select(tenant_audit_logs_table.c.id).limit(1)).scalar_one()
 
-        # UPDATE は DB レベルで拒否される。
-        with pytest.raises(DatabaseError, match="append-only"), engine.begin() as conn:
+        # UPDATE はランタイムガード（DB トリガーより手前）で拒否される。
+        with (
+            pytest.raises(RuntimeError, match="追記専用テーブル 'tenant_audit_logs'"),
+            engine.begin() as conn,
+        ):
             conn.execute(
                 sa.update(tenant_audit_logs_table)
                 .where(tenant_audit_logs_table.c.id == first_id)
                 .values(outcome="failure")
             )
 
-        # DELETE も DB レベルで拒否される。
-        with pytest.raises(DatabaseError, match="append-only"), engine.begin() as conn:
+        # DELETE もランタイムガードで拒否される。
+        with (
+            pytest.raises(RuntimeError, match="追記専用テーブル 'tenant_audit_logs'"),
+            engine.begin() as conn,
+        ):
             conn.execute(
                 sa.delete(tenant_audit_logs_table).where(tenant_audit_logs_table.c.id == first_id)
             )
