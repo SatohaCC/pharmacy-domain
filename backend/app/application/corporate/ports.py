@@ -173,6 +173,11 @@ class DataSuccessionRepository(Protocol):
         succession_id: DataSuccessionId,
     ) -> tuple[str | None, str | None]: ...
 
+    def list_audit_fields(
+        self,
+        succession_ids: tuple[DataSuccessionId, ...],
+    ) -> dict[DataSuccessionId, tuple[str | None, str | None]]: ...
+
     def get_store_corporation_id(self, store_id: str) -> str | None: ...
 
 
@@ -296,6 +301,13 @@ class DataSuccessionQueryGateway(Protocol):
         succession_id: DataSuccessionId,
     ) -> tuple[str | None, str | None]:
         """承継に記録された根拠と記録者を返す。"""
+        ...
+
+    def list_audit_fields(
+        self,
+        succession_ids: tuple[DataSuccessionId, ...],
+    ) -> dict[DataSuccessionId, tuple[str | None, str | None]]:
+        """承継ID一覧の根拠と記録者を一括で返す。"""
         ...
 
 

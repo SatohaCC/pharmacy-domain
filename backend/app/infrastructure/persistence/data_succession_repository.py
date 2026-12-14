@@ -1,6 +1,6 @@
 """SQLAlchemy によるデータ承継の永続化と参照。"""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, timedelta
 from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction, insert, select, update
@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.application.foundation.ports import Clock
 from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId, DataSuccessionId
 from app.domain.corporate.succession import (
@@ -139,8 +140,9 @@ def _hydrate(
 class SqlAlchemyDataSuccessionRepository:
     """承継集約の追記・更新・復元を担う。"""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(self, connection: Connection, clock: Clock) -> None:
         self._connection = connection
+        self._clock = clock
 
     def add(
         self,
@@ -150,7 +152,7 @@ class SqlAlchemyDataSuccessionRepository:
         evidence: str | None = None,
     ) -> None:
         """承継の下書きを追記する。"""
-        now = datetime.now(UTC).isoformat(timespec="microseconds")
+        now = stored_time(AwareDatetime(self._clock.now()))
         try:
             self._connection.execute(
                 insert(_successions).values(
@@ -203,7 +205,7 @@ class SqlAlchemyDataSuccessionRepository:
         recorded_by: str | None = None,
     ) -> None:
         """承継の状態遷移とコピー結果を保存する。"""
-        now = datetime.now(UTC).isoformat(timespec="microseconds")
+        now = stored_time(AwareDatetime(self._clock.now()))
         resolved_now = _record_revision(
             self._connection,
             succession,
@@ -381,6 +383,34 @@ class SqlAlchemyDataSuccessionRepository:
         recorded_by = str(row["recorded_by"]) if row["recorded_by"] is not None else None
         return evidence, recorded_by
 
+    def list_audit_fields(
+        self,
+        succession_ids: tuple[DataSuccessionId, ...],
+    ) -> dict[DataSuccessionId, tuple[str | None, str | None]]:
+        """承継ID一覧の根拠と記録者を一括で返す。"""
+        if not succession_ids:
+            return {}
+        result: dict[DataSuccessionId, tuple[str | None, str | None]] = {}
+        # SQLite の変数上限を避けるため分割して取得する。
+        for start in range(0, len(succession_ids), 500):
+            chunk = succession_ids[start : start + 500]
+            rows = (
+                self._connection.execute(
+                    select(
+                        _successions.c.id,
+                        _successions.c.evidence,
+                        _successions.c.recorded_by,
+                    ).where(_successions.c.id.in_([item.value for item in chunk]))
+                )
+                .mappings()
+                .all()
+            )
+            for row in rows:
+                evidence = str(row["evidence"]) if row["evidence"] is not None else None
+                recorded_by = str(row["recorded_by"]) if row["recorded_by"] is not None else None
+                result[DataSuccessionId(str(row["id"]))] = (evidence, recorded_by)
+        return result
+
     def get_store_corporation_id(self, store_id: str) -> str | None:
         """店舗の現在所属法人 ID を返す。存在しない場合は None。"""
         row = self._connection.execute(
@@ -392,8 +422,9 @@ class SqlAlchemyDataSuccessionRepository:
 class SqlAlchemyDataSuccessionUnitOfWork:
     """承継の更新と監査ログを同じ書込境界に置く。"""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, clock: Clock) -> None:
         self._engine = engine
+        self._clock = clock
         self._connection: Connection | None = None
         self._transaction: RootTransaction | None = None
         self._committed = False
@@ -447,7 +478,7 @@ class SqlAlchemyDataSuccessionUnitOfWork:
         self._transaction = transaction
         self._committed = False
         self._audit_context = AuditContext()
-        self._successions = SqlAlchemyDataSuccessionRepository(connection)
+        self._successions = SqlAlchemyDataSuccessionRepository(connection, self._clock)
         self._corporations = SqlAlchemyCorporationRepository(connection, self._audit_context)
         self._relations = SqlAlchemyCorporateRelationRepository(connection, self._audit_context)
         self._stores = SqlAlchemyStoreRepository(connection, self._audit_context)
@@ -511,12 +542,23 @@ class SqlAlchemyDataSuccessionUnitOfWork:
         )
         targets: list[CorporateRelationId] = []
         for rel_id in rel_rows:
-            latest_valid_to = self._connection.execute(
-                select(rev.c.valid_to)
-                .where(rev.c.relation_id == rel_id)
-                .order_by(rev.c.recorded_at.desc())
-                .limit(1)
-            ).scalar_one_or_none()
+            latest = (
+                self._connection.execute(
+                    select(rev.c.valid_from, rev.c.valid_to)
+                    .where(rev.c.relation_id == rel_id)
+                    .order_by(rev.c.recorded_at.desc())
+                    .limit(1)
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if latest is None:
+                continue
+            latest_valid_from = latest["valid_from"]
+            latest_valid_to = latest["valid_to"]
+            # 効力日以降に開始する関係は終了対象にしない（開始前に終了させる不変条件違反を防ぐ）。
+            if latest_valid_from is not None and latest_valid_from >= effective_date:
+                continue
             if latest_valid_to is None or latest_valid_to > effective_date:
                 targets.append(CorporateRelationId(str(rel_id)))
         return tuple(targets)
@@ -606,23 +648,25 @@ class SqlAlchemyDataSuccessionUnitOfWork:
 class SqlAlchemyDataSuccessionUnitOfWorkFactory:
     """操作ごとの承継 Unit of Work を生成する。"""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, clock: Clock) -> None:
         self._engine = engine
+        self._clock = clock
 
     def __call__(self) -> SqlAlchemyDataSuccessionUnitOfWork:
-        return SqlAlchemyDataSuccessionUnitOfWork(self._engine)
+        return SqlAlchemyDataSuccessionUnitOfWork(self._engine, self._clock)
 
 
 class SqlAlchemyDataSuccessionQueryGateway:
     """承継履歴の読取を担う。"""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, clock: Clock) -> None:
         self._engine = engine
+        self._clock = clock
 
     def get(self, succession_id: DataSuccessionId) -> DataSuccession | None:
         """ID に一致する承継を返す。"""
         with self._engine.connect() as connection:
-            repo = SqlAlchemyDataSuccessionRepository(connection)
+            repo = SqlAlchemyDataSuccessionRepository(connection, self._clock)
             return repo.get(succession_id)
 
     def list_history(
@@ -633,7 +677,7 @@ class SqlAlchemyDataSuccessionQueryGateway:
     ) -> tuple[DataSuccession, ...]:
         """条件に一致する承継を作成順に返す。"""
         with self._engine.connect() as connection:
-            repo = SqlAlchemyDataSuccessionRepository(connection)
+            repo = SqlAlchemyDataSuccessionRepository(connection, self._clock)
             items = repo.list_by_corporation(corporation_id)
         if status is None:
             return items
@@ -645,5 +689,14 @@ class SqlAlchemyDataSuccessionQueryGateway:
     ) -> tuple[str | None, str | None]:
         """承継に記録された根拠と記録者を返す。"""
         with self._engine.connect() as connection:
-            repo = SqlAlchemyDataSuccessionRepository(connection)
+            repo = SqlAlchemyDataSuccessionRepository(connection, self._clock)
             return repo.get_audit_fields(succession_id)
+
+    def list_audit_fields(
+        self,
+        succession_ids: tuple[DataSuccessionId, ...],
+    ) -> dict[DataSuccessionId, tuple[str | None, str | None]]:
+        """承継ID一覧の根拠と記録者を一括で返す。"""
+        with self._engine.connect() as connection:
+            repo = SqlAlchemyDataSuccessionRepository(connection, self._clock)
+            return repo.list_audit_fields(succession_ids)

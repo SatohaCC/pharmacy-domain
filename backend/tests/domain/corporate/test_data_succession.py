@@ -243,6 +243,15 @@ def test_initiate_validates_scope_and_parties() -> None:
         )
 
 
+@pytest.mark.parametrize("succession", [_draft(), _approved()])
+def test_record_store_copy_rejects_non_executed_succession(
+    succession: DataSuccession,
+) -> None:
+    """AC-03 / TC-03: EXECUTED以外の状態ではコピー結果を記録できない。"""
+    with pytest.raises(InvalidSuccessionTransitionError, match="実行済み"):
+        succession.record_store_copy(StoreId("store-1"), StoreId("store-1"))
+
+
 def test_record_store_copy_rejects_out_of_scope_and_duplicates() -> None:
     executed = _executed()
 
