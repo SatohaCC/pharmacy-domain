@@ -272,6 +272,8 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     expect(changed.status(), await changed.text()).toBe(200);
 
     for (const [index, store] of [storeA, storeA].entries()) {
+      // 2件目は1件目より過去の発生時刻にする。作成順と発生時刻順を逆転させても
+      // 一覧の並びが発生時刻順で決定論的になることを検証するため（同時刻だと順序が非決定性になる）。
       const created = await request.post(`/api/tenant/medication-history/stores/${store}/events`, {
         headers: CSRF_HEADERS,
         data: {
