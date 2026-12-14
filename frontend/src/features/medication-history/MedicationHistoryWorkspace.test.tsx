@@ -1,0 +1,174 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
+import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
+
+function baseEvent(overrides: Partial<CareEvent> = {}): CareEvent {
+  return {
+    id: "event-1",
+    store_id: "store-a",
+    event_type_id: "prescription",
+    event_type_name: "処方箋受付",
+    occurred_at: "2026-01-01T10:00:00+09:00",
+    version: 3,
+    settings: {
+      corporation_version: null,
+      store_version: null,
+      checklist: [],
+      nsips_change_policy: "reopen",
+    },
+    draft: { SOAP: "腹痛あり" },
+    author_id: "pharmacist-1",
+    confirmed_by: "pharmacist-1",
+    confirmed_at: "2026-01-01T11:00:00+09:00",
+    draft_on_behalf_of_user_id: null,
+    nsips_receipt_version: null,
+    reopen_pending: false,
+    nsips_change_visible: false,
+    ...overrides,
+  };
+}
+
+function baseRevision(overrides: Partial<MedicationRevision> = {}): MedicationRevision {
+  return {
+    id: "revision-1",
+    event_id: "event-1",
+    store_id: "store-a",
+    author_id: "pharmacist-1",
+    kind: "correction",
+    reason: "聞き取り内容の誤りを訂正する",
+    before_entries: { SOAP: "腹痛あり" },
+    entries: { SOAP: "腹痛と吐き気あり" },
+    recorded_at: "2026-01-02T09:00:00+09:00",
+    base_event_version: 3,
+    confirmed_by: null,
+    confirmed_at: null,
+    ...overrides,
+  };
+}
+
+function baseLink(overrides: Partial<CareEventLink> = {}): CareEventLink {
+  return {
+    id: "link-1",
+    source_event_id: "event-1",
+    target_event_id: "event-2",
+    relation_type: "related",
+    registered_by: "pharmacist-1",
+    registered_at: "2026-01-03T09:00:00+09:00",
+    ...overrides,
+  };
+}
+
+function renderWorkspace(
+  overrides: Partial<Parameters<typeof MedicationHistoryWorkspace>[0]> = {},
+) {
+  const handlers = {
+    onSelectEvent: vi.fn<(eventId: string) => void>(),
+    onRecordDraft: vi.fn<(eventId: string, version: number, text: string) => void>(),
+    onConfirm: vi.fn<(eventId: string, version: number) => void>(),
+    onCreateRevision:
+      vi.fn<
+        (eventId: string, version: number, kind: string, text: string, reason: string) => void
+      >(),
+    onConfirmRevision: vi.fn<(eventId: string, revisionId: string) => void>(),
+    onRecordNsipsChange:
+      vi.fn<(eventId: string, receiptVersion: number, baseVersion: number) => void>(),
+    onReconfirmNsips:
+      vi.fn<(eventId: string, receiptVersion: number, baseVersion: number) => void>(),
+    onRegisterLink: vi.fn<(sourceEventId: string, targetEventId: string) => void>(),
+    onHandover: vi.fn<(sourceEventId: string, receivingStoreId: string) => void>(),
+  };
+  render(
+    <MedicationHistoryWorkspace
+      events={[baseEvent(), baseEvent({ id: "event-2", confirmed_at: null })]}
+      selectedEventId="event-1"
+      revisions={[baseRevision()]}
+      links={[baseLink()]}
+      isLoading={false}
+      operationError={null}
+      isWorking={false}
+      {...handlers}
+      {...overrides}
+    />,
+  );
+  return handlers;
+}
+
+describe("MedicationHistoryWorkspace", () => {
+  it("下書き保存と確定を版付きで呼び出す", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace();
+
+    await user.clear(screen.getByRole("textbox", { name: "記載内容" }));
+    await user.type(screen.getByRole("textbox", { name: "記載内容" }), "吐き気あり");
+    await user.click(screen.getByRole("button", { name: "下書きを保存" }));
+    expect(handlers.onRecordDraft).toHaveBeenCalledWith("event-1", 3, "吐き気あり");
+
+    await user.click(screen.getByRole("button", { name: "確定する" }));
+    expect(handlers.onConfirm).toHaveBeenCalledWith("event-1", 3);
+  });
+
+  it("確定後の追記・訂正を抹消相当の前後表示とともに確定できる", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      revisions: [
+        baseRevision(),
+        baseRevision({
+          id: "revision-2",
+          confirmed_by: "pharmacist-1",
+          confirmed_at: "2026-01-02T10:00:00+09:00",
+        }),
+      ],
+    });
+
+    expect(screen.getAllByText("訂正前: 腹痛あり")).toHaveLength(2);
+    expect(screen.getAllByText("訂正後: 腹痛と吐き気あり")).toHaveLength(2);
+
+    const unconfirmed = screen.getAllByRole("button", { name: "追記・訂正を確定" });
+    expect(unconfirmed).toHaveLength(1);
+    await user.click(unconfirmed[0]);
+    expect(handlers.onConfirmRevision).toHaveBeenCalledWith("event-1", "revision-1");
+
+    await user.type(screen.getByRole("textbox", { name: "追記・訂正の内容" }), "発熱あり");
+    await user.type(screen.getByRole("textbox", { name: "追記・訂正の理由" }), "聞き取りの追加");
+    await user.click(screen.getByRole("button", { name: "追記・訂正を作成" }));
+    expect(handlers.onCreateRevision).toHaveBeenCalledWith(
+      "event-1",
+      3,
+      "correction",
+      "発熱あり",
+      "聞き取りの追加",
+    );
+  });
+
+  it("NSIPS差分確認・関連登録・店舗間引継ぎを呼び出す", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      events: [baseEvent({ reopen_pending: true, nsips_receipt_version: 1 })],
+    });
+
+    const detail = screen.getByRole("region", { name: "NSIPS差分確認と再完了" });
+    await user.clear(within(detail).getByRole("textbox", { name: "確認するNSIPS受信版" }));
+    await user.type(within(detail).getByRole("textbox", { name: "確認するNSIPS受信版" }), "2");
+    await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
+    expect(handlers.onRecordNsipsChange).toHaveBeenCalledWith("event-1", 2, 3);
+    await user.click(screen.getByRole("button", { name: "差分確認で再完了" }));
+    expect(handlers.onReconfirmNsips).toHaveBeenCalledWith("event-1", 2, 3);
+
+    expect(screen.getByText("event-1 → event-2（related）")).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "関連先イベントID" }), "event-3");
+    await user.click(screen.getByRole("button", { name: "関連を登録" }));
+    expect(handlers.onRegisterLink).toHaveBeenCalledWith("event-1", "event-3");
+
+    await user.type(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" }), "store-b");
+    await user.click(screen.getByRole("button", { name: "引継ぐ" }));
+    expect(handlers.onHandover).toHaveBeenCalledWith("event-1", "store-b");
+  });
+
+  it("操作エラーをアラートで表示する", () => {
+    renderWorkspace({ operationError: "薬歴の版が更新されています。" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("薬歴の版が更新されています。");
+  });
+});

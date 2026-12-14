@@ -1,0 +1,205 @@
+"use client";
+
+import { useAppMutation } from "@/shared/lib/query/useAppMutation";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import {
+  confirmCareEvent,
+  confirmRevision,
+  createCareEvent,
+  createRevision,
+  fetchEventLinks,
+  fetchPatientHistory,
+  fetchRevisions,
+  handoverFollowUp,
+  reconfirmNsipsDifference,
+  recordDraft,
+  recordNsipsChange,
+  registerEventLink,
+} from "./api";
+
+const historyKeys = {
+  all: ["medication-history"] as const,
+  patient: (storeId: string, patientId: string) =>
+    ["medication-history", "patient", storeId, patientId] as const,
+  revisions: (storeId: string, eventId: string) =>
+    ["medication-history", "revisions", storeId, eventId] as const,
+  links: (storeId: string, eventId: string) =>
+    ["medication-history", "links", storeId, eventId] as const,
+};
+
+/** 患者の薬歴を取得する。 */
+export function usePatientHistory(storeId: string, patientId: string, enabled: boolean) {
+  return useAppQuery({
+    queryKey: historyKeys.patient(storeId, patientId),
+    queryFn: ({ signal }) => fetchPatientHistory(storeId, patientId, signal),
+    enabled: enabled && storeId.trim().length > 0 && patientId.trim().length > 0,
+    retry: false,
+  });
+}
+
+/** 追記・訂正履歴を取得する。 */
+export function useRevisions(storeId: string, eventId: string | null) {
+  return useAppQuery({
+    queryKey: historyKeys.revisions(storeId, eventId ?? ""),
+    queryFn: ({ signal }) => fetchRevisions(storeId, eventId ?? "", signal),
+    enabled: eventId !== null && eventId.length > 0,
+    retry: false,
+  });
+}
+
+/** イベントの関連を取得する。 */
+export function useEventLinks(storeId: string, eventId: string | null) {
+  return useAppQuery({
+    queryKey: historyKeys.links(storeId, eventId ?? ""),
+    queryFn: ({ signal }) => fetchEventLinks(storeId, eventId ?? "", signal),
+    enabled: eventId !== null && eventId.length > 0,
+    retry: false,
+  });
+}
+
+/** イベントを作成する。 */
+export function useCreateCareEvent() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      input,
+    }: {
+      storeId: string;
+      input: { patient_id: string; event_type_id: string; occurred_at: string };
+    }) => createCareEvent(storeId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 下書きを記録する。 */
+export function useRecordDraft() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      input,
+    }: {
+      storeId: string;
+      eventId: string;
+      input: { version: number; entries: Record<string, string> };
+    }) => recordDraft(storeId, eventId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** イベントを確定する。 */
+export function useConfirmCareEvent() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      input,
+    }: {
+      storeId: string;
+      eventId: string;
+      input: { version: number; acknowledge_missing?: boolean };
+    }) => confirmCareEvent(storeId, eventId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 追記・訂正を作成する。 */
+export function useCreateRevision() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      input,
+    }: {
+      storeId: string;
+      eventId: string;
+      input: {
+        kind: "addendum" | "correction";
+        entries: Record<string, string>;
+        reason: string;
+        base_version: number;
+      };
+    }) => createRevision(storeId, eventId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 追記・訂正を確定する。 */
+export function useConfirmRevision() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      revisionId,
+    }: {
+      storeId: string;
+      eventId: string;
+      revisionId: string;
+    }) => confirmRevision(storeId, eventId, revisionId),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** NSIPS 再受信を反映する。 */
+export function useRecordNsipsChange() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      input,
+    }: {
+      storeId: string;
+      eventId: string;
+      input: { receipt_version: number; base_version: number };
+    }) => recordNsipsChange(storeId, eventId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 差分確認のみで再完了する。 */
+export function useReconfirmNsipsDifference() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      eventId,
+      input,
+    }: {
+      storeId: string;
+      eventId: string;
+      input: { receipt_version: number; base_version: number };
+    }) => reconfirmNsipsDifference(storeId, eventId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** イベント間に関連を登録する。 */
+export function useRegisterEventLink() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      input,
+    }: {
+      storeId: string;
+      input: {
+        source_event_id: string;
+        target_event_id: string;
+        relation_type: "related" | "follow_up_source";
+      };
+    }) => registerEventLink(storeId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** フォローアップを引き継ぐ。 */
+export function useHandoverFollowUp() {
+  return useAppMutation({
+    mutationFn: ({
+      receivingStoreId,
+      input,
+    }: {
+      receivingStoreId: string;
+      input: { source_event_id: string; event_type_id: string; occurred_at: string };
+    }) => handoverFollowUp(receivingStoreId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}

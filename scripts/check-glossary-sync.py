@@ -12,7 +12,15 @@ from pathlib import Path
 GLOSSARIES = {
     "docs/pharmacy/glossary.md": frozenset({"foundation"}),
     "docs/pharmacy/01-organization/glossary.md": frozenset(
-        {"auth", "corporate", "store", "staff", "tenant_access", "facility_compliance"}
+        {
+            "auth",
+            "corporate",
+            "store",
+            "staff",
+            "tenant_access",
+            "facility_compliance",
+            "medication_history",
+        }
     ),
 }
 STANDARD_MODULES = {
@@ -72,6 +80,26 @@ CLASSIFICATIONS = {
     ("facility_compliance/periodic.py", "MedicalSafetyInspection"): "Entity",
     ("facility_compliance/periodic.py", "MedicalSafetyInspectionItem"): "VO",
     ("facility_compliance/periodic.py", "MedicalSafetyInspectionItemResult"): "VO",
+    ("medication_history/model.py", "CarePatientId"): "Identifier",
+    ("medication_history/model.py", "CareEventId"): "Identifier",
+    ("medication_history/model.py", "NsipsChangePolicy"): "VO",
+    ("medication_history/model.py", "HistoryOrder"): "VO",
+    ("medication_history/model.py", "CheckItem"): "Primitive",
+    ("medication_history/model.py", "EventTypeName"): "Primitive",
+    ("medication_history/model.py", "CareSettings"): "VO",
+    ("medication_history/model.py", "ResolvedCareSettings"): "VO",
+    ("medication_history/model.py", "CustomEventType"): "Entity",
+    ("medication_history/model.py", "ClinicalProfile"): "VO",
+    ("medication_history/model.py", "MedicationDraft"): "VO",
+    ("medication_history/model.py", "CareEvent"): "Entity",
+    ("medication_history/revisions.py", "RevisionKind"): "VO",
+    ("medication_history/revisions.py", "RevisionReason"): "Primitive",
+    ("medication_history/revisions.py", "NsipsReceiptVersion"): "Primitive",
+    ("medication_history/revisions.py", "MedicationRevision"): "Entity",
+    ("medication_history/revisions.py", "NsipsDifferenceConfirmation"): "VO",
+    ("medication_history/revisions.py", "CareEventRelationType"): "VO",
+    ("medication_history/revisions.py", "CareEventLink"): "Entity",
+    ("medication_history/revisions.py", "FollowUpHandover"): "Entity",
     ("facility_compliance/identifiers.py", "PeriodicRegulatoryReportId"): "Identifier",
     ("facility_compliance/identifiers.py", "MedicalSafetyInspectionId"): "Identifier",
     ("staff/relations.py", "StaffRelationLabel"): "Primitive",

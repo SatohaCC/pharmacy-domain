@@ -4,12 +4,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
 from app.domain.foundation.identifiers import EntityId
 from app.domain.foundation.primitives import AwareDatetime, NonEmptyString
 from app.domain.store.identifiers import StoreId
+
+if TYPE_CHECKING:
+    from app.domain.medication_history.revisions import NsipsDifferenceConfirmation
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,10 +160,18 @@ class CareEvent:
     draft: MedicationDraft | None = field(default=None, repr=False)
     confirmed_by: UserId | None = None
     confirmed_at: AwareDatetime | None = None
+    nsips_receipt_version: int | None = None
+    reopen_pending: bool = False
+    nsips_change_visible: bool = False
 
     def _require_pending_version(self, version: int) -> None:
         if self.version != version or self.confirmed_at is not None:
             raise DomainConflictError("薬歴の版が更新済み、または確定済みです。")
+
+    @property
+    def is_completed(self) -> bool:
+        """完了として扱うかどうかを返す。差分確認待ちの再オープンは未完了扱いとする。"""
+        return self.confirmed_at is not None and not self.reopen_pending
 
     def record_draft(self, draft: MedicationDraft, version: int) -> CareEvent:
         self._require_pending_version(version)
@@ -179,3 +191,72 @@ class CareEvent:
                 code="CARE_CHECK_ITEMS_MISSING",
             )
         return replace(self, confirmed_by=actor_id, confirmed_at=at, version=self.version + 1)
+
+    def apply_nsips_change(self, receipt_version: int, version: int) -> CareEvent:
+        """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。
+
+        未確定イベントでは受信版の記録のみ行う。確定済みイベントでは、
+        ``REOPEN`` 方針なら差分確認待ち（未完了扱い）へ戻し、
+        ``KEEP_COMPLETED`` 方針なら完了を維持したまま変更表示を残す。
+        薬剤師の記載・確定情報は上書きしない。版のずれは競合として拒否する。
+        """
+        if not isinstance(receipt_version, bool) and isinstance(receipt_version, int):
+            valid_receipt = receipt_version >= 1
+        else:
+            valid_receipt = False
+        if not valid_receipt:
+            raise DomainValidationError("NSIPS 受信版は1以上で指定してください。")
+        if self.version != version:
+            raise DomainConflictError("薬歴の版が更新済みです。再読込してから反映してください。")
+        if self.nsips_receipt_version is not None and receipt_version <= self.nsips_receipt_version:
+            raise DomainConflictError("NSIPS 受信版は最新の受信版より新しい版を指定してください。")
+        if self.confirmed_at is None:
+            return replace(self, nsips_receipt_version=receipt_version, version=self.version + 1)
+        if self.settings.nsips_change_policy == NsipsChangePolicy.KEEP_COMPLETED:
+            return replace(
+                self,
+                nsips_receipt_version=receipt_version,
+                nsips_change_visible=True,
+                version=self.version + 1,
+            )
+        return replace(
+            self,
+            nsips_receipt_version=receipt_version,
+            reopen_pending=True,
+            version=self.version + 1,
+        )
+
+    def reconfirm_nsips_difference(
+        self, confirmation: NsipsDifferenceConfirmation, version: int
+    ) -> CareEvent:
+        """差分確認による再完了を反映し、未完了扱いを解消する新しいイベントを返す。
+
+        記載修正が不要な場合に、確認対象受信版の差分確認だけで再完了する。
+        記載内容自体は変更しない。対象外の状態・版のずれは拒否する。
+        """
+        if self.confirmed_at is None or not self.reopen_pending:
+            raise DomainConflictError(
+                "差分確認による再完了は未完了へ戻された確定済みイベントでのみ行えます。",
+                code="NSIPS_RECOMPLETE_NOT_PENDING",
+            )
+        if confirmation.event_id != self.id or confirmation.tenant_id != self.tenant_id:
+            raise DomainConflictError(
+                "差分確認の対象イベントが一致しません。",
+                code="NSIPS_RECOMPLETE_EVENT_MISMATCH",
+            )
+        if (
+            confirmation.receipt_version.value != self.nsips_receipt_version
+            or self.nsips_receipt_version is None
+        ):
+            raise DomainConflictError(
+                "確認対象の NSIPS 受信版が更新されています。",
+                code="NSIPS_RECOMPLETE_VERSION_MISMATCH",
+            )
+        if version != self.version:
+            raise DomainConflictError("薬歴の版が更新済みです。再読込してから再完了してください。")
+        if confirmation.base_event_version != self.version:
+            raise DomainConflictError(
+                "差分確認の基準版が薬歴の版と一致しません。",
+                code="NSIPS_RECOMPLETE_CONFLICT",
+            )
+        return replace(self, reopen_pending=False, version=self.version + 1)

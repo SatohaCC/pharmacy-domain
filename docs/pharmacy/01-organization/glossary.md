@@ -209,6 +209,36 @@ sources:
 | 保守代行の許可操作 | `DelegatedSupportOperation` | VO | `tenant_access/value_objects.py` | 保守代行セッションで許可できる操作種別（閲覧・検索・保守）。 | — |
 | 職種名 | `JobTitleName` | Primitive | `tenant_access/value_objects.py` | 法人内の職種名（1〜60 文字・制御文字禁止）。 | value_objects.py 内の分類例外 |
 
+## 薬歴
+
+[テナント・アクセス管理の仕様](tenant-access.md)・[薬歴記載の仕様](../05-pharmaceutical-care/medication-history.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 薬歴患者ID | `CarePatientId` | Identifier | `medication_history/model.py` | 薬歴の対象患者を法人内で参照するための ID。 | — |
+| 薬歴イベントID | `CareEventId` | Identifier | `medication_history/model.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
+| NSIPS変更方針 | `NsipsChangePolicy` | VO | `medication_history/model.py` | 完了後の NSIPS 変更時に未完了へ戻すか完了を維持するかの方針。 | — |
+| 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
+| 記載チェック項目 | `CheckItem` | Primitive | `medication_history/model.py` | イベント種別ごとの記載チェック項目名。 | — |
+| イベント種別名 | `EventTypeName` | Primitive | `medication_history/model.py` | 法人独自イベント種別の表示名。 | — |
+| 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |
+| 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
+| 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
+| 患者臨床プロファイル | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書き（アレルギー・副作用）。 | 閉店・休止店舗の薬歴除外でも参照可能 |
+| 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
+| 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |
+| 追記・訂正ID | `MedicationRevisionId` | Identifier | `medication_history/identifiers.py` | 確定済み薬歴への追記・訂正履歴を一意に識別する ID。 | — |
+| イベント関連ID | `CareEventLinkId` | Identifier | `medication_history/identifiers.py` | イベント間関連を一意に識別する ID。 | — |
+| フォローアップ記録ID | `FollowUpRecordId` | Identifier | `medication_history/identifiers.py` | フォローアップ実施記録を一意に識別する ID。 | — |
+| 追記・訂正種別 | `RevisionKind` | VO | `medication_history/revisions.py` | 確定済み薬歴への追記・訂正の別（追記・訂正）。 | — |
+| 追記・訂正理由 | `RevisionReason` | Primitive | `medication_history/revisions.py` | 追記・訂正を行う理由。訂正の経緯追跡のため必須とする。 | — |
+| NSIPS受信版 | `NsipsReceiptVersion` | Primitive | `medication_history/revisions.py` | 同一受付内での NSIPS 受信順序を表す 1 以上の整数。 | — |
+| 確定済み薬歴の追記・訂正 | `MedicationRevision` | Entity | `medication_history/revisions.py` | 原記載を変更せず追記型履歴として保持する。確定は実施薬剤師本人が行う。 | 確定済み行の物理上書きは禁止 |
+| NSIPS差分確認 | `NsipsDifferenceConfirmation` | VO | `medication_history/revisions.py` | 記載修正が不要な場合の差分確認だけで再完了するための確認記録。 | 記載内容自体は変更しない |
+| イベント関連種別 | `CareEventRelationType` | VO | `medication_history/revisions.py` | イベント間関連の種別（関連・フォローアップ元）。 | — |
+| イベント間関連 | `CareEventLink` | Entity | `medication_history/revisions.py` | 同一テナント・同一患者の範囲で張るイベント間関連。 | 関連で権限は変わらない |
+| フォローアップ引継ぎ | `FollowUpHandover` | Entity | `medication_history/revisions.py` | フォローアップの店舗間引継ぎ。引継ぎ先の実施記録は別イベントとして残す。 | 引継ぎで元薬歴への権限は付与しない |
+
 ## 既存モデルで表す概念と今後の実装
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |

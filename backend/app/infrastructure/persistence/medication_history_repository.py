@@ -8,6 +8,10 @@ from sqlalchemy import Connection, RowMapping, insert, select, update
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.identifiers import (
+    CareEventLinkId,
+    MedicationRevisionId,
+)
 from app.domain.medication_history.model import (
     CareEvent,
     CareEventId,
@@ -22,13 +26,26 @@ from app.domain.medication_history.model import (
     NsipsChangePolicy,
     ResolvedCareSettings,
 )
+from app.domain.medication_history.revisions import (
+    CareEventLink,
+    CareEventRelationType,
+    FollowUpHandover,
+    MedicationRevision,
+    NsipsDifferenceConfirmation,
+    RevisionKind,
+    RevisionReason,
+)
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
+    care_event_links_table,
     care_events_table,
     care_patient_profiles_table,
     care_personal_settings_table,
     care_settings_revisions_table,
+    follow_up_handover_records_table,
+    medication_revision_records_table,
+    nsips_difference_confirmations_table,
 )
 
 
@@ -63,6 +80,45 @@ def _event(row: RowMapping) -> CareEvent:
         confirmed_at=AwareDatetime(datetime.fromisoformat(row.confirmed_at))
         if row.confirmed_at is not None
         else None,
+        nsips_receipt_version=row.nsips_receipt_version,
+        reopen_pending=bool(row.reopen_pending),
+        nsips_change_visible=bool(row.nsips_change_visible),
+    )
+
+
+def _revision(row: RowMapping) -> MedicationRevision:
+    return MedicationRevision(
+        id=MedicationRevisionId(row.id),
+        event_id=CareEventId(row.event_id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        store_id=StoreId(row.store_id),
+        author_id=UserId(row.author_id),
+        kind=RevisionKind(row.kind),
+        reason=RevisionReason(row.reason),
+        before_entries=MappingProxyType(
+            {CheckItem(item): value for item, value in row.before_entries.items()}
+        ),
+        entries=MappingProxyType({CheckItem(item): value for item, value in row.entries.items()}),
+        recorded_at=AwareDatetime(datetime.fromisoformat(row.recorded_at)),
+        base_event_version=row.base_event_version,
+        confirmed_by=UserId(row.confirmed_by) if row.confirmed_by is not None else None,
+        confirmed_at=AwareDatetime(datetime.fromisoformat(row.confirmed_at))
+        if row.confirmed_at is not None
+        else None,
+    )
+
+
+def _link(row: RowMapping) -> CareEventLink:
+    return CareEventLink(
+        id=CareEventLinkId(row.id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        source_event_id=CareEventId(row.source_event_id),
+        target_event_id=CareEventId(row.target_event_id),
+        relation_type=CareEventRelationType(row.relation_type),
+        registered_by=UserId(row.registered_by),
+        registered_at=AwareDatetime(datetime.fromisoformat(row.registered_at)),
     )
 
 
@@ -261,3 +317,172 @@ class SqlAlchemyMedicationHistoryRepository:
                     tenant_id=tenant_id.value, user_id=user_id.value, history_order=order.value
                 )
             )
+
+    def get_event_any_store(self, tenant_id: TenantId, event_id: CareEventId) -> CareEvent | None:
+        """同一テナント内で店舗を問わずイベントを取得する（関連・引継ぎの検証用）。"""
+        table = care_events_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.id == event_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _event(row) if row is not None else None
+
+    def update_event_nsips_state(self, event: CareEvent, expected_version: int) -> None:
+        """NSIPS 反映・差分確認再完了の状態遷移を版ガード付きで保存する（確定済みも対象）。"""
+        table = care_events_table
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.tenant_id == event.tenant_id.value,
+                table.c.id == event.id.value,
+                table.c.version == expected_version,
+            )
+            .values(
+                version=event.version,
+                nsips_receipt_version=event.nsips_receipt_version,
+                reopen_pending=event.reopen_pending,
+                nsips_change_visible=event.nsips_change_visible,
+            )
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("薬歴が更新されています。")
+
+    def add_revision(self, revision: MedicationRevision) -> None:
+        self._connection.execute(
+            insert(medication_revision_records_table).values(
+                id=revision.id.value,
+                tenant_id=revision.tenant_id.value,
+                event_id=revision.event_id.value,
+                patient_id=revision.patient_id.value,
+                store_id=revision.store_id.value,
+                author_id=revision.author_id.value,
+                kind=revision.kind.value,
+                reason=revision.reason.value,
+                before_entries={
+                    item.value: value for item, value in revision.before_entries.items()
+                },
+                entries={item.value: value for item, value in revision.entries.items()},
+                recorded_at=revision.recorded_at.value.isoformat(),
+                base_event_version=revision.base_event_version,
+                confirmed_by=revision.confirmed_by.value if revision.confirmed_by else None,
+                confirmed_at=revision.confirmed_at.value.isoformat()
+                if revision.confirmed_at
+                else None,
+            )
+        )
+
+    def confirm_revision(self, revision: MedicationRevision) -> None:
+        """未確定の追記・訂正履歴を本人確定済みへ遷移させる（確定済み行は更新しない）。"""
+        table = medication_revision_records_table
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.id == revision.id.value,
+                table.c.tenant_id == revision.tenant_id.value,
+                table.c.confirmed_at.is_(None),
+            )
+            .values(
+                confirmed_by=revision.confirmed_by.value if revision.confirmed_by else None,
+                confirmed_at=revision.confirmed_at.value.isoformat()
+                if revision.confirmed_at
+                else None,
+            )
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("追記・訂正履歴が更新されています。")
+
+    def get_revision(
+        self, tenant_id: TenantId, revision_id: MedicationRevisionId
+    ) -> MedicationRevision | None:
+        table = medication_revision_records_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.id == revision_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _revision(row) if row is not None else None
+
+    def list_revisions(
+        self, tenant_id: TenantId, event_id: CareEventId
+    ) -> tuple[MedicationRevision, ...]:
+        table = medication_revision_records_table
+        rows = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.event_id == event_id.value,
+            )
+            .order_by(table.c.recorded_at, table.c.id)
+        ).mappings()
+        return tuple(_revision(row) for row in rows)
+
+    def add_nsips_confirmation(
+        self, record_id: str, confirmation: NsipsDifferenceConfirmation
+    ) -> None:
+        self._connection.execute(
+            insert(nsips_difference_confirmations_table).values(
+                id=record_id,
+                tenant_id=confirmation.tenant_id.value,
+                event_id=confirmation.event_id.value,
+                store_id=confirmation.store_id.value,
+                receipt_version=confirmation.receipt_version.value,
+                confirmed_by=confirmation.confirmed_by.value,
+                confirmed_at=confirmation.confirmed_at.value.isoformat(),
+                base_event_version=confirmation.base_event_version,
+            )
+        )
+
+    def add_event_link(self, link: CareEventLink) -> None:
+        self._connection.execute(
+            insert(care_event_links_table).values(
+                id=link.id.value,
+                tenant_id=link.tenant_id.value,
+                patient_id=link.patient_id.value,
+                source_event_id=link.source_event_id.value,
+                target_event_id=link.target_event_id.value,
+                relation_type=link.relation_type.value,
+                registered_by=link.registered_by.value,
+                registered_at=link.registered_at.value.isoformat(),
+            )
+        )
+
+    def list_event_links(
+        self, tenant_id: TenantId, event_id: CareEventId
+    ) -> tuple[CareEventLink, ...]:
+        table = care_event_links_table
+        rows = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                (table.c.source_event_id == event_id.value)
+                | (table.c.target_event_id == event_id.value),
+            )
+            .order_by(table.c.registered_at, table.c.id)
+        ).mappings()
+        return tuple(_link(row) for row in rows)
+
+    def add_follow_up_handover(self, handover: FollowUpHandover) -> None:
+        self._connection.execute(
+            insert(follow_up_handover_records_table).values(
+                record_id=handover.record_id.value,
+                tenant_id=handover.tenant_id.value,
+                patient_id=handover.patient_id.value,
+                source_event_id=handover.source_event_id.value,
+                source_store_id=handover.source_store_id.value,
+                receiving_store_id=handover.receiving_store_id.value,
+                receiving_event_id=handover.receiving_event_id,
+                implemented_by=handover.implemented_by.value,
+                implemented_at=handover.implemented_at.value.isoformat(),
+            )
+        )

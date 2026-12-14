@@ -72,6 +72,9 @@ class EventView:
     confirmed_by: str | None
     confirmed_at: datetime | None
     draft_on_behalf_of_user_id: str | None = None
+    nsips_receipt_version: int | None = None
+    reopen_pending: bool = False
+    nsips_change_visible: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +87,88 @@ class PatientHistoryView:
 @dataclass(frozen=True, slots=True)
 class PersonalSettingsView:
     history_order: PersonalOrder
+
+
+type RevisionKindInput = Literal["addendum", "correction"]
+type RelationTypeInput = Literal["related", "follow_up_source"]
+
+
+@dataclass(frozen=True, slots=True)
+class RevisionInput:
+    kind: RevisionKindInput
+    entries: dict[str, str] = field(repr=False)
+    reason: str = field(repr=False)
+    base_version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class RevisionView:
+    id: str
+    event_id: str
+    store_id: str
+    author_id: str
+    kind: RevisionKindInput
+    reason: str = field(repr=False)
+    before_entries: dict[str, str] = field(repr=False)
+    entries: dict[str, str] = field(repr=False)
+    recorded_at: datetime
+    base_event_version: int = 1
+    confirmed_by: str | None = None
+    confirmed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsChangeInput:
+    receipt_version: int
+    base_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsRecompleteInput:
+    receipt_version: int
+    base_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsStateView:
+    receipt_version: int | None
+    reopen_pending: bool
+    change_visible: bool
+    version: int
+
+
+@dataclass(frozen=True, slots=True)
+class EventLinkInput:
+    source_event_id: str
+    target_event_id: str
+    relation_type: RelationTypeInput
+
+
+@dataclass(frozen=True, slots=True)
+class EventLinkView:
+    id: str
+    source_event_id: str
+    target_event_id: str
+    relation_type: RelationTypeInput
+    registered_by: str
+    registered_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class FollowUpHandoverInput:
+    source_event_id: str
+    receiving_store_id: str
+    event_type_id: str
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class FollowUpHandoverView:
+    record_id: str
+    source_event_id: str
+    source_store_id: str
+    receiving_store_id: str
+    receiving_event_id: str
 
 
 class MedicationHistoryPort(Protocol):
@@ -117,3 +202,40 @@ class MedicationHistoryPort(Protocol):
     def set_personal(
         self, actor_id: str, tenant_id: str, order: PersonalOrder
     ) -> PersonalSettingsView: ...
+
+    def create_revision(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: RevisionInput
+    ) -> RevisionView: ...
+    def confirm_revision(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str, revision_id: str
+    ) -> RevisionView: ...
+    def list_revisions(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str
+    ) -> tuple[RevisionView, ...]: ...
+
+    def record_nsips_change(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: NsipsChangeInput
+    ) -> NsipsStateView: ...
+    def reconfirm_nsips_difference(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        event_id: str,
+        data: NsipsRecompleteInput,
+    ) -> NsipsStateView: ...
+
+    def register_event_link(
+        self, actor_id: str, tenant_id: str, store_id: str, data: EventLinkInput
+    ) -> EventLinkView: ...
+    def list_event_links(
+        self, actor_id: str, tenant_id: str, store_id: str, event_id: str
+    ) -> tuple[EventLinkView, ...]: ...
+
+    def handover_follow_up(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        receiving_store_id: str,
+        data: FollowUpHandoverInput,
+    ) -> FollowUpHandoverView: ...
