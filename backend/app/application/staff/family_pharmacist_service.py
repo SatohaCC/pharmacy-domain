@@ -139,21 +139,37 @@ def _assigned_days(
     from_on: date | None,
     as_of: date,
 ) -> int:
-    """指定店舗の配属期間から集計対象の日数を数える。"""
-    total = 0
+    """指定店舗の配属期間から集計対象の日数を数える。
+
+    配属期間は半開区間 `[valid_from, valid_to)` として扱い、終了日は含めない。
+    重複する配属区間はマージしてから日数を集計する。
+    """
+    intervals: list[tuple[date, date]] = []
     for relation, _ in uow.relations.latest(staff.id, None):
         if relation.cancelled or relation.store_id != store_id:
             continue
         period_start = relation.period.valid_from
-        period_end = relation.period.valid_to or as_of
+        period_end = (
+            relation.period.valid_to - timedelta(days=1)
+            if relation.period.valid_to is not None
+            else as_of
+        )
         if until_before is not None:
             period_end = min(period_end, until_before)
         if from_on is not None:
             period_start = max(period_start, from_on)
         if period_end > as_of:
             period_end = as_of
-        total += _inclusive_days(period_start, period_end)
-    return total
+        if period_end >= period_start:
+            intervals.append((period_start, period_end))
+    intervals.sort()
+    merged: list[tuple[date, date]] = []
+    for start, end in intervals:
+        if merged and start <= merged[-1][1] + timedelta(days=1):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return sum(_inclusive_days(start, end) for start, end in merged)
 
 
 def _effective_tenure_days(
@@ -192,21 +208,21 @@ def _effective_tenure_days(
             from_on=None,
             as_of=as_of,
         )
-        assessed = assess_store_tenure((pending,), store_id, pre_days, 0)
+        # 基準日より後の復職予定は復職扱いにせず、未復職として投影する。
+        projected = replace(pending, return_date=None, return_store_id=None)
+        assessed = assess_store_tenure((projected,), store_id, pre_days, 0)
         return assessed.combined_days, assessed.basis
     last = records[-1]
     if not last.carries_over_tenure_to(store_id):
-        post_days = (
-            _assigned_days(
-                uow,
-                staff,
-                store_id,
-                until_before=None,
-                from_on=last.return_date,
-                as_of=as_of,
-            )
-            if last.return_store_id == store_id
-            else 0
+        # 別店舗へ復職した後に対象店舗へ移ってきた場合も、復職日以降の
+        # 対象店舗での配属日数を復職後の在籍期間として集計する。
+        post_days = _assigned_days(
+            uow,
+            staff,
+            store_id,
+            until_before=None,
+            from_on=last.return_date,
+            as_of=as_of,
         )
         assessed = assess_store_tenure((last,), store_id, 0, post_days)
         return assessed.combined_days, assessed.basis
@@ -312,6 +328,58 @@ class StaffFamilyPharmacistService:
         self._clock = clock
         self._ids = ids
 
+    def _administered_store_ids(
+        self,
+        uow: StaffFamilyPharmacistUnitOfWork,
+        parsed_tenant: TenantId,
+        tenant_actor_id: UserId,
+        staff: Staff,
+        now: AwareDatetime,
+    ) -> set[StoreId]:
+        """操作者が店舗管理者として担当する店舗の集合を返す（利用停止時は拒否する）。"""
+        actor_staff = uow.staff.get_by_user(CorporationId(parsed_tenant.value), tenant_actor_id)
+        if actor_staff is None:
+            return set()
+        if not actor_staff.active:
+            raise ApplicationAuthorizationError("利用停止中のアカウントでは操作できません。")
+        today = now.value.astimezone(JAPAN_TIME).date()
+        assigned = _assigned_store_ids_today(uow, staff, today)
+        return {
+            store_id
+            for store_id in assigned
+            if uow.tenant_access.get_active_store_admin(parsed_tenant, tenant_actor_id, store_id)
+            is not None
+        }
+
+    def _tenant_read_scope(
+        self,
+        uow: StaffFamilyPharmacistUnitOfWork,
+        tenant_id: str,
+        actor_id: str,
+        staff: Staff,
+        now: AwareDatetime,
+        *,
+        include_viewer: bool = True,
+    ) -> tuple[bool, set[StoreId]]:
+        """スコープを返す（法人管理者は無制限、店舗管理者は担当店舗のみ）。
+
+        参照時は法人一般者も無制限とする。確定など書込時は閲覧者を無制限にせず、
+        店舗管理者としての担当店舗判定へ落とす。
+        """
+        parsed_tenant = TenantId.parse(tenant_id)
+        scope = AuthScope.tenant(parsed_tenant)
+        tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
+        if tenant_actor is None:
+            return False, set()
+        roles = {
+            role.role
+            for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
+            if role.scope == scope
+        }
+        if RoleName.TENANT_ADMIN in roles or (include_viewer and RoleName.TENANT_VIEWER in roles):
+            return True, set()
+        return False, self._administered_store_ids(uow, parsed_tenant, tenant_actor.id, staff, now)
+
     @contextmanager
     def _authorized(
         self,
@@ -369,27 +437,16 @@ class StaffFamilyPharmacistService:
                         )
                     yield uow, staff, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
-                actor_staff = uow.staff.get_by_user(CorporationId(tenant_id), tenant_actor.id)
-                if actor_staff is not None:
-                    today = now.value.astimezone(JAPAN_TIME).date()
-                    assigned = _assigned_store_ids_today(uow, staff, today)
-                    administered = {
-                        store_id
-                        for store_id in assigned
-                        if uow.tenant_access.get_active_store_admin(
-                            parsed_tenant, tenant_actor.id, store_id
+                administered = self._administered_store_ids(
+                    uow, parsed_tenant, tenant_actor.id, staff, now
+                )
+                if administered:
+                    if target_store_id is not None and target_store_id not in administered:
+                        raise ApplicationAuthorizationError(
+                            "担当外の店舗スタッフは評価・確定できません。"
                         )
-                        is not None
-                    }
-                    if administered:
-                        if allow_write and (
-                            target_store_id is not None and target_store_id not in administered
-                        ):
-                            raise ApplicationAuthorizationError(
-                                "担当外の店舗スタッフは評価・確定できません。"
-                            )
-                        yield uow, staff, now, AuditMetadata(recorded_by=tenant_actor.id.value)
-                        return
+                    yield uow, staff, now, AuditMetadata(recorded_by=tenant_actor.id.value)
+                    return
                 raise ApplicationAuthorizationError(
                     "対象スタッフの要件評価を操作する権限がありません。"
                 )
@@ -511,7 +568,10 @@ class StaffFamilyPharmacistService:
         data: FamilyPharmacistAssessInput,
     ) -> FamilyPharmacistAssessmentView:
         """要件を自動評価し、本人・店舗・未確認根拠を分けて保存する。"""
-        store = StoreId.parse(data.store_id)
+        try:
+            store = StoreId.parse(data.store_id)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
         with self._authorized(
             actor_id,
             tenant_id,
@@ -564,31 +624,27 @@ class StaffFamilyPharmacistService:
         assessment_id: str,
     ) -> FamilyPharmacistAssessmentView:
         """不足・未確認根拠がなければ評価を確定する。残存時は422で拒否する。"""
-        parsed_id = FamilyPharmacistAssessmentId.parse(assessment_id)
-        with self._authorized(
-            actor_id,
-            tenant_id,
-            staff_id,
-            allow_viewer=True,
-            allow_write=False,
-            target_store_id=None,
-            as_vendor=False,
-        ) as (uow, staff, _, _):
-            stored = uow.family_pharmacist_assessments.get(parsed_id)
-            if stored is None or stored.staff_id != staff.id.value:
-                raise ApplicationNotFoundError("要件評価が見つかりません。")
-            target_store = StoreId.parse(stored.store_id)
+        try:
+            parsed_id = FamilyPharmacistAssessmentId.parse(assessment_id)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+        # 1トランザクションで読み込みと確定を行い、存在と権限範囲を分離できないようにする。
         with self._authorized(
             actor_id,
             tenant_id,
             staff_id,
             allow_viewer=False,
             allow_write=True,
-            target_store_id=target_store,
+            target_store_id=None,
             as_vendor=False,
         ) as (uow, staff, now, audit):
             stored = uow.family_pharmacist_assessments.get(parsed_id)
             if stored is None or stored.staff_id != staff.id.value:
+                raise ApplicationNotFoundError("要件評価が見つかりません。")
+            unrestricted, administered = self._tenant_read_scope(
+                uow, tenant_id, actor_id, staff, now, include_viewer=False
+            )
+            if not unrestricted and StoreId.parse(stored.store_id) not in administered:
                 raise ApplicationNotFoundError("要件評価が見つかりません。")
             _require_tenant_store(uow, staff, StoreId.parse(stored.store_id))
             _restore_assessment(stored).finalize()
@@ -621,12 +677,17 @@ class StaffFamilyPharmacistService:
             allow_write=False,
             target_store_id=None,
             as_vendor=False,
-        ) as (uow, staff, _, _):
+        ) as (uow, staff, now, _):
             stored = uow.family_pharmacist_assessments.get(
                 FamilyPharmacistAssessmentId.parse(assessment_id)
             )
             if stored is None or stored.staff_id != staff.id.value:
                 raise ApplicationNotFoundError("要件評価が見つかりません。")
+            unrestricted, administered = self._tenant_read_scope(
+                uow, tenant_id, actor_id, staff, now
+            )
+            if not unrestricted and StoreId.parse(stored.store_id) not in administered:
+                raise ApplicationAuthorizationError("担当外の店舗の要件評価は参照できません。")
             return _view(stored)
 
     def list_assessments(
@@ -644,9 +705,16 @@ class StaffFamilyPharmacistService:
             allow_write=False,
             target_store_id=None,
             as_vendor=False,
-        ) as (uow, staff, _, _):
+        ) as (uow, staff, now, _):
             rows = uow.family_pharmacist_assessments.latest_for_staff(staff.id, None)
-            return tuple(_view(item) for item in rows)
+            unrestricted, administered = self._tenant_read_scope(
+                uow, tenant_id, actor_id, staff, now
+            )
+            if unrestricted:
+                return tuple(_view(item) for item in rows)
+            return tuple(
+                _view(item) for item in rows if StoreId.parse(item.store_id) in administered
+            )
 
     def list_vendor_assessments(
         self,

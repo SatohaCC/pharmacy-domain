@@ -404,3 +404,143 @@ def test_store_tenant_boundary_and_multiple_leave_tenure(tmp_path: Path) -> None
         assert pending_tenure.json()["carried_over"] is False
         assert pending_tenure.json()["post_return_days"] == 0
         assert pending_tenure.json()["combined_days"] == 0
+
+
+def _assign_period(
+    client: TestClient, staff_id: str, store_id: str, valid_from: str, valid_to: str | None
+) -> None:
+    """期間を指定してスタッフを店舗へ配属する。"""
+    body: dict[str, object] = {
+        "kind": "assignment",
+        "store_id": store_id,
+        "category": "regular",
+        "valid_from": valid_from,
+    }
+    if valid_to is not None:
+        body["valid_to"] = valid_to
+    response = client.post(
+        f"/api/tenant/staff/{staff_id}/relations",
+        json=body,
+        headers=_HEADERS,
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_adjacent_assignment_periods_do_not_double_count(tmp_path: Path) -> None:
+    """AC-01 / TC-01: 半開区間の配属期間が境界日を二重に数えないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        staff = _register_staff(client, "staff-adjacent")
+        # [2025-01-01, 2025-01-11) の10日と [2025-01-11, ...) の期間が接する配属。
+        _assign_period(client, staff["id"], store_a, "2025-01-01", "2025-01-11")
+        _assign_period(client, staff["id"], store_a, "2025-01-11", None)
+
+        leave = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave",
+            json={
+                "category": "childcare",
+                "store_id": store_a,
+                "start_date": "2025-01-21",
+            },
+            headers=_HEADERS,
+        )
+        assert leave.status_code == 201, leave.text
+        returned = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave/{leave.json()['id']}/return",
+            json={"return_date": "2025-02-01", "return_store_id": store_a},
+            headers=_HEADERS,
+        )
+        assert returned.status_code == 200, returned.text
+
+        tenure = client.get(
+            f"/api/tenant/staff/{staff['id']}/leave/tenure-basis",
+            params={"store_id": store_a, "as_of": "2025-02-01"},
+        )
+        assert tenure.status_code == 200, tenure.text
+        # 休業前は 1/1〜1/10 の10日と 1/11〜1/20 の10日で合計20日（二重計上なし）。
+        assert tenure.json()["pre_leave_days"] == 20
+        assert tenure.json()["carried_over"] is True
+
+
+def test_future_return_is_not_treated_as_returned(tmp_path: Path) -> None:
+    """AC-02 / TC-02: 基準日より後の復職予定は復職扱いにならないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        staff = _register_staff(client, "staff-future-return")
+        _assign(client, staff["id"], store_a)
+
+        leave = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave",
+            json={
+                "category": "childcare",
+                "store_id": store_a,
+                "start_date": "2025-04-01",
+            },
+            headers=_HEADERS,
+        )
+        assert leave.status_code == 201, leave.text
+        returned = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave/{leave.json()['id']}/return",
+            json={"return_date": "2025-12-01", "return_store_id": store_a},
+            headers=_HEADERS,
+        )
+        assert returned.status_code == 200, returned.text
+
+        tenure = client.get(
+            f"/api/tenant/staff/{staff['id']}/leave/tenure-basis",
+            params={"store_id": store_a, "as_of": "2025-06-01"},
+        )
+        assert tenure.status_code == 200, tenure.text
+        assert tenure.json()["carried_over"] is False
+        assert tenure.json()["combined_days"] == 0
+
+
+def test_other_store_return_then_transfer_counts_post_return_days(tmp_path: Path) -> None:
+    """AC-03 / TC-03: 別店舗復職後に移ってきた場合、復職日以降の対象店舗配属を数えること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        staff = _register_staff(client, "staff-transfer")
+        _assign(client, staff["id"], store_a)
+
+        leave = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave",
+            json={
+                "category": "childcare",
+                "store_id": store_a,
+                "start_date": "2025-04-01",
+                "end_date": "2025-09-30",
+            },
+            headers=_HEADERS,
+        )
+        assert leave.status_code == 201, leave.text
+        returned = client.post(
+            f"/api/tenant/staff/{staff['id']}/leave/{leave.json()['id']}/return",
+            json={"return_date": "2025-10-01", "return_store_id": store_b},
+            headers=_HEADERS,
+        )
+        assert returned.status_code == 200, returned.text
+
+        tenure = client.get(
+            f"/api/tenant/staff/{staff['id']}/leave/tenure-basis",
+            params={"store_id": store_a, "as_of": "2026-01-01"},
+        )
+        assert tenure.status_code == 200, tenure.text
+        assert tenure.json()["carried_over"] is False
+        # 2025-10-01 〜 2026-01-01 の93日間（両端を含む）。
+        assert tenure.json()["post_return_days"] == 93
+        assert tenure.json()["combined_days"] == 93

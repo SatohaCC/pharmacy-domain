@@ -376,3 +376,111 @@ def test_family_pharmacist_assess_finalize_and_authorization(tmp_path: Path) -> 
             )
             assert vendor_got.status_code == 200, vendor_got.text
             assert vendor_got.json()["finalized"] is True
+
+
+def test_store_admin_read_scope_and_inactive_actor(tmp_path: Path) -> None:
+    """AC-04 / TC-04: 店舗管理者の参照は担当店舗に限られ、利用停止スタッフは操作できないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        staff1 = _register_staff(client, "staff-1")
+        mgr = _register_staff(client, "mgr-a", managed_store_ids=[store_a])
+        _register_staff(client, "mgr-b", managed_store_ids=[store_b])
+        _assign(client, staff1["id"], store_a)
+        _assign(client, staff1["id"], store_b)
+        _assign(client, mgr["id"], store_a)
+
+        assessed = _assess(client, staff1["id"], store_a, _AS_OF)
+        assessed_b = _assess(client, staff1["id"], store_b, _AS_OF)
+
+        # 担当外店舗の店舗管理者は詳細参照が403、一覧からも担当外店舗の評価が除外される。
+        _login(client, "corp-a", "mgr-b")
+        denied_get = client.get(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/{assessed['id']}"
+        )
+        assert denied_get.status_code == 403, denied_get.text
+        listed = client.get(f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments")
+        assert listed.status_code == 200, listed.text
+        assert [item["store_id"] for item in listed.json()] == [store_b]
+        assert listed.json()[0]["id"] == assessed_b["id"]
+
+        # 閲覧ロールと店舗管理資格を併せ持つ利用者も、担当外店舗の評価は確定できない。
+        # 登録時の同時指定は拒否されるため、閲覧ロールを後から直接付与して再現する。
+        from sqlalchemy import text as _text
+
+        grant_engine = create_app_engine(str(tmp_path / "staff-family-pharmacist.db"))
+        try:
+            with grant_engine.begin() as conn:
+                mgr_b_user_id = conn.execute(
+                    _text("SELECT id FROM auth_users WHERE login_id = 'mgr-b'")
+                ).scalar_one()
+                conn.execute(
+                    _text(
+                        "INSERT INTO auth_role_assignments "
+                        "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) "
+                        "VALUES ('role-dual-b-viewer', :user_id, 'tenant_viewer', 'tenant', "
+                        "'corp-a', '2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00')"
+                    ),
+                    {"user_id": mgr_b_user_id},
+                )
+        finally:
+            grant_engine.dispose()
+        denied_finalize = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/"
+            f"store-admin/{assessed['id']}/finalize",
+            headers=_HEADERS,
+        )
+        assert denied_finalize.status_code == 404, denied_finalize.text
+
+        # 担当店舗の店舗管理者は参照できる。
+        _login(client, "corp-a", "mgr-a")
+        allowed_get = client.get(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/{assessed['id']}"
+        )
+        assert allowed_get.status_code == 200, allowed_get.text
+
+        # 利用停止（スタッフ無効化）された店舗管理者は、既存セッションでも評価できない。
+        with ExitStack() as stack:
+            mgr_client = stack.enter_context(TestClient(app))
+            _login(mgr_client, "corp-a", "mgr-a")
+            _login(client, "corp-a", "admin")
+            deactivated = client.post(
+                f"/api/tenant/staff/{mgr['id']}/deactivate",
+                headers=_HEADERS,
+            )
+            assert deactivated.status_code == 200, deactivated.text
+            denied_assess = mgr_client.post(
+                f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments",
+                json={"store_id": store_a, "as_of": _AS_OF},
+                headers=_HEADERS,
+            )
+            # 利用停止は認証層で401により遮断される（サービス層の403判定も防御として併存する）。
+            assert denied_assess.status_code == 401, denied_assess.text
+
+
+def test_invalid_identifier_formats_return_422(tmp_path: Path) -> None:
+    """AC-05 / TC-05: 不正形式の店舗ID・評価IDが500でなく422になること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        _login(client, "corp-a", "admin")
+        staff1 = _register_staff(client, "staff-1")
+
+        bad_store = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments",
+            json={"store_id": "不正な店舗ID!", "as_of": _AS_OF},
+            headers=_HEADERS,
+        )
+        assert bad_store.status_code == 422, bad_store.text
+
+        bad_assessment = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/"
+            "不正な評価ID!/finalize",
+            headers=_HEADERS,
+        )
+        assert bad_assessment.status_code == 422, bad_assessment.text
