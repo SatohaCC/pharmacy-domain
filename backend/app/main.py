@@ -52,6 +52,9 @@ from app.application.store.location_commands import StoreLocationCommandService
 from app.application.store.location_queries import StoreLocationQueryService
 from app.application.store.operation_commands import StoreOperationCommandService
 from app.application.store.operation_queries import StoreOperationQueryService
+from app.application.store.pharmacy_recognition_service import (
+    PharmacyRecognitionService,
+)
 from app.application.store.public_program_designation_service import (
     PublicProgramDesignationService,
 )
@@ -99,6 +102,10 @@ from app.infrastructure.persistence.insurance_designation_repository import (
 from app.infrastructure.persistence.periodic_report_repository import (
     SqlAlchemyPeriodicReportQueryGateway,
     SqlAlchemyPeriodicReportUnitOfWorkFactory,
+)
+from app.infrastructure.persistence.pharmacy_recognition_repository import (
+    SqlAlchemyPharmacyRecognitionQueryGateway,
+    SqlAlchemyPharmacyRecognitionUnitOfWorkFactory,
 )
 from app.infrastructure.persistence.public_program_designation_repository import (
     SqlAlchemyPublicProgramDesignationQueryGateway,
@@ -165,6 +172,12 @@ from app.presentation.routes.medication_history import router as medication_hist
 from app.presentation.routes.periodic_reports import router as periodic_reports_router
 from app.presentation.routes.periodic_reports import (
     vendor_router as vendor_periodic_reports_router,
+)
+from app.presentation.routes.pharmacy_recognitions import (
+    router as pharmacy_recognitions_router,
+)
+from app.presentation.routes.pharmacy_recognitions import (
+    vendor_router as vendor_pharmacy_recognitions_router,
 )
 from app.presentation.routes.public_program_designations import (
     router as public_program_designations_router,
@@ -359,6 +372,13 @@ def create_app(
             application.state.public_program_designation_service = PublicProgramDesignationService(
                 uow_factory=SqlAlchemyPublicProgramDesignationUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPublicProgramDesignationQueryGateway(engine),
+                store_queries=SqlAlchemyStoreQueryGateway(engine),
+                clock=clock,
+                id_generator=id_generator,
+            )
+            application.state.pharmacy_recognition_service = PharmacyRecognitionService(
+                uow_factory=SqlAlchemyPharmacyRecognitionUnitOfWorkFactory(engine),
+                queries=SqlAlchemyPharmacyRecognitionQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
                 clock=clock,
                 id_generator=id_generator,
@@ -559,6 +579,8 @@ def create_app(
     application.include_router(vendor_pharmacist_notices_router)
     application.include_router(public_program_designations_router)
     application.include_router(vendor_public_program_designations_router)
+    application.include_router(pharmacy_recognitions_router)
+    application.include_router(vendor_pharmacy_recognitions_router)
     application.include_router(stores_router)
     application.include_router(store_operations_router)
     application.include_router(facility_licenses_router)

@@ -8,6 +8,7 @@ from app.domain.foundation.primitives import FiniteFloatPrimitive, NonEmptyStrin
 
 _MAX_PUBLIC_PROGRAM_NUMBER_LENGTH = 100
 _MAX_PUBLIC_PROGRAM_AUTHORITY_LENGTH = 200
+_MAX_PHARMACY_RECOGNITION_AUTHORITY_LENGTH = 200
 _MAX_STORE_NAME_LENGTH = 120
 _MAX_STORE_ADDRESS_LENGTH = 500
 _MAX_STORE_SECTION_LENGTH = 200
@@ -142,6 +143,20 @@ class PublicProgramAuthority(NonEmptyString):
             max_length=_MAX_PUBLIC_PROGRAM_AUTHORITY_LENGTH,
             field="authority",
             label="根拠機関",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PharmacyRecognitionAuthority(NonEmptyString):
+    """薬局認定を行った認定機関名を表す不変 Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MAX_PHARMACY_RECOGNITION_AUTHORITY_LENGTH,
+            field="authority",
+            label="認定機関",
         )
 
 

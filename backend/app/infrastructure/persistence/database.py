@@ -74,6 +74,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "medical_safety_inspections",
         "pharmacist_regulatory_notice_revisions",
         "public_program_designation_revisions",
+        "pharmacy_recognition_revisions",
         "care_settings_revisions",
         "nsips_difference_confirmations",
         "care_event_links",
@@ -1468,6 +1469,36 @@ public_program_designation_revisions_table = Table(
         "idx_public_program_designation_store_revision",
         "store_id",
         "designation_id",
+        "recorded_at",
+    ),
+)
+
+
+pharmacy_recognition_revisions_table = Table(
+    "pharmacy_recognition_revisions",
+    metadata,
+    Column("recognition_id", Text, primary_key=True, nullable=False),
+    Column("recorded_at", Text, primary_key=True, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("corporation_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("authority", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("predecessor_id", Text, nullable=True),
+    Column("evidence", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=True),
+    CheckConstraint(
+        "kind IN ('regional_partnership', 'specialized_medical_partnership', "
+        "'health_promotion_support', 'other')"
+    ),
+    CheckConstraint("status IN ('application_pending', 'confirmed', 'revoked')"),
+    CheckConstraint("valid_to IS NULL OR valid_from < valid_to"),
+    Index(
+        "idx_pharmacy_recognition_store_revision",
+        "store_id",
+        "recognition_id",
         "recorded_at",
     ),
 )

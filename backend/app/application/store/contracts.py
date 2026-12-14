@@ -906,3 +906,135 @@ class PublicProgramDesignationQueryPort(Protocol):
         scope_type: str,
         tenant_id: str | None,
     ) -> PublicProgramDesignationItem: ...
+
+
+type PharmacyRecognitionKindValue = Literal[
+    "regional_partnership",
+    "specialized_medical_partnership",
+    "health_promotion_support",
+    "other",
+]
+
+type PharmacyRecognitionStatusValue = Literal[
+    "application_pending",
+    "confirmed",
+    "revoked",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterPharmacyRecognitionInput:
+    """登録する薬局認定の情報。申請中（application_pending）で登録し、確認後に有効となる。"""
+
+    kind: PharmacyRecognitionKindValue
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    status: PharmacyRecognitionStatusValue
+    predecessor_id: str | None
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class UpdatePharmacyRecognitionInput:
+    """薬局認定の改訂情報。認定区分は変更しない。根拠（認定機関・資料）が必須である。"""
+
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    status: PharmacyRecognitionStatusValue
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmPharmacyRecognitionInput:
+    """更新申請中（application_pending）の薬局認定を認定確認済みへ確定する情報。"""
+
+    authority: str | None
+    valid_from: date | None
+    valid_to: date | None
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class PharmacyRecognitionItem:
+    """記録時点で復元された薬局認定。申請中と認定確認済みを状態で区別する。"""
+
+    id: str
+    store_id: str
+    corporation_id: str
+    kind: PharmacyRecognitionKindValue
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    status: PharmacyRecognitionStatusValue
+    predecessor_id: str | None
+    recorded_at: datetime
+    evidence: str | None
+    recorded_by: str | None
+
+
+class PharmacyRecognitionCommandPort(Protocol):
+    """薬局認定の登録・更新・認定確認の公開契約。"""
+
+    def register_pharmacy_recognition(
+        self,
+        store_id: str,
+        data: RegisterPharmacyRecognitionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacyRecognitionItem: ...
+
+    def update_pharmacy_recognition(
+        self,
+        store_id: str,
+        recognition_id: str,
+        data: UpdatePharmacyRecognitionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacyRecognitionItem: ...
+
+    def confirm_pharmacy_recognition(
+        self,
+        store_id: str,
+        recognition_id: str,
+        data: ConfirmPharmacyRecognitionInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacyRecognitionItem: ...
+
+
+class PharmacyRecognitionQueryPort(Protocol):
+    """薬局認定の照会の公開契約。"""
+
+    def list_pharmacy_recognitions(
+        self,
+        store_id: str,
+        *,
+        as_of: date | None,
+        kind: PharmacyRecognitionKindValue | None,
+        status: PharmacyRecognitionStatusValue | None,
+        recorded_as_of: datetime | None,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> tuple[PharmacyRecognitionItem, ...]: ...
+
+    def get_pharmacy_recognition(
+        self,
+        store_id: str,
+        recognition_id: str,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PharmacyRecognitionItem: ...

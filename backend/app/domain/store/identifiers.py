@@ -13,3 +13,8 @@ class StoreId(EntityId):
 @dataclass(frozen=True, slots=True)
 class PublicProgramDesignationId(EntityId):
     """公費負担医療・労災・介護保険等の指定を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class PharmacyRecognitionId(EntityId):
+    """薬局認定（地域連携薬局等）を一意に識別する ID。"""

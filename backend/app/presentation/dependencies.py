@@ -46,6 +46,8 @@ from app.application.staff.contracts import (
 from app.application.store.contracts import (
     FacilityLicensePort,
     InsuranceDesignationPort,
+    PharmacyRecognitionCommandPort,
+    PharmacyRecognitionQueryPort,
     PublicProgramDesignationCommandPort,
     PublicProgramDesignationQueryPort,
     StoreBrandCommandPort,
@@ -198,6 +200,26 @@ def get_public_program_designation_queries(
     if queries is None:
         raise RuntimeError("PublicProgramDesignationService が初期化されていません。")
     return cast(PublicProgramDesignationQueryPort, queries)
+
+
+def get_pharmacy_recognition_commands(
+    request: Request,
+) -> PharmacyRecognitionCommandPort:
+    """配線済みの薬局認定の更新ポートを取得する。"""
+    commands = getattr(request.app.state, "pharmacy_recognition_service", None)
+    if commands is None:
+        raise RuntimeError("PharmacyRecognitionService が初期化されていません。")
+    return cast(PharmacyRecognitionCommandPort, commands)
+
+
+def get_pharmacy_recognition_queries(
+    request: Request,
+) -> PharmacyRecognitionQueryPort:
+    """配線済みの薬局認定の参照ポートを取得する。"""
+    queries = getattr(request.app.state, "pharmacy_recognition_service", None)
+    if queries is None:
+        raise RuntimeError("PharmacyRecognitionService が初期化されていません。")
+    return cast(PharmacyRecognitionQueryPort, queries)
 
 
 def get_pharmacist_notice_commands(request: Request) -> PharmacistNoticeCommandPort:

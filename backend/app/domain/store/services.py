@@ -7,6 +7,7 @@ from datetime import date
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import (
+    OverlappingPharmacyRecognitionPeriodError,
     OverlappingPublicProgramPeriodError,
     OverlappingStoreBrandPeriodError,
     OverlappingStoreLocationPeriodError,
@@ -14,12 +15,13 @@ from app.domain.store.exceptions import (
 from app.domain.store.history import (
     FacilityLicense,
     InsuranceDesignation,
+    PharmacyRecognition,
     PublicProgramDesignation,
     StoreBrandAssignment,
     StoreLocation,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import FacilityLicenseKind
+from app.domain.store.value_objects import FacilityLicenseKind, PharmacyRecognitionStatus
 
 
 def validate_license_period(new: FacilityLicense, existing: Iterable[FacilityLicense]) -> None:
@@ -104,6 +106,28 @@ def validate_public_program_no_overlap(
             and candidate.period.overlaps(other.period)
         ):
             raise OverlappingPublicProgramPeriodError()
+
+
+def validate_pharmacy_recognition_no_overlap(
+    candidate: PharmacyRecognition, existing: Iterable[PharmacyRecognition]
+) -> None:
+    """同一店舗・同一認定区分の確認済み認定の認定期間が重複しないことを検証する。
+
+    申請中（application_pending）と失効（revoked）は認定として有効でないため、
+    確認済み認定同士の重複判定には含めない。更新申請を先行して記録できる。
+    """
+    if candidate.status is not PharmacyRecognitionStatus.CONFIRMED:
+        return
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if (
+            other.store_id == candidate.store_id
+            and other.kind is candidate.kind
+            and other.status is PharmacyRecognitionStatus.CONFIRMED
+            and candidate.period.overlaps(other.period)
+        ):
+            raise OverlappingPharmacyRecognitionPeriodError()
 
 
 def validate_store_brand_no_overlap(
