@@ -391,6 +391,9 @@ class FacilityStandardService:
                                 key = ref[len("summary:") :]
                                 if summary.value_for(key) is None:
                                     missing.append(f"外部実績 {key} が未確認のため根拠不足")
+                elif any(ref.startswith("summary:") for ref in data.evidence_refs):
+                    # サマリー参照を根拠に含むのにサマリー自体が未指定の場合は充足としない。
+                    missing.append("外部実績サマリーが未確認のため根拠不足")
                 missing.extend(self._missing_verified(uow, tenant_id, data.verified_evidence_ids))
                 snapshots = tuple(
                     EvidenceReferenceSnapshot(source_ref=ref, captured_at=now)
@@ -541,7 +544,9 @@ class FacilityStandardService:
                     applicable_from=data.applicable_from,
                     applicable_to=data.applicable_to,
                 )
-                uow.facility.append_notification(notification, recorded_at=now)
+                uow.facility.append_notification(
+                    notification, recorded_at=now, recorded_by=actor_user_id
+                )
                 self._audit(
                     uow,
                     tenant_id=tenant_id,
@@ -610,7 +615,8 @@ class FacilityStandardService:
                             "適合性評価が充足していないため届出を提出できません。",
                             details={"field": "assessment_id"},
                         )
-                    if snapshots is None and linked is not None:
+                    if snapshots is None and not current.evidence_snapshots and linked is not None:
+                        # 下書きに既存根拠がある場合は、評価側の根拠が空でも上書きしない。
                         snapshots = tuple(
                             EvidenceReferenceSnapshot(source_ref=ref, captured_at=now)
                             for ref in linked.evidence_source_refs()
@@ -652,7 +658,9 @@ class FacilityStandardService:
                     audit_operation = "update"
                 else:  # pragma: no cover - 内部呼び出しのみ
                     raise ApplicationValidationError("不明な届出操作です。")
-                uow.facility.append_notification(updated, recorded_at=now)
+                uow.facility.append_notification(
+                    updated, recorded_at=now, recorded_by=actor_user_id
+                )
                 after_summary: dict[str, object] = {
                     "status": updated.status.value,
                     "operation": operation,
