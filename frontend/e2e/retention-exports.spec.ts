@@ -90,17 +90,19 @@ test("法定保存データ出力を承認・出力・引渡し・受領・復�
     await page.getByLabel("対象店舗ID").fill(storeId);
     await page.getByLabel("保管担当者名").fill("保管担当者");
     await page.getByLabel("保管契約を確認済み").check();
-    await page.getByRole("button", { name: "作成する" }).click();
-    await expect(page.getByText(`対象法人: ${corporationId}`).first()).toBeVisible({
+    const [createResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/vendor/retention-exports") &&
+          response.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "作成する" }).click(),
+    ]);
+    expect(createResponse.status()).toBe(201);
+    exportId = ((await createResponse.json()) as { id: string }).id;
+    await expect(page.getByText(exportId).first()).toBeVisible({
       timeout: 15_000,
     });
-    const listed = await page.request.get("/api/vendor/retention-exports", {
-      params: { corporation_id: corporationId },
-    });
-    expect(listed.status()).toBe(200);
-    const items = (await listed.json()).items as { id: string }[];
-    expect(items.length).toBeGreaterThanOrEqual(1);
-    exportId = items[items.length - 1].id;
     expect(exportId).not.toBe("");
   });
 
