@@ -401,11 +401,9 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.getByRole("textbox", { name: "店舗ID" }).fill(storeA);
     await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
     await page.getByRole("button", { name: "薬歴を検索" }).click();
-    await expect(page.getByRole("button", { name: /処方箋受付/ }).first()).toBeVisible();
-    await page
-      .getByRole("button", { name: /処方箋受付/ })
-      .first()
-      .click();
+    const targetEventButton = page.getByRole("button", { name: /処方箋受付.*確定済み/ }).first();
+    await expect(targetEventButton).toBeVisible();
+    await targetEventButton.click();
     await expect(page.getByText("受信版: 1").first()).toBeVisible();
     await expect(page.getByText(`${firstEvent} → ${secondEvent}（related）`)).toBeVisible();
   });
