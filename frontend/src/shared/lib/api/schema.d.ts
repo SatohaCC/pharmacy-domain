@@ -8928,6 +8928,276 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/stores/{store_id}/public-program-designations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          kind?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterPublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/stores/{store_id}/public-program-designations/{designation_id}": {
+    get: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    patch: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UpdatePublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/stores/{store_id}/public-program-designations/store-admin": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterPublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/stores/{store_id}/public-program-designations/store-admin/{designation_id}": {
+    patch: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UpdatePublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/stores/{store_id}/schedule": {
     get: {
       parameters: {
@@ -11838,6 +12108,183 @@ export interface paths {
       };
     };
   };
+  "/api/vendor/stores/{store_id}/public-program-designations": {
+    get: {
+      parameters: {
+        query: {
+          as_of?: string | null;
+          kind?: string | null;
+          recorded_as_of?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationListResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterPublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/vendor/stores/{store_id}/public-program-designations/{designation_id}": {
+    get: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    patch: {
+      parameters: {
+        path: {
+          designation_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UpdatePublicProgramDesignationRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PublicProgramDesignationResponse"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/vendor/tenant-users": {
     get: {
       parameters: {
@@ -13157,6 +13604,25 @@ export interface components {
       verified_at: string | null;
       verified_by: string | null;
     };
+    PublicProgramDesignationListResponse: {
+      items: Array<components["schemas"]["PublicProgramDesignationResponse"]>;
+      total: number;
+    };
+    PublicProgramDesignationResponse: {
+      authority: string;
+      confirmed: boolean;
+      corporation_id: string;
+      evidence?: string | null;
+      id: string;
+      kind: string;
+      number: string;
+      predecessor_id?: string | null;
+      recorded_at: string;
+      recorded_by?: string | null;
+      store_id: string;
+      valid_from: string;
+      valid_to?: string | null;
+    };
     QualificationRequest: {
       experience_years: number | string;
       identifier: string;
@@ -13218,6 +13684,16 @@ export interface components {
       summary_values?: Array<[string, number | string]>;
       target_period_end: string;
       target_period_start: string;
+    };
+    RegisterPublicProgramDesignationRequest: {
+      authority: string;
+      confirmed?: boolean;
+      evidence?: string | null;
+      kind: string;
+      number: string;
+      predecessor_id?: string | null;
+      valid_from: string;
+      valid_to?: string | null;
     };
     RelationTypeInput: "related" | "follow_up_source";
     RelocateStoreLocation: {
@@ -14030,6 +14506,14 @@ export interface components {
     UpdateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;
       name: string;
+    };
+    UpdatePublicProgramDesignationRequest: {
+      authority: string;
+      confirmed: boolean;
+      evidence?: string | null;
+      number: string;
+      valid_from: string;
+      valid_to?: string | null;
     };
     UpdateVendorUserRequest: {
       roles?: Array<"vendor_admin" | "vendor_member"> | null;

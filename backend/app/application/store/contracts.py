@@ -795,3 +795,114 @@ class InsuranceDesignationPort(Protocol):
     def get_operational_snapshot(
         self, store_id: str, *, as_of: date, recorded_as_of: datetime | None
     ) -> StoreOperationalSnapshot: ...
+
+
+type PublicProgramKindValue = Literal[
+    "public_assistance",
+    "independence_support_mental",
+    "independence_support_rehabilitation",
+    "independence_support_development",
+    "intractable_disease",
+    "tuberculosis",
+    "workers_compensation",
+    "long_term_care",
+    "other",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterPublicProgramDesignationInput:
+    """登録する公費負担医療・労災・介護指定の情報。"""
+
+    kind: PublicProgramKindValue
+    number: str
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    confirmed: bool
+    predecessor_id: str | None
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class UpdatePublicProgramDesignationInput:
+    """公費負担医療・労災・介護指定の改訂情報。制度種別は変更しない。"""
+
+    number: str
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    confirmed: bool
+    evidence: str | None
+    recorded_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class PublicProgramDesignationItem:
+    """指定記録時点で復元された公費負担医療・労災・介護指定。"""
+
+    id: str
+    store_id: str
+    corporation_id: str
+    kind: PublicProgramKindValue
+    number: str
+    authority: str
+    valid_from: date
+    valid_to: date | None
+    confirmed: bool
+    predecessor_id: str | None
+    recorded_at: datetime
+    evidence: str | None
+    recorded_by: str | None
+
+
+class PublicProgramDesignationCommandPort(Protocol):
+    """公費負担医療・労災・介護指定の登録・更新の公開契約。"""
+
+    def register_public_program_designation(
+        self,
+        store_id: str,
+        data: RegisterPublicProgramDesignationInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PublicProgramDesignationItem: ...
+
+    def update_public_program_designation(
+        self,
+        store_id: str,
+        designation_id: str,
+        data: UpdatePublicProgramDesignationInput,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PublicProgramDesignationItem: ...
+
+
+class PublicProgramDesignationQueryPort(Protocol):
+    """公費負担医療・労災・介護指定の照会の公開契約。"""
+
+    def list_public_program_designations(
+        self,
+        store_id: str,
+        *,
+        as_of: date | None,
+        kind: PublicProgramKindValue | None,
+        recorded_as_of: datetime | None,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> tuple[PublicProgramDesignationItem, ...]: ...
+
+    def get_public_program_designation(
+        self,
+        store_id: str,
+        designation_id: str,
+        *,
+        actor_user_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+    ) -> PublicProgramDesignationItem: ...

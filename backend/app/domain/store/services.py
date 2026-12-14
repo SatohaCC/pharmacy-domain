@@ -7,12 +7,14 @@ from datetime import date
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.exceptions import (
+    OverlappingPublicProgramPeriodError,
     OverlappingStoreBrandPeriodError,
     OverlappingStoreLocationPeriodError,
 )
 from app.domain.store.history import (
     FacilityLicense,
     InsuranceDesignation,
+    PublicProgramDesignation,
     StoreBrandAssignment,
     StoreLocation,
 )
@@ -87,6 +89,21 @@ def validate_store_location_no_overlap(
             continue
         if candidate.period.overlaps(other.period):
             raise OverlappingStoreLocationPeriodError()
+
+
+def validate_public_program_no_overlap(
+    candidate: PublicProgramDesignation, existing: Iterable[PublicProgramDesignation]
+) -> None:
+    """同一店舗・同一制度の指定の適用期間が重複しないことを検証する。"""
+    for other in existing:
+        if other.id == candidate.id:
+            continue
+        if (
+            other.store_id == candidate.store_id
+            and other.kind is candidate.kind
+            and candidate.period.overlaps(other.period)
+        ):
+            raise OverlappingPublicProgramPeriodError()
 
 
 def validate_store_brand_no_overlap(

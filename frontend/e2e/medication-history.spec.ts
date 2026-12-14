@@ -398,13 +398,27 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
     await page.goto("/tenant/medication-history");
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeA);
-    await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
+    await page.waitForLoadState("networkidle");
+    const storeInput = page.getByRole("textbox", { name: "店舗ID" });
+    const patientInput = page.getByRole("textbox", { name: "患者ID" });
+    await storeInput.fill(storeA);
+    await patientInput.fill(patientId);
+    await expect(storeInput).toHaveValue(storeA);
+    await expect(patientInput).toHaveValue(patientId);
+    const historyLoaded = page.waitForResponse(
+      (response) =>
+        response
+          .url()
+          .includes(`/api/tenant/medication-history/stores/${storeA}/patient-history`) &&
+        response.request().method() === "POST",
+    );
     await page.getByRole("button", { name: "薬歴を検索" }).click();
+    await historyLoaded;
     const targetEventButton = page.getByRole("button", { name: /処方箋受付.*確定済み/ }).first();
-    await expect(targetEventButton).toBeVisible();
+    await expect(targetEventButton).toBeVisible({ timeout: 15_000 });
     await targetEventButton.click();
-    await expect(page.getByText("受信版: 1").first()).toBeVisible();
+    await expect(targetEventButton).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    await expect(page.getByText("受信版: 1").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(`${firstEvent} → ${secondEvent}（related）`)).toBeVisible();
   });
 });

@@ -11,9 +11,11 @@ from app.domain.store.exceptions import (
     InvalidStoreTransitionError,
     InvalidStoreUpdateError,
 )
-from app.domain.store.identifiers import StoreId
+from app.domain.store.identifiers import PublicProgramDesignationId, StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
+    PublicProgramAuthority,
+    PublicProgramDesignationNumber,
     StoreAddress,
     StoreBrandName,
     StoreBuildingSection,
@@ -21,6 +23,7 @@ from app.domain.store.primitives import (
 from app.domain.store.value_objects import (
     FacilityLicenseKind,
     GeoCoordinates,
+    PublicProgramKind,
     StoreBusinessStatusChanged,
     StoreChangeEvent,
     StoreContact,
@@ -426,3 +429,56 @@ class InsuranceDesignation:
     def is_applicable_on(self, day: date) -> bool:
         """指定日に適用するコードかどうかを返す。"""
         return self.activated_at is not None and self.period.contains(day)
+
+
+@dataclass(frozen=True, slots=True)
+class PublicProgramDesignation:
+    """店舗に対する公費負担医療・労災・介護保険等の指定の改訂を表す。"""
+
+    id: PublicProgramDesignationId
+    store_id: StoreId
+    corporation_id: CorporationId
+    kind: PublicProgramKind
+    number: PublicProgramDesignationNumber
+    authority: PublicProgramAuthority
+    period: EffectiveDateRange
+    confirmed: bool
+    recorded_at: AwareDatetime
+    predecessor_id: PublicProgramDesignationId | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.confirmed) is not bool:
+            raise DomainValidationError(
+                "確認状態は真偽値で指定してください。", details={"field": "confirmed"}
+            )
+        if self.predecessor_id is not None and self.predecessor_id == self.id:
+            raise DomainValidationError(
+                "同じ指定を更新元に指定できません。", details={"field": "predecessor_id"}
+            )
+
+    def is_valid_on(self, as_of: date) -> bool:
+        """対象日が指定の適用期間内かを判定する。"""
+        return self.period.contains(as_of)
+
+    def is_effective_on(self, as_of: date) -> bool:
+        """対象日が確認済みで適用期間内の有効な指定かを判定する。"""
+        return self.confirmed and self.period.contains(as_of)
+
+    def supersede_with(self, successor: PublicProgramDesignation) -> PublicProgramDesignation:
+        """同一店舗・同一制度の後継指定で旧指定の適用を終了する。"""
+        switch_date = successor.period.valid_from
+        if (
+            successor.predecessor_id != self.id
+            or successor.store_id != self.store_id
+            or successor.kind is not self.kind
+            or switch_date <= self.period.valid_from
+        ):
+            raise DomainValidationError(
+                "更新元は同一店舗・同一制度の先行する指定を指定してください。",
+                details={"field": "predecessor_id"},
+            )
+        if not self.period.contains(switch_date):
+            return self
+        return replace(
+            self, period=self.period.close_at(switch_date), recorded_at=successor.recorded_at
+        )

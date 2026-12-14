@@ -8,3 +8,8 @@ from app.domain.foundation.identifiers import EntityId
 @dataclass(frozen=True, slots=True)
 class StoreId(EntityId):
     """薬局店舗を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class PublicProgramDesignationId(EntityId):
+    """公費負担医療・労災・介護保険等の指定を一意に識別する ID。"""

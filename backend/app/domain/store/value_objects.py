@@ -340,6 +340,20 @@ class FacilityLicenseKind(StrEnum):
     OTHER = "other"
 
 
+class PublicProgramKind(StrEnum):
+    """公費負担医療・労災・介護保険の指定制度の種別。"""
+
+    PUBLIC_ASSISTANCE = "public_assistance"
+    INDEPENDENCE_SUPPORT_MENTAL = "independence_support_mental"
+    INDEPENDENCE_SUPPORT_REHABILITATION = "independence_support_rehabilitation"
+    INDEPENDENCE_SUPPORT_DEVELOPMENT = "independence_support_development"
+    INTRACTABLE_DISEASE = "intractable_disease"
+    TUBERCULOSIS = "tuberculosis"
+    WORKERS_COMPENSATION = "workers_compensation"
+    LONG_TERM_CARE = "long_term_care"
+    OTHER = "other"
+
+
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 
 type DayExceptionKind = Literal["special_opening", "temporary_closure", "holiday"]
