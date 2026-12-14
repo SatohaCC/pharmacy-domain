@@ -139,7 +139,9 @@ test("データ承継を実行し、重複コピーと遡及修正を拒否す�
     await page.getByLabel("照会対象の承継ID").fill(successionId);
     await page.getByLabel("記録日").fill("2026-03-31");
     await page.getByRole("button", { name: "遡及可否を照会する" }).click();
-    await expect(page.getByRole("alert")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("alert").filter({ hasText: /移行|遡及|修正|拒否/ })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByText("承認済み参照範囲の移行日: 2026-04-01")).toBeVisible({
       timeout: 15_000,
     });
