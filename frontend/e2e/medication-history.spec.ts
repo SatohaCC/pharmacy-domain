@@ -398,8 +398,13 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
     await page.goto("/tenant/medication-history");
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeA);
-    await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
+    await page.waitForLoadState("networkidle");
+    const storeInput = page.getByRole("textbox", { name: "店舗ID" });
+    const patientInput = page.getByRole("textbox", { name: "患者ID" });
+    await storeInput.fill(storeA);
+    await patientInput.fill(patientId);
+    await expect(storeInput).toHaveValue(storeA);
+    await expect(patientInput).toHaveValue(patientId);
     const historyLoaded = page.waitForResponse(
       (response) =>
         response.url().includes(`/api/tenant/medication-history/stores/${storeA}/patients/`) &&
