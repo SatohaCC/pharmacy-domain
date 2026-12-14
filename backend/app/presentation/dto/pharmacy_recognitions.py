@@ -21,7 +21,11 @@ class RegisterPharmacyRecognitionRequest(BaseModel):
     valid_to: date | None = Field(default=None, description="認定期間終了日。この日を含まない。")
     status: str = Field(default="application_pending", pattern=STATUS_PATTERN)
     predecessor_id: str | None = Field(default=None, min_length=1)
-    evidence: str | None = Field(default=None, max_length=500, description="根拠メモ")
+    evidence: str | None = Field(
+        default=None,
+        max_length=500,
+        description="根拠メモ。認定確認済みでの登録には必須である。",
+    )
 
 
 class UpdatePharmacyRecognitionRequest(BaseModel):
@@ -33,7 +37,11 @@ class UpdatePharmacyRecognitionRequest(BaseModel):
     valid_from: date
     valid_to: date | None = Field(default=None, description="認定期間終了日。この日を含まない。")
     status: str = Field(pattern=STATUS_PATTERN)
-    evidence: str | None = Field(default=None, max_length=500, description="根拠メモ")
+    evidence: str | None = Field(
+        default=None,
+        max_length=500,
+        description="根拠メモ。認定確認済みへの改訂には必須であり、省略時は直前の根拠を引き継ぐ。",
+    )
 
 
 class ConfirmPharmacyRecognitionRequest(BaseModel):
@@ -43,8 +51,15 @@ class ConfirmPharmacyRecognitionRequest(BaseModel):
 
     authority: str | None = Field(default=None, min_length=1, max_length=200)
     valid_from: date | None = None
-    valid_to: date | None = Field(default=None, description="認定期間終了日。この日を含まない。")
-    evidence: str | None = Field(default=None, max_length=500, description="根拠メモ")
+    valid_to: date | None = Field(
+        default=None,
+        description="認定期間終了日。この日を含まない。明示的な null で無期限に変更できる。",
+    )
+    evidence: str | None = Field(
+        default=None,
+        max_length=500,
+        description="根拠メモ。認定確認済みには必須であり、省略時は申請時の根拠を引き継ぐ。",
+    )
 
 
 class PharmacyRecognitionResponse(BaseModel):

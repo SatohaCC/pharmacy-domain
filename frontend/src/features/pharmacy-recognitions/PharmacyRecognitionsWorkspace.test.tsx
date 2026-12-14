@@ -61,6 +61,7 @@ function renderWorkspace(
     recognitions,
     actionError: null,
     isWorking: false,
+    isLoadingList: false,
     onStoreIdChange: vi.fn(),
     onAsOfChange: vi.fn(),
     onRegister: vi.fn(),
@@ -121,7 +122,7 @@ describe("PharmacyRecognitionsWorkspace", () => {
 
     // Act
     await user.selectOptions(screen.getByRole("combobox", { name: "更新元認定" }), [
-      "recognition-regional-old",
+      "recognition-regional-renewal",
     ]);
     await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事");
     await user.click(screen.getByRole("button", { name: "薬局認定を登録する" }));
@@ -129,39 +130,94 @@ describe("PharmacyRecognitionsWorkspace", () => {
     // Assert
     expect(props.onRegister).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: expect.objectContaining({ predecessor_id: "recognition-regional-old" }),
+        body: expect.objectContaining({ predecessor_id: "recognition-regional-renewal" }),
       }),
     );
   });
 
-  it("申請中の認定の認定確認を対象認定ごとに通知する", async () => {
+  it("更新元認定の選択肢は同一区分かつ後継未登録の認定に絞られる", () => {
+    renderWorkspace();
+
+    // Assert: 後継登録済みの旧認定と別区分の認定は選択肢に出ない。
+    const select = screen.getByRole("combobox", { name: "更新元認定" });
+    const values = Array.from(select.querySelectorAll("option")).map(
+      (option) => (option as HTMLOptionElement).value,
+    );
+    expect(values).toEqual(["", "recognition-regional-renewal"]);
+  });
+
+  it("申請中の認定の認定確認は登録フォームの共有値で上書きせず対象認定のまま通知する", async () => {
     const user = userEvent.setup();
     const props = renderWorkspace();
+
+    // Arrange: 登録フォームに別値を入力しても確認操作へは混入しない
+    await user.type(screen.getByLabelText("認定機関"), "別の認定機関");
+    await user.type(screen.getByLabelText("認定期間終了日"), "2029-03-31");
+    await user.type(screen.getByLabelText("根拠メモ"), "別の根拠メモ");
 
     // Act
     await user.click(screen.getByRole("button", { name: "認定を確認する" }));
 
     // Assert
-    expect(props.onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ recognitionId: "recognition-regional-renewal" }),
-    );
+    expect(props.onConfirm).toHaveBeenCalledWith({
+      storeId: "store-1",
+      recognitionId: "recognition-regional-renewal",
+      body: {},
+    });
   });
 
-  it("認定の改訂を対象認定ごとに通知する", async () => {
+  it("改訂は対象認定の現在値を読み込み、変えていない期間と状態を保持して通知する", async () => {
+    const user = userEvent.setup();
+    const props = renderWorkspace();
+
+    // Act: 旧認定の改訂ボタンを押すと現在値がフォームへ読み込まれる（この時点では送信しない）。
+    await user.click(
+      screen.getAllByRole("button", { name: "この認定を改訂する" })[0] as HTMLElement,
+    );
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "認定機関" })).toHaveValue("都道府県知事");
+    expect(screen.getByRole("combobox", { name: "状態" })).toHaveValue("confirmed");
+
+    // Act: 認定機関だけ変えて改訂を確定する。
+    await user.clear(screen.getByRole("textbox", { name: "認定機関" }));
+    await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事（改訂）");
+    await user.click(screen.getByRole("button", { name: "改訂を確定する" }));
+
+    // Assert: 期間・状態は対象認定の現在値のまま送られる。
+    expect(props.onUpdate).toHaveBeenCalledWith({
+      storeId: "store-1",
+      recognitionId: "recognition-regional-old",
+      body: {
+        authority: "都道府県知事（改訂）",
+        valid_from: "2026-04-01",
+        valid_to: "2028-04-01",
+        status: "confirmed",
+        evidence: "認定通知書確認済み",
+      },
+    });
+    expect(props.onRegister).not.toHaveBeenCalled();
+  });
+
+  it("一覧の読込中はフォームを残したまま読込表示を出す", () => {
+    renderWorkspace({ isLoadingList: true });
+
+    // Assert: 入力欄は残り、一覧の位置に読込表示が出る。
+    expect(screen.getByRole("textbox", { name: "店舗ID" })).toBeInTheDocument();
+    expect(screen.getByText("薬局認定を読み込み中…")).toBeInTheDocument();
+  });
+
+  it("改訂をやめると登録モードに戻る", async () => {
     const user = userEvent.setup();
     const props = renderWorkspace();
 
     // Act
-    await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事（改訂）");
     await user.click(
       screen.getAllByRole("button", { name: "この認定を改訂する" })[0] as HTMLElement,
     );
+    await user.click(screen.getByRole("button", { name: "改訂をやめる" }));
 
     // Assert
-    expect(props.onUpdate).toHaveBeenCalledWith({
-      storeId: "store-1",
-      recognitionId: "recognition-regional-old",
-      body: expect.objectContaining({ authority: "都道府県知事（改訂）" }),
-    });
+    expect(screen.getByRole("button", { name: "薬局認定を登録する" })).toBeInTheDocument();
+    expect(props.onUpdate).not.toHaveBeenCalled();
   });
 });

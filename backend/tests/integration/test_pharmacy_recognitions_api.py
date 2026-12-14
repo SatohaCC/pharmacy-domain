@@ -115,6 +115,35 @@ def _register_body(
     }
 
 
+def _audit_entries(db_path: str, resource_type: str) -> list[dict]:
+    """包括監査ログの対象リソース記録を操作種別と変更概要付きで取得する。"""
+    import json as _json
+
+    from sqlalchemy import text as _text
+
+    engine = create_app_engine(db_path)
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(
+                _text(
+                    "SELECT operation_type, after_summary FROM tenant_audit_logs "
+                    "WHERE resource_type = :resource_type ORDER BY rowid"
+                ),
+                {"resource_type": resource_type},
+            ).all()
+            entries = []
+            for operation, raw_summary in rows:
+                summary = (
+                    raw_summary
+                    if isinstance(raw_summary, dict)
+                    else (_json.loads(raw_summary) if raw_summary else None)
+                )
+                entries.append({"operation": operation, "after_summary": summary})
+            return entries
+    finally:
+        engine.dispose()
+
+
 def test_recognition_lifecycle_and_authorization(tmp_path: Path) -> None:
     """AC-01〜AC-03: 申請中と認定確認済みの分離・更新確定・重複拒否・認可境界・監査記録。"""
     app, client = _setup_app(tmp_path)
@@ -260,8 +289,19 @@ def test_recognition_lifecycle_and_authorization(tmp_path: Path) -> None:
         assert client.get(other_base).status_code == 404
         assert client.get(f"{other_base}/{regional_id}").status_code == 404
 
-        # 監査ログに登録・認定確認・更新の記録が残る。
-        assert _audit_count(db_path, "pharmacy_recognition") >= 5
+        # 監査ログに登録4件・認定確認1件・更新1件の記録が残る。
+        entries = _audit_entries(db_path, "pharmacy_recognition")
+        assert [entry["operation"] for entry in entries] == [
+            "create",
+            "create",
+            "create",
+            "create",
+            "confirm",
+            "update",
+        ]
+        confirm_entry = next(entry for entry in entries if entry["operation"] == "confirm")
+        assert confirm_entry["after_summary"]["evidence"] == "更新認定通知書確認済み"
+        assert confirm_entry["after_summary"]["closed_predecessor_id"] == regional_id
 
         # 一般スタッフは参照も更新も拒否される。
         _login(client, "corp-a", "staff-1")
@@ -316,6 +356,374 @@ def test_recognition_lifecycle_and_authorization(tmp_path: Path) -> None:
         mgr_get = client.get(f"{base}/{regional_id}")
         assert mgr_get.status_code == 200, mgr_get.text
 
+        # 店舗管理者の登録・認定確認を含め、監査ログは8件ちょうどになる。
+        final_entries = _audit_entries(db_path, "pharmacy_recognition")
+        assert [entry["operation"] for entry in final_entries] == [
+            "create",
+            "create",
+            "create",
+            "create",
+            "confirm",
+            "update",
+            "create",
+            "confirm",
+        ]
+
         # 別法人の管理者からは存在自体が見えない。
         _login(client, "corp-b", "admin")
         assert client.get(f"{base}/{regional_id}").status_code == 404
+
+
+def test_confirmed_records_require_evidence(tmp_path: Path) -> None:
+    """B3: 認定確認済みの登録・改訂・認定確認には根拠メモが必須である。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("根拠検証店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+
+        # 根拠なしの認定確認済み登録は422で拒否される。申請中は根拠なしで登録できる。
+        denied = client.post(
+            base,
+            json={**_register_body("regional_partnership", "2026-04-01"), "evidence": None},
+            headers=_HEADERS,
+        )
+        assert denied.status_code == 422, denied.text
+        pending = client.post(
+            base,
+            json={
+                **_register_body(
+                    "regional_partnership", "2026-04-01", status="application_pending"
+                ),
+                "evidence": None,
+            },
+            headers=_HEADERS,
+        )
+        assert pending.status_code == 201, pending.text
+        pending_id = pending.json()["id"]
+
+        # 根拠なしのまま認定確認済みへの改訂は422で拒否される。根拠付きは確定できる。
+        promote_denied = client.patch(
+            f"{base}/{pending_id}",
+            json={
+                "authority": "都道府県知事",
+                "valid_from": "2026-04-01",
+                "valid_to": None,
+                "status": "confirmed",
+                "evidence": None,
+            },
+            headers=_HEADERS,
+        )
+        assert promote_denied.status_code == 422, promote_denied.text
+        promoted = client.patch(
+            f"{base}/{pending_id}",
+            json={
+                "authority": "都道府県知事",
+                "valid_from": "2026-04-01",
+                "valid_to": None,
+                "status": "confirmed",
+                "evidence": "改訂時の認定通知書",
+            },
+            headers=_HEADERS,
+        )
+        assert promoted.status_code == 200, promoted.text
+        assert promoted.json()["evidence"] == "改訂時の認定通知書"
+
+        # 根拠を持つ認定確認済みの明細訂正は、根拠省略時に直前の根拠を引き継ぐ。
+        carried = client.patch(
+            f"{base}/{pending_id}",
+            json={
+                "authority": "都道府県知事（訂正）",
+                "valid_from": "2026-04-01",
+                "valid_to": None,
+                "status": "confirmed",
+                "evidence": None,
+            },
+            headers=_HEADERS,
+        )
+        assert carried.status_code == 200, carried.text
+        assert carried.json()["evidence"] == "改訂時の認定通知書"
+
+        # 根拠なしの申請は認定確認できない。根拠ありの申請は省略時に引き継いで確定できる。
+        bare = client.post(
+            base,
+            json={
+                **_register_body("other", "2026-04-01", status="application_pending"),
+                "evidence": None,
+            },
+            headers=_HEADERS,
+        )
+        assert bare.status_code == 201, bare.text
+        bare_id = bare.json()["id"]
+        assert (
+            client.post(f"{base}/{bare_id}/confirm", json={}, headers=_HEADERS).status_code == 422
+        )
+        with_evidence = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support", "2026-04-01", status="application_pending"
+            ),
+            headers=_HEADERS,
+        )
+        assert with_evidence.status_code == 201, with_evidence.text
+        carried_confirm = client.post(
+            f"{base}/{with_evidence.json()['id']}/confirm", json={}, headers=_HEADERS
+        )
+        assert carried_confirm.status_code == 200, carried_confirm.text
+        assert carried_confirm.json()["evidence"] == "認定通知書確認済み"
+
+
+def test_status_transitions_and_chain_continuity(tmp_path: Path) -> None:
+    """B2/N3: 許可されない状態遷移と新旧の連鎖を壊す期間変更は409で拒否される。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("遷移検証店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+
+        old = client.post(
+            base, json=_register_body("regional_partnership", "2026-04-01"), headers=_HEADERS
+        )
+        assert old.status_code == 201, old.text
+        old_id = old.json()["id"]
+        renewal = client.post(
+            base,
+            json=_register_body(
+                "regional_partnership",
+                "2028-04-01",
+                status="application_pending",
+                predecessor_id=old_id,
+            ),
+            headers=_HEADERS,
+        )
+        assert renewal.status_code == 201, renewal.text
+        renewal_id = renewal.json()["id"]
+        confirmed = client.post(
+            f"{base}/{renewal_id}/confirm",
+            json={"evidence": "更新認定通知書確認済み"},
+            headers=_HEADERS,
+        )
+        assert confirmed.status_code == 200, confirmed.text
+
+        def _update(recognition_id: str, body: dict):
+            return client.patch(f"{base}/{recognition_id}", json=body, headers=_HEADERS)
+
+        def _revision(status: str, valid_from: str, valid_to: str | None) -> dict:
+            return {
+                "authority": "都道府県知事",
+                "valid_from": valid_from,
+                "valid_to": valid_to,
+                "status": status,
+                "evidence": "認定通知書確認済み",
+            }
+
+        # 認定確認済みを申請中へ戻す操作は409で拒否される。
+        reverted = _update(renewal_id, _revision("application_pending", "2028-04-01", None))
+        assert reverted.status_code == 409, reverted.text
+
+        # 認定確認済みの後継の開始日変更は409で拒否される（旧認定の終了とずれるため）。
+        moved = _update(renewal_id, _revision("confirmed", "2029-04-01", None))
+        assert moved.status_code == 409, moved.text
+
+        # 認定確認済みの後継がある旧認定の期間変更は409で拒否される。明細訂正はできる。
+        old_shortened = _update(old_id, _revision("confirmed", "2026-04-01", "2027-04-01"))
+        assert old_shortened.status_code == 409, old_shortened.text
+        old_fixed = client.patch(
+            f"{base}/{old_id}",
+            json={
+                **_revision("confirmed", "2026-04-01", "2028-04-01"),
+                "authority": "都道府県知事（訂正）",
+            },
+            headers=_HEADERS,
+        )
+        assert old_fixed.status_code == 200, old_fixed.text
+
+        # 失効への遷移と失効の明細訂正はできるが、失効からの復活は409で拒否される。
+        revoked = _update(renewal_id, _revision("revoked", "2028-04-01", None))
+        assert revoked.status_code == 200, revoked.text
+        revoked_fixed = client.patch(
+            f"{base}/{renewal_id}",
+            json={
+                **_revision("revoked", "2028-04-01", None),
+                "authority": "都道府県知事（訂正）",
+            },
+            headers=_HEADERS,
+        )
+        assert revoked_fixed.status_code == 200, revoked_fixed.text
+        resurrected = _update(renewal_id, _revision("confirmed", "2028-04-01", None))
+        assert resurrected.status_code == 409, resurrected.text
+
+        # 申請中の取下げ（失効）はできる。
+        pending = client.post(
+            base,
+            json=_register_body("other", "2026-04-01", status="application_pending"),
+            headers=_HEADERS,
+        )
+        assert pending.status_code == 201, pending.text
+        withdrawn = _update(pending.json()["id"], _revision("revoked", "2026-04-01", None))
+        assert withdrawn.status_code == 200, withdrawn.text
+
+
+def test_predecessor_registration_guards(tmp_path: Path) -> None:
+    """N1/N2: 更新元の状態・期間順序を登録時に検証し、失効済み後継は再申請できる。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("更新元検証店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+
+        pending_old = client.post(
+            base,
+            json=_register_body("regional_partnership", "2026-04-01", status="application_pending"),
+            headers=_HEADERS,
+        )
+        assert pending_old.status_code == 201, pending_old.text
+
+        # 申請中・失効の認定を更新元にはできない。
+        from_pending = client.post(
+            base,
+            json=_register_body(
+                "regional_partnership",
+                "2028-04-01",
+                status="application_pending",
+                predecessor_id=pending_old.json()["id"],
+            ),
+            headers=_HEADERS,
+        )
+        assert from_pending.status_code == 422, from_pending.text
+
+        confirmed_old = client.post(
+            base,
+            json=_register_body("health_promotion_support", "2026-04-01"),
+            headers=_HEADERS,
+        )
+        assert confirmed_old.status_code == 201, confirmed_old.text
+        confirmed_old_id = confirmed_old.json()["id"]
+
+        # 更新申請の開始日が更新元以前の申請は登録時に422で拒否される。
+        early = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2026-04-01",
+                status="application_pending",
+                predecessor_id=confirmed_old_id,
+            ),
+            headers=_HEADERS,
+        )
+        assert early.status_code == 422, early.text
+
+        # 失効した後継は重複判定から除外され、同じ更新元の再申請ができる。
+        first = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2028-04-01",
+                status="application_pending",
+                predecessor_id=confirmed_old_id,
+            ),
+            headers=_HEADERS,
+        )
+        assert first.status_code == 201, first.text
+        first_id = first.json()["id"]
+        blocked = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2029-04-01",
+                status="application_pending",
+                predecessor_id=confirmed_old_id,
+            ),
+            headers=_HEADERS,
+        )
+        assert blocked.status_code == 409, blocked.text
+        revoked = client.patch(
+            f"{base}/{first_id}",
+            json={
+                "authority": "都道府県知事",
+                "valid_from": "2028-04-01",
+                "valid_to": None,
+                "status": "revoked",
+                "evidence": "取下げ届確認済み",
+            },
+            headers=_HEADERS,
+        )
+        assert revoked.status_code == 200, revoked.text
+        retry = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2029-04-01",
+                status="application_pending",
+                predecessor_id=confirmed_old_id,
+            ),
+            headers=_HEADERS,
+        )
+        assert retry.status_code == 201, retry.text
+
+
+def test_confirm_valid_to_and_list_semantics(tmp_path: Path) -> None:
+    """N4/N5/N6: 終了日の明示的 null・基準日と状態の併用・記録時点照会の振る舞い。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("照会検証店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+
+        bounded = client.post(
+            base,
+            json=_register_body(
+                "regional_partnership",
+                "2026-04-01",
+                status="application_pending",
+                valid_to="2030-04-01",
+            ),
+            headers=_HEADERS,
+        )
+        assert bounded.status_code == 201, bounded.text
+        bounded_id = bounded.json()["id"]
+
+        # 終了日の明示的な null は無期限への変更であり、省略は申請時の値の保持である。
+        unbound = client.post(
+            f"{base}/{bounded_id}/confirm",
+            json={"valid_to": None, "evidence": "無期限認定の通知確認済み"},
+            headers=_HEADERS,
+        )
+        assert unbound.status_code == 200, unbound.text
+        assert unbound.json()["valid_to"] is None
+
+        pending = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2026-04-01",
+                status="application_pending",
+                valid_to="2030-04-01",
+            ),
+            headers=_HEADERS,
+        )
+        assert pending.status_code == 201, pending.text
+        kept = client.post(
+            f"{base}/{pending.json()['id']}/confirm",
+            json={"evidence": "認定通知書確認済み"},
+            headers=_HEADERS,
+        )
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["valid_to"] == "2030-04-01"
+
+        # 基準日と申請中の併用は常に空になる。
+        combined = client.get(base, params={"as_of": "2026-05-01", "status": "application_pending"})
+        assert combined.status_code == 200, combined.text
+        assert combined.json()["items"] == []
+
+        # 店舗登録より前の記録時点での照会は404になる。
+        before_store = client.get(base, params={"recorded_as_of": "2020-01-01T00:00:00Z"})
+        assert before_store.status_code == 404, before_store.text

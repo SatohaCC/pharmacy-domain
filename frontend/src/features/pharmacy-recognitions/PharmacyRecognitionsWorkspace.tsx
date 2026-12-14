@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type {
   ConfirmPharmacyRecognitionInput,
   RegisterPharmacyRecognitionInput,
@@ -28,6 +29,7 @@ export interface PharmacyRecognitionsWorkspaceProps {
   recognitions: PharmacyRecognition[];
   actionError: string | null;
   isWorking: boolean;
+  isLoadingList: boolean;
   onStoreIdChange: (storeId: string) => void;
   onAsOfChange: (asOf: string) => void;
   onRegister: (input: { storeId: string; body: RegisterPharmacyRecognitionInput }) => void;
@@ -83,6 +85,7 @@ export function PharmacyRecognitionsWorkspace({
   recognitions,
   actionError,
   isWorking,
+  isLoadingList,
   onStoreIdChange,
   onAsOfChange,
   onRegister,
@@ -96,8 +99,23 @@ export function PharmacyRecognitionsWorkspace({
   const [status, setStatus] = useState("application_pending");
   const [predecessorId, setPredecessorId] = useState("");
   const [evidence, setEvidence] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const groups = useMemo(() => groupRecognitionsByKind(recognitions), [recognitions]);
+  const editingTarget = editingId
+    ? (recognitions.find((recognition) => recognition.id === editingId) ?? null)
+    : null;
+  // 更新元は同一区分かつ後継未登録の認定に絞り、選択時のサーバーエラーを防ぐ。
+  const predecessorOptions = useMemo(() => {
+    const succeededIds = new Set(
+      recognitions.flatMap((recognition) =>
+        recognition.predecessor_id ? [recognition.predecessor_id] : [],
+      ),
+    );
+    return recognitions.filter(
+      (recognition) => recognition.kind === kind && !succeededIds.has(recognition.id),
+    );
+  }, [recognitions, kind]);
 
   const currentValues = (): UpdatePharmacyRecognitionInput => ({
     authority: authority.trim(),
@@ -106,6 +124,18 @@ export function PharmacyRecognitionsWorkspace({
     status,
     evidence: evidence.trim().length > 0 ? evidence.trim() : null,
   });
+
+  /** 改訂対象の現在値をフォームへ読み込み、改訂モードに入る。共有値のまま送信しない。 */
+  const startEditing = (recognition: PharmacyRecognition) => {
+    setKind(recognition.kind);
+    setAuthority(recognition.authority);
+    setValidFrom(recognition.valid_from);
+    setValidTo(recognition.valid_to ?? "");
+    setStatus(recognition.status);
+    setPredecessorId("");
+    setEvidence(recognition.evidence ?? "");
+    setEditingId(recognition.id);
+  };
 
   return (
     <div>
@@ -132,11 +162,25 @@ export function PharmacyRecognitionsWorkspace({
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="薬局認定の登録">
-        <h2>薬局認定の登録・更新申請</h2>
+        <h2>{editingTarget ? "薬局認定の改訂" : "薬局認定の登録・更新申請"}</h2>
+        {editingTarget ? (
+          <p>
+            改訂対象: {editingTarget.authority} {editingTarget.valid_from}〜
+            {editingTarget.valid_to ?? "終了日なし"}
+          </p>
+        ) : null}
         <form
           aria-label="薬局認定の登録フォーム"
           onSubmit={(event) => {
             event.preventDefault();
+            if (editingTarget) {
+              onUpdate({
+                storeId: storeId.trim(),
+                recognitionId: editingTarget.id,
+                body: currentValues(),
+              });
+              return;
+            }
             onRegister({
               storeId: storeId.trim(),
               body: {
@@ -152,6 +196,7 @@ export function PharmacyRecognitionsWorkspace({
             <select
               aria-label="認定区分"
               value={kind}
+              disabled={editingTarget !== null}
               onChange={(event) => setKind(event.target.value)}
             >
               {Object.entries(PHARMACY_RECOGNITION_KIND_LABELS).map(([value, label]) => (
@@ -207,10 +252,11 @@ export function PharmacyRecognitionsWorkspace({
             <select
               aria-label="更新元認定"
               value={predecessorId}
+              disabled={editingTarget !== null}
               onChange={(event) => setPredecessorId(event.target.value)}
             >
               <option value="">なし（新規）</option>
-              {recognitions.map((recognition) => (
+              {predecessorOptions.map((recognition) => (
                 <option key={recognition.id} value={recognition.id}>
                   {`${PHARMACY_RECOGNITION_KIND_LABELS[recognition.kind] ?? recognition.kind} ${recognition.valid_from}〜${recognition.valid_to ?? "終了日なし"}`}
                 </option>
@@ -231,66 +277,64 @@ export function PharmacyRecognitionsWorkspace({
             </p>
           ) : null}
           <button type="submit" disabled={isWorking}>
-            薬局認定を登録する
-          </button>
+            {editingTarget ? "改訂を確定する" : "薬局認定を登録する"}
+          </button>{" "}
+          {editingTarget ? (
+            <button type="button" disabled={isWorking} onClick={() => setEditingId(null)}>
+              改訂をやめる
+            </button>
+          ) : null}
         </form>
 
-        {groups.map((group) => (
-          <div key={group.key}>
-            <h3>{group.heading}</h3>
-            <ul {...stylex.props(styles.list)} aria-label="薬局認定の履歴">
-              {group.recognitions.map((recognition) => (
-                <li key={recognition.id} {...stylex.props(styles.card)}>
-                  <span {...stylex.props(styles.badge)}>
-                    認定機関: {recognition.authority} 認定期間: {recognition.valid_from} 〜{" "}
-                    {recognition.valid_to ?? "終了日なし"}
-                  </span>{" "}
-                  状態:{" "}
-                  {PHARMACY_RECOGNITION_STATUS_LABELS[recognition.status] ?? recognition.status}
-                  {recognition.predecessor_id ? (
-                    <> 更新元認定ID: {recognition.predecessor_id}</>
-                  ) : null}
-                  {recognition.evidence ? <> 根拠: {recognition.evidence}</> : null}
-                  <div>
-                    <button
-                      type="button"
-                      disabled={isWorking}
-                      onClick={() =>
-                        onUpdate({
-                          storeId: storeId.trim(),
-                          recognitionId: recognition.id,
-                          body: currentValues(),
-                        })
-                      }
-                    >
-                      この認定を改訂する
-                    </button>{" "}
-                    {recognition.status === "application_pending" ? (
+        {isLoadingList ? (
+          <Spinner size="md" label="薬局認定を読み込み中…" showLabel />
+        ) : (
+          groups.map((group) => (
+            <div key={group.key}>
+              <h3>{group.heading}</h3>
+              <ul {...stylex.props(styles.list)} aria-label="薬局認定の履歴">
+                {group.recognitions.map((recognition) => (
+                  <li key={recognition.id} {...stylex.props(styles.card)}>
+                    <span {...stylex.props(styles.badge)}>
+                      認定機関: {recognition.authority} 認定期間: {recognition.valid_from} 〜{" "}
+                      {recognition.valid_to ?? "終了日なし"}
+                    </span>{" "}
+                    状態:{" "}
+                    {PHARMACY_RECOGNITION_STATUS_LABELS[recognition.status] ?? recognition.status}
+                    {recognition.predecessor_id ? (
+                      <> 更新元認定ID: {recognition.predecessor_id}</>
+                    ) : null}
+                    {recognition.evidence ? <> 根拠: {recognition.evidence}</> : null}
+                    <div>
                       <button
                         type="button"
                         disabled={isWorking}
-                        onClick={() =>
-                          onConfirm({
-                            storeId: storeId.trim(),
-                            recognitionId: recognition.id,
-                            body: {
-                              authority: authority.trim().length > 0 ? authority.trim() : undefined,
-                              valid_from: undefined,
-                              valid_to: validTo.trim().length > 0 ? validTo : undefined,
-                              evidence: evidence.trim().length > 0 ? evidence.trim() : undefined,
-                            },
-                          })
-                        }
+                        onClick={() => startEditing(recognition)}
                       >
-                        認定を確認する
-                      </button>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+                        この認定を改訂する
+                      </button>{" "}
+                      {recognition.status === "application_pending" ? (
+                        <button
+                          type="button"
+                          disabled={isWorking}
+                          onClick={() =>
+                            onConfirm({
+                              storeId: storeId.trim(),
+                              recognitionId: recognition.id,
+                              body: {},
+                            })
+                          }
+                        >
+                          認定を確認する
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
       </section>
     </div>
   );

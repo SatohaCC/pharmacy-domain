@@ -247,7 +247,7 @@ def list_recognitions(
     recognition_status: _StatusQuery = None,
     recorded_as_of: AwareDatetime | None = None,
 ) -> PharmacyRecognitionListResponse:
-    """基準日を指定すると認定確認済みで認定期間内の有効な認定だけを返す。"""
+    """基準日を指定すると認定確認済みで認定期間内の有効な認定だけを返す。基準日と申請中の併用は常に空になる。"""
     return to_recognition_list_response(
         queries.list_pharmacy_recognitions(
             store_id,

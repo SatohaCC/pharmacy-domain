@@ -50,13 +50,14 @@ def to_update_input(
 def to_confirm_input(
     body: ConfirmPharmacyRecognitionRequest, *, recorded_by: str
 ) -> ConfirmPharmacyRecognitionInput:
-    """認定確認リクエストを公開入力契約へ変換する。"""
+    """認定確認リクエストを公開入力契約へ変換する。終了日の明示的な null と省略を区別する。"""
     return ConfirmPharmacyRecognitionInput(
         authority=body.authority,
         valid_from=body.valid_from,
         valid_to=body.valid_to,
         evidence=body.evidence,
         recorded_by=recorded_by,
+        update_valid_to="valid_to" in body.model_fields_set,
     )
 
 

@@ -5,12 +5,18 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   type ConfirmPharmacyRecognitionInput,
   confirmPharmacyRecognition,
+  confirmPharmacyRecognitionAsStoreAdmin,
   fetchPharmacyRecognitions,
   type RegisterPharmacyRecognitionInput,
   registerPharmacyRecognition,
+  registerPharmacyRecognitionAsStoreAdmin,
   type UpdatePharmacyRecognitionInput,
   updatePharmacyRecognition,
+  updatePharmacyRecognitionAsStoreAdmin,
 } from "./api";
+
+/** 薬局認定の登録・改訂・認定確認で使う API 経路。店舗管理者は店舗管理者向け経路を使う。 */
+export type PharmacyRecognitionApiMode = "admin" | "store-admin";
 
 const recognitionKeys = {
   all: ["pharmacy-recognitions"] as const,
@@ -34,34 +40,42 @@ export function usePharmacyRecognitions(storeId: string, asOf: string, enabled: 
 }
 
 /** 店舗の薬局認定を認定区分別に登録する。 */
-export function useRegisterPharmacyRecognition() {
+export function useRegisterPharmacyRecognition(apiMode: PharmacyRecognitionApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: { storeId: string; body: RegisterPharmacyRecognitionInput }) =>
-      registerPharmacyRecognition(input.storeId, input.body),
+      apiMode === "store-admin"
+        ? registerPharmacyRecognitionAsStoreAdmin(input.storeId, input.body)
+        : registerPharmacyRecognition(input.storeId, input.body),
     invalidateKeys: [recognitionKeys.all],
   });
 }
 
 /** 店舗の薬局認定を改訂として追記する。 */
-export function useUpdatePharmacyRecognition() {
+export function useUpdatePharmacyRecognition(apiMode: PharmacyRecognitionApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: {
       storeId: string;
       recognitionId: string;
       body: UpdatePharmacyRecognitionInput;
-    }) => updatePharmacyRecognition(input.storeId, input.recognitionId, input.body),
+    }) =>
+      apiMode === "store-admin"
+        ? updatePharmacyRecognitionAsStoreAdmin(input.storeId, input.recognitionId, input.body)
+        : updatePharmacyRecognition(input.storeId, input.recognitionId, input.body),
     invalidateKeys: [recognitionKeys.all],
   });
 }
 
 /** 更新申請中の薬局認定を認定確認済みへ確定する。 */
-export function useConfirmPharmacyRecognition() {
+export function useConfirmPharmacyRecognition(apiMode: PharmacyRecognitionApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: {
       storeId: string;
       recognitionId: string;
       body: ConfirmPharmacyRecognitionInput;
-    }) => confirmPharmacyRecognition(input.storeId, input.recognitionId, input.body),
+    }) =>
+      apiMode === "store-admin"
+        ? confirmPharmacyRecognitionAsStoreAdmin(input.storeId, input.recognitionId, input.body)
+        : confirmPharmacyRecognition(input.storeId, input.recognitionId, input.body),
     invalidateKeys: [recognitionKeys.all],
   });
 }
