@@ -446,7 +446,6 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
-            _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             on_behalf_of_uid: UserId | None = None
             if data.on_behalf_of_user_id is not None:
