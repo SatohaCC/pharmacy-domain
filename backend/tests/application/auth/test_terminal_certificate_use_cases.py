@@ -1,6 +1,6 @@
 """端末クライアント証明書ユースケースの単体テスト（Fake ポート）。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
 
@@ -205,6 +205,7 @@ class _FakeUoW:
         self.role_assignments = _InMemoryRoleRepo(roles)
         self.refresh_sessions = _InMemorySessionRepo(sessions)
         self.terminal_certificates = _InMemoryCertificateRepo(certificates)
+        self.audit_events: list[dict[str, object | None]] = []
 
     def __enter__(self) -> _FakeUoW:
         return self
@@ -235,7 +236,16 @@ class _FakeUoW:
         occurred_at: datetime,
         resource_id: str | None = None,
         anomaly_flags: Sequence[str] = (),
+        after_summary: Mapping[str, object] | None = None,
     ) -> None:
+        self.audit_events.append(
+            {
+                "operation_type": operation_type,
+                "resource_type": resource_type,
+                "resource_id": resource_id,
+                "after_summary": after_summary,
+            }
+        )
         return None
 
 
@@ -363,7 +373,9 @@ def _seed_actor(
 
 
 def _setup_services(
-    *, require_client_cert: bool = False
+    *,
+    require_client_cert: bool = False,
+    created_uows: list[_FakeUoW] | None = None,
 ) -> tuple[TerminalCertificateCommandService, TerminalCertificateQueryService, AuthCommandService]:
     users: dict[str, User] = {}
     roles: dict[str, RoleAssignment] = {}
@@ -438,7 +450,10 @@ def _setup_services(
     resolver = _FakeTenantResolver({"corp-a": "KEYAAA", "corp-b": "KEYBBB"})
 
     def uow_factory() -> _FakeUoW:
-        return _FakeUoW(users, roles, sessions, certificates)
+        fake = _FakeUoW(users, roles, sessions, certificates)
+        if created_uows is not None:
+            created_uows.append(fake)
+        return fake
 
     commands = TerminalCertificateCommandService(
         uow_factory=uow_factory,
@@ -575,6 +590,41 @@ def test_renew_switches_to_new_certificate_and_revokes_old() -> None:
     assert fetched_old.replaced_by_certificate_id == renewed.id
     listed = queries.list_certificates("t-admin-a", "corp-a")
     assert listed.total == 2
+
+
+def test_renew_and_revoke_audit_summaries_distinguish_transitions() -> None:
+    """更新と失効の監査要約で切替先・理由が識別できること。"""
+    created_uows: list[_FakeUoW] = []
+    commands, _, _ = _setup_services(created_uows=created_uows)
+    old = commands.issue_certificate("t-admin-a", _issue_input(_FP_A))
+    renewed = commands.renew_certificate(
+        "t-admin-a",
+        old.id,
+        RenewTerminalCertificateInput(
+            fingerprint=_FP_B, serial="00:11:33", valid_to=_VALID_TO + timedelta(days=365)
+        ),
+    )
+    commands.revoke_certificate(
+        "t-admin-a", renewed.id, RevokeTerminalCertificateInput(reason="漏洩の疑い")
+    )
+
+    summaries = [
+        event["after_summary"]
+        for uow in created_uows
+        for event in uow.audit_events
+        if event["resource_type"] == "terminal_certificate"
+    ]
+    assert summaries[0] is None
+    renew_summary = summaries[1]
+    assert isinstance(renew_summary, dict)
+    assert renew_summary["transition"] == "renew"
+    assert renew_summary["revoked_certificate_id"] == old.id
+    assert renew_summary["replaced_by"] == renewed.id
+    assert renew_summary["revocation_reason"] == "更新による切替"
+    revoke_summary = summaries[2]
+    assert isinstance(revoke_summary, dict)
+    assert revoke_summary["transition"] == "revoke"
+    assert revoke_summary["revocation_reason"] == "漏洩の疑い"
 
 
 def test_renew_rejects_revoked_unknown_and_cross_tenant() -> None:

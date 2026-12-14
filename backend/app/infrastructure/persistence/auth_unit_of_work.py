@@ -1,6 +1,6 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from types import TracebackType
 
@@ -167,6 +167,7 @@ class SqlAlchemyAuthUnitOfWork:
         occurred_at: datetime,
         resource_id: str | None = None,
         anomaly_flags: Sequence[str] = (),
+        after_summary: Mapping[str, object] | None = None,
     ) -> None:
         """法人テナントの包括的監査ログを同一トランザクションへ追記する。"""
         if self._connection is None:
@@ -185,6 +186,7 @@ class SqlAlchemyAuthUnitOfWork:
                 resource_id=resource_id,
                 outcome=AuditOutcome(outcome),
                 anomaly_flags=tuple(flags),
+                after_summary=dict(after_summary) if after_summary is not None else None,
                 occurred_at=aware_at,
             )
         )

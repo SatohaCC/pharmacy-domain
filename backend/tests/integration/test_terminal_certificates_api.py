@@ -349,24 +349,48 @@ def test_tenant_admin_full_lifecycle_and_conflicts(certificate_db: Path) -> None
         assert history.json()["total"] == 2
         assert {item["status"] for item in history.json()["items"]} == {"revoked"}
 
+        import json as _audit_json
+
         from sqlalchemy import text as _text
 
-        engine = create_app_engine(str(certificate_db))
-        try:
-            with engine.connect() as connection:
-                audit_rows = connection.execute(
-                    _text(
-                        "SELECT operation_type, resource_id FROM tenant_audit_logs "
-                        "WHERE resource_type = 'terminal_certificate' "
-                        "ORDER BY occurred_at ASC, id ASC"
-                    )
-                ).fetchall()
-        finally:
-            engine.dispose()
-        assert [row[0] for row in audit_rows] == ["create", "update", "update"]
-        assert audit_rows[0][1] == certificate_id
-        assert audit_rows[1][1] == renewed.json()["id"]
-        assert audit_rows[2][1] == renewed.json()["id"]
+        def _audit_summaries(resource_id: str) -> list[tuple[str, dict | None]]:
+            engine = create_app_engine(str(certificate_db))
+            try:
+                with engine.connect() as connection:
+                    rows = connection.execute(
+                        _text(
+                            "SELECT operation_type, after_summary FROM tenant_audit_logs "
+                            "WHERE resource_type = 'terminal_certificate' "
+                            "AND resource_id = :resource_id"
+                        ),
+                        {"resource_id": resource_id},
+                    ).fetchall()
+            finally:
+                engine.dispose()
+            return [
+                (
+                    row[0],
+                    _audit_json.loads(row[1])
+                    if isinstance(row[1], str)
+                    else (dict(row[1]) if row[1] is not None else None),
+                )
+                for row in rows
+            ]
+
+        renewed_id = renewed.json()["id"]
+        # 発行・更新・失効の記録は対象証明書ごとに絞って検証する（同時刻の順序依存を避ける）。
+        assert _audit_summaries(certificate_id) == [("create", None)]
+        renew_entries = _audit_summaries(renewed_id)
+        assert [operation for operation, _ in renew_entries] == ["update", "update"]
+        by_transition = {
+            summary["transition"]: summary for _, summary in renew_entries if summary is not None
+        }
+        assert set(by_transition) == {"renew", "revoke"}
+        renew_summary = by_transition["renew"]
+        assert renew_summary["revoked_certificate_id"] == certificate_id
+        assert renew_summary["replaced_by"] == renewed_id
+        assert renew_summary["revocation_reason"] == "更新による切替"
+        assert by_transition["revoke"]["revocation_reason"] == "漏洩の疑い"
 
         missing = client.get("/api/tenant/terminal-certificates/cert-999")
         assert missing.status_code == 404

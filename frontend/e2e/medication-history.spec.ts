@@ -10,8 +10,9 @@ import {
 /**
  * 対応ユースケース・仕様:
  * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
- * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14)
- * - docs/pharmacy/01-organization/tenant-access.md
+ * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14: 確定後追記・訂正時の原記載保持)
+ * - docs/pharmacy/01-organization/tenant-access.md (店舗境界: 他店舗の記録・引継ぎの遮断)
+ * このテストは A-14 の原記載保持を検証する。2件目のテストが NSIPS 差分確認と店舗境界を検証する。
  */
 test("確定後に追記・訂正しても原記載が残り履歴として参照できる", async ({ page }) => {
   test.setTimeout(120_000);
@@ -168,7 +169,8 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
  * 対応ユースケース・仕様:
  * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
  * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14)
- * - docs/pharmacy/01-organization/tenant-access.md
+ * - docs/pharmacy/01-organization/tenant-access.md (店舗境界: NSIPS 差分確認と関連・引継ぎの店舗外遮断)
+ * このテストは NSIPS 差分確認と関連・引継ぎの店舗境界を検証する。1件目のテストが A-14 の原記載保持を検証する。
  */
 test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う", async ({ page }) => {
   test.setTimeout(120_000);
@@ -270,6 +272,8 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     expect(changed.status(), await changed.text()).toBe(200);
 
     for (const [index, store] of [storeA, storeA].entries()) {
+      // 2件目は1件目より過去の発生時刻にする。作成順と発生時刻順を逆転させても
+      // 一覧の並びが発生時刻順で決定論的になることを検証するため（同時刻だと順序が非決定性になる）。
       const created = await request.post(`/api/tenant/medication-history/stores/${store}/events`, {
         headers: CSRF_HEADERS,
         data: {
