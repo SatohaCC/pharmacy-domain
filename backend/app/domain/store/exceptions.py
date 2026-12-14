@@ -107,6 +107,34 @@ class OverlappingPublicProgramPeriodError(DomainConflictError):
         )
 
 
+class PharmacyRecognitionNotFoundError(DomainNotFoundError):
+    """指定された薬局認定が存在しない場合に送出する例外。"""
+
+    def __init__(self, recognition_id: str) -> None:
+        super().__init__(
+            "指定された薬局認定が見つかりません。",
+            code="PHARMACY_RECOGNITION_NOT_FOUND",
+            details={"recognition_id": recognition_id},
+        )
+
+
+class OverlappingPharmacyRecognitionPeriodError(DomainConflictError):
+    """同一店舗・同一認定区分内で確認済み認定の認定期間が重複する場合に送出する例外。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "同じ認定区分の確認済み薬局認定の認定期間が既存の認定と重複しています。",
+            code="OVERLAPPING_PHARMACY_RECOGNITION_PERIOD",
+        )
+
+
+class InvalidPharmacyRecognitionTransitionError(DomainConflictError):
+    """許可されていない薬局認定の状態遷移時に送出する例外。"""
+
+    def __init__(self, message: str, *, details: ErrorDetails | None = None) -> None:
+        super().__init__(message, code="INVALID_PHARMACY_RECOGNITION_TRANSITION", details=details)
+
+
 class OverlappingStoreBrandPeriodError(DomainConflictError):
     """同一店舗内で屋号の適用期間が重複する場合に送出する例外。"""
 

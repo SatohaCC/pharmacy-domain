@@ -11,9 +11,10 @@ from app.domain.store.exceptions import (
     InvalidStoreTransitionError,
     InvalidStoreUpdateError,
 )
-from app.domain.store.identifiers import PublicProgramDesignationId, StoreId
+from app.domain.store.identifiers import PharmacyRecognitionId, PublicProgramDesignationId, StoreId
 from app.domain.store.primitives import (
     InsurancePharmacyCode,
+    PharmacyRecognitionAuthority,
     PublicProgramAuthority,
     PublicProgramDesignationNumber,
     StoreAddress,
@@ -23,6 +24,8 @@ from app.domain.store.primitives import (
 from app.domain.store.value_objects import (
     FacilityLicenseKind,
     GeoCoordinates,
+    PharmacyRecognitionKind,
+    PharmacyRecognitionStatus,
     PublicProgramKind,
     StoreBusinessStatusChanged,
     StoreChangeEvent,
@@ -475,6 +478,58 @@ class PublicProgramDesignation:
         ):
             raise DomainValidationError(
                 "更新元は同一店舗・同一制度の先行する指定を指定してください。",
+                details={"field": "predecessor_id"},
+            )
+        if not self.period.contains(switch_date):
+            return self
+        return replace(
+            self, period=self.period.close_at(switch_date), recorded_at=successor.recorded_at
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PharmacyRecognition:
+    """店舗に対する薬局認定（地域連携薬局等）の改訂を表す。
+
+    更新申請中（application_pending）と認定確認済み（confirmed）を状態として分離し、
+    申請中の段階では認定として有効に扱わない。根拠は認定機関と改訂のevidenceで示す。
+    """
+
+    id: PharmacyRecognitionId
+    store_id: StoreId
+    corporation_id: CorporationId
+    kind: PharmacyRecognitionKind
+    authority: PharmacyRecognitionAuthority
+    period: EffectiveDateRange
+    status: PharmacyRecognitionStatus
+    recorded_at: AwareDatetime
+    predecessor_id: PharmacyRecognitionId | None = None
+
+    def __post_init__(self) -> None:
+        if self.predecessor_id is not None and self.predecessor_id == self.id:
+            raise DomainValidationError(
+                "同じ薬局認定を更新元に指定できません。", details={"field": "predecessor_id"}
+            )
+
+    def is_valid_on(self, as_of: date) -> bool:
+        """対象日が認定の認定期間内かを判定する。"""
+        return self.period.contains(as_of)
+
+    def is_effective_at(self, as_of: date) -> bool:
+        """対象日に認定として有効かを判定する。申請中・失効は期間内でも有効に扱わない。"""
+        return self.status.is_effective and self.period.contains(as_of)
+
+    def supersede_with(self, successor: PharmacyRecognition) -> PharmacyRecognition:
+        """同一店舗・同一認定区分の後継認定で旧認定の適用を終了する。"""
+        switch_date = successor.period.valid_from
+        if (
+            successor.predecessor_id != self.id
+            or successor.store_id != self.store_id
+            or successor.kind is not self.kind
+            or switch_date <= self.period.valid_from
+        ):
+            raise DomainValidationError(
+                "更新元は同一店舗・同一認定区分の先行する薬局認定を指定してください。",
                 details={"field": "predecessor_id"},
             )
         if not self.period.contains(switch_date):

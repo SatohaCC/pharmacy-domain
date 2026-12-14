@@ -354,6 +354,28 @@ class PublicProgramKind(StrEnum):
     OTHER = "other"
 
 
+class PharmacyRecognitionKind(StrEnum):
+    """薬局認定の区分（地域連携薬局・専門医療機関連携薬局・健康増進支援薬局等）。"""
+
+    REGIONAL_PARTNERSHIP = "regional_partnership"
+    SPECIALIZED_MEDICAL_PARTNERSHIP = "specialized_medical_partnership"
+    HEALTH_PROMOTION_SUPPORT = "health_promotion_support"
+    OTHER = "other"
+
+
+class PharmacyRecognitionStatus(StrEnum):
+    """薬局認定の確認状態。更新申請中と認定確認済みを分離して管理する。"""
+
+    APPLICATION_PENDING = "application_pending"
+    CONFIRMED = "confirmed"
+    REVOKED = "revoked"
+
+    @property
+    def is_effective(self) -> bool:
+        """認定として効力を持つ確認済み状態かを返す。申請中・失効は効力を持たない。"""
+        return self is PharmacyRecognitionStatus.CONFIRMED
+
+
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 
 type DayExceptionKind = Literal["special_opening", "temporary_closure", "holiday"]
