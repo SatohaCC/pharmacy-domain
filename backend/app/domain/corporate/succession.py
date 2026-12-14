@@ -293,6 +293,11 @@ class DataSuccession:
         target_store_id: StoreId,
     ) -> DataSuccession:
         """店舗単位のコピー結果を記録する。範囲外と重複を拒否する。"""
+        if self.status != SuccessionStatus.EXECUTED:
+            raise InvalidSuccessionTransitionError(
+                "実行済みの承継にのみコピー結果を記録できます。",
+                details={"current_status": self.status.value},
+            )
         if not self.scope.contains_store(source_store_id):
             raise DuplicateSuccessionCopyError(
                 "承認範囲外の店舗はコピーできません。",

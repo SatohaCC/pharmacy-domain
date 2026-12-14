@@ -151,20 +151,30 @@ def _ensure_actor_allowed(
     source_corporation_id: str,
     target_corporation_id: str,
     require_participant: bool = True,
+    require_source: bool = False,
 ) -> None:
+    """書込操作は承継元法人の管理者（またはベンダー管理者）のみ許可する。
+
+    承継先法人は当事者として参照はできるが、承継元への同意・関与なしに
+    下書き作成・承認・実行・コピー記録を単独で行うことはできない。
+    非当事者法人には存在を隠蔽する。
+    """
     if scope_type == "vendor":
         return
     if scope_type != "tenant":
         raise ApplicationAuthorizationError("実行権限がありません。")
     if tenant_id is None:
         raise ApplicationAuthorizationError("所属法人が必要です。")
-    if require_participant and tenant_id not in {
-        source_corporation_id,
-        target_corporation_id,
-    }:
+    if tenant_id not in {source_corporation_id, target_corporation_id}:
+        if require_participant:
+            raise ApplicationAuthorizationError(
+                "当事者法人以外の承継は実行できません。",
+                conceal_as_not_found=True,
+            )
+        return
+    if require_source and tenant_id != source_corporation_id:
         raise ApplicationAuthorizationError(
-            "当事者法人以外の承継は実行できません。",
-            conceal_as_not_found=True,
+            "データ承継の書込操作は承継元法人の管理者のみ実行できます。"
         )
 
 
@@ -201,6 +211,7 @@ class DataSuccessionService:
                 tenant_id=tenant_id,
                 source_corporation_id=data.source_corporation_id,
                 target_corporation_id=data.target_corporation_id,
+                require_source=True,
             )
             kind = _parse_kind(data.kind)
             continuity = _parse_continuity(data.store_id_continuity)
@@ -304,6 +315,7 @@ class DataSuccessionService:
                     tenant_id=tenant_id,
                     source_corporation_id=current.source_corporation_id.value,
                     target_corporation_id=current.target_corporation_id.value,
+                    require_source=True,
                 )
                 approved = current.approve(
                     approved_by=UserId(actor_user_id),
@@ -359,6 +371,7 @@ class DataSuccessionService:
                     tenant_id=tenant_id,
                     source_corporation_id=current.source_corporation_id.value,
                     target_corporation_id=current.target_corporation_id.value,
+                    require_source=True,
                 )
                 executed = current.execute(idempotency_key=key, executed_at=now)
                 if executed is current:
@@ -423,6 +436,7 @@ class DataSuccessionService:
                     tenant_id=tenant_id,
                     source_corporation_id=current.source_corporation_id.value,
                     target_corporation_id=current.target_corporation_id.value,
+                    require_source=True,
                 )
                 if current.status != SuccessionStatus.EXECUTED:
                     raise ApplicationValidationError(
@@ -523,18 +537,20 @@ class DataSuccessionService:
                 corporation_id=corporation,
                 status=status.value if status is not None else None,
             )
+            allowed: tuple[DataSuccession, ...] = items
+            if scope_type == "tenant" and tenant_id is not None:
+                allowed = tuple(
+                    item
+                    for item in items
+                    if tenant_id
+                    in {item.source_corporation_id.value, item.target_corporation_id.value}
+                )
+            audit_fields_by_id = self._queries.list_audit_fields(tuple(item.id for item in allowed))
         except DomainError as exc:
             raise from_domain_error(exc) from exc
-        allowed: tuple[DataSuccession, ...] = items
-        if scope_type == "tenant" and tenant_id is not None:
-            allowed = tuple(
-                item
-                for item in items
-                if tenant_id in {item.source_corporation_id.value, item.target_corporation_id.value}
-            )
         results: list[SuccessionItem] = []
         for item in allowed:
-            evidence, recorded_by = self._queries.get_audit_fields(item.id)
+            evidence, recorded_by = audit_fields_by_id.get(item.id, (None, None))
             results.append(_to_item(item, evidence=evidence, recorded_by=recorded_by))
         return tuple(results)
 

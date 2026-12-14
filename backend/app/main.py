@@ -343,8 +343,8 @@ def create_app(
                 SqlAlchemyCorporateRelationQueryPort(engine),
             )
             application.state.data_succession_service = DataSuccessionService(
-                uow_factory=SqlAlchemyDataSuccessionUnitOfWorkFactory(engine),
-                query_gateway=SqlAlchemyDataSuccessionQueryGateway(engine),
+                uow_factory=SqlAlchemyDataSuccessionUnitOfWorkFactory(engine, clock),
+                query_gateway=SqlAlchemyDataSuccessionQueryGateway(engine, clock),
                 corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
                 clock=clock,
                 id_generator=id_generator,
