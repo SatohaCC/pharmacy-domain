@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
@@ -26,10 +26,20 @@ describe("PeriodicReportsContainer（アンマウント防止・一覧エラー�
     expect(screen.getByText("定期行政報告を読み込み中…")).toBeVisible();
   });
 
-  it("一覧取得がエラーを返した際にアラート表示される", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 }),
-    );
+  it("一覧取得エラーと mutation エラーが同時発生したとき両方を結合表示する", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (method === "GET") {
+        return Response.json(
+          { error: { code: "FORBIDDEN", message: "権限不足" } },
+          { status: 403 },
+        );
+      }
+      return Response.json({ error: { code: "CONFLICT", message: "作成競合" } }, { status: 409 });
+    });
 
     render(
       <QueryProvider>
@@ -38,5 +48,13 @@ describe("PeriodicReportsContainer（アンマウント防止・一覧エラー�
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.click(screen.getByRole("button", { name: "報告の下書きを作成する" }));
+
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("HTTP 409");
+      expect(alert).toHaveTextContent("HTTP 403");
+    });
   });
 });

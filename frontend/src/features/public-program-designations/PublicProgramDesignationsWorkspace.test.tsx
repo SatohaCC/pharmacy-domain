@@ -274,4 +274,60 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       expect(methods).toEqual(["PATCH", "PATCH"]);
     });
   });
+
+  it("mutation エラーと一覧エラーが同時発生したとき両方が結合表示され、同一文言は重複しない", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (method === "GET") {
+        return Response.json(
+          { error: { code: "FORBIDDEN", message: "参照不可" } },
+          { status: 403 },
+        );
+      }
+      return Response.json({ error: { code: "CONFLICT", message: "重複" } }, { status: 409 });
+    });
+
+    render(
+      <QueryProvider>
+        <PublicProgramDesignationsContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+
+    await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規001");
+    await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "東京都");
+    await user.click(screen.getByRole("button", { name: "公費指定を登録する" }));
+
+    // mutation の 409 と一覧の 403 の両方が同時に表示される（mutationError ?? listError だと 403 が隠れて落ちる）。
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("HTTP 409");
+      expect(alert).toHaveTextContent("HTTP 403");
+    });
+
+    // 同一文言（両方 403）の場合は重複結合されない。
+    vi.restoreAllMocks();
+    cleanup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 }),
+    );
+    render(
+      <QueryProvider>
+        <PublicProgramDesignationsContainer />
+      </QueryProvider>,
+    );
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+    await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規002");
+    await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "東京都");
+    await user.click(screen.getByRole("button", { name: "公費指定を登録する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("HTTP 403");
+    });
+  });
 });

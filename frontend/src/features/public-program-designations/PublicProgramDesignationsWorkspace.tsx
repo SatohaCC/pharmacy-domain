@@ -199,7 +199,7 @@ export function PublicProgramDesignationsWorkspace({
             <select
               aria-label="制度種別"
               value={kind}
-              disabled={editingTarget !== null}
+              disabled={editingTarget !== null || isWorking}
               onChange={(event) => setKind(event.target.value)}
             >
               {Object.entries(PUBLIC_PROGRAM_KIND_LABELS).map(([value, label]) => (
@@ -214,6 +214,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="指定番号"
               value={number}
+              disabled={isWorking}
               onChange={(event) => setNumber(event.target.value)}
               required
             />
@@ -223,6 +224,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="根拠機関"
               value={authority}
+              disabled={isWorking}
               onChange={(event) => setAuthority(event.target.value)}
               required
             />
@@ -233,6 +235,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="適用開始日"
               type="date"
               value={validFrom}
+              disabled={isWorking}
               onChange={(event) => setValidFrom(event.target.value)}
             />
           </label>
@@ -242,6 +245,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="適用終了日"
               type="date"
               value={validTo}
+              disabled={isWorking}
               onChange={(event) => setValidTo(event.target.value)}
             />
           </label>
@@ -251,6 +255,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="根拠確認済み"
               type="checkbox"
               checked={confirmed}
+              disabled={isWorking}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
           </label>
@@ -259,6 +264,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="根拠メモ"
               value={evidence}
+              disabled={isWorking}
               onChange={(event) => setEvidence(event.target.value)}
             />
           </label>
