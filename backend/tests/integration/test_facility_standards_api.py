@@ -462,3 +462,107 @@ def test_correction_keeps_submitted_evidence_frozen(tmp_path: Path) -> None:
             headers=_HEADERS,
         )
         assert bad_submit.status_code == 422, bad_submit.text
+
+
+def test_assessment_with_summary_ref_but_no_summary_is_indeterminate(
+    tmp_path: Path,
+) -> None:
+    """AC-01 / TC-01: summary: 参照のみでサマリー未指定の評価は判定不能になること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+
+        assessed = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "standard_code": "dispensing-basic",
+                "evidence_refs": ["summary:generic_ratio"],
+            },
+            headers=_HEADERS,
+        )
+        assert assessed.status_code == 201, assessed.text
+        assert assessed.json()["result"] == "indeterminate"
+        assert assessed.json()["effective_for_billing"] is False
+
+
+def test_submit_keeps_draft_evidence_when_linked_assessment_has_none(
+    tmp_path: Path,
+) -> None:
+    """AC-02 / TC-02: 下書き根拠を保持したまま提出でき、紐づき評価の空根拠で上書きされないこと。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "facility-standards.db")
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+
+        # 根拠参照なしでも充足となる評価（根拠スナップショットは空）。
+        assessed = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "standard_code": "dispensing-basic",
+                "evidence_refs": [],
+            },
+            headers=_HEADERS,
+        )
+        assert assessed.status_code == 201, assessed.text
+        assert assessed.json()["result"] == "satisfied"
+        assert assessed.json()["evidence_refs"] == []
+        assessment_id = assessed.json()["id"]
+
+        draft = client.post(
+            "/api/tenant/facility-standards/notifications/drafts",
+            json={
+                "store_id": store_a,
+                "requirement_version_id": "req-r8-001",
+                "kind": "new",
+                "assessment_id": assessment_id,
+                "evidence_refs": ["draft-evidence-1"],
+                "applicable_from": "2026-05-01",
+            },
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        notification_id = draft.json()["id"]
+
+        # evidence_refs 未指定で提出しても、下書きの根拠が空で上書きされず提出できる。
+        submitted = client.post(
+            f"/api/tenant/facility-standards/notifications/{notification_id}/submit",
+            json={},
+            headers=_HEADERS,
+        )
+        assert submitted.status_code == 200, submitted.text
+        assert submitted.json()["status"] == "submitted"
+        assert submitted.json()["evidence_refs"] == ["draft-evidence-1"]
+
+    # 改訂の記録者に、ログインした操作者（corp-a の admin）が保存される。
+    from sqlalchemy import text as _text
+
+    engine = create_app_engine(db_path)
+    try:
+        with engine.connect() as connection:
+            admin_user_id = connection.execute(
+                _text("SELECT id FROM auth_users WHERE login_id = 'admin' AND tenant_id = 'corp-a'")
+            ).scalar_one()
+            recorded_by_values = (
+                connection.execute(
+                    _text(
+                        "SELECT DISTINCT recorded_by FROM facility_standard_notification_revisions "
+                        "WHERE notification_id = :notification_id"
+                    ),
+                    {"notification_id": notification_id},
+                )
+                .scalars()
+                .all()
+            )
+            assert recorded_by_values == [admin_user_id]
+    finally:
+        engine.dispose()

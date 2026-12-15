@@ -107,7 +107,11 @@ class FacilityStandardNotificationRepository(Protocol):
     """行政届出の改訂追記・最新取得を担う。提出済み内容の暗黙変更は行わない。"""
 
     def append_notification(
-        self, notification: FacilityStandardNotification, *, recorded_at: AwareDatetime
+        self,
+        notification: FacilityStandardNotification,
+        *,
+        recorded_at: AwareDatetime,
+        recorded_by: str,
     ) -> None: ...
 
     def get_notification(
