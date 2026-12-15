@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { PublicProgramDesignationsContainer } from "./PublicProgramDesignationsContainer";
 import {
   groupDesignationsByKind,
   PublicProgramDesignationsWorkspace,
@@ -60,8 +62,11 @@ function renderWorkspace(
 }
 
 describe("PublicProgramDesignationsWorkspace", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("複数制度を制度別にまとめ、基準日時点で有効な指定を表示する", () => {
-    // Assert: グループ化の前提として同一店舗に2制度が束ねられる。
     const groups = groupDesignationsByKind(designations);
     expect(groups).toHaveLength(2);
     expect(groups.map((group) => group.key)).toEqual(["public_assistance", "workers_compensation"]);
@@ -79,12 +84,10 @@ describe("PublicProgramDesignationsWorkspace", () => {
     const user = userEvent.setup();
     const props = renderWorkspace();
 
-    // Act
     await user.type(screen.getByRole("textbox", { name: "指定番号" }), "介護003");
     await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "区役所");
     await user.click(screen.getByRole("button", { name: "公費指定を登録する" }));
 
-    // Assert
     expect(props.onRegister).toHaveBeenCalledWith(
       expect.objectContaining({
         storeId: "store-1",
@@ -99,22 +102,117 @@ describe("PublicProgramDesignationsWorkspace", () => {
     );
   });
 
-  it("指定の改訂を対象指定ごとに通知する", async () => {
+  it("AC-01: 改訂ボタン押下直後は更新せず既存値をフォームへ読み込み、確定時のみ onUpdate を呼ぶ", async () => {
     const user = userEvent.setup();
     const props = renderWorkspace();
 
-    // Act
-    await user.type(screen.getByRole("textbox", { name: "指定番号" }), "生活保護001改");
-    await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "東京都福祉保健局");
     await user.click(
       screen.getAllByRole("button", { name: "この指定を改訂する" })[0] as HTMLElement,
     );
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "指定番号" })).toHaveValue("生活保護001");
+    expect(screen.getByRole("textbox", { name: "根拠機関" })).toHaveValue("東京都福祉保健局");
+    expect(screen.getByRole("textbox", { name: "根拠メモ" })).toHaveValue("指定書確認済み");
+    expect(screen.getByRole("combobox", { name: "制度種別" })).toBeDisabled();
 
-    // Assert
+    await user.clear(screen.getByRole("textbox", { name: "指定番号" }));
+    await user.type(screen.getByRole("textbox", { name: "指定番号" }), "生活保護001改");
+    await user.click(screen.getByRole("button", { name: "公費指定の改訂を確定する" }));
+
+    expect(props.onUpdate).toHaveBeenCalledTimes(1);
     expect(props.onUpdate).toHaveBeenCalledWith({
       storeId: "store-1",
       designationId: "designation-assistance",
-      body: expect.objectContaining({ number: "生活保護001改", confirmed: true }),
+      body: expect.objectContaining({
+        number: "生活保護001改",
+        authority: "東京都福祉保健局",
+        confirmed: true,
+        evidence: "指定書確認済み",
+      }),
+    });
+  });
+});
+
+describe("PublicProgramDesignationsContainer（アンマウント防止・エラー表示）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("AC-02: 一覧読み込み中（isLoading）でもアンマウントされず入力値を維持する", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+
+    render(
+      <QueryProvider>
+        <PublicProgramDesignationsContainer />
+      </QueryProvider>,
+    );
+
+    const storeInput = screen.getByRole("textbox", { name: "店舗ID" });
+    await user.type(storeInput, "store-9");
+    expect(storeInput).toHaveValue("store-9");
+    expect(screen.getByText("公費指定を読み込み中…")).toBeVisible();
+  });
+
+  it("AC-03: 一覧取得がエラーを返した際にアラート表示される", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return Response.json(
+        { error: { code: "FORBIDDEN", message: "参照権限がありません。" } },
+        { status: 403 },
+      );
+    });
+
+    render(
+      <QueryProvider>
+        <PublicProgramDesignationsContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+  });
+
+  it("AC-03: mutation 失敗後に別 mutation が成功すると古いエラーがクリアされる", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (method === "GET" && url.includes("public-program-designations")) {
+        return Response.json({ items: designations, total: designations.length });
+      }
+      if (method === "POST" && url.includes("public-program-designations")) {
+        return Response.json({ error: { code: "CONFLICT", message: "重複登録" } }, { status: 409 });
+      }
+      if (method === "PATCH" && url.includes("public-program-designations")) {
+        return Response.json({ ...designations[0], number: "生活保護001改" });
+      }
+      return Response.json({ items: [], total: 0 });
+    });
+
+    render(
+      <QueryProvider>
+        <PublicProgramDesignationsContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await screen.findByText(/指定番号: 生活保護001/);
+
+    await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規001");
+    await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "東京都");
+    await user.click(screen.getByRole("button", { name: "公費指定を登録する" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 409");
+
+    await user.click(
+      screen.getAllByRole("button", { name: "この指定を改訂する" })[0] as HTMLElement,
+    );
+    await user.click(screen.getByRole("button", { name: "公費指定の改訂を確定する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 });

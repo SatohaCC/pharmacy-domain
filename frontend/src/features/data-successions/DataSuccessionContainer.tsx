@@ -42,34 +42,45 @@ export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope 
     return <Spinner size="lg" label="データ承継を読み込み中…" showLabel />;
   }
 
-  const firstError = [initiateMutation, approveMutation, executeMutation, copyMutation].find(
-    (mutation) => mutation.error instanceof Error,
-  );
-  const isWorking =
-    initiateMutation.isPending ||
-    approveMutation.isPending ||
-    executeMutation.isPending ||
-    copyMutation.isPending;
+  const mutations = [initiateMutation, approveMutation, executeMutation, copyMutation];
+  const firstError = mutations.find((mutation) => mutation.error instanceof Error);
+  const listError = listQuery.error instanceof Error ? listQuery.error.message : null;
+  const operationError = firstError?.error instanceof Error ? firstError.error.message : listError;
+  const isWorking = mutations.some((mutation) => mutation.isPending);
+
+  function resetMutations() {
+    for (const mutation of mutations) {
+      mutation.reset();
+    }
+  }
 
   return (
     <DataSuccessionWorkspace
       successions={listQuery.data?.items ?? []}
       isLoading={false}
-      operationError={firstError?.error instanceof Error ? firstError.error.message : null}
+      operationError={operationError}
       retroactiveAllowed={retroactiveQuery.data ? retroactiveQuery.data.allowed : null}
       retroactiveError={
         retroactiveQuery.error instanceof Error ? retroactiveQuery.error.message : null
       }
       retroactiveSuccession={retroactiveTargetQuery.data ?? null}
       isWorking={isWorking}
-      onInitiate={(input) => initiateMutation.mutate(input)}
-      onApprove={(successionId) => approveMutation.mutate({ successionId })}
-      onExecute={(successionId, idempotencyKey) =>
-        executeMutation.mutate({ successionId, idempotencyKey })
-      }
-      onRecordCopy={(successionId, sourceStoreId, targetStoreId) =>
-        copyMutation.mutate({ successionId, sourceStoreId, targetStoreId })
-      }
+      onInitiate={(input) => {
+        resetMutations();
+        initiateMutation.mutate(input);
+      }}
+      onApprove={(successionId) => {
+        resetMutations();
+        approveMutation.mutate({ successionId });
+      }}
+      onExecute={(successionId, idempotencyKey) => {
+        resetMutations();
+        executeMutation.mutate({ successionId, idempotencyKey });
+      }}
+      onRecordCopy={(successionId, sourceStoreId, targetStoreId) => {
+        resetMutations();
+        copyMutation.mutate({ successionId, sourceStoreId, targetStoreId });
+      }}
       onCheckRetroactive={(successionId, recordDate, confirmed) => {
         if (confirmed) {
           setRetroactiveKey({ successionId, recordDate });

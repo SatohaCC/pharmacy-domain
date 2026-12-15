@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type {
   RegisterPublicProgramDesignationInput,
   UpdatePublicProgramDesignationInput,
@@ -26,6 +27,7 @@ export interface PublicProgramDesignationsWorkspaceProps {
   designations: PublicProgramDesignation[];
   actionError: string | null;
   isWorking: boolean;
+  isLoadingList?: boolean;
   onStoreIdChange: (storeId: string) => void;
   onAsOfChange: (asOf: string) => void;
   onRegister: (input: { storeId: string; body: RegisterPublicProgramDesignationInput }) => void;
@@ -76,6 +78,7 @@ export function PublicProgramDesignationsWorkspace({
   designations,
   actionError,
   isWorking,
+  isLoadingList = false,
   onStoreIdChange,
   onAsOfChange,
   onRegister,
@@ -88,8 +91,12 @@ export function PublicProgramDesignationsWorkspace({
   const [validTo, setValidTo] = useState("");
   const [confirmed, setConfirmed] = useState(true);
   const [evidence, setEvidence] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const groups = useMemo(() => groupDesignationsByKind(designations), [designations]);
+  const editingTarget = editingId
+    ? (designations.find((designation) => designation.id === editingId) ?? null)
+    : null;
 
   const currentValues = (): UpdatePublicProgramDesignationInput => ({
     number: number.trim(),
@@ -99,6 +106,18 @@ export function PublicProgramDesignationsWorkspace({
     confirmed,
     evidence: evidence.trim().length > 0 ? evidence.trim() : null,
   });
+
+  /** 改訂対象の現在値をフォームへ読み込み、改訂モードに入る。空欄や別指定の入力で上書きしない。 */
+  const startEditing = (designation: PublicProgramDesignation) => {
+    setKind(designation.kind);
+    setNumber(designation.number);
+    setAuthority(designation.authority);
+    setValidFrom(designation.valid_from);
+    setValidTo(designation.valid_to ?? "");
+    setConfirmed(designation.confirmed);
+    setEvidence(designation.evidence ?? "");
+    setEditingId(designation.id);
+  };
 
   return (
     <div>
@@ -130,17 +149,33 @@ export function PublicProgramDesignationsWorkspace({
           aria-label="公費指定の登録フォーム"
           onSubmit={(event) => {
             event.preventDefault();
+            if (editingTarget) {
+              onUpdate({
+                storeId: storeId.trim(),
+                designationId: editingTarget.id,
+                body: currentValues(),
+              });
+              setEditingId(null);
+              return;
+            }
             onRegister({
               storeId: storeId.trim(),
               body: { kind, ...currentValues() },
             });
           }}
         >
+          {editingTarget ? (
+            <p role="status">
+              改訂中: {PUBLIC_PROGRAM_KIND_LABELS[editingTarget.kind] ?? editingTarget.kind}（
+              {editingTarget.number}）
+            </p>
+          ) : null}
           <label {...stylex.props(styles.field)}>
             制度種別
             <select
               aria-label="制度種別"
               value={kind}
+              disabled={editingTarget !== null}
               onChange={(event) => setKind(event.target.value)}
             >
               {Object.entries(PUBLIC_PROGRAM_KIND_LABELS).map(([value, label]) => (
@@ -209,9 +244,19 @@ export function PublicProgramDesignationsWorkspace({
             </p>
           ) : null}
           <button type="submit" disabled={isWorking}>
-            公費指定を登録する
+            {editingTarget ? "公費指定の改訂を確定する" : "公費指定を登録する"}
           </button>
+          {editingTarget ? (
+            <>
+              {" "}
+              <button type="button" disabled={isWorking} onClick={() => setEditingId(null)}>
+                改訂をキャンセル
+              </button>
+            </>
+          ) : null}
         </form>
+
+        {isLoadingList ? <Spinner size="sm" label="公費指定を読み込み中…" showLabel /> : null}
 
         {groups.map((group) => (
           <div key={group.key}>
@@ -228,13 +273,7 @@ export function PublicProgramDesignationsWorkspace({
                     <button
                       type="button"
                       disabled={isWorking}
-                      onClick={() =>
-                        onUpdate({
-                          storeId: storeId.trim(),
-                          designationId: designation.id,
-                          body: currentValues(),
-                        })
-                      }
+                      onClick={() => startEditing(designation)}
                     >
                       この指定を改訂する
                     </button>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { PeriodicReportsWorkspace } from "./PeriodicReportsWorkspace";
 import {
   useDraftPeriodicReport,
@@ -21,7 +20,7 @@ export function PeriodicReportsContainer() {
   const transitionMutation = useTransitionPeriodicReport();
   const inspectionMutation = useRecordInspection();
 
-  const error =
+  const mutationError =
     draftMutation.error instanceof Error
       ? draftMutation.error.message
       : transitionMutation.error instanceof Error
@@ -29,11 +28,20 @@ export function PeriodicReportsContainer() {
         : inspectionMutation.error instanceof Error
           ? inspectionMutation.error.message
           : null;
+  const listError =
+    reportsQuery.error instanceof Error
+      ? reportsQuery.error.message
+      : inspectionsQuery.error instanceof Error
+        ? inspectionsQuery.error.message
+        : null;
+  const error = mutationError ?? listError;
   const isWorking =
     draftMutation.isPending || transitionMutation.isPending || inspectionMutation.isPending;
 
-  if (reportsQuery.isLoading || inspectionsQuery.isLoading) {
-    return <Spinner size="lg" label="定期行政報告を読み込み中…" showLabel />;
+  function resetMutations() {
+    draftMutation.reset();
+    transitionMutation.reset();
+    inspectionMutation.reset();
   }
 
   return (
@@ -43,12 +51,20 @@ export function PeriodicReportsContainer() {
       inspections={inspectionsQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
+      isLoadingList={reportsQuery.isLoading || inspectionsQuery.isLoading}
       onStoreIdChange={setStoreId}
-      onDraft={(input) => draftMutation.mutate(input)}
-      onTransition={(reportId, action, body) =>
-        transitionMutation.mutate({ reportId, action, body })
-      }
-      onRecordInspection={(input) => inspectionMutation.mutate(input)}
+      onDraft={(input) => {
+        resetMutations();
+        draftMutation.mutate(input);
+      }}
+      onTransition={(reportId, action, body) => {
+        resetMutations();
+        transitionMutation.mutate({ reportId, action, body });
+      }}
+      onRecordInspection={(input) => {
+        resetMutations();
+        inspectionMutation.mutate(input);
+      }}
     />
   );
 }

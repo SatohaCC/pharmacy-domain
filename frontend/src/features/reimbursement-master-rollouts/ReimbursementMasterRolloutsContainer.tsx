@@ -36,6 +36,13 @@ export function ReimbursementMasterRolloutsContainer() {
     failedMutation.isPending ||
     retryMutation.isPending;
 
+  function resetMutations() {
+    registerMutation.reset();
+    appliedMutation.reset();
+    failedMutation.reset();
+    retryMutation.reset();
+  }
+
   if (rolloutsQuery.isLoading) {
     return <Spinner size="lg" label="算定用マスタ配信を読み込み中…" showLabel />;
   }
@@ -45,10 +52,22 @@ export function ReimbursementMasterRolloutsContainer() {
       rollouts={rolloutsQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
-      onRegister={(input) => registerMutation.mutate(input)}
-      onApplied={(input) => appliedMutation.mutate(input)}
-      onFailed={(input) => failedMutation.mutate(input)}
-      onRetry={(input) => retryMutation.mutate(input)}
+      onRegister={(input) => {
+        resetMutations();
+        registerMutation.mutate(input);
+      }}
+      onApplied={(input) => {
+        resetMutations();
+        appliedMutation.mutate(input);
+      }}
+      onFailed={(input) => {
+        resetMutations();
+        failedMutation.mutate(input);
+      }}
+      onRetry={(input) => {
+        resetMutations();
+        retryMutation.mutate(input);
+      }}
     />
   );
 }
