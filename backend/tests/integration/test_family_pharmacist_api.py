@@ -484,3 +484,88 @@ def test_invalid_identifier_formats_return_422(tmp_path: Path) -> None:
             headers=_HEADERS,
         )
         assert bad_assessment.status_code == 422, bad_assessment.text
+
+
+def _assign_period(
+    client: TestClient, staff_id: str, store_id: str, valid_from: str, valid_to: str | None
+) -> None:
+    """期間を指定してスタッフを店舗へ配属する。"""
+    body: dict[str, object] = {
+        "kind": "assignment",
+        "store_id": store_id,
+        "category": "regular",
+        "valid_from": valid_from,
+    }
+    if valid_to is not None:
+        body["valid_to"] = valid_to
+    response = client.post(
+        f"/api/tenant/staff/{staff_id}/relations",
+        json=body,
+        headers=_HEADERS,
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_family_pharmacist_assessment_tenure_overlap_and_leave_projection(tmp_path: Path) -> None:
+    """AC-01〜AC-03: 家族薬剤師評価でも重複区間マージ・未来復職・復職後異動を正しく算定する。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+
+        # 1) 重複する配属区間 [1/1, 1/21) と [1/11, 2/1) はマージされ31日になる（41日にならない）。
+        staff_overlap = _register_staff(client, "fp-overlap")
+        _assign_period(client, staff_overlap["id"], store_a, "2025-01-01", "2025-01-21")
+        _assign_period(client, staff_overlap["id"], store_a, "2025-01-11", "2025-02-01")
+        overlap_assessed = _assess(client, staff_overlap["id"], store_a, "2025-01-31")
+        assert "31日" in overlap_assessed["tenure_basis"], overlap_assessed
+
+        # 2) 基準日より後の復職予定は未復職として投影され、合算されない。
+        staff_future = _register_staff(client, "fp-future")
+        _assign(client, staff_future["id"], store_a)
+        leave_f = client.post(
+            f"/api/tenant/staff/{staff_future['id']}/leave",
+            json={"category": "childcare", "store_id": store_a, "start_date": "2025-04-01"},
+            headers=_HEADERS,
+        )
+        assert leave_f.status_code == 201, leave_f.text
+        ret_f = client.post(
+            f"/api/tenant/staff/{staff_future['id']}/leave/{leave_f.json()['id']}/return",
+            json={"return_date": "2025-12-01", "return_store_id": store_a},
+            headers=_HEADERS,
+        )
+        assert ret_f.status_code == 200, ret_f.text
+        future_assessed = _assess(client, staff_future["id"], store_a, "2025-06-01")
+        assert "復職" in future_assessed["tenure_basis"], future_assessed
+        assert (
+            "0日" in future_assessed["tenure_basis"] or "確定" in future_assessed["tenure_basis"]
+        ), future_assessed
+
+        # 3) 別店舗復職(10/1)後に11/1から店舗Aへ異動した場合、空白期間を除き62日となる。
+        staff_transfer = _register_staff(client, "fp-transfer")
+        _assign_period(client, staff_transfer["id"], store_a, "2025-01-01", "2025-04-01")
+        _assign_period(client, staff_transfer["id"], store_a, "2025-11-01", None)
+        leave_t = client.post(
+            f"/api/tenant/staff/{staff_transfer['id']}/leave",
+            json={
+                "category": "childcare",
+                "store_id": store_a,
+                "start_date": "2025-04-01",
+                "end_date": "2025-09-30",
+            },
+            headers=_HEADERS,
+        )
+        assert leave_t.status_code == 201, leave_t.text
+        ret_t = client.post(
+            f"/api/tenant/staff/{staff_transfer['id']}/leave/{leave_t.json()['id']}/return",
+            json={"return_date": "2025-10-01", "return_store_id": store_b},
+            headers=_HEADERS,
+        )
+        assert ret_t.status_code == 200, ret_t.text
+        transfer_assessed = _assess(client, staff_transfer["id"], store_a, "2026-01-01")
+        assert "62日" in transfer_assessed["tenure_basis"], transfer_assessed
