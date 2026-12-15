@@ -489,6 +489,89 @@ def test_race_duplicate_fingerprint_returns_conflict(certificate_db: Path) -> No
         engine.dispose()
 
 
+def test_mixed_timezone_offsets_are_normalized_to_utc(certificate_db: Path) -> None:
+    """AC-01 / TC-01: オフセット混在の有効期間でも発行でき、UTCへ正規化されて保存・並ぶこと。"""
+    from sqlalchemy import text as _text
+
+    app = create_app(Settings(database_path=str(certificate_db)))
+    with TestClient(app, headers=_HEADERS) as client:
+        _login_vendor(client)
+        # valid_from は +09:00 表記で時刻が大きく見えるが、実際は valid_to (+00:00) より前。
+        issued = client.post(
+            "/api/vendor/terminal-certificates",
+            json={
+                "tenant_id": "corp-a",
+                "terminal_label": "受付端末1",
+                "fingerprint": _FP_A,
+                "serial": "00:11:22",
+                "valid_from": "2026-01-01T10:00:00+09:00",
+                "valid_to": "2026-01-01T02:00:00+00:00",
+            },
+        )
+        assert issued.status_code == 201, issued.text
+        assert issued.json()["valid_from"].startswith("2026-01-01T01:00:00"), issued.json()
+        first_id = issued.json()["id"]
+
+        second = client.post(
+            "/api/vendor/terminal-certificates",
+            json={
+                "tenant_id": "corp-a",
+                "terminal_label": "受付端末2",
+                "fingerprint": _FP_B,
+                "serial": "00:11:33",
+                "valid_from": "2026-01-01T03:00:00+00:00",
+                "valid_to": _VALID_TO,
+            },
+        )
+        assert second.status_code == 201, second.text
+
+        listed = client.get("/api/vendor/terminal-certificates", params={"tenant_id": "corp-a"})
+        assert listed.status_code == 200, listed.text
+        # 発行日時の降順で、後から発行した証明書が先に並ぶ。
+        assert [item["id"] for item in listed.json()["items"]] == [
+            second.json()["id"],
+            first_id,
+        ]
+
+    engine = create_app_engine(str(certificate_db))
+    try:
+        with engine.connect() as connection:
+            row = connection.execute(
+                _text("SELECT valid_from, valid_to FROM terminal_certificates WHERE id = :id"),
+                {"id": first_id},
+            ).one()
+            assert str(row[0]).startswith("2026-01-01T01:00:00"), row
+            assert str(row[1]).startswith("2026-01-01T02:00:00"), row
+            assert str(row[0]).endswith("+00:00"), row
+            assert str(row[1]).endswith("+00:00"), row
+    finally:
+        engine.dispose()
+
+
+def test_non_fingerprint_integrity_error_is_not_converted(certificate_db: Path) -> None:
+    """AC-02 / TC-02: フィンガープリント重複以外の制約違反が409へ誤変換されないこと。"""
+    from sqlalchemy.exc import IntegrityError
+
+    engine = create_app_engine(str(certificate_db))
+    try:
+        now = AwareDatetime(datetime.now(UTC))
+        with SqlAlchemyAuthUnitOfWork(engine) as uow, pytest.raises(IntegrityError):
+            uow.terminal_certificates.add(
+                TerminalCertificate.issue(
+                    certificate_id=TerminalCertificateId("cert-unknown-tenant"),
+                    tenant_id=TenantId("corp-unknown"),
+                    terminal_label=TerminalLabel("未知法人端末"),
+                    fingerprint=TerminalCertificateFingerprint(_FP_C),
+                    serial=TerminalCertificateSerial("00:11:44"),
+                    valid_from=now,
+                    valid_to=AwareDatetime(datetime(2030, 1, 1, tzinfo=UTC)),
+                    issued_at=now,
+                )
+            )
+    finally:
+        engine.dispose()
+
+
 def test_vendor_list_requires_tenant_id(certificate_db: Path) -> None:
     """ベンダー一覧は対象法人IDの指定が必須であること。"""
     app = create_app(Settings(database_path=str(certificate_db)))

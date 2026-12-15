@@ -31,6 +31,8 @@ export interface TerminalCertificatesWorkspaceProps {
   onIssue: (input: IssueTerminalCertificatePayload) => Promise<boolean>;
   onRenew: (certificateId: string, input: RenewTerminalCertificatePayload) => Promise<boolean>;
   onRevoke: (certificateId: string, reason: string | null) => Promise<boolean>;
+  onResetRenewError?: () => void;
+  onResetRevokeError?: () => void;
 }
 
 function formatDateTime(value: string): string {
@@ -80,6 +82,8 @@ export function TerminalCertificatesWorkspace({
   onIssue,
   onRenew,
   onRevoke,
+  onResetRenewError,
+  onResetRevokeError,
 }: TerminalCertificatesWorkspaceProps) {
   const [terminalLabel, setTerminalLabel] = useState("");
   const [fingerprint, setFingerprint] = useState("");
@@ -104,6 +108,37 @@ export function TerminalCertificatesWorkspace({
 
   const [revokeTarget, setRevokeTarget] = useState<TerminalCertificate | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
+
+  // ダイアログを開閉するたびに前回の入力とエラーを残さない。
+  function resetRenewForm() {
+    setRenewFingerprint("");
+    setRenewSerial("");
+    setRenewValidTo("");
+    setRenewReason("");
+    setRenewError(null);
+  }
+
+  function openRenewDialog(certificate: TerminalCertificate) {
+    resetRenewForm();
+    onResetRenewError?.();
+    setRenewTarget(certificate);
+  }
+
+  function closeRenewDialog() {
+    setRenewTarget(null);
+    resetRenewForm();
+  }
+
+  function openRevokeDialog(certificate: TerminalCertificate) {
+    setRevokeReason("");
+    onResetRevokeError?.();
+    setRevokeTarget(certificate);
+  }
+
+  function closeRevokeDialog() {
+    setRevokeTarget(null);
+    setRevokeReason("");
+  }
 
   const replacedByLabel = new Map(certificates.map((item) => [item.id, item.terminal_label]));
 
@@ -378,10 +413,7 @@ export function TerminalCertificatesWorkspace({
                         variant="outlined"
                         size="sm"
                         disabled={isRenewing || isRevoking}
-                        onClick={() => {
-                          setRenewTarget(certificate);
-                          setRenewError(null);
-                        }}
+                        onClick={() => openRenewDialog(certificate)}
                         aria-label={`${certificate.terminal_label}の証明書を更新する`}
                       >
                         更新する
@@ -391,7 +423,7 @@ export function TerminalCertificatesWorkspace({
                         variant="outlined"
                         size="sm"
                         disabled={isRenewing || isRevoking}
-                        onClick={() => setRevokeTarget(certificate)}
+                        onClick={() => openRevokeDialog(certificate)}
                         aria-label={`${certificate.terminal_label}の証明書を失効させる`}
                       >
                         失効させる
@@ -408,8 +440,7 @@ export function TerminalCertificatesWorkspace({
         open={renewTarget !== null}
         onOpenChange={(open) => {
           if (!open && !isRenewing) {
-            setRenewTarget(null);
-            setRenewError(null);
+            closeRenewDialog();
           }
         }}
         title="端末証明書を更新する"
@@ -477,7 +508,7 @@ export function TerminalCertificatesWorkspace({
         open={revokeTarget !== null}
         onOpenChange={(open) => {
           if (!open && !isRevoking) {
-            setRevokeTarget(null);
+            closeRevokeDialog();
           }
         }}
         title="端末証明書を失効させる"

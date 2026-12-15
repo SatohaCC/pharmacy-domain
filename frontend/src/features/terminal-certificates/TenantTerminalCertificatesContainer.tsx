@@ -83,9 +83,11 @@ export function TenantTerminalCertificatesContainer() {
     requiresPasswordChange
   ) {
     return (
-      <div {...stylex.props(s.loadingBox)}>
-        <Spinner size="lg" label="認証状態を確認中…" showLabel />
-      </div>
+      <main id="main-content" tabIndex={-1}>
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      </main>
     );
   }
 
@@ -126,7 +128,13 @@ export function TenantTerminalCertificatesContainer() {
     <TenantManagementShell
       title="端末証明書管理"
       user={user}
-      adminTier={user.roles.includes("tenant_admin") ? "corporation_admin" : "corporation_viewer"}
+      adminTier={
+        user.roles.includes("tenant_admin")
+          ? "corporation_admin"
+          : user.roles.includes("tenant_viewer")
+            ? "corporation_viewer"
+            : "store_user"
+      }
       activeSection="corporation"
       breadcrumbs={[
         { label: "自法人情報", href: "/tenant/corporation" },
@@ -155,6 +163,8 @@ export function TenantTerminalCertificatesContainer() {
           onIssue={handleIssue}
           onRenew={handleRenew}
           onRevoke={handleRevoke}
+          onResetRenewError={() => renewMutation.reset()}
+          onResetRevokeError={() => revokeMutation.reset()}
         />
       )}
     </TenantManagementShell>
