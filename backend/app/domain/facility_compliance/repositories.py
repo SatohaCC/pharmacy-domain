@@ -35,7 +35,9 @@ from app.domain.store.identifiers import StoreId
 class GroupAssessmentRepository(Protocol):
     """判定の追記と取得を担う。"""
 
-    def add(self, assessment: GroupAssessment, *, recorded_by: str | None) -> None: ...
+    def add(
+        self, assessment: GroupAssessment, *, recorded_by: str | None, evidence: str | None
+    ) -> None: ...
 
     def get(self, assessment_id: GroupAssessmentId) -> GroupAssessment | None: ...
 

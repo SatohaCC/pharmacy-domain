@@ -28,7 +28,7 @@ from app.application.staff.ports import (
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.foundation import AwareDatetime, DomainError
+from app.domain.foundation import AwareDatetime, DomainError, DomainValidationError
 from app.domain.staff.identifiers import PharmacistRegulatoryNoticeId, StaffId
 from app.domain.staff.regulatory_notices import (
     PharmacistMovementKind,
@@ -65,6 +65,31 @@ def _to_notice_item(notice: PharmacistRegulatoryNotice) -> PharmacistNoticeItem:
         history=tuple(notice.history),
         is_accepted=notice.is_accepted(),
     )
+
+
+def _parse_movement_kind(raw: str) -> PharmacistMovementKind:
+    try:
+        return PharmacistMovementKind(raw)
+    except ValueError as exc:
+        raise DomainValidationError(
+            "異動種別が不正です。", details={"field": "movement_kind"}
+        ) from exc
+
+
+def _parse_recipient_kind(raw: str) -> PharmacistNoticeRecipientKind:
+    try:
+        return PharmacistNoticeRecipientKind(raw)
+    except ValueError as exc:
+        raise DomainValidationError(
+            "届出先種別が不正です。", details={"field": "recipient_kind"}
+        ) from exc
+
+
+def _parse_status(raw: str) -> PharmacistNoticeStatus:
+    try:
+        return PharmacistNoticeStatus(raw)
+    except ValueError as exc:
+        raise DomainValidationError("届出状態が不正です。", details={"field": "status"}) from exc
 
 
 class PharmacistNoticeService:
@@ -105,7 +130,19 @@ class PharmacistNoticeService:
                             "ベンダーは薬剤師異動届出を参照のみ利用できます。"
                         )
                     vendor_actor = uow.users.get_by_id(UserId.parse(actor_id))
-                    if vendor_actor is None or not vendor_actor.is_active_at(now):
+                    vendor_scope = AuthScope.vendor()
+                    if (
+                        vendor_actor is None
+                        or not vendor_actor.is_active_at(now)
+                        or vendor_actor.affiliation != vendor_scope
+                    ):
+                        raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
+                    vendor_roles = {
+                        role.role
+                        for role in uow.role_assignments.list_active_for_user(vendor_actor.id, now)
+                        if role.scope == vendor_scope
+                    }
+                    if not vendor_roles & {RoleName.VENDOR_ADMIN, RoleName.VENDOR_MEMBER}:
                         raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                     yield uow, now, AuditMetadata(recorded_by=vendor_actor.id.value)
                     return
@@ -142,6 +179,16 @@ class PharmacistNoticeService:
                     )
                     is not None
                 ):
+                    yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
+                    return
+                if (
+                    target_store_id is None
+                    and not allow_write
+                    and uow.tenant_access.list_active_store_admins_for_user(
+                        parsed_tenant, tenant_actor.id
+                    )
+                ):
+                    # 店舗未指定の一覧参照のみ許可する（結果は担当店舗に絞る）。
                     yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
                 raise ApplicationAuthorizationError("薬剤師異動届出を操作する権限がありません。")
@@ -208,8 +255,8 @@ class PharmacistNoticeService:
             store_id = StoreId.parse(data.store_id)
             staff_id = StaffId.parse(data.staff_id)
             self._require_tenant_store(store_id, tenant)
-            movement_kind = PharmacistMovementKind(data.movement_kind)
-            recipient_kind = PharmacistNoticeRecipientKind(data.recipient_kind)
+            movement_kind = _parse_movement_kind(data.movement_kind)
+            recipient_kind = _parse_recipient_kind(data.recipient_kind)
             with self._authorized(actor_user_id, scope_type, tenant, store_id) as (
                 uow,
                 now,
@@ -242,7 +289,8 @@ class PharmacistNoticeService:
                     created_at=now,
                     submission_copy_refs=tuple(data.submission_copy_refs),
                 )
-                uow.notices.append_notice(notice, recorded_at=now)
+                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                uow.notices.append_notice(notice, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
                     tenant_id=tenant,
@@ -265,7 +313,10 @@ class PharmacistNoticeService:
 
     def _notice_store(self, notice_id: str, scope_type: str, tenant_id: str | None) -> str:
         """届出の対象店舗IDを解決し、他法人への漏えいを404で遮断する。"""
-        parsed = PharmacistRegulatoryNoticeId.parse(notice_id)
+        try:
+            parsed = PharmacistRegulatoryNoticeId.parse(notice_id)
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
         notice = self._queries.get_notice(parsed)
         if notice is None:
             raise ApplicationNotFoundError("対象の届出が見つかりません。")
@@ -321,7 +372,8 @@ class PharmacistNoticeService:
                     audit_operation = "update"
                 else:  # pragma: no cover - 内部呼び出しのみ
                     raise ApplicationAuthorizationError("不明な届出操作です。")
-                uow.notices.append_notice(updated, recorded_at=now)
+                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                uow.notices.append_notice(updated, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
                     tenant_id=tenant,
@@ -453,26 +505,27 @@ class PharmacistNoticeService:
             store_id = StoreId.parse(query.store_id) if query.store_id is not None else None
             staff_id = StaffId.parse(query.staff_id) if query.staff_id is not None else None
             movement_kind = (
-                PharmacistMovementKind(query.movement_kind)
+                _parse_movement_kind(query.movement_kind)
                 if query.movement_kind is not None
                 else None
             )
             recipient_kind = (
-                PharmacistNoticeRecipientKind(query.recipient_kind)
+                _parse_recipient_kind(query.recipient_kind)
                 if query.recipient_kind is not None
                 else None
             )
-            status = PharmacistNoticeStatus(query.status) if query.status is not None else None
+            status = _parse_status(query.status) if query.status is not None else None
             if scope_type == "tenant":
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 if store_id is not None:
                     self._require_tenant_store(store_id, tenant_id)
-                    if actor_user_id is not None:
-                        with self._authorized(
-                            actor_user_id, scope_type, tenant_id, store_id, allow_write=False
-                        ):
-                            pass
+                if actor_user_id is not None:
+                    # 店舗指定の有無にかかわらず、取得前に必ず権限と有効性を検証する。
+                    with self._authorized(
+                        actor_user_id, scope_type, tenant_id, store_id, allow_write=False
+                    ):
+                        pass
             elif scope_type == "vendor" and actor_user_id is not None:
                 with self._authorized(actor_user_id, scope_type, None, None, allow_write=False):
                     pass
