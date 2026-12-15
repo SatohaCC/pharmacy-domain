@@ -1,11 +1,11 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
 
 export interface MedicationHistoryWorkspaceProps {
-  selectionContextKey?: string;
+  selectionContextKey: string;
   events: CareEvent[];
   selectedEventId: string | null;
   revisions: MedicationRevision[];
@@ -95,8 +95,13 @@ function SelectedEventEditor({
   const [revisionKind, setRevisionKind] = useState<"addendum" | "correction">("correction");
   const [revisionText, setRevisionText] = useState("");
   const [revisionReason, setRevisionReason] = useState("");
-  const [receiptVersion, setReceiptVersion] = useState("1");
+  const [receiptVersion, setReceiptVersion] = useState(
+    selected.nsips_receipt_version !== null && selected.nsips_receipt_version !== undefined
+      ? String(selected.nsips_receipt_version)
+      : "",
+  );
   const [receiptVersionError, setReceiptVersionError] = useState<string | null>(null);
+  const receiptVersionErrorId = useId();
   const [linkTarget, setLinkTarget] = useState("");
   const [handoverStore, setHandoverStore] = useState("");
 
@@ -241,6 +246,8 @@ function SelectedEventEditor({
             確認するNSIPS受信版
             <input
               aria-label="確認するNSIPS受信版"
+              aria-invalid={Boolean(receiptVersionError)}
+              aria-describedby={receiptVersionError ? receiptVersionErrorId : undefined}
               inputMode="numeric"
               value={receiptVersion}
               onChange={(event) => {
@@ -252,7 +259,7 @@ function SelectedEventEditor({
             />
           </label>
           {receiptVersionError ? (
-            <p role="alert" {...stylex.props(styles.error)}>
+            <p id={receiptVersionErrorId} role="alert" {...stylex.props(styles.error)}>
               {receiptVersionError}
             </p>
           ) : null}
@@ -331,7 +338,7 @@ function SelectedEventEditor({
 
 /** 薬歴の閲覧・記載・確定・確定後追記訂正・NSIPS再完了・関連・引継ぎの作業画面。 */
 export function MedicationHistoryWorkspace({
-  selectionContextKey = "",
+  selectionContextKey,
   events,
   selectedEventId,
   revisions,
@@ -361,6 +368,7 @@ export function MedicationHistoryWorkspace({
             <li key={event.id} {...stylex.props(styles.card)}>
               <button
                 type="button"
+                disabled={isWorking}
                 onClick={() => onSelectEvent(event.id)}
                 aria-pressed={event.id === selectedEventId}
               >
