@@ -276,6 +276,9 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       if (method === "GET" && url.includes("public-program-designations")) {
         return Response.json({ items: designations, total: designations.length });
       }
@@ -292,7 +295,7 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     await screen.findByText(/指定番号: 生活保護001/);
 
     await user.click(
@@ -313,9 +316,13 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
   it("mutation エラーと一覧エラーが同時発生したとき両方が結合表示され、同一文言は重複しない", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       if (method === "GET") {
         return Response.json(
           { error: { code: "FORBIDDEN", message: "参照不可" } },
@@ -331,7 +338,7 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
 
     await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規001");
@@ -348,15 +355,19 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
     // 同一文言（両方 403）の場合は重複結合されない。
     vi.restoreAllMocks();
     cleanup();
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 }),
-    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
+      return Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 });
+    });
     render(
       <QueryProvider>
         <PublicProgramDesignationsContainer />
       </QueryProvider>,
     );
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
     await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規002");
     await user.type(screen.getByRole("textbox", { name: "根拠機関" }), "東京都");

@@ -105,6 +105,7 @@ function renderWorkspace(
   };
   render(
     <MedicationHistoryWorkspace
+      selectionContextKey="store-a:patient-1"
       events={[baseEvent(), baseEvent({ id: "event-2", confirmed_at: null })]}
       selectedEventId="event-1"
       revisions={[baseRevision()]}
@@ -221,16 +222,26 @@ describe("MedicationHistoryWorkspace", () => {
     const { rerender } = render(<MedicationHistoryWorkspace {...baseProps} />);
 
     await user.type(screen.getByRole("textbox", { name: "記載内容" }), "イベント1の下書き");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "追記・訂正の種別" }),
+      "addendum",
+    );
     await user.type(screen.getByRole("textbox", { name: "追記・訂正の内容" }), "追記テスト");
     await user.type(screen.getByRole("textbox", { name: "追記・訂正の理由" }), "理由テスト");
+    await user.type(screen.getByRole("textbox", { name: "確認するNSIPS受信版" }), "abc");
+    await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
+    expect(screen.getByRole("alert")).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "関連先イベントID" }), "event-99");
     await user.type(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" }), "store-z");
 
-    // 別イベントへ切り替えると全入力欄が初期化される。
+    // 別イベントへ切り替えると全入力欄・種別・バリデーションエラーが初期化される。
     rerender(<MedicationHistoryWorkspace {...baseProps} selectedEventId="event-2" />);
     expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "追記・訂正の種別" })).toHaveValue("correction");
     expect(screen.getByRole("textbox", { name: "追記・訂正の内容" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "追記・訂正の理由" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "確認するNSIPS受信版" })).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("textbox", { name: "関連先イベントID" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" })).toHaveValue("");
 
@@ -261,9 +272,10 @@ describe("MedicationHistoryWorkspace", () => {
       }
       await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
       await user.click(screen.getByRole("button", { name: "差分確認で再完了" }));
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "確認するNSIPS受信版は1以上の整数で入力してください。",
-      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("確認するNSIPS受信版は1以上の整数で入力してください。");
+      expect(versionInput).toHaveAttribute("aria-invalid", "true");
+      expect(versionInput).toHaveAttribute("aria-describedby", alert.id);
     }
     expect(handlers.onRecordNsipsChange).not.toHaveBeenCalled();
     expect(handlers.onReconfirmNsips).not.toHaveBeenCalled();
@@ -278,6 +290,7 @@ describe("MedicationHistoryContainer", () => {
 
   it("AC-02: mutation 失敗後に別 mutation を実行・成功させると古いエラー表示が消える", async () => {
     const user = userEvent.setup();
+    let confirmCompleted = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const method = (
@@ -306,6 +319,7 @@ describe("MedicationHistoryContainer", () => {
         );
       }
       if (url.includes("/confirm") && method === "POST") {
+        confirmCompleted = true;
         return Response.json({ id: "event-1", version: 4 });
       }
       return Response.json([]);
@@ -328,10 +342,54 @@ describe("MedicationHistoryContainer", () => {
     await user.click(screen.getByRole("button", { name: "下書きを保存" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 409");
 
-    // 2つ目の mutation（確定）が成功すると、1つ目のエラー表示が消える。
+    // 2つ目の mutation（確定）が完了すると、1つ目のエラー表示が消える。
     await user.click(screen.getByRole("button", { name: "確定する" }));
     await waitFor(() => {
+      expect(confirmCompleted).toBe(true);
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("mutation 実行中は検索ボタンとイベント選択ボタンが無効化される", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
+      if (url.includes("/patient-history")) {
+        return Response.json({
+          allergies: [],
+          adverse_reactions: [],
+          events: [baseEvent(), baseEvent({ id: "event-2" })],
+        });
+      }
+      if (url.includes("/draft") && method === "PUT") {
+        return new Promise(() => {});
+      }
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-a");
+    await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+
+    const eventButtons = await screen.findAllByRole("button", { name: /処方箋受付/ });
+    await user.click(eventButtons[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "下書きを保存" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "薬歴を検索" })).toBeDisabled();
+      expect(eventButtons[1]).toBeDisabled();
     });
   });
 });

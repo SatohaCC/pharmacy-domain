@@ -35,6 +35,9 @@ export function MedicationHistoryContainer() {
   const [patientId, setPatientId] = useState("");
   const [searched, setSearched] = useState<{ storeId: string; patientId: string } | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
+  const [contextEpoch, setContextEpoch] = useState(0);
+  const [mutationEpoch, setMutationEpoch] = useState(0);
 
   const historyQuery = usePatientHistory(
     searched?.storeId ?? "",
@@ -64,7 +67,10 @@ export function MedicationHistoryContainer() {
     linkMutation,
     handoverMutation,
   ];
-  const firstError = mutations.find((mutation) => mutation.error instanceof Error);
+  const firstError =
+    mutationEpoch === contextEpoch
+      ? mutations.find((mutation) => mutation.error instanceof Error)
+      : undefined;
   const queryError = historyQuery.error ?? revisionsQuery.error ?? linksQuery.error;
   const operationError = errorMessage(firstError?.error) ?? errorMessage(queryError);
   const isWorking = mutations.some((mutation) => mutation.isPending);
@@ -73,6 +79,11 @@ export function MedicationHistoryContainer() {
     for (const mutation of mutations) {
       mutation.reset();
     }
+  }
+
+  function startMutation() {
+    resetAllMutations();
+    setMutationEpoch(contextEpoch);
   }
 
   if (!auth.ready) {
@@ -85,7 +96,11 @@ export function MedicationHistoryContainer() {
         aria-label="薬歴の検索"
         onSubmit={(event) => {
           event.preventDefault();
+          if (isWorking) {
+            return;
+          }
           resetAllMutations();
+          setContextEpoch((current) => current + 1);
           setSelectedEventId(null);
           setSearched({ storeId: storeId.trim(), patientId: patientId.trim() });
         }}
@@ -106,7 +121,9 @@ export function MedicationHistoryContainer() {
             onChange={(event) => setPatientId(event.target.value)}
           />
         </label>
-        <button type="submit">薬歴を検索</button>
+        <button type="submit" disabled={isWorking}>
+          薬歴を検索
+        </button>
       </form>
 
       {historyQuery.isLoading ? (
@@ -122,11 +139,15 @@ export function MedicationHistoryContainer() {
           operationError={operationError}
           isWorking={isWorking}
           onSelectEvent={(eventId) => {
+            if (isWorking) {
+              return;
+            }
             resetAllMutations();
+            setContextEpoch((current) => current + 1);
             setSelectedEventId(eventId);
           }}
           onRecordDraft={(eventId, version, text) => {
-            resetAllMutations();
+            startMutation();
             draftMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -134,7 +155,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onConfirm={(eventId, version) => {
-            resetAllMutations();
+            startMutation();
             confirmMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -142,7 +163,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onCreateRevision={(eventId, version, kind, text, reason) => {
-            resetAllMutations();
+            startMutation();
             revisionMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -150,7 +171,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onConfirmRevision={(eventId, revisionId) => {
-            resetAllMutations();
+            startMutation();
             revisionConfirmMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -158,7 +179,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onRecordNsipsChange={(eventId, receiptVersion, baseVersion) => {
-            resetAllMutations();
+            startMutation();
             nsipsMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -166,7 +187,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onReconfirmNsips={(eventId, receiptVersion, baseVersion) => {
-            resetAllMutations();
+            startMutation();
             nsipsRecompleteMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
@@ -174,7 +195,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onRegisterLink={(sourceEventId, targetEventId) => {
-            resetAllMutations();
+            startMutation();
             linkMutation.mutate({
               storeId: searched?.storeId ?? "",
               input: {
@@ -185,7 +206,7 @@ export function MedicationHistoryContainer() {
             });
           }}
           onHandover={(sourceEventId, receivingStoreId) => {
-            resetAllMutations();
+            startMutation();
             const occurred = new Date().toISOString();
             handoverMutation.mutate({
               receivingStoreId,
