@@ -1,0 +1,44 @@
+name: 保全タスク（振る舞い不変）
+description: リファクタリング・ドキュメント・テンプレート・設定・運用整備など、アプリの振る舞いを変えない作業を記録します
+title: "chore: "
+labels: ["refining"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 起票と精査（`refining` → `ready`）の運用
+        - アプリの振る舞いを変えない保全作業に使います。振る舞いが変わる場合は「作業タスク」または「バグ報告」を使用してください。
+        - 起票時の必須は「目的・背景」のみです。他の欄は精査（`refining`）で埋めて `ready` へ進めます。
+  - type: textarea
+    id: purpose
+    attributes:
+      label: 目的・背景
+      description: なぜこの保全作業を行うのかを簡潔に記載してください（起票時の必須項目）。
+    validations:
+      required: true
+  - type: textarea
+    id: scope_change
+    attributes:
+      label: 変えるもの／変えないもの
+      description: 変更する対象と、振る舞いを変えない範囲を対比して記載してください（起票時は空欄可、ready 前に必須）。
+      placeholder: |
+        - 変えるもの: ...
+        - 変えないもの: アプリの振る舞い・公開 API 契約・既存テストの期待値
+  - type: textarea
+    id: preservation_conditions
+    attributes:
+      label: 保全条件・受入条件（AC）
+      description: 既存テスト・静的検査・契約が壊れていないことの確認条件（AC-01〜）を記載してください（ready 前に必須）。
+      placeholder: |
+        - [ ] AC-01: ...
+        - [ ] AC-02: 既存テスト・静的検査（pnpm check 等）が変更なしで通過する
+  - type: textarea
+    id: inv_t1_exemption
+    attributes:
+      label: 反証テスト（INV-T1）免除理由
+      description: 挙動不変（型・配線・ドキュメント・テンプレート・設定のみ）であるため INV-T1 を免除する根拠を記載してください（認可・evidence・状態遷移に触れる変更は免除不可）。
+  - type: textarea
+    id: references
+    attributes:
+      label: 親 Issue・参照先
+      description: 親 Issue や関連 PR・仕様へのリンク、`changed_files_estimate` / `complexity_rationale` を記載してください。

@@ -1,65 +1,106 @@
-name: 作業タスク
-description: 実装・検証など、個別に完了判定できる作業を記録します
+name: 作業タスク（ユースケース・実装単位）
+description: 実装・検証・調査・親 Issue など、完了判定できる作業を記録します（起票時は目的のみで可、精査で埋めて ready へ進めます）
+labels: ["refining"]
 body:
   - type: markdown
     attributes:
       value: |
-        ### 1. Business（業務・目的）
-        利用者・業務の視点で記述し、実装ファイルや型・API などの技術詳細は次の「技術」欄へ分けて記載してください。
+        ### 起票と精査（`refining` → `ready`）の運用
+        - **入口は緩く**: 起票時の必須は「アクターと目的」のみです。他の欄は空欄または「未決」のまま起票して構いません。
+        - **出口は厳しく**: 対話精査（`issue-refinement` Skill）で各欄を埋め、**振る舞いに影響する未決がゼロ**になり全 AC と INV 発動判定が揃ったら `refining` を外して `ready` を付与し、実装へ進みます。
+        - 調査型・親 Issue 型も当面このテンプレートを流用します（親 Issue には `complexity:*` を付けません）。
+
+        ### 1. Business・ユースケース（業務・目的・振る舞い）
+        利用者・業務の視点で記述し、実装ファイルや型・API などの技術詳細は「3. 技術」欄へ分けて記載してください。
   - type: textarea
     id: business_problem
     attributes:
-      label: 解決したい業務課題・背景
-      description: 誰がどの業務場面で何に困っているか、放置すると利用者・業務にどのような影響があるかを記載してください（技術詳細は記載しない）。
+      label: アクターと目的（解決したい業務課題・背景）
+      description: 誰（アクター）がどの業務場面で何を実現したいか・何に困っているかを記載してください（起票時の必須項目）。
     validations:
       required: true
   - type: textarea
-    id: business_goal
+    id: preconditions
     attributes:
-      label: 業務上のゴール（期待する価値）
-      description: この作業が完了すると、利用者・業務・運用視点で何ができるようになるか、または何を防げるようになるかを記載してください。
-    validations:
-      required: true
+      label: 前提条件
+      description: 対象アクターの権限、事前に存在するデータ・状態などを記載してください（起票時は空欄／未決可、refining で確定）。
+  - type: textarea
+    id: basic_flow
+    attributes:
+      label: 基本の流れ（具体例）
+      description: アクターの操作と観測できる結果を具体例で記載してください（起票時は空欄／未決可、refining で確定）。
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: exceptions
+    attributes:
+      label: 例外・禁止（拒否条件・境界）
+      description: 拒否すべき条件、やってはいけない操作、境界条件を記載してください（起票時は空欄／未決可、refining で確定）。
   - type: markdown
     attributes:
       value: |
-        ### 2. 技術（設計・実装範囲）
+        ### 2. 受け入れ・INV（共通不変条件）発動判定
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: 受入条件（AC）
+      description: 観測可能で反証可能な受入条件（AC-01〜）をチェックリストで記載してください（起票時は空欄／未決可、ready 前に必須）。
+      placeholder: |
+        - [ ] AC-01: ...
+        - [ ] AC-02: ...
+  - type: markdown
+    attributes:
+      value: |
+        #### INV（共通不変条件）発動判定（正本定義）
+        Skill からは以下の番号で参照します。発動条件に該当するものは AC・テストへ落とし、該当しない・適用しないものは下欄へ「`INV-◯`: 対象外（理由）」と明記してください。
+
+        - **INV-E1（evidence 永続化）**: evidence を受け取る操作は必ず永続化する（受け取って捨てる形を禁止）
+        - **INV-E2（evidence 不受理）**: evidence を保存しない操作は入力自体を受け取らない
+        - **INV-E3（未来日時拒否）**: 未来日時による不正な確定・実績記録を拒否する
+        - **INV-E4（状態遷移許可表）**: 状態遷移は許可表で制御し、終端状態からの変更や不正遷移を拒否する
+        - **INV-E5（一覧上限・ページング）**: ID 一覧・照会は上限とページング（または件数境界）を守る
+        - **INV-E6（監査ログ内容検証）**: 監査ログ検証は件数（`>=`）だけでなく内容（種別・対象・根拠・異常フラグ等）で行う
+        - **INV-T1（反証テスト）**: 挙動変更には「変更を戻すと落ちるテスト」を付ける（認可・evidence・状態遷移は常に必須。型・配線・ドキュメントのみ理由明記で免除可）
+        - **INV-A1（認可経路統一）**: 認可は単件・一覧・未指定・非当事者・閲覧併存ロールの全経路で同じ判定を通す（差異がある場合は意図を明記）
+        - **INV-C1（契約変更の横断追随）**: 契約（API・関数シグネチャ・必須パラメータ）変更時は呼び出し元を横断検索し、UI 含め全て追随する
+        - **INV-S1（並行実行・原子性）**: 状態遷移・重複登録は並行実行でも終端状態を上書きせず 409 等で整合性を保つ
+        - **INV-D1（日付・期間境界）**: 日付・期間は半開区間と境界の等号（開始日＝基準日、開設前、未来開始）をテストで固定する
+        - **INV-X1（拒否ステータス整合）**: 拒否時のステータスコード（401/403/404/409/422）を AC 文言と一致させ、隠蔽 404 と 403 の使い分けを明記する
+  - type: textarea
+    id: inv_assessment
+    attributes:
+      label: INV 発動判定（記入欄）
+      description: 発動する INV は対応する AC 番号を、対象外の INV は「INV-◯：対象外（理由）」を記載してください（ready 前に全項目判定必須）。
+      placeholder: |
+        - INV-E1〜E6: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-T1: 発動（AC-xx） / 対象外（理由: ...）
+        - INV-A1: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-C1: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-S1: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-D1: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-X1: 対象外（理由: ...） / 発動（AC-xx）
+  - type: textarea
+    id: open_questions
+    attributes:
+      label: 未決事項
+      description: 振る舞いに影響する未決事項を列挙してください。すべて解消したら「なし」として ready へ遷移します。
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 範囲外
+      description: 今回対応しない範囲・後続 Issue へ送る項目を明記してください（ready 前に明記）。
+  - type: markdown
+    attributes:
+      value: |
+        ### 3. 技術（設計・実装範囲・参照先）
   - type: textarea
     id: technical_scope
     attributes:
       label: 技術方針・変更範囲・成果物
-      description: 設計方針、変更するレイヤー・API・ファイル、PR で確認できる技術的な成果物を記載してください。
-    validations:
-      required: true
-  - type: textarea
-    id: technical_dependencies
-    attributes:
-      label: 依存関係・技術的制約・未決事項
-      description: 先に完了する必要がある作業、既存機能・後続作業への影響、技術的な制約や判断待ち事項があれば記載してください。
-  - type: markdown
-    attributes:
-      value: |
-        ### 3. 受け入れ（完了判定・検証）
-  - type: textarea
-    id: business_acceptance
-    attributes:
-      label: Business 受入条件（業務視点）
-      description: 利用者や業務の視点で、何が達成されれば価値が出るかをチェックリストで記載してください。
-      placeholder: |
-        - [ ] ...
-    validations:
-      required: true
-  - type: textarea
-    id: system_acceptance
-    attributes:
-      label: System / Security 受入条件・テストケース案
-      description: システム・認可・境界条件の完了条件（AC-xx）と、テストケース案（TC-xx）や検証方法を記載してください。
-      placeholder: |
-        - [ ] AC-01: ...
-    validations:
-      required: true
+      description: 設計方針、変更するレイヤー・API・ファイル（`changed_files_estimate` / `complexity_rationale` を含む）、依存関係や制約を記載してください（起票時は空欄可）。
   - type: textarea
     id: references
     attributes:
       label: 親 Issue・参照先
-      description: 親 Issue があればその URL を記載してください。合意した要求や仕様へのリンク、担当 AC ID も添えてください。
+      description: 親 Issue の URL、関連仕様・正本へのリンク、担当 AC ID を記載してください。

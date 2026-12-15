@@ -18,12 +18,13 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | --- | --- | --- |
 | Issue の参照・要約・進捗確認 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | — |
 | Issue の下書き・起票・分割 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（テンプレート・ラベル基準） |
+| Issue の対話精査（`refining` → `ready`） | [issue-refinement](../issue-refinement/SKILL.md) | `.github/ISSUE_TEMPLATE/work_item.yml`（INV 正本） |
 | 要求分析・仕様化・受入条件の精査・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
 | 受入条件からのケース設計、単体・統合・ブラウザテストの追加・修正・レビュー | [test-design](../test-design/SKILL.md) | 担当の受入条件・リスク・未決事項、[検証手順](references/verification.md) |
 | E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | [検証手順](references/verification.md) |
 | 実装前の事前調査パック作成（読み取り専用） | [pre-impl-research](../pre-impl-research/SKILL.md) | 対象 Issue・[変更領域別の Skill 選択表](#変更領域別の-skill-選択表オンデマンド読込) |
-| TDD の Red（実装前に書く失敗テスト）作成 | [test-design](../test-design/SKILL.md) | 対象 Issue・事前調査パック・[検証手順](references/verification.md) |
-| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 対象 Issue（AC）・事前調査パック・設計メモ・Red テストと実行結果・該当領域 Skill・[検証手順](references/verification.md) |
+| TDD の Red（実装前に書く失敗テスト）作成 | [test-design](../test-design/SKILL.md) | 対象 Issue・事前調査パック（ある場合）・[検証手順](references/verification.md) |
+| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 対象 Issue（AC）・事前調査パック（ある場合）・設計メモ・Red テストと実行結果・該当領域 Skill・[検証手順](references/verification.md) |
 | 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
 | Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |
@@ -45,8 +46,11 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 複数に分けた場合は、GitHub 上の親子関係とケース案を確認したうえで、親子 Issue の URL、対象範囲、受入条件、ケース案を提示し、着手するサブ Issue の承認をユーザーに求める。承認済みのサブ Issue を実装する。既存のサブ Issue を指定した着手依頼は、当該 Issue の着手承認とする。
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
+   - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は `.github/ISSUE_TEMPLATE/work_item.yml` を正本として番号参照する）。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
-   - 調査・TDD の Red 作成・Green 実装を複数フェーズや別担当者へ分けて実行する場合は、[pre-impl-research](../pre-impl-research/SKILL.md) → [test-design](../test-design/SKILL.md)（TDD の Red）→ [tdd-green-impl](../tdd-green-impl/SKILL.md) の順で各 Skill の入出力・禁止ルールに従う。
+   - **上位／下位モデル分担（フェーズ分離運用）**:
+     - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
+     - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
    - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
