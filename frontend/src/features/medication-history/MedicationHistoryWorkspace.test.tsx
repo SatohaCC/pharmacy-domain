@@ -1,6 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { MedicationHistoryContainer } from "./MedicationHistoryContainer";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
 
@@ -170,5 +172,141 @@ describe("MedicationHistoryWorkspace", () => {
     renderWorkspace({ operationError: "薬歴の版が更新されています。" });
 
     expect(screen.getByRole("alert")).toHaveTextContent("薬歴の版が更新されています。");
+  });
+
+  it("AC-01: イベント切替および患者切替時に入力内容が初期化される", async () => {
+    const user = userEvent.setup();
+    const events = [baseEvent(), baseEvent({ id: "event-2" })];
+    const baseProps = {
+      selectionContextKey: "store-a:patient-1",
+      events,
+      selectedEventId: "event-1",
+      revisions: [baseRevision()],
+      links: [baseLink()],
+      isLoading: false,
+      operationError: null,
+      isWorking: false,
+      onSelectEvent: vi.fn(),
+      onRecordDraft: vi.fn(),
+      onConfirm: vi.fn(),
+      onCreateRevision: vi.fn(),
+      onConfirmRevision: vi.fn(),
+      onRecordNsipsChange: vi.fn(),
+      onReconfirmNsips: vi.fn(),
+      onRegisterLink: vi.fn(),
+      onHandover: vi.fn(),
+    };
+    const { rerender } = render(<MedicationHistoryWorkspace {...baseProps} />);
+
+    await user.type(screen.getByRole("textbox", { name: "記載内容" }), "イベント1の下書き");
+    await user.type(screen.getByRole("textbox", { name: "追記・訂正の内容" }), "追記テスト");
+    await user.type(screen.getByRole("textbox", { name: "追記・訂正の理由" }), "理由テスト");
+    await user.type(screen.getByRole("textbox", { name: "関連先イベントID" }), "event-99");
+    await user.type(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" }), "store-z");
+
+    // 別イベントへ切り替えると全入力欄が初期化される。
+    rerender(<MedicationHistoryWorkspace {...baseProps} selectedEventId="event-2" />);
+    expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "追記・訂正の内容" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "追記・訂正の理由" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "関連先イベントID" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" })).toHaveValue("");
+
+    // 別患者（selectionContextKey 変更）でも入力欄が初期化される。
+    await user.type(screen.getByRole("textbox", { name: "記載内容" }), "患者1の下書き");
+    rerender(
+      <MedicationHistoryWorkspace
+        {...baseProps}
+        selectionContextKey="store-a:patient-2"
+        selectedEventId="event-2"
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveValue("");
+  });
+
+  it("AC-03: NSIPS受信版が空文字・0・非数値のときはAPIを呼ばずバリデーションエラーを表示する", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      events: [baseEvent({ reopen_pending: true, nsips_receipt_version: 1 })],
+    });
+    const detail = screen.getByRole("region", { name: "NSIPS差分確認と再完了" });
+    const versionInput = within(detail).getByRole("textbox", { name: "確認するNSIPS受信版" });
+
+    for (const invalid of ["", "0", "-1", "abc", "1.5"]) {
+      await user.clear(versionInput);
+      if (invalid !== "") {
+        await user.type(versionInput, invalid);
+      }
+      await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
+      await user.click(screen.getByRole("button", { name: "差分確認で再完了" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "確認するNSIPS受信版は1以上の整数で入力してください。",
+      );
+    }
+    expect(handlers.onRecordNsipsChange).not.toHaveBeenCalled();
+    expect(handlers.onReconfirmNsips).not.toHaveBeenCalled();
+  });
+});
+
+describe("MedicationHistoryContainer", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("AC-02: mutation 失敗後に別 mutation を実行・成功させると古いエラー表示が消える", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (url.includes("/patient-history")) {
+        return Response.json({
+          allergies: [],
+          adverse_reactions: [],
+          events: [baseEvent()],
+        });
+      }
+      if (url.includes("/revisions")) {
+        return Response.json([]);
+      }
+      if (url.includes("/links")) {
+        return Response.json([]);
+      }
+      if (url.includes("/draft") && method === "PUT") {
+        return Response.json(
+          { error: { code: "CONFLICT", message: "下書き保存に失敗しました。" } },
+          { status: 409 },
+        );
+      }
+      if (url.includes("/confirm") && method === "POST") {
+        return Response.json({ id: "event-1", version: 4 });
+      }
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-a");
+    await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+
+    const eventButton = await screen.findByRole("button", { name: /処方箋受付/ });
+    await user.click(eventButton);
+
+    // 1つ目の mutation（下書き保存）が失敗し、エラーが表示される。
+    await user.click(screen.getByRole("button", { name: "下書きを保存" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 409");
+
+    // 2つ目の mutation（確定）が成功すると、1つ目のエラー表示が消える。
+    await user.click(screen.getByRole("button", { name: "確定する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 });

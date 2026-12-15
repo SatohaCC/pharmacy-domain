@@ -67,12 +67,19 @@ export function MedicationHistoryContainer() {
   const operationError = errorMessage(firstError?.error) ?? errorMessage(queryError);
   const isWorking = mutations.some((mutation) => mutation.isPending);
 
+  function resetAllMutations() {
+    for (const mutation of mutations) {
+      mutation.reset();
+    }
+  }
+
   return (
     <div>
       <form
         aria-label="薬歴の検索"
         onSubmit={(event) => {
           event.preventDefault();
+          resetAllMutations();
           setSelectedEventId(null);
           setSearched({ storeId: storeId.trim(), patientId: patientId.trim() });
         }}
@@ -100,6 +107,7 @@ export function MedicationHistoryContainer() {
         <Spinner size="lg" label="薬歴を読み込み中…" showLabel />
       ) : (
         <MedicationHistoryWorkspace
+          selectionContextKey={searched ? `${searched.storeId}:${searched.patientId}` : ""}
           events={historyQuery.data?.events ?? []}
           selectedEventId={selectedEventId}
           revisions={revisionsQuery.data ?? []}
@@ -107,50 +115,60 @@ export function MedicationHistoryContainer() {
           isLoading={false}
           operationError={operationError}
           isWorking={isWorking}
-          onSelectEvent={setSelectedEventId}
-          onRecordDraft={(eventId, version, text) =>
+          onSelectEvent={(eventId) => {
+            resetAllMutations();
+            setSelectedEventId(eventId);
+          }}
+          onRecordDraft={(eventId, version, text) => {
+            resetAllMutations();
             draftMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               input: { version, entries: { SOAP: text } },
-            })
-          }
-          onConfirm={(eventId, version) =>
+            });
+          }}
+          onConfirm={(eventId, version) => {
+            resetAllMutations();
             confirmMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               input: { version, acknowledge_missing: true },
-            })
-          }
-          onCreateRevision={(eventId, version, kind, text, reason) =>
+            });
+          }}
+          onCreateRevision={(eventId, version, kind, text, reason) => {
+            resetAllMutations();
             revisionMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               input: { kind, entries: { SOAP: text }, reason, base_version: version },
-            })
-          }
-          onConfirmRevision={(eventId, revisionId) =>
+            });
+          }}
+          onConfirmRevision={(eventId, revisionId) => {
+            resetAllMutations();
             revisionConfirmMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               revisionId,
-            })
-          }
-          onRecordNsipsChange={(eventId, receiptVersion, baseVersion) =>
+            });
+          }}
+          onRecordNsipsChange={(eventId, receiptVersion, baseVersion) => {
+            resetAllMutations();
             nsipsMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               input: { receipt_version: receiptVersion, base_version: baseVersion },
-            })
-          }
-          onReconfirmNsips={(eventId, receiptVersion, baseVersion) =>
+            });
+          }}
+          onReconfirmNsips={(eventId, receiptVersion, baseVersion) => {
+            resetAllMutations();
             nsipsRecompleteMutation.mutate({
               storeId: searched?.storeId ?? "",
               eventId,
               input: { receipt_version: receiptVersion, base_version: baseVersion },
-            })
-          }
-          onRegisterLink={(sourceEventId, targetEventId) =>
+            });
+          }}
+          onRegisterLink={(sourceEventId, targetEventId) => {
+            resetAllMutations();
             linkMutation.mutate({
               storeId: searched?.storeId ?? "",
               input: {
@@ -158,9 +176,10 @@ export function MedicationHistoryContainer() {
                 target_event_id: targetEventId,
                 relation_type: "related",
               },
-            })
-          }
+            });
+          }}
           onHandover={(sourceEventId, receivingStoreId) => {
+            resetAllMutations();
             const occurred = new Date().toISOString();
             handoverMutation.mutate({
               receivingStoreId,
