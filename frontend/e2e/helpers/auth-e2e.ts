@@ -35,7 +35,9 @@ const CORP_KEY_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 function buildBackendEnv(): NodeJS.ProcessEnv {
   const nextEnv: NodeJS.ProcessEnv = { ...process.env };
   // Windows のコンソール既定（cp932 等）で Python の標準出力が文字化けするのを防ぐ。明示設定は尊重する。
-  nextEnv.PYTHONUTF8 ??= "1";
+  if (!nextEnv.PYTHONUTF8?.trim()) {
+    nextEnv.PYTHONUTF8 = "1";
+  }
   if (e2eDatabaseUrl) {
     nextEnv.DATABASE_URL = e2eDatabaseUrl;
     delete nextEnv.DATABASE_PATH;
