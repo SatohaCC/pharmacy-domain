@@ -376,3 +376,196 @@ def test_family_pharmacist_assess_finalize_and_authorization(tmp_path: Path) -> 
             )
             assert vendor_got.status_code == 200, vendor_got.text
             assert vendor_got.json()["finalized"] is True
+
+
+def test_store_admin_read_scope_and_inactive_actor(tmp_path: Path) -> None:
+    """AC-04 / TC-04: 店舗管理者の参照は担当店舗に限られ、利用停止スタッフは操作できないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        staff1 = _register_staff(client, "staff-1")
+        mgr = _register_staff(client, "mgr-a", managed_store_ids=[store_a])
+        _register_staff(client, "mgr-b", managed_store_ids=[store_b])
+        _assign(client, staff1["id"], store_a)
+        _assign(client, staff1["id"], store_b)
+        _assign(client, mgr["id"], store_a)
+
+        assessed = _assess(client, staff1["id"], store_a, _AS_OF)
+        assessed_b = _assess(client, staff1["id"], store_b, _AS_OF)
+
+        # 担当外店舗の店舗管理者は詳細参照が403、一覧からも担当外店舗の評価が除外される。
+        _login(client, "corp-a", "mgr-b")
+        denied_get = client.get(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/{assessed['id']}"
+        )
+        assert denied_get.status_code == 403, denied_get.text
+        listed = client.get(f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments")
+        assert listed.status_code == 200, listed.text
+        assert [item["store_id"] for item in listed.json()] == [store_b]
+        assert listed.json()[0]["id"] == assessed_b["id"]
+
+        # 閲覧ロールと店舗管理資格を併せ持つ利用者も、担当外店舗の評価は確定できない。
+        # 登録時の同時指定は拒否されるため、閲覧ロールを後から直接付与して再現する。
+        from sqlalchemy import text as _text
+
+        grant_engine = create_app_engine(str(tmp_path / "staff-family-pharmacist.db"))
+        try:
+            with grant_engine.begin() as conn:
+                mgr_b_user_id = conn.execute(
+                    _text("SELECT id FROM auth_users WHERE login_id = 'mgr-b'")
+                ).scalar_one()
+                conn.execute(
+                    _text(
+                        "INSERT INTO auth_role_assignments "
+                        "(id, user_id, role, scope_type, tenant_id, valid_from, granted_at) "
+                        "VALUES ('role-dual-b-viewer', :user_id, 'tenant_viewer', 'tenant', "
+                        "'corp-a', '2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00')"
+                    ),
+                    {"user_id": mgr_b_user_id},
+                )
+        finally:
+            grant_engine.dispose()
+        denied_finalize = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/"
+            f"store-admin/{assessed['id']}/finalize",
+            headers=_HEADERS,
+        )
+        assert denied_finalize.status_code == 404, denied_finalize.text
+
+        # 担当店舗の店舗管理者は参照できる。
+        _login(client, "corp-a", "mgr-a")
+        allowed_get = client.get(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/{assessed['id']}"
+        )
+        assert allowed_get.status_code == 200, allowed_get.text
+
+        # 利用停止（スタッフ無効化）された店舗管理者は、既存セッションでも評価できない。
+        with ExitStack() as stack:
+            mgr_client = stack.enter_context(TestClient(app))
+            _login(mgr_client, "corp-a", "mgr-a")
+            _login(client, "corp-a", "admin")
+            deactivated = client.post(
+                f"/api/tenant/staff/{mgr['id']}/deactivate",
+                headers=_HEADERS,
+            )
+            assert deactivated.status_code == 200, deactivated.text
+            denied_assess = mgr_client.post(
+                f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments",
+                json={"store_id": store_a, "as_of": _AS_OF},
+                headers=_HEADERS,
+            )
+            # 利用停止は認証層で401により遮断される（サービス層の403判定も防御として併存する）。
+            assert denied_assess.status_code == 401, denied_assess.text
+
+
+def test_invalid_identifier_formats_return_422(tmp_path: Path) -> None:
+    """AC-05 / TC-05: 不正形式の店舗ID・評価IDが500でなく422になること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        _login(client, "corp-a", "admin")
+        staff1 = _register_staff(client, "staff-1")
+
+        bad_store = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments",
+            json={"store_id": "不正な店舗ID!", "as_of": _AS_OF},
+            headers=_HEADERS,
+        )
+        assert bad_store.status_code == 422, bad_store.text
+
+        bad_assessment = client.post(
+            f"/api/tenant/staff/{staff1['id']}/family-pharmacist-assessments/"
+            "不正な評価ID!/finalize",
+            headers=_HEADERS,
+        )
+        assert bad_assessment.status_code == 422, bad_assessment.text
+
+
+def _assign_period(
+    client: TestClient, staff_id: str, store_id: str, valid_from: str, valid_to: str | None
+) -> None:
+    """期間を指定してスタッフを店舗へ配属する。"""
+    body: dict[str, object] = {
+        "kind": "assignment",
+        "store_id": store_id,
+        "category": "regular",
+        "valid_from": valid_from,
+    }
+    if valid_to is not None:
+        body["valid_to"] = valid_to
+    response = client.post(
+        f"/api/tenant/staff/{staff_id}/relations",
+        json=body,
+        headers=_HEADERS,
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_family_pharmacist_assessment_tenure_overlap_and_leave_projection(tmp_path: Path) -> None:
+    """AC-01〜AC-03: 家族薬剤師評価でも重複区間マージ・未来復職・復職後異動を正しく算定する。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+
+        # 1) 重複する配属区間 [1/1, 1/21) と [1/11, 2/1) はマージされ31日になる（41日にならない）。
+        staff_overlap = _register_staff(client, "fp-overlap")
+        _assign_period(client, staff_overlap["id"], store_a, "2025-01-01", "2025-01-21")
+        _assign_period(client, staff_overlap["id"], store_a, "2025-01-11", "2025-02-01")
+        overlap_assessed = _assess(client, staff_overlap["id"], store_a, "2025-01-31")
+        assert "31日" in overlap_assessed["tenure_basis"], overlap_assessed
+
+        # 2) 基準日より後の復職予定は未復職として投影され、合算されない。
+        staff_future = _register_staff(client, "fp-future")
+        _assign(client, staff_future["id"], store_a)
+        leave_f = client.post(
+            f"/api/tenant/staff/{staff_future['id']}/leave",
+            json={"category": "childcare", "store_id": store_a, "start_date": "2025-04-01"},
+            headers=_HEADERS,
+        )
+        assert leave_f.status_code == 201, leave_f.text
+        ret_f = client.post(
+            f"/api/tenant/staff/{staff_future['id']}/leave/{leave_f.json()['id']}/return",
+            json={"return_date": "2025-12-01", "return_store_id": store_a},
+            headers=_HEADERS,
+        )
+        assert ret_f.status_code == 200, ret_f.text
+        future_assessed = _assess(client, staff_future["id"], store_a, "2025-06-01")
+        assert "復職" in future_assessed["tenure_basis"], future_assessed
+        assert (
+            "0日" in future_assessed["tenure_basis"] or "確定" in future_assessed["tenure_basis"]
+        ), future_assessed
+
+        # 3) 別店舗復職(10/1)後に11/1から店舗Aへ異動した場合、空白期間を除き62日となる。
+        staff_transfer = _register_staff(client, "fp-transfer")
+        _assign_period(client, staff_transfer["id"], store_a, "2025-01-01", "2025-04-01")
+        _assign_period(client, staff_transfer["id"], store_a, "2025-11-01", None)
+        leave_t = client.post(
+            f"/api/tenant/staff/{staff_transfer['id']}/leave",
+            json={
+                "category": "childcare",
+                "store_id": store_a,
+                "start_date": "2025-04-01",
+                "end_date": "2025-09-30",
+            },
+            headers=_HEADERS,
+        )
+        assert leave_t.status_code == 201, leave_t.text
+        ret_t = client.post(
+            f"/api/tenant/staff/{staff_transfer['id']}/leave/{leave_t.json()['id']}/return",
+            json={"return_date": "2025-10-01", "return_store_id": store_b},
+            headers=_HEADERS,
+        )
+        assert ret_t.status_code == 200, ret_t.text
+        transfer_assessed = _assess(client, staff_transfer["id"], store_a, "2026-01-01")
+        assert "62日" in transfer_assessed["tenure_basis"], transfer_assessed

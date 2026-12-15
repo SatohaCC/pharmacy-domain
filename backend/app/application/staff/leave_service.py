@@ -94,23 +94,37 @@ def _assignment_days_at_store(
 ) -> int:
     """指定店舗の配属期間から集計対象の日数を数える。
 
+    配属期間は半開区間 `[valid_from, valid_to)` として扱い、終了日は含めない。
     休業前の在籍期間は休業開始日より前の配属日から数え、
     復職後の在籍期間は復職日以降の配属日から基準日まで数える。
+    重複する配属区間はマージしてから日数を集計する。
     """
-    total = 0
+    intervals: list[tuple[date, date]] = []
     for relation, _ in uow.relations.latest(staff.id, None):
         if relation.cancelled or relation.store_id != store_id:
             continue
         period_start = relation.period.valid_from
-        period_end = relation.period.valid_to or as_of
+        period_end = (
+            relation.period.valid_to - timedelta(days=1)
+            if relation.period.valid_to is not None
+            else as_of
+        )
         if until_before is not None:
             period_end = min(period_end, until_before)
         if from_on is not None:
             period_start = max(period_start, from_on)
         if period_end > as_of:
             period_end = as_of
-        total += _inclusive_days(period_start, period_end)
-    return total
+        if period_end >= period_start:
+            intervals.append((period_start, period_end))
+    intervals.sort()
+    merged: list[tuple[date, date]] = []
+    for start, end in intervals:
+        if merged and start <= merged[-1][1] + timedelta(days=1):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return sum(_inclusive_days(start, end) for start, end in merged)
 
 
 class StaffLeaveService:
@@ -332,7 +346,9 @@ class StaffLeaveService:
                     from_on=None,
                     as_of=basis_date,
                 )
-                assessed = assess_store_tenure((pending,), store, pre_days, 0)
+                # 基準日より後の復職予定は復職扱いにせず、未復職として投影する。
+                projected = replace(pending, return_date=None, return_store_id=None)
+                assessed = assess_store_tenure((projected,), store, pre_days, 0)
                 return TenureBasisView(
                     store_id=store.value,
                     pre_leave_days=assessed.pre_leave_days,
@@ -345,17 +361,15 @@ class StaffLeaveService:
             last = relevant[-1]
             if not last.carries_over_tenure_to(store):
                 assert last.return_date is not None
-                post_days = (
-                    _assignment_days_at_store(
-                        uow,
-                        staff,
-                        store,
-                        until_before=None,
-                        from_on=last.return_date,
-                        as_of=basis_date,
-                    )
-                    if last.return_store_id == store
-                    else 0
+                # 別店舗へ復職した後に対象店舗へ移ってきた場合も、復職日以降の
+                # 対象店舗での配属日数を復職後の在籍期間として集計する。
+                post_days = _assignment_days_at_store(
+                    uow,
+                    staff,
+                    store,
+                    until_before=None,
+                    from_on=last.return_date,
+                    as_of=basis_date,
                 )
                 assessed = assess_store_tenure((last,), store, 0, post_days)
                 return TenureBasisView(
