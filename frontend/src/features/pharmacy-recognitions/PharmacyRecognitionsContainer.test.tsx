@@ -5,6 +5,13 @@ import type { TenantAccountAccess } from "@/features/staff/api";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { PharmacyRecognitionsContainer } from "./PharmacyRecognitionsContainer";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+}));
+
 const baseTenantUser = {
   id: "user-1",
   email: null,
@@ -94,7 +101,7 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事");
     await user.click(screen.getByRole("button", { name: "薬局認定を登録する" }));
 
@@ -131,7 +138,7 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事");
     await user.click(screen.getByRole("button", { name: "薬局認定を登録する" }));
 
@@ -156,7 +163,7 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
 
     expect(await screen.findByRole("alert")).toBeVisible();
   });

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { PeriodicReportsWorkspace } from "./PeriodicReportsWorkspace";
 import {
   useDraftPeriodicReport,
@@ -12,10 +14,11 @@ import {
 
 /** 定期行政報告・医療安全点検管理画面のコンテナ。 */
 export function PeriodicReportsContainer() {
+  const auth = useScopeAuthGuard("tenant");
   const [storeId, setStoreId] = useState("");
   const trimmed = storeId.trim();
-  const reportsQuery = usePeriodicReports(trimmed, true);
-  const inspectionsQuery = useInspections(trimmed, true);
+  const reportsQuery = usePeriodicReports(trimmed, auth.ready);
+  const inspectionsQuery = useInspections(trimmed, auth.ready);
   const draftMutation = useDraftPeriodicReport();
   const transitionMutation = useTransitionPeriodicReport();
   const inspectionMutation = useRecordInspection();
@@ -42,6 +45,10 @@ export function PeriodicReportsContainer() {
     draftMutation.reset();
     transitionMutation.reset();
     inspectionMutation.reset();
+  }
+
+  if (!auth.ready) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
   }
 
   return (

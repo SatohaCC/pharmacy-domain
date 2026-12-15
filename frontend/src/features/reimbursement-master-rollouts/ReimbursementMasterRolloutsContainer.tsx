@@ -1,5 +1,6 @@
 "use client";
 
+import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { ReimbursementMasterRolloutsWorkspace } from "./ReimbursementMasterRolloutsWorkspace";
 import {
@@ -12,7 +13,8 @@ import {
 
 /** 算定用マスタ配信画面のコンテナ。 */
 export function ReimbursementMasterRolloutsContainer() {
-  const rolloutsQuery = useReimbursementMasterRollouts(true);
+  const auth = useScopeAuthGuard("vendor");
+  const rolloutsQuery = useReimbursementMasterRollouts(auth.ready);
   const registerMutation = useRegisterReimbursementMasterRollout();
   const appliedMutation = useMarkStoreMasterApplicationApplied();
   const failedMutation = useMarkStoreMasterApplicationFailed();
@@ -41,6 +43,10 @@ export function ReimbursementMasterRolloutsContainer() {
     appliedMutation.reset();
     failedMutation.reset();
     retryMutation.reset();
+  }
+
+  if (!auth.ready) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
   }
 
   if (rolloutsQuery.isLoading) {
