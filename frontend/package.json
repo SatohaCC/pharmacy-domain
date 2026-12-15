@@ -28,10 +28,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.5",
+    "@babel/core": "^8.1.7",
     "@biomejs/biome": "^2.6.10",
     "@playwright/test": "^1.66.0",
-    "@storybook/nextjs-vite": "^11.0.4",
+    "@storybook/nextjs-vite": "^11.0.5",
     "@stylexjs/babel-plugin": "^0.19.2",
     "@stylexjs/postcss-plugin": "^0.19.2",
     "@testing-library/jest-dom": "^8.0.0",
@@ -44,7 +44,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.2.0",
     "knip": "^6.55.0",
-    "storybook": "^11.0.4",
+    "storybook": "^11.0.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
