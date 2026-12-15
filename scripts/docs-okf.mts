@@ -846,6 +846,76 @@ export function validateSourceDirections(root: string): string[] {
   return problems;
 }
 
+/** CommonMark 準拠で複数バッククォートを含むインラインコードスパンを除去する。 */
+function stripInlineCodeSpans(line: string): string {
+  let result = "";
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let tickCount = 0;
+      while (i + tickCount < line.length && line[i + tickCount] === "`") {
+        tickCount++;
+      }
+      const delimiter = "`".repeat(tickCount);
+      let searchPos = i + tickCount;
+      let closeIdx = -1;
+      while (searchPos < line.length) {
+        const candidate = line.indexOf(delimiter, searchPos);
+        if (candidate === -1) break;
+        const beforeIsTick = candidate > 0 && line[candidate - 1] === "`";
+        const afterIsTick =
+          candidate + tickCount < line.length && line[candidate + tickCount] === "`";
+        if (!beforeIsTick && !afterIsTick) {
+          closeIdx = candidate;
+          break;
+        }
+        searchPos = candidate + 1;
+      }
+      if (closeIdx !== -1) {
+        i = closeIdx + tickCount;
+        continue;
+      }
+      result += delimiter;
+      i += tickCount;
+      continue;
+    }
+    result += line[i];
+    i++;
+  }
+  return result;
+}
+
+/** Markdown 参照リンクのラベルを正規化する。 */
+function normalizeRefLabel(label: string): string {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** 本文リンクのパスをリポジトリ相対 POSIX パスへ解決する。リポジトリ外・ドライブ指定は null。 */
+function resolveBodyLinkTarget(fromRel: string, rawPath: string): string | null {
+  if (/^[A-Za-z]:/.test(rawPath)) {
+    return null;
+  }
+  const fromDirRel = path.posix.dirname(fromRel);
+  const joined = rawPath.startsWith("/")
+    ? path.posix.join(BUNDLE_DIR, rawPath.replace(/^\//, ""))
+    : path.posix.join(fromDirRel, rawPath);
+  const decoded = joined
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+  const normalized = path.posix.normalize(decoded);
+  if (normalized === ".." || normalized.startsWith("../") || path.posix.isAbsolute(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
 /**
  * `01-organization` 配下の登録文書について、本文中の内部 Markdown リンクを検査する。
  * 1. リンク先ファイルの実在（リンク切れ検出）
@@ -860,7 +930,12 @@ export function validateBodyLinks(root: string): string[] {
     if (doc !== null) docs.set(rel, doc);
   }
 
-  const linkPattern = /(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  const refDefPattern =
+    /^\s{0,3}\[([^\]]+)\]:\s*(?:<([^>\r\n]+)>|([^\s]+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
+  const inlineLinkPattern =
+    /(?<!!)\[[^\]]*\]\(\s*(?:<([^>\r\n]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+  const refLinkPattern = /(?<!!)\[([^\]]*)\]\[([^\]]*)\]/g;
+
   for (const [rel, doc] of docs) {
     if (!rel.startsWith(DIRECTION_SCOPE_PREFIX)) continue;
     const absolute = path.join(root, rel);
@@ -872,38 +947,75 @@ export function validateBodyLinks(root: string): string[] {
     const seenMissingSources = new Set<string>();
     const seenBroken = new Set<string>();
 
+    // 先に参照リンク定義行（[ref]: target）を収集する。
+    const refDefs = new Map<string, string>();
+    const contentLines: string[] = [];
     for (const line of bodyLines) {
-      // インラインコード内の例示リンクは除外する。
-      const stripped = line.replace(/`[^`]*`/g, "");
-      for (const match of stripped.matchAll(linkPattern)) {
-        const raw = match[1].trim();
-        if (raw === "" || raw.startsWith("#") || URI_SCHEME.test(raw) || /^[A-Za-z]:/.test(raw)) {
-          continue;
+      const defMatch = refDefPattern.exec(line);
+      if (defMatch !== null) {
+        const label = normalizeRefLabel(defMatch[1]);
+        const target = (defMatch[2] ?? defMatch[3] ?? "").trim();
+        if (label !== "" && target !== "" && !refDefs.has(label)) {
+          refDefs.set(label, target);
         }
-        const rawPath = raw.split(/[?#]/, 1)[0];
-        if (rawPath === "") continue;
-        const resolved = resolveSourceTarget(root, rel, rawPath);
-        if (resolved === null) continue;
-        if (!existsSync(path.join(root, resolved))) {
-          if (!seenBroken.has(resolved)) {
-            seenBroken.add(resolved);
-            problems.push(`${rel}: 本文リンク ${raw}（解決先 ${resolved}）が存在しません`);
-          }
-          continue;
+        continue;
+      }
+      contentLines.push(line);
+    }
+
+    const rawTargets: string[] = [];
+    for (const line of contentLines) {
+      // インラインコード内の例示リンクは除外する（複数バッククォート対応）。
+      const stripped = stripInlineCodeSpans(line);
+      for (const match of stripped.matchAll(inlineLinkPattern)) {
+        rawTargets.push((match[1] ?? match[2] ?? "").trim());
+      }
+      for (const match of stripped.matchAll(refLinkPattern)) {
+        const label = normalizeRefLabel(match[2] !== "" ? match[2] : match[1]);
+        const target = refDefs.get(label);
+        if (target !== undefined) {
+          rawTargets.push(target);
         }
-        if (doc.type === "UseCase") {
-          const targetDoc = docs.get(resolved);
-          if (
-            targetDoc !== undefined &&
-            (targetDoc.type === "DomainModel" || targetDoc.type === "DomainContract") &&
-            !sourceSet.has(resolved) &&
-            !seenMissingSources.has(resolved)
-          ) {
-            seenMissingSources.add(resolved);
-            problems.push(
-              `${rel}: 本文で参照している ${resolved}（${targetDoc.type}）が sources に記載されていません`,
-            );
-          }
+      }
+    }
+    // 本文から参照されていない定義行もリンク切れ検査の対象に含める。
+    for (const target of refDefs.values()) {
+      rawTargets.push(target);
+    }
+
+    for (const raw of rawTargets) {
+      if (raw === "" || raw.startsWith("#") || URI_SCHEME.test(raw)) {
+        continue;
+      }
+      const rawPath = raw.split(/[?#]/, 1)[0];
+      if (rawPath === "") continue;
+      const resolved = resolveBodyLinkTarget(rel, rawPath);
+      if (resolved === null) {
+        if (!seenBroken.has(raw)) {
+          seenBroken.add(raw);
+          problems.push(`${rel}: 本文リンク ${raw} はリポジトリ外または解決不能なパスです`);
+        }
+        continue;
+      }
+      if (!existsSync(path.join(root, resolved))) {
+        if (!seenBroken.has(resolved)) {
+          seenBroken.add(resolved);
+          problems.push(`${rel}: 本文リンク ${raw}（解決先 ${resolved}）が存在しません`);
+        }
+        continue;
+      }
+      if (doc.type === "UseCase") {
+        const targetDoc = docs.get(resolved);
+        if (
+          targetDoc !== undefined &&
+          (targetDoc.type === "DomainModel" || targetDoc.type === "DomainContract") &&
+          !sourceSet.has(resolved) &&
+          !seenMissingSources.has(resolved)
+        ) {
+          seenMissingSources.add(resolved);
+          problems.push(
+            `${rel}: 本文で参照している ${resolved}（${targetDoc.type}）が sources に記載されていません`,
+          );
         }
       }
     }

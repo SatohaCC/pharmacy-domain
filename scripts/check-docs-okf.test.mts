@@ -771,3 +771,86 @@ test("01-organization 配下の未登録文書はフロントマターがなく�
     "01-organization 配下のフロントマターなし未登録文書を検出する",
   );
 });
+
+test("本文リンク検査は参照リンク・山括弧・タイトル・複数バッククォート・リポジトリ外・拡張子なし不在リンクを正しく扱う", (t) => {
+  const root = makeFixture(t);
+  writeFixtureFile(
+    root,
+    USECASE_REL,
+    [
+      "---",
+      "type: UseCase",
+      "title: 店舗を登録する",
+      "description: 店舗を新規登録する。",
+      "status: stable",
+      "sources:",
+      "  - resource: ../../store.md",
+      "---",
+      "",
+      "# 店舗を登録する",
+      "",
+      "## 事前条件・認可境界",
+      "- 正常リンク: [店舗](../../store.md) / [外部](https://example.com) / [アンカー](#基本フロー)",
+      "- コードスパン除外: `[単一](../../ignored-1.md)` と ``[二重](../../ignored-2.md)``",
+      "- 参照リンク: [契約参照][contracts-ref]",
+      "- 山括弧リンク切れ: [空白ファイル](<../../missing file.md>)",
+      "- 単一引用符タイトルリンク切れ: [単一引用](../../missing-single.md 'title')",
+      "- 括弧タイトルリンク切れ: [括弧タイトル](../../missing-paren.md (title))",
+      "- リポジトリ外リンク: [外](../../../../../../outside.md)",
+      "- 拡張子スラッシュなし不在リンク: [不在](missing)",
+      "",
+      "[contracts-ref]: ../../organization-contracts.md '契約'",
+      "",
+      "## 基本フロー",
+      "- 登録する。",
+      "",
+      "## 例外・拒否フロー",
+      "- 拒否する。",
+      "",
+      "## 受入条件",
+      "- 店舗が登録される。",
+      "",
+    ].join("\n"),
+  );
+
+  const problems = validateBodyLinks(root);
+  assert.ok(
+    problems.some((p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません")),
+    "参照リンク経由の DomainContract 参照漏れを検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("missing file.md") && p.includes("存在しません")),
+    "山括弧宛先のリンク切れを検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("missing-single.md") && p.includes("存在しません")),
+    "単一引用符タイトル付きリンクのリンク切れを検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("missing-paren.md") && p.includes("存在しません")),
+    "括弧タイトル付きリンクのリンク切れを検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("outside.md") && p.includes("解決不能")),
+    "リポジトリ外リンクをエラーとして検出する",
+  );
+  assert.ok(
+    problems.some((p) => p.includes("missing") && p.includes("存在しません")),
+    "拡張子・スラッシュなしの不在リンクを検出する",
+  );
+  assert.ok(
+    !problems.some((p) => p.includes("ignored-1.md") || p.includes("ignored-2.md")),
+    "単一・二重バッククォートのコードスパン内リンクは誤検出しない",
+  );
+  assert.ok(
+    !problems.some((p) => p.includes("example.com") || p.includes("#基本フロー")),
+    "外部URLとアンカーは誤検出しない",
+  );
+
+  // checkDocsOkf 経由の統合配線でも本文リンクエラーが返ること。
+  const integrated = checkDocsOkf({ root });
+  assert.ok(
+    integrated.some((p) => p.includes("missing-single.md")),
+    "checkDocsOkf 経由で本文リンクエラーが返る",
+  );
+});
