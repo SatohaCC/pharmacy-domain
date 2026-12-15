@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC
 from typing import cast
 
+from app.application.auth.ports import AuthorizationReadGateway
 from app.application.corporate.contracts import (
     ListReimbursementMasterRolloutsQuery,
     MarkStoreMasterApplicationAppliedInput,
@@ -106,11 +107,13 @@ class ReimbursementMasterRolloutService:
         *,
         uow_factory: ReimbursementMasterUnitOfWorkFactory,
         queries: ReimbursementMasterQueryGateway,
+        read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
         self._uow_factory = uow_factory
         self._queries = queries
+        self._read_gateway = read_gateway
         self._clock = clock
         self._ids = id_generator
 
@@ -134,6 +137,24 @@ class ReimbursementMasterRolloutService:
                 ):
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 yield uow, now
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _verify_vendor_read(self, actor_id: str, scope_type: str) -> None:
+        """参照用に有効なベンダースタッフかを読取専用接続で検証する。"""
+        try:
+            if scope_type != "vendor":
+                raise ApplicationAuthorizationError(
+                    "算定用マスタの配信操作はベンダースタッフのみ実行できます。"
+                )
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            actor = self._read_gateway.get_user(UserId.parse(actor_id).value)
+            if (
+                actor is None
+                or not actor.is_active_at(now)
+                or actor.affiliation != AuthScope.vendor()
+            ):
+                raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -398,8 +419,7 @@ class ReimbursementMasterRolloutService:
     ) -> ReimbursementMasterRolloutItem:
         """配信版1件と店舗別適用記録を参照する。"""
         try:
-            with self._vendor_authorized(actor_user_id, scope_type):
-                pass
+            self._verify_vendor_read(actor_user_id, scope_type)
             parsed = ReimbursementMasterRolloutId.parse(rollout_id)
             found = self._queries.get_rollout(parsed)
             if found is None:
@@ -419,8 +439,7 @@ class ReimbursementMasterRolloutService:
     ) -> tuple[ReimbursementMasterRolloutItem, ...]:
         """種別・地域・店舗で絞り込んだ配信版一覧を参照する。"""
         try:
-            with self._vendor_authorized(actor_user_id, scope_type):
-                pass
+            self._verify_vendor_read(actor_user_id, scope_type)
             kind_filter = ReimbursementMasterKind(query.kind) if query.kind is not None else None
             audited_rollouts = self._queries.list_rollouts_filtered(
                 kind=kind_filter, region=query.region

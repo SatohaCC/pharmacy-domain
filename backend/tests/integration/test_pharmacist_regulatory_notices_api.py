@@ -274,6 +274,44 @@ def test_multiple_recipients_independent_transitions_and_authorization(tmp_path:
         assert cross.status_code == 404
 
 
+def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch) -> None:
+    """AC-01 / TC-01: 届出の参照（GET）は書込ロックを取得せず、参照監査も記録されること。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "pharmacist-notices.db")
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        target_staff = _register_staff(client, "pharm-1")
+        draft = client.post(
+            "/api/tenant/pharmacist-notices/drafts",
+            json=_draft_body(target_staff["id"], store_a, "regional_bureau", "地方厚生局"),
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        notice_id = draft.json()["id"]
+        audit_before = _audit_count(db_path, "pharmacist_regulatory_notice")
+
+        def _forbidden_lock(*args: object, **kwargs: object) -> None:
+            raise AssertionError("参照系で書込ロックを取得しました")
+
+        monkeypatch.setattr(
+            "app.infrastructure.persistence.staff_regulatory_notice_repository"
+            ".begin_write_transaction",
+            _forbidden_lock,
+        )
+        listed = client.get("/api/tenant/pharmacist-notices", params={"store_id": store_a})
+        assert listed.status_code == 200, listed.text
+        listed_all = client.get("/api/tenant/pharmacist-notices")
+        assert listed_all.status_code == 200, listed_all.text
+        fetched = client.get(f"/api/tenant/pharmacist-notices/{notice_id}")
+        assert fetched.status_code == 200, fetched.text
+
+        # 参照監査ログが書込ロックなしで追記されている。
+        assert _audit_count(db_path, "pharmacist_regulatory_notice") > audit_before
+
+
 def test_list_without_store_filter_rejects_general_staff(tmp_path: Path) -> None:
     """AC-01 / TC-01: 店舗未指定の一覧取得でも一般スタッフは拒否されること。"""
     app, client = _setup_app(tmp_path)

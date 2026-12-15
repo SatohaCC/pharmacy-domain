@@ -371,3 +371,89 @@ def test_submit_return_resubmit_accept_and_authorization(tmp_path: Path) -> None
             headers=_HEADERS,
         )
         assert vendor_write.status_code == 403
+
+
+def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch) -> None:
+    """AC-01 / TC-01: 報告・点検の参照（GET）は書込ロックを取得しないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        draft = client.post(
+            "/api/tenant/periodic-reports/reports/drafts",
+            json=_draft_body(store_a, "g_mis"),
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        report_id = draft.json()["id"]
+
+        def _forbidden_lock(*args: object, **kwargs: object) -> None:
+            raise AssertionError("参照系で書込ロックを取得しました")
+
+        monkeypatch.setattr(
+            "app.infrastructure.persistence.periodic_report_repository.begin_write_transaction",
+            _forbidden_lock,
+        )
+        listed = client.get("/api/tenant/periodic-reports/reports", params={"store_id": store_a})
+        assert listed.status_code == 200, listed.text
+        fetched = client.get(f"/api/tenant/periodic-reports/reports/{report_id}")
+        assert fetched.status_code == 200, fetched.text
+        inspections = client.get(
+            "/api/tenant/periodic-reports/inspections", params={"store_id": store_a}
+        )
+        assert inspections.status_code == 200, inspections.text
+
+        _login_vendor(client)
+        vendor_listed = client.get("/api/vendor/periodic-reports/reports")
+        assert vendor_listed.status_code == 200, vendor_listed.text
+
+
+def test_unfiltered_list_rejects_general_staff_and_stores_recorder(tmp_path: Path) -> None:
+    """AC-02（補完）: 店舗未指定の一覧で一般スタッフを403とし、改訂の記録者を保存すること。"""
+    app, client = _setup_app(tmp_path)
+    db_path = str(tmp_path / "periodic-reports.db")
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        _register_staff(client, "staff-1")
+        draft = client.post(
+            "/api/tenant/periodic-reports/reports/drafts",
+            json=_draft_body(store_a, "g_mis"),
+            headers=_HEADERS,
+        )
+        assert draft.status_code == 201, draft.text
+        report_id = draft.json()["id"]
+
+        # 一般スタッフは店舗未指定の一覧参照も拒否される。
+        _login(client, "corp-a", "staff-1")
+        denied_reports = client.get("/api/tenant/periodic-reports/reports")
+        assert denied_reports.status_code == 403, denied_reports.text
+        denied_inspections = client.get("/api/tenant/periodic-reports/inspections")
+        assert denied_inspections.status_code == 403, denied_inspections.text
+
+    from sqlalchemy import text as _text
+
+    engine = create_app_engine(db_path)
+    try:
+        with engine.connect() as connection:
+            admin_user_id = connection.execute(
+                _text("SELECT id FROM auth_users WHERE login_id = 'admin' AND tenant_id = 'corp-a'")
+            ).scalar_one()
+            recorded_by_values = (
+                connection.execute(
+                    _text(
+                        "SELECT DISTINCT recorded_by FROM periodic_regulatory_report_revisions "
+                        "WHERE report_id = :report_id"
+                    ),
+                    {"report_id": report_id},
+                )
+                .scalars()
+                .all()
+            )
+            assert recorded_by_values == [admin_user_id]
+    finally:
+        engine.dispose()

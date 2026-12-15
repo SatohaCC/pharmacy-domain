@@ -76,6 +76,7 @@ from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyStaffUnitOfWork,
 )
 from app.infrastructure.persistence.auth_user_query import (
+    SqlAlchemyAuthorizationReadGateway,
     SqlAlchemyAuthUserReadGateway,
     SqlAlchemyTenantKeyResolver,
 )
@@ -124,6 +125,7 @@ from app.infrastructure.persistence.retention_export_repository import (
 )
 from app.infrastructure.persistence.staff_regulatory_notice_repository import (
     SqlAlchemyPharmacistNoticeQueryGateway,
+    SqlAlchemyPharmacistNoticeReadAuditWriter,
     SqlAlchemyPharmacistNoticeUnitOfWorkFactory,
 )
 from app.infrastructure.persistence.store_brand_query import SqlAlchemyStoreBrandQueryGateway
@@ -372,10 +374,12 @@ def create_app(
                 clock=clock,
                 id_generator=id_generator,
             )
+            authorization_read_gateway = SqlAlchemyAuthorizationReadGateway(engine)
             application.state.periodic_report_service = PeriodicReportService(
                 uow_factory=SqlAlchemyPeriodicReportUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPeriodicReportQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
+                read_gateway=authorization_read_gateway,
                 clock=clock,
                 id_generator=id_generator,
             )
@@ -383,6 +387,7 @@ def create_app(
                 uow_factory=SqlAlchemyPublicProgramDesignationUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPublicProgramDesignationQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
+                read_gateway=authorization_read_gateway,
                 clock=clock,
                 id_generator=id_generator,
             )
@@ -390,6 +395,7 @@ def create_app(
                 uow_factory=SqlAlchemyPharmacyRecognitionUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPharmacyRecognitionQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
+                read_gateway=authorization_read_gateway,
                 clock=clock,
                 id_generator=id_generator,
             )
@@ -397,6 +403,7 @@ def create_app(
                 ReimbursementMasterRolloutService(
                     uow_factory=SqlAlchemyReimbursementMasterUnitOfWorkFactory(engine),
                     queries=SqlAlchemyReimbursementMasterQueryGateway(engine),
+                    read_gateway=authorization_read_gateway,
                     clock=clock,
                     id_generator=id_generator,
                 )
@@ -405,6 +412,8 @@ def create_app(
                 uow_factory=SqlAlchemyPharmacistNoticeUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPharmacistNoticeQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
+                read_gateway=authorization_read_gateway,
+                read_audit_writer=SqlAlchemyPharmacistNoticeReadAuditWriter(engine),
                 clock=clock,
                 id_generator=id_generator,
             )

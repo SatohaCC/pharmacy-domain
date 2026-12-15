@@ -257,3 +257,33 @@ def test_multiple_kinds_as_of_and_authorization(tmp_path: Path) -> None:
         _login(client, "corp-b", "admin")
         cross = client.get(f"{base}/{assistance_id}")
         assert cross.status_code == 404
+
+
+def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch) -> None:
+    """AC-01 / TC-01: 公費指定の参照（GET）は書込ロックを取得しないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_a}/public-program-designations"
+        created = client.post(
+            base,
+            json=_register_body("public_assistance", "生活保護001", "2026-04-01"),
+            headers=_HEADERS,
+        )
+        assert created.status_code == 201, created.text
+
+        def _forbidden_lock(*args: object, **kwargs: object) -> None:
+            raise AssertionError("参照系で書込ロックを取得しました")
+
+        monkeypatch.setattr(
+            "app.infrastructure.persistence.public_program_designation_repository"
+            ".begin_write_transaction",
+            _forbidden_lock,
+        )
+        listed = client.get(base)
+        assert listed.status_code == 200, listed.text
+        fetched = client.get(f"{base}/{created.json()['id']}")
+        assert fetched.status_code == 200, fetched.text

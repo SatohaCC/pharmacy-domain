@@ -727,3 +727,92 @@ def test_confirm_valid_to_and_list_semantics(tmp_path: Path) -> None:
         # 店舗登録より前の記録時点での照会は404になる。
         before_store = client.get(base, params={"recorded_as_of": "2020-01-01T00:00:00Z"})
         assert before_store.status_code == 404, before_store.text
+
+
+def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch) -> None:
+    """AC-01 / TC-01: 薬局認定の参照（GET）は書込ロックを取得しないこと。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+        created = client.post(
+            base,
+            json=_register_body("regional_partnership", "2026-04-01"),
+            headers=_HEADERS,
+        )
+        assert created.status_code == 201, created.text
+
+        def _forbidden_lock(*args: object, **kwargs: object) -> None:
+            raise AssertionError("参照系で書込ロックを取得しました")
+
+        monkeypatch.setattr(
+            "app.infrastructure.persistence.pharmacy_recognition_repository"
+            ".begin_write_transaction",
+            _forbidden_lock,
+        )
+        listed = client.get(base)
+        assert listed.status_code == 200, listed.text
+        fetched = client.get(f"{base}/{created.json()['id']}")
+        assert fetched.status_code == 200, fetched.text
+
+
+def test_update_rejects_valid_from_on_or_before_predecessor(tmp_path: Path) -> None:
+    """補完: 後継認定の更新で開始日を更新元以前に戻す変更は422で拒否されること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_id = app.state.store_commands.register_store(
+            RegisterStoreInput("更新検証店舗", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        _login(client, "corp-a", "admin")
+        base = f"/api/tenant/stores/{store_id}/pharmacy-recognitions"
+
+        old = client.post(
+            base,
+            json=_register_body("health_promotion_support", "2026-04-01"),
+            headers=_HEADERS,
+        )
+        assert old.status_code == 201, old.text
+        successor = client.post(
+            base,
+            json=_register_body(
+                "health_promotion_support",
+                "2028-04-01",
+                status="application_pending",
+                predecessor_id=old.json()["id"],
+            ),
+            headers=_HEADERS,
+        )
+        assert successor.status_code == 201, successor.text
+        successor_id = successor.json()["id"]
+
+        # 更新元の開始日（2026-04-01）以下への変更は拒否される。
+        early = client.patch(
+            f"{base}/{successor_id}",
+            json={
+                "authority": "都道府県知事",
+                "valid_from": "2026-04-01",
+                "valid_to": None,
+                "status": "application_pending",
+                "evidence": "認定通知書確認済み",
+            },
+            headers=_HEADERS,
+        )
+        assert early.status_code == 422, early.text
+
+        # 更新元より後の開始日への変更は許可される。
+        later = client.patch(
+            f"{base}/{successor_id}",
+            json={
+                "authority": "都道府県知事",
+                "valid_from": "2029-04-01",
+                "valid_to": None,
+                "status": "application_pending",
+                "evidence": "認定通知書確認済み",
+            },
+            headers=_HEADERS,
+        )
+        assert later.status_code == 200, later.text
+        assert later.json()["valid_from"] == "2029-04-01"

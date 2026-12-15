@@ -153,7 +153,11 @@ class SqlAlchemyPeriodicReportRepository:
         ).subquery()
 
     def append_report(
-        self, report: PeriodicRegulatoryReport, *, recorded_at: AwareDatetime
+        self,
+        report: PeriodicRegulatoryReport,
+        *,
+        recorded_at: AwareDatetime,
+        recorded_by: str,
     ) -> None:
         """定期行政報告の改訂を追記する。提出控えの暗黙変更は行わない。"""
         stmt = select(func.max(_reports.c.recorded_at)).where(
@@ -192,7 +196,7 @@ class SqlAlchemyPeriodicReportRepository:
                     ),
                     return_reason=report.return_reason,
                     history=list(report.history),
-                    recorded_by=None,
+                    recorded_by=recorded_by,
                 )
             )
         except IntegrityError as exc:
@@ -205,6 +209,20 @@ class SqlAlchemyPeriodicReportRepository:
         stmt = select(func.min(_reports.c.recorded_at)).where(_reports.c.report_id == report_id)
         earliest = self._connection.execute(stmt).scalar_one_or_none()
         return parse_iso_utc(str(earliest)) if earliest is not None else None
+
+    def _created_at_map(self, report_ids: list[str]) -> dict[str, AwareDatetime]:
+        """複数報告の初回改訂日時を一括取得する（500件ずつ条件を分ける）。"""
+        result: dict[str, AwareDatetime] = {}
+        for start in range(0, len(report_ids), 500):
+            chunk = report_ids[start : start + 500]
+            stmt = (
+                select(_reports.c.report_id, func.min(_reports.c.recorded_at))
+                .where(_reports.c.report_id.in_(chunk))
+                .group_by(_reports.c.report_id)
+            )
+            for report_id, earliest in self._connection.execute(stmt).all():
+                result[str(report_id)] = parse_iso_utc(str(earliest))
+        return result
 
     def get_report(self, report_id: PeriodicRegulatoryReportId) -> PeriodicRegulatoryReport | None:
         """IDに一致する定期行政報告の最新改訂を復元する。"""
@@ -238,9 +256,10 @@ class SqlAlchemyPeriodicReportRepository:
             stmt = stmt.where(ranked.c.status == status.value)
         stmt = stmt.order_by(ranked.c.recorded_at.desc(), ranked.c.report_id)
         rows = self._connection.execute(stmt).mappings().all()
+        created_at_map = self._created_at_map([str(row["report_id"]) for row in rows])
         result: list[PeriodicRegulatoryReport] = []
         for row in rows:
-            created_at = self._created_at_for(str(row["report_id"]))
+            created_at = created_at_map.get(str(row["report_id"]))
             assert created_at is not None  # noqa: S101 - 最新改訂がある場合は初回改訂も存在する
             result.append(_hydrate_report(row, created_at=created_at))
         return tuple(result)

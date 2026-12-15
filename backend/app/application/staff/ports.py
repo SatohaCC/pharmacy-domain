@@ -405,6 +405,25 @@ class PharmacistNoticeUnitOfWorkFactory(Protocol):
         ...
 
 
+class PharmacistNoticeReadAuditWriter(Protocol):
+    """参照時の包括監査ログ追記。書込ロックを取得しない。"""
+
+    def append_read_audit(
+        self,
+        *,
+        tenant_id: str,
+        actor_user_id: str,
+        operation: str,
+        resource_id: str | None,
+        store_id: str | None,
+        after_summary: dict[str, object],
+        occurred_at: AwareDatetime,
+        audit_id: str,
+    ) -> None:
+        """参照監査ログを通常接続で追記して確定する。"""
+        ...
+
+
 class PharmacistNoticeQueryGateway(Protocol):
     """薬剤師異動届出の読取を担う。"""
 

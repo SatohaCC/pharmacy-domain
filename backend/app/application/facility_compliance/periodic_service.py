@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC
 
+from app.application.auth.ports import AuthorizationReadGateway
 from app.application.facility_compliance.contracts import (
     DraftPeriodicReportInput,
     InspectionItemView,
@@ -106,10 +107,12 @@ class PeriodicReportService:
         uow_factory: PeriodicReportUnitOfWorkFactory,
         queries: PeriodicReportQueryGateway,
         store_queries: FacilityStoreLookupPort,
+        read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
         self._uow_factory = uow_factory
+        self._read_gateway = read_gateway
         self._queries = queries
         self._store_queries = store_queries
         self._clock = clock
@@ -176,6 +179,56 @@ class PeriodicReportService:
                     yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
                 raise ApplicationAuthorizationError("定期行政報告を操作する権限がありません。")
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _verify_read(
+        self,
+        actor_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+        target_store_id: StoreId | None,
+    ) -> None:
+        """参照権限を読取専用接続で検証する。書込ロックは取得しない。
+
+        店舗未指定の場合は法人管理者・閲覧者・店舗管理者（権限がある店舗に
+        結果を絞る）に限り許可し、一般スタッフは拒否する。
+        """
+        try:
+            if scope_type == "vendor":
+                return
+            if scope_type != "tenant" or tenant_id is None:
+                raise ApplicationAuthorizationError("所属法人が必要です。")
+            parsed_tenant = TenantId.parse(tenant_id)
+            scope = AuthScope.tenant(parsed_tenant)
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            actor_id_value = UserId.parse(actor_id).value
+            tenant_actor = self._read_gateway.get_user(actor_id_value)
+            if (
+                tenant_actor is None
+                or not tenant_actor.is_active_at(now)
+                or tenant_actor.affiliation != scope
+            ):
+                raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
+            roles = {
+                role.role
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
+                if role.scope == scope
+            }
+            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+                return
+            if target_store_id is not None and (
+                self._read_gateway.get_active_store_admin(
+                    tenant_id, actor_id_value, target_store_id.value
+                )
+                is not None
+            ):
+                return
+            if target_store_id is None and self._read_gateway.list_active_store_admins_for_user(
+                tenant_id, actor_id_value
+            ):
+                return
+            raise ApplicationAuthorizationError("定期行政報告を操作する権限がありません。")
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
@@ -247,7 +300,8 @@ class PeriodicReportService:
                     created_at=now,
                     submission_copy_refs=tuple(data.submission_copy_refs),
                 )
-                uow.periodic.append_report(report, recorded_at=now)
+                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                uow.periodic.append_report(report, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
                     tenant_id=tenant,
@@ -319,7 +373,8 @@ class PeriodicReportService:
                     audit_operation = "update"
                 else:  # pragma: no cover - 内部呼び出しのみ
                     raise ApplicationAuthorizationError("不明な報告操作です。")
-                uow.periodic.append_report(updated, recorded_at=now)
+                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                uow.periodic.append_report(updated, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
                     tenant_id=tenant,
@@ -475,16 +530,17 @@ class PeriodicReportService:
         tenant_stores = self._tenant_store_ids(items, tenant_id)
         if actor_user_id is None or not tenant_stores:
             return tenant_stores
-        with self._uow_factory() as uow:
-            now = AwareDatetime(self._clock.now())
+        try:
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
             parsed_tenant = TenantId.parse(tenant_id)
             scope = AuthScope.tenant(parsed_tenant)
-            actor = uow.users.get_by_id(UserId.parse(actor_user_id))
+            actor_id_value = UserId.parse(actor_user_id).value
+            actor = self._read_gateway.get_user(actor_id_value)
             if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
-                for role in uow.role_assignments.list_active_for_user(actor.id, now)
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
                 if role.scope == scope
             }
             if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
@@ -492,9 +548,11 @@ class PeriodicReportService:
             return {
                 sid
                 for sid in tenant_stores
-                if uow.tenant_access.get_active_store_admin(parsed_tenant, actor.id, StoreId(sid))
+                if self._read_gateway.get_active_store_admin(tenant_id, actor_id_value, sid)
                 is not None
             }
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
 
     def list_reports(
         self,
@@ -515,10 +573,10 @@ class PeriodicReportService:
                 if store_id is not None:
                     self._require_tenant_store(store_id, tenant_id)
                     if actor_user_id is not None:
-                        with self._authorized(
-                            actor_user_id, scope_type, tenant_id, store_id, allow_write=False
-                        ):
-                            pass
+                        self._verify_read(actor_user_id, scope_type, tenant_id, store_id)
+                elif actor_user_id is not None:
+                    # 店舗未指定でも一般スタッフは拒否する（結果は下で担当権限に絞る）。
+                    self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_reports(store_id=store_id, kind=kind, status=status)
             if scope_type == "tenant" and store_id is None:
                 assert tenant_id is not None  # noqa: S101 - 直上で検証済み
@@ -551,10 +609,7 @@ class PeriodicReportService:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 self._require_tenant_store(report.store_id, tenant_id)
                 if actor_user_id is not None:
-                    with self._authorized(
-                        actor_user_id, scope_type, tenant_id, report.store_id, allow_write=False
-                    ):
-                        pass
+                    self._verify_read(actor_user_id, scope_type, tenant_id, report.store_id)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
         return _to_report_item(report)
@@ -576,10 +631,10 @@ class PeriodicReportService:
                 if target is not None:
                     self._require_tenant_store(target, tenant_id)
                     if actor_user_id is not None:
-                        with self._authorized(
-                            actor_user_id, scope_type, tenant_id, target, allow_write=False
-                        ):
-                            pass
+                        self._verify_read(actor_user_id, scope_type, tenant_id, target)
+                elif actor_user_id is not None:
+                    # 店舗未指定でも一般スタッフは拒否する（結果は下で担当権限に絞る）。
+                    self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_inspections(store_id=target)
             if scope_type == "tenant" and target is None:
                 assert tenant_id is not None  # noqa: S101 - 直上で検証済み

@@ -518,3 +518,27 @@ def test_concurrent_duplicate_registers_reject_one(tmp_path: Path) -> None:
         )
         assert sorted(outcomes.values()) == [201, 409]
         assert _rollout_count(db_path) == before + 1
+
+
+def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AC-01 / TC-01: 配信版の参照（GET）は書込ロックを取得せず、認可境界も維持されること。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        base = "/api/vendor/reimbursement-master-rollouts"
+        _login_vendor(client)
+
+        def _forbidden_lock(*args: object, **kwargs: object) -> None:
+            raise AssertionError("参照系で書込ロックを取得しました")
+
+        monkeypatch.setattr(
+            "app.infrastructure.persistence.reimbursement_master_repository"
+            ".begin_write_transaction",
+            _forbidden_lock,
+        )
+        listed = client.get(base)
+        assert listed.status_code == 200, listed.text
+
+        # テナントユーザーは参照も拒否され、書込ロックは取得されない。
+        _login_tenant(client, "corp-a", "admin")
+        denied = client.get(base)
+        assert denied.status_code == 403, denied.text
