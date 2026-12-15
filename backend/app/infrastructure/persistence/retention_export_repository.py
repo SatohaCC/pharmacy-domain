@@ -23,6 +23,8 @@ from app.domain.corporate.retention_export import (
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import is_off_hours_jst
+from app.domain.tenant_access.value_objects import AuditAnomalyType
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.corporate_relation_repository import (
     SqlAlchemyCorporateRelationRepository,
@@ -553,7 +555,11 @@ class SqlAlchemyRetentionExportUnitOfWork:
                 outcome=outcome,
                 before_summary=None,
                 after_summary=after_summary,
-                anomaly_flags=[],
+                anomaly_flags=(
+                    [AuditAnomalyType.OFF_HOURS_ACCESS.value]
+                    if is_off_hours_jst(occurred_at)
+                    else []
+                ),
                 occurred_at=stored_time(occurred_at),
             )
         )

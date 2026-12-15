@@ -49,8 +49,12 @@ function parseRecordCounts(raw: string): Array<[string, number]> {
         throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
       }
       const recordType = entry.slice(0, separator).trim();
-      const count = Number(entry.slice(separator + 1).trim());
-      if (recordType.length === 0 || !Number.isInteger(count) || count < 0) {
+      const countText = entry.slice(separator + 1).trim();
+      if (recordType.length === 0 || !/^\d+$/.test(countText)) {
+        throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
+      }
+      const count = Number(countText);
+      if (!Number.isSafeInteger(count)) {
         throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
       }
       return [recordType, count] as [string, number];
