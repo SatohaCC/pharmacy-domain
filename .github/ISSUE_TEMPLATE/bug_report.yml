@@ -1,38 +1,69 @@
 name: バグ報告
-description: 不具合の報告と再現手順を共有します
+description: 不具合の報告（反例）と再現手順・回帰条件を記録します（起票時は概要・反例のみで可、精査で埋めて ready へ進めます）
 title: "fix: "
-labels: ["bug"]
+labels: ["bug", "refining"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        ### 起票と精査（`refining` → `ready`）の運用
+        - 起票時の必須は「概要・反例」のみです。違反している約束・回帰 AC・未決事項・範囲外は空欄／未決のまま起票し、精査（`refining`）で埋めて `ready` へ進めます。
+        - INV（共通不変条件: `INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください。
   - type: textarea
     id: summary
     attributes:
-      label: 概要
-      description: 発生している不具合の内容を簡潔に記載してください
+      label: 概要・反例
+      description: 発生している不具合の内容・反例を簡潔に記載してください（起票時の必須項目）。
     validations:
       required: true
+  - type: textarea
+    id: violated_promise
+    attributes:
+      label: 違反している既存の約束（ユースケース／AC／INV）
+      description: "違反している既存のユースケース・AC 番号・INV 番号（例: INV-A1, INV-D1）や関連 Issue/仕様への参照を記載してください（起票時は空欄可、refining で確定）。"
   - type: textarea
     id: steps
     attributes:
-      label: 再現手順
-      description: 不具合を再現する手順を順番に記載してください
+      label: 再現手順・期待する動作・実際の動作
+      description: 不具合を再現する手順、期待する動作、実際の動作・エラーメッセージを記載してください（起票時は空欄可）。
       placeholder: |
+        ### 再現手順
         1. ...
-        2. ...
-    validations:
-      required: true
+        ### 期待する動作
+        - ...
+        ### 実際の動作
+        - ...
   - type: textarea
-    id: expected
+    id: impact
     attributes:
-      label: 期待する動作
-    validations:
-      required: true
+      label: 影響範囲・緊急度
+      description: 影響を受ける画面・API・利用者・データ範囲と緊急度を記載してください（起票時は空欄可）。
   - type: textarea
-    id: actual
+    id: regression_ac
     attributes:
-      label: 実際の動作
-      description: エラーメッセージや実際の挙動を記載してください
-    validations:
-      required: true
+      label: 回帰 AC（反例＋同種の脇の入口）
+      description: 反例が直ることと、同種の脇の入口（一覧・未指定・非当事者・別画面等）でも再発しないことを検証する AC を記載してください（ready 前に必須）。
+      placeholder: |
+        - [ ] AC-01（反例）: ...
+        - [ ] AC-02（同種の脇の入口）: ...
+  - type: textarea
+    id: inv_assessment
+    attributes:
+      label: 関連 INV 発動判定（定義正本は work_item.yml）
+      description: "修正に関連する INV（特に INV-T1 と違反対象 INV）の対応 AC、または対象外理由を記載してください（ready 前に必須）。"
+      placeholder: |
+        - INV-T1: 発動（AC-01, AC-02）
+        - 関連 INV: ...
+  - type: textarea
+    id: open_questions
+    attributes:
+      label: 未決事項
+      description: 振る舞いに影響する未決事項を記載してください。解消したら「なし」として ready へ遷移します。
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 範囲外
+      description: 今回修正しない周辺領域・別 Issue へ送る範囲を明記してください（ready 前に明記）。
   - type: textarea
     id: environment
     attributes:

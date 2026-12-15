@@ -6,9 +6,10 @@
 
 GitHub Issue を新規起票する直前に、目的に合うテンプレートを開いて必須項目と既定ラベルを確認し、起票後は GitHub 上の本文とラベルを確認する。
 
-- **バグ報告**: [bug_report.yml](../../../../.github/ISSUE_TEMPLATE/bug_report.yml) — 再現手順、期待する動作、実際の動作を記録する。
-- **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — Business（背景・業務課題、実現したいこと、対象範囲・業務制約）→ 技術（技術メモ・実現方法の案・技術的制約）→ 受け入れ（受入条件、根拠・参照先、未決事項）の順で分離して記録する。
-- **作業タスク**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — Business（解決したい業務課題・背景、業務上のゴール）→ 技術（技術方針・変更範囲・成果物、依存関係・技術的制約・未決事項）→ 受け入れ（Business 受入条件、System / Security 受入条件・テストケース案、親 Issue・参照先）の順で分離して記録する。サブ Issue に分ける場合は、対応する親 Issue や合意済みの要求を参照する。
+- **バグ報告**: [bug_report.yml](../../../../.github/ISSUE_TEMPLATE/bug_report.yml) — 概要・反例を必須とし、違反している既存の約束（ユースケース／AC／INV）、再現手順、影響範囲・緊急度、回帰 AC（反例＋同種の脇の入口）を記録する。
+- **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — Business（背景・業務課題、実現したいこと、対象範囲・業務制約）→ 技術（技術メモ・実現方法の案・技術的制約）→ 受け入れ（受入条件、根拠・参照先、未決事項）の順で分離して記録する（要望段階として維持）。
+- **作業タスク（ユースケース・実装単位）**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — アクターと目的を必須とし、ユースケース（前提条件・基本の流れ・例外/禁止）、受入条件（AC）、INV 発動判定（INV-E1〜E6・T1/A1/C1/S1/D1/X1 の正本定義）、未決事項、範囲外、技術方針・参照先を記録する。調査型・親 Issue 型も当面流用する。
+- **保全タスク（振る舞い不変）**: [maintenance.yml](../../../../.github/ISSUE_TEMPLATE/maintenance.yml) — 目的を必須とし、変えるもの／変えないもの、保全条件・AC、INV-T1 免除理由を記録する。
 - 既存 Issue をテンプレート刷新や分割で書き換える場合は、元の受入条件・テストケース案を削減・省略せず、すべての項目がいずれかの Issue へ引き継がれていることを対応表で確認する。
 
 ### ラベル運用
@@ -17,6 +18,9 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - 主たる種別は 1 つ（例: バグなら `bug`、機能追加・改善なら `enhancement`、ドキュメントなら `documentation`）を付ける。
 - アクセシビリティに関わる場合は `accessibility`、追加情報が必要なら `question` など、補助ラベルは必要時のみ追加する。
 - `.github/ISSUE_TEMPLATE/*.yml` に `labels:` が設定されている場合はそれを必ず付与する。
+- **精査状態ラベル（`refining` / `ready`）**:
+  - 起票時は `refining`（対話精査中）を付与し、振る舞いに影響する未決事項がゼロになり全 AC・INV 発動判定・範囲外が揃ったら `refining` を外して `ready` へ遷移させる（手順は `issue-refinement` Skill 参照）。
+  - 実装中に新たな未決事項や仕様上の反例が見つかった場合は、`ready` を外して `refining` へ差し戻す。
 
 ### T3 Code の着手とモデル選択
 
