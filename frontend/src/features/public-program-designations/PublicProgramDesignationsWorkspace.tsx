@@ -31,11 +31,14 @@ export interface PublicProgramDesignationsWorkspaceProps {
   onStoreIdChange: (storeId: string) => void;
   onAsOfChange: (asOf: string) => void;
   onRegister: (input: { storeId: string; body: RegisterPublicProgramDesignationInput }) => void;
-  onUpdate: (input: {
-    storeId: string;
-    designationId: string;
-    body: UpdatePublicProgramDesignationInput;
-  }) => void;
+  onUpdate: (
+    input: {
+      storeId: string;
+      designationId: string;
+      body: UpdatePublicProgramDesignationInput;
+    },
+    options?: { onSuccess?: () => void },
+  ) => void;
 }
 
 const styles = stylex.create({
@@ -91,12 +94,19 @@ export function PublicProgramDesignationsWorkspace({
   const [validTo, setValidTo] = useState("");
   const [confirmed, setConfirmed] = useState(true);
   const [evidence, setEvidence] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTarget, setEditingTarget] = useState<PublicProgramDesignation | null>(null);
 
   const groups = useMemo(() => groupDesignationsByKind(designations), [designations]);
-  const editingTarget = editingId
-    ? (designations.find((designation) => designation.id === editingId) ?? null)
-    : null;
+
+  const resetForm = () => {
+    setKind("public_assistance");
+    setNumber("");
+    setAuthority("");
+    setValidFrom("2026-04-01");
+    setValidTo("");
+    setConfirmed(true);
+    setEvidence("");
+  };
 
   const currentValues = (): UpdatePublicProgramDesignationInput => ({
     number: number.trim(),
@@ -116,7 +126,13 @@ export function PublicProgramDesignationsWorkspace({
     setValidTo(designation.valid_to ?? "");
     setConfirmed(designation.confirmed);
     setEvidence(designation.evidence ?? "");
-    setEditingId(designation.id);
+    setEditingTarget(designation);
+  };
+
+  /** 改訂モードを終了し、残存値による誤登録を防ぐためフォームを初期化する。 */
+  const cancelEditing = () => {
+    setEditingTarget(null);
+    resetForm();
   };
 
   return (
@@ -128,6 +144,7 @@ export function PublicProgramDesignationsWorkspace({
           <input
             aria-label="店舗ID"
             value={storeId}
+            disabled={editingTarget !== null}
             onChange={(event) => onStoreIdChange(event.target.value)}
             placeholder="store-1"
           />
@@ -138,6 +155,7 @@ export function PublicProgramDesignationsWorkspace({
             aria-label="基準日"
             type="date"
             value={asOf}
+            disabled={editingTarget !== null}
             onChange={(event) => onAsOfChange(event.target.value)}
           />
         </label>
@@ -150,12 +168,18 @@ export function PublicProgramDesignationsWorkspace({
           onSubmit={(event) => {
             event.preventDefault();
             if (editingTarget) {
-              onUpdate({
-                storeId: storeId.trim(),
-                designationId: editingTarget.id,
-                body: currentValues(),
-              });
-              setEditingId(null);
+              onUpdate(
+                {
+                  storeId: storeId.trim(),
+                  designationId: editingTarget.id,
+                  body: currentValues(),
+                },
+                {
+                  onSuccess: () => {
+                    cancelEditing();
+                  },
+                },
+              );
               return;
             }
             onRegister({
@@ -175,7 +199,7 @@ export function PublicProgramDesignationsWorkspace({
             <select
               aria-label="制度種別"
               value={kind}
-              disabled={editingTarget !== null}
+              disabled={editingTarget !== null || isWorking}
               onChange={(event) => setKind(event.target.value)}
             >
               {Object.entries(PUBLIC_PROGRAM_KIND_LABELS).map(([value, label]) => (
@@ -190,6 +214,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="指定番号"
               value={number}
+              disabled={isWorking}
               onChange={(event) => setNumber(event.target.value)}
               required
             />
@@ -199,6 +224,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="根拠機関"
               value={authority}
+              disabled={isWorking}
               onChange={(event) => setAuthority(event.target.value)}
               required
             />
@@ -209,6 +235,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="適用開始日"
               type="date"
               value={validFrom}
+              disabled={isWorking}
               onChange={(event) => setValidFrom(event.target.value)}
             />
           </label>
@@ -218,6 +245,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="適用終了日"
               type="date"
               value={validTo}
+              disabled={isWorking}
               onChange={(event) => setValidTo(event.target.value)}
             />
           </label>
@@ -227,6 +255,7 @@ export function PublicProgramDesignationsWorkspace({
               aria-label="根拠確認済み"
               type="checkbox"
               checked={confirmed}
+              disabled={isWorking}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
           </label>
@@ -235,6 +264,7 @@ export function PublicProgramDesignationsWorkspace({
             <input
               aria-label="根拠メモ"
               value={evidence}
+              disabled={isWorking}
               onChange={(event) => setEvidence(event.target.value)}
             />
           </label>
@@ -249,7 +279,7 @@ export function PublicProgramDesignationsWorkspace({
           {editingTarget ? (
             <>
               {" "}
-              <button type="button" disabled={isWorking} onClick={() => setEditingId(null)}>
+              <button type="button" disabled={isWorking} onClick={cancelEditing}>
                 改訂をキャンセル
               </button>
             </>

@@ -1,0 +1,25 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { RetentionExportContainer } from "./RetentionExportContainer";
+
+describe("RetentionExportContainer（一覧エラー表示）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("一覧取得がエラーを返した際にアラート表示される", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 }),
+    );
+
+    render(
+      <QueryProvider>
+        <RetentionExportContainer scope="tenant" />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+  });
+});

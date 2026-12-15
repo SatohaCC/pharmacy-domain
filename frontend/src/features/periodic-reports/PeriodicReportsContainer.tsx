@@ -37,7 +37,8 @@ export function PeriodicReportsContainer() {
       : inspectionsQuery.error instanceof Error
         ? inspectionsQuery.error.message
         : null;
-  const error = mutationError ?? listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
+  const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
     draftMutation.isPending || transitionMutation.isPending || inspectionMutation.isPending;
 

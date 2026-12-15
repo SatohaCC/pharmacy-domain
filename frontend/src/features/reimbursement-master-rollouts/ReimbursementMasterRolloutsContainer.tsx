@@ -20,7 +20,7 @@ export function ReimbursementMasterRolloutsContainer() {
   const failedMutation = useMarkStoreMasterApplicationFailed();
   const retryMutation = useRetryStoreMasterApplication();
 
-  const error =
+  const mutationError =
     registerMutation.error instanceof Error
       ? registerMutation.error.message
       : appliedMutation.error instanceof Error
@@ -29,9 +29,10 @@ export function ReimbursementMasterRolloutsContainer() {
           ? failedMutation.error.message
           : retryMutation.error instanceof Error
             ? retryMutation.error.message
-            : rolloutsQuery.error instanceof Error
-              ? rolloutsQuery.error.message
-              : null;
+            : null;
+  const listError = rolloutsQuery.error instanceof Error ? rolloutsQuery.error.message : null;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
+  const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
     registerMutation.isPending ||
     appliedMutation.isPending ||

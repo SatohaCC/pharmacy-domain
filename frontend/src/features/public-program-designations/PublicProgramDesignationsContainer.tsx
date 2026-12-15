@@ -27,7 +27,8 @@ export function PublicProgramDesignationsContainer() {
         : null;
   const listError =
     designationsQuery.error instanceof Error ? designationsQuery.error.message : null;
-  const error = mutationError ?? listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
+  const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking = registerMutation.isPending || updateMutation.isPending;
 
   function resetMutations() {
@@ -53,9 +54,9 @@ export function PublicProgramDesignationsContainer() {
         resetMutations();
         registerMutation.mutate(input);
       }}
-      onUpdate={(input) => {
+      onUpdate={(input, options) => {
         resetMutations();
-        updateMutation.mutate(input);
+        updateMutation.mutate(input, { onSuccess: options?.onSuccess });
       }}
     />
   );
