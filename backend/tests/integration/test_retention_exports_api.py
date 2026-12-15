@@ -296,7 +296,7 @@ def test_retention_export_tenant_boundary(tmp_path: Path, monkeypatch: pytest.Mo
         assert approved.json()["status"] == "approved"
 
 
-def _audit_rows(db_path: Path, export_id: str) -> list[tuple[str, str]]:
+def _audit_rows(db_path: Path, export_id: str) -> list[tuple[str, str, str]]:
     from sqlalchemy import text as _text
 
     from app.infrastructure.persistence.database import create_app_engine
@@ -306,13 +306,13 @@ def _audit_rows(db_path: Path, export_id: str) -> list[tuple[str, str]]:
         with engine.connect() as connection:
             rows = connection.execute(
                 _text(
-                    "SELECT operation_type, anomaly_flags FROM tenant_audit_logs "
+                    "SELECT operation_type, anomaly_flags, occurred_at FROM tenant_audit_logs "
                     "WHERE resource_type = 'retention_export' AND resource_id = :export_id "
                     "ORDER BY occurred_at, id"
                 ),
                 {"export_id": export_id},
             ).all()
-            return [(str(row[0]), str(row[1])) for row in rows]
+            return [(str(row[0]), str(row[1]), str(row[2])) for row in rows]
     finally:
         engine.dispose()
 
@@ -320,7 +320,14 @@ def _audit_rows(db_path: Path, export_id: str) -> list[tuple[str, str]]:
 def test_export_output_audit_log_uses_export_operation_type(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-01 / TC-01: 出力実行の監査ログが operation_type='export' で記録されること。"""
+    """AC-01 / TC-01: 出力実行の監査ログが operation_type='export' で記録・照会できること。"""
+    from app.domain.auth.identifiers import TenantId
+    from app.domain.tenant_access.value_objects import AuditOperationType
+    from app.infrastructure.persistence.database import create_app_engine
+    from app.infrastructure.persistence.tenant_access_repository import (
+        SqlAlchemyTenantAccessRepository,
+    )
+
     with _client(tmp_path, monkeypatch) as client:
         corporation_id = _register_corporation(client, "監査種別法人")
         store_id = _register_store(client, corporation_id, "監査種別店舗")
@@ -338,19 +345,37 @@ def test_export_output_audit_log_uses_export_operation_type(
         )
         assert exported.status_code == 200, exported.text
 
-    rows = _audit_rows(tmp_path / "retention_export_api.db", export_id)
+    db_path = tmp_path / "retention_export_api.db"
+    rows = _audit_rows(db_path, export_id)
     operation_types = [row[0] for row in rows]
     assert "export" in operation_types, rows
+
+    # 包括的監査ログの照会経路でも operation_type="export" で取得できる。
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.connect() as connection:
+            queried = SqlAlchemyTenantAccessRepository(connection).list_comprehensive_audit_logs(
+                TenantId(corporation_id),
+                operation_type=AuditOperationType.EXPORT,
+            )
+            assert any(log.resource_id == export_id for log in queried), queried
+    finally:
+        engine.dispose()
 
 
 def test_retention_audit_log_flags_off_hours_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC-02 / TC-02: JST深夜帯の監査ログに OFF_HOURS_ACCESS が付き、昼間は付かないこと。"""
+    from app.domain.auth.identifiers import TenantId
     from app.domain.foundation.primitives import AwareDatetime
+    from app.domain.tenant_access.value_objects import AuditAnomalyType, AuditOperationType
     from app.infrastructure.persistence.database import create_app_engine
     from app.infrastructure.persistence.retention_export_repository import (
         SqlAlchemyRetentionExportUnitOfWork,
+    )
+    from app.infrastructure.persistence.tenant_access_repository import (
+        SqlAlchemyTenantAccessRepository,
     )
 
     with _client(tmp_path, monkeypatch) as client:
@@ -358,13 +383,13 @@ def test_retention_audit_log_flags_off_hours_access(
         store_id = _register_store(client, corporation_id, "深夜監査店舗")
         export_id = _create_export(client, corporation_id, store_id)
 
-    engine = create_app_engine(str(tmp_path / "retention_export_api.db"))
+    off_hours_at = AwareDatetime(datetime(2026, 1, 1, 15, 0, tzinfo=UTC))
+    daytime_at = AwareDatetime(datetime(2026, 1, 1, 3, 0, tzinfo=UTC))
+    db_path = tmp_path / "retention_export_api.db"
+    engine = create_app_engine(str(db_path))
     try:
         # 2026-01-01T15:00Z は JST 2026-01-02 00:00（深夜帯）。昼間は 03:00Z（JST 12:00）。
-        for occurred_at in (
-            AwareDatetime(datetime(2026, 1, 1, 15, 0, tzinfo=UTC)),
-            AwareDatetime(datetime(2026, 1, 1, 3, 0, tzinfo=UTC)),
-        ):
+        for occurred_at in (off_hours_at, daytime_at):
             with SqlAlchemyRetentionExportUnitOfWork(engine) as uow:
                 uow.add_audit_log(
                     tenant_id=corporation_id,
@@ -382,10 +407,36 @@ def test_retention_audit_log_flags_off_hours_access(
     finally:
         engine.dispose()
 
-    rows = _audit_rows(tmp_path / "retention_export_api.db", export_id)
-    export_rows = [flags for operation, flags in rows if operation == "export"]
-    assert any("off_hours_access" in flags for flags in export_rows), rows
-    assert any(flags.strip() in ("[]", "") for flags in export_rows), rows
+    rows = _audit_rows(db_path, export_id)
+    export_rows = [
+        (occurred_at, flags) for operation, flags, occurred_at in rows if operation == "export"
+    ]
+    off_hours_rows = [
+        flags for occurred_at, flags in export_rows if occurred_at.startswith("2026-01-01T15:00")
+    ]
+    daytime_rows = [
+        flags for occurred_at, flags in export_rows if occurred_at.startswith("2026-01-01T03:00")
+    ]
+    assert len(off_hours_rows) == 1, rows
+    assert "off_hours_access" in off_hours_rows[0], rows
+    assert len(daytime_rows) == 1, rows
+    assert daytime_rows[0].strip() in ("[]", ""), rows
+
+    # 包括的監査ログの only_anomalies=True 照会でも深夜帯行のみヒットする。
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.connect() as connection:
+            anomalies = SqlAlchemyTenantAccessRepository(connection).list_comprehensive_audit_logs(
+                TenantId(corporation_id),
+                operation_type=AuditOperationType.EXPORT,
+                only_anomalies=True,
+            )
+            matched = [log for log in anomalies if log.resource_id == export_id]
+            assert len(matched) == 1, matched
+            assert matched[0].occurred_at == off_hours_at
+            assert AuditAnomalyType.OFF_HOURS_ACCESS in matched[0].anomaly_flags
+    finally:
+        engine.dispose()
 
 
 def test_list_exports_rejects_unknown_scope_type(

@@ -54,7 +54,7 @@ function parseRecordCounts(raw: string): Array<[string, number]> {
         throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
       }
       const count = Number(countText);
-      if (!Number.isSafeInteger(count) || count < 0) {
+      if (!Number.isSafeInteger(count)) {
         throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
       }
       return [recordType, count] as [string, number];
