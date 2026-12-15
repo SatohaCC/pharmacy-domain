@@ -9,6 +9,28 @@ import {
 } from "./PublicProgramDesignationsWorkspace";
 import type { PublicProgramDesignation } from "./schemas";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+  usePathname: () => "/tenant/public-program-designations",
+}));
+
+const tenantAuthUser = {
+  id: "user-1",
+  email: null,
+  login_id: "admin",
+  display_name: "法人 管理者",
+  affiliation_type: "tenant" as const,
+  tenant_id: "corp-a",
+  roles: ["tenant_admin"],
+  status: "active" as const,
+  must_change_password: false,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
 const designations: PublicProgramDesignation[] = [
   {
     id: "designation-assistance",
@@ -141,7 +163,13 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
 
   it("AC-02: 一覧読み込み中（isLoading）でもアンマウントされず入力値を維持する", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Promise.resolve(Response.json(tenantAuthUser));
+      }
+      return new Promise(() => {});
+    });
 
     render(
       <QueryProvider>
@@ -149,7 +177,7 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       </QueryProvider>,
     );
 
-    const storeInput = screen.getByRole("textbox", { name: "店舗ID" });
+    const storeInput = await screen.findByRole("textbox", { name: "店舗ID" });
     await user.type(storeInput, "store-9");
     expect(storeInput).toHaveValue("store-9");
     expect(screen.getByText("公費指定を読み込み中…")).toBeVisible();
@@ -157,7 +185,11 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
 
   it("AC-03: 一覧取得がエラーを返した際にアラート表示される", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       return Response.json(
         { error: { code: "FORBIDDEN", message: "参照権限がありません。" } },
         { status: 403 },
@@ -170,7 +202,7 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
   });
 
@@ -181,6 +213,9 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       if (method === "GET" && url.includes("public-program-designations")) {
         return Response.json({ items: designations, total: designations.length });
       }
@@ -199,7 +234,7 @@ describe("PublicProgramDesignationsContainer（アンマウント防止・エラ
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
     await screen.findByText(/指定番号: 生活保護001/);
 
     await user.type(screen.getByRole("textbox", { name: "指定番号" }), "新規001");

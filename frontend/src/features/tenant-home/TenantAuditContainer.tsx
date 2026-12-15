@@ -167,21 +167,27 @@ export function TenantAuditContainer() {
   });
 
   useEffect(() => {
+    if (logout.isPending || isLoggingOut) {
+      return;
+    }
     if (requiresTenantLogin) {
       clearAuthCache();
       router.replace("/login");
     } else if (requiresPasswordChange) {
-      router.replace("/login/change-password");
+      router.replace("/change-password?next=%2Ftenant%2Faudit");
     }
-  }, [clearAuthCache, requiresPasswordChange, requiresTenantLogin, router]);
+  }, [
+    clearAuthCache,
+    isLoggingOut,
+    logout.isPending,
+    requiresPasswordChange,
+    requiresTenantLogin,
+    router,
+  ]);
 
-  async function handleLogout() {
+  function handleLogout() {
     setIsLoggingOut(true);
-    try {
-      await logout.mutateAsync();
-    } finally {
-      setIsLoggingOut(false);
-    }
+    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
   }
 
   function toggleSupportOperation(operation: DelegatedSupportOperation) {
