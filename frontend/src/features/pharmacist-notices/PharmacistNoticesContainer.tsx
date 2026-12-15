@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { PharmacistNoticesWorkspace } from "./PharmacistNoticesWorkspace";
 import {
   useDraftPharmacistNotice,
@@ -17,16 +16,19 @@ export function PharmacistNoticesContainer() {
   const draftMutation = useDraftPharmacistNotice();
   const transitionMutation = useTransitionPharmacistNotice();
 
-  const error =
+  const mutationError =
     draftMutation.error instanceof Error
       ? draftMutation.error.message
       : transitionMutation.error instanceof Error
         ? transitionMutation.error.message
         : null;
+  const listError = noticesQuery.error instanceof Error ? noticesQuery.error.message : null;
+  const error = mutationError ?? listError;
   const isWorking = draftMutation.isPending || transitionMutation.isPending;
 
-  if (noticesQuery.isLoading) {
-    return <Spinner size="lg" label="薬剤師異動届出を読み込み中…" showLabel />;
+  function resetMutations() {
+    draftMutation.reset();
+    transitionMutation.reset();
   }
 
   return (
@@ -36,12 +38,17 @@ export function PharmacistNoticesContainer() {
       notices={noticesQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
+      isLoadingList={noticesQuery.isLoading}
       onStoreIdChange={setStoreId}
       onStaffIdChange={setStaffId}
-      onDraft={(input) => draftMutation.mutate(input)}
-      onTransition={(noticeId, action, body) =>
-        transitionMutation.mutate({ noticeId, action, body })
-      }
+      onDraft={(input) => {
+        resetMutations();
+        draftMutation.mutate(input);
+      }}
+      onTransition={(noticeId, action, body) => {
+        resetMutations();
+        transitionMutation.mutate({ noticeId, action, body });
+      }}
     />
   );
 }

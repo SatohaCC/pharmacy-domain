@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type { ComplianceAssessment, ExternalSummary, FacilityNotification } from "./schemas";
 
 export interface FacilityStandardsWorkspaceProps {
@@ -11,6 +12,7 @@ export interface FacilityStandardsWorkspaceProps {
   notifications: FacilityNotification[];
   actionError: string | null;
   isWorking: boolean;
+  isLoadingList?: boolean;
   onStoreIdChange: (storeId: string) => void;
   onRegisterSummary: (input: {
     store_id: string;
@@ -75,6 +77,7 @@ export function FacilityStandardsWorkspace({
   notifications,
   actionError,
   isWorking,
+  isLoadingList = false,
   onStoreIdChange,
   onRegisterSummary,
   onAssess,
@@ -105,6 +108,7 @@ export function FacilityStandardsWorkspace({
             placeholder="store-1"
           />
         </label>
+        {isLoadingList ? <Spinner size="sm" label="施設基準を読み込み中…" showLabel /> : null}
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="外部実績サマリーの登録">

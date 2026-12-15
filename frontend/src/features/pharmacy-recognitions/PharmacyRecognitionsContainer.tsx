@@ -48,6 +48,12 @@ export function PharmacyRecognitionsContainer() {
   const isWorking =
     registerMutation.isPending || updateMutation.isPending || confirmMutation.isPending;
 
+  function resetMutations() {
+    registerMutation.reset();
+    updateMutation.reset();
+    confirmMutation.reset();
+  }
+
   return (
     <PharmacyRecognitionsWorkspace
       storeId={storeId}
@@ -58,9 +64,18 @@ export function PharmacyRecognitionsContainer() {
       isLoadingList={recognitionsQuery.isLoading}
       onStoreIdChange={setStoreId}
       onAsOfChange={setAsOf}
-      onRegister={(input) => registerMutation.mutate(input)}
-      onUpdate={(input) => updateMutation.mutate(input)}
-      onConfirm={(input) => confirmMutation.mutate(input)}
+      onRegister={(input) => {
+        resetMutations();
+        registerMutation.mutate(input);
+      }}
+      onUpdate={(input) => {
+        resetMutations();
+        updateMutation.mutate(input);
+      }}
+      onConfirm={(input) => {
+        resetMutations();
+        confirmMutation.mutate(input);
+      }}
     />
   );
 }

@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type { MedicalSafetyInspection, PeriodicReport } from "./schemas";
 
 export interface PeriodicReportsWorkspaceProps {
@@ -10,6 +11,7 @@ export interface PeriodicReportsWorkspaceProps {
   inspections: MedicalSafetyInspection[];
   actionError: string | null;
   isWorking: boolean;
+  isLoadingList?: boolean;
   onStoreIdChange: (storeId: string) => void;
   onDraft: (input: {
     store_id: string;
@@ -67,6 +69,7 @@ export function PeriodicReportsWorkspace({
   inspections,
   actionError,
   isWorking,
+  isLoadingList = false,
   onStoreIdChange,
   onDraft,
   onTransition,
@@ -97,6 +100,7 @@ export function PeriodicReportsWorkspace({
             placeholder="store-1"
           />
         </label>
+        {isLoadingList ? <Spinner size="sm" label="定期行政報告を読み込み中…" showLabel /> : null}
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="定期行政報告の管理">

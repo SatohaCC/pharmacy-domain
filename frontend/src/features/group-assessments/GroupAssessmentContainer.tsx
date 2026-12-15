@@ -26,15 +26,25 @@ export function GroupAssessmentContainer({ scope }: { scope: GroupAssessmentScop
     return <Spinner size="lg" label="同一グループ判定を読み込み中…" showLabel />;
   }
 
+  const confirmError =
+    confirmMutation.error instanceof Error
+      ? confirmMutation.error.message
+      : assessmentsQuery.error instanceof Error
+        ? assessmentsQuery.error.message
+        : null;
+
   return (
     <GroupAssessmentWorkspace
       assessments={assessmentsQuery.data?.items ?? []}
       isLoading={false}
-      confirmError={confirmMutation.error instanceof Error ? confirmMutation.error.message : null}
+      confirmError={confirmError}
       fourPoint={fourPointQuery.data ?? null}
       fourPointError={fourPointQuery.error instanceof Error ? fourPointQuery.error.message : null}
       isConfirming={confirmMutation.isPending}
-      onConfirm={(input) => confirmMutation.mutate(input)}
+      onConfirm={(input) => {
+        confirmMutation.reset();
+        confirmMutation.mutate(input);
+      }}
       onSearchFourPoint={(storeId, asOf) => setFourPointKey({ storeId, asOf })}
     />
   );

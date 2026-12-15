@@ -27,36 +27,55 @@ export function RetentionExportContainer({ scope }: { scope: RetentionExportScop
     return <Spinner size="lg" label="法定保存出力を読み込み中…" showLabel />;
   }
 
-  const firstError = [
+  const mutations = [
     createMutation,
     approveMutation,
     exportMutation,
     handOverMutation,
     receiveMutation,
     restoreMutation,
-  ].find((mutation) => mutation.error instanceof Error);
-  const isWorking =
-    createMutation.isPending ||
-    approveMutation.isPending ||
-    exportMutation.isPending ||
-    handOverMutation.isPending ||
-    receiveMutation.isPending ||
-    restoreMutation.isPending;
+  ];
+  const firstError = mutations.find((mutation) => mutation.error instanceof Error);
+  const listError = listQuery.error instanceof Error ? listQuery.error.message : null;
+  const operationError = firstError?.error instanceof Error ? firstError.error.message : listError;
+  const isWorking = mutations.some((mutation) => mutation.isPending);
+
+  function resetMutations() {
+    for (const mutation of mutations) {
+      mutation.reset();
+    }
+  }
 
   return (
     <RetentionExportWorkspace
       exports={listQuery.data?.items ?? []}
       isLoading={false}
-      operationError={firstError?.error instanceof Error ? firstError.error.message : null}
+      operationError={operationError}
       isWorking={isWorking}
-      onCreate={(input) => createMutation.mutate(input)}
-      onApprove={(exportId) => approveMutation.mutate({ exportId })}
-      onExport={(exportId, idempotencyKey, recordCounts) =>
-        exportMutation.mutate({ exportId, idempotencyKey, recordCounts })
-      }
-      onHandOver={(exportId) => handOverMutation.mutate({ exportId })}
-      onReceive={(exportId) => receiveMutation.mutate({ exportId })}
-      onConfirmRestore={(exportId) => restoreMutation.mutate({ exportId })}
+      onCreate={(input) => {
+        resetMutations();
+        createMutation.mutate(input);
+      }}
+      onApprove={(exportId) => {
+        resetMutations();
+        approveMutation.mutate({ exportId });
+      }}
+      onExport={(exportId, idempotencyKey, recordCounts) => {
+        resetMutations();
+        exportMutation.mutate({ exportId, idempotencyKey, recordCounts });
+      }}
+      onHandOver={(exportId) => {
+        resetMutations();
+        handOverMutation.mutate({ exportId });
+      }}
+      onReceive={(exportId) => {
+        resetMutations();
+        receiveMutation.mutate({ exportId });
+      }}
+      onConfirmRestore={(exportId) => {
+        resetMutations();
+        restoreMutation.mutate({ exportId });
+      }}
     />
   );
 }

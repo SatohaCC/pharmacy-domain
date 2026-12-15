@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { FacilityStandardsWorkspace } from "./FacilityStandardsWorkspace";
 import {
   useAssessCompliance,
@@ -26,7 +25,7 @@ export function FacilityStandardsContainer() {
   const draftMutation = useDraftNotification();
   const transitionMutation = useTransitionNotification();
 
-  const error =
+  const mutationError =
     registerMutation.error instanceof Error
       ? registerMutation.error.message
       : assessMutation.error instanceof Error
@@ -36,14 +35,28 @@ export function FacilityStandardsContainer() {
           : transitionMutation.error instanceof Error
             ? transitionMutation.error.message
             : null;
+  const listError =
+    summariesQuery.error instanceof Error
+      ? summariesQuery.error.message
+      : assessmentsQuery.error instanceof Error
+        ? assessmentsQuery.error.message
+        : notificationsQuery.error instanceof Error
+          ? notificationsQuery.error.message
+          : null;
+  const error = mutationError ?? listError;
   const isWorking =
     registerMutation.isPending ||
     assessMutation.isPending ||
     draftMutation.isPending ||
     transitionMutation.isPending;
+  const isLoadingList =
+    summariesQuery.isLoading || assessmentsQuery.isLoading || notificationsQuery.isLoading;
 
-  if (summariesQuery.isLoading || assessmentsQuery.isLoading || notificationsQuery.isLoading) {
-    return <Spinner size="lg" label="施設基準を読み込み中…" showLabel />;
+  function resetMutations() {
+    registerMutation.reset();
+    assessMutation.reset();
+    draftMutation.reset();
+    transitionMutation.reset();
   }
 
   return (
@@ -54,13 +67,24 @@ export function FacilityStandardsContainer() {
       notifications={notificationsQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
+      isLoadingList={isLoadingList}
       onStoreIdChange={setStoreId}
-      onRegisterSummary={(input) => registerMutation.mutate(input)}
-      onAssess={(input) => assessMutation.mutate(input)}
-      onDraft={(input) => draftMutation.mutate(input)}
-      onTransition={(notificationId, action) =>
-        transitionMutation.mutate({ notificationId, action })
-      }
+      onRegisterSummary={(input) => {
+        resetMutations();
+        registerMutation.mutate(input);
+      }}
+      onAssess={(input) => {
+        resetMutations();
+        assessMutation.mutate(input);
+      }}
+      onDraft={(input) => {
+        resetMutations();
+        draftMutation.mutate(input);
+      }}
+      onTransition={(notificationId, action) => {
+        resetMutations();
+        transitionMutation.mutate({ notificationId, action });
+      }}
     />
   );
 }

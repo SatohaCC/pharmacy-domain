@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type { PharmacistNotice } from "./schemas";
 
 export interface PharmacistNoticesWorkspaceProps {
@@ -10,6 +11,7 @@ export interface PharmacistNoticesWorkspaceProps {
   notices: PharmacistNotice[];
   actionError: string | null;
   isWorking: boolean;
+  isLoadingList?: boolean;
   onStoreIdChange: (storeId: string) => void;
   onStaffIdChange: (staffId: string) => void;
   onDraft: (input: {
@@ -78,6 +80,7 @@ export function PharmacistNoticesWorkspace({
   notices,
   actionError,
   isWorking,
+  isLoadingList = false,
   onStoreIdChange,
   onStaffIdChange,
   onDraft,
@@ -115,6 +118,7 @@ export function PharmacistNoticesWorkspace({
             placeholder="staff-1"
           />
         </label>
+        {isLoadingList ? <Spinner size="sm" label="薬剤師異動届出を読み込み中…" showLabel /> : null}
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="薬剤師異動届出の管理">
