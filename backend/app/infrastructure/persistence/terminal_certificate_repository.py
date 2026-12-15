@@ -26,8 +26,17 @@ def _utc_iso(value: AwareDatetime) -> str:
 
 def _is_fingerprint_unique_violation(exc: IntegrityError) -> bool:
     """フィンガープリント一意制約違反かどうかを判定する。"""
-    message = str(exc.orig) if exc.orig is not None else str(exc)
-    return "fingerprint" in message and "UNIQUE" in message.upper()
+    orig = exc.orig
+    if orig is not None:
+        sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        diag = getattr(orig, "diag", None)
+        constraint_name = getattr(diag, "constraint_name", None) if diag is not None else None
+        if sqlstate == "23505":
+            if constraint_name is not None:
+                return "fingerprint" in str(constraint_name).lower()
+            return "fingerprint" in str(orig).lower()
+    message = str(orig) if orig is not None else str(exc)
+    return "fingerprint" in message.lower() and "UNIQUE" in message.upper()
 
 
 def row_to_terminal_certificate(row: RowMapping) -> TerminalCertificate:
