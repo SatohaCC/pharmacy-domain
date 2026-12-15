@@ -113,7 +113,11 @@ class SqlAlchemyPharmacistNoticeRepository:
         ).subquery()
 
     def append_notice(
-        self, notice: PharmacistRegulatoryNotice, *, recorded_at: AwareDatetime
+        self,
+        notice: PharmacistRegulatoryNotice,
+        *,
+        recorded_at: AwareDatetime,
+        recorded_by: str,
     ) -> None:
         """薬剤師異動届出の改訂を追記する。提出控えの暗黙変更は行わない。"""
         stmt = select(func.max(_notices.c.recorded_at)).where(
@@ -153,7 +157,7 @@ class SqlAlchemyPharmacistNoticeRepository:
                     ),
                     return_reason=notice.return_reason,
                     history=list(notice.history),
-                    recorded_by=None,
+                    recorded_by=recorded_by,
                 )
             )
         except IntegrityError as exc:
