@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { isAuthenticationError } from "./api";
 import { useClearAuthCache, useCurrentAuthUser } from "./useAuth";
 
 export type RequiredAuthScope = "tenant" | "vendor";
@@ -10,20 +9,25 @@ export type RequiredAuthScope = "tenant" | "vendor";
 /**
  * 業務画面コンテナ共通の認証・スコープ・パスワード強制変更リダイレクトガード。
  * 未認証・別スコープ・パスワード強制変更対象の場合は適切な遷移先へリダイレクトし、ready=false を返す。
+ * 認証以外の失敗（500・ネットワーク断等）では誤リダイレクトせず ready=false を維持する。
  */
-export function useScopeAuthGuard(scope: RequiredAuthScope, extraErrors: readonly unknown[] = []) {
+export function useScopeAuthGuard(scope: RequiredAuthScope) {
   const router = useRouter();
+  const pathname = usePathname();
   const clearAuthCache = useClearAuthCache();
   const session = useCurrentAuthUser();
   const user = session.data;
-  const hasAuthError =
-    session.isAuthError || extraErrors.some((error) => isAuthenticationError(error));
+  const hasAuthError = session.isAuthError;
   const wrongScope = Boolean(user && user.affiliation_type !== scope);
   const requiresPasswordChange = Boolean(
     user && user.affiliation_type === scope && user.must_change_password,
   );
-  const unauthenticated = !session.isLoading && !user;
+  // 既存コンテナ群と同じく、非認証エラー（session.error）時は未認証扱いにして誤遷移させない。
+  const unauthenticated = !session.isLoading && !session.error && !user;
   const loginPath = scope === "vendor" ? "/vendor/login" : "/login";
+  const changePasswordPath = pathname
+    ? `/change-password?next=${encodeURIComponent(pathname)}`
+    : "/change-password";
 
   useEffect(() => {
     if (hasAuthError) {
@@ -36,9 +40,10 @@ export function useScopeAuthGuard(scope: RequiredAuthScope, extraErrors: readonl
       return;
     }
     if (requiresPasswordChange) {
-      router.replace("/change-password");
+      router.replace(changePasswordPath);
     }
   }, [
+    changePasswordPath,
     clearAuthCache,
     hasAuthError,
     loginPath,
@@ -49,7 +54,7 @@ export function useScopeAuthGuard(scope: RequiredAuthScope, extraErrors: readonl
   ]);
 
   const ready = Boolean(
-    !session.isLoading && !hasAuthError && user && !wrongScope && !requiresPasswordChange,
+    !session.isLoading && !session.error && user && !wrongScope && !requiresPasswordChange,
   );
   return { ready, user, isLoading: session.isLoading };
 }

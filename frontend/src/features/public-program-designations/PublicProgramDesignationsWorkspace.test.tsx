@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
     replace: vi.fn(),
     push: vi.fn(),
   }),
+  usePathname: () => "/tenant/public-program-designations",
 }));
 
 const tenantAuthUser = {

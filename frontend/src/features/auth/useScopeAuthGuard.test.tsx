@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
     replace: replaceMock,
     push: vi.fn(),
   }),
+  usePathname: () => "/tenant/medication-history",
 }));
 
 function GuardHarness({ scope }: { scope: RequiredAuthScope }) {
@@ -90,7 +91,7 @@ describe("useScopeAuthGuard（Issue #525 AC-03）", () => {
     expect(screen.queryByRole("form", { name: "保護された業務フォーム" })).toBeNull();
   });
 
-  it("must_change_password=true のとき /change-password へ遷移しフォームを描画しない", async () => {
+  it("must_change_password=true のとき現在パスを next に付けて /change-password へ遷移しフォームを描画しない", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       Response.json({ ...tenantUser, must_change_password: true }),
     );
@@ -102,8 +103,30 @@ describe("useScopeAuthGuard（Issue #525 AC-03）", () => {
     );
 
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/change-password");
+      expect(replaceMock).toHaveBeenCalledWith(
+        "/change-password?next=%2Ftenant%2Fmedication-history",
+      );
     });
+    expect(screen.queryByRole("form", { name: "保護された業務フォーム" })).toBeNull();
+  });
+
+  it("非認証エラー（500）のときはログイン画面へ誤リダイレクトせずフォームも描画しない", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { code: "INTERNAL_ERROR", message: "障害" } }, { status: 500 }),
+    );
+
+    render(
+      <QueryProvider>
+        <GuardHarness scope="tenant" />
+      </QueryProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("認証状態を確認中…")).toBeVisible();
+    });
+    // クエリ失敗確定後もリダイレクトされず、保護フォームも表示されない。
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("form", { name: "保護された業務フォーム" })).toBeNull();
   });
 

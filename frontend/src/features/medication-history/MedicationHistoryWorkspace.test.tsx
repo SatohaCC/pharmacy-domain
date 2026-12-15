@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({
     replace: vi.fn(),
     push: vi.fn(),
   }),
+  usePathname: () => "/tenant/medication-history",
 }));
 
 const tenantAuthUser = {
