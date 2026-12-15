@@ -6,6 +6,28 @@ import { MedicationHistoryContainer } from "./MedicationHistoryContainer";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+  }),
+  usePathname: () => "/tenant/medication-history",
+}));
+
+const tenantAuthUser = {
+  id: "user-1",
+  email: null,
+  login_id: "admin",
+  display_name: "法人 管理者",
+  affiliation_type: "tenant" as const,
+  tenant_id: "corp-a",
+  roles: ["tenant_admin"],
+  status: "active" as const,
+  must_change_password: false,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
 function baseEvent(overrides: Partial<CareEvent> = {}): CareEvent {
   return {
     id: "event-1",
@@ -274,6 +296,9 @@ describe("MedicationHistoryContainer", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -306,7 +331,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-a");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-a");
     await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
     await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
 
@@ -332,6 +357,9 @@ describe("MedicationHistoryContainer", () => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json(tenantAuthUser);
+      }
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -351,7 +379,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-a");
+    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-a");
     await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
     await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
 

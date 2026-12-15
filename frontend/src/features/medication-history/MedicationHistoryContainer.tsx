@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import {
@@ -29,6 +30,7 @@ function errorMessage(error: unknown): string | null {
 
 /** 薬歴業務画面のコンテナ。店舗と患者を指定して閲覧・記載・確定を行う。 */
 export function MedicationHistoryContainer() {
+  const auth = useScopeAuthGuard("tenant");
   const [storeId, setStoreId] = useState("");
   const [patientId, setPatientId] = useState("");
   const [searched, setSearched] = useState<{ storeId: string; patientId: string } | null>(null);
@@ -40,7 +42,7 @@ export function MedicationHistoryContainer() {
   const historyQuery = usePatientHistory(
     searched?.storeId ?? "",
     searched?.patientId ?? "",
-    searched !== null,
+    auth.ready && searched !== null,
   );
   const createMutation = useCreateCareEvent();
   const draftMutation = useRecordDraft();
@@ -51,8 +53,8 @@ export function MedicationHistoryContainer() {
   const nsipsRecompleteMutation = useReconfirmNsipsDifference();
   const linkMutation = useRegisterEventLink();
   const handoverMutation = useHandoverFollowUp();
-  const revisionsQuery = useRevisions(searched?.storeId ?? "", selectedEventId);
-  const linksQuery = useEventLinks(searched?.storeId ?? "", selectedEventId);
+  const revisionsQuery = useRevisions(searched?.storeId ?? "", auth.ready ? selectedEventId : null);
+  const linksQuery = useEventLinks(searched?.storeId ?? "", auth.ready ? selectedEventId : null);
 
   const mutations = [
     createMutation,
@@ -82,6 +84,10 @@ export function MedicationHistoryContainer() {
   function startMutation() {
     resetAllMutations();
     setMutationEpoch(contextEpoch);
+  }
+
+  if (!auth.ready) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
   }
 
   return (

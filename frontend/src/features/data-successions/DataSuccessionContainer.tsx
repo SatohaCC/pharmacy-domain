@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type { DataSuccessionScope } from "./api";
 import { DataSuccessionWorkspace } from "./DataSuccessionWorkspace";
@@ -16,7 +17,8 @@ import {
 
 /** データ承継画面のコンテナ。 */
 export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope }) {
-  const listQuery = useSuccessions(scope, {}, true);
+  const auth = useScopeAuthGuard(scope);
+  const listQuery = useSuccessions(scope, {}, auth.ready);
   const initiateMutation = useInitiateSuccession(scope);
   const approveMutation = useApproveSuccession(scope);
   const executeMutation = useExecuteSuccession(scope);
@@ -30,13 +32,17 @@ export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope 
     retroactiveKey?.successionId ?? "",
     retroactiveKey?.recordDate ?? "",
     true,
-    retroactiveKey !== null,
+    auth.ready && retroactiveKey !== null,
   );
   const retroactiveTargetQuery = useSuccession(
     scope,
     retroactiveKey?.successionId ?? "",
-    retroactiveKey !== null,
+    auth.ready && retroactiveKey !== null,
   );
+
+  if (!auth.ready) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
+  }
 
   if (listQuery.isLoading) {
     return <Spinner size="lg" label="データ承継を読み込み中…" showLabel />;
@@ -44,8 +50,11 @@ export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope 
 
   const mutations = [initiateMutation, approveMutation, executeMutation, copyMutation];
   const firstError = mutations.find((mutation) => mutation.error instanceof Error);
+  const mutationError = firstError?.error instanceof Error ? firstError.error.message : null;
   const listError = listQuery.error instanceof Error ? listQuery.error.message : null;
-  const operationError = firstError?.error instanceof Error ? firstError.error.message : listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
+  const operationError =
+    Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking = mutations.some((mutation) => mutation.isPending);
 
   function resetMutations() {

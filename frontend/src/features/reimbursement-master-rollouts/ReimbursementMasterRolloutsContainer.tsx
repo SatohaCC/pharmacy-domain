@@ -1,5 +1,6 @@
 "use client";
 
+import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { ReimbursementMasterRolloutsWorkspace } from "./ReimbursementMasterRolloutsWorkspace";
 import {
@@ -12,13 +13,14 @@ import {
 
 /** 算定用マスタ配信画面のコンテナ。 */
 export function ReimbursementMasterRolloutsContainer() {
-  const rolloutsQuery = useReimbursementMasterRollouts(true);
+  const auth = useScopeAuthGuard("vendor");
+  const rolloutsQuery = useReimbursementMasterRollouts(auth.ready);
   const registerMutation = useRegisterReimbursementMasterRollout();
   const appliedMutation = useMarkStoreMasterApplicationApplied();
   const failedMutation = useMarkStoreMasterApplicationFailed();
   const retryMutation = useRetryStoreMasterApplication();
 
-  const error =
+  const mutationError =
     registerMutation.error instanceof Error
       ? registerMutation.error.message
       : appliedMutation.error instanceof Error
@@ -27,9 +29,10 @@ export function ReimbursementMasterRolloutsContainer() {
           ? failedMutation.error.message
           : retryMutation.error instanceof Error
             ? retryMutation.error.message
-            : rolloutsQuery.error instanceof Error
-              ? rolloutsQuery.error.message
-              : null;
+            : null;
+  const listError = rolloutsQuery.error instanceof Error ? rolloutsQuery.error.message : null;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
+  const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
     registerMutation.isPending ||
     appliedMutation.isPending ||
@@ -41,6 +44,10 @@ export function ReimbursementMasterRolloutsContainer() {
     appliedMutation.reset();
     failedMutation.reset();
     retryMutation.reset();
+  }
+
+  if (!auth.ready) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
   }
 
   if (rolloutsQuery.isLoading) {
