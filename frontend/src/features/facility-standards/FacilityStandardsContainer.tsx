@@ -43,7 +43,8 @@ export function FacilityStandardsContainer() {
         : notificationsQuery.error instanceof Error
           ? notificationsQuery.error.message
           : null;
-  const error = mutationError ?? listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さないよう結合する。
+  const error = [mutationError, listError].filter(Boolean).join(" / ") || null;
   const isWorking =
     registerMutation.isPending ||
     assessMutation.isPending ||

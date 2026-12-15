@@ -36,8 +36,10 @@ export function RetentionExportContainer({ scope }: { scope: RetentionExportScop
     restoreMutation,
   ];
   const firstError = mutations.find((mutation) => mutation.error instanceof Error);
+  const mutationError = firstError?.error instanceof Error ? firstError.error.message : null;
   const listError = listQuery.error instanceof Error ? listQuery.error.message : null;
-  const operationError = firstError?.error instanceof Error ? firstError.error.message : listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さないよう結合する。
+  const operationError = [mutationError, listError].filter(Boolean).join(" / ") || null;
   const isWorking = mutations.some((mutation) => mutation.isPending);
 
   function resetMutations() {

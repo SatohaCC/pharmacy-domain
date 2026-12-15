@@ -44,7 +44,8 @@ export function PharmacyRecognitionsContainer() {
           : null;
   const listError =
     recognitionsQuery.error instanceof Error ? recognitionsQuery.error.message : null;
-  const error = mutationError ?? listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さないよう結合する。
+  const error = [mutationError, listError].filter(Boolean).join(" / ") || null;
   const isWorking =
     registerMutation.isPending || updateMutation.isPending || confirmMutation.isPending;
 

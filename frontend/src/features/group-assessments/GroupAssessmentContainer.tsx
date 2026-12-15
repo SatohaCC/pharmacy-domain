@@ -26,12 +26,11 @@ export function GroupAssessmentContainer({ scope }: { scope: GroupAssessmentScop
     return <Spinner size="lg" label="同一グループ判定を読み込み中…" showLabel />;
   }
 
-  const confirmError =
-    confirmMutation.error instanceof Error
-      ? confirmMutation.error.message
-      : assessmentsQuery.error instanceof Error
-        ? assessmentsQuery.error.message
-        : null;
+  const mutationError =
+    confirmMutation.error instanceof Error ? confirmMutation.error.message : null;
+  const listError = assessmentsQuery.error instanceof Error ? assessmentsQuery.error.message : null;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さないよう結合する。
+  const confirmError = [mutationError, listError].filter(Boolean).join(" / ") || null;
 
   return (
     <GroupAssessmentWorkspace

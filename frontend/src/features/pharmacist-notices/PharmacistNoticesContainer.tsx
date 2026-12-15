@@ -23,7 +23,8 @@ export function PharmacistNoticesContainer() {
         ? transitionMutation.error.message
         : null;
   const listError = noticesQuery.error instanceof Error ? noticesQuery.error.message : null;
-  const error = mutationError ?? listError;
+  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さないよう結合する。
+  const error = [mutationError, listError].filter(Boolean).join(" / ") || null;
   const isWorking = draftMutation.isPending || transitionMutation.isPending;
 
   function resetMutations() {
