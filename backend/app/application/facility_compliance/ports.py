@@ -105,7 +105,9 @@ class GroupAssessmentUnitOfWorkFactory(Protocol):
 class GroupAssessmentRepositoryPort(Protocol):
     """判定集約の追記・取得を担う。"""
 
-    def add(self, assessment: GroupAssessment, *, recorded_by: str | None) -> None: ...
+    def add(
+        self, assessment: GroupAssessment, *, recorded_by: str | None, evidence: str | None
+    ) -> None: ...
 
     def get(self, assessment_id: GroupAssessmentId) -> GroupAssessment | None: ...
 
@@ -263,6 +265,20 @@ class GroupAssessmentQueryGateway(Protocol):
         as_of: date,
         recorded_as_of: AwareDatetime | None,
     ) -> DispensingPointInTime | FourPointSetView | None: ...
+
+    def get_audit_fields(
+        self,
+        assessment_id: GroupAssessmentId,
+    ) -> tuple[str | None, str | None]:
+        """判定に記録された根拠と記録者を返す。"""
+        ...
+
+    def list_audit_fields(
+        self,
+        assessment_ids: tuple[GroupAssessmentId, ...],
+    ) -> dict[GroupAssessmentId, tuple[str | None, str | None]]:
+        """判定ID一覧の根拠と記録者を一括で返す。"""
+        ...
 
 
 class PeriodicReportRepositoryPort(

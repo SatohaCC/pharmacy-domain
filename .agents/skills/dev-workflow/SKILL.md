@@ -23,7 +23,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | [検証手順](references/verification.md) |
 | 実装前の事前調査パック作成（読み取り専用） | [pre-impl-research](../pre-impl-research/SKILL.md) | 対象 Issue・[変更領域別の Skill 選択表](#変更領域別の-skill-選択表オンデマンド読込) |
 | TDD の Red（実装前に書く失敗テスト）作成 | [test-design](../test-design/SKILL.md) | 対象 Issue・事前調査パック・[検証手順](references/verification.md) |
-| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 該当領域 Skill・[検証手順](references/verification.md) |
+| TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 対象 Issue（AC）・事前調査パック・設計メモ・Red テストと実行結果・該当領域 Skill・[検証手順](references/verification.md) |
 | 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
 | Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |

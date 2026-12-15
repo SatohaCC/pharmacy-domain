@@ -354,7 +354,11 @@ class SqlAlchemyFacilityComplianceRepository:
         ).subquery()
 
     def append_notification(
-        self, notification: FacilityStandardNotification, *, recorded_at: AwareDatetime
+        self,
+        notification: FacilityStandardNotification,
+        *,
+        recorded_at: AwareDatetime,
+        recorded_by: str,
     ) -> None:
         """行政届出の改訂を追記する。提出済み内容の暗黙変更は行わない。"""
         stmt = select(func.max(_notifications.c.recorded_at)).where(
@@ -402,7 +406,7 @@ class SqlAlchemyFacilityComplianceRepository:
                         else None
                     ),
                     history=list(notification.history),
-                    recorded_by=None,
+                    recorded_by=recorded_by,
                 )
             )
         except IntegrityError as exc:
@@ -417,6 +421,32 @@ class SqlAlchemyFacilityComplianceRepository:
         )
         earliest = self._connection.execute(stmt).scalar_one_or_none()
         return parse_iso_utc(str(earliest)) if earliest is not None else None
+
+    def _created_at_map(self, notification_ids: tuple[str, ...]) -> dict[str, AwareDatetime]:
+        """届出ID一覧の初回記録日時を一括で取得する。"""
+        if not notification_ids:
+            return {}
+        result: dict[str, AwareDatetime] = {}
+        # SQLite の変数上限を避けるため分割して取得する。
+        for start in range(0, len(notification_ids), 500):
+            chunk = notification_ids[start : start + 500]
+            rows = (
+                self._connection.execute(
+                    select(
+                        _notifications.c.notification_id,
+                        func.min(_notifications.c.recorded_at).label("earliest_recorded_at"),
+                    )
+                    .where(_notifications.c.notification_id.in_(list(chunk)))
+                    .group_by(_notifications.c.notification_id)
+                )
+                .mappings()
+                .all()
+            )
+            for row in rows:
+                result[str(row["notification_id"])] = parse_iso_utc(
+                    str(row["earliest_recorded_at"])
+                )
+        return result
 
     def get_notification(
         self, notification_id: FacilityStandardNotificationId
@@ -449,10 +479,10 @@ class SqlAlchemyFacilityComplianceRepository:
             stmt = stmt.where(ranked.c.requirement_version_id == requirement_version_id.value)
         stmt = stmt.order_by(ranked.c.recorded_at.desc(), ranked.c.notification_id)
         rows = self._connection.execute(stmt).mappings().all()
+        created_at_by_id = self._created_at_map(tuple(str(row["notification_id"]) for row in rows))
         result: list[FacilityStandardNotification] = []
         for row in rows:
-            created_at = self._created_at_for(str(row["notification_id"]))
-            assert created_at is not None  # noqa: S101 - 最新改訂がある場合は初回改訂も存在する
+            created_at = created_at_by_id[str(row["notification_id"])]
             result.append(_hydrate_notification(row, created_at=created_at))
         return tuple(result)
 

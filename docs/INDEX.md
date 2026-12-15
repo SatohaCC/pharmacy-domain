@@ -50,6 +50,22 @@
 
 ## 用語集と型の同期
 
+### 分類の使い分け（型がある 4 分類 vs クラスを作らない Concept）
+
+用語集の分類は、Python に専用ドメインクラスが存在する 4 分類（`Identifier` / `Primitive` / `VO` / `Entity`）と、独立クラスを作らない業務語（`Concept`）で切り分けます。
+
+| 分類 | Python の専用クラス | 役割 | 例 |
+| --- | --- | --- | --- |
+| `Identifier` | あり（`identifiers.py`） | ID 専用の型 | `CorporationId`, `StoreId`, `TenantId` |
+| `Primitive` | あり（`primitives.py`） | 単一の値（文字列・数値・日時等）に制約を付けた最小の型 | `CorporationName`, `UserEmail`, `AwareDatetime` |
+| `VO` | あり（`value_objects.py`） | 複数の値・期間・列挙を束ねた不変の値型 | `EffectiveDateRange`, `StoreSnapshot`, `RoleName` |
+| `Entity` | あり（`entities.py`） | ID で識別され状態遷移するモデル | `Corporation`, `User`, `GroupAssessment` |
+| `Concept` | なし | 独立クラスにしない業務上の役割・導出結果・総称・境界ルール | 開設者、薬局名、利用可能店舗、法定・責任者ポスト就任 |
+
+- **`Concept` の線引き**: 独立したドメインクラスを作ると過剰モデリングになる「役割（ロール）」「導出結果」「複数モデルの総称」「期間や境界の約束事」だけを `Concept` に置きます。すでに 1 対 1 のドメイン型が存在する項目は該当する型分類（`Entity` / `VO` / `Primitive` / `Identifier`）へ記載し、今後型を作る予定の項目は `Planned` とします。
+
+### 同期・検査ルール
+
 - 共通用語集は `foundation/`、組織・基盤の用語集は `auth/`・`corporate/`・`store/`・`staff/`・`tenant_access/`・`facility_compliance/`・`medication_history/` の公開対象型を扱います。モジュール列は `backend/app/domain/` からの相対パスです。
 - 標準モジュールの分類は `entities.py` が Entity、`value_objects.py` が VO、`primitives.py` が Primitive、`identifiers.py` が Identifier です。履歴・就任など複数の種類を含む補助モジュールと `JobTitleName` は [検査スクリプト](../scripts/check-glossary-sync.py) の型単位の分類を参照します。
 - 対象7パッケージで公開クラスを追加した場合は、分類の指定と用語表への登録を確認し、索引を再生成します。非公開クラス、抽象メソッドの定義を持つ型、リポジトリの Protocol、例外モジュールのエラー型を除外します。用語表の前後は空行で区切ります。共通基盤では、抽象型の `DomainPrimitive` と具象の共通基底も記載します。型エイリアス・関数・定数はクラス照合の対象外です。

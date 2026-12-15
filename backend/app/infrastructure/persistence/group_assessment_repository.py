@@ -68,7 +68,9 @@ class SqlAlchemyGroupAssessmentRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def add(self, assessment: GroupAssessment, *, recorded_by: str | None) -> None:
+    def add(
+        self, assessment: GroupAssessment, *, recorded_by: str | None, evidence: str | None
+    ) -> None:
         """確定済み判定を追記する。"""
         try:
             self._connection.execute(
@@ -85,6 +87,7 @@ class SqlAlchemyGroupAssessmentRepository:
                     ),
                     confirmed_by=assessment.confirmed_by,
                     recorded_by=recorded_by,
+                    evidence=evidence,
                 )
             )
             for target in assessment.targets:
@@ -101,17 +104,17 @@ class SqlAlchemyGroupAssessmentRepository:
                         corporation_id=member.value,
                     )
                 )
-            for evidence in assessment.evidences:
+            for relation_evidence in assessment.evidences:
                 self._connection.execute(
                     insert(_evidences).values(
                         assessment_id=assessment.id.value,
-                        relation_id=evidence.relation_id.value,
-                        recorded_at=stored_time(evidence.recorded_at),
-                        source_corporation_id=evidence.source_corporation_id.value,
-                        target_corporation_id=evidence.target_corporation_id.value,
-                        relation_type=evidence.relation_type.value,
-                        valid_from=evidence.valid_from,
-                        valid_to=evidence.valid_to,
+                        relation_id=relation_evidence.relation_id.value,
+                        recorded_at=stored_time(relation_evidence.recorded_at),
+                        source_corporation_id=relation_evidence.source_corporation_id.value,
+                        target_corporation_id=relation_evidence.target_corporation_id.value,
+                        relation_type=relation_evidence.relation_type.value,
+                        valid_from=relation_evidence.valid_from,
+                        valid_to=relation_evidence.valid_to,
                     )
                 )
         except IntegrityError as exc:
@@ -172,6 +175,52 @@ class SqlAlchemyGroupAssessmentRepository:
             )
             for row in rows
         )
+
+    def get_audit_fields(
+        self,
+        assessment_id: GroupAssessmentId,
+    ) -> tuple[str | None, str | None]:
+        """判定に記録された根拠と記録者を返す。"""
+        row = (
+            self._connection.execute(
+                select(_assessments.c.evidence, _assessments.c.recorded_by).where(
+                    _assessments.c.id == assessment_id.value
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None, None
+        evidence = str(row["evidence"]) if row["evidence"] is not None else None
+        recorded_by = str(row["recorded_by"]) if row["recorded_by"] is not None else None
+        return evidence, recorded_by
+
+    def list_audit_fields(
+        self,
+        assessment_ids: tuple[GroupAssessmentId, ...],
+    ) -> dict[GroupAssessmentId, tuple[str | None, str | None]]:
+        """判定ID一覧の根拠と記録者を一括で返す。"""
+        if not assessment_ids:
+            return {}
+        result: dict[GroupAssessmentId, tuple[str | None, str | None]] = {}
+        # SQLite の変数上限を避けるため分割して取得する。
+        for start in range(0, len(assessment_ids), 500):
+            chunk = assessment_ids[start : start + 500]
+            rows = (
+                self._connection.execute(
+                    select(
+                        _assessments.c.id, _assessments.c.evidence, _assessments.c.recorded_by
+                    ).where(_assessments.c.id.in_([item.value for item in chunk]))
+                )
+                .mappings()
+                .all()
+            )
+            for row in rows:
+                evidence = str(row["evidence"]) if row["evidence"] is not None else None
+                recorded_by = str(row["recorded_by"]) if row["recorded_by"] is not None else None
+                result[GroupAssessmentId(str(row["id"]))] = (evidence, recorded_by)
+        return result
 
     def _load_targets(self, assessment_id: str) -> frozenset[CorporationId]:
         rows = (
@@ -376,6 +425,22 @@ class SqlAlchemyGroupAssessmentQueryGateway:
                 corporation_id=corporation_id,
             )
 
+    def get_audit_fields(
+        self,
+        assessment_id: GroupAssessmentId,
+    ) -> tuple[str | None, str | None]:
+        """判定に記録された根拠と記録者を返す。"""
+        with self._engine.connect() as connection:
+            return SqlAlchemyGroupAssessmentRepository(connection).get_audit_fields(assessment_id)
+
+    def list_audit_fields(
+        self,
+        assessment_ids: tuple[GroupAssessmentId, ...],
+    ) -> dict[GroupAssessmentId, tuple[str | None, str | None]]:
+        """判定ID一覧の根拠と記録者を一括で返す。"""
+        with self._engine.connect() as connection:
+            return SqlAlchemyGroupAssessmentRepository(connection).list_audit_fields(assessment_ids)
+
     def get_four_point_set(
         self,
         store_id: str,
@@ -384,10 +449,7 @@ class SqlAlchemyGroupAssessmentQueryGateway:
         recorded_as_of: AwareDatetime | None,
     ) -> DispensingPointInTime | FourPointSetView | None:
         """調剤実施日時点の開設者・管理薬剤師・保険薬局コード・確認済み施設基準を復元する。"""
-        from app.infrastructure.persistence.database import (
-            corporations_table,
-            stores_table,
-        )
+        from app.infrastructure.persistence.database import stores_table
 
         cutoff = stored_time(recorded_as_of) if recorded_as_of is not None else None
         with self._engine.connect() as connection:
@@ -400,15 +462,11 @@ class SqlAlchemyGroupAssessmentQueryGateway:
                 return None
             opener_id = self._resolve_opener(connection, store_id, as_of, cutoff)
             if opener_id is None:
-                opener_id = str(store_row["corporation_id"])
-            corp_row = (
-                connection.execute(
-                    select(corporations_table).where(corporations_table.c.id == opener_id)
-                )
-                .mappings()
-                .one_or_none()
-            )
-            opener_name = str(corp_row["name"]) if corp_row is not None else opener_id
+                # 開設前の時点では現在開設者へフォールバックせず、存在しない時点として扱う。
+                return None
+            opener_name = self._resolve_opener_name(connection, opener_id, as_of, cutoff)
+            if opener_name is None:
+                return None
             pharmacist = self._resolve_pharmacist(connection, store_id, as_of, cutoff)
             code = self._resolve_insurance_code(connection, store_id, as_of, cutoff)
             standards = self._resolve_confirmed_standards(connection, store_id, as_of, cutoff)
@@ -442,6 +500,28 @@ class SqlAlchemyGroupAssessmentQueryGateway:
         stmt = stmt.order_by(table.c.effective_date.desc(), table.c.recorded_at.desc()).limit(1)
         row = connection.execute(stmt).mappings().one_or_none()
         return str(row["corporation_id"]) if row is not None else None
+
+    def _resolve_opener_name(
+        self, connection: Connection, corporation_id: str, as_of: date, cutoff: str | None
+    ) -> str | None:
+        """開設者法人の名称を履歴リビジョンから復元する。"""
+        from app.domain.corporate.value_objects import CorporationChangeKind
+        from app.infrastructure.persistence.database import corporation_history_table
+
+        table = corporation_history_table
+        status_kinds = [kind.value for kind in CorporationChangeKind if kind.is_status_change]
+        stmt = (
+            select(table.c.name)
+            .where(table.c.corporation_id == corporation_id)
+            .where(table.c.kind.not_in(status_kinds))
+            .where(table.c.valid_from <= as_of)
+            .where((table.c.valid_to.is_(None)) | (table.c.valid_to > as_of))
+        )
+        if cutoff is not None:
+            stmt = stmt.where(table.c.recorded_at <= cutoff)
+        stmt = stmt.order_by(table.c.sequence.desc(), table.c.recorded_at.desc()).limit(1)
+        row = connection.execute(stmt).mappings().one_or_none()
+        return str(row["name"]) if row is not None else None
 
     def _resolve_pharmacist(
         self, connection: Connection, store_id: str, as_of: date, cutoff: str | None

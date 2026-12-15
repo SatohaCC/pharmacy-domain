@@ -6,8 +6,11 @@ from fastapi import APIRouter, Depends, Request, status
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.staff.contracts import (
+    PharmacistMovementKindLiteral,
     PharmacistNoticeCommandPort,
     PharmacistNoticeQueryPort,
+    PharmacistNoticeRecipientKindLiteral,
+    PharmacistNoticeStatusLiteral,
 )
 from app.presentation.dependencies import (
     get_pharmacist_notice_commands,
@@ -223,9 +226,9 @@ def list_notices(
     queries: _Queries,
     store_id: str | None = None,
     staff_id: str | None = None,
-    movement_kind: str | None = None,
-    recipient_kind: str | None = None,
-    status: str | None = None,
+    movement_kind: PharmacistMovementKindLiteral | None = None,
+    recipient_kind: PharmacistNoticeRecipientKindLiteral | None = None,
+    status: PharmacistNoticeStatusLiteral | None = None,
 ) -> PharmacistNoticeListResponse:
     """法人管理者・担当店舗の店舗管理者が薬剤師異動届出の履歴を参照する。"""
     return to_notice_list_response(
@@ -257,9 +260,9 @@ def list_vendor_notices(
     queries: _Queries,
     store_id: str | None = None,
     staff_id: str | None = None,
-    movement_kind: str | None = None,
-    recipient_kind: str | None = None,
-    status: str | None = None,
+    movement_kind: PharmacistMovementKindLiteral | None = None,
+    recipient_kind: PharmacistNoticeRecipientKindLiteral | None = None,
+    status: PharmacistNoticeStatusLiteral | None = None,
 ) -> PharmacistNoticeListResponse:
     """ベンダーが薬剤師異動届出の履歴を参照する。"""
     return to_notice_list_response(
