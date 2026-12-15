@@ -46,7 +46,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 複数に分けた場合は、GitHub 上の親子関係とケース案を確認したうえで、親子 Issue の URL、対象範囲、受入条件、ケース案を提示し、着手するサブ Issue の承認をユーザーに求める。承認済みのサブ Issue を実装する。既存のサブ Issue を指定した着手依頼は、当該 Issue の着手承認とする。
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
-   - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は `.github/ISSUE_TEMPLATE/work_item.yml` を正本として番号参照する）。
+   - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は `.github/ISSUE_TEMPLATE/work_item.yml` を正本として番号参照する）。`feature_request.yml`（要望段階）から実装へ進む場合は、実装単位の `work_item.yml` へ変換・起票して `refining` ラベルを付与し、精査して `ready` にしてから着手する。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。

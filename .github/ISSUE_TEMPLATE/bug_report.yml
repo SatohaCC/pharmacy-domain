@@ -7,7 +7,8 @@ body:
     attributes:
       value: |
         ### 起票と精査（`refining` → `ready`）の運用
-        - 起票時の必須は「概要・反例」のみです。違反している約束や回帰 AC は空欄／未決のまま起票し、精査（`refining`）で埋めて `ready` へ進めます。
+        - 起票時の必須は「概要・反例」のみです。違反している約束・回帰 AC・未決事項・範囲外は空欄／未決のまま起票し、精査（`refining`）で埋めて `ready` へ進めます。
+        - INV（共通不変条件: `INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください。
   - type: textarea
     id: summary
     attributes:
@@ -45,6 +46,24 @@ body:
       placeholder: |
         - [ ] AC-01（反例）: ...
         - [ ] AC-02（同種の脇の入口）: ...
+  - type: textarea
+    id: inv_assessment
+    attributes:
+      label: 関連 INV 発動判定（定義正本は work_item.yml）
+      description: "修正に関連する INV（特に INV-T1 と違反対象 INV）の対応 AC、または対象外理由を記載してください（ready 前に必須）。"
+      placeholder: |
+        - INV-T1: 発動（AC-01, AC-02）
+        - 関連 INV: ...
+  - type: textarea
+    id: open_questions
+    attributes:
+      label: 未決事項
+      description: 振る舞いに影響する未決事項を記載してください。解消したら「なし」として ready へ遷移します。
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 範囲外
+      description: 今回修正しない周辺領域・別 Issue へ送る範囲を明記してください（ready 前に明記）。
   - type: textarea
     id: environment
     attributes:

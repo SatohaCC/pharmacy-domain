@@ -73,7 +73,12 @@ body:
       label: INV 発動判定（記入欄）
       description: 発動する INV は対応する AC 番号を、対象外の INV は「INV-◯：対象外（理由）」を記載してください（ready 前に全項目判定必須）。
       placeholder: |
-        - INV-E1〜E6: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E1: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E2: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E3: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E4: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E5: 対象外（理由: ...） / 発動（AC-xx）
+        - INV-E6: 対象外（理由: ...） / 発動（AC-xx）
         - INV-T1: 発動（AC-xx） / 対象外（理由: ...）
         - INV-A1: 対象外（理由: ...） / 発動（AC-xx）
         - INV-C1: 対象外（理由: ...） / 発動（AC-xx）

@@ -9,6 +9,7 @@ body:
         ### 起票と精査（`refining` → `ready`）の運用
         - アプリの振る舞いを変えない保全作業に使います。振る舞いが変わる場合は「作業タスク」または「バグ報告」を使用してください。
         - 起票時の必須は「目的・背景」のみです。他の欄は精査（`refining`）で埋めて `ready` へ進めます。
+        - INV（共通不変条件）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください（保全型では `INV-T1` 免除理由と保全条件を本文で確定します）。
   - type: textarea
     id: purpose
     attributes:
@@ -36,7 +37,12 @@ body:
     id: inv_t1_exemption
     attributes:
       label: 反証テスト（INV-T1）免除理由
-      description: 挙動不変（型・配線・ドキュメント・テンプレート・設定のみ）であるため INV-T1 を免除する根拠を記載してください（認可・evidence・状態遷移に触れる変更は免除不可）。
+      description: "挙動不変（型・配線・ドキュメント・テンプレート・設定のみ）であるため INV-T1（定義正本: work_item.yml）を免除する根拠を記載してください（認可・evidence・状態遷移に触れる変更は免除不可）。"
+  - type: textarea
+    id: open_questions
+    attributes:
+      label: 未決事項
+      description: 変更方針に影響する未決事項があれば記載してください。解消したら「なし」として ready へ遷移します。
   - type: textarea
     id: references
     attributes:
