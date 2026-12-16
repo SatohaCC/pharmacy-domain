@@ -125,4 +125,28 @@ describe("delegated-support api", () => {
     expect(calls[0]?.body).toMatchObject({ operation: "read" });
     expect(result.allowed).toBe(true);
   });
+
+  it("store_id 指定時は送信本文に含め、null 時は送信しない", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push({
+        url: String(input),
+        body:
+          typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {},
+      });
+      return jsonResponse({
+        session_id: "dss-1",
+        allowed: true,
+        status: "active",
+        valid_from: "2026-12-13T00:00:00+00:00",
+        valid_to: "2026-12-13T02:00:00+00:00",
+      });
+    });
+
+    await authorizeDelegatedSupportUse("dss-1", { operation: "read", store_id: "store-a" });
+    await authorizeDelegatedSupportUse("dss-1", { operation: "read", store_id: null });
+
+    expect(calls[0]?.body).toEqual({ operation: "read", store_id: "store-a" });
+    expect(calls[1]?.body).toEqual({ operation: "read" });
+  });
 });
