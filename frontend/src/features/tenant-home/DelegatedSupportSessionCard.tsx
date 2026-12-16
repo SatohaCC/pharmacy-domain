@@ -81,7 +81,10 @@ export function DelegatedSupportSessionCard({
     setAuthorizeMessage(null);
     setActionError(null);
     try {
-      const result = await authorizeDelegatedSupportUse(session.id, { operation });
+      const result = await authorizeDelegatedSupportUse(session.id, {
+        operation,
+        store_id: session.store_id,
+      });
       setAuthorizeMessage(
         result.allowed ? `利用できます（${STATUS_LABELS[result.status]}）。` : "利用できません。",
       );
