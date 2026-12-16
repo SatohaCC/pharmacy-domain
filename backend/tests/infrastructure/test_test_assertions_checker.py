@@ -19,33 +19,35 @@ def _load_checker_module() -> Any:
 
 
 def test_detects_audit_count_gte_variants() -> None:
-    """監査件数の `>=` 断定および逆向き `<=`・連鎖比較を漏れなく検出すること。"""
+    """監査件数の `>=`・`>`・`!= 0`・真偽値断定・逆向き比較を漏れなく検出すること。"""
     checker = _load_checker_module()
     source = """
-def test_variants(db, audit_logs, payload, stats) -> None:
+def test_variants(db, audit_logs, payload, stats, audit_before) -> None:
     assert _audit_count(db, "action") >= 1
     assert len(audit_logs) >= 2
     assert payload["audit_count"] >= 1
     assert stats.audit_count >= 1
     assert 1 <= _audit_count(db, "action")
     assert 1 <= len(audit_logs) <= 5
+    assert _audit_count(db, "action") > 0
+    assert len(audit_logs) > 0
+    assert 0 < _audit_count(db, "action")
+    assert _audit_count(db, "action") > audit_before
+    assert stats.audit_count != 0
+    assert 0 != len(audit_logs)
+    assert len(audit_logs)
+    assert bool(_audit_count(db, "action"))
+    assert not not len(audit_logs)
 """
     problems = checker.scan_python_test_assertions("backend/tests/test_sample.py", source)
-    assert [(p.kind, p.line) for p in problems] == [
-        ("audit-count-gte", 3),
-        ("audit-count-gte", 4),
-        ("audit-count-gte", 5),
-        ("audit-count-gte", 6),
-        ("audit-count-gte", 7),
-        ("audit-count-gte", 8),
-    ]
+    assert [(p.kind, p.line) for p in problems] == [("audit-count-gte", ln) for ln in range(3, 18)]
 
 
 def test_allows_exact_audit_count_messages_and_strings() -> None:
-    """厳密件数、失敗メッセージ・文字列リテラル・docstring 内の擬似パターンを誤検知しないこと。"""
+    """厳密件数、0件否定、上限・時刻比較、失敗メッセージ・文字列・docstring を誤検知しないこと。"""
     checker = _load_checker_module()
     source = '''
-def test_safe(db, row, start_at, audit_summary) -> None:
+def test_safe(db, row, audit_log, audit_logs, start_at, audit_summary) -> None:
     """
     assert audit_count >= 1
     assert any(r["a"] for r in rows)
@@ -56,8 +58,11 @@ assert _audit_count(db, "x") >= 1
 """
     assert fixture_code != ""
     assert _audit_count(db, "action") == 1
-    assert _audit_count(db, "action") > 0
+    assert not len(audit_logs)
+    assert not _audit_count(db, "action")
+    assert len(audit_logs) <= 5
     assert row.created_at >= start_at, "audit timestamp mismatch"
+    assert audit_log.created_at >= start_at
     assert "a >= b" in audit_summary
     assert len("audit") >= 1
 '''
@@ -111,6 +116,13 @@ def test_nested_generator_extracts_outer_iterable(rows, expected_a, expected_b) 
 def test_list_comprehension_in_any(entries) -> None:
     assert any([e["a"] for e in entries])
     assert any([e["b"] for e in entries])
+
+def test_wrapped_any_expressions(rows) -> None:
+    assert any(r["id"] == "1" for r in rows) == True
+    assert bool(any(r["id"] == "2" for r in rows))
+    assert not not any(r["id"] == "3" for r in rows)
+    assert any(r["id"] == "4" for r in rows) is True
+    assert any(r["id"] == "5" for r in rows) != False
 """
     problems = checker.scan_python_test_assertions("backend/tests/test_sample.py", source)
     assert [(p.kind, p.line) for p in problems] == [
@@ -120,6 +132,10 @@ def test_list_comprehension_in_any(entries) -> None:
         ("multi-any-same-iterable", 15),
         ("multi-any-same-iterable", 19),
         ("multi-any-same-iterable", 23),
+        ("multi-any-same-iterable", 27),
+        ("multi-any-same-iterable", 28),
+        ("multi-any-same-iterable", 29),
+        ("multi-any-same-iterable", 30),
     ]
     nested_problem = next(p for p in problems if p.line == 19)
     assert "`rows`" in nested_problem.message
@@ -165,6 +181,12 @@ def test_multi_any_suppression_and_non_leak(rows) -> None:
     # allow-multi-any: 独立した別要素の存在確認
     assert any(r["id"] == "4" for r in rows)
     assert any(r["id"] == "5" for r in rows)  # allow-multi-any:
+
+def test_redefined(rows) -> None:
+    assert any(r["id"] == "1" for r in rows)
+
+def test_redefined(rows) -> None:
+    assert any(r["id"] == "2" for r in rows)
 """
     problems = checker.scan_python_test_assertions("backend/tests/test_sample.py", source)
     # test_multi_any_suppression_and_non_leak で 1行目と4行目は抑制され、

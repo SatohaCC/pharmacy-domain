@@ -1,7 +1,7 @@
-"""バックエンドテストの弱いアサーション（監査件数 `>=`・重複 `any()`）を検出する。
+"""バックエンドテストの弱いアサーション（監査件数の下限/非ゼロ断定・重複 `any()`）を検出する。
 
 Issue #543（対策 C）の機械的検証として、Python の `ast` / `tokenize` により以下を検出する。
-1. `audit-count-gte`（INV-E6）: 監査件数に対する `>=`（および `1 <= ...`）のみの弱い断定。
+1. `audit-count-gte`（INV-E6）: 監査件数に対する `>=` / `>` / `!= 0` / 真偽値のみの弱い断定。
 2. `multi-any-same-iterable`（INV-T1）: 同一テスト関数内で同じコレクションに対し
    正の `assert any(...)` を 2 回以上繰り返すパターン（#529 型）。
 """
@@ -32,12 +32,14 @@ class AssertionProblem:
     message: str
 
 
-# 既存テストに残る監査件数 `>=` 断定の上限（ラチェット）。
-# 新規ファイルおよび上限超過の追加を機械的に禁止する（削減した場合は上限を下げる）。
+# 既存テストに残る監査件数の弱い下限・非ゼロ断定の上限（ラチェット）。
+# 新規ファイルおよび上限超過の追加を機械的に禁止する。
+# 運用上は既存違反を削減した際に上限を下げること。
+# 置き換え防止も必要になった場合は行内容ベース許可リストへの移行を検討する。
 LEGACY_AUDIT_GTE_LIMITS: Mapping[str, int] = {
     "backend/tests/integration/test_facility_standards_api.py": 2,
     "backend/tests/integration/test_periodic_reports_api.py": 2,
-    "backend/tests/integration/test_pharmacist_regulatory_notices_api.py": 1,
+    "backend/tests/integration/test_pharmacist_regulatory_notices_api.py": 2,
     "backend/tests/integration/test_public_program_designations_api.py": 1,
     "backend/tests/integration/test_reimbursement_master_rollouts_api.py": 2,
 }
@@ -140,17 +142,84 @@ def _expr_mentions_audit(expr: ast.expr) -> bool:
     return False
 
 
-def _is_numeric_literal(expr: ast.expr) -> bool:
-    """数値リテラル（単項符号付きを含む）かどうかを判定する。"""
+_AUDIT_COUNT_WORD_RE = re.compile(r"(?:counts?|total|num|size)")
+_AUDIT_LEN_WORD_RE = re.compile(r"(?:^|_)len(?:$|_)")
+
+
+def _is_audit_count_expr(expr: ast.expr) -> bool:
+    """式が監査件数（count / len 等）を表す値式であるかを判定する。
+
+    `audit_log.created_at` のような時刻属性比較や、比較・論理式自体は対象外とする。
+    """
+    if isinstance(expr, ast.Call):
+        if (
+            isinstance(expr.func, ast.Name)
+            and expr.func.id == "len"
+            and len(expr.args) == 1
+            and not expr.keywords
+        ):
+            return _expr_mentions_audit(expr.args[0])
+    elif isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Sub)):
+        return _is_audit_count_expr(expr.left) or _is_audit_count_expr(expr.right)
+    elif not isinstance(expr, (ast.Name, ast.Attribute, ast.Subscript)):
+        return False
+
+    names: list[str] = []
+    for node in ast.walk(expr):
+        if isinstance(node, ast.Name):
+            names.append(node.id.lower())
+        elif isinstance(node, ast.Attribute):
+            names.append(node.attr.lower())
+        elif (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, str)
+        ):
+            names.append(node.slice.value.lower())
+
+    has_audit = any("audit" in name for name in names)
+    has_count_vocab = any(
+        _AUDIT_COUNT_WORD_RE.search(name) is not None or _AUDIT_LEN_WORD_RE.search(name) is not None
+        for name in names
+    )
+    return has_audit and has_count_vocab
+
+
+def _is_zero_literal(expr: ast.expr) -> bool:
+    """数値リテラル 0（単項符号付きを含む）かどうかを判定する。"""
     if isinstance(expr, ast.Constant):
-        return isinstance(expr.value, (int, float)) and not isinstance(expr.value, bool)
+        return (
+            isinstance(expr.value, (int, float))
+            and not isinstance(expr.value, bool)
+            and expr.value == 0
+        )
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.UAdd, ast.USub)):
-        return _is_numeric_literal(expr.operand)
+        return _is_zero_literal(expr.operand)
     return False
 
 
-def _is_audit_count_gte(test_expr: ast.expr) -> bool:
-    """assert の条件式に監査件数の `>=`（または数値 `<=` 監査式）比較が含まれるか判定する。"""
+def _has_positive_audit_count_truthiness(expr: ast.expr) -> bool:
+    """監査件数式を非ゼロの真偽値として直接断定しているか判定する。"""
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        # 二重否定 `not not x` のみ非ゼロ断定として検査し、単一 `not x`（0件確認）は許容する。
+        if isinstance(expr.operand, ast.UnaryOp) and isinstance(expr.operand.op, ast.Not):
+            return _has_positive_audit_count_truthiness(expr.operand.operand)
+        return False
+    if isinstance(expr, ast.BoolOp):
+        return any(_has_positive_audit_count_truthiness(value) for value in expr.values)
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "bool"
+        and len(expr.args) == 1
+        and not expr.keywords
+    ):
+        return _has_positive_audit_count_truthiness(expr.args[0])
+    return _is_audit_count_expr(expr)
+
+
+def _is_weak_audit_count_assert(test_expr: ast.expr) -> bool:
+    """assert の条件式に監査件数の弱い下限・非ゼロ断定が含まれるか判定する。"""
     for node in ast.walk(test_expr):
         if not isinstance(node, ast.Compare):
             continue
@@ -158,11 +227,16 @@ def _is_audit_count_gte(test_expr: ast.expr) -> bool:
         for idx, op in enumerate(node.ops):
             lhs = operands[idx]
             rhs = operands[idx + 1]
-            if isinstance(op, ast.GtE) and _expr_mentions_audit(lhs):
+            if isinstance(op, (ast.GtE, ast.Gt)) and _is_audit_count_expr(lhs):
                 return True
-            if isinstance(op, ast.LtE) and _is_numeric_literal(lhs) and _expr_mentions_audit(rhs):
+            if isinstance(op, (ast.LtE, ast.Lt)) and _is_audit_count_expr(rhs):
                 return True
-    return False
+            if isinstance(op, ast.NotEq) and (
+                (_is_audit_count_expr(lhs) and _is_zero_literal(rhs))
+                or (_is_zero_literal(lhs) and _is_audit_count_expr(rhs))
+            ):
+                return True
+    return _has_positive_audit_count_truthiness(test_expr)
 
 
 def _extract_any_iterable_from_call(call: ast.Call) -> str | None:
@@ -177,19 +251,55 @@ def _extract_any_iterable_from_call(call: ast.Call) -> str | None:
     return None
 
 
+def _is_bool_constant(expr: ast.expr, expected: bool) -> bool:
+    """式が指定のブールリテラル（True/False）であるか判定する。"""
+    return isinstance(expr, ast.Constant) and expr.value is expected
+
+
 def _collect_positive_any_iterables(expr: ast.expr) -> list[str]:
-    """assert 条件式から否定（`not`）されていない `any(...)` の反復対象式をすべて抽出する。"""
+    """assert 条件式から否定（`not`）されていない `any(...)` の反復対象式をすべて抽出する。
+
+    `BoolOp`、二重否定（`not not`）、`bool()` ラップ、`== True` / `is True` / `!= False` 等の
+    直接比較を展開する。変数代入経由の `assert a and b` はデータフロー解析を要するため対象外。
+    """
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        if isinstance(expr.operand, ast.UnaryOp) and isinstance(expr.operand.op, ast.Not):
+            return _collect_positive_any_iterables(expr.operand.operand)
         return []
     if isinstance(expr, ast.BoolOp):
         result: list[str] = []
         for value in expr.values:
             result.extend(_collect_positive_any_iterables(value))
         return result
+    if isinstance(expr, ast.Compare) and len(expr.ops) == 1 and len(expr.comparators) == 1:
+        op = expr.ops[0]
+        lhs = expr.left
+        rhs = expr.comparators[0]
+        if isinstance(op, (ast.Eq, ast.Is)):
+            if _is_bool_constant(rhs, True):
+                return _collect_positive_any_iterables(lhs)
+            if _is_bool_constant(lhs, True):
+                return _collect_positive_any_iterables(rhs)
+        elif isinstance(op, (ast.NotEq, ast.IsNot)):
+            if _is_bool_constant(rhs, False):
+                return _collect_positive_any_iterables(lhs)
+            if _is_bool_constant(lhs, False):
+                return _collect_positive_any_iterables(rhs)
+        return []
     if isinstance(expr, ast.Call):
+        if (
+            isinstance(expr.func, ast.Name)
+            and expr.func.id == "bool"
+            and len(expr.args) == 1
+            and not expr.keywords
+        ):
+            return _collect_positive_any_iterables(expr.args[0])
         iterable = _extract_any_iterable_from_call(expr)
         return [iterable] if iterable is not None else []
     return []
+
+
+ScopeKey = tuple[tuple[str, int], ...]
 
 
 class _AssertScanner(ast.NodeVisitor):
@@ -204,40 +314,43 @@ class _AssertScanner(ast.NodeVisitor):
         self._rel_posix = rel_posix
         self._comments_by_line = comments_by_line
         self._code_lines = code_lines
-        self._scope_stack: list[str] = []
+        self._scope_stack: list[tuple[str, int]] = []
         self.audit_gte: list[AssertionProblem] = []
-        self.any_groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+        self.any_groups: dict[tuple[ScopeKey, str], list[int]] = defaultdict(list)
 
     @property
-    def _current_scope(self) -> str:
-        return ".".join(self._scope_stack) if self._scope_stack else "<module>"
+    def _current_scope(self) -> ScopeKey:
+        return tuple(self._scope_stack)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self._scope_stack.append(node.name)
+        self._scope_stack.append((node.name, node.lineno))
         self.generic_visit(node)
         self._scope_stack.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self._scope_stack.append(node.name)
+        self._scope_stack.append((node.name, node.lineno))
         self.generic_visit(node)
         self._scope_stack.pop()
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self._scope_stack.append(node.name)
+        self._scope_stack.append((node.name, node.lineno))
         self.generic_visit(node)
         self._scope_stack.pop()
 
     def visit_Assert(self, node: ast.Assert) -> None:
         comments = _collect_applicable_comments(node, self._comments_by_line, self._code_lines)
 
-        if not _has_suppression(comments, AUDIT_GTE_SUPPRESS) and _is_audit_count_gte(node.test):
+        if not _has_suppression(comments, AUDIT_GTE_SUPPRESS) and _is_weak_audit_count_assert(
+            node.test
+        ):
             self.audit_gte.append(
                 AssertionProblem(
                     file=self._rel_posix,
                     line=node.lineno,
                     kind="audit-count-gte",
                     message=(
-                        "監査件数の `>=` 断定を検出しました（INV-E6）。"
+                        "監査件数の弱い下限・非ゼロ断定"
+                        "（`>=` / `>` / `!= 0` / 真偽値）を検出しました（INV-E6）。"
                         "厳密件数（`==`）と監査内容（種別・対象・根拠等）を検証してください"
                         "（やむを得ない場合は `# allow-weak-audit-count: <理由>` を明記）。"
                     ),
@@ -264,6 +377,7 @@ def scan_python_test_assertions(rel_posix: str, source: str) -> list[AssertionPr
     for (scope, iterable), lines in scanner.any_groups.items():
         if len(lines) < 2:
             continue
+        scope_label = ".".join(name for name, _ in scope) if scope else "<module>"
         total = len(lines)
         for occurrence_index, lineno in enumerate(lines[1:], start=2):
             multi_any.append(
@@ -272,7 +386,7 @@ def scan_python_test_assertions(rel_posix: str, source: str) -> list[AssertionPr
                     line=lineno,
                     kind="multi-any-same-iterable",
                     message=(
-                        f"関数 `{scope}` 内で同一コレクション `{iterable}` に対し "
+                        f"関数 `{scope_label}` 内で同一コレクション `{iterable}` に対し "
                         f"`assert any(...)` が {total} 回使用されています"
                         f"（{occurrence_index} 回目 / INV-T1）。"
                         "条件が別行に逆転しても通る恐れがあるため行単位で特定して検証してください"
