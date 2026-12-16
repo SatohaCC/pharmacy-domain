@@ -27,8 +27,7 @@ import {
 } from "./useCorporations";
 
 export type CorporationFormContainerProps =
-  | { mode: "create" }
-  | { mode: "edit"; corporationId: string };
+  { mode: "create" } | { mode: "edit"; corporationId: string };
 
 /** 企業の登録・編集・状態管理画面のコンテナ。未認証・認証失効時は /vendor/login へ遷移する。 */
 export function CorporationFormContainer(props: CorporationFormContainerProps) {

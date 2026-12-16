@@ -3,13 +3,7 @@ import type { paths } from "./schema";
 export type ApiErrorCode = "HTTP_ERROR" | "INVALID_RESPONSE";
 
 export type ApiErrorActionType =
-  | "cancel"
-  | "retry"
-  | "fix_input"
-  | "reload"
-  | "go_back"
-  | "save_draft"
-  | "contact_support";
+  "cancel" | "retry" | "fix_input" | "reload" | "go_back" | "save_draft" | "contact_support";
 
 export interface ApiErrorAction {
   label: string;
@@ -337,18 +331,7 @@ export type ApiJsonRequestBody<P extends ApiPath, M extends ApiMethodForPath<P>>
       : undefined;
 
 type SuccessStatusKey =
-  | 200
-  | 201
-  | 202
-  | 203
-  | 204
-  | 206
-  | "200"
-  | "201"
-  | "202"
-  | "203"
-  | "204"
-  | "206";
+  200 | 201 | 202 | 203 | 204 | 206 | "200" | "201" | "202" | "203" | "204" | "206";
 
 type ExtractJsonContent<R> = R extends { content: { "application/json": infer TData } }
   ? TData
