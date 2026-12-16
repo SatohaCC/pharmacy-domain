@@ -15,10 +15,7 @@ import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 export type TenantManagementSection = "home" | "corporation" | "stores" | "staff" | "audit";
 export type TenantAdminTier =
-  | "corporation_admin"
-  | "corporation_viewer"
-  | "store_admin"
-  | "store_user";
+  "corporation_admin" | "corporation_viewer" | "store_admin" | "store_user";
 
 export interface TenantManagementShellProps {
   title: string;

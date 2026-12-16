@@ -57,10 +57,7 @@ import { UserManagingPharmacistSection } from "./UserManagingPharmacistSection";
 import { UserStoreAssignmentHistoryTab } from "./UserStoreAssignmentHistoryTab";
 
 export type UserDetailActorMode =
-  | "vendor"
-  | "corporation_admin"
-  | "corporation_viewer"
-  | "store_admin";
+  "vendor" | "corporation_admin" | "corporation_viewer" | "store_admin";
 
 type DetailTabKey = "stores" | "assignments" | "profile" | "qualifications" | "history";
 
