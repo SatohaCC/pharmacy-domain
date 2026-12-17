@@ -20,6 +20,7 @@ export function resolveVendorActiveSection(pathname: string | null): VendorSecti
   if (
     pathname === "/vendor/corporations" ||
     pathname.startsWith("/vendor/corporations/") ||
+    pathname === "/vendor/stores" ||
     pathname.startsWith("/vendor/stores/")
   ) {
     return "corporations";

@@ -176,6 +176,7 @@ describe("VendorConsoleShell", () => {
       ["/vendor/users", "ベンダーアカウント管理", "ベンダー社員管理"],
       ["/vendor/corporations/relations", "法人間関係管理", "法人間関係"],
       ["/vendor/default-job-titles", "デフォルト職種・既定権限", "デフォルト職種・既定権限"],
+      ["/vendor/stores", "店舗管理", "法人管理"],
       ["/vendor/data-successions", "データ承継", null],
     ] as const) {
       currentPathname = nextPath;
@@ -201,10 +202,16 @@ describe("VendorConsoleShell", () => {
     }
 
     // サイドバーを折りたたんだ状態が、さらに別のルートへ遷移しても保持される。
-    await user.click(screen.getByRole("button", { name: "サイドメニューを折りたたむ" }));
+    const closeButton = screen.getByRole("button", { name: "サイドメニューを閉じる" });
+    expect(closeButton).toHaveAttribute("aria-expanded", "true");
+    expect(closeButton).toHaveAttribute("aria-controls", nav.id);
+    await user.click(closeButton);
     expect(
       screen.queryByRole("navigation", { name: "ベンダーコンソール" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "サイドメニューを開く" })).not.toHaveAttribute(
+      "aria-controls",
+    );
     const badgeCountAfterCollapse = headerBadgeRenderCount;
 
     currentPathname = "/vendor/corporations";
@@ -218,10 +225,9 @@ describe("VendorConsoleShell", () => {
     expect(
       screen.queryByRole("navigation", { name: "ベンダーコンソール" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "サイドメニューを開く" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    const openButton = screen.getByRole("button", { name: "サイドメニューを開く" });
+    expect(openButton).toHaveAttribute("aria-expanded", "false");
+    expect(openButton).not.toHaveAttribute("aria-controls");
     expect(headerBadgeRenderCount).toBe(badgeCountAfterCollapse);
   });
 
@@ -592,6 +598,8 @@ describe("resolveVendorActiveSection", () => {
     expect(resolveVendorActiveSection("/vendor/corporations/corp-1/terminal-certificates")).toBe(
       "corporations",
     );
+    expect(resolveVendorActiveSection("/vendor/stores")).toBe("corporations");
+    expect(resolveVendorActiveSection("/vendor/stores/new")).toBe("corporations");
     expect(resolveVendorActiveSection("/vendor/stores/store-1/edit")).toBe("corporations");
     expect(resolveVendorActiveSection("/vendor/corporations/relations")).toBe("relations");
     expect(resolveVendorActiveSection("/vendor/corporations/relations/new")).toBe("relations");

@@ -47,8 +47,8 @@ export const VendorConsoleHeader = memo(function VendorConsoleHeader({
             variant="outlined"
             size="sm"
             aria-expanded={!sidebarCollapsed}
-            aria-controls={navId}
-            aria-label={sidebarCollapsed ? "サイドメニューを開く" : "サイドメニューを折りたたむ"}
+            aria-controls={sidebarCollapsed ? undefined : navId}
+            aria-label={sidebarCollapsed ? "サイドメニューを開く" : "サイドメニューを閉じる"}
             onClick={onToggleSidebar}
           >
             {sidebarCollapsed ? "メニューを開く" : "メニューを閉じる"}

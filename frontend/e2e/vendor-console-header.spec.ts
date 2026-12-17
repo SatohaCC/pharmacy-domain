@@ -159,12 +159,20 @@ test("ベンダーログイン後は常駐ヘッダーが再レンダリング�
   await page.evaluate(() => {
     window.__vendorHeaderObserver?.disconnect();
   });
-  await page.getByRole("button", { name: "サイドメニューを折りたたむ" }).click();
+  const closeMenuButton = page.getByRole("button", { name: "サイドメニューを閉じる" });
+  await expect(closeMenuButton).toHaveAttribute("aria-controls", /.+/);
+  await closeMenuButton.click();
   await expect(page.getByRole("navigation", { name: "ベンダーコンソール" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "サイドメニューを開く" })).not.toHaveAttribute(
+    "aria-controls",
+  );
 
   await page.getByRole("link", { name: "法人一覧へ戻る" }).click();
   await page.waitForURL("**/vendor/corporations");
   await expect(page.getByRole("navigation", { name: "ベンダーコンソール" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "サイドメニューを開く" })).not.toHaveAttribute(
+    "aria-controls",
+  );
   await page.getByRole("button", { name: "サイドメニューを開く" }).click();
   await expect(page.getByRole("navigation", { name: "ベンダーコンソール" })).toBeVisible();
 

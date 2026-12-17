@@ -78,6 +78,7 @@ html {
 
 html:has([data-vendor-console]) {
   scrollbar-gutter: stable;
+  scroll-padding-top: 5rem;
 }
 @media (prefers-reduced-motion: reduce) {
   html {
