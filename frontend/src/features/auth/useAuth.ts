@@ -27,7 +27,10 @@ const authKeys = {
 
 /** 現在ログイン中のユーザー情報を取得する（認証失効時はキャッシュを隠蔽する）。 */
 export function useCurrentAuthUser(
-  options: Pick<AppQueryOptions<unknown>, "refetchOnWindowFocus" | "refetchOnReconnect"> = {},
+  options: Pick<
+    AppQueryOptions<unknown>,
+    "enabled" | "refetchOnWindowFocus" | "refetchOnReconnect"
+  > = {},
 ) {
   const query = useAppQuery({
     queryKey: authKeys.me,
@@ -72,11 +75,12 @@ export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
 }
 
 /** 共通ログアウトを実行する。 */
-export function useAuthLogout(onSuccess?: () => void) {
+export function useAuthLogout(onSuccess?: () => void, onError?: (error: Error) => void) {
   return useAppMutation({
     mutationFn: () => logoutAuthUser(),
     removeKeys: [authKeys.all],
     onSuccess: () => onSuccess?.(),
+    onError,
   });
 }
 

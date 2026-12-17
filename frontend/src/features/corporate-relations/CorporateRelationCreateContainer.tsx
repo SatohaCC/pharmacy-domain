@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { useCorporations } from "@/features/corporations/useCorporations";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { CorporateRelationCreatePage } from "./CorporateRelationCreatePage";
@@ -15,30 +16,39 @@ import { useRegisterCorporateRelation } from "./useCorporateRelations";
 export function CorporateRelationCreateContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const currentUserQuery = useCurrentAuthUser();
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
 
-  const requiresPasswordChange = Boolean(
-    currentUserQuery.data?.affiliation_type === "vendor" &&
-      currentUserQuery.data.must_change_password,
-  );
-  const isVendorUser =
-    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
+  const resolvedUser = vendorConsole?.currentUser ?? currentUserQuery.data;
+  const requiresPasswordChange =
+    !isManagedSession &&
+    Boolean(resolvedUser?.affiliation_type === "vendor" && resolvedUser.must_change_password);
+  const isVendorUser = isManagedSession
+    ? true
+    : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
   const corporationsQuery = useCorporations({}, Boolean(isVendorUser));
   const registerMutation = useRegisterCorporateRelation();
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");
   });
 
-  const isNonVendorUser = Boolean(
-    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
-  );
+  const isNonVendorUser =
+    !isManagedSession && Boolean(resolvedUser && resolvedUser.affiliation_type !== "vendor");
+
+  const hasChildAuthError =
+    isAuthenticationError(corporationsQuery.error) || isAuthenticationError(registerMutation.error);
 
   const hasSessionAuthError =
-    currentUserQuery.isAuthError ||
-    isAuthenticationError(corporationsQuery.error) ||
-    isAuthenticationError(registerMutation.error);
+    (!isManagedSession && currentUserQuery.isAuthError) || hasChildAuthError;
 
   useEffect(() => {
+    if (isManagedSession) {
+      if (!vendorConsole.isLoggingOut && hasChildAuthError) {
+        vendorConsole.handleSessionExpired();
+      }
+      return;
+    }
     if (hasSessionAuthError) {
       clearAuthCache();
       router.replace("/vendor/login");
@@ -55,13 +65,24 @@ export function CorporateRelationCreateContainer() {
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
+    hasChildAuthError,
     hasSessionAuthError,
+    isManagedSession,
     isNonVendorUser,
     requiresPasswordChange,
     router,
+    vendorConsole,
   ]);
 
-  if (
+  if (isManagedSession) {
+    if (hasChildAuthError) {
+      return (
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      );
+    }
+  } else if (
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
@@ -75,9 +96,13 @@ export function CorporateRelationCreateContainer() {
     );
   }
 
+  if (!resolvedUser) {
+    return null;
+  }
+
   return (
     <CorporateRelationCreatePage
-      currentUser={currentUserQuery.data}
+      currentUser={resolvedUser}
       corporations={corporationsQuery.data?.items ?? []}
       isRegistering={registerMutation.isPending}
       registerErrorMessage={registerMutation.errorMessage}
@@ -90,8 +115,8 @@ export function CorporateRelationCreateContainer() {
           return false;
         }
       }}
-      isLoggingOut={logoutMutation.isPending}
-      onLogout={() => logoutMutation.mutate()}
+      isLoggingOut={vendorConsole?.isLoggingOut ?? logoutMutation.isPending}
+      onLogout={vendorConsole?.onLogout ?? (() => logoutMutation.mutate())}
     />
   );
 }

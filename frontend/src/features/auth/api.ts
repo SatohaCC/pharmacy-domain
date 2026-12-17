@@ -21,6 +21,21 @@ export const AUTH_LAST_REFRESH_KEY = "auth_last_refresh_at";
 const AUTH_REFRESH_LOCK_NAME = "auth-refresh-lock";
 
 let refreshInFlight: Promise<AuthSession | null> | null = null;
+const authFailureListeners = new Set<(error: unknown) => void>();
+
+/** 認証付き API でリフレッシュ試行後も 401 が確定したときの通知リスナーを登録する。 */
+export function subscribeAuthFailure(listener: (error: unknown) => void): () => void {
+  authFailureListeners.add(listener);
+  return () => {
+    authFailureListeners.delete(listener);
+  };
+}
+
+function notifyAuthFailure(error: unknown): void {
+  for (const listener of authFailureListeners) {
+    listener(error);
+  }
+}
 
 /** 401 認証エラーかどうかを判定する（5xx やネットワーク障害とは区別する）。 */
 export function isAuthenticationError(error: unknown): boolean {
@@ -91,8 +106,15 @@ export async function authApiRequest<P extends ApiPath, M extends ApiMethodForPa
     return await apiRequest(path, options);
   } catch (error) {
     if (isAuthenticationError(error)) {
-      await refreshAuthSessionSingleFlight(requestStartedAt);
-      return apiRequest(path, options);
+      try {
+        await refreshAuthSessionSingleFlight(requestStartedAt);
+        return await apiRequest(path, options);
+      } catch (retryError) {
+        if (isAuthenticationError(retryError)) {
+          notifyAuthFailure(retryError);
+        }
+        throw retryError;
+      }
     }
     throw error;
   }

@@ -391,174 +391,169 @@ export function CorporateRelationsWorkspace({
   ];
 
   return (
-    <div data-vendor-console="">
-      <VendorManagementShell
-        title="法人間関係管理"
-        activeSection="relations"
-        breadcrumbs={[{ label: "法人間関係" }]}
-        currentUser={currentUser}
-        isLoggingOut={isLoggingOut}
-        onLogout={onLogout}
-      >
-        <section aria-labelledby="relation-list-heading" {...stylex.props(layout.panel)}>
-          <div {...stylex.props(s.listHeaderRow)}>
-            <div {...stylex.props(s.sectionHeader)}>
-              <h2 id="relation-list-heading" {...stylex.props(layout.panelHeading)}>
-                法人間関係一覧（{totalCount}件）
-              </h2>
-              <p {...stylex.props(s.sectionDescription)}>
-                親子関係・関連会社・FC/VC
-                契約を階層ツリーや一覧テーブルで確認し、訂正・終了・改訂履歴の管理ができます。
-              </p>
-            </div>
-            {isVendorAdmin ? (
-              <Link
-                href="/vendor/corporations/relations/new"
-                {...stylex.props(s.primaryLinkButton)}
-              >
-                新規関係を登録
-              </Link>
-            ) : null}
+    <VendorManagementShell
+      title="法人間関係管理"
+      activeSection="relations"
+      breadcrumbs={[{ label: "法人間関係" }]}
+      currentUser={currentUser}
+      isLoggingOut={isLoggingOut}
+      onLogout={onLogout}
+    >
+      <section aria-labelledby="relation-list-heading" {...stylex.props(layout.panel)}>
+        <div {...stylex.props(s.listHeaderRow)}>
+          <div {...stylex.props(s.sectionHeader)}>
+            <h2 id="relation-list-heading" {...stylex.props(layout.panelHeading)}>
+              法人間関係一覧（{totalCount}件）
+            </h2>
+            <p {...stylex.props(s.sectionDescription)}>
+              親子関係・関連会社・FC/VC
+              契約を階層ツリーや一覧テーブルで確認し、訂正・終了・改訂履歴の管理ができます。
+            </p>
           </div>
-
-          {!isVendorAdmin ? (
-            <Alert tone="info" title="閲覧専用">
-              <p>
-                法人間関係の登録・訂正・終了はベンダー管理者（vendor_admin）のみ実行できます。現在は閲覧と改訂履歴の確認のみ可能です。
-              </p>
-            </Alert>
+          {isVendorAdmin ? (
+            <Link href="/vendor/corporations/relations/new" {...stylex.props(s.primaryLinkButton)}>
+              新規関係を登録
+            </Link>
           ) : null}
+        </div>
 
-          {notice === "created" ? (
-            <Alert
-              tone="success"
-              title="法人間関係を登録しました"
-              onDismiss={onDismissNotice}
-              dismissLabel="登録完了メッセージを閉じる"
-            >
-              <p>新しい法人間関係を登録しました。</p>
-            </Alert>
-          ) : null}
+        {!isVendorAdmin ? (
+          <Alert tone="info" title="閲覧専用">
+            <p>
+              法人間関係の登録・訂正・終了はベンダー管理者（vendor_admin）のみ実行できます。現在は閲覧と改訂履歴の確認のみ可能です。
+            </p>
+          </Alert>
+        ) : null}
 
-          <search aria-label="法人間関係の絞り込み" {...stylex.props(s.formGrid)}>
-            <Select
-              style={formFieldWidths.name}
-              label="対象法人"
-              name="filter_corporation_id"
-              items={corpFilterOptions}
-              value={filter.corporation_id ?? "all"}
-              onValueChange={(value) =>
-                onFilterChange({
-                  ...filter,
-                  corporation_id: value && value !== "all" ? value : undefined,
-                })
-              }
-            />
+        {notice === "created" ? (
+          <Alert
+            tone="success"
+            title="法人間関係を登録しました"
+            onDismiss={onDismissNotice}
+            dismissLabel="登録完了メッセージを閉じる"
+          >
+            <p>新しい法人間関係を登録しました。</p>
+          </Alert>
+        ) : null}
+
+        <search aria-label="法人間関係の絞り込み" {...stylex.props(s.formGrid)}>
+          <Select
+            style={formFieldWidths.name}
+            label="対象法人"
+            name="filter_corporation_id"
+            items={corpFilterOptions}
+            value={filter.corporation_id ?? "all"}
+            onValueChange={(value) =>
+              onFilterChange({
+                ...filter,
+                corporation_id: value && value !== "all" ? value : undefined,
+              })
+            }
+          />
+          <TextField
+            style={formFieldWidths.date}
+            label="有効基準日"
+            name="filter_as_of"
+            type="date"
+            value={filter.as_of ?? ""}
+            onValueChange={(value) =>
+              onFilterChange({
+                ...filter,
+                as_of: value || undefined,
+              })
+            }
+          />
+          <Select
+            style={formFieldWidths.compactSelect}
+            label="関係種別"
+            name="filter_relation_type"
+            items={RELATION_TYPE_FILTER_OPTIONS}
+            value={filter.relation_type ?? "all"}
+            onValueChange={(value) =>
+              onFilterChange({
+                ...filter,
+                relation_type:
+                  value === "parent_child" || value === "affiliate" || value === "fc_vc"
+                    ? value
+                    : undefined,
+              })
+            }
+          />
+        </search>
+
+        <details {...stylex.props(s.fieldset)}>
+          <summary {...stylex.props(s.legend)}>監査用：記録時点（recorded_as_of）照会</summary>
+          <div {...stylex.props(s.formGrid)}>
             <TextField
-              style={formFieldWidths.date}
-              label="有効基準日"
-              name="filter_as_of"
-              type="date"
-              value={filter.as_of ?? ""}
-              onValueChange={(value) =>
-                onFilterChange({
-                  ...filter,
-                  as_of: value || undefined,
-                })
-              }
+              style={formFieldWidths.dateTime}
+              label="記録時点（日本時間）"
+              name="filter_recorded_as_of"
+              type="datetime-local"
+              value={auditRecordedAtInput}
+              onValueChange={setAuditRecordedAtInput}
             />
-            <Select
-              style={formFieldWidths.compactSelect}
-              label="関係種別"
-              name="filter_relation_type"
-              items={RELATION_TYPE_FILTER_OPTIONS}
-              value={filter.relation_type ?? "all"}
-              onValueChange={(value) =>
-                onFilterChange({
-                  ...filter,
-                  relation_type:
-                    value === "parent_child" || value === "affiliate" || value === "fc_vc"
-                      ? value
-                      : undefined,
-                })
-              }
-            />
-          </search>
-
-          <details {...stylex.props(s.fieldset)}>
-            <summary {...stylex.props(s.legend)}>監査用：記録時点（recorded_as_of）照会</summary>
-            <div {...stylex.props(s.formGrid)}>
-              <TextField
-                style={formFieldWidths.dateTime}
-                label="記録時点（日本時間）"
-                name="filter_recorded_as_of"
-                type="datetime-local"
-                value={auditRecordedAtInput}
-                onValueChange={setAuditRecordedAtInput}
-              />
-              <div {...stylex.props(s.actionRow)}>
-                <Button
-                  type="button"
-                  variant="outlined"
-                  size="sm"
-                  onClick={() => {
-                    const raw = auditRecordedAtInput.trim();
-                    const recordedAsOf = raw
-                      ? /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)
-                        ? raw
-                        : raw.length === 16
-                          ? `${raw}:00+09:00`
-                          : `${raw}+09:00`
-                      : undefined;
-                    onFilterChange({
-                      ...filter,
-                      recorded_as_of: recordedAsOf,
-                    });
-                  }}
-                >
-                  記録時点で照会
-                </Button>
-                <Button
-                  type="button"
-                  variant="text"
-                  size="sm"
-                  onClick={() => {
-                    setAuditRecordedAtInput("");
-                    onFilterChange({
-                      ...filter,
-                      recorded_as_of: undefined,
-                    });
-                  }}
-                >
-                  記録時点をクリア
-                </Button>
-              </div>
+            <div {...stylex.props(s.actionRow)}>
+              <Button
+                type="button"
+                variant="outlined"
+                size="sm"
+                onClick={() => {
+                  const raw = auditRecordedAtInput.trim();
+                  const recordedAsOf = raw
+                    ? /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)
+                      ? raw
+                      : raw.length === 16
+                        ? `${raw}:00+09:00`
+                        : `${raw}+09:00`
+                    : undefined;
+                  onFilterChange({
+                    ...filter,
+                    recorded_as_of: recordedAsOf,
+                  });
+                }}
+              >
+                記録時点で照会
+              </Button>
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  setAuditRecordedAtInput("");
+                  onFilterChange({
+                    ...filter,
+                    recorded_as_of: undefined,
+                  });
+                }}
+              >
+                記録時点をクリア
+              </Button>
             </div>
-          </details>
+          </div>
+        </details>
 
-          {isLoadingRelations ? (
-            <Spinner label="法人間関係を読み込み中…" showLabel />
-          ) : relationsErrorMessage ? (
-            <Alert tone="error" title="一覧を取得できませんでした" role="alert">
-              {relationsErrorMessage}
-            </Alert>
-          ) : relations.length === 0 ? (
-            <p {...stylex.props(s.emptyState)}>条件に一致する法人間関係はありません。</p>
-          ) : (
-            <Tabs
-              aria-label="法人間関係の表示形式"
-              variant="secondary"
-              items={viewTabs}
-              value={viewMode}
-              onValueChange={(nextValue) => {
-                if (nextValue === "tree" || nextValue === "table") {
-                  setViewMode(nextValue);
-                }
-              }}
-            />
-          )}
-        </section>
-      </VendorManagementShell>
-    </div>
+        {isLoadingRelations ? (
+          <Spinner label="法人間関係を読み込み中…" showLabel />
+        ) : relationsErrorMessage ? (
+          <Alert tone="error" title="一覧を取得できませんでした" role="alert">
+            {relationsErrorMessage}
+          </Alert>
+        ) : relations.length === 0 ? (
+          <p {...stylex.props(s.emptyState)}>条件に一致する法人間関係はありません。</p>
+        ) : (
+          <Tabs
+            aria-label="法人間関係の表示形式"
+            variant="secondary"
+            items={viewTabs}
+            value={viewMode}
+            onValueChange={(nextValue) => {
+              if (nextValue === "tree" || nextValue === "table") {
+                setViewMode(nextValue);
+              }
+            }}
+          />
+        )}
+      </section>
+    </VendorManagementShell>
   );
 }

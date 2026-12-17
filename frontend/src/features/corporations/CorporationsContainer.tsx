@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { CorporationsWorkspace } from "./CorporationsWorkspace";
 import { corporationsWorkspaceStyles as s } from "./CorporationsWorkspace.styles";
@@ -16,15 +17,18 @@ export function CorporationsContainer() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const clearAuthCache = useClearAuthCache();
-  const currentUserQuery = useCurrentAuthUser();
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
   const [filter, setFilter] = useState<CorporationListFilter>({});
 
-  const requiresPasswordChange = Boolean(
-    currentUserQuery.data?.affiliation_type === "vendor" &&
-      currentUserQuery.data.must_change_password,
-  );
-  const isVendorUser =
-    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
+  const resolvedUser = vendorConsole?.currentUser ?? currentUserQuery.data;
+  const requiresPasswordChange =
+    !isManagedSession &&
+    Boolean(resolvedUser?.affiliation_type === "vendor" && resolvedUser.must_change_password);
+  const isVendorUser = isManagedSession
+    ? true
+    : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
   const corporationsQuery = useCorporations(filter, Boolean(isVendorUser));
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");
@@ -33,14 +37,19 @@ export function CorporationsContainer() {
   const noticeParam = searchParams.get("notice");
   const notice = noticeParam === "created" || noticeParam === "updated" ? noticeParam : null;
 
-  const isNonVendorUser = Boolean(
-    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
-  );
-
+  const isNonVendorUser =
+    !isManagedSession && Boolean(resolvedUser && resolvedUser.affiliation_type !== "vendor");
+  const hasChildAuthError = isAuthenticationError(corporationsQuery.error);
   const hasSessionAuthError =
-    currentUserQuery.isAuthError || isAuthenticationError(corporationsQuery.error);
+    (!isManagedSession && currentUserQuery.isAuthError) || hasChildAuthError;
 
   useEffect(() => {
+    if (isManagedSession) {
+      if (!vendorConsole.isLoggingOut && hasChildAuthError) {
+        vendorConsole.handleSessionExpired();
+      }
+      return;
+    }
     if (hasSessionAuthError) {
       clearAuthCache();
       router.replace("/vendor/login");
@@ -57,13 +66,24 @@ export function CorporationsContainer() {
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
+    hasChildAuthError,
     hasSessionAuthError,
+    isManagedSession,
     isNonVendorUser,
     requiresPasswordChange,
     router,
+    vendorConsole,
   ]);
 
-  if (
+  if (isManagedSession) {
+    if (hasChildAuthError) {
+      return (
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      );
+    }
+  } else if (
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
@@ -77,9 +97,13 @@ export function CorporationsContainer() {
     );
   }
 
+  if (!resolvedUser) {
+    return null;
+  }
+
   return (
     <CorporationsWorkspace
-      currentUser={currentUserQuery.data}
+      currentUser={resolvedUser}
       corporations={corporationsQuery.data?.items ?? []}
       totalCount={corporationsQuery.data?.total ?? 0}
       filter={filter}
@@ -89,10 +113,13 @@ export function CorporationsContainer() {
       corporationsErrorMessage={corporationsQuery.errorMessage}
       notice={notice}
       onDismissNotice={() => router.replace("/vendor/corporations", { scroll: false })}
-      isLoggingOut={logoutMutation.isPending}
-      onLogout={() => {
-        logoutMutation.mutate();
-      }}
+      isLoggingOut={vendorConsole?.isLoggingOut ?? logoutMutation.isPending}
+      onLogout={
+        vendorConsole?.onLogout ??
+        (() => {
+          logoutMutation.mutate();
+        })
+      }
     />
   );
 }

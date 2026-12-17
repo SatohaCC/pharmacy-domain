@@ -1,8 +1,11 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { type FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useState } from "react";
+import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
@@ -53,12 +56,18 @@ const DEFAULT_OPERATION_OPTIONS: ReadonlyArray<{
 
 /** ベンダーが法人作成時のデフォルト職種・既定権限を管理する画面。 */
 export function VendorDefaultJobTitlesContainer() {
-  const currentUserQuery = useCurrentAuthUser();
-  const logoutMutation = useAuthLogout();
+  const router = useRouter();
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
+  const logoutMutation = useAuthLogout(() => {
+    router.replace("/vendor/login");
+  });
+  const currentUser = vendorConsole?.currentUser ?? currentUserQuery.data;
   const listQuery = useAppQuery({
     queryKey: ["vendor-default-job-titles"],
     queryFn: ({ signal }) => fetchVendorDefaultJobTitles(signal),
-    enabled: currentUserQuery.data?.affiliation_type === "vendor",
+    enabled: currentUser?.affiliation_type === "vendor",
   });
 
   const [newName, setNewName] = useState("");
@@ -127,7 +136,22 @@ export function VendorDefaultJobTitlesContainer() {
     updateMutation.mutate(editing);
   }
 
-  const currentUser = currentUserQuery.data;
+  const hasChildAuthError =
+    isAuthenticationError(listQuery.error) ||
+    isAuthenticationError(createMutation.error) ||
+    isAuthenticationError(updateMutation.error) ||
+    isAuthenticationError(deleteMutation.error);
+
+  useEffect(() => {
+    if (isManagedSession && !vendorConsole.isLoggingOut && hasChildAuthError) {
+      vendorConsole.handleSessionExpired();
+    }
+  }, [hasChildAuthError, isManagedSession, vendorConsole]);
+
+  if (isManagedSession && hasChildAuthError) {
+    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
+  }
+
   if (!currentUser) {
     if (currentUserQuery.isLoading) return <Spinner />;
     return (
@@ -143,8 +167,8 @@ export function VendorDefaultJobTitlesContainer() {
       activeSection="default-job-titles"
       title="デフォルト職種・既定権限"
       breadcrumbs={[{ label: "デフォルト職種・既定権限" }]}
-      isLoggingOut={logoutMutation.isPending}
-      onLogout={() => logoutMutation.mutate(undefined)}
+      isLoggingOut={vendorConsole?.isLoggingOut ?? logoutMutation.isPending}
+      onLogout={vendorConsole?.onLogout ?? (() => logoutMutation.mutate(undefined))}
     >
       <div {...stylex.props(s.panel)}>
         <p>

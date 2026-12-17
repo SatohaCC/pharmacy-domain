@@ -141,232 +141,228 @@ export function VendorUsersWorkspace({
   }
 
   return (
-    <div data-vendor-console="">
-      <VendorManagementShell
-        title="ベンダーアカウント管理"
-        activeSection="users"
-        breadcrumbs={[{ label: "ベンダー社員管理" }]}
-        currentUser={currentUser}
-        isLoggingOut={isLoggingOut}
-        onLogout={onLogout}
-      >
-        {!isAdmin ? (
-          <Alert tone="info" title="一般社員アカウントでログインしています">
-            ベンダー社員アカウントの発行および全アカウント一覧の閲覧は、システムベンダー管理者（vendor_admin）のみ操作できます。
-          </Alert>
-        ) : (
-          <div {...stylex.props(layout.panels)}>
-            <section aria-labelledby="create-vendor-user-heading" {...stylex.props(layout.panel)}>
-              <div>
-                <h2 id="create-vendor-user-heading" {...stylex.props(layout.panelHeading)}>
-                  ベンダー社員アカウントの発行
-                </h2>
-                <p {...stylex.props(s.sectionDescription)}>
-                  新しいシステムベンダー社員アカウントを発行します。初期パスワードは安全管理ガイドライン第7.0版（13文字以上・3種類以上混在）に準拠する必要があります。
-                </p>
-              </div>
+    <VendorManagementShell
+      title="ベンダーアカウント管理"
+      activeSection="users"
+      breadcrumbs={[{ label: "ベンダー社員管理" }]}
+      currentUser={currentUser}
+      isLoggingOut={isLoggingOut}
+      onLogout={onLogout}
+    >
+      {!isAdmin ? (
+        <Alert tone="info" title="一般社員アカウントでログインしています">
+          ベンダー社員アカウントの発行および全アカウント一覧の閲覧は、システムベンダー管理者（vendor_admin）のみ操作できます。
+        </Alert>
+      ) : (
+        <div {...stylex.props(layout.panels)}>
+          <section aria-labelledby="create-vendor-user-heading" {...stylex.props(layout.panel)}>
+            <div>
+              <h2 id="create-vendor-user-heading" {...stylex.props(layout.panelHeading)}>
+                ベンダー社員アカウントの発行
+              </h2>
+              <p {...stylex.props(s.sectionDescription)}>
+                新しいシステムベンダー社員アカウントを発行します。初期パスワードは安全管理ガイドライン第7.0版（13文字以上・3種類以上混在）に準拠する必要があります。
+              </p>
+            </div>
 
-              {lastIssuedUser ? (
-                <Alert
-                  tone="success"
-                  title="ベンダー社員アカウントを発行しました"
-                  onDismiss={onDismissIssuedBanner}
-                  dismissLabel="発行完了メッセージを閉じる"
-                >
-                  <p>
-                    {lastIssuedUser.user.display_name}（{lastIssuedUser.user.email} /{" "}
-                    {lastIssuedUser.user.roles.map(formatAuthRoleLabel).join("・")}
-                    ）を登録しました。
-                  </p>
-                  <div {...stylex.props(s.issuedSecretBox)}>
-                    <code {...stylex.props(s.issuedCode)}>{lastIssuedUser.initialPassword}</code>
-                    <Button
-                      variant="tonal"
-                      size="sm"
-                      onClick={() => void handleCopyIssuedPassword(lastIssuedUser.initialPassword)}
-                    >
-                      {copiedPassword ? "コピー済み" : "初期パスワードをコピー"}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : null}
-
-              {createErrorMessage ? (
-                <FormErrorAlert
-                  message={createErrorMessage}
-                  fallbackTitle={"アカウントを発行できませんでした"}
-                  error={createUserFacingError}
-                  formId="vendor-user-create-form"
-                  backHref="/vendor/corporations"
-                  isPending={isCreatingUser}
-                />
-              ) : null}
-
-              <form
-                id="vendor-user-create-form"
-                onSubmit={handleSubmit}
-                noValidate
-                {...stylex.props(s.passwordRow)}
+            {lastIssuedUser ? (
+              <Alert
+                tone="success"
+                title="ベンダー社員アカウントを発行しました"
+                onDismiss={onDismissIssuedBanner}
+                dismissLabel="発行完了メッセージを閉じる"
               >
-                <div {...stylex.props(s.formGrid)}>
-                  <TextField
-                    style={formFieldWidths.name}
-                    label="氏名（表示名）"
-                    name="display_name"
-                    placeholder="運用 太郎"
-                    value={displayName}
-                    onValueChange={(value) => {
-                      setDisplayName(value);
-                      if (displayNameError) setDisplayNameError(undefined);
-                    }}
-                    errorMessage={displayNameError}
-                    required
-                    disabled={isCreatingUser}
-                  />
-                  <TextField
-                    style={formFieldWidths.email}
-                    label="メールアドレス"
-                    name="email"
-                    type="email"
-                    placeholder="staff@vendor.example.com"
-                    value={email}
-                    onValueChange={(value) => {
-                      setEmail(value);
-                      if (emailError) setEmailError(undefined);
-                    }}
-                    errorMessage={emailError}
-                    required
-                    disabled={isCreatingUser}
-                  />
-                  <Select
-                    label="ロール"
-                    name="role"
-                    style={s.roleField}
-                    items={ROLE_OPTIONS}
-                    value={role}
-                    onValueChange={(value) => {
-                      if (value === "vendor_admin" || value === "vendor_member") {
-                        setRole(value);
-                      }
-                    }}
-                    required
-                    disabled={isCreatingUser}
-                  />
-                  <TextField
-                    style={formFieldWidths.date}
-                    label="利用終了日（任意）"
-                    name="valid_until"
-                    type="date"
-                    description="未設定の場合は無期限で利用できます"
-                    value={validUntil}
-                    onValueChange={setValidUntil}
-                    disabled={isCreatingUser}
-                  />
-                </div>
-
-                <div {...stylex.props(s.passwordRow)}>
-                  <TextField
-                    style={formFieldWidths.name}
-                    label="初期パスワード"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="new-password"
-                    description="13文字以上128文字以下・英大文字/英小文字/数字/記号のうち3種類以上"
-                    value={password}
-                    onValueChange={(value) => {
-                      setPassword(value);
-                      if (passwordError) setPasswordError(undefined);
-                      setCopiedPassword(false);
-                    }}
-                    errorMessage={passwordError}
-                    required
-                    disabled={isCreatingUser}
-                    trailing={
-                      <Button
-                        variant="text"
-                        size="sm"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? "初期パスワードを隠す" : "初期パスワードを表示"}
-                        disabled={isCreatingUser}
-                      >
-                        {showPassword ? "隠す" : "表示"}
-                      </Button>
-                    }
-                  />
-
-                  <div {...stylex.props(s.passwordActions)}>
-                    <Button
-                      variant="tonal"
-                      size="sm"
-                      onClick={handleGeneratePassword}
-                      disabled={isCreatingUser}
-                    >
-                      安全なパスワードを自動生成
-                    </Button>
-                  </div>
-
-                  <ul {...stylex.props(s.policyList)}>
-                    <li
-                      {...stylex.props(policy.hasMinLength && policy.hasMaxLength && s.policyMet)}
-                    >
-                      13文字以上128文字以下（現在 {password.length} 文字）
-                    </li>
-                    <li {...stylex.props(policy.classCount >= 3 && s.policyMet)}>
-                      英大文字・英小文字・数字・記号のうち3種類以上（現在 {policy.classCount} 種類）
-                    </li>
-                    <li {...stylex.props(policy.hasNoControlOrEdgeSpaces && s.policyMet)}>
-                      前後の空白および制御文字を含まない
-                    </li>
-                  </ul>
-                </div>
-
-                <div {...stylex.props(s.submitRow)}>
-                  <Button type="submit" variant="filled" disabled={isCreatingUser}>
-                    {isCreatingUser ? "発行中…" : "ベンダー社員アカウントを発行"}
+                <p>
+                  {lastIssuedUser.user.display_name}（{lastIssuedUser.user.email} /{" "}
+                  {lastIssuedUser.user.roles.map(formatAuthRoleLabel).join("・")}
+                  ）を登録しました。
+                </p>
+                <div {...stylex.props(s.issuedSecretBox)}>
+                  <code {...stylex.props(s.issuedCode)}>{lastIssuedUser.initialPassword}</code>
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    onClick={() => void handleCopyIssuedPassword(lastIssuedUser.initialPassword)}
+                  >
+                    {copiedPassword ? "コピー済み" : "初期パスワードをコピー"}
                   </Button>
                 </div>
-              </form>
-            </section>
+              </Alert>
+            ) : null}
 
-            <section aria-labelledby="vendor-user-list-heading" {...stylex.props(layout.panel)}>
-              <div>
-                <h2 id="vendor-user-list-heading" {...stylex.props(layout.panelHeading)}>
-                  登録済みベンダーアカウント一覧
-                </h2>
+            {createErrorMessage ? (
+              <FormErrorAlert
+                message={createErrorMessage}
+                fallbackTitle={"アカウントを発行できませんでした"}
+                error={createUserFacingError}
+                formId="vendor-user-create-form"
+                backHref="/vendor/corporations"
+                isPending={isCreatingUser}
+              />
+            ) : null}
+
+            <form
+              id="vendor-user-create-form"
+              onSubmit={handleSubmit}
+              noValidate
+              {...stylex.props(s.passwordRow)}
+            >
+              <div {...stylex.props(s.formGrid)}>
+                <TextField
+                  style={formFieldWidths.name}
+                  label="氏名（表示名）"
+                  name="display_name"
+                  placeholder="運用 太郎"
+                  value={displayName}
+                  onValueChange={(value) => {
+                    setDisplayName(value);
+                    if (displayNameError) setDisplayNameError(undefined);
+                  }}
+                  errorMessage={displayNameError}
+                  required
+                  disabled={isCreatingUser}
+                />
+                <TextField
+                  style={formFieldWidths.email}
+                  label="メールアドレス"
+                  name="email"
+                  type="email"
+                  placeholder="staff@vendor.example.com"
+                  value={email}
+                  onValueChange={(value) => {
+                    setEmail(value);
+                    if (emailError) setEmailError(undefined);
+                  }}
+                  errorMessage={emailError}
+                  required
+                  disabled={isCreatingUser}
+                />
+                <Select
+                  label="ロール"
+                  name="role"
+                  style={s.roleField}
+                  items={ROLE_OPTIONS}
+                  value={role}
+                  onValueChange={(value) => {
+                    if (value === "vendor_admin" || value === "vendor_member") {
+                      setRole(value);
+                    }
+                  }}
+                  required
+                  disabled={isCreatingUser}
+                />
+                <TextField
+                  style={formFieldWidths.date}
+                  label="利用終了日（任意）"
+                  name="valid_until"
+                  type="date"
+                  description="未設定の場合は無期限で利用できます"
+                  value={validUntil}
+                  onValueChange={setValidUntil}
+                  disabled={isCreatingUser}
+                />
               </div>
 
-              {manageErrorMessage ? (
-                <Alert tone="error" role="alert">
-                  {manageErrorMessage}
-                </Alert>
-              ) : null}
+              <div {...stylex.props(s.passwordRow)}>
+                <TextField
+                  style={formFieldWidths.name}
+                  label="初期パスワード"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  description="13文字以上128文字以下・英大文字/英小文字/数字/記号のうち3種類以上"
+                  value={password}
+                  onValueChange={(value) => {
+                    setPassword(value);
+                    if (passwordError) setPasswordError(undefined);
+                    setCopiedPassword(false);
+                  }}
+                  errorMessage={passwordError}
+                  required
+                  disabled={isCreatingUser}
+                  trailing={
+                    <Button
+                      variant="text"
+                      size="sm"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "初期パスワードを隠す" : "初期パスワードを表示"}
+                      disabled={isCreatingUser}
+                    >
+                      {showPassword ? "隠す" : "表示"}
+                    </Button>
+                  }
+                />
 
-              {isLoadingUsers ? (
-                <Spinner label="アカウント一覧を読み込み中…" showLabel />
-              ) : usersErrorMessage ? (
-                <Alert tone="error" title="一覧を取得できませんでした" role="alert">
-                  {usersErrorMessage}
-                </Alert>
-              ) : (
-                <ul {...stylex.props(s.userList)}>
-                  {users.map((item) => (
-                    <VendorUserRow
-                      key={item.id}
-                      item={item}
-                      isSelf={item.id === currentUser.id}
-                      isManagingUser={isManagingUser}
-                      onUpdateUser={onUpdateUser}
-                      onDisableUser={onDisableUser}
-                      onResetUserPassword={onResetUserPassword}
-                    />
-                  ))}
+                <div {...stylex.props(s.passwordActions)}>
+                  <Button
+                    variant="tonal"
+                    size="sm"
+                    onClick={handleGeneratePassword}
+                    disabled={isCreatingUser}
+                  >
+                    安全なパスワードを自動生成
+                  </Button>
+                </div>
+
+                <ul {...stylex.props(s.policyList)}>
+                  <li {...stylex.props(policy.hasMinLength && policy.hasMaxLength && s.policyMet)}>
+                    13文字以上128文字以下（現在 {password.length} 文字）
+                  </li>
+                  <li {...stylex.props(policy.classCount >= 3 && s.policyMet)}>
+                    英大文字・英小文字・数字・記号のうち3種類以上（現在 {policy.classCount} 種類）
+                  </li>
+                  <li {...stylex.props(policy.hasNoControlOrEdgeSpaces && s.policyMet)}>
+                    前後の空白および制御文字を含まない
+                  </li>
                 </ul>
-              )}
-            </section>
-          </div>
-        )}
-      </VendorManagementShell>
-    </div>
+              </div>
+
+              <div {...stylex.props(s.submitRow)}>
+                <Button type="submit" variant="filled" disabled={isCreatingUser}>
+                  {isCreatingUser ? "発行中…" : "ベンダー社員アカウントを発行"}
+                </Button>
+              </div>
+            </form>
+          </section>
+
+          <section aria-labelledby="vendor-user-list-heading" {...stylex.props(layout.panel)}>
+            <div>
+              <h2 id="vendor-user-list-heading" {...stylex.props(layout.panelHeading)}>
+                登録済みベンダーアカウント一覧
+              </h2>
+            </div>
+
+            {manageErrorMessage ? (
+              <Alert tone="error" role="alert">
+                {manageErrorMessage}
+              </Alert>
+            ) : null}
+
+            {isLoadingUsers ? (
+              <Spinner label="アカウント一覧を読み込み中…" showLabel />
+            ) : usersErrorMessage ? (
+              <Alert tone="error" title="一覧を取得できませんでした" role="alert">
+                {usersErrorMessage}
+              </Alert>
+            ) : (
+              <ul {...stylex.props(s.userList)}>
+                {users.map((item) => (
+                  <VendorUserRow
+                    key={item.id}
+                    item={item}
+                    isSelf={item.id === currentUser.id}
+                    isManagingUser={isManagingUser}
+                    onUpdateUser={onUpdateUser}
+                    onDisableUser={onDisableUser}
+                    onResetUserPassword={onResetUserPassword}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </VendorManagementShell>
   );
 }
 

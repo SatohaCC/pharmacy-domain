@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { vendorUsersWorkspaceStyles as s } from "@/features/auth/VendorUsersWorkspace.styles";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -21,12 +22,15 @@ import {
 export function VendorTerminalCertificatesContainer({ corporationId }: { corporationId: string }) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const currentUserQuery = useCurrentAuthUser();
-  const user = currentUserQuery.data;
-  const requiresPasswordChange = Boolean(
-    user?.affiliation_type === "vendor" && user.must_change_password,
-  );
-  const isVendorUser = Boolean(user?.affiliation_type === "vendor" && !requiresPasswordChange);
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
+  const user = vendorConsole?.currentUser ?? currentUserQuery.data;
+  const requiresPasswordChange =
+    !isManagedSession && Boolean(user?.affiliation_type === "vendor" && user.must_change_password);
+  const isVendorUser = isManagedSession
+    ? true
+    : Boolean(user?.affiliation_type === "vendor" && !requiresPasswordChange);
   const listQuery = useTerminalCertificates("vendor", corporationId, isVendorUser);
   const issueMutation = useIssueTerminalCertificate("vendor", corporationId);
   const renewMutation = useRenewTerminalCertificate("vendor", corporationId);
@@ -36,21 +40,28 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
   });
   const [notice, setNotice] = useState<string | null>(null);
 
-  const isNonVendorUser = Boolean(user && user.affiliation_type !== "vendor");
-  const hasSessionAuthError =
-    currentUserQuery.isAuthError ||
+  const isNonVendorUser = !isManagedSession && Boolean(user && user.affiliation_type !== "vendor");
+  const hasChildAuthError =
     isAuthenticationError(listQuery.error) ||
     isAuthenticationError(issueMutation.error) ||
     isAuthenticationError(renewMutation.error) ||
     isAuthenticationError(revokeMutation.error);
+  const hasSessionAuthError =
+    (!isManagedSession && currentUserQuery.isAuthError) || hasChildAuthError;
 
   useEffect(() => {
+    if (isManagedSession) {
+      if (!vendorConsole.isLoggingOut && hasChildAuthError) {
+        vendorConsole.handleSessionExpired();
+      }
+      return;
+    }
     if (hasSessionAuthError) {
       clearAuthCache();
       router.replace("/vendor/login");
       return;
     }
-    if (isNonVendorUser || (!currentUserQuery.isLoading && !user)) {
+    if (isNonVendorUser || (!currentUserQuery.isLoading && !currentUserQuery.data)) {
       router.replace("/vendor/login");
       return;
     }
@@ -62,18 +73,29 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
   }, [
     clearAuthCache,
     corporationId,
+    currentUserQuery.data,
     currentUserQuery.isLoading,
+    hasChildAuthError,
     hasSessionAuthError,
+    isManagedSession,
     isNonVendorUser,
     requiresPasswordChange,
     router,
-    user,
+    vendorConsole,
   ]);
 
-  if (
+  if (isManagedSession) {
+    if (hasChildAuthError) {
+      return (
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      );
+    }
+  } else if (
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
-    !user ||
+    !currentUserQuery.data ||
     isNonVendorUser ||
     requiresPasswordChange
   ) {
@@ -82,6 +104,10 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
         <Spinner size="lg" label="認証状態を確認中…" showLabel />
       </div>
     );
+  }
+
+  if (!user) {
+    return null;
   }
 
   async function handleIssue(input: IssueTerminalCertificatePayload): Promise<boolean> {
@@ -126,8 +152,8 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
         { label: "端末証明書管理" },
       ]}
       currentUser={user}
-      isLoggingOut={logoutMutation.isPending}
-      onLogout={() => logoutMutation.mutate()}
+      isLoggingOut={vendorConsole?.isLoggingOut ?? logoutMutation.isPending}
+      onLogout={vendorConsole?.onLogout ?? (() => logoutMutation.mutate())}
     >
       <TerminalCertificatesWorkspace
         certificates={listQuery.data?.items ?? []}

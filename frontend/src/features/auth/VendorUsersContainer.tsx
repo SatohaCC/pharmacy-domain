@@ -17,6 +17,7 @@ import {
   useUpdateVendorUser,
   useVendorUsers,
 } from "./useAuth";
+import { useVendorConsoleContext } from "./VendorConsoleContext";
 import { VendorUsersWorkspace } from "./VendorUsersWorkspace";
 import { vendorUsersWorkspaceStyles as s } from "./VendorUsersWorkspace.styles";
 
@@ -24,14 +25,14 @@ import { vendorUsersWorkspaceStyles as s } from "./VendorUsersWorkspace.styles";
 export function VendorUsersContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const currentUserQuery = useCurrentAuthUser();
-  const requiresPasswordChange = Boolean(
-    currentUserQuery.data?.affiliation_type === "vendor" &&
-      currentUserQuery.data.must_change_password,
-  );
-  const isAdmin = Boolean(
-    currentUserQuery.data?.roles.includes("vendor_admin") && !requiresPasswordChange,
-  );
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
+  const resolvedUser = vendorConsole?.currentUser ?? currentUserQuery.data;
+  const requiresPasswordChange =
+    !isManagedSession &&
+    Boolean(resolvedUser?.affiliation_type === "vendor" && resolvedUser.must_change_password);
+  const isAdmin = Boolean(resolvedUser?.roles.includes("vendor_admin") && !requiresPasswordChange);
   const usersQuery = useVendorUsers(isAdmin);
   const createUserMutation = useCreateVendorUser();
   const updateUserMutation = useUpdateVendorUser();
@@ -46,19 +47,26 @@ export function VendorUsersContainer() {
     initialPassword: string;
   } | null>(null);
 
-  const isNonVendorUser = Boolean(
-    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
-  );
+  const isNonVendorUser =
+    !isManagedSession && Boolean(resolvedUser && resolvedUser.affiliation_type !== "vendor");
 
-  const hasSessionAuthError =
-    currentUserQuery.isAuthError ||
+  const hasChildAuthError =
     isAuthenticationError(usersQuery.error) ||
     isAuthenticationError(createUserMutation.error) ||
     isAuthenticationError(updateUserMutation.error) ||
     isAuthenticationError(disableUserMutation.error) ||
     isAuthenticationError(resetPasswordMutation.error);
 
+  const hasSessionAuthError =
+    (!isManagedSession && currentUserQuery.isAuthError) || hasChildAuthError;
+
   useEffect(() => {
+    if (isManagedSession) {
+      if (!vendorConsole.isLoggingOut && hasChildAuthError) {
+        vendorConsole.handleSessionExpired();
+      }
+      return;
+    }
     if (hasSessionAuthError) {
       clearAuthCache();
       router.replace("/vendor/login");
@@ -75,13 +83,24 @@ export function VendorUsersContainer() {
     clearAuthCache,
     currentUserQuery.data,
     currentUserQuery.isLoading,
+    hasChildAuthError,
     hasSessionAuthError,
+    isManagedSession,
     isNonVendorUser,
     requiresPasswordChange,
     router,
+    vendorConsole,
   ]);
 
-  if (
+  if (isManagedSession) {
+    if (hasChildAuthError) {
+      return (
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      );
+    }
+  } else if (
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
@@ -93,6 +112,10 @@ export function VendorUsersContainer() {
         <Spinner size="lg" label="認証状態を確認中…" showLabel />
       </div>
     );
+  }
+
+  if (!resolvedUser) {
+    return null;
   }
 
   const createUserFacingError =
@@ -109,7 +132,7 @@ export function VendorUsersContainer() {
 
   return (
     <VendorUsersWorkspace
-      currentUser={currentUserQuery.data}
+      currentUser={resolvedUser}
       users={usersQuery.data?.items ?? []}
       isLoadingUsers={usersQuery.isLoading}
       usersErrorMessage={usersQuery.errorMessage}
@@ -117,7 +140,7 @@ export function VendorUsersContainer() {
       createErrorMessage={createUserMutation.errorMessage}
       createUserFacingError={createUserFacingError}
       lastIssuedUser={lastIssuedUser}
-      isLoggingOut={logoutMutation.isPending}
+      isLoggingOut={vendorConsole?.isLoggingOut ?? logoutMutation.isPending}
       manageErrorMessage={manageErrorMessage}
       isManagingUser={isManagingUser}
       onCreateUser={async (input) => {
@@ -151,9 +174,12 @@ export function VendorUsersContainer() {
         }
       }}
       onDismissIssuedBanner={() => setLastIssuedUser(null)}
-      onLogout={() => {
-        logoutMutation.mutate();
-      }}
+      onLogout={
+        vendorConsole?.onLogout ??
+        (() => {
+          logoutMutation.mutate();
+        })
+      }
     />
   );
 }
