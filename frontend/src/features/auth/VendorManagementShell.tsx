@@ -10,6 +10,8 @@ import {
 import { Button } from "@/shared/ui/button/Button";
 import { formatAuthRoleLabel } from "./formatAuthRoleLabel";
 import type { AuthUser } from "./schemas";
+import { useVendorConsoleContext } from "./VendorConsoleContext";
+import { VendorPageFrame } from "./VendorPageFrame";
 
 export type VendorSection = "corporations" | "relations" | "users" | "default-job-titles";
 
@@ -35,6 +37,18 @@ export function VendorManagementShell({
   asMain = false,
   children,
 }: VendorManagementShellProps) {
+  const vendorConsole = useVendorConsoleContext();
+
+  // 永続ベンダーレイアウト配下ではヘッダー・左サイドバー・main を上位シェルに委譲し、
+  // このラッパーではパンくずリスト・h1 見出し・本体のみを描画する。
+  if (vendorConsole !== null) {
+    return (
+      <VendorPageFrame title={title} breadcrumbs={breadcrumbs}>
+        {children}
+      </VendorPageFrame>
+    );
+  }
+
   const navItems: readonly ManagementShellNavItem[] = [
     {
       id: "corporations",
@@ -68,34 +82,36 @@ export function VendorManagementShell({
   }));
 
   return (
-    <ManagementShell
-      title={title}
-      scopeLabel="ベンダー管理"
-      userDisplayName={currentUser.display_name}
-      userSubLabel={currentUser.email ?? currentUser.login_id ?? currentUser.id}
-      roleBadges={roleBadges}
-      navLabel="ベンダーコンソール"
-      navItems={navItems}
-      breadcrumbs={breadcrumbs}
-      asMain={asMain}
-      renderLink={({ href, className, "aria-current": ariaCurrent, children: linkChildren }) => (
-        <Link href={href} className={className} aria-current={ariaCurrent}>
-          {linkChildren}
-        </Link>
-      )}
-      headerActions={
-        <Button
-          type="button"
-          variant="outlined"
-          size="sm"
-          onClick={onLogout}
-          disabled={isLoggingOut}
-        >
-          {isLoggingOut ? "ログアウト中…" : "ログアウト"}
-        </Button>
-      }
-    >
-      {children}
-    </ManagementShell>
+    <div data-vendor-console="">
+      <ManagementShell
+        title={title}
+        scopeLabel="ベンダー管理"
+        userDisplayName={currentUser.display_name}
+        userSubLabel={currentUser.email ?? currentUser.login_id ?? currentUser.id}
+        roleBadges={roleBadges}
+        navLabel="ベンダーコンソール"
+        navItems={navItems}
+        breadcrumbs={breadcrumbs}
+        asMain={asMain}
+        renderLink={({ href, className, "aria-current": ariaCurrent, children: linkChildren }) => (
+          <Link href={href} className={className} aria-current={ariaCurrent}>
+            {linkChildren}
+          </Link>
+        )}
+        headerActions={
+          <Button
+            type="button"
+            variant="outlined"
+            size="sm"
+            onClick={onLogout}
+            disabled={isLoggingOut}
+          >
+            {isLoggingOut ? "ログアウト中…" : "ログアウト"}
+          </Button>
+        }
+      >
+        {children}
+      </ManagementShell>
+    </div>
   );
 }

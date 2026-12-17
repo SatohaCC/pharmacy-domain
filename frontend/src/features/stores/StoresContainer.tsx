@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import { useAuthLogout, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { fetchCorporationAt, fetchCorporations } from "@/features/corporations/api";
@@ -51,15 +52,21 @@ function StoresContainer({
   breadcrumbs?: readonly ManagementShellBreadcrumb[];
 }) {
   const router = useRouter();
-  const session = useCurrentAuthUser();
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const session = useCurrentAuthUser({ enabled: !isManagedSession });
   const logout = useAuthLogout(() => router.replace("/vendor/login"));
-  const expired = useRedirectOnSessionExpiry(session.error);
-  const isNonVendorUser = Boolean(session.data && session.data.affiliation_type !== "vendor");
-  const requiresPasswordChange = Boolean(
-    session.data?.affiliation_type === "vendor" && session.data.must_change_password,
-  );
+  const expired = useRedirectOnSessionExpiry(...(isManagedSession ? [] : [session.error]));
+  const isNonVendorUser =
+    !isManagedSession && Boolean(session.data && session.data.affiliation_type !== "vendor");
+  const requiresPasswordChange =
+    !isManagedSession &&
+    Boolean(session.data?.affiliation_type === "vendor" && session.data.must_change_password);
 
   useEffect(() => {
+    if (isManagedSession) {
+      return;
+    }
     if (isNonVendorUser) {
       router.replace("/vendor/login");
       return;
@@ -67,7 +74,22 @@ function StoresContainer({
     if (requiresPasswordChange) {
       router.replace("/change-password?next=%2Fvendor%2Fstores");
     }
-  }, [isNonVendorUser, requiresPasswordChange, router]);
+  }, [isManagedSession, isNonVendorUser, requiresPasswordChange, router]);
+
+  if (isManagedSession) {
+    return (
+      <VendorManagementShell
+        title={title}
+        activeSection={activeSection}
+        breadcrumbs={breadcrumbs}
+        currentUser={vendorConsole.currentUser}
+        isLoggingOut={vendorConsole.isLoggingOut}
+        onLogout={vendorConsole.onLogout}
+      >
+        <div key={vendorConsole.currentUser.id}>{children(vendorConsole.currentUser)}</div>
+      </VendorManagementShell>
+    );
+  }
 
   return (
     <div data-vendor-console>

@@ -56,8 +56,17 @@ test("存続状態の初回変更で一覧の再取得中も画面のスクロ�
   const editLink = page.getByRole("link", { name: "編集・管理" }).first();
   await expect(editLink).toHaveAttribute("href", "/vendor/corporations/test-corporation-0/edit");
   const filter = page.getByRole("combobox", { name: "存続状態フィルタ" });
-  const filterTop = await filter.evaluate((element) => element.getBoundingClientRect().top);
-  await page.evaluate((top) => window.scrollTo({ top: top - 24, behavior: "instant" }), filterTop);
+  const { filterTop, headerHeight } = await filter.evaluate((element) => {
+    const header = document.querySelector("[data-vendor-console] header");
+    return {
+      filterTop: element.getBoundingClientRect().top + window.scrollY,
+      headerHeight: header ? header.getBoundingClientRect().height : 0,
+    };
+  });
+  await page.evaluate(
+    ({ top, offset }) => window.scrollTo({ top: Math.max(0, top - offset), behavior: "instant" }),
+    { top: filterTop, offset: Math.ceil(headerHeight) + 24 },
+  );
   await expect(filter).toBeInViewport({ ratio: 1 });
   const scroll = () => page.evaluate(() => window.scrollY);
   const before = await scroll();

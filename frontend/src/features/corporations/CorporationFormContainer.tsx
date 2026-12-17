@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isAuthenticationError } from "@/features/auth/api";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { useVendorConsoleContext } from "@/features/auth/VendorConsoleContext";
 import { vendorConsoleLayoutStyles as layout } from "@/features/auth/VendorConsoleLayout.styles";
 import { VendorManagementShell } from "@/features/auth/VendorManagementShell";
 import { StoresListContent } from "@/features/stores/StoresContainer";
@@ -33,18 +34,21 @@ export type CorporationFormContainerProps =
 export function CorporationFormContainer(props: CorporationFormContainerProps) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const currentUserQuery = useCurrentAuthUser();
+  const vendorConsole = useVendorConsoleContext();
+  const isManagedSession = vendorConsole !== null;
+  const currentUserQuery = useCurrentAuthUser({ enabled: !isManagedSession });
   const [snapshotParams, setSnapshotParams] = useState<{
     as_of?: string;
     recorded_as_of?: string;
   } | null>(null);
 
-  const requiresPasswordChange = Boolean(
-    currentUserQuery.data?.affiliation_type === "vendor" &&
-      currentUserQuery.data.must_change_password,
-  );
-  const isVendorUser =
-    currentUserQuery.data?.affiliation_type === "vendor" && !requiresPasswordChange;
+  const resolvedUser = vendorConsole?.currentUser ?? currentUserQuery.data;
+  const requiresPasswordChange =
+    !isManagedSession &&
+    Boolean(resolvedUser?.affiliation_type === "vendor" && resolvedUser.must_change_password);
+  const isVendorUser = isManagedSession
+    ? true
+    : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
   const isEditMode = props.mode === "edit";
   const editCorporationId = isEditMode ? props.corporationId : "";
   const corporationQuery = useCorporationAt(
@@ -75,12 +79,10 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     router.replace("/vendor/login");
   });
 
-  const isNonVendorUser = Boolean(
-    currentUserQuery.data && currentUserQuery.data.affiliation_type !== "vendor",
-  );
+  const isNonVendorUser =
+    !isManagedSession && Boolean(resolvedUser && resolvedUser.affiliation_type !== "vendor");
 
-  const hasSessionAuthError =
-    currentUserQuery.isAuthError ||
+  const hasChildAuthError =
     isAuthenticationError(corporationQuery.error) ||
     isAuthenticationError(activeCorporationsQuery.error) ||
     isAuthenticationError(historyQuery.error) ||
@@ -91,7 +93,16 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     isAuthenticationError(changeUsageStatusMutation.error) ||
     isAuthenticationError(correctHistoryMutation.error);
 
+  const hasSessionAuthError =
+    (!isManagedSession && currentUserQuery.isAuthError) || hasChildAuthError;
+
   useEffect(() => {
+    if (isManagedSession) {
+      if (!vendorConsole.isLoggingOut && hasChildAuthError) {
+        vendorConsole.handleSessionExpired();
+      }
+      return;
+    }
     if (hasSessionAuthError) {
       clearAuthCache();
       router.replace("/vendor/login");
@@ -113,14 +124,25 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     currentUserQuery.data,
     currentUserQuery.isLoading,
     editCorporationId,
+    hasChildAuthError,
     hasSessionAuthError,
     isEditMode,
+    isManagedSession,
     isNonVendorUser,
     requiresPasswordChange,
     router,
+    vendorConsole,
   ]);
 
-  if (
+  if (isManagedSession) {
+    if (hasChildAuthError) {
+      return (
+        <div {...stylex.props(s.loadingBox)}>
+          <Spinner size="lg" label="認証状態を確認中…" showLabel />
+        </div>
+      );
+    }
+  } else if (
     currentUserQuery.isLoading ||
     hasSessionAuthError ||
     !currentUserQuery.data ||
@@ -134,6 +156,17 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     );
   }
 
+  if (!resolvedUser) {
+    return null;
+  }
+
+  const effectiveIsLoggingOut = vendorConsole?.isLoggingOut ?? logoutMutation.isPending;
+  const effectiveOnLogout =
+    vendorConsole?.onLogout ??
+    (() => {
+      logoutMutation.mutate();
+    });
+
   if (props.mode === "edit") {
     if (corporationQuery.isLoading) {
       return (
@@ -145,27 +178,25 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
 
     if (corporationQuery.errorMessage || !corporationQuery.data) {
       return (
-        <div data-vendor-console="">
-          <VendorManagementShell
-            title="導入企業（法人・個人開設者）の編集・管理"
-            activeSection="corporations"
-            breadcrumbs={[{ label: "法人一覧", href: "/vendor/corporations" }, { label: "詳細" }]}
-            currentUser={currentUserQuery.data}
-            isLoggingOut={logoutMutation.isPending}
-            onLogout={() => logoutMutation.mutate()}
-          >
-            <section {...stylex.props(layout.panel)}>
-              <Alert tone="error" title="企業情報を取得できませんでした" role="alert">
-                <p>{corporationQuery.errorMessage ?? "指定された企業が見つかりませんでした。"}</p>
-              </Alert>
-              <div>
-                <Link href="/vendor/corporations" {...stylex.props(s.outlinedLinkButton)}>
-                  法人一覧へ戻る
-                </Link>
-              </div>
-            </section>
-          </VendorManagementShell>
-        </div>
+        <VendorManagementShell
+          title="導入企業（法人・個人開設者）の編集・管理"
+          activeSection="corporations"
+          breadcrumbs={[{ label: "法人一覧", href: "/vendor/corporations" }, { label: "詳細" }]}
+          currentUser={resolvedUser}
+          isLoggingOut={effectiveIsLoggingOut}
+          onLogout={effectiveOnLogout}
+        >
+          <section {...stylex.props(layout.panel)}>
+            <Alert tone="error" title="企業情報を取得できませんでした" role="alert">
+              <p>{corporationQuery.errorMessage ?? "指定された企業が見つかりませんでした。"}</p>
+            </Alert>
+            <div>
+              <Link href="/vendor/corporations" {...stylex.props(s.outlinedLinkButton)}>
+                法人一覧へ戻る
+              </Link>
+            </div>
+          </section>
+        </VendorManagementShell>
       );
     }
 
@@ -176,20 +207,20 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
       <CorporationFormPage
         key={corporationQuery.data.id}
         mode="edit"
-        currentUser={currentUserQuery.data}
+        currentUser={resolvedUser}
         initialCorporation={corporationQuery.data}
         brandManagement={
           <CorporationStoreBrands
             key={corporationQuery.data.id}
             corporationId={corporationQuery.data.id}
-            userId={currentUserQuery.data.id}
+            userId={resolvedUser.id}
           />
         }
         storeManagement={
           <StoresListContent
-            key={currentUserQuery.data.id}
+            key={resolvedUser.id}
             corporationId={corporationQuery.data.id}
-            userId={currentUserQuery.data.id}
+            userId={resolvedUser.id}
           />
         }
         isSubmitting={updateMutation.isPending}
@@ -244,8 +275,8 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
             return false;
           }
         }}
-        isLoggingOut={logoutMutation.isPending}
-        onLogout={() => logoutMutation.mutate()}
+        isLoggingOut={effectiveIsLoggingOut}
+        onLogout={effectiveOnLogout}
       />
     );
   }
@@ -256,7 +287,7 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
   return (
     <CorporationFormPage
       mode="create"
-      currentUser={currentUserQuery.data}
+      currentUser={resolvedUser}
       isSubmitting={createMutation.isPending}
       submitErrorMessage={createMutation.errorMessage}
       submitUserFacingError={createUserFacingError}
@@ -269,8 +300,8 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
           return false;
         }
       }}
-      isLoggingOut={logoutMutation.isPending}
-      onLogout={() => logoutMutation.mutate()}
+      isLoggingOut={effectiveIsLoggingOut}
+      onLogout={effectiveOnLogout}
     />
   );
 }

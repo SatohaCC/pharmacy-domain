@@ -885,67 +885,65 @@ export function CorporationFormPage({
       : [];
 
   return (
-    <div data-vendor-console="">
-      <VendorManagementShell
-        title={pageTitle}
-        activeSection="corporations"
-        breadcrumbs={
-          isEdit && initialCorporation
-            ? [
-                { label: "法人一覧", href: "/vendor/corporations" },
-                { label: initialCorporation.name },
-              ]
-            : [{ label: "法人一覧", href: "/vendor/corporations" }, { label: "新規登録" }]
-        }
-        currentUser={currentUser}
-        isLoggingOut={isLoggingOut}
-        onLogout={onLogout}
-      >
-        <section aria-labelledby="corporation-form-heading" {...stylex.props(layout.panel)}>
-          <div {...stylex.props(s.listHeaderRow)}>
-            <div {...stylex.props(s.sectionHeader)}>
-              {isEdit && initialCorporation ? (
-                <div {...stylex.props(s.corpTitleRow)}>
-                  <h2 id="corporation-form-heading" {...stylex.props(layout.panelHeading)}>
-                    {initialCorporation.name}
-                  </h2>
-                  <Badge tone="neutral">{categoryLabel(initialCorporation.category)}</Badge>
-                  <Badge tone={statusTone(initialCorporation.status)}>
-                    {statusLabel(initialCorporation.status)}
-                  </Badge>
-                  <Badge tone={usageStatusTone(currentUsage)}>
-                    利用: {usageStatusLabel(currentUsage)}
-                  </Badge>
-                  <Link
-                    href={`/vendor/corporations/${encodeURIComponent(initialCorporation.id)}/stores/new`}
-                    {...stylex.props(s.outlinedLinkButton)}
-                  >
-                    新規店舗登録
-                  </Link>
-                </div>
-              ) : (
-                <p id="corporation-form-heading" {...stylex.props(s.sectionDescription)}>
-                  薬局を開設する法人または個人開設者を登録します。1法人（または1個人開設者）＝1テナントとして管理されます。
-                </p>
-              )}
-            </div>
-            <Link href={backHref} {...stylex.props(s.outlinedLinkButton)}>
-              法人一覧へ戻る
-            </Link>
+    <VendorManagementShell
+      title={pageTitle}
+      activeSection="corporations"
+      breadcrumbs={
+        isEdit && initialCorporation
+          ? [
+              { label: "法人一覧", href: "/vendor/corporations" },
+              { label: initialCorporation.name },
+            ]
+          : [{ label: "法人一覧", href: "/vendor/corporations" }, { label: "新規登録" }]
+      }
+      currentUser={currentUser}
+      isLoggingOut={isLoggingOut}
+      onLogout={onLogout}
+    >
+      <section aria-labelledby="corporation-form-heading" {...stylex.props(layout.panel)}>
+        <div {...stylex.props(s.listHeaderRow)}>
+          <div {...stylex.props(s.sectionHeader)}>
+            {isEdit && initialCorporation ? (
+              <div {...stylex.props(s.corpTitleRow)}>
+                <h2 id="corporation-form-heading" {...stylex.props(layout.panelHeading)}>
+                  {initialCorporation.name}
+                </h2>
+                <Badge tone="neutral">{categoryLabel(initialCorporation.category)}</Badge>
+                <Badge tone={statusTone(initialCorporation.status)}>
+                  {statusLabel(initialCorporation.status)}
+                </Badge>
+                <Badge tone={usageStatusTone(currentUsage)}>
+                  利用: {usageStatusLabel(currentUsage)}
+                </Badge>
+                <Link
+                  href={`/vendor/corporations/${encodeURIComponent(initialCorporation.id)}/stores/new`}
+                  {...stylex.props(s.outlinedLinkButton)}
+                >
+                  新規店舗登録
+                </Link>
+              </div>
+            ) : (
+              <p id="corporation-form-heading" {...stylex.props(s.sectionDescription)}>
+                薬局を開設する法人または個人開設者を登録します。1法人（または1個人開設者）＝1テナントとして管理されます。
+              </p>
+            )}
           </div>
+          <Link href={backHref} {...stylex.props(s.outlinedLinkButton)}>
+            法人一覧へ戻る
+          </Link>
+        </div>
 
-          {isEdit && initialCorporation ? (
-            <Tabs
-              aria-label="企業管理セクション"
-              defaultValue="basic"
-              variant="primary"
-              items={editTabs}
-            />
-          ) : (
-            basicFormContent
-          )}
-        </section>
-      </VendorManagementShell>
-    </div>
+        {isEdit && initialCorporation ? (
+          <Tabs
+            aria-label="企業管理セクション"
+            defaultValue="basic"
+            variant="primary"
+            items={editTabs}
+          />
+        ) : (
+          basicFormContent
+        )}
+      </section>
+    </VendorManagementShell>
   );
 }
