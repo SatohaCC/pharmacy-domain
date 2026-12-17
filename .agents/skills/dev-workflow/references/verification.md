@@ -34,3 +34,4 @@
 - **PostgreSQL 統合テストの直列実行と実行先**: `tests/integration/test_postgres_integration.py` は `DROP SCHEMA public CASCADE` を伴うためローカル開発用 Postgres コンテナへは向けず、CI サービスコンテナや使い捨て DB 上で `-n 0`（`pytest -n 0`）を指定して直列実行する。
 - **既存画面変更時の E2E ロケータ影響確認**: 既存画面の見出し・`<form>` のアクセシブル名・テキスト要素の分割/統合・日付入力欄の有無などを変更した場合は、push 前に `git grep` で `frontend/e2e/` 全体の該当箇所を網羅確認し、同一 spec 内の複数フロー（登録・更新・再読込等）を含めて漏れなく追従させる。
 - **フロントエンド単体テストでの `TextField` / `Dialog` 操作**: `@ui-sdk/react/input` ベースの制御入力（日付入力等）は `fireEvent.change` では値が反映されない場合があるため、`user.clear()` + `user.type()` を用いる。`Dialog` 内のフォームやエラー表示を検証する際は、`screen.getByRole("dialog", { name: ... })` を取得して `within(dialog)` 内で検索する。
+- **並行 PR の `origin/main` 合流後の全体テスト**: 共通フック・認証ガード・レイアウト・共有モデル等の変更を含む `origin/main` をブランチへ取り込んだ場合は、テキスト上のコンフリクトがない別テストが意味的に壊れることがあるため、変更ファイル単体のテストだけでなく影響側の全体テスト（`pnpm test:frontend` または `pnpm test:backend`）を実行してから push する。

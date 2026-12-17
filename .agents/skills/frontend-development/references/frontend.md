@@ -9,6 +9,7 @@
 
 1. [既存の共有部品](../../../../frontend/src/shared/ui/) を確認する。追加・拡張が必要なら、インストール済みの `frontend/node_modules/@ui-sdk/react/docs/llms.txt` から対象部品の構成・API を読む。公開された部品ごとのエントリを使う。必要な振る舞いを既存部品で組めない場合は、インストール済みの `frontend/node_modules/@ui-sdk/core/docs/core.md` から該当する振る舞いを探す。[UI SDK 公式ドキュメント](https://ui-sdk.dev/docs)
 2. 役割とアクセシブルな名前、開閉・選択、キーボード操作、フォーカスの移動・復帰から、その部品の契約に関わる項目を確認する。例えばダイアログでは、開いたときのフォーカス、Escape で閉じた場合のフォーカス復帰を確認する。画面上でしか観測できないフォーカス表示やコントラストはブラウザで確認する。[WAI-ARIA Authoring Practices の部品別パターン](https://www.w3.org/WAI/ARIA/apg/patterns/)
+   - 条件付きレンダリングで DOM から消える要素（折りたたみサイドバー等）を指す `aria-controls` は、対象要素が存在しない間は付与しない。可視テキストを持つ操作ボタンに `aria-label` を併記する場合は可視テキストをそのまま含む文言にして Label in Name（WCAG 2.5.3）を満たし、既存 UI を流用して新設する場合も既存の ARIA 欠陥を複製しない。
 
 ## StyleX の実装とビルド診断
 
