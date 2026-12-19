@@ -6,13 +6,13 @@
 
 | 作業 | 参照順 |
 | --- | --- |
-| 法人の操作 | [法人のユースケース](pharmacy/01-organization/use-cases/01-corporation/index.md) |
-| 店舗の操作 | [店舗のユースケース](pharmacy/01-organization/use-cases/02-store/index.md) |
-| スタッフの操作 | [スタッフのユースケース](pharmacy/01-organization/use-cases/03-staff/index.md) |
+| E2E で確認するユースケース | [ユースケース一覧](usecase-catalog.md) → 対応するテスト・業務仕様 |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 | 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
 | 領域横断の用語・履歴ルールの変更 | [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
+
+[ユースケース一覧](usecase-catalog.md) は、`frontend/e2e/` の実行対象テストにある対応注記から `pnpm gen:usecase-catalog` で生成します。`pnpm check:usecase-catalog` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。上の用途別案内にあった法人・店舗・スタッフのユースケース入口は一覧に統合しました。業務上の意図・禁止事項やモデルへの参照は、[法人](pharmacy/01-organization/use-cases/01-corporation/index.md)・[店舗](pharmacy/01-organization/use-cases/02-store/index.md)・[スタッフ](pharmacy/01-organization/use-cases/03-staff/index.md)の領域別索引から各 UseCase 本文を参照してください。入力方針と今回の試行範囲は [#543](https://github.com/SatohaCC/pharmacy-domain/issues/543) と [#584](https://github.com/SatohaCC/pharmacy-domain/issues/584) を参照してください。
 
 ## 領域別の案内（移行対象外）
 

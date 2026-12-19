@@ -8,7 +8,7 @@ import {
 } from "./helpers/auth-e2e";
 
 /**
- * 対応ユースケース:
+ * 関連するドメインモデル:
  * - docs/pharmacy/01-organization/tenant-access.md
  */
 test("店舗を選んでログアウトし、再ログインすると同じ店舗へ復帰する", async ({ page }) => {

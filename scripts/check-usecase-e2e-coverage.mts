@@ -92,10 +92,11 @@ export function parseSpecTestRefs(content: string): {
   const declPattern = /\btest(?:\.(skip|fixme|only))?\s*\(/g;
   for (const match of masked.matchAll(declPattern)) {
     const rest = text.slice(match.index + match[0].length);
-    const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/.exec(rest);
+    const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,/.exec(rest);
+    const interpolated = titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
     declarations.push({
       index: match.index,
-      title: titleMatch ? titleMatch[2] : "",
+      title: titleMatch && !interpolated ? titleMatch[2] : "",
       modifier: match[1] ?? "",
     });
   }
@@ -139,6 +140,12 @@ function collectSpecFiles(root: string, relDir: string, out: string[]): void {
   }
 }
 
+export function listTargetSpecFiles(root: string): string[] {
+  const files: string[] = [];
+  collectSpecFiles(root, E2E_DIR, files);
+  return files.sort();
+}
+
 export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
   const errors: string[] = [];
 
@@ -148,13 +155,9 @@ export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
     return parsed.ok && parsed.data["type"] === "UseCase" && parsed.data["status"] === "stable";
   });
 
-  const specFiles: string[] = [];
-  collectSpecFiles(root, E2E_DIR, specFiles);
-  specFiles.sort();
-
   const covered = new Set<string>();
   const invalidHints = new Map<string, string[]>();
-  for (const specRel of specFiles) {
+  for (const specRel of listTargetSpecFiles(root)) {
     const { tests, orphans } = parseSpecTestRefs(
       readFileSync(path.join(root, specRel), "utf8"),
     );
