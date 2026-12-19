@@ -20,7 +20,7 @@ function fixture(t: TestContext) {
   function setTitle(title: string) {
     write(spec, `/** 対応ユースケース: ${doc} */\ntest("${title}", () => {});\n`);
   }
-  write(doc, "# 業務仕様\n");
+  write(doc, "---\ntype: UseCase\n---\n# 業務仕様\n");
   setTitle("初回の振る舞い");
   const script = fileURLToPath(new URL("./generate-usecase-catalog.mts", import.meta.url));
   return {
@@ -61,4 +61,37 @@ test("AC-03: テスト変更後に検査が失敗し、再生成後に通る", (
   assert.equal(files.run().status, 0);
   assert.match(files.read(), /変更した振る舞い/);
   assert.equal(files.run("--check").status, 0);
+});
+
+test("動的タイトルのテストを一覧に残す", (t) => {
+  const files = fixture(t);
+  for (const title of ["title", '"prefix " + name', '`名称 ${name}`']) {
+    files.write(spec, `/** 対応ユースケース: ${doc} */\ntest(${title}, () => {});\n`);
+    assert.equal(files.run().status, 0);
+    assert.match(files.read(), /タイトルを静的に取得できないテスト/);
+  }
+});
+
+test("実在する索引への誤った参照は生成・検査の両方で失敗する", (t) => {
+  const files = fixture(t);
+  const index = doc.replace("example.md", "index.md");
+  files.write(index, "# 索引\n");
+  files.write(spec, `/** 対応ユースケース: ${index} */\ntest("対応テスト", () => {});\n`);
+  for (const args of [[], ["--check"]]) {
+    const result = files.run(...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /example\.spec\.ts:2:.*UseCase 文書ではありません: .*index\.md/);
+  }
+});
+
+test("実行対象 E2E がない UseCase 文書を別節に掲載する", (t) => {
+  const files = fixture(t);
+  const uncovered = doc.replace("example.md", "uncovered.md");
+  files.write(uncovered, "---\ntype: UseCase\n---\n# 未対応\n");
+  assert.equal(files.run().status, 0);
+  const [covered, missing] = files.read().split("## E2E 未対応のユースケース");
+  assert.match(covered!, /example\.md/);
+  assert.doesNotMatch(covered!, /uncovered\.md/);
+  assert.match(missing!, /uncovered\.md/);
+  assert.doesNotMatch(missing!, /example\.md/);
 });

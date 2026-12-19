@@ -92,10 +92,11 @@ export function parseSpecTestRefs(content: string): {
   const declPattern = /\btest(?:\.(skip|fixme|only))?\s*\(/g;
   for (const match of masked.matchAll(declPattern)) {
     const rest = text.slice(match.index + match[0].length);
-    const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/.exec(rest);
+    const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,/.exec(rest);
+    const interpolated = titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
     declarations.push({
       index: match.index,
-      title: titleMatch ? titleMatch[2] : "",
+      title: titleMatch && !interpolated ? titleMatch[2] : "",
       modifier: match[1] ?? "",
     });
   }

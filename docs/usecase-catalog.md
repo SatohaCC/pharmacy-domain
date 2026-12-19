@@ -257,3 +257,9 @@
 
 - [パスワード再設定・利用終了日・利用停止がセッションとログインに効く](../frontend/e2e/staff-account-lifecycle.spec.ts)（10 行）
 - [法人管理者がスタッフを登録・編集・利用停止できる](../frontend/e2e/tenant-staff.spec.ts)（16 行）
+
+## E2E 未対応のユースケース
+
+- [configure-dispensing-equipment](pharmacy/01-organization/use-cases/02-store/configure-dispensing-equipment.md)
+- [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
+- [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
