@@ -283,6 +283,13 @@ test("AC-04: 記録らしいのに解析できない場合は対象外にせず�
   assert.equal(errors.length, 1);
 });
 
+test("AC-04: 文中の言及だけではゲートを発動させない", () => {
+  const comments = [{ author: "upper-user", body: "Red承認記録について議論したい" }];
+  assert.equal(hasApprovalMarker(comments), false);
+  const errors = resolveIssueGate(600, comments, "chore/issue-600-red-freeze", "head456", true, []);
+  assert.deepEqual(errors, []);
+});
+
 test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録を求める", () => {
   assert.equal(isFrozenPath("scripts/check-red-freeze.mts"), true);
   assert.equal(isFrozenPath(".github/workflows/ci.yml"), true);
@@ -324,11 +331,16 @@ test("AC-03: Red push は凍結対象の追加・変更のみを通す", () => {
 });
 
 test("AC-04: 複数ページの取得結果でも承認記録を解釈できる", () => {
-  const raw =
-    '[[{"body": "Red承認記録\\nIssue: #600\\n対象ブランチ: b\\nRed SHA: abc123\\n承認者: u", "author": "u"}],[{"body": "メモ", "author": "v"}]]';
-  const comments = decodeCommentsJson(raw);
+  const page1 = [{ body: "Red承認記録\nIssue: #600\n対象ブランチ: b\nRed SHA: abc123\n承認者: u", user: { login: "u" } }];
+  const page2 = [{ body: "メモ", user: { login: "v" } }];
+  const comments = decodeCommentsJson(JSON.stringify([page1, page2]));
   assert.equal(comments.length, 2);
+  assert.deepEqual(comments[0], {
+    body: "Red承認記録\nIssue: #600\n対象ブランチ: b\nRed SHA: abc123\n承認者: u",
+    author: "u",
+  });
   assert.equal(hasAnyApproval(comments, 600), true);
   assert.throws(() => decodeCommentsJson('{"body": "x"}'), /解釈できません/);
+  assert.throws(() => decodeCommentsJson('[{"body": "x"}]'), /解釈できません/);
   assert.throws(() => decodeCommentsJson("not json"), SyntaxError);
 });

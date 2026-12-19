@@ -173,13 +173,18 @@ function stripWrapping(value: string): string {
   return result;
 }
 
+/** 承認記録の行頭マーカーに一致するか。文中の言及では発動しない。 */
+export function hasRecordMarker(body: string): boolean {
+  return /^Red承認記録\s*$/m.test(body);
+}
+
 /** Issue コメントから Red 承認記録を取り出す。Issue 欄が無い場合は対象 Issue を補う。 */
 export function parseApprovalComment(
   comment: ApprovalComment,
   defaultIssue?: number,
 ): RedApproval | null {
   const { body, author } = comment;
-  if (!body.includes("Red承認記録")) return null;
+  if (!hasRecordMarker(body)) return null;
   const issueText = parseField(body, ["Issue"]);
   const branch = parseField(body, ["対象ブランチ"]);
   const redSha = parseField(body, ["Red SHA"]);
@@ -281,10 +286,18 @@ export function decodeCommentsJson(raw: string): ApprovalComment[] {
       throw new Error("承認記録の取得結果を解釈できませんでした");
     }
     const record = entry as Record<string, unknown>;
-    if (typeof record.body !== "string" || typeof record.author !== "string") {
+    const body = record.body ?? "";
+    let author: string | null = null;
+    if (typeof record.author === "string") {
+      author = record.author;
+    } else if (record.user !== null && typeof record.user === "object") {
+      const login = (record.user as Record<string, unknown>).login;
+      if (typeof login === "string") author = login;
+    }
+    if (typeof body !== "string" || author === null) {
       throw new Error("承認記録の取得結果を解釈できませんでした");
     }
-    comments.push({ body: record.body, author: record.author });
+    comments.push({ body, author });
   }
   return comments;
 }
@@ -295,8 +308,6 @@ function fetchComments(repository: string, issue: string): ApprovalComment[] {
     `repos/${repository}/issues/${issue}/comments`,
     "--paginate",
     "--slurp",
-    "--jq",
-    "[.[][] | {body: (.body // \"\"), author: .user.login}]",
   ]);
   return decodeCommentsJson(raw);
 }
@@ -342,7 +353,7 @@ export function hasAnyApproval(comments: readonly ApprovalComment[], issue: numb
 
 /** Red承認記録らしいコメントがあるか（解析可否を問わない）。 */
 export function hasApprovalMarker(comments: readonly ApprovalComment[]): boolean {
-  return comments.some((comment) => comment.body.includes("Red承認記録"));
+  return comments.some((comment) => hasRecordMarker(comment.body));
 }
 
 /** Red push としてテスト実行を緩和できる差分か。全件が凍結対象の追加・変更のみ。 */
