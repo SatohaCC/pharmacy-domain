@@ -81,7 +81,8 @@ export function validateCoverage(
   let waiveAll = false;
   for (const match of visibleMarkdown(prBody).matchAll(exemptionPattern)) {
     const reason = match[1]!.trim();
-    if (!reason || /^(?:TODO|TBD|具体的な理由|未記入|なし|不要|該当なし|<.*>)[。.]?$/i.test(reason)) continue;
+    const plainReason = reason.replace(/[。.]$/, "").replace(/^[\s`"'「『“‘]+|[\s`"'」』”’]+$/g, "");
+    if (!plainReason || /^(?:TODO|TBD|具体的な理由|未記入|なし|不要|該当なし|<.*>)[。.]?$/i.test(plainReason)) continue;
     const explicitIssue = reason.match(/^#([1-9]\d*)\b/)?.[1];
     const ids = numbers(reason);
     if (!ids.length && !explicitIssue) {
