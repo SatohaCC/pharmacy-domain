@@ -29,9 +29,10 @@ export interface RedApproval {
  * - スクリプト: scripts 配下のテストと設定
  */
 export const FROZEN_PATHS: readonly string[] = [
-  "backend/tests/** (test_*.py・conftest.py・ヘルパー・__init__.py を含む)",
+  "backend/tests/** (test_*.py・*_test.py・conftest.py・ヘルパー・__init__.py を含む)",
   "backend/pyproject.toml (pytest の収集・実行設定)",
   "frontend/src/**/*.test.{ts,tsx} (Vitest のテスト本体)",
+  "frontend/src/**/*.test-utils.* (Vitest の共有テストヘルパー。新設も再記録)",
   "frontend/vitest.config.mts (Vitest の収集・実行設定)",
   "frontend/vitest.setup.ts (Vitest の共通セットアップ)",
   "frontend/e2e/** (*.spec.ts と共有ヘルパーを含む)",
@@ -40,10 +41,12 @@ export const FROZEN_PATHS: readonly string[] = [
   "frontend/playwright.storybook.config.ts (Storybook テストの実行設定)",
   "frontend/.storybook/** (Storybook の設定)",
   "scripts/*.test.mts (スクリプトのテスト本体)",
-  "scripts/*.mts (テストと共有する検査実装。check-red-freeze.mts 本体を除く)",
+  "scripts/*.mts (テストと共有する検査実装。本体・CI 配線の変更時は再記録)",
   "scripts/tsconfig.json (スクリプトテストの実行設定)",
+  ".github/workflows/ci.yml (検査配線。変更時は再記録)",
   "**/__snapshots__/** (スナップショット)",
 ];
+// 対象外: frontend/package.json・pnpm-lock.yaml 等の依存定義は試行範囲外とし #606 で扱う。
 
 const FROZEN_PREFIXES = [
   "backend/tests/",
@@ -76,7 +79,14 @@ function isBackendTestFile(file: string): boolean {
   if (!file.startsWith("backend/tests/")) return false;
   const base = file.slice("backend/tests/".length);
   const name = base.split("/").at(-1) ?? "";
-  return name.startsWith("test_") && name.endsWith(".py");
+  if (!name.endsWith(".py")) return false;
+  const stem = name.slice(0, -".py".length);
+  return stem.startsWith("test_") || stem.endsWith("_test");
+}
+
+function isFrontendTestHelper(file: string): boolean {
+  if (!file.startsWith("frontend/src/")) return false;
+  return file.includes(".test-utils.");
 }
 
 function isE2eSpec(file: string): boolean {
@@ -99,12 +109,12 @@ export function isFrozenPath(file: string): boolean {
   if (FROZEN_EXACT.has(rel)) return true;
   if (rel.includes(SNAPSHOT_SEGMENT)) return true;
   if (isFrontendUnitTest(rel)) return true;
+  if (isFrontendTestHelper(rel)) return true;
   if (isBackendTestFile(rel)) return true;
   if (isE2eSpec(rel)) return true;
   if (isStorybookSpec(rel)) return true;
   if (isScriptsTest(rel)) return true;
-  // 凍結検査の実装本体は Green で育てるため凍結対象外とする。テスト側は凍結する。
-  if (rel === "scripts/check-red-freeze.mts") return false;
+  if (rel === ".github/workflows/ci.yml") return true;
   for (const prefix of FROZEN_PREFIXES) {
     if (rel.startsWith(prefix)) return true;
   }
@@ -145,10 +155,22 @@ export function validateFreezeDiff(
 
 function parseField(body: string, names: readonly string[]): string | null {
   for (const name of names) {
-    const match = body.match(new RegExp(`^[^\\S\\r\\n]*${name}\\s*[:：]\\s*(.+)$`, "m"));
-    if (match) return match[1]!.trim();
+    const match = body.match(
+      new RegExp(`^(?:[^\\S\\r\\n]*[-*+][^\\S\\r\\n]+)?[^\\S\\r\\n]*${name}\\s*[:：]\\s*(.+)$`, "m"),
+    );
+    if (match) return stripWrapping(match[1]!.trim());
   }
   return null;
+}
+
+/** 値の前後を囲むバッククォートや引用符を取り除く。 */
+function stripWrapping(value: string): string {
+  const wraps = new Set(["`", "\"", "'", "「", "」", "『", "』", "“", "”", "‘", "’"]);
+  let result = value.trim();
+  while (result.length >= 2 && wraps.has(result[0]!) && wraps.has(result.at(-1)!)) {
+    result = result.slice(1, -1).trim();
+  }
+  return result;
 }
 
 /** Issue コメントから Red 承認記録を取り出す。Issue 欄が無い場合は対象 Issue を補う。 */
@@ -229,10 +251,17 @@ function gitShow(args: string[]): string {
 export function extractIssueNumbers(body: string): string[] {
   const visible = body
     .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "");
-  return [...new Set([...visible.matchAll(
-    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#([1-9]\d*)\b/gi,
-  )].map((match) => match[1]!))];
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "")
+    .replace(/`[^`\n]*`/g, "");
+  const ids: string[] = [];
+  const keywordLists =
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+((?:[\w.-]+\/[\w.-]+)?#\d+(?:\s*,\s*(?:[\w.-]+\/[\w.-]+)?#\d+)*)/gi;
+  for (const match of visible.matchAll(keywordLists)) {
+    for (const number of match[1]!.matchAll(/#([1-9]\d*)\b/g)) {
+      ids.push(number[1]!);
+    }
+  }
+  return [...new Set(ids)];
 }
 
 /** Issue コメント取得結果を ApprovalComment 配列に変換する。ページ配列の入れ子も平坦化する。 */
@@ -311,6 +340,22 @@ export function hasAnyApproval(comments: readonly ApprovalComment[], issue: numb
   return comments.some((comment) => parseApprovalComment(comment, issue)?.issue === issue);
 }
 
+/** Red承認記録らしいコメントがあるか（解析可否を問わない）。 */
+export function hasApprovalMarker(comments: readonly ApprovalComment[]): boolean {
+  return comments.some((comment) => comment.body.includes("Red承認記録"));
+}
+
+/** Red push としてテスト実行を緩和できる差分か。全件が凍結対象の追加・変更のみ。 */
+export function isTestOnlyChange(changed: readonly FreezeChangedFile[]): boolean {
+  return (
+    changed.length > 0 &&
+    changed.every(
+      (file) =>
+        (file.status === "A" || file.status === "M") && isFrozenPath(normalizePath(file.path)),
+    )
+  );
+}
+
 /** Issue 一件分の凍結ゲートを純粋に判定する。取得・祖先判定・差分は呼び出し側で行う。 */
 export function resolveIssueGate(
   issue: number,
@@ -320,7 +365,7 @@ export function resolveIssueGate(
   isAncestor: boolean,
   changed: readonly FreezeChangedFile[],
 ): string[] {
-  if (!hasAnyApproval(comments, issue)) return [];
+  if (!hasApprovalMarker(comments)) return [];
   const approval = selectLatestApproval(comments, issue, branch);
   if (!approval) return [`#${issue} このブランチの承認記録がありません`];
   const errors: string[] = [];
@@ -365,7 +410,7 @@ function check(mode: string): void {
       continue;
     }
     const approval = selectLatestApproval(comments, Number(issue), branch);
-    if (!approval && !hasAnyApproval(comments, Number(issue))) continue;
+    if (!approval && !hasApprovalMarker(comments)) continue;
     const ancestor = approval ? isAncestorCommit(approval.redSha, head) : false;
     const changed = approval && ancestor ? collectChanged(approval.redSha, head) : [];
     for (const error of resolveIssueGate(Number(issue), comments, branch, head, ancestor, changed)) {

@@ -6,8 +6,10 @@ import {
   decodeCommentsJson,
   extractIssueNumbers,
   hasAnyApproval,
+  hasApprovalMarker,
   isAllowedNewTestFile,
   isFrozenPath,
+  isTestOnlyChange,
   parseApprovalComment,
   parseNameStatus,
   resolveIssueGate,
@@ -156,6 +158,12 @@ test("AC-04: Fixes・Resolves 系のキーワードでも対象 Issue を検出�
   assert.deepEqual(extractIssueNumbers("関連作業のみ"), []);
 });
 
+test("AC-04: インラインコードは拾わず列挙とリポジトリ付き表記に対応する", () => {
+  assert.deepEqual(extractIssueNumbers("`Closes #600`"), []);
+  assert.deepEqual(extractIssueNumbers("Closes #600, #601"), ["600", "601"]);
+  assert.deepEqual(extractIssueNumbers("Closes SatohaCC/pharmacy-domain#600"), ["600"]);
+});
+
 test("AC-02: 凍結ファイルを対象外へ改名しても旧パスで検出する", () => {
   const changed = parseNameStatus([
     "R100",
@@ -233,6 +241,86 @@ test("AC-04: 承認者欄の無い記録は承認として扱わない", () => {
   };
   assert.equal(parseApprovalComment(comment, 600), null);
   assert.equal(hasAnyApproval([comment], 600), false);
+});
+
+test("AC-04: 手順書の記録形式をそのまま解析できる", () => {
+  const body = [
+    "Red承認記録",
+    "Issue: #600",
+    "対象ブランチ: chore/issue-600-red-freeze",
+    "Red SHA: abc123",
+    "承認者: upper-user",
+    "実行コマンド: node --test scripts/check-red-freeze.test.mts",
+    "テスト名: AC-04: 正しい承認記録で通る",
+    "想定した失敗結果: なし（成功を確認）",
+  ].join("\n");
+  const approval = parseApprovalComment({ author: "upper-user", body }, 600);
+  assert.equal(approval?.issue, 600);
+  assert.equal(approval?.branch, "chore/issue-600-red-freeze");
+  assert.equal(approval?.redSha, "abc123");
+  assert.equal(approval?.approver, "upper-user");
+});
+
+test("AC-04: 箇条書きや引用符付きの記録も解析できる", () => {
+  const body = [
+    "Red承認記録",
+    "- Issue: `#600`",
+    "- 対象ブランチ: `chore/issue-600-red-freeze`",
+    "- Red SHA: `abc123`",
+    "- 承認者: `upper-user`",
+  ].join("\n");
+  const approval = parseApprovalComment({ author: "upper-user", body }, 600);
+  assert.equal(approval?.issue, 600);
+  assert.equal(approval?.redSha, "abc123");
+  assert.equal(approval?.approver, "upper-user");
+});
+
+test("AC-04: 記録らしいのに解析できない場合は対象外にせず失敗させる", () => {
+  const comments = [{ author: "upper-user", body: "Red承認記録\nよく分からないメモ" }];
+  assert.equal(hasApprovalMarker(comments), true);
+  assert.equal(hasAnyApproval(comments, 600), false);
+  const errors = resolveIssueGate(600, comments, "chore/issue-600-red-freeze", "head456", true, []);
+  assert.equal(errors.length, 1);
+});
+
+test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録を求める", () => {
+  assert.equal(isFrozenPath("scripts/check-red-freeze.mts"), true);
+  assert.equal(isFrozenPath(".github/workflows/ci.yml"), true);
+  assert.equal(isAllowedNewTestFile("scripts/check-red-freeze.mts"), false);
+  assert.equal(isAllowedNewTestFile(".github/workflows/ci.yml"), false);
+  const added = validateFreezeDiff(
+    [{ path: "scripts/check-red-freeze.mts", status: "A" }],
+    "abc123",
+  );
+  assert.equal(added.ok, false);
+});
+
+test("AC-02: pytest の *_test.py と共有ヘルパーも凍結範囲に含める", () => {
+  assert.equal(isFrozenPath("backend/tests/unit/test_example.py"), true);
+  assert.equal(isFrozenPath("backend/tests/unit/example_test.py"), true);
+  assert.equal(isAllowedNewTestFile("backend/tests/unit/example_test.py"), true);
+  assert.equal(isFrozenPath("frontend/src/shared/ui/agent.test-utils.ts"), true);
+  assert.equal(isAllowedNewTestFile("frontend/src/shared/ui/agent.test-utils.ts"), false);
+});
+
+test("AC-03: Red push は凍結対象の追加・変更のみを通す", () => {
+  assert.equal(
+    isTestOnlyChange([{ path: "backend/tests/unit/test_new.py", status: "A" }]),
+    true,
+  );
+  assert.equal(
+    isTestOnlyChange([{ path: "frontend/src/features/auth/api.test.ts", status: "M" }]),
+    true,
+  );
+  assert.equal(isTestOnlyChange([]), false);
+  assert.equal(
+    isTestOnlyChange([{ path: "backend/app/domain/model.py", status: "M" }]),
+    false,
+  );
+  assert.equal(
+    isTestOnlyChange([{ path: "backend/tests/unit/test_old.py", status: "D" }]),
+    false,
+  );
 });
 
 test("AC-04: 複数ページの取得結果でも承認記録を解釈できる", () => {

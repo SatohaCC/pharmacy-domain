@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { checkLocalPaths } from "./check-local-paths.mts";
 import {
   isBiomeFile,
+  isRedCommitSubject,
   planPreCommitSteps,
   resolvePythonExe,
   resolveRuffExe,
@@ -21,9 +22,11 @@ import {
   runCaptured,
   runPnpmScript,
   selectPrePushSteps,
+  selectRedPushSteps,
   summarizeStepOutput,
   type LayerStep,
 } from "./check-layers.mts";
+import { isTestOnlyChange, parseNameStatus, type FreezeChangedFile } from "./check-red-freeze.mts";
 
 import { stagedReview } from "./implementation-review.mts";
 
@@ -334,8 +337,156 @@ function executePreCommit(): boolean {
   }
 }
 
+export type LogSubjectsFn = (range: string) => string[] | null;
+
+function defaultLogSubjects(range: string): string[] | null {
+  const logged = spawnSync("git", ["-C", root, "log", "--format=%s", range], { encoding: "utf8" });
+  if (logged.status !== 0) {
+    return null;
+  }
+  return logged.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+/** push で運ばれるコミット件名の一覧を返す。解決できない場合は null（通常検証へ）。 */
+export function getPushedSubjects(
+  stdinText: string,
+  logSubjectsFn: LogSubjectsFn = defaultLogSubjects,
+  mergeBaseFn: MergeBaseFn = defaultMergeBase,
+): string[] | null {
+  const zeroSha = /^0+$/;
+  const subjects: string[] = [];
+  let sawRef = false;
+  for (const line of stdinText.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 4) {
+      continue;
+    }
+    const [, localSha, , remoteSha] = parts;
+    if (!localSha || zeroSha.test(localSha)) {
+      continue;
+    }
+    sawRef = true;
+    let range: string;
+    if (remoteSha && !zeroSha.test(remoteSha)) {
+      range = `${remoteSha}..${localSha}`;
+    } else {
+      const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
+      if (!base || base === localSha) {
+        return null;
+      }
+      range = `${base}..${localSha}`;
+    }
+    const logged = logSubjectsFn(range);
+    if (logged === null) {
+      return null;
+    }
+    subjects.push(...logged);
+  }
+  if (!sawRef) {
+    return null;
+  }
+  return subjects;
+}
+
+/** Red push か。全コミットが Red 件名で差分がテスト関連のみの場合に型検査だけ行う。 */
+export function isRedPush(
+  subjects: readonly string[] | null,
+  changedFiles: readonly string[] | null,
+  statuses: readonly FreezeChangedFile[] | null,
+): boolean {
+  return (
+    subjects !== null &&
+    subjects.length > 0 &&
+    subjects.every(isRedCommitSubject) &&
+    changedFiles !== null &&
+    statuses !== null &&
+    isTestOnlyChange(statuses)
+  );
+}
+
+export type DiffStatusFn = (range: string) => string[] | null;
+
+function defaultDiffStatus(range: string): string[] | null {
+  const result = spawnSync("git", ["-C", root, "diff", "--name-status", "-z", "--find-renames", range], {
+    encoding: "utf8",
+  });
+  if (result.status !== 0) {
+    return null;
+  }
+  return result.stdout.split("\0").filter(Boolean);
+}
+
+/** pre-push の変更範囲を凍結検査の差分形式で返す。解決できない場合は null。 */
+export function getPrePushFreezeStatuses(
+  stdinText: string,
+  diffFn: DiffStatusFn = defaultDiffStatus,
+  mergeBaseFn: MergeBaseFn = defaultMergeBase,
+): FreezeChangedFile[] | null {
+  const zeroSha = /^0+$/;
+  const parts: string[] = [];
+  let resolvedAnyRef = false;
+  let unresolvedRef = false;
+  let sawDeletionRef = false;
+  for (const line of stdinText.split(/\r?\n/)) {
+    const lineParts = line.trim().split(/\s+/).filter(Boolean);
+    if (lineParts.length < 4) {
+      continue;
+    }
+    const [, localSha, , remoteSha] = lineParts;
+    if (!localSha) {
+      continue;
+    }
+    if (zeroSha.test(localSha)) {
+      sawDeletionRef = true;
+      continue;
+    }
+    let changed: string[] | null;
+    if (remoteSha && !zeroSha.test(remoteSha)) {
+      changed = diffFn(`${remoteSha}..${localSha}`);
+    } else {
+      const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
+      changed = base && base !== localSha ? diffFn(`${base}..${localSha}`) : null;
+    }
+    if (changed === null) {
+      unresolvedRef = true;
+    } else {
+      resolvedAnyRef = true;
+      parts.push(...changed);
+    }
+  }
+  if (unresolvedRef) {
+    return null;
+  }
+  if (resolvedAnyRef) {
+    return parseNameStatus(parts);
+  }
+  if (sawDeletionRef) {
+    return [];
+  }
+  for (const baseRef of ["origin/main", "main"]) {
+    const base = mergeBaseFn(baseRef, "HEAD");
+    if (base) {
+      const changed = diffFn(`${base}..HEAD`);
+      if (changed) {
+        return parseNameStatus(changed);
+      }
+    }
+  }
+  return null;
+}
+
+function selectPrePushStepsForPush(stdinText: string, changedFiles: string[] | null): LayerStep[] {
+  const subjects = getPushedSubjects(stdinText);
+  const statuses = getPrePushFreezeStatuses(stdinText);
+  if (isRedPush(subjects, changedFiles, statuses)) {
+    return selectRedPushSteps();
+  }
+  return selectPrePushSteps(changedFiles);
+}
+
 function executePrePush(stdinText: string): boolean {
-  const steps = selectPrePushSteps(getPrePushChangedFiles(stdinText));
+  const changedFiles = getPrePushChangedFiles(stdinText);
+  const steps = selectPrePushStepsForPush(stdinText, changedFiles);
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
