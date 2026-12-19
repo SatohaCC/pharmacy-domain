@@ -304,7 +304,6 @@ function executePreCommit(): boolean {
     console.error("ステージ済みファイル一覧を取得できませんでした。");
     return false;
   }
-  if (stagedFiles.length === 0) return true;
   const snapshotDir = createStagedSnapshot(stagedFiles);
   if (!snapshotDir) {
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
