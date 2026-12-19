@@ -48,6 +48,7 @@
     "check:docs-okf": "node scripts/check-docs-okf.mts",
     "gen:usecase-catalog": "node scripts/generate-usecase-catalog.mts",
     "check:usecase-catalog": "node scripts/generate-usecase-catalog.mts --check",
+    "trial:tenant-access-pilot": "node scripts/tenant-access-pilot-trial.mts",
     "check:docs-index": "node scripts/generate-docs-index.mts --check",
     "check:docs-glossary": "pnpm -C backend exec python -B -X utf8 ../scripts/check-glossary-sync.py",
     "check:usecase-e2e": "node scripts/check-usecase-e2e-coverage.mts",
