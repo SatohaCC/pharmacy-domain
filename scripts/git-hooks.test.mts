@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -18,7 +28,14 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("config", "--local", "commit.gpgSign", "false");
     git("config", "--local", "merge.ff", "true");
     mkdirSync(path.join(root, "scripts"));
-    for (const name of ["run-git-hook.mts", "check-local-paths.mts"]) cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const name of [
+      "run-git-hook.mts",
+      "check-layers.mts",
+      "lint-review-hook.mts",
+      "check-local-paths.mts",
+      "check-test-assertions.py",
+    ])
+      cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     const previousPush = path.join(root, ".git", "hooks", "pre-push");
     writeFileSync(previousPush, "#!/bin/sh\nexit 23\n");
@@ -132,6 +149,109 @@ test("親の Git 設定と引き継ぎ対象外のフックを維持する", () 
     );
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エントリで落ちる", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-ac04-"));
+  const sourceRoot = path.resolve(import.meta.dirname, "..");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const venvLink = path.join(root, "backend", ".venv");
+  const pythonCandidates = [
+    path.join(root, "backend", ".venv", "Scripts", "python.exe"),
+    path.join(root, "backend", ".venv", "bin", "python"),
+  ];
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "--local", "core.hooksPath", ".git/hooks");
+    git("config", "--local", "commit.gpgSign", "false");
+    mkdirSync(path.join(root, "scripts"), { recursive: true });
+    mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
+    for (const name of [
+      "run-git-hook.mts",
+      "check-layers.mts",
+      "lint-review-hook.mts",
+      "check-local-paths.mts",
+      "check-test-assertions.py",
+    ])
+      cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
+    cpSync(
+      path.join(sourceRoot, "backend", "pyproject.toml"),
+      path.join(root, "backend", "pyproject.toml"),
+    );
+    const realVenv = path.join(sourceRoot, "backend", ".venv");
+    assert.equal(existsSync(realVenv), true, "backend の仮想環境が存在すること");
+    symlinkSync(realVenv, venvLink, process.platform === "win32" ? "junction" : "dir");
+    const python = pythonCandidates.find((candidate) => existsSync(candidate));
+    assert.ok(python, "backend の Python が見つかること");
+    installGitHooks(root);
+
+    writeFileSync(
+      path.join(root, "backend", "tests", "test_probe_violation.py"),
+      'def test_probe(db) -> None:\n    assert _audit_count(db, "action") >= 1\n',
+      "utf8",
+    );
+    git("add", "backend/tests/test_probe_violation.py");
+
+    const gitArgs = ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    const header = "test: 違反プローブをコミットする";
+    const blockedStartedAt = Date.now();
+    const blocked = spawnSync("git", [...gitArgs, "commit", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.ok(Date.now() - blockedStartedAt < 30_000, "pre-commit は30秒以内であること");
+    assert.notEqual(blocked.status, 0, "pre-commit が弱いアサーションを止めること");
+    assert.match(`${blocked.stdout ?? ""}${blocked.stderr ?? ""}`, /audit-count-gte/);
+
+    const bypassed = spawnSync("git", [...gitArgs, "commit", "--no-verify", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(bypassed.status, 0, bypassed.stderr);
+
+    // CI が実行する pnpm check の be-lint と同じ検査エントリで同じ違反が落ちる。
+    const ciEntry = spawnSync(
+      python,
+      [
+        path.join(root, "scripts", "check-test-assertions.py"),
+        "--files",
+        "backend/tests/test_probe_violation.py",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.notEqual(ciEntry.status, 0);
+    assert.match(`${ciEntry.stdout ?? ""}${ciEntry.stderr ?? ""}`, /audit-count-gte/);
+
+    // CI の既定モード（全体走査）でも同じ違反が落ちる。
+    const ciDefault = spawnSync(python, [path.join(root, "scripts", "check-test-assertions.py")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(ciDefault.status, 0);
+    assert.match(`${ciDefault.stdout ?? ""}${ciDefault.stderr ?? ""}`, /audit-count-gte/);
+
+    // rename を伴うステージ済み変更も pre-commit の対象から漏れない。
+    git("mv", "backend/tests/test_probe_violation.py", "backend/tests/test_probe_renamed.py");
+    const renamedBlocked = spawnSync("git", [...gitArgs, "commit", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(renamedBlocked.status, 0, "rename 変更も pre-commit が止めること");
+    assert.match(
+      `${renamedBlocked.stdout ?? ""}${renamedBlocked.stderr ?? ""}`,
+      /audit-count-gte/,
+    );
+  } finally {
+    assert.equal(path.dirname(root), os.tmpdir());
+    try {
+      rmdirSync(venvLink);
+    } catch {
+      // リンクが無い場合はそのまま進む。
+    }
     rmSync(root, { recursive: true, force: true });
   }
 });
