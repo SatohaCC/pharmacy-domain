@@ -1,5 +1,6 @@
 """勤務予定、勤務実績とその時間区間。"""
 
+import itertools
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -59,6 +60,6 @@ class WorkRecord:
         ordered = tuple(sorted(self.breaks, key=lambda span: span.start))
         if any(item.start < self.span.start or item.end > self.span.end for item in ordered):
             raise DomainValidationError("休憩は勤務時間内で指定してください。")
-        if any(a.overlaps(b) for a, b in zip(ordered, ordered[1:], strict=False)):
+        if any(a.overlaps(b) for a, b in itertools.pairwise(ordered)):
             raise DomainValidationError("休憩時間が重複しています。")
         object.__setattr__(self, "breaks", ordered)

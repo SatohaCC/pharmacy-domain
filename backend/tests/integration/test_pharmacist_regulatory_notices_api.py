@@ -419,7 +419,7 @@ def test_vendor_list_requires_active_vendor_role(tmp_path: Path, monkeypatch) ->
     """AC-04 / TC-04: ベンダー一覧は有効なベンダーロールを持つアカウントのみ参照できること。"""
     from app.cli.bootstrap_vendor_admin import main as cli_main
 
-    app, client = _setup_app(tmp_path)
+    _app, client = _setup_app(tmp_path)
     db_path = str(tmp_path / "pharmacist-notices.db")
     monkeypatch.setenv("DATABASE_PATH", db_path)
     monkeypatch.setattr("sys.stdin", io.StringIO("VendorAdmin123!\n"))

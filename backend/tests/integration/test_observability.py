@@ -197,10 +197,13 @@ def test_wrapped_database_failure_keeps_driver_message_out_of_logs() -> None:
     statement = "SELECT :synthetic_marker"
     driver_detail = "synthetic-driver-detail"
 
+    def raise_operational_error() -> None:
+        raise OperationalError(statement, {}, ValueError(driver_detail), hide_parameters=True)
+
     @app.get("/api/test-database-error")
     def raise_wrapped_error() -> None:
         try:
-            raise OperationalError(statement, {}, ValueError(driver_detail), hide_parameters=True)
+            raise_operational_error()
         except OperationalError as exc:
             raise RuntimeError("問い合わせに失敗しました") from exc
 

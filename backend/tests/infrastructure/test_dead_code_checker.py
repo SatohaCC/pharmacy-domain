@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-def _load_checker_module() -> Any:
+def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
     script_path = Path(__file__).resolve().parents[3] / "scripts" / "check-backend-dead-code.py"
     spec = importlib.util.spec_from_file_location("check_backend_dead_code", script_path)
     assert spec is not None and spec.loader is not None

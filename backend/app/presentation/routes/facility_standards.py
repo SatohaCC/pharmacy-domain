@@ -212,7 +212,7 @@ def _transition(
     """届出の状態遷移を実行する。"""
     tenant_id = _tenant(actor)
     if action == "submit":
-        assert body is not None  # noqa: S101 - 提出時のみ参照する
+        assert body is not None  # 提出時のみ参照する
         item = service.submit_notification(
             notification_id,
             to_submit_input(body),

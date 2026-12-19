@@ -3,6 +3,7 @@
 import hmac
 import re
 from datetime import datetime
+from typing import NoReturn
 
 from app.application.auth.contracts import (
     AuthLoginInput,
@@ -81,15 +82,20 @@ _INVALID_CREDENTIALS_MESSAGE = "認証情報が正しくありません。"
 _CORPORATION_KEY_PATTERN = re.compile(r"^[A-Z0-9]{6}$")
 
 
+def _raise_invalid_credentials_validation() -> NoReturn:
+    """認証情報の不整合を、詳細を漏らさない検証エラーとして送出する。"""
+    raise ApplicationValidationError(
+        _INVALID_CREDENTIALS_MESSAGE,
+        code="INVALID_CREDENTIALS",
+    )
+
+
 def _normalize_corporation_key(raw: str | None) -> str | None:
     if raw is None:
         return None
     normalized = raw.strip().upper()
     if not _CORPORATION_KEY_PATTERN.fullmatch(normalized):
-        raise ApplicationValidationError(
-            _INVALID_CREDENTIALS_MESSAGE,
-            code="INVALID_CREDENTIALS",
-        )
+        _raise_invalid_credentials_validation()
     return normalized
 
 
@@ -191,49 +197,31 @@ class AuthCommandService:
         try:
             if input_data.scope_type == AffiliationType.VENDOR.value:
                 if input_data.corporation_key is not None:
-                    raise ApplicationValidationError(
-                        _INVALID_CREDENTIALS_MESSAGE,
-                        code="INVALID_CREDENTIALS",
-                    )
+                    _raise_invalid_credentials_validation()
                 scope = _build_scope(input_data.scope_type, input_data.tenant_id)
                 if input_data.login_id is not None or not input_data.email:
-                    raise ApplicationValidationError(
-                        _INVALID_CREDENTIALS_MESSAGE,
-                        code="INVALID_CREDENTIALS",
-                    )
+                    _raise_invalid_credentials_validation()
                 email = UserEmail.parse(input_data.email)
                 login_id: UserLoginId | None = None
             elif input_data.scope_type == AffiliationType.TENANT.value:
                 if input_data.email is not None or not input_data.login_id:
-                    raise ApplicationValidationError(
-                        _INVALID_CREDENTIALS_MESSAGE,
-                        code="INVALID_CREDENTIALS",
-                    )
+                    _raise_invalid_credentials_validation()
                 has_corp_key = input_data.corporation_key is not None
                 has_tenant_id = input_data.tenant_id is not None
                 if has_corp_key == has_tenant_id:
-                    raise ApplicationValidationError(
-                        _INVALID_CREDENTIALS_MESSAGE,
-                        code="INVALID_CREDENTIALS",
-                    )
+                    _raise_invalid_credentials_validation()
                 normalized_corp_key = _normalize_corporation_key(input_data.corporation_key)
                 resolved_tenant_id = input_data.tenant_id
                 if normalized_corp_key is not None:
                     if self._tenant_key_resolver is None:
-                        raise ApplicationValidationError(
-                            _INVALID_CREDENTIALS_MESSAGE,
-                            code="INVALID_CREDENTIALS",
-                        )
+                        _raise_invalid_credentials_validation()
                     resolved_tenant_id = (
                         self._tenant_key_resolver.resolve_tenant_id_by_corporation_key(
                             normalized_corp_key
                         )
                     )
                     if not resolved_tenant_id:
-                        raise ApplicationValidationError(
-                            _INVALID_CREDENTIALS_MESSAGE,
-                            code="INVALID_CREDENTIALS",
-                        )
+                        _raise_invalid_credentials_validation()
                 if self._require_client_cert:
                     cert_key = _normalize_corporation_key(input_data.client_cert_corporation_key)
                     expected_key = normalized_corp_key
@@ -250,18 +238,12 @@ class AuthCommandService:
                         or expected_key is None
                         or not hmac.compare_digest(cert_key, expected_key)
                     ):
-                        raise ApplicationValidationError(
-                            _INVALID_CREDENTIALS_MESSAGE,
-                            code="INVALID_CREDENTIALS",
-                        )
+                        _raise_invalid_credentials_validation()
                 scope = _build_scope(input_data.scope_type, resolved_tenant_id)
                 email = None
                 login_id = UserLoginId.parse(input_data.login_id)
             else:
-                raise ApplicationValidationError(
-                    _INVALID_CREDENTIALS_MESSAGE,
-                    code="INVALID_CREDENTIALS",
-                )
+                _raise_invalid_credentials_validation()
         except (DomainValidationError, ApplicationValidationError) as exc:
             self._password_hasher.dummy_verify()
             raise ApplicationAuthenticationError(

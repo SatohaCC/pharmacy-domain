@@ -1,7 +1,7 @@
 """保守代行セッション（AssumeRole）ドメインモデルの単体テスト。"""
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -284,8 +284,24 @@ def test_start_window_boundaries(at: AwareDatetime, accepted: bool) -> None:
         assert session.status == DelegatedSupportStatus.APPROVED
 
 
-def _authorize(session: DelegatedSupportSession, **overrides: Any) -> None:
-    params: dict[str, Any] = {
+class _AuthorizeParams(TypedDict):
+    vendor_user_id: UserId
+    tenant_id: TenantId
+    operation: DelegatedSupportOperation
+    store_id: StoreId | None
+    now: AwareDatetime
+
+
+class _AuthorizeOverrides(TypedDict, total=False):
+    vendor_user_id: UserId
+    tenant_id: TenantId
+    operation: DelegatedSupportOperation
+    store_id: StoreId | None
+    now: AwareDatetime
+
+
+def _authorize(session: DelegatedSupportSession, **overrides: Unpack[_AuthorizeOverrides]) -> None:
+    params: _AuthorizeParams = {
         "vendor_user_id": UserId("vendor-1"),
         "tenant_id": TenantId("corp-a"),
         "operation": DelegatedSupportOperation.READ,
@@ -297,7 +313,7 @@ def _authorize(session: DelegatedSupportSession, **overrides: Any) -> None:
 
 
 def test_authorize_use_rejection_codes() -> None:
-    cases: list[tuple[dict[str, Any], str]] = [
+    cases: list[tuple[_AuthorizeOverrides, str]] = [
         ({"vendor_user_id": UserId("vendor-9")}, "INVALID_DELEGATED_SUPPORT_SCOPE"),
         ({"tenant_id": TenantId("corp-b")}, "INVALID_DELEGATED_SUPPORT_SCOPE"),
         ({"store_id": StoreId("store-9")}, "INVALID_DELEGATED_SUPPORT_SCOPE"),
