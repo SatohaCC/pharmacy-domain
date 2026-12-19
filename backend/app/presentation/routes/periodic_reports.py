@@ -130,7 +130,7 @@ def _transition(
     """報告の状態遷移を実行する。"""
     tenant_id = _tenant(actor)
     if action == "submit":
-        assert isinstance(body, SubmitPeriodicReportRequest)  # noqa: S101 - 提出時のみ参照する
+        assert isinstance(body, SubmitPeriodicReportRequest)  # 提出時のみ参照する
         item = service.submit_report(
             report_id,
             to_submit_input(body),
@@ -146,7 +146,7 @@ def _transition(
             tenant_id=tenant_id,
         )
     else:
-        assert isinstance(body, ReturnPeriodicReportRequest)  # noqa: S101 - 差戻し時のみ参照する
+        assert isinstance(body, ReturnPeriodicReportRequest)  # 差戻し時のみ参照する
         item = service.return_report(
             report_id,
             to_return_input(body),

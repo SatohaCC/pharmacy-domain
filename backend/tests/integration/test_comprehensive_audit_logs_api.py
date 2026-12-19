@@ -278,8 +278,8 @@ def test_ac03_suspicious_access_detection_reviews_and_authorization_boundaries(
         viewer_uid, _ = _staff(admin, "viewer01")
         user_uid, _ = _staff(admin, "user01")
         store_admin_uid, _ = _staff(admin, "sadmin01")
-        officer_uid, officer_staff_id = _staff(admin, "officer01")
-        retired_uid, retired_staff_id = _staff(admin, "retired01")
+        _officer_uid, officer_staff_id = _staff(admin, "officer01")
+        _retired_uid, retired_staff_id = _staff(admin, "retired01")
 
         store_a = _store(app, "認可検証店舗", "corp-a")
 

@@ -445,7 +445,7 @@ def _run_concurrent_posts(app: FastAPI, calls: list[tuple[str, str, dict]]) -> d
                 _login_vendor(thread_client)
                 barrier.wait(timeout=30)
                 outcomes[name] = thread_client.post(url, json=payload, headers=_HEADERS).status_code
-        except Exception as exc:  # noqa: BLE001 - 主スレッドへ伝播させるために記録する。
+        except Exception as exc:  # 主スレッドへ伝播させるために記録する。
             errors[name] = exc
             barrier.abort()
 
@@ -522,7 +522,7 @@ def test_concurrent_duplicate_registers_reject_one(tmp_path: Path) -> None:
 
 def test_reads_do_not_acquire_write_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """AC-01 / TC-01: 配信版の参照（GET）は書込ロックを取得せず、認可境界も維持されること。"""
-    app, client = _setup_app(tmp_path)
+    _app, client = _setup_app(tmp_path)
     with client:
         base = "/api/vendor/reimbursement-master-rollouts"
         _login_vendor(client)

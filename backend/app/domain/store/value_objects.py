@@ -1,5 +1,6 @@
 """店舗コンテキストの Value Object。"""
 
+import itertools
 import re
 from dataclasses import dataclass
 from datetime import date, time, timedelta, timezone
@@ -462,10 +463,7 @@ def _validated_intervals(
     intervals: tuple[OpeningInterval, ...], *, field_name: str
 ) -> tuple[OpeningInterval, ...]:
     ordered = tuple(sorted(intervals))
-    if any(
-        previous.end > current.start
-        for previous, current in zip(ordered, ordered[1:], strict=False)
-    ):
+    if any(previous.end > current.start for previous, current in itertools.pairwise(ordered)):
         raise DomainValidationError(
             "同じ日の時間帯を重複して登録できません。",
             details={"field": field_name},

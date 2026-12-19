@@ -482,13 +482,13 @@ class FacilityStandardNotification:
             assessment_id=assessment_id,
             submitted_at=submitted_at,
             confirmed_at=None,
-            _history=self._history + ("submitted",),
+            _history=(*self._history, "submitted"),
         )
 
     def confirm(self, *, confirmed_at: AwareDatetime) -> Self:
         """提出済みの届出を、提出先の確認済みとして確定する。"""
         self._require_status((FacilityStandardNotificationStatus.SUBMITTED,), action="届出の確認")
-        assert self.submitted_at is not None  # noqa: S101 - __post_init__ が保証する
+        assert self.submitted_at is not None  # __post_init__ が保証する
         if confirmed_at.value < self.submitted_at.value:
             raise InvalidFacilityStandardError(
                 "確認日時は提出日時以降を指定してください。",
@@ -505,7 +505,7 @@ class FacilityStandardNotification:
             self,
             status=FacilityStandardNotificationStatus.CONFIRMED,
             confirmed_at=confirmed_at,
-            _history=self._history + ("confirmed",),
+            _history=(*self._history, "confirmed"),
         )
 
     def begin_correction(self) -> Self:
@@ -514,7 +514,7 @@ class FacilityStandardNotification:
         return replace(
             self,
             status=FacilityStandardNotificationStatus.CORRECTING,
-            _history=self._history + ("correction_started",),
+            _history=(*self._history, "correction_started"),
         )
 
     def withdraw(self, *, withdrawn_at: AwareDatetime) -> Self:
@@ -538,14 +538,14 @@ class FacilityStandardNotification:
                 self,
                 status=FacilityStandardNotificationStatus.WITHDRAWN,
                 withdrawn_at=withdrawn_at,
-                _history=self._history + ("withdrawn",),
+                _history=(*self._history, "withdrawn"),
             )
         return replace(
             self,
             status=FacilityStandardNotificationStatus.WITHDRAWN,
             withdrawn_at=withdrawn_at,
             confirmed_at=None,
-            _history=self._history + ("withdrawn",),
+            _history=(*self._history, "withdrawn"),
         )
 
     def is_effective_for_billing(self, *, on_date: date | None = None) -> bool:

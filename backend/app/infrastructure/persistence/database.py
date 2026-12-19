@@ -1815,11 +1815,12 @@ def _enable_wal(connection: sqlite3.Connection) -> None:
     for attempt in range(_WAL_RETRY_COUNT):
         try:
             connection.execute("PRAGMA journal_mode=WAL")
-            return
         except sqlite3.OperationalError:
             if attempt == _WAL_RETRY_COUNT - 1:
                 raise
             sleep(_WAL_RETRY_INTERVAL_SECONDS)
+        else:
+            return
 
 
 def _attach_append_only_guard(engine: Engine) -> Engine:

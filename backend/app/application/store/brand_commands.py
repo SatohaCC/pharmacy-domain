@@ -105,9 +105,10 @@ class StoreBrandCommandService:
                     raise StoreCorporationNotFoundError(target.value)
                 uow.brand_catalog.add(brand)
                 uow.commit()
-            return brand
         except DomainError as exc:
             raise to_application_error(exc) from exc
+        else:
+            return brand
 
     def register_brand(
         self, store_id: str, data: RegisterStoreBrandInput
