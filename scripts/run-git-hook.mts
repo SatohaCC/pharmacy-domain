@@ -181,6 +181,7 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       mkdirSync(path.dirname(destination), { recursive: true });
       writeFileSync(destination, shown.stdout);
     }
+    copyBackendPackageMarkers(root, dir, stagedFiles);
     // Biome の Grit プラグイン群も同じ相対位置へ複製する（biome.json の plugins が参照する）。
     const frontendConfigSource = path.join(root, "frontend", "config");
     if (existsSync(frontendConfigSource)) {
@@ -204,6 +205,32 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       rmSync(dir, { recursive: true, force: true });
     }
     return undefined;
+  }
+}
+
+/** Ruff の first-party 判定に使うパッケージ境界（__init__.py）をスナップショットへ補う。ステージ済み分は先に複製されており、ここでは上書きしない。 */
+export function copyBackendPackageMarkers(
+  sourceRoot: string,
+  snapshotDir: string,
+  stagedFiles: readonly string[],
+): void {
+  const backendRoot = path.join(sourceRoot, "backend");
+  for (const file of stagedFiles) {
+    if (!file.startsWith("backend/") || !file.endsWith(".py")) continue;
+    let current = path.dirname(path.join(sourceRoot, file));
+    for (;;) {
+      const rel = path.relative(backendRoot, current);
+      if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) break;
+      const marker = path.join(current, "__init__.py");
+      const destination = path.join(snapshotDir, path.relative(sourceRoot, marker));
+      if (!existsSync(destination) && existsSync(marker)) {
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, readFileSync(marker));
+      }
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
   }
 }
 
