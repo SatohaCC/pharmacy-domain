@@ -93,9 +93,9 @@ describe("useAppMutation", () => {
 
     expect(rejected).toBe("unexpected string error");
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0][0]).toBeInstanceOf(Error);
-    expect(onError.mock.calls[0][0].message).toBe("unexpected string error");
-    expect(onError.mock.calls[0][1]).toBe("payload");
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
+    expect(onError.mock.calls[0]?.[0]?.message).toBe("unexpected string error");
+    expect(onError.mock.calls[0]?.[1]).toBe("payload");
 
     await waitFor(() => {
       expect(result.current.errorMessage).toBe("unexpected string error");

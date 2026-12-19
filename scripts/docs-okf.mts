@@ -191,7 +191,7 @@ export function parseFrontmatter(content: string): FrontmatterParse {
   if (!match) {
     return { ok: false, error: "フロントマターがありません" };
   }
-  const raw = match[1];
+  const raw = match[1] ?? "";
   let data: unknown;
   try {
     data = parse(raw);
@@ -220,6 +220,7 @@ export function isValidRfc3339DateTime(value: unknown): boolean {
   const minute = Number(match[5]);
   const second = Number(match[6]);
   const offset = match[8];
+  if (offset === undefined) return false;
   if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
   if (offset !== "Z" && offset !== "z") {
     const offsetHour = Number(offset.slice(1, 3));
@@ -228,7 +229,7 @@ export function isValidRfc3339DateTime(value: unknown): boolean {
   }
   const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-  return day >= 1 && day <= daysInMonth;
+  return day >= 1 && day <= (daysInMonth ?? 0);
 }
 
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -315,7 +316,7 @@ function validateRef(
   if (unqualifiedName && !readdirSync(directory).some((name) => name.toLowerCase() === reference.toLowerCase())) {
     return;
   }
-  const rawPath = reference.split(/[?#]/, 1)[0].replace(/^\//, "");
+  const rawPath = (reference.split(/[?#]/, 1)[0] ?? "").replace(/^\//, "");
   const result = resolveLocalRef(anchor, directory, rawPath);
   if (!result.ok) reject(result.reason);
 }
@@ -466,8 +467,8 @@ export function findUnregisteredConcepts(root: string): string[] {
     if (TARGET_DOCS.includes(rel)) continue;
     const segments = rel.split("/");
     // docs/pharmacy/<領域>/... のうち未移行領域は除外する。
-    if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2])) continue;
-    const filename = segments[segments.length - 1].toLowerCase();
+    if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2] ?? "")) continue;
+    const filename = segments[segments.length - 1]?.toLowerCase() ?? "";
     if (RESERVED_FILENAMES.has(filename) || EXCLUDED_FILENAMES.has(filename)) continue;
     if (rel.startsWith(DIRECTION_SCOPE_PREFIX)) {
       if (EXCLUDED_01_ORG_DOCS.has(rel)) continue;
@@ -514,8 +515,8 @@ export function findUseCaseDocs(root: string): string[] {
     .filter((rel) => {
       const segments = rel.split("/");
       if (!segments.includes("use-cases")) return false;
-      if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2])) return false;
-      const filename = segments[segments.length - 1].toLowerCase();
+      if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2] ?? "")) return false;
+      const filename = segments[segments.length - 1]?.toLowerCase() ?? "";
       return !RESERVED_FILENAMES.has(filename) && !EXCLUDED_FILENAMES.has(filename);
     })
     .sort();
@@ -524,7 +525,7 @@ export function findUseCaseDocs(root: string): string[] {
 function parseHeading(line: string): { level: number; text: string } | null {
   const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
   if (!match) return null;
-  return { level: match[1].length, text: match[2] };
+  return { level: match[1]?.length ?? 0, text: match[2] ?? "" };
 }
 
 /** 条件に一致する見出しの直後から、同レベル以上の次の見出し直前までの行を返す。 */
@@ -537,7 +538,7 @@ function sectionLines(
     return heading !== null && predicate(heading.text);
   });
   if (start < 0) return [];
-  const startLevel = parseHeading(lines[start])?.level ?? 1;
+  const startLevel = parseHeading(lines[start] ?? "")?.level ?? 1;
   const collected: string[] = [];
   for (const line of lines.slice(start + 1)) {
     const heading = parseHeading(line);
@@ -554,10 +555,10 @@ function removeFencedCodeBlocks(lines: readonly string[]): string[] {
   for (const line of lines) {
     const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (!fence) {
-      if (marker) fence = marker[1];
+      if (marker) fence = marker[1] ?? "";
       else kept.push(/^(?: {4}|\t)/.test(line) ? "" : line);
     } else if (
-      marker?.[1].startsWith(fence) &&
+      marker?.[1]?.startsWith(fence) &&
       line.slice(marker[0].length).trim() === ""
     ) {
       fence = "";
@@ -682,7 +683,8 @@ function contextNameOf(rel: string): string | null {
   if (segments.length <= 3 || segments[0] !== "docs" || segments[1] !== "pharmacy") {
     return null;
   }
-  return /^\d{2}-/.test(segments[2]) ? segments[2] : null;
+  const name = segments[2];
+  return name !== undefined && /^\d{2}-/.test(name) ? name : null;
 }
 
 /** 参照元 `type` から許可する内部参照先の `type`（領域 Glossary は共通 Glossary のみに限定する）。 */
@@ -712,7 +714,7 @@ export function resolveSourceTarget(root: string, fromRel: string, resource: str
   if (reference === "" || /^[A-Za-z]:/.test(reference) || URI_SCHEME.test(reference)) {
     return null;
   }
-  const rawPath = reference.split(/[?#]/, 1)[0];
+  const rawPath = reference.split(/[?#]/, 1)[0] ?? "";
   const fromDirRel = path.posix.dirname(fromRel);
   // 拡張子もスラッシュもない名前は外部資料名として扱う（同名ファイルがある場合を除く）。
   if (!PATH_LIKE.test(rawPath)) {
@@ -953,7 +955,7 @@ export function validateBodyLinks(root: string): string[] {
     for (const line of bodyLines) {
       const defMatch = refDefPattern.exec(line);
       if (defMatch !== null) {
-        const label = normalizeRefLabel(defMatch[1]);
+        const label = normalizeRefLabel(defMatch[1] ?? "");
         const target = (defMatch[2] ?? defMatch[3] ?? "").trim();
         if (label !== "" && target !== "" && !refDefs.has(label)) {
           refDefs.set(label, target);
@@ -971,7 +973,7 @@ export function validateBodyLinks(root: string): string[] {
         rawTargets.push((match[1] ?? match[2] ?? "").trim());
       }
       for (const match of stripped.matchAll(refLinkPattern)) {
-        const label = normalizeRefLabel(match[2] !== "" ? match[2] : match[1]);
+        const label = normalizeRefLabel((match[2] !== "" ? match[2] : match[1]) ?? "");
         const target = refDefs.get(label);
         if (target !== undefined) {
           rawTargets.push(target);
@@ -987,7 +989,7 @@ export function validateBodyLinks(root: string): string[] {
       if (raw === "" || raw.startsWith("#") || URI_SCHEME.test(raw)) {
         continue;
       }
-      const rawPath = raw.split(/[?#]/, 1)[0];
+      const rawPath = raw.split(/[?#]/, 1)[0] ?? "";
       if (rawPath === "") continue;
       const resolved = resolveBodyLinkTarget(rel, rawPath);
       if (resolved === null) {
@@ -1238,7 +1240,8 @@ export function checkDocsOkf({ root }: { root: string }): string[] {
 /** CLI の `--root <path>` / `--root=<path>` を解決する。 */
 export function resolveRootArg(args: readonly string[], fallback: string): string {
   for (const [index, arg] of args.entries()) {
-    if (arg === "--root" && args[index + 1]) return path.resolve(args[index + 1]);
+    const next = args[index + 1];
+    if (arg === "--root" && next) return path.resolve(next);
     if (arg.startsWith("--root=")) return path.resolve(arg.slice("--root=".length));
   }
   return fallback;

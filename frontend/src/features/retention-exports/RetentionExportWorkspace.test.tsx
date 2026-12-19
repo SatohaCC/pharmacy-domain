@@ -65,7 +65,9 @@ describe("RetentionExportWorkspace", () => {
     expect(screen.getByText("状態: preparing")).toBeVisible();
     expect(screen.getAllByText("保管期限: 2031-03-31")).toHaveLength(3);
 
-    await user.click(screen.getAllByRole("button", { name: "承認する" })[0]);
+    const [approveButton] = screen.getAllByRole("button", { name: "承認する" });
+    if (!approveButton) throw new Error("承認するボタンがありません");
+    await user.click(approveButton);
     expect(handlers.onApprove).toHaveBeenCalledWith("retention-preparing");
 
     await user.type(screen.getByLabelText("retention-1の冪等キー"), "retention-key-1");
