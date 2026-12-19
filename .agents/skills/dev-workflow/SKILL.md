@@ -71,12 +71,16 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 6. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - 実装したエージェントが[独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック)を行い、見つけた問題の修正と関連する検証の再実行を済ませる。
+   - PR テンプレートの振り返り欄を埋めてから、`node scripts/implementation-review.mts record <PR本文ファイル>` を実行する。フックがステージ済み差分との一致を確認し、最新コミットのトレーラーと PR 本文を CI が照合する。複数コミットの PR では最終コミット前に第2引数で PR ベース参照を渡し、PR 全体の振り返りを記録する。公開後に本文だけを改める場合も、ベース参照を指定して再記録したうえで、空コミットに新しいトレーラーを付けて提出する。
+   - コメントのみ・整形のみの免除は、レビュワーが差分と理由を照合する。フック自動設定が既存フックを検知して停止した場合は、既存フックを維持するよう連携してからコミットする。
+   - Blocking 指摘の修正後は再ステージし、振り返り記録と関連検証を更新して同じレビュワーに再確認を依頼する。
    - 振り返り後のステージ済み差分（`git diff --cached`）を [code-review](../code-review/SKILL.md) に渡す。対象 Issue・担当受入条件・振り返りと検証の結果・未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を添える。
    - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表のレビュー Skill をコードレビューの入力に追加する。
    - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
 7. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
    - 分割した場合はサブ Issue 一件につき PR を一件ずつ提出する。作業が一単位なら Issue 一件と PR 一件で完結させる。同じ作業単位のオープンな PR があれば更新する。
+   - 未マージの先行 PR に依存する場合は、各層の起票・ready・着手承認を確認してから [依存 PR の手順](references/project-context.md#依存-pr-の提出とマージ) に進む。独立した変更は単独 PR にする。
    - 具体的な PR 提出・ベースブランチ・Stacked PR 同期・`gh pr edit` フォールバック・CI 確認の手順は [プロジェクト固有手順](references/project-context.md) に従う。
    - 提出後や追加 push 後にレビュー指摘が見つかった場合や、既存 PR のレビュー対応を依頼された場合は、[github-pr-review-response](../github-pr-review-response/SKILL.md) を使い、各指摘の返信確認まで進める。
 

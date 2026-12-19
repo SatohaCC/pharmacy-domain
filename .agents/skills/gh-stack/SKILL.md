@@ -39,7 +39,7 @@ authoritative. Where the upstream guidance below conflicts with that policy, fol
   rewritten history (the force-with-lease behavior of `gh stack push` / `sync` / `rebase`).
   Avoid force-pushing published stack branches.
 - **Sequential merges only.** Merge one PR at a time with merge commits. After a lower PR
-  merges, retarget the next PR's base to `main`, then confirm CI success, mergeability, and the
+  merges, retarget the next PR's base to `main`, or verify GitHub has retargeted it, then confirm CI success, mergeability, and the
   `Closes #…` linkage before merging it. Do not use all-at-once stack merges or squash methods
   for this repository's stacks.
 
