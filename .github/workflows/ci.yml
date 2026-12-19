@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -67,6 +68,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
+
+      - name: Test acceptance criteria coverage checker
+        run: node --test scripts/check-ac-coverage.test.mts
+
+      - name: Verify acceptance criteria coverage
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-ac-coverage.mts ci
 
       - name: Verify implementation review
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'

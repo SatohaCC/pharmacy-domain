@@ -82,3 +82,7 @@ description: コミット前・PR 作成前・依頼時に差分を独立視点�
 ```text
 - [Blocking|Non-blocking] <ファイルパス>:<行番号> — <不具合シナリオまたは違反内容> / 修正方針: <簡潔な案>
 ```
+
+## AC とテストの対応
+
+[AC 対応の検査規約](../../rules/ac-coverage.md)を参照する。
