@@ -11,6 +11,8 @@ import {
   periodicReportSchema,
 } from "./schemas";
 
+export type PeriodicReportsScope = "tenant" | "vendor";
+
 /** 定期行政報告の下書きを作成する。 */
 export function draftPeriodicReport(input: {
   store_id: string;
@@ -60,18 +62,52 @@ export function transitionPeriodicReport(
 
 /** 定期行政報告の履歴を取得する。 */
 export function fetchPeriodicReports(
+  scope: PeriodicReportsScope,
   filter: { store_id?: string; kind?: string; status?: string } = {},
   signal?: AbortSignal,
 ): Promise<PeriodicReportList> {
+  const parse = (data: unknown) => parseZodResponse(periodicReportListSchema, data);
+  const query = {
+    store_id: filter.store_id || undefined,
+    kind: filter.kind || undefined,
+    status: filter.status || undefined,
+  };
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/periodic-reports/reports", {
+      method: "get",
+      query,
+      signal,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/periodic-reports/reports", {
     method: "get",
-    query: {
-      store_id: filter.store_id || undefined,
-      kind: filter.kind || undefined,
-      status: filter.status || undefined,
-    },
+    query,
     signal,
-    parse: (data: unknown) => parseZodResponse(periodicReportListSchema, data),
+    parse,
+  });
+}
+
+/** 定期行政報告1件の最新改訂を取得する。 */
+export function fetchPeriodicReport(
+  scope: PeriodicReportsScope,
+  reportId: string,
+  signal?: AbortSignal,
+): Promise<PeriodicReport> {
+  const parse = (data: unknown) => parseZodResponse(periodicReportSchema, data);
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/periodic-reports/reports/{report_id}", {
+      method: "get",
+      params: { report_id: reportId },
+      signal,
+      parse,
+    });
+  }
+  return authApiRequest("/api/tenant/periodic-reports/reports/{report_id}", {
+    method: "get",
+    params: { report_id: reportId },
+    signal,
+    parse,
   });
 }
 
@@ -94,13 +130,24 @@ export function recordInspection(input: {
 
 /** 医療安全点検の履歴を取得する。 */
 export function fetchInspections(
+  scope: PeriodicReportsScope,
   filter: { store_id?: string } = {},
   signal?: AbortSignal,
 ): Promise<MedicalSafetyInspectionList> {
+  const parse = (data: unknown) => parseZodResponse(medicalSafetyInspectionListSchema, data);
+  const query = { store_id: filter.store_id || undefined };
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/periodic-reports/inspections", {
+      method: "get",
+      query,
+      signal,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/periodic-reports/inspections", {
     method: "get",
-    query: { store_id: filter.store_id || undefined },
+    query,
     signal,
-    parse: (data: unknown) => parseZodResponse(medicalSafetyInspectionListSchema, data),
+    parse,
   });
 }

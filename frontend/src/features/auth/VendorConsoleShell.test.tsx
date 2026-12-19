@@ -610,6 +610,10 @@ describe("resolveVendorActiveSection", () => {
     expect(resolveVendorActiveSection("/vendor/facility-standards/store-1")).toBe(
       "facility-standards",
     );
+    expect(resolveVendorActiveSection("/vendor/periodic-reports")).toBe("periodic-reports");
+    expect(resolveVendorActiveSection("/vendor/periodic-reports/report-1")).toBe(
+      "periodic-reports",
+    );
     expect(resolveVendorActiveSection("/vendor/data-successions")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/group-assessments")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/reimbursement-master-rollouts")).toBeUndefined();

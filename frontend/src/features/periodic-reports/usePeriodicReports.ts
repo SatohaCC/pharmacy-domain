@@ -5,24 +5,40 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   draftPeriodicReport,
   fetchInspections,
+  fetchPeriodicReport,
   fetchPeriodicReports,
+  type PeriodicReportsScope,
   recordInspection,
   transitionPeriodicReport,
 } from "./api";
 
 const periodicReportKeys = {
   all: ["periodic-reports"] as const,
-  reports: (storeId: string) => ["periodic-reports", "reports", storeId] as const,
-  inspections: (storeId: string) => ["periodic-reports", "inspections", storeId] as const,
+  reports: (scope: PeriodicReportsScope, storeId: string) =>
+    ["periodic-reports", scope, "reports", storeId] as const,
+  report: (scope: PeriodicReportsScope, reportId: string) =>
+    ["periodic-reports", scope, "report", reportId] as const,
+  inspections: (scope: PeriodicReportsScope, storeId: string) =>
+    ["periodic-reports", scope, "inspections", storeId] as const,
 };
 
 /** 定期行政報告の履歴を取得する。 */
-export function usePeriodicReports(storeId: string, enabled: boolean) {
+export function usePeriodicReports(scope: PeriodicReportsScope, storeId: string, enabled: boolean) {
   return useAppQuery({
-    queryKey: periodicReportKeys.reports(storeId),
+    queryKey: periodicReportKeys.reports(scope, storeId),
     queryFn: ({ signal }) =>
-      fetchPeriodicReports(storeId.trim().length > 0 ? { store_id: storeId } : {}, signal),
+      fetchPeriodicReports(scope, storeId.trim().length > 0 ? { store_id: storeId } : {}, signal),
     enabled,
+    retry: false,
+  });
+}
+
+/** 定期行政報告1件の最新改訂を取得する。 */
+export function usePeriodicReport(scope: PeriodicReportsScope, reportId: string, enabled: boolean) {
+  return useAppQuery({
+    queryKey: periodicReportKeys.report(scope, reportId),
+    queryFn: ({ signal }) => fetchPeriodicReport(scope, reportId, signal),
+    enabled: enabled && reportId.trim().length > 0,
     retry: false,
   });
 }
@@ -48,11 +64,11 @@ export function useTransitionPeriodicReport() {
 }
 
 /** 医療安全点検の履歴を取得する。 */
-export function useInspections(storeId: string, enabled: boolean) {
+export function useInspections(scope: PeriodicReportsScope, storeId: string, enabled: boolean) {
   return useAppQuery({
-    queryKey: periodicReportKeys.inspections(storeId),
+    queryKey: periodicReportKeys.inspections(scope, storeId),
     queryFn: ({ signal }) =>
-      fetchInspections(storeId.trim().length > 0 ? { store_id: storeId } : {}, signal),
+      fetchInspections(scope, storeId.trim().length > 0 ? { store_id: storeId } : {}, signal),
     enabled,
     retry: false,
   });
