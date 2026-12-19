@@ -1,8 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { maskCode } from "./mask-code.mts";
+
+import { join } from "node:path";
 
 const heading = "## 実装者の振り返り";
 export const topics = ["呼び出し元・横断影響", "境界値と等号", "失敗時・エラー残留", "認可の脇の入口", "evidenceの保存経路", "ACごとの反証テスト"];
@@ -22,7 +24,7 @@ export function reviewSection(body: string): string {
   return matches[0]!.split("\n").slice(1).map((line) => line.trim()).filter(Boolean).join("\n");
 }
 
-export function validateReview(section: string, paths: Set<string>, read: (path: string) => string, light: boolean): void {
+export function validateReview(section: string, paths: Set<string>, read: (path: string) => string | undefined, light: boolean): void {
   const exemption = /^- 免除理由: (文書のみ|コメントのみ|整形のみ) — (?!<|TODO\b)\S[^\n]*$/i.exec(section);
   if (exemption && (exemption[1] !== "文書のみ" || light)) return;
   const lines = section.split("\n");
@@ -35,7 +37,8 @@ export function validateReview(section: string, paths: Set<string>, read: (path:
     const match = /^([^|]+):(\d+) \| ([^|<>]+) \| ([^|]+) \| ([^|<>]+)$/.exec(value);
     if (!match) throw new Error(`振り返りの形式が不正です（${topic}）。`);
     const [, file, line, scenario, testFile, testName] = match as unknown as [string, string, string, string, string, string];
-    if (!paths.has(file) || Number(line) < 1 || Number(line) > read(file).split("\n").length || !scenario.trim() || /^(?:TODO|TBD|記入|未記入)$/i.test(scenario.trim())) {
+    const changedSource = paths.has(file) ? read(file) : undefined;
+    if (changedSource === undefined || Number(line) < 1 || Number(line) > changedSource.split("\n").length || !scenario.trim() || /^(?:TODO|TBD|記入|未記入)$/i.test(scenario.trim())) {
       throw new Error(`差分内のファイル・行・失敗シナリオを指定してください（${topic}）。`);
     }
     const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -43,6 +46,7 @@ export function validateReview(section: string, paths: Set<string>, read: (path:
     const declaration = new RegExp(`^\\s*(?:async )?def ${escaped}\\s*\\(`, "m");
     const literal = new RegExp(`^\\s*${quote}${escaped}${quote}\\s*,`);
     const source = read(testFile);
+    if (source === undefined) throw new Error(`対応テストのファイルを読み込めません（${topic}）。`);
     const names = [...maskCode(source).matchAll(/(?:^|[^.\w$])(?:test|it)(?:\.each\([\s\S]*?\))?\(/g)];
     const declared = testFile.endsWith(".py")
       ? /(?:^|\/)test_[^/]+\.py$/.test(testFile) && declaration.test(source.replace(/("""|''')[\s\S]*?\1/g, ""))
@@ -70,13 +74,18 @@ function context(root: string, revision?: string, base?: string) {
     paths,
     hash: digest(diff),
     light: paths.size > 0 && [...paths].every((file) => file.endsWith(".md")),
-    read: (file: string) => git(root, "show", `${revision ?? ""}:${file}`),
+    read: (file: string) => {
+      const result = spawnSync("git", ["show", `${revision ?? ""}:${file}`], {
+        cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+      });
+      return result.status === 0 ? result.stdout : undefined;
+    },
   };
 }
 
 export function stagedReview(root: string, input?: string, base?: string): string {
   const staged = context(root);
-  const record = git(root, "rev-parse", "--path-format=absolute", "--git-path", "implementation-review.json").trim();
+  const record = join(git(root, "rev-parse", "--absolute-git-dir").trim(), "implementation-review.json");
   if (input !== undefined) {
     const section = reviewSection(input);
     const scope = base ? context(root, undefined, base) : staged;

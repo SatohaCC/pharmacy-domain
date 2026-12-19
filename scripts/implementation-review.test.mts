@@ -38,3 +38,22 @@ test("実行手順のスタックコマンドは対象と非対話フラグを�
   }
   assert.match(native, /gh stack merge <最下層PR番号> --yes --merge/);
 });
+
+test("免除区分と軽微差分の組み合わせを検証する", () => {
+  for (const light of [true, false]) {
+    for (const category of ["文書のみ", "コメントのみ", "整形のみ"]) {
+      const exemption = "- 免除理由: " + category + " — 表記の統一";
+      const validate = () => validateReview(exemption, paths, read, light);
+      if (category === "文書のみ" && !light) {
+        assert.throws(validate, /全観点/);
+      } else {
+        assert.doesNotThrow(validate);
+      }
+      assert.throws(() => validateReview(exemption.replace("表記の統一", "<記入>"), paths, read, light), /全観点/);
+    }
+  }
+});
+
+test("削除済みファイルの行を引用したときは振り返り欄のエラーを表示する", () => {
+  assert.throws(() => validateReview(section, paths, () => undefined, false), /差分内のファイル・行/);
+});
