@@ -707,7 +707,7 @@ function allowedSourceTypes(fromRel: string, fromType: string): readonly string[
  * 外部 URL・外部資料名・解決できない参照は `null`（方向検査の対象外）を返す。
  * 実在検査自体は `validateConceptData` が担当する。
  */
-function resolveSourceTarget(root: string, fromRel: string, resource: string): string | null {
+export function resolveSourceTarget(root: string, fromRel: string, resource: string): string | null {
   const reference = resource.trim();
   if (reference === "" || /^[A-Za-z]:/.test(reference) || URI_SCHEME.test(reference)) {
     return null;
