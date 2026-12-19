@@ -72,7 +72,7 @@ def _to_assessment_item(assessment: ComplianceAssessment) -> ComplianceAssessmen
         id=assessment.id.value,
         store_id=assessment.store_id.value,
         requirement_version_id=assessment.requirement_version_id.value,
-        result=assessment.result.value,  # type: ignore[arg-type]
+        result=assessment.result.value,
         assessed_at=assessment.assessed_at.value.astimezone(UTC),
         assessed_by=assessment.assessed_by,
         reasons=tuple(assessment.reasons),
@@ -96,8 +96,8 @@ def _to_notification_item(notification: FacilityStandardNotification) -> Notific
     """行政届出を公開表現へ変換する。算定有効は確認済み・適用期間内のみである。"""
     return NotificationItem(
         id=notification.id.value,
-        kind=notification.kind.value,  # type: ignore[arg-type]
-        status=notification.status.value,  # type: ignore[arg-type]
+        kind=notification.kind.value,
+        status=notification.status.value,
         store_id=notification.store_id.value,
         requirement_version_id=notification.requirement_version_id.value,
         assessment_id=(

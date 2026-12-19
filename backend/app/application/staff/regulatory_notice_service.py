@@ -47,12 +47,12 @@ def _to_notice_item(notice: PharmacistRegulatoryNotice) -> PharmacistNoticeItem:
         id=notice.id.value,
         staff_id=notice.staff_id.value,
         store_id=notice.store_id.value,
-        movement_kind=notice.movement_kind.value,  # type: ignore[arg-type]
-        recipient_kind=notice.recipient_kind.value,  # type: ignore[arg-type]
+        movement_kind=notice.movement_kind.value,
+        recipient_kind=notice.recipient_kind.value,
         recipient=notice.recipient,
         effective_date=notice.effective_date,
         submission_deadline=notice.submission_deadline,
-        status=notice.status.value,  # type: ignore[arg-type]
+        status=notice.status.value,
         submission_copy_refs=tuple(notice.submission_copy_refs),
         submitted_at=(
             notice.submitted_at.value.astimezone(UTC) if notice.submitted_at is not None else None

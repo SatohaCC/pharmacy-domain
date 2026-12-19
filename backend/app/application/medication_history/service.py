@@ -177,7 +177,7 @@ def _revision_view(revision: MedicationRevision) -> RevisionView:
         revision.event_id.value,
         revision.store_id.value,
         revision.author_id.value,
-        revision.kind.value,  # type: ignore[arg-type]
+        revision.kind.value,
         revision.reason.value,
         {item.value: value for item, value in revision.before_entries.items()},
         {item.value: value for item, value in revision.entries.items()},
@@ -193,7 +193,7 @@ def _link_view(link: CareEventLink) -> EventLinkView:
         link.id.value,
         link.source_event_id.value,
         link.target_event_id.value,
-        link.relation_type.value,  # type: ignore[arg-type]
+        link.relation_type.value,
         link.registered_by.value,
         link.registered_at.value,
     )

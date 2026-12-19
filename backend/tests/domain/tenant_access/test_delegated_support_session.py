@@ -1,7 +1,7 @@
 """保守代行セッション（AssumeRole）ドメインモデルの単体テスト。"""
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -81,9 +81,10 @@ def test_approve_start_end_revoke_lifecycle() -> None:
     session.approve(approver_id=UserId("admin-1"), at=_at(0))
     assert session.status == DelegatedSupportStatus.APPROVED
     session.start(at=_at(1))
-    assert session.status == DelegatedSupportStatus.ACTIVE
+    # start() / end() で status が遷移するが、assert の絞り込みが残るため型だけを広げる。
+    assert cast(DelegatedSupportStatus, session.status) == DelegatedSupportStatus.ACTIVE
     session.end(actor_id=UserId("admin-1"), at=_at(2))
-    assert session.status == DelegatedSupportStatus.ENDED
+    assert cast(DelegatedSupportStatus, session.status) == DelegatedSupportStatus.ENDED
     assert session.ended_by == UserId("admin-1")
     with pytest.raises(InvalidPermissionTargetError):
         session.revoke(actor_id=UserId("admin-1"), at=_at(2))

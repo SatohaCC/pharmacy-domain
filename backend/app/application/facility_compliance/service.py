@@ -46,7 +46,7 @@ def _to_item(
         basis_date=assessment.basis_date,
         target_corporation_ids=tuple(sorted(item.value for item in assessment.targets)),
         member_corporation_ids=tuple(sorted(item.value for item in assessment.members)),
-        status=assessment.status.value,  # type: ignore[arg-type]
+        status=assessment.status.value,
         created_at=created_at,
         confirmed_at=confirmed_at,
         confirmed_by=assessment.confirmed_by,

@@ -787,7 +787,7 @@ def test_tenant_self_corporation_and_relations_endpoints(
                 display_name="法人ユーザー",
                 scope_type="tenant",
                 tenant_id=corp_a,
-                roles=(role,),  # type: ignore[arg-type]
+                roles=(role,),
                 login_id=f"{role}-01",
             )
             corp_res = client.get("/api/tenant/corporation")

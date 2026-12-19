@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from threading import Event
+from typing import cast
 
 import pytest
 from alembic import command
@@ -62,7 +63,7 @@ def _read_corporation_during_update(
     finally:
         event.remove(engine, "after_cursor_execute", update_after_current_row)
     assert updated
-    return response
+    return cast(Response, response)
 
 
 @pytest.mark.xdist_group("postgres")

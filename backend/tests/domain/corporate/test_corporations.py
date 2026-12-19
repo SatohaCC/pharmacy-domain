@@ -573,7 +573,9 @@ def test_corporate_domain_exceptions_expose_expected_codes_and_details() -> None
 
 
 def test_corporation_status_requires_explicit_rule_and_preserves_strenum_compatibility() -> None:
-    assert CorporationStatus.ACTIVE == "active"
+    # StrEnum として文字列と等しいことの確認であり、strict_equality の重なりなし判定を
+    # 避けるため型だけを str に広げ、実行時の比較はそのまま残す。
+    assert cast(str, CorporationStatus.ACTIVE) == "active"
     assert CorporationStatus("dissolved") is CorporationStatus.DISSOLVED
     assert CorporationStatus.ACTIVE.is_terminal is False
     assert CorporationStatus.ACTIVE.suspends_usage is False
