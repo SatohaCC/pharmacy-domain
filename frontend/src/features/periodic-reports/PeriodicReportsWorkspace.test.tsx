@@ -121,4 +121,35 @@ describe("PeriodicReportsWorkspace", () => {
       expect.objectContaining({ store_id: "store-1", kind: "narcotics_annual" }),
     );
   });
+
+  it("参照専用モードでは書込操作を表示せず、詳細表示を通知する", async () => {
+    const user = userEvent.setup();
+    const onSelectReport = vi.fn();
+    render(
+      <PeriodicReportsWorkspace
+        storeId="store-1"
+        reports={reports}
+        inspections={inspections}
+        actionError={null}
+        isWorking={false}
+        readOnly
+        selectedReport={reports[0]}
+        onSelectReport={onSelectReport}
+        onStoreIdChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/種別: g_mis 状態: submitted/)).toBeInTheDocument();
+    expect(screen.getByText(/点検: 医療安全管理指針2026/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "報告の下書きを作成する" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提出する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "受理を確認する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "差戻す" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "点検結果を記録する" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("定期行政報告の詳細")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "詳細を表示する" }));
+    expect(onSelectReport).toHaveBeenCalledWith("report-1");
+  });
 });

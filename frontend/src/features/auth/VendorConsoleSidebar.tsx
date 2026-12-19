@@ -40,6 +40,9 @@ export function resolveVendorActiveSection(pathname: string | null): VendorSecti
   ) {
     return "facility-standards";
   }
+  if (pathname === "/vendor/periodic-reports" || pathname.startsWith("/vendor/periodic-reports/")) {
+    return "periodic-reports";
+  }
   return undefined;
 }
 
@@ -89,6 +92,12 @@ export function VendorConsoleSidebar({ collapsed, navId }: VendorConsoleSidebarP
       label: "施設基準",
       href: "/vendor/facility-standards",
       active: activeSection === "facility-standards",
+    },
+    {
+      id: "periodic-reports",
+      label: "定期報告",
+      href: "/vendor/periodic-reports",
+      active: activeSection === "periodic-reports",
     },
   ];
 

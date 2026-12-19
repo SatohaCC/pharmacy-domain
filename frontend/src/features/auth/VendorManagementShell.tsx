@@ -14,7 +14,12 @@ import { useVendorConsoleContext } from "./VendorConsoleContext";
 import { VendorPageFrame } from "./VendorPageFrame";
 
 export type VendorSection =
-  "corporations" | "relations" | "users" | "default-job-titles" | "facility-standards";
+  | "corporations"
+  | "relations"
+  | "users"
+  | "default-job-titles"
+  | "facility-standards"
+  | "periodic-reports";
 
 export interface VendorManagementShellProps {
   title: string;
@@ -80,6 +85,12 @@ export function VendorManagementShell({
       label: "施設基準",
       href: "/vendor/facility-standards",
       active: activeSection === "facility-standards",
+    },
+    {
+      id: "periodic-reports",
+      label: "定期報告",
+      href: "/vendor/periodic-reports",
+      active: activeSection === "periodic-reports",
     },
   ];
 
