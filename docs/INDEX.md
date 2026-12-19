@@ -30,7 +30,7 @@
 
 [進捗文書](okf-migration-progress.md) は、`scripts/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
 
-[根拠資料の一覧](reference/manifest.yaml) は、ローカル保管の公的PDFから `pnpm gen:reference-manifest` で生成する、発行元・文書名・版・取得日・ハッシュ・入手先URLの登録簿です。本文から引用するときは `[表示](reference:<登録名>)` と書き、`pnpm check:reference-manifest` が未登録名を検出します。PDF自体はリポジトリに入れません。詳細は [#601](https://github.com/SatohaCC/pharmacy-domain/issues/601) を参照してください。
+[根拠資料の一覧](reference/manifest.yaml) は、ローカル保管の公的PDFから `pnpm gen:reference-manifest` で生成する、発行元・文書名・版・取得日・ハッシュ・入手先URLの登録簿です。本文から引用するときは `[表示](reference:<登録名>)` と書き、版の表示が必要な場合は `[表示](reference:<登録名> "版など")` のように末尾へタイトルを付けることができます。`pnpm check:reference-manifest` が未登録名を検出します。PDF自体はリポジトリに入れません。原典の改版を確認した場合は `pnpm gen:reference-manifest --refresh-hashes` で登録ハッシュを更新します。詳細は [#601](https://github.com/SatohaCC/pharmacy-domain/issues/601) を参照してください。
 
 ## 領域別の案内（移行対象外）
 

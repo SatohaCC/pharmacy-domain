@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { stringify as stringifyYaml } from "yaml";
 import { resolveRootArg } from "./docs-okf.mts";
 
 export interface ReferenceSource {
@@ -22,12 +22,11 @@ export interface ReferenceSource {
   title: string;
   edition: string;
   acquired: string;
+  sha256: string;
   url: string;
 }
 
-export interface ManifestEntry extends ReferenceSource {
-  sha256: string;
-}
+export interface ManifestEntry extends ReferenceSource {}
 
 export const REQUIRED_FIELDS = [
   "name",
@@ -36,16 +35,24 @@ export const REQUIRED_FIELDS = [
   "title",
   "edition",
   "acquired",
+  "sha256",
   "url",
 ] as const;
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const NAME_PATTERN = /^[^\s()[\]]+$/;
+const NAME_PATTERN = /^[^\s()[\]"]+$/;
 const ACQUIRED_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MANIFEST_REL = "docs/reference/manifest.yaml";
 const SOURCES_REL = "scripts/reference-sources.json";
 const REFERENCE_DIR = "docs/reference";
-const REF_PATTERN = /\]\(reference:([^()\s]+)\)/g;
+const REF_PATTERN = /\]\(reference:([^()\s"]+)(?:\s+"[^"\n]*")?\)/g;
+
+function isReferencePdf(file: string): boolean {
+  if (!file.toLowerCase().endsWith(".pdf")) return false;
+  const segments = file.split("/");
+  if (segments.length < 3 || segments[0] !== "docs" || segments[1] !== "reference") return false;
+  return !segments.slice(2).some((segment) => segment === ".." || segment === "" || segment === ".");
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -71,18 +78,43 @@ export function validateSources(sources: unknown): { sources: ReferenceSource[];
         invalid = true;
       }
     }
-    if (typeof item["acquired"] === "string" && item["acquired"] !== "" && !ACQUIRED_PATTERN.test(item["acquired"])) {
-      errors.push(`sources[${index}].acquired はYYYY-MM-DD形式である必要があります`);
-      invalid = true;
+    if (typeof item["acquired"] === "string" && item["acquired"] !== "") {
+      if (!ACQUIRED_PATTERN.test(item["acquired"])) {
+        errors.push(`sources[${index}].acquired はYYYY-MM-DD形式である必要があります`);
+        invalid = true;
+      } else {
+        const [year, month, day] = item["acquired"].split("-").map(Number);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+          errors.push(`sources[${index}].acquired は存在する日付である必要があります`);
+          invalid = true;
+        }
+      }
     }
     if (typeof item["name"] === "string" && item["name"] !== "" && !NAME_PATTERN.test(item["name"])) {
-      errors.push(`sources[${index}].name に空白や括弧は使えません`);
+      errors.push(`sources[${index}].name に空白や括弧、引用符は使えません`);
+      invalid = true;
+    }
+    if (typeof item["sha256"] === "string" && item["sha256"] !== "" && !SHA256_PATTERN.test(item["sha256"])) {
+      errors.push(`sources[${index}].sha256 は64桁の16進数（SHA-256）である必要があります`);
+      invalid = true;
+    }
+    if (typeof item["url"] === "string" && item["url"] !== "" && !/^https?:\/\//.test(item["url"])) {
+      errors.push(`sources[${index}].url はhttp(s)から始まる必要があります`);
+      invalid = true;
+    }
+    if (typeof item["file"] === "string" && item["file"] !== "" && !isReferencePdf(item["file"])) {
+      errors.push(`sources[${index}].file は${REFERENCE_DIR}/ 配下のPDFである必要があります`);
       invalid = true;
     }
     if (invalid) return;
     const entry = item as unknown as ReferenceSource;
     if (names.has(entry.name)) {
       errors.push(`登録名が重複しています: ${entry.name}`);
+      return;
+    }
+    if (entries.some((existing) => existing.file === entry.file)) {
+      errors.push(`同一ファイルが重複して登録されています: ${entry.file}`);
       return;
     }
     names.add(entry.name);
@@ -118,81 +150,43 @@ export function renderManifest(entries: ManifestEntry[]): string {
   return `# ${MANIFEST_REL} は scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。\n${body}`;
 }
 
-export function parseManifest(text: string): { entries: ManifestEntry[]; errors: string[] } {
-  let data: unknown;
-  try {
-    data = parseYaml(text);
-  } catch (error) {
-    return { entries: [], errors: [`一覧のYAMLを解析できません: ${error instanceof Error ? error.message : String(error)}`] };
-  }
-  if (!isRecord(data) || !Array.isArray(data["sources"])) {
-    return { entries: [], errors: ["一覧は sources 配列を持つマッピングである必要があります"] };
-  }
-  const entries: ManifestEntry[] = [];
-  const errors: string[] = [];
-  data["sources"].forEach((item, index) => {
-    if (!isRecord(item)) {
-      errors.push(`sources[${index}] はマッピングである必要があります`);
-      return;
-    }
-    entries.push(item as unknown as ManifestEntry);
-  });
-  return { entries, errors };
-}
-
 export interface BuildOptions {
-  oldManifestText: string | undefined;
   hashOf: (file: string) => string | undefined;
   pdfFiles: string[];
   refreshHashes: boolean;
-  strictOldManifest?: boolean;
 }
 
 export function buildManifest(
   sourcesJson: unknown,
   options: BuildOptions,
-): { text: string; errors: string[] } {
+): { text: string; errors: string[]; sources: ReferenceSource[] } {
   const { sources, errors } = validateSources(sourcesJson);
-  if (errors.length > 0) return { text: "", errors };
+  if (errors.length > 0) return { text: "", errors, sources: [] };
   const unregistered = findUnregisteredPdfs(options.pdfFiles, sources);
   if (unregistered.length > 0) {
-    return { text: "", errors: unregistered.map((file) => `未登録のPDFがあります。一覧へ登録してください: ${file}`) };
-  }
-  const oldHashes = new Map<string, string>();
-  if (options.oldManifestText !== undefined) {
-    const parsed = parseManifest(options.oldManifestText);
-    if (parsed.errors.length > 0) {
-      if (options.strictOldManifest ?? true) return { text: "", errors: parsed.errors };
-      console.warn("既存の一覧を解析できないため、ローカルPDFから作り直します。");
-    } else {
-      for (const entry of parsed.entries) {
-        if (typeof entry.file === "string" && typeof entry.sha256 === "string") {
-          oldHashes.set(entry.file, entry.sha256);
-        }
-      }
-    }
+    return {
+      text: "",
+      errors: unregistered.map((file) => `未登録のPDFがあります。一覧へ登録してください: ${file}`),
+      sources: [],
+    };
   }
   const entries: ManifestEntry[] = [];
   const resolveErrors: string[] = [];
   for (const source of sources) {
     const computed = options.hashOf(source.file);
-    const recorded = oldHashes.get(source.file);
-    if (computed !== undefined) {
-      if (recorded !== undefined && recorded !== computed && !options.refreshHashes) {
-        resolveErrors.push(`${source.file} のハッシュが記録と一致しません。原典の改版の可能性があります`);
-        continue;
-      }
-      entries.push({ ...source, sha256: computed });
-    } else if (recorded !== undefined) {
-      entries.push({ ...source, sha256: recorded });
-    } else {
-      resolveErrors.push(`${source.file} のハッシュを確定できません。PDFを配置するか --refresh-hashes で登録してください`);
+    if (computed !== undefined && computed !== source.sha256 && !options.refreshHashes) {
+      resolveErrors.push(
+        `${source.file} のハッシュが登録値と一致しません。原典の改版の可能性があります。改版を確認した場合は pnpm gen:reference-manifest --refresh-hashes で登録値を更新してください`,
+      );
+      continue;
     }
+    const sha256 = computed !== undefined && options.refreshHashes ? computed : source.sha256;
+    entries.push({ ...source, sha256 });
   }
-  if (resolveErrors.length > 0) return { text: "", errors: resolveErrors };
+  if (resolveErrors.length > 0) return { text: "", errors: resolveErrors, sources: [] };
   const entryErrors = validateManifestEntries(entries);
-  if (entryErrors.length > 0) return { text: "", errors: entryErrors };
-  return { text: renderManifest(entries), errors: [] };
+  if (entryErrors.length > 0) return { text: "", errors: entryErrors, sources: [] };
+  return { text: renderManifest(entries), errors: [], sources: entries };
 }
 
 export function findUnregisteredPdfs(pdfFiles: string[], sources: ReferenceSource[]): string[] {
@@ -212,22 +206,53 @@ export function findUnknownRefs(names: string[], known: Set<string>): string[] {
   return names.filter((name) => !known.has(name)).sort();
 }
 
+function maskInlineCode(line: string): string {
+  let result = "";
+  let i = 0;
+  while (i < line.length) {
+    const open = /^(`+)/.exec(line.slice(i));
+    if (open === null) {
+      result += line[i];
+      i += 1;
+      continue;
+    }
+    const rest = line.slice(i + open[1].length);
+    const close = new RegExp(`\`{${open[1].length},}`).exec(rest);
+    if (close === null) {
+      result += open[1];
+      i += open[1].length;
+      continue;
+    }
+    result += "``";
+    i += open[1].length + close.index + close[0].length;
+  }
+  return result;
+}
+
 export function maskMarkdownCode(markdown: string): string {
   const lines = markdown.split("\n");
   const out: string[] = [];
-  let fenced: string | undefined;
+  let fenced: { char: string; length: number } | undefined;
   for (const line of lines) {
     const fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence !== null) {
-      if (fenced === undefined) {
-        fenced = fence[1][0];
-      } else if (fence[1].startsWith(fenced)) {
-        fenced = undefined;
-      }
+    if (fence !== null && fenced === undefined) {
+      fenced = { char: fence[1][0], length: fence[1].length };
       out.push("");
       continue;
     }
-    out.push(fenced !== undefined ? "" : line.replaceAll(/`[^`\n]*`/g, "``"));
+    if (fence !== null && fence[1][0] === fenced?.char && fence[1].length >= (fenced?.length ?? 0)) {
+      // 閉じフェンスに情報文字列は付けられないため、余分な文字がある行は内容として扱う。
+      if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.test(line)) {
+        fenced = undefined;
+        out.push("");
+        continue;
+      }
+    }
+    if (fenced !== undefined) {
+      out.push("");
+      continue;
+    }
+    out.push(maskInlineCode(line));
   }
   return out.join("\n");
 }
@@ -290,18 +315,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   pdfFiles.sort();
   const oldManifestPath = join(rootDir, MANIFEST_REL);
   const checking = args.includes("--check");
+  const refreshing = args.includes("--refresh-hashes");
   const built = buildManifest(sourcesJson, {
-    oldManifestText: existsSync(oldManifestPath) ? readFileSync(oldManifestPath, "utf8") : undefined,
     hashOf: (file) => sha256Of(rootDir, file),
     pdfFiles,
-    refreshHashes: args.includes("--refresh-hashes"),
-    strictOldManifest: checking,
+    refreshHashes: refreshing,
   });
   if (built.errors.length > 0) {
     for (const error of built.errors) console.error(error);
     process.exit(1);
   }
-  const known = new Set(built.text ? parseManifest(built.text).entries.map((entry) => entry.name) : []);
+  const known = new Set(built.sources.map((entry) => entry.name));
   const unknown: string[] = [];
   for (const ref of collectDocRefs(rootDir)) {
     for (const name of findUnknownRefs(ref.names, known)) {
@@ -312,7 +336,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     tracked = execFileSync("git", ["ls-files", "-z"], { cwd: rootDir, encoding: "utf8" }).split("\0").filter(Boolean);
   } catch {
-    tracked = [];
+    fail("Git管理下ファイルの一覧を取得できません。Gitリポジトリ内で実行してください");
   }
   for (const file of findTrackedPdfs(tracked)) {
     unknown.push(`Git管理下にPDFがあります。PDFはリポジトリに入れず、一覧へ登録してください: ${file}`);
@@ -329,6 +353,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log("根拠資料の一覧に問題はありませんでした。");
   } else {
     writeFileSync(oldManifestPath, built.text);
+    if (refreshing) {
+      writeFileSync(join(rootDir, SOURCES_REL), `${JSON.stringify(built.sources, null, 2)}\n`);
+      console.log(`ハッシュを更新しました: ${SOURCES_REL}`);
+    }
     console.log(`生成しました: ${MANIFEST_REL}`);
   }
 }
