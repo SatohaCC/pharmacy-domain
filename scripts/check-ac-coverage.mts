@@ -1,0 +1,190 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+
+import { maskCode } from "./mask-code.mts";
+
+const acPattern = /\bAC[-_]?(\d{2,})(?![\w-])/gi;
+const exemptionPattern = /^[ \t]*[-*][ \t]+AC対応の免除理由:[ \t]*([^\r\n]+)$/gm;
+
+function numbers(source: string): string[] {
+  return [...source.matchAll(acPattern)].map((match) => Number(match[1]).toString());
+}
+
+function visibleMarkdown(body: string): string {
+  return body.replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}(?=\1)(?:`+|~+)[ \t]*\r?$|(?![\s\S]))/gm, "");
+}
+
+export function issueNumbers(body: string): string[] {
+  const visible = visibleMarkdown(body);
+  return [...new Set([...visible.matchAll(/\bcloses\s+#([1-9]\d*)\b/gi)].map((match) => match[1]!))];
+}
+
+function testMarkers(source: string) {
+  const markers = [];
+  const python = /^\s*(?:async\s+)?def\s+test_/m.test(source);
+  const code = python
+    ? source.replace(/("""|''')[\s\S]*?\1/g, (value) => value.replace(/[^\r\n]/g, " "))
+    : maskCode(source);
+  const declarations = python
+    ? /^\s*(?:async\s+)?def\s+(test_\w+)\(/gm
+    : /(?:^|[^.\w$])(?:test|it)(?:\.(?:only|concurrent|each\([\s\S]*?\)(?=\s*\()))?\s*\(/gm;
+  for (const declaration of code.matchAll(declarations)) {
+    const start = declaration.index + declaration[0].search(python ? /\b(?:async|def)\b/ : /\b(?:test|it)\b/);
+    const previousLine = source.slice(0, Math.max(0, source.lastIndexOf("\n", start))).split("\n").at(-1);
+    const annotation = previousLine?.match(/^\s*(?:\/\/|#)\s+AC coverage(?: #(\d+))?:\s*(.*)$/);
+    const name = python ? declaration[1]?.replaceAll("_", " ")
+      : source.slice(declaration.index + declaration[0].length).match(/^\s*["'`]([^"'`]+)/)?.[1];
+    const labels = [...numbers(annotation?.[2] ?? ""), ...(annotation?.[1] ? [] : numbers(name ?? ""))];
+    if (labels.length) markers.push({ name, labels, issue: annotation?.[1] });
+  }
+  return markers;
+}
+
+export function validateCoverage(
+  issues: ReadonlyMap<string, string>,
+  tests: readonly { source: string; baseline?: string }[],
+  prBody: string,
+): string[] {
+
+  const expected = new Map<string, Set<string>>();
+  const errors: string[] = [];
+  for (const [issue, body] of issues) {
+    const ids = new Set<string>();
+    for (const match of visibleMarkdown(body).matchAll(/^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?(?:\*\*)?AC-(\d{2,})\b(?!-)/gm)) {
+      const id = Number(match[1]).toString();
+      if (ids.has(id)) errors.push(`#${issue} AC-${id.padStart(2, "0")}: Issue 内で重複`);
+      ids.add(id);
+    }
+    if (ids.size) expected.set(issue, ids);
+    for (let id = 1; id <= ids.size; id++) {
+      if (!ids.has(String(id))) errors.push(`#${issue} AC-${String(id).padStart(2, "0")}: Issue 内で欠番`);
+    }
+  }
+  const seen = new Set<string>();
+  for (const { source, baseline } of tests) {
+    const previous = new Set(testMarkers(baseline ?? "").map((marker) => JSON.stringify(marker)));
+    for (const marker of testMarkers(source)) {
+      if (previous.has(JSON.stringify(marker))) continue;
+      const { labels, issue: explicitIssue } = marker;
+      for (const id of labels) {
+        const issue = explicitIssue ?? (expected.size === 1 ? expected.keys().next().value : undefined);
+        if (!issue || !expected.get(issue)?.has(id)) {
+          errors.push(`AC-${id.padStart(2, "0")}: ${issue ? `#${issue} に定義されていません` : "対応 Issue を特定できません"}`);
+          continue;
+        }
+        seen.add(`${issue}:${id}`);
+      }
+    }
+  }
+  const waived = new Set<string>();
+  let waiveAll = false;
+  for (const match of visibleMarkdown(prBody).matchAll(exemptionPattern)) {
+    const reason = match[1]!.trim();
+    const plainReason = reason.replace(/[。.]$/, "").replace(/^[\s`"'「『“‘]+|[\s`"'」』”’]+$/g, "");
+    if (!plainReason || /^(?:TODO|TBD|具体的な理由|未記入|なし|不要|該当なし|<.*>)[。.]?$/i.test(plainReason)) continue;
+    const explicitIssue = reason.match(/^#([1-9]\d*)\b/)?.[1];
+    const ids = numbers(reason);
+    if (!ids.length && !explicitIssue) {
+      if (expected.size <= 1) {
+        waiveAll = true;
+      } else {
+        errors.push("複数 Issue が対象の場合は Issue ごとに免除理由が必要です");
+      }
+      continue;
+    }
+    const issue = explicitIssue ?? (expected.size === 1 ? expected.keys().next().value : undefined);
+    const issueIds = issue ? expected.get(issue) : undefined;
+    if (!ids.length && !issueIds) {
+      errors.push(`#${issue}: 免除対象の Issue に AC がありません`);
+      continue;
+    }
+    for (const id of ids.length ? ids : issueIds ?? []) {
+      if (issue && expected.get(issue)?.has(id)) {
+        waived.add(`${issue}:${id}`);
+      } else {
+        errors.push(`AC-${id.padStart(2, "0")}: 免除対象の Issue または AC を特定できません`);
+      }
+    }
+  }
+  if (!waiveAll) {
+    if (!expected.size) errors.push("AC を持つ Closes 対象 Issue または AC対応の免除理由が必要です");
+    for (const [issue, ids] of expected) {
+      for (const id of ids) {
+        const key = `${issue}:${id}`;
+        if (!seen.has(key) && !waived.has(key)) errors.push(`#${issue} AC-${id.padStart(2, "0")}: 対応テストがありません`);
+      }
+    }
+  }
+  return [...new Set(errors)];
+}
+
+function github(args: string[]): string {
+  return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+}
+
+function gitPaths(args: string[]): string[] {
+  return execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
+}
+
+function check(mode: string): void {
+  let body: string;
+  let repository: string;
+  let head: string | undefined;
+  let base: string;
+  if (mode === "ci" && process.env.GITHUB_EVENT_PATH) {
+    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+    const pr = event.pull_request;
+    body = pr.body ?? "";
+    repository = event.repository.full_name;
+    base = gitPaths(["merge-base", pr.base.sha, pr.head.sha])[0]!.trim();
+    head = pr.head.sha;
+  } else if (mode === "local") {
+    const pr = JSON.parse(github(["pr", "view", "--json", "body,baseRefName"]));
+    body = pr.body ?? "";
+    base = gitPaths(["merge-base", `origin/${pr.baseRefName}`, "HEAD"])[0]!.trim();
+    repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
+  } else {
+    throw new Error("使い方: node scripts/check-ac-coverage.mts ci|local");
+  }
+  const issues = new Map(issueNumbers(body).map((id) => [
+    id, github(["api", `repos/${repository}/issues/${id}`, "--jq", ".body // \"\""]),
+  ]));
+  const changed = gitPaths(["diff", "--name-status", "--find-renames", "--diff-filter=AMR", "-z", base, ...(head ? [head] : [])]);
+  const files = new Map<string, string>();
+  while (changed.length) {
+    const status = changed.shift()!;
+    const oldPath = changed.shift()!;
+    const newPath = status.startsWith("R") ? changed.shift()! : oldPath;
+    files.set(newPath, oldPath);
+  }
+  if (!head) {
+    for (const file of gitPaths(["ls-files", "--others", "--exclude-standard", "-z"])) {
+      files.set(file, file);
+    }
+  }
+  const sources = [...files].filter(([file]) =>
+    /(?:^|\/)(?:test_[^/]+\.py|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?)$/.test(file) && (head || existsSync(file))
+  ).map(([file, oldPath]) => {
+    const before = spawnSync("git", ["show", `${base}:${oldPath}`], { encoding: "utf8" });
+    const source = head
+      ? execFileSync("git", ["show", `${head}:${file}`], { encoding: "utf8" })
+      : readFileSync(file, "utf8");
+    return { source, baseline: before.status === 0 ? before.stdout : undefined };
+  });
+  const errors = validateCoverage(issues, sources, body);
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exitCode = 1;
+  }
+}
+
+if (import.meta.main) {
+  const mode = process.argv[2];
+  try {
+    check(mode ?? "");
+  } catch (error) {
+    console.error(`[AC対応] ${error instanceof Error ? error.message : String(error)}`);
+    if (mode !== "local") process.exitCode = 1;
+  }
+}

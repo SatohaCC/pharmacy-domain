@@ -376,5 +376,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     console.log(`[check:changed] ${step.label}: 成功`);
   }
+  if (!failed) {
+    const coverage = runPnpmScript(root, "check:ac-coverage");
+    console.log(coverage.output.trim());
+    failed = coverage.status !== 0;
+  }
   process.exit(failed ? 1 : 0);
 }
