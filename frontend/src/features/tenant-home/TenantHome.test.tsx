@@ -92,7 +92,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     };
     const fresh = Promise.withResolvers<Response>();
     const requestedLanding = vi.fn();
-    let revisiting = false;
+    let revisiting: boolean = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
@@ -379,7 +379,7 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
 
   it("店舗へのアクセスが再取得で拒否されたら設定フォームを閉じる", async () => {
     const user = userEvent.setup();
-    let denied = false;
+    let denied: boolean = false;
     const deniedDetail = "この店舗にアクセスする権限がありません。";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

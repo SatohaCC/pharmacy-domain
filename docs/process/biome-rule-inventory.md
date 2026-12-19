@@ -65,7 +65,7 @@ Dependabot 等で `@biomejs/biome` の更新 PR が出たら、次の順で進�
 | style/useThrowOnlyError | 1 | 非 Error 正規化テストの目的と相反する |
 | style/useErrorCause | 1 | 既存の cause 連鎖（error.cause ?? error）を劣化させる |
 | suspicious/noEqualsToNull | 8 | nullish チェックの慣用 `== null` は意図的で可読性が高い |
-| suspicious/noUnnecessaryConditions | 8 | 再代入される変数を「常に偽」と誤検知する |
+| suspicious/noUnnecessaryConditions | 8 | 再代入される変数を「常に偽」と誤検知する → Issue #610 で `: boolean` 注釈により解消し採用（下記「types / TanStack Query ドメイン棚卸し」参照） |
 | style/useAtIndex | 2 | `.at()` の `\| undefined` が非空不変条件・既存の型と衝突する |
 | nursery/useCalledWith | 7 | 厳密な引数照合はテストを脆くし、期待値特定コストに見合わない |
 | nursery/useAtomicUpdates | 1 | ref への代入を誤検知する |
@@ -177,3 +177,60 @@ Dependabot 等で `@biomejs/biome` の更新 PR が出たら、次の順で進�
 - nursery/useNullishCoalescing（56 件）: 意味精査のうえ段階導入を検討する。
 - nursery/useTanstackQueryExhaustiveDependencies（14 件）: 誤検知の見極めと段階導入を検討する。
 - nursery/noDisabledAttribute（59 件）: a11y 方針決定後に検討する。
+
+## types / TanStack Query ドメイン棚卸し（Issue #610、Biome 2.6.11）
+
+- 対象: `types` ドメイン 27 ルールと `tanstackQuery` ドメイン 8 ルール（`noTanstackQueryVoidQueryFn` は両ドメインに属するため、重複を除くと 34 ルール）。
+- 計測: `frontend/biome.json` を複製したスクラッチ設定で対象 34 ルールをすべて `warn` にして `biome lint` を実行し、ルール別に集計した（集計後にスクラッチ設定は削除）。ドメイン一括有効化（`types: all` 等）はせず、採用ルールは個別に `error` で明示する。`recommended` は nursery を含まないため、対象の nursery ルールはドメイン指定では有効化できない。
+- 結果: 今回採用 3 件（うち違反ありは `noUnnecessaryConditions` の 8 件のみで、再代入されるテスト用フラグ 6 変数に `: boolean` 注釈を付けて解消。挙動・テスト期待値は不変）、既存採用 4 件、不採用（発火あり）5 件、未発火のため不採用（次回 Biome 更新時に再評価）22 件。
+
+### 採用
+
+| ルール | 件数 | 対応 |
+|---|---|---|
+| nursery/noFloatingPromises | 0 | 今回 `error` で有効化。await 漏れ・未処理 Promise の機械検出 |
+| nursery/noMisusedPromises | 0 | 今回 `error` で有効化。条件式・forEach への async 関数渡しの機械検出 |
+| suspicious/noUnnecessaryConditions | 8 | 今回 `error` で有効化。8 件はすべて再代入されるテスト用フラグ（クロージャ経由で後から `true` になる）を「常に偽」と誤検知したもので、宣言 6 件に `: boolean` 注釈を付けて解消。初回棚卸しの不採用判断を本項で置き換える |
+| nursery/noUnsafeMemberAccess | 0 | 既存採用（初回棚卸しで `error` 化済み） |
+| nursery/noUselessTypeConversion | 0 | 既存採用（同上） |
+| nursery/useExhaustiveSwitchCases | 0 | 既存採用（同上） |
+| suspicious/useArraySortCompare | 0 | 既存採用（同上） |
+
+### 不採用（発火あり）
+
+| ルール | 件数 | 理由 |
+|---|---|---|
+| nursery/noMisleadingReturnType | 25 | 公開型の意図的な拡張と相反する（初回棚卸しの判断を維持） |
+| nursery/useNullishCoalescing | 56 | `||` と `??` の意味差の精査が 56 件に必要（フォローアップ候補を維持） |
+| nursery/useStrictBooleanExpressions | 249 | 修正規模が大きく好みの側面がある（初回棚卸しの判断を維持） |
+| nursery/useTanstackQueryExhaustiveDependencies | 14 | nursery の誤検知リスクと精査コスト（フォローアップ候補を維持） |
+| nursery/useTanstackQueryQueryOptions | 1 | 共有クエリラッパーの設計判断が必要なため別途検討する（初回棚卸しの判断を維持） |
+
+### 不採用（未発火・次回再評価）
+
+下記 22 件はいずれも発火 0 件。現行コードに適用対象がなく、今回の Issue の範囲（上記 3 ルールの個別有効化と棚卸し）を超えて一括採用はしない。未発火候補の扱いは初回棚卸しの運用どおり、次回 Biome 更新時に再評価する。
+
+| ルール | 件数 | 理由 |
+|---|---|---|
+| complexity/useArrayFind | 0 | 未発火。次回更新時に再評価 |
+| nursery/noArrayDelete | 0 | 未発火。次回更新時に再評価 |
+| nursery/noBaseToString | 0 | 未発火。次回更新時に再評価 |
+| nursery/noMeaninglessVoidOperator | 0 | 未発火。次回更新時に再評価 |
+| nursery/noMisusedSpread | 0 | 未発火。次回更新時に再評価 |
+| nursery/noTanstackQueryRestDestructuring | 0 | 未発火。次回更新時に再評価 |
+| nursery/noTanstackQueryUnstableDeps | 0 | 未発火。次回更新時に再評価 |
+| nursery/noTanstackQueryVoidQueryFn | 0 | 未発火。次回更新時に再評価（types / tanstackQuery 両ドメイン所属） |
+| nursery/noUnsafePlusOperands | 0 | 未発火。次回更新時に再評価 |
+| nursery/noUnsafeReturn | 0 | 未発火。次回更新時に再評価 |
+| nursery/noUnsafeUnaryMinus | 0 | 未発火。次回更新時に再評価 |
+| nursery/noUselessDefaultAssignment | 0 | 未発火。次回更新時に再評価 |
+| nursery/noUselessTypeAssertion | 0 | 未発火。次回更新時に再評価 |
+| nursery/useAwaitThenable | 0 | 未発火。次回更新時に再評価 |
+| nursery/useDisposables | 0 | 未発火。次回更新時に再評価 |
+| nursery/useIncludes | 0 | 未発火。次回更新時に再評価 |
+| nursery/useRegexpExec | 0 | 未発火。次回更新時に再評価 |
+| nursery/useStringStartsEndsWith | 0 | 未発火。次回更新時に再評価 |
+| nursery/useTanstackQueryInfiniteQueryPropertyOrder | 0 | 未発火。プロパティ順の好みであり、次回更新時に再評価 |
+| nursery/useTanstackQueryMutationPropertyOrder | 0 | 未発火。プロパティ順の好みであり、次回更新時に再評価 |
+| nursery/useTanstackQueryStableQueryClient | 0 | 未発火。次回更新時に再評価 |
+| style/useConsistentEnumValueType | 0 | 未発火。次回更新時に再評価 |

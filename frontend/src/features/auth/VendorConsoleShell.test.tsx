@@ -323,7 +323,7 @@ describe("VendorConsoleShell", () => {
     const firstLogoutDeferred = Promise.withResolvers<Response>();
     const secondLogoutDeferred = Promise.withResolvers<Response>();
     let logoutAttempt = 0;
-    let sessionRevoked = false;
+    let sessionRevoked: boolean = false;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -414,7 +414,7 @@ describe("VendorConsoleShell", () => {
   it("useScopeAuthGuard('vendor') で重複 /api/auth/me を抑止し、子クエリ 401 失効後も再取得せず 1 回だけ遷移する", async () => {
     const user = userEvent.setup();
     let meCallCount = 0;
-    let failChildWith401 = false;
+    let failChildWith401: boolean = false;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -500,7 +500,7 @@ describe("VendorConsoleShell", () => {
 
   it("直接 authApiRequest・useAppMutation の 401 失効で遷移し、初回 401 後の refresh 500 では誤遷移しない", async () => {
     const user = userEvent.setup();
-    let failWith401 = false;
+    let failWith401: boolean = false;
     let refreshStatus = 401;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

@@ -37,6 +37,8 @@
         "noProcessGlobal": "error"
       },
       "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error",
         "noNestedTemplateLiterals": "error",
         "noPromiseExecutorReturn": "error",
         "noReactObjectTypeAsDefaultProp": "error",
@@ -65,6 +67,7 @@
         "noConsole": "error",
         "noPlaywrightNetworkidle": "error",
         "noShadow": "error",
+        "noUnnecessaryConditions": "error",
         "useArraySortCompare": "error",
         "useStrictMode": "error"
       }
