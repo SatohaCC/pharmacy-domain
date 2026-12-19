@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  decodeCommentsJson,
   extractIssueNumbers,
   hasAnyApproval,
   isAllowedNewTestFile,
@@ -207,4 +208,39 @@ test("AC-05: CI に凍結検査の実行と検証が配線されている", () =
   const ci = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   assert.match(ci, /check-red-freeze\.test\.mts/);
   assert.match(ci, /check-red-freeze\.mts ci/);
+});
+
+test("AC-04: Issue 欄の無い承認記録は対象 Issue の記録として扱う", () => {
+  const comment = {
+    author: "upper-user",
+    body: "Red承認記録\n対象ブランチ: chore/issue-600-red-freeze\nRed SHA: abc123\n承認者: upper-user",
+  };
+  assert.equal(parseApprovalComment(comment)?.issue, undefined);
+  const fallback = parseApprovalComment(comment, 600);
+  assert.equal(fallback?.issue, 600);
+  assert.equal(fallback?.branch, "chore/issue-600-red-freeze");
+  assert.equal(hasAnyApproval([comment], 600), true);
+  assert.equal(
+    selectLatestApproval([comment], 600, "chore/issue-600-red-freeze")?.redSha,
+    "abc123",
+  );
+});
+
+test("AC-04: 承認者欄の無い記録は承認として扱わない", () => {
+  const comment = {
+    author: "upper-user",
+    body: "Red承認記録\nIssue: #600\n対象ブランチ: chore/issue-600-red-freeze\nRed SHA: abc123",
+  };
+  assert.equal(parseApprovalComment(comment, 600), null);
+  assert.equal(hasAnyApproval([comment], 600), false);
+});
+
+test("AC-04: 複数ページの取得結果でも承認記録を解釈できる", () => {
+  const raw =
+    '[[{"body": "Red承認記録\\nIssue: #600\\n対象ブランチ: b\\nRed SHA: abc123\\n承認者: u", "author": "u"}],[{"body": "メモ", "author": "v"}]]';
+  const comments = decodeCommentsJson(raw);
+  assert.equal(comments.length, 2);
+  assert.equal(hasAnyApproval(comments, 600), true);
+  assert.throws(() => decodeCommentsJson('{"body": "x"}'), /解釈できません/);
+  assert.throws(() => decodeCommentsJson("not json"), SyntaxError);
 });

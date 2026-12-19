@@ -151,9 +151,10 @@ function parseField(body: string, names: readonly string[]): string | null {
   return null;
 }
 
-/** Issue コメントから Red 承認記録を取り出す。 */
+/** Issue コメントから Red 承認記録を取り出す。Issue 欄が無い場合は対象 Issue を補う。 */
 export function parseApprovalComment(
   comment: ApprovalComment,
+  defaultIssue?: number,
 ): RedApproval | null {
   const { body, author } = comment;
   if (!body.includes("Red承認記録")) return null;
@@ -161,9 +162,16 @@ export function parseApprovalComment(
   const branch = parseField(body, ["対象ブランチ"]);
   const redSha = parseField(body, ["Red SHA"]);
   const approver = parseField(body, ["承認者"]);
-  if (!issueText || !branch || !redSha || !approver) return null;
-  const issue = Number(issueText.replace(/^#/, "").trim());
-  if (!Number.isInteger(issue) || issue <= 0) return null;
+  if (!branch || !redSha || !approver) return null;
+  let issue: number;
+  if (issueText) {
+    issue = Number(issueText.replace(/^#/, "").trim());
+    if (!Number.isInteger(issue) || issue <= 0) return null;
+  } else if (defaultIssue !== undefined && Number.isInteger(defaultIssue) && defaultIssue > 0) {
+    issue = defaultIssue;
+  } else {
+    return null;
+  }
   if (!redSha.trim() || !branch.trim() || !approver.trim()) return null;
   return {
     issue,
@@ -182,7 +190,7 @@ export function selectLatestApproval(
 ): RedApproval | null {
   let latest: RedApproval | null = null;
   for (const comment of comments) {
-    const approval = parseApprovalComment(comment);
+    const approval = parseApprovalComment(comment, issue);
     if (!approval) continue;
     if (approval.issue !== issue) continue;
     if (approval.branch !== branch) continue;
@@ -227,16 +235,41 @@ export function extractIssueNumbers(body: string): string[] {
   )].map((match) => match[1]!))];
 }
 
+/** Issue コメント取得結果を ApprovalComment 配列に変換する。ページ配列の入れ子も平坦化する。 */
+export function decodeCommentsJson(raw: string): ApprovalComment[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) {
+    throw new Error("承認記録の取得結果を解釈できませんでした");
+  }
+  const entries: unknown[] = [];
+  for (const page of parsed) {
+    if (Array.isArray(page)) entries.push(...page);
+    else entries.push(page);
+  }
+  const comments: ApprovalComment[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) {
+      throw new Error("承認記録の取得結果を解釈できませんでした");
+    }
+    const record = entry as Record<string, unknown>;
+    if (typeof record.body !== "string" || typeof record.author !== "string") {
+      throw new Error("承認記録の取得結果を解釈できませんでした");
+    }
+    comments.push({ body: record.body, author: record.author });
+  }
+  return comments;
+}
+
 function fetchComments(repository: string, issue: string): ApprovalComment[] {
   const raw = github([
     "api",
     `repos/${repository}/issues/${issue}/comments`,
     "--paginate",
+    "--slurp",
     "--jq",
-    "[.[] | {body: (.body // \"\"), author: .user.login}]",
+    "[.[][] | {body: (.body // \"\"), author: .user.login}]",
   ]);
-  const parsed = JSON.parse(raw) as ApprovalComment[];
-  return Array.isArray(parsed) ? parsed : [];
+  return decodeCommentsJson(raw);
 }
 
 /** `git diff --name-status -z` の出力を凍結検査の差分形式に変換する。改名は新旧両方を残す。 */
@@ -275,7 +308,7 @@ function isAncestorCommit(redSha: string, head: string): boolean {
 
 /** 該当 Issue に有効な Red 承認記録が一つでもあるか。 */
 export function hasAnyApproval(comments: readonly ApprovalComment[], issue: number): boolean {
-  return comments.some((comment) => parseApprovalComment(comment)?.issue === issue);
+  return comments.some((comment) => parseApprovalComment(comment, issue)?.issue === issue);
 }
 
 /** Issue 一件分の凍結ゲートを純粋に判定する。取得・祖先判定・差分は呼び出し側で行う。 */
@@ -351,6 +384,6 @@ if (import.meta.main) {
     check(mode);
   } catch (error) {
     console.error(`[Red凍結] ${error instanceof Error ? error.message : String(error)}`);
-    if (mode !== "local") process.exitCode = 1;
+    process.exitCode = 1;
   }
 }

@@ -63,7 +63,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
      - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
-  - **Red の公開と凍結（TDD 分担時）**: 上位が対象テストを実行して意図した失敗を確認し、テスト関連一式をコミットする。対象ブランチ・Red SHA・実行コマンド・テスト名・想定した失敗結果を Issue コメント（Red承認記録）に残してから push し、Green に引き渡す。Red 公開時の push では、記録に対応する意図した失敗だけを許し、構文エラー・収集失敗・想定外のテスト失敗・その他の検査失敗は push を止める。凍結対象の変更が必要になったら上位が差分と再実行を確認し、新しい Red SHA と変更理由を新規コメントで追記してから Green を再開する。再記録後は新しい Red SHA を含む最終 head を push し、`node scripts/check-red-freeze.mts local` と CI で確認する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスの正本は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` とする。
+  - **Red の公開と凍結（TDD 分担時）**: 上位が対象テストを実行して意図した失敗を確認し、テスト関連一式をコミットする。次の全項目を Issue コメント（Red承認記録）に残してから push し、Green に引き渡す。`Issue`（例 `#600`）・対象ブランチ・Red SHA・承認者（投稿者自身の GitHub アカウント）・実行コマンド・テスト名・想定した失敗結果。Red 公開時の push では、記録に対応する意図した失敗だけを許し、構文エラー・収集失敗・想定外のテスト失敗・その他の検査失敗は push を止める。凍結対象の変更が必要になったら上位が差分と再実行を確認し、新しい Red SHA と変更理由を新規コメントで追記してから Green を再開する。再記録後は新しい Red SHA を含む最終 head を push し、`node scripts/check-red-freeze.mts local` と CI で確認する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスの正本は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` とする。
    - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
