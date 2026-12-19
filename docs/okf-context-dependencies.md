@@ -35,7 +35,7 @@
 
 ## 後続の領域追加時の編入手順（AC-03）
 
-1. **`ALLOWED_CONTEXT_DEPENDENCIES` に対象領域のエントリを追加する。** 下流→上流のみ。許可例: `"08-inventory-retail": ["01-organization", "02-reference", "03-patient-coverage", "04-prescription-dispensing", "05-pharmaceutical-care", "07-reimbursement-billing"]`。拒否例: `03` のエントリに `04-prescription-dispensing` を入れると `sources の参照 ...（領域 04-prescription-dispensing）は領域 03-patient-coverage から許可されていません` になる。
+1. **`ALLOWED_CONTEXT_DEPENDENCIES` に対象領域のエントリを追加する。** 下流→上流のみ。許可例: `"08-inventory-retail": ["01-organization", "02-reference", "03-patient-coverage", "04-prescription-dispensing", "05-pharmaceutical-care", "07-reimbursement-billing"]`。拒否例: 03の文書が `sources` で04の文書を参照しているのに03のエントリに `04-prescription-dispensing` がない場合、`sources の参照 docs/pharmacy/04-prescription-dispensing/prescription.md（領域 04-prescription-dispensing）は領域 03-patient-coverage から許可されていません` になる。なお現行の方向検査は方向スコープ文書が起点の場合のみ適用されるため、03文書を起点とする拒否が効くのはスコープ拡張後である。
 2. **移行文書を対象登録（`TARGET_DOCS`）する。** フロントマターの `type`・`status`・`sources` を必須化し、型ごとの規則を守る。
 3. **索引を生成する。** `pnpm gen:docs-index` で `pharmacy/*/index.md` を再生成し、必要に応じて `docs/INDEX.md` の手書き参照を更新する。
 4. **検査する。** `pnpm check:docs` → `pnpm check` の順に通す。
