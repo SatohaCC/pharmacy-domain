@@ -1,6 +1,8 @@
 /** Red 凍結検査。Red SHA と PR head の差分が凍結対象を侵していないか検証する。 */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseRedProbe, type RedProbe, verifyRedResult } from "./verify-red-result.mts";
 
 export interface FreezeChangedFile {
   path: string;
@@ -18,6 +20,7 @@ export interface RedApproval {
   redSha: string;
   approver: string;
   commentAuthor: string;
+  probe?: RedProbe;
 }
 
 /**
@@ -42,6 +45,7 @@ export const FROZEN_PATHS: readonly string[] = [
   "frontend/.storybook/** (Storybook の設定)",
   "scripts/*.test.mts (スクリプトのテスト本体)",
   "scripts/*.mts (テストと共有する検査実装。本体・CI 配線の変更時は再記録)",
+  "scripts/verify-red-pytest.py (Red の失敗を再現する検査)",
   "scripts/tsconfig.json (スクリプトテストの実行設定)",
   ".github/workflows/ci.yml (検査配線。変更時は再記録)",
   "**/__snapshots__/** (スナップショット)",
@@ -62,6 +66,7 @@ const FROZEN_EXACT = new Set([
   "frontend/playwright.config.ts",
   "frontend/playwright.storybook.config.ts",
   "scripts/tsconfig.json",
+  "scripts/verify-red-pytest.py",
 ]);
 
 const SNAPSHOT_SEGMENT = "__snapshots__/";
@@ -200,12 +205,14 @@ export function parseApprovalComment(
     return null;
   }
   if (!redSha.trim() || !branch.trim() || !approver.trim()) return null;
+  const probe = parseRedProbe(parseField(body, ["テスト名"]), parseField(body, ["想定した失敗結果"]));
   return {
     issue,
     branch: branch.trim(),
     redSha: redSha.trim(),
     approver: approver.trim(),
     commentAuthor: author,
+    ...(probe ? { probe } : {}),
   };
 }
 
@@ -244,7 +251,7 @@ export function validateApproval(
   return { ok: errors.length === 0, errors };
 }
 
-function github(args: string[]): string {
+export function github(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
 }
 
@@ -253,17 +260,23 @@ function gitShow(args: string[]): string {
 }
 
 /** PR 本文から対象 Issue 番号を取り出す。GitHub のクローズキーワードに対応する。 */
-export function extractIssueNumbers(body: string): string[] {
-  const visible = body
+function visibleMarkdown(body: string): string {
+  return body
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "")
     .replace(/`[^`\n]*`/g, "");
+}
+
+export function extractIssueNumbers(body: string, repository?: string): string[] {
+  const visible = visibleMarkdown(body);
   const ids: string[] = [];
   const keywordLists =
     /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+((?:[\w.-]+\/[\w.-]+)?#\d+(?:\s*,\s*(?:[\w.-]+\/[\w.-]+)?#\d+)*)/gi;
   for (const match of visible.matchAll(keywordLists)) {
-    for (const number of match[1]!.matchAll(/#([1-9]\d*)\b/g)) {
-      ids.push(number[1]!);
+    for (const reference of match[1]!.matchAll(/(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g)) {
+      if (!repository || !reference[1] || reference[1].toLowerCase() === repository.toLowerCase()) {
+        ids.push(reference[2]!);
+      }
     }
   }
   return [...new Set(ids)];
@@ -312,6 +325,41 @@ function fetchComments(repository: string, issue: string): ApprovalComment[] {
   return decodeCommentsJson(raw);
 }
 
+/** 試行の承認主体は Issue の起票者とする。 */
+export function loadPilotApproval(repository: string, issue: string, branch: string): RedApproval & { initialRedSha: string } {
+  const approver = github(["api", `repos/${repository}/issues/${issue}`, "--jq", ".user.login"]).trim();
+  return selectPilotApproval(fetchComments(repository, issue), approver, issue, branch);
+}
+
+export function selectPilotApproval(
+  comments: readonly ApprovalComment[], approver: string, issue: string, branch: string,
+): RedApproval & { initialRedSha: string } {
+  const authored = comments.filter((comment) => comment.author === approver);
+  const records = authored.map((comment) => parseApprovalComment(comment, Number(issue)))
+    .filter((record) => record !== null)
+    .filter((record) => record.issue === Number(issue) && record.branch === branch);
+  const valid = (record: RedApproval) => record.approver === approver && !!record.probe && /^[a-f0-9]{40}$/.test(record.redSha);
+  const initial = records.find(valid);
+  const approval = records.at(-1);
+  if (!initial || !approval || !valid(approval)) {
+    throw new Error(`#${issue} 起票者による対象ブランチの Red 承認記録がありません`);
+  }
+  if (initial.probe?.nodeid !== approval.probe?.nodeid) {
+    throw new Error(`#${issue} 再承認するテストは初回 Red と同じテスト ID が必要です`);
+  }
+  return { ...approval, initialRedSha: initial.redSha };
+}
+
+export function pilotIssueNumber(body: string, repository: string): string | undefined {
+  const markers = [...visibleMarkdown(body).matchAll(/^Red-freeze: #([1-9]\d*)[ \t]*\r?$/gm)];
+  if (markers.length === 0) return undefined;
+  const issue = markers[0]?.[1];
+  if (markers.length !== 1 || !issue || !extractIssueNumbers(body, repository).includes(issue)) {
+    throw new Error("試行対象には単一の Red-freeze と対応する Closes の Issue を指定してください");
+  }
+  return issue;
+}
+
 /** `git diff --name-status -z` の出力を凍結検査の差分形式に変換する。改名は新旧両方を残す。 */
 export function parseNameStatus(parts: readonly string[]): FreezeChangedFile[] {
   const changed: FreezeChangedFile[] = [];
@@ -344,6 +392,16 @@ function collectChanged(base: string, head: string): FreezeChangedFile[] {
 function isAncestorCommit(redSha: string, head: string): boolean {
   const result = spawnSync("git", ["merge-base", "--is-ancestor", "--", redSha, head], { encoding: "utf8" });
   return result.status === 0;
+}
+
+/** 再承認は初回 Red の実装を保持したコミットに限る。 */
+export function verifyRedBaseline(initial: string, current: string): void {
+  if (!/^[a-f0-9]{40}$/.test(initial) || !/^[a-f0-9]{40}$/.test(current) || !isAncestorCommit(initial, current)) {
+    throw new Error("再承認する Red は初回 Red の履歴を含む必要があります");
+  }
+  if (collectChanged(initial, current).some(({ path }) => !isFrozenPath(path))) {
+    throw new Error("再承認する Red に初回 Red からの実装変更が含まれています");
+  }
 }
 
 /** 該当 Issue に有効な Red 承認記録が一つでもあるか。 */
@@ -395,6 +453,7 @@ function check(mode: string): void {
   let repository: string;
   let head: string;
   let branch: string;
+  let baseBranch: string;
   if (mode === "ci" && process.env.GITHUB_EVENT_PATH) {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
     const pr = event.pull_request;
@@ -402,36 +461,29 @@ function check(mode: string): void {
     repository = event.repository.full_name;
     head = pr.head.sha;
     branch = pr.head.ref;
+    baseBranch = pr.base.ref;
   } else if (mode === "local") {
     const pr = JSON.parse(github(["pr", "view", "--json", "body,headRefName,headRefOid,baseRefName"]));
     body = pr.body ?? "";
     branch = pr.headRefName;
     head = pr.headRefOid;
+    baseBranch = pr.baseRefName;
     repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
   } else {
     throw new Error("使い方: node scripts/check-red-freeze.mts ci|local");
   }
-  const errors: string[] = [];
-  for (const issue of extractIssueNumbers(body)) {
-    let comments: ApprovalComment[];
-    try {
-      comments = fetchComments(repository, issue);
-    } catch {
-      errors.push(`#${issue} 承認記録を取得できませんでした`);
-      continue;
-    }
-    const approval = selectLatestApproval(comments, Number(issue), branch);
-    if (!approval && !hasApprovalMarker(comments)) continue;
-    const ancestor = approval ? isAncestorCommit(approval.redSha, head) : false;
-    const changed = approval && ancestor ? collectChanged(approval.redSha, head) : [];
-    for (const error of resolveIssueGate(Number(issue), comments, branch, head, ancestor, changed)) {
-      errors.push(error);
-    }
-  }
-  if (errors.length) {
-    console.error(errors.join("\n"));
-    process.exitCode = 1;
-  }
+  const issue = pilotIssueNumber(body, repository);
+  if (!issue) return;
+  if (baseBranch !== "main") throw new Error("Red 凍結の試行対象は main 向け PR です");
+  const approval = loadPilotApproval(repository, issue, branch);
+  const validation = validateApproval(approval, head, isAncestorCommit(approval.redSha, head));
+  if (!validation.ok) throw new Error(`#${issue} ${validation.errors.join("\n")}`);
+  if (!approval.probe) throw new Error(`#${issue} pytest のテスト ID と想定した AssertionError の記録が必要です`);
+  const freeze = validateFreezeDiff(collectChanged(approval.redSha, head), approval.redSha);
+  if (!freeze.ok) throw new Error(`#${issue} ${freeze.errors.join("\n")}`);
+  verifyRedBaseline(approval.initialRedSha, approval.redSha);
+  verifyRedResult(resolve(import.meta.dirname, ".."), approval.redSha, approval.probe, "case");
+  console.log(`#${issue} 承認済み Red の失敗を再現し、凍結対象の差分を確認しました`);
 }
 
 if (import.meta.main) {

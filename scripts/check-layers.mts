@@ -299,9 +299,10 @@ export interface CommandResult {
 }
 
 /** コマンドを同期実行し、標準出力と標準エラーを合わせて返す。 */
-export function runCaptured(command: string, args: readonly string[], cwd: string): CommandResult {
+export function runCaptured(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): CommandResult {
   const result = spawnSync(command, [...args], {
     cwd,
+    env,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });

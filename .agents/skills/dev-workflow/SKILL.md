@@ -63,19 +63,20 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
      - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
-  - **Red の公開と凍結（TDD 分担時）**: 上位が対象テストを実行して意図した失敗を確認し、テスト関連一式を `test(red): ...` の件名でコミットする。次の形式のまま Issue コメント（Red承認記録）に残してから push し、Green に引き渡す。`Issue`・対象ブランチ・Red SHA・承認者（投稿者自身の GitHub アカウント）・実行コマンド・テスト名・想定した失敗結果の7項目。
+  - **Red の公開と凍結（pytest の試行）**: 上位が対象テストを実行して意図した失敗を確認し、`backend/tests/` の変更を件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。Issue の起票者が次の形式で記録してから、`origin` の対象ブランチ一つに push し、Green に引き渡す。
     ```text
     Red承認記録
     Issue: #<番号>
     対象ブランチ: <ブランチ名>
     Red SHA: <コミットSHA>
-    承認者: <投稿者自身の GitHub アカウント>
-    実行コマンド: <実行したテストコマンド>
-    テスト名: <失敗したテスト名>
-    想定した失敗結果: <想定どおりの失敗内容>
+    承認者: <Issue の起票者の GitHub アカウント>
+    実行コマンド: pnpm -C backend exec python -B -m pytest tests/unit/test_example.py::test_example -n 0
+    テスト名: tests/unit/test_example.py::test_example
+    想定した失敗結果: AssertionError: <アサーション例外メッセージに含まれる文字列>
     ```
-    Red push（全件名が `test(red):` で差分が凍結対象の追加・変更のみ）の pre-push は型検査のみを行い、意図したテスト失敗を通す。型エラーや非テスト差分がある場合は通常検証に戻り push を止める。Red 公開時の push では、記録に対応する意図した失敗だけを許し、構文エラー・収集失敗・想定外のテスト失敗・その他の検査失敗は push を止める。凍結対象の変更が必要になったら上位が差分と再実行を確認し、新しい Red SHA と変更理由を新規コメントで追記してから Green を再開する。再記録後は新しい Red SHA を含む最終 head を push し、`node scripts/check-red-freeze.mts local` と CI で確認する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスの正本は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` とする。
-   - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
+    pre-push は型検査と push 対象 SHA の backend テストを実行し、承認されたテストのアサーション失敗が一件だけあることを確認する。構文エラー・収集失敗・想定外のテスト失敗・想定したケースが成功した場合は push を止める。他のランナーは通常検証を適用する。試行 PR の本文に `Red-freeze: #<番号>` と `Closes #<番号>` を置く。凍結対象の変更が必要になったら上位が差分を確認し、実装前の状態で修正版テストが意図どおり失敗することを確認してから、新しい Red SHA と変更理由を Issue の新規コメントに記録する。最終 head の CI では、凍結対象の差分を検査し、新しい Red SHA のテストを再実行する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスは `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。
+    Red の公開前に push 対象 SHA をチェックアウトし、作業ツリーをクリーンにする。再承認では初回と同じテスト ID を使い、初回 Red の履歴にテスト関連の変更を加えたコミットを作る。再承認 SHA は Green の最終 head に取り込む。
+    - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
    - 着手前に選んだケースと確認操作を「作業に合わせた検証」および [検証手順](references/verification.md) に沿って実行する。検証経路やケースを変更したときは、受入条件への対応と理由を記録する。

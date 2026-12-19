@@ -12,11 +12,45 @@ import {
   isTestOnlyChange,
   parseApprovalComment,
   parseNameStatus,
+  pilotIssueNumber,
   resolveIssueGate,
   selectLatestApproval,
+  selectPilotApproval,
   validateApproval,
   validateFreezeDiff,
 } from "./check-red-freeze.mts";
+
+test("AC-04: 試行は明示した Issue だけに適用し、紐付け不足を拒否する", () => {
+  const repository = "org/project";
+  assert.equal(pilotIssueNumber("Closes #600", repository), undefined);
+  assert.equal(pilotIssueNumber("Red-freeze: #600\nCloses #600", repository), "600");
+  assert.equal(pilotIssueNumber("Red-freeze: #600\nCloses Org/Project#600", repository), "600");
+  assert.equal(pilotIssueNumber("```\nRed-freeze: #600\n```\nCloses #600", repository), undefined);
+  assert.throws(() => pilotIssueNumber("Red-freeze: #600\nCloses #606", repository), /対応する Closes/);
+  assert.throws(() => pilotIssueNumber("Red-freeze: #600\nCloses other/project#600", repository), /対応する Closes/);
+});
+
+test("AC-04: 初回の書式訂正を受理し、再承認で別のケースへの置換を拒否する", () => {
+  const makeRecord = (redSha: string, nodeid: string) => ({
+    author: "upper",
+    body: `Red承認記録\nIssue: #600\n対象ブランチ: trial\nRed SHA: ${redSha}\n承認者: upper` +
+      `\nテスト名: ${nodeid}\n想定した失敗結果: AssertionError: missing marker`,
+  });
+  const nodeid = "tests/test_probe.py::test_probe";
+  const initial = "a".repeat(40);
+  const records = [makeRecord("old", "test_probe"), makeRecord(initial, nodeid)];
+  assert.equal(selectPilotApproval(records, "upper", "600", "trial").initialRedSha, initial);
+  assert.throws(
+    () => selectPilotApproval([...records, makeRecord("b".repeat(40), "tests/test_probe.py::test_other")], "upper", "600", "trial"),
+    /同じテスト ID/,
+  );
+});
+
+test("AC-04: 承認の宣言だけではアサーション失敗の証跡を得られない", () => {
+  const body = "Red承認記録\nIssue: #600\n対象ブランチ: trial\nRed SHA: abc123\n承認者: upper" +
+    "\nテスト名: tests/unit/test_probe.py::test_probe\n想定した失敗結果: 再承認しました";
+  assert.equal(parseApprovalComment({ body, author: "upper" })?.probe, undefined);
+});
 
 test("AC-02: テスト本体の変更を凍結違反として検出する", () => {
   assert.equal(isFrozenPath("backend/tests/unit/test_example.py"), true);

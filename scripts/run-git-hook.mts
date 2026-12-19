@@ -26,7 +26,8 @@ import {
   summarizeStepOutput,
   type LayerStep,
 } from "./check-layers.mts";
-import { isTestOnlyChange, parseNameStatus, type FreezeChangedFile } from "./check-red-freeze.mts";
+import { github, isTestOnlyChange, loadPilotApproval, parseNameStatus, type FreezeChangedFile, verifyRedBaseline } from "./check-red-freeze.mts";
+import { verifyRedResult } from "./verify-red-result.mts";
 
 import { stagedReview } from "./implementation-review.mts";
 
@@ -388,7 +389,7 @@ export function getPushedSubjects(
   return subjects;
 }
 
-/** Red push か。全コミットが Red 件名で差分がテスト関連のみの場合に型検査だけ行う。 */
+/** Red 公開の候補か。承認と実際の失敗は push の処理で検証する。 */
 export function isRedPush(
   subjects: readonly string[] | null,
   changedFiles: readonly string[] | null,
@@ -475,18 +476,28 @@ export function getPrePushFreezeStatuses(
   return null;
 }
 
-function selectPrePushStepsForPush(stdinText: string, changedFiles: string[] | null): LayerStep[] {
-  const subjects = getPushedSubjects(stdinText);
-  const statuses = getPrePushFreezeStatuses(stdinText);
-  if (isRedPush(subjects, changedFiles, statuses)) {
-    return selectRedPushSteps();
-  }
-  return selectPrePushSteps(changedFiles);
+export function redPushTarget(stdinText: string): { branch: string; sha: string } | null {
+  const refs = stdinText.trim().split(/\r?\n/);
+  if (refs.length !== 1) return null;
+  const [, sha, remoteRef] = refs[0]?.trim().split(/\s+/) ?? [];
+  if (!sha || !/^[a-f0-9]{40}$/.test(sha) || /^0+$/.test(sha) || !remoteRef?.startsWith("refs/heads/")) return null;
+  return { branch: remoteRef.slice("refs/heads/".length), sha };
 }
 
-function executePrePush(stdinText: string): boolean {
+function executePrePush(stdinText: string, remote: string | undefined): boolean {
   const changedFiles = getPrePushChangedFiles(stdinText);
-  const steps = selectPrePushStepsForPush(stdinText, changedFiles);
+  const statuses = getPrePushFreezeStatuses(stdinText);
+  const target = redPushTarget(stdinText);
+  const red = remote === "origin" && target && statuses !== null && statuses.every(({ path }) => path.startsWith("backend/tests/")) &&
+    isRedPush(getPushedSubjects(stdinText), changedFiles, statuses);
+  if (red) {
+    const current = runCaptured("git", ["rev-parse", "HEAD"], root);
+    const status = runCaptured("git", ["status", "--porcelain", "--untracked-files=normal"], root);
+    if (current.status !== 0 || current.output.trim() !== target.sha || status.status !== 0 || status.output.trim()) {
+      throw new Error("Red は push 対象 SHA をチェックアウトし、作業ツリーをクリーンにして公開してください");
+    }
+  }
+  const steps = red ? selectRedPushSteps() : selectPrePushSteps(changedFiles);
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
@@ -499,6 +510,20 @@ function executePrePush(stdinText: string): boolean {
     if (result.status !== 0) {
       return false;
     }
+  }
+  if (red) {
+    const issue = runCaptured("git", ["log", "-1", "--format=%(trailers:key=Red-Issue,valueonly)", target.sha], root).output.trim();
+    if (!/^[1-9]\d*$/.test(issue)) throw new Error("Red 公開コミットには Red-Issue トレーラーが必要です");
+    const repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
+    const approval = loadPilotApproval(repository, issue, target.branch);
+    if (approval.redSha !== target.sha || !approval.probe) {
+      throw new Error("push 対象 SHA と pytest の失敗証跡が Red 承認記録と一致しません");
+    }
+    const testPath = `backend/${approval.probe.nodeid.split("::")[0]}`;
+    if (!statuses.some(({ path }) => path === testPath)) throw new Error("承認されたテストが push の差分にありません");
+    verifyRedBaseline(approval.initialRedSha, target.sha);
+    verifyRedResult(root, target.sha, approval.probe, "suite");
+    console.log("[pre-push] 承認された Red の失敗を確認しました");
   }
   return true;
 }
@@ -579,7 +604,7 @@ export function main(argv: readonly string[]): number {
   }
 
   if (event === "pre-push") {
-    return executePrePush(prePushStdinText ?? "") ? 0 : 1;
+    return executePrePush(prePushStdinText ?? "", args[0]) ? 0 : 1;
   }
   if (event === "commit-msg") {
     return executeCommitMessage(args);
