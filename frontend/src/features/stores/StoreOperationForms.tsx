@@ -74,6 +74,7 @@ function telephoneError(raw: string | undefined, label: string): string | undefi
   if (!groups.test(domestic)) {
     return `${label}のハイフンの位置を確認してください。`;
   }
+  return undefined;
 }
 
 function toRows(intervals: Interval[] = []): IntervalRow[] {
@@ -91,6 +92,7 @@ function validEnd(end: string): boolean {
 function startTimeError(start: string): string | undefined {
   if (!start) return "開始時刻を入力してください。";
   if (!timePattern.test(start)) return "開始時刻は 00:00〜23:59 で入力してください。";
+  return undefined;
 }
 
 function endTimeError({ start, end }: Interval): string | undefined {
@@ -99,6 +101,7 @@ function endTimeError({ start, end }: Interval): string | undefined {
   if (timePattern.test(start) && start >= end) {
     return "終了時刻は開始時刻より後にしてください。";
   }
+  return undefined;
 }
 
 function intervalsOverlap(intervals: IntervalRow[]): boolean {
