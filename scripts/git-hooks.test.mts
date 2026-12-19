@@ -507,7 +507,7 @@ test("AC-01: 別サブツリーの __init__.py もスナップショットへ補
   }
 });
 
-test("AC-02: ステージ済みマーカーを優先し対象外では何もしない", () => {
+test("AC-02: 別サブツリーでもステージ済みを優先し対象外では何もしない", () => {
   const source = mkdtempSync(path.join(os.tmpdir(), "hook-source-"));
   const snapshot = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
   try {
