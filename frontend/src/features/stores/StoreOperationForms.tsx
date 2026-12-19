@@ -51,12 +51,12 @@ type ScheduleDraft = {
 };
 type Acknowledged<T> = { previousRevision: string | undefined; data: T };
 
-function telephoneError(value: string | undefined, label: string): string | undefined {
-  if (!value) return undefined;
-  if (!telephonePattern.test(value)) {
+function telephoneError(raw: string | undefined, label: string): string | undefined {
+  if (!raw) return undefined;
+  if (!telephonePattern.test(raw)) {
     return `${label}をハイフンで区切って入力してください。`;
   }
-  const domestic = value.replace(/^\+81-/, "0");
+  const domestic = raw.replace(/^\+81-/, "0");
   const digits = domestic.replaceAll("-", "");
   const expectedLength = /^0[5-9]0/.test(digits) ? 11 : 10;
   if (digits.length !== expectedLength) {
@@ -523,7 +523,7 @@ export function StorePostingForm({ operations, pending, onSave }: OperationForms
       }}
     >
       {postingTopics.map((topic) => {
-        const current = existing.find((value) => value.topic === topic);
+        const current = existing.find((entry) => entry.topic === topic);
         return (
           <fieldset key={topic} {...stylex.props(s.fields, s.row)}>
             <legend>{topics[topic]}</legend>

@@ -14,7 +14,7 @@ import type { IssueTerminalCertificatePayload, RenewTerminalCertificatePayload }
 import type { TerminalCertificate } from "./schemas";
 import { terminalCertificatesWorkspaceStyles as s } from "./TerminalCertificatesWorkspace.styles";
 
-const FINGERPRINT_PATTERN = /^[0-9a-fA-F]{64}$/;
+const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/i;
 
 export interface TerminalCertificatesWorkspaceProps {
   certificates: readonly TerminalCertificate[];

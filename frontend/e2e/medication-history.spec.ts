@@ -370,7 +370,7 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     expect(handover.receiving_event_id).not.toBe(firstEvent);
 
     const unrelated = await request.post(
-      `/api/tenant/medication-history/stores/unknown-store/event-links`,
+      "/api/tenant/medication-history/stores/unknown-store/event-links",
       {
         headers: CSRF_HEADERS,
         data: {
@@ -406,9 +406,9 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
     await page.goto("/tenant/medication-history");
-    await page.waitForLoadState("networkidle");
     const storeInput = page.getByRole("textbox", { name: "店舗ID" });
     const patientInput = page.getByRole("textbox", { name: "患者ID" });
+    await expect(storeInput).toBeVisible({ timeout: 15_000 });
     await storeInput.fill(storeA);
     await patientInput.fill(patientId);
     await expect(storeInput).toHaveValue(storeA);

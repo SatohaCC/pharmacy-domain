@@ -134,11 +134,9 @@ export function UserManagingPharmacistSection({
       } catch (error) {
         if (signal?.aborted) return;
         const msg =
-          error instanceof ApiError
+          error instanceof ApiError || (error instanceof Error && error.message)
             ? error.message
-            : error instanceof Error && error.message
-              ? error.message
-              : "要件評価の取得に失敗しました。";
+            : "要件評価の取得に失敗しました。";
         setAssessmentError(msg);
       } finally {
         if (!signal?.aborted) {

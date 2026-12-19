@@ -18,10 +18,12 @@ export interface WorkShellProps {
   children: ReactNode;
 }
 
+const EMPTY_ROLE_BADGES: readonly WorkShellBadge[] = [];
+
 /** 業務画面（店舗選択・薬歴TOP）用のスリムヘッダーシェル。サイドメニューは置かず作業領域を最大化する。 */
 export function WorkShell({
   title,
-  roleBadges = [],
+  roleBadges = EMPTY_ROLE_BADGES,
   headerActions,
   asMain = true,
   children,

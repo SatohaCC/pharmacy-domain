@@ -196,6 +196,9 @@ export interface CorporationFormPageProps {
   backHref?: string;
 }
 
+const EMPTY_CORPORATIONS: readonly Corporation[] = [];
+const EMPTY_HISTORY_RECORDS: readonly CorporationHistoryRecord[] = [];
+
 /** 企業の登録・基本情報編集・利用状態管理・履歴管理を共通で扱う画面。 */
 export function CorporationFormPage({
   mode,
@@ -211,8 +214,8 @@ export function CorporationFormPage({
   isChangingUsageStatus = false,
   usageStatusErrorMessage = null,
   onChangeUsageStatus,
-  activeCorporations = [],
-  historyRecords = [],
+  activeCorporations = EMPTY_CORPORATIONS,
+  historyRecords = EMPTY_HISTORY_RECORDS,
   isLoadingHistory = false,
   historyErrorMessage = null,
   snapshotParams = null,

@@ -26,7 +26,7 @@ export interface VendorConsoleHeaderProps {
  * ベンダーコンソール専用の常駐ヘッダー。
  * ページ固有タイトル・pathname・children を受け取らず memo 化することで、画面遷移や他画面操作時に再レンダリングさせない。
  */
-export const VendorConsoleHeader = memo(function VendorConsoleHeader({
+export const VendorConsoleHeader = memo(function VendorConsoleHeaderView({
   userDisplayName,
   userSubLabel,
   roleBadges,

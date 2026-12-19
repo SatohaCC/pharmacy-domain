@@ -29,13 +29,15 @@ export interface TenantManagementShellProps {
   children: ReactNode;
 }
 
+const EMPTY_BREADCRUMBS: readonly ManagementShellBreadcrumb[] = [];
+
 /** 法人・店舗管理コンソール共通の管理シェル（左サイドメニュー＋パンくず＋業務画面切替）。 */
 export function TenantManagementShell({
   title,
   user,
   adminTier,
   activeSection,
-  breadcrumbs = [],
+  breadcrumbs = EMPTY_BREADCRUMBS,
   showWorkSwitch = true,
   isLoggingOut,
   onLogout,

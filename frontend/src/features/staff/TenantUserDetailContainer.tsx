@@ -73,7 +73,7 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const storesQuery = useAppQuery({
     queryKey: ["staff", "appointment-stores", user?.tenant_id ?? ""],
     queryFn: ({ signal }) => fetchAppointmentStores(signal),
-    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    enabled: isCorpLevel && !isLoggingOut,
     retry: false,
   });
 
@@ -120,14 +120,14 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const securityOfficerQuery = useAppQuery({
     queryKey: ["staff", "security-officer", user?.tenant_id ?? ""],
     queryFn: ({ signal }) => fetchSecurityOfficer(signal),
-    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    enabled: isCorpLevel && !isLoggingOut,
     retry: false,
   });
 
   const jobTitlesQuery = useAppQuery({
     queryKey: ["auth", "access", "job-titles", user?.tenant_id ?? ""],
     queryFn: ({ signal }) => fetchJobTitles(signal),
-    enabled: Boolean(isCorpLevel && !isLoggingOut),
+    enabled: isCorpLevel && !isLoggingOut,
     retry: false,
   });
 

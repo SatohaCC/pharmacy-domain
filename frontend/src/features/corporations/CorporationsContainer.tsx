@@ -29,7 +29,7 @@ export function CorporationsContainer() {
   const isVendorUser = isManagedSession
     ? true
     : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
-  const corporationsQuery = useCorporations(filter, Boolean(isVendorUser));
+  const corporationsQuery = useCorporations(filter, isVendorUser);
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");
   });

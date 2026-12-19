@@ -492,10 +492,10 @@ export function TenantAuditContainer() {
         )}
         {sessionsQuery.data && sessionsQuery.data.length > 0 && (
           <ul {...stylex.props(s.list)}>
-            {sessionsQuery.data.map((session) => (
-              <li key={session.id} {...stylex.props(s.card)}>
+            {sessionsQuery.data.map((row) => (
+              <li key={row.id} {...stylex.props(s.card)}>
                 <DelegatedSupportSessionCard
-                  session={session}
+                  session={row}
                   canManage={landing?.admin_tier === "corporation_admin"}
                   onChanged={async () => {
                     await sessionsQuery.refetch();

@@ -65,9 +65,9 @@ test("法人の初回管理者を発行し、同じ法人への再発行を拒�
     await page.getByRole("tab", { name: "この店舗のユーザー" }).click();
     await expect(page.getByRole("heading", { name: "初回法人管理者の発行" })).toBeVisible();
     const issued = page.waitForResponse(
-      (response) =>
-        response.url().endsWith(`/api/vendor/corporations/${operatorId}/initial-admin`) &&
-        response.request().method() === "POST",
+      (candidate) =>
+        candidate.url().endsWith(`/api/vendor/corporations/${operatorId}/initial-admin`) &&
+        candidate.request().method() === "POST",
     );
     await fillInitialAdmin(loginId);
     await page.getByRole("button", { name: "初回法人管理者を発行" }).click();

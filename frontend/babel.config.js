@@ -1,3 +1,4 @@
+const process = require("node:process");
 const { createStylexBabelPluginOptions } = require("./config/stylexBabelOptions.cjs");
 
 module.exports = {

@@ -36,8 +36,8 @@ export function CorporateRelationsContainer() {
   const isVendorUser = isManagedSession
     ? true
     : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
-  const corporationsQuery = useCorporations({}, Boolean(isVendorUser));
-  const relationsQuery = useCorporateRelations(filter, Boolean(isVendorUser));
+  const corporationsQuery = useCorporations({}, isVendorUser);
+  const relationsQuery = useCorporateRelations(filter, isVendorUser);
   const historyQuery = useCorporateRelationHistory(
     selectedHistoryRelationId ?? "",
     Boolean(isVendorUser && selectedHistoryRelationId),

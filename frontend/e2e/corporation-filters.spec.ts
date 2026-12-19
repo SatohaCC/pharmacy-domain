@@ -78,9 +78,9 @@ test("存続状態の初回変更で一覧の再取得中も画面のスクロ�
     await filteredRequest.promise;
     await page.evaluate(
       () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
     );
     await expect(page.getByRole("status")).toHaveText("企業一覧を更新中…");
     expect(await scroll()).toBe(before);

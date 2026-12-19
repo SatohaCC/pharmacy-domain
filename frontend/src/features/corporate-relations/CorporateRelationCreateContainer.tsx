@@ -27,7 +27,7 @@ export function CorporateRelationCreateContainer() {
   const isVendorUser = isManagedSession
     ? true
     : resolvedUser?.affiliation_type === "vendor" && !requiresPasswordChange;
-  const corporationsQuery = useCorporations({}, Boolean(isVendorUser));
+  const corporationsQuery = useCorporations({}, isVendorUser);
   const registerMutation = useRegisterCorporateRelation();
   const logoutMutation = useAuthLogout(() => {
     router.replace("/vendor/login");

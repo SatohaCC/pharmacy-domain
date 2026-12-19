@@ -5,7 +5,7 @@ import { Button as UiButton } from "@ui-sdk/react/button";
 import type { ComponentProps } from "react";
 import { type ButtonSize, type ButtonVariant, getButtonStyles } from "../internal/buttonStyles";
 
-export type { ButtonSize, ButtonVariant };
+export type { ButtonSize, ButtonVariant } from "../internal/buttonStyles";
 
 export interface ButtonProps
   extends Omit<ComponentProps<typeof UiButton>, "className" | "style" | "render"> {

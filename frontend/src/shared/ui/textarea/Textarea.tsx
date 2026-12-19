@@ -56,7 +56,7 @@ function TextareaControlBox({
   const field = useFieldControl({ id });
   const fieldAttrs = field?.props({ id }) as Record<string, unknown> | undefined;
   const resolvedInvalid =
-    isInvalid === false ? false : Boolean(isInvalid || fieldAttrs?.["data-invalid"] !== undefined);
+    isInvalid === false ? false : isInvalid || fieldAttrs?.["data-invalid"] !== undefined;
   const resolvedDisabled = Boolean(
     disabled || field?.disabled || fieldAttrs?.["data-disabled"] !== undefined,
   );

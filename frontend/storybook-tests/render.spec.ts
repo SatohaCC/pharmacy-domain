@@ -46,7 +46,9 @@ test("すべてのストーリーを描画でき、StyleXのスタイルが適�
   const stories = Object.values(index.entries).filter((entry) => entry.type === "story");
   expect(stories.length).toBeGreaterThan(0);
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
 
   for (const story of stories) {
     await test.step(story.id, async () => {

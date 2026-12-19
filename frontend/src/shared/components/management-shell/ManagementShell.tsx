@@ -59,17 +59,20 @@ function defaultRenderLink({
   );
 }
 
+const EMPTY_ROLE_BADGES: readonly ManagementShellBadge[] = [];
+const EMPTY_BREADCRUMBS: readonly ManagementShellBreadcrumb[] = [];
+
 /** 管理コンソール共通シェル（上部ヘッダー＋折りたたみ可能左サイドメニュー＋メイン上部パンくず）。 */
 export function ManagementShell({
   title,
   scopeLabel,
   userDisplayName,
   userSubLabel,
-  roleBadges = [],
+  roleBadges = EMPTY_ROLE_BADGES,
   headerActions,
   navLabel,
   navItems,
-  breadcrumbs = [],
+  breadcrumbs = EMPTY_BREADCRUMBS,
   defaultCollapsed = false,
   asMain = false,
   renderLink = defaultRenderLink,

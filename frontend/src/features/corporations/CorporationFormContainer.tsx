@@ -56,10 +56,7 @@ export function CorporationFormContainer(props: CorporationFormContainerProps) {
     {},
     Boolean(isVendorUser && isEditMode && editCorporationId),
   );
-  const activeCorporationsQuery = useCorporations(
-    { status: "active" },
-    Boolean(isVendorUser && isEditMode),
-  );
+  const activeCorporationsQuery = useCorporations({ status: "active" }, isVendorUser && isEditMode);
   const historyQuery = useCorporationHistory(
     editCorporationId,
     Boolean(isVendorUser && isEditMode && editCorporationId),
