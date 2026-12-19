@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildManifest,
+  extractDocRefs,
   extractReferenceNames,
   findTrackedPdfs,
   findUnknownRefs,
@@ -97,6 +98,13 @@ test("AC-01: 壊れた一覧は作り直せるが検査では失敗する", () =
   });
   assert.deepEqual(rebuilt.errors, []);
   assert.ok(rebuilt.text.includes("a".repeat(64)));
+});
+
+test("AC-03: 文書走査ではURLの後の参照も検出し、コード内は無視する", () => {
+  const body = "[外部](https://example.com) と [不明](reference:missing) です。";
+  assert.deepEqual(extractDocRefs(body), ["missing"]);
+  const fenced = "本文 [実](reference:kept) です。\n```md\n[偽](reference:fake)\n```\n`[偽2](reference:fake2)`";
+  assert.deepEqual(extractDocRefs(fenced), ["kept"]);
 });
 
 test("AC-01: Git管理下のPDFを検出する", () => {

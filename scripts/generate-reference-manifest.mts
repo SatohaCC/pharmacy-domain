@@ -14,7 +14,6 @@ import { join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { resolveRootArg } from "./docs-okf.mts";
-import { maskCode } from "./mask-code.mts";
 
 export interface ReferenceSource {
   name: string;
@@ -213,6 +212,30 @@ export function findUnknownRefs(names: string[], known: Set<string>): string[] {
   return names.filter((name) => !known.has(name)).sort();
 }
 
+export function maskMarkdownCode(markdown: string): string {
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  let fenced: string | undefined;
+  for (const line of lines) {
+    const fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (fence !== null) {
+      if (fenced === undefined) {
+        fenced = fence[1][0];
+      } else if (fence[1].startsWith(fenced)) {
+        fenced = undefined;
+      }
+      out.push("");
+      continue;
+    }
+    out.push(fenced !== undefined ? "" : line.replaceAll(/`[^`\n]*`/g, "``"));
+  }
+  return out.join("\n");
+}
+
+export function extractDocRefs(markdown: string): string[] {
+  return extractReferenceNames(maskMarkdownCode(markdown));
+}
+
 export function findTrackedPdfs(trackedFiles: string[]): string[] {
   return trackedFiles.filter((file) => file.toLowerCase().endsWith(".pdf")).sort();
 }
@@ -242,7 +265,7 @@ function collectDocRefs(rootDir: string): { file: string; names: string[] }[] {
   const refs: { file: string; names: string[] }[] = [];
   for (const file of docs) {
     if (file === MANIFEST_REL || file.startsWith(`${REFERENCE_DIR}/`)) continue;
-    const names = extractReferenceNames(maskCode(readFileSync(join(rootDir, file), "utf8")));
+    const names = extractDocRefs(readFileSync(join(rootDir, file), "utf8"));
     if (names.length > 0) refs.push({ file, names });
   }
   return refs;
