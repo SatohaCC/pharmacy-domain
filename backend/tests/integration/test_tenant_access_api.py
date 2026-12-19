@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 import sqlalchemy as sa
@@ -55,7 +56,7 @@ def _login(client: TestClient, tenant_id: str, login_id: str = "admin") -> int:
             },
         )
         assert changed.status_code == 200, changed.text
-    return res.status_code
+    return cast(int, res.status_code)
 
 
 def test_tc01_job_titles_defaults_and_staff_registration_confirmation(access_db: Path) -> None:

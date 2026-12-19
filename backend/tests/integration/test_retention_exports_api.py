@@ -6,6 +6,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -87,7 +88,7 @@ def _register_corporation(client: TestClient, name: str) -> str:
         },
     )
     assert response.status_code == 201, response.text
-    return response.json()["id"]
+    return cast(str, response.json()["id"])
 
 
 def _register_store(client: TestClient, corporation_id: str, name: str) -> str:
@@ -107,7 +108,7 @@ def _register_store(client: TestClient, corporation_id: str, name: str) -> str:
         },
     )
     assert store.status_code == 201, store.text
-    return store.json()["id"]
+    return cast(str, store.json()["id"])
 
 
 def _create_export(
@@ -127,7 +128,7 @@ def _create_export(
     )
     assert created.status_code == 201, created.text
     assert created.json()["status"] == "preparing"
-    return created.json()["id"]
+    return cast(str, created.json()["id"])
 
 
 def test_retention_export_full_flow_with_idempotent_export(

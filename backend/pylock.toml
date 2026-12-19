@@ -373,21 +373,21 @@ sha256 = "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8"
 
 [[packages]]
 name = "mypy"
-version = "2.4.1"
+version = "2.5.0"
 
 [[packages.wheels]]
-name = "mypy-2.4.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
-url = "https://files.pythonhosted.org/packages/16/10/4192a5cea09ebbc41c534f57bd0d8f0fb42a8e810632cda6e37f072c59fd/mypy-2.4.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+name = "mypy-2.5.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+url = "https://files.pythonhosted.org/packages/22/fd/be32918eb98683e3c61358b8f79cef9b3e14ed44f63cb35755faf01b2560/mypy-2.5.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
 
 [packages.wheels.hashes]
-sha256 = "beb254fec368c4e7f7f82a5f310c6470b893ec88a90b66426da971c6826b0453"
+sha256 = "605d38296399a280a6cd59a9adcaa5d07559895b165b097ba38a5aa2dc9ea1ca"
 
 [[packages.wheels]]
-name = "mypy-2.4.1-cp314-cp314-win_amd64.whl"
-url = "https://files.pythonhosted.org/packages/cc/56/de9d7bad12e3868d5f1f4279aed20b1b568b2c5e166f2d3a05b211dca0b1/mypy-2.4.1-cp314-cp314-win_amd64.whl"
+name = "mypy-2.5.0-cp314-cp314-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/48/d6/b86ff098ec7250dec13f820a80e7e3401675e1a76e3ce1d48e8e3c92f613/mypy-2.5.0-cp314-cp314-win_amd64.whl"
 
 [packages.wheels.hashes]
-sha256 = "51f742d4154824837ca6e92aa81f00eec222700a3c337bd258e5562a3880d75a"
+sha256 = "e4e8123e76ac3a6ff0ecf15d2194080a338a24f2edb1cb8d4eee8a89d4b68db9"
 
 [[packages]]
 name = "mypy-extensions"
@@ -964,7 +964,7 @@ requirements = [
     "httpx>=0.28.0",
     "hypothesis>=6.120",
     "import-linter>=2.1",
-    "mypy>=1.14.0",
+    "mypy>=2.5.0",
     "opentelemetry-api>=1.30,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
     "opentelemetry-instrumentation-fastapi>=0.51b0",

@@ -46,7 +46,7 @@ def test_store_location_primitives_reject_invalid_values() -> None:
     with pytest.raises(DomainValidationError):
         Latitude.parse(float("nan"))
     with pytest.raises(DomainValidationError):
-        Latitude.parse(True)  # type: ignore[arg-type]
+        Latitude.parse(True)
 
 
 def test_geo_coordinates_and_compliance_validate_pairs_and_booleans() -> None:

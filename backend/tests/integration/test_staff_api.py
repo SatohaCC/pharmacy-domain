@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Barrier
+from typing import Any, cast
 
 import pytest
 from alembic import command
@@ -122,7 +123,7 @@ def _login(client: TestClient, tenant: str, login_id: str = "admin") -> int:
                 )
                 assert changed.status_code == 200, changed.text
             return 200
-    return res.status_code
+    return cast(int, res.status_code)
 
 
 def _register_store(
@@ -132,7 +133,7 @@ def _register_store(
     result = app.state.store_commands.register_store(  # type: ignore[attr-defined]
         RegisterStoreInput(name, corporation_id, effective_from=effective_from)
     )
-    return result.id
+    return cast(str, result.id)
 
 
 def _register_staff(client: TestClient, login_id: str = "staff-001", **extra: object) -> dict:
@@ -141,7 +142,7 @@ def _register_staff(client: TestClient, login_id: str = "staff-001", **extra: ob
         "/api/tenant/staff", json={**_PROFILE, "login_id": login_id, "password": _PASSWORD, **extra}
     )
     assert res.status_code == 201, res.text
-    return res.json()
+    return cast(dict[Any, Any], res.json())
 
 
 def test_staff_lifecycle_and_tenant_boundary(staff_db: Path) -> None:
@@ -960,9 +961,12 @@ def test_staff_work_rejects_concurrent_overlap_and_retains_corrections(staff_db:
 
         def record(store_id: str) -> int:
             barrier.wait(timeout=5)
-            return client.post(
-                path, json={**data, "kind": "actual", "store_id": store_id, "confirmed": True}
-            ).status_code
+            return cast(
+                int,
+                client.post(
+                    path, json={**data, "kind": "actual", "store_id": store_id, "confirmed": True}
+                ).status_code,
+            )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             statuses = sorted(pool.map(record, (first, second)))
@@ -2044,19 +2048,22 @@ def test_concurrent_cancel_and_correction_keep_revision_history_consistent(
 
         def cancel() -> int:
             barrier.wait(timeout=5)
-            return client.post(route + "/cancel").status_code
+            return cast(int, client.post(route + "/cancel").status_code)
 
         def correct() -> int:
             barrier.wait(timeout=5)
-            return client.put(
-                route,
-                json={
-                    "kind": "assignment",
-                    "category": "support",
-                    "store_id": store,
-                    "valid_from": "2025-02-01",
-                },
-            ).status_code
+            return cast(
+                int,
+                client.put(
+                    route,
+                    json={
+                        "kind": "assignment",
+                        "category": "support",
+                        "store_id": store,
+                        "valid_from": "2025-02-01",
+                    },
+                ).status_code,
+            )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(cancel), pool.submit(correct)]

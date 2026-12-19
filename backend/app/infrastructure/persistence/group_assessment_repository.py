@@ -43,7 +43,7 @@ def _hydrate(
     members: frozenset[CorporationId],
     evidences: tuple[CorporateRelationEvidence, ...],
 ) -> GroupAssessment:
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     created = parse_iso_utc(str(mapping["created_at"]))  # type: ignore[index]
     confirmed_raw = mapping["confirmed_at"]  # type: ignore[index]
     confirmed = parse_iso_utc(str(confirmed_raw)) if confirmed_raw is not None else None

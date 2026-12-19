@@ -106,7 +106,7 @@ def _hydrate(
     store_ids: frozenset[StoreId],
     id_mapping: dict[StoreId, StoreId],
 ) -> DataSuccession:
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     approved_by_raw = mapping["approved_by"]  # type: ignore[index]
     approved_at_raw = mapping["approved_at"]  # type: ignore[index]
     executed_at_raw = mapping["executed_at"]  # type: ignore[index]

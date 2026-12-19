@@ -96,8 +96,8 @@ def to_application_response(
         corporation_id=item.corporation_id,
         status=item.status,
         failure_reason=item.failure_reason,
-        applied_at=item.applied_at,  # type: ignore[arg-type]
-        recorded_at=item.recorded_at,  # type: ignore[arg-type]
+        applied_at=item.applied_at,
+        recorded_at=item.recorded_at,
         recorded_by=item.recorded_by,
     )
 
@@ -113,7 +113,7 @@ def to_rollout_response(
         region=item.region,
         effective_date=item.effective_date,
         source_reference=item.source_reference,
-        recorded_at=item.recorded_at,  # type: ignore[arg-type]
+        recorded_at=item.recorded_at,
         recorded_by=item.recorded_by,
         evidence=item.evidence,
         store_applications=[to_application_response(app) for app in item.store_applications],

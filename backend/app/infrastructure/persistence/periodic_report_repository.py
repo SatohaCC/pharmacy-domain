@@ -71,7 +71,7 @@ def _as_date(value: object) -> date:
 
 def _hydrate_report(row: object, *, created_at: AwareDatetime) -> PeriodicRegulatoryReport:
     """最新の改訂行から定期行政報告を復元する。作成日時は初回改訂から求める。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
 
     def _optional_time(field: str) -> AwareDatetime | None:
         raw = mapping[field]  # type: ignore[index]
@@ -101,7 +101,7 @@ def _hydrate_report(row: object, *, created_at: AwareDatetime) -> PeriodicRegula
 
 def _hydrate_inspection(row: object) -> MedicalSafetyInspection:
     """行から医療安全点検記録を復元する。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     raw_items = mapping["items"]  # type: ignore[index]
     raw_procedures = mapping["procedure_refs"]  # type: ignore[index]
     raw_findings = mapping["findings"]  # type: ignore[index]

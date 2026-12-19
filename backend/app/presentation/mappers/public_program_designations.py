@@ -66,7 +66,7 @@ def to_designation_response(
         valid_to=item.valid_to,
         confirmed=item.confirmed,
         predecessor_id=item.predecessor_id,
-        recorded_at=item.recorded_at,  # type: ignore[arg-type]
+        recorded_at=item.recorded_at,
         evidence=item.evidence,
         recorded_by=item.recorded_by,
     )

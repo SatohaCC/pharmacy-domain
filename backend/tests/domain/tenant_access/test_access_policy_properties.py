@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -54,7 +56,9 @@ def test_store_access_mode_and_operation_invariants(
     # 閉店・休止は閲覧オプションで READ_ONLY / DENIED が決まり、FULL にならない。
     if business_status in (StoreBusinessState.CLOSED, StoreBusinessState.SUSPENDED):
         assert mode == (StoreAccessMode.READ_ONLY if closed_view else StoreAccessMode.DENIED)
-        assert mode != StoreAccessMode.FULL
+        # 直前の assert で mode が READ_ONLY / DENIED に絞り込まれ、strict_equality が
+        # FULL との比較を重なりなしと判定するため、型だけを広げて同じ比較を残す。
+        assert cast(StoreAccessMode, mode) != StoreAccessMode.FULL
 
     # 閲覧専用モードでは薬歴閲覧のみ許可され、書込・確定・設定変更はすべて拒否される。
     if operation == TenantOperation.MEDICATION_HISTORY_READ:

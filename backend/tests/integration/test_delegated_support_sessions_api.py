@@ -3,7 +3,7 @@
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -50,7 +50,7 @@ def _request_session(admin: TestClient, **overrides: object) -> Response:
         "valid_to": valid_to,
     }
     payload.update(overrides)
-    return admin.post(_ACCESS, json=payload)
+    return cast(Response, admin.post(_ACCESS, json=payload))
 
 
 def _assert_error(response: Response, status_code: int, code: str) -> None:

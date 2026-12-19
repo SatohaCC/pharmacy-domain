@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 from alembic import command
@@ -96,18 +97,21 @@ def _login_tenant(client: TestClient, tenant_id: str, login_id: str) -> int:
                 )
                 assert changed.status_code == 200, changed.text
             return 200
-    return res.status_code
+    return cast(int, res.status_code)
 
 
 def _login_vendor(client: TestClient) -> int:
-    return client.post(
-        "/api/auth/login",
-        json={
-            "scope_type": "vendor",
-            "email": "vendor@example.com",
-            "password": _VENDOR_PASSWORD,
-        },
-    ).status_code
+    return cast(
+        int,
+        client.post(
+            "/api/auth/login",
+            json={
+                "scope_type": "vendor",
+                "email": "vendor@example.com",
+                "password": _VENDOR_PASSWORD,
+            },
+        ).status_code,
+    )
 
 
 def test_migration_0025_to_0026_upgrade_and_downgrade(

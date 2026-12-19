@@ -35,8 +35,8 @@ def to_group_assessment_response(item: GroupAssessmentItem) -> GroupAssessmentRe
         target_corporation_ids=list(item.target_corporation_ids),
         member_corporation_ids=list(item.member_corporation_ids),
         status=item.status,
-        created_at=item.created_at,  # type: ignore[arg-type]
-        confirmed_at=item.confirmed_at,  # type: ignore[arg-type]
+        created_at=item.created_at,
+        confirmed_at=item.confirmed_at,
         confirmed_by=item.confirmed_by,
         evidence=item.evidence,
         recorded_by=item.recorded_by,
@@ -58,7 +58,7 @@ def to_four_point_set_response(view: FourPointSetView) -> FourPointSetResponse:
     return FourPointSetResponse(
         store_id=view.store_id,
         as_of=view.as_of,
-        recorded_as_of=view.recorded_as_of,  # type: ignore[arg-type]
+        recorded_as_of=view.recorded_as_of,
         opener_corporation_id=view.opener_corporation_id,
         opener_corporation_name=view.opener_corporation_name,
         managing_pharmacist_staff_id=view.managing_pharmacist_staff_id,
