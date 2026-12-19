@@ -85,7 +85,11 @@ export function validateCoverage(
     const explicitIssue = reason.match(/^#([1-9]\d*)\b/)?.[1];
     const ids = numbers(reason);
     if (!ids.length && !explicitIssue) {
-      waiveAll = true;
+      if (expected.size <= 1) {
+        waiveAll = true;
+      } else {
+        errors.push("複数 Issue が対象の場合は Issue ごとに免除理由が必要です");
+      }
       continue;
     }
     const issue = explicitIssue ?? (expected.size === 1 ? expected.keys().next().value : undefined);

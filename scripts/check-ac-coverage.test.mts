@@ -93,3 +93,14 @@ test("複数行の each は宣言の直前にある Issue 付き注釈を読む"
     '// AC coverage #582: AC-01, AC-02\nit.each([\n  [1],\n])("ケース", () => {});',
   ], ""), []);
 });
+
+test("複数 Issue では番号なしの全体免除を認めない", () => {
+  const multi = new Map([...issues, ["583", "- AC-01: 条件"]]);
+  assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: 文書のみを更新"), [
+    "複数 Issue が対象の場合は Issue ごとに免除理由が必要です",
+    "#582 AC-01: 対応テストがありません",
+    "#582 AC-02: 対応テストがありません",
+    "#583 AC-01: 対応テストがありません",
+  ]);
+  assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: #582 文書のみ\n- AC対応の免除理由: #583 文書のみ"), []);
+});
