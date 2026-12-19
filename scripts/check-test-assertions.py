@@ -8,6 +8,7 @@ Issue #543（対策 C）の機械的検証として、Python の `ast` / `tokeni
 
 from __future__ import annotations
 
+import argparse
 import ast
 import io
 import re
@@ -401,21 +402,23 @@ def scan_python_test_assertions(rel_posix: str, source: str) -> list[AssertionPr
 def check_test_assertions(
     root: str | Path,
     *,
+    files: Sequence[Path] | None = None,
     audit_gte_limits: Mapping[str, int] = LEGACY_AUDIT_GTE_LIMITS,
     multi_any_limits: Mapping[str, int] = LEGACY_MULTI_ANY_LIMITS,
 ) -> list[AssertionProblem]:
     """`backend/tests/` 配下を走査し、ラチェット上限を超える弱いアサーションを報告する。"""
     root_path = Path(root)
     tests_dir = root_path / "backend" / "tests"
-    if not tests_dir.exists():
-        return []
-
-    py_files = sorted(
-        path
-        for path in tests_dir.rglob("*.py")
-        if (
-            "__pycache__" not in (rel_parts := path.relative_to(tests_dir).parts)
-            and not any(part.startswith(".") for part in rel_parts)
+    py_files = (
+        files
+        if files is not None
+        else sorted(
+            path
+            for path in tests_dir.rglob("*.py")
+            if (
+                "__pycache__" not in (rel_parts := path.relative_to(tests_dir).parts)
+                and not any(part.startswith(".") for part in rel_parts)
+            )
         )
     )
 
@@ -441,12 +444,34 @@ def check_test_assertions(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI エントリポイント。既定でリポジトリルートの `backend/tests/` を検査する。"""
-    root = Path(argv[0]) if argv else Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--files", nargs="+", type=Path, help="リポジトリルート相対または絶対パス")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
     tests_dir = root / "backend" / "tests"
-    if not tests_dir.exists():
+    if args.files is None and not tests_dir.is_dir():
         print(f"検査対象ディレクトリが見つかりません: {tests_dir}", file=sys.stderr)
         return 1
-    problems = check_test_assertions(root)
+    files: list[Path] | None = None
+    if args.files is not None:
+        files = sorted({(root / path).resolve() for path in args.files})
+        for path in files:
+            if not path.is_relative_to(tests_dir) or path.suffix != ".py" or not path.is_file():
+                parser.error(f"backend/tests 配下の既存 Python ファイルを指定してください: {path}")
+    try:
+        problems = check_test_assertions(root, files=files)
+    except SyntaxError as error:
+        print(
+            f"{error.filename}:{error.lineno}: [syntax-error] {error.msg}。Python の構文を修正してください。",
+            file=sys.stderr,
+        )
+        return 1
+    except (OSError, UnicodeError, tokenize.TokenError) as error:
+        print(
+            f"[read-error] {error}。対象ファイルと文字コードを確認してください。", file=sys.stderr
+        )
+        return 1
     if problems:
         for problem in problems:
             print(

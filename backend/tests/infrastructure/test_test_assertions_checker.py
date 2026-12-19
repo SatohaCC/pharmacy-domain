@@ -7,6 +7,25 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+
+def test_cli_checks_only_selected_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """指定対象だけを検査し、未指定時は全体を検査する。"""
+    checker = _load_checker_module()
+    tests = tmp_path / "backend" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_clean.py").write_text("assert len(audit_logs) == 1\n", encoding="utf-8")
+    (tests / "test_weak.py").write_text("assert len(audit_logs) > 0\n", encoding="utf-8")
+
+    assert checker.main([str(tmp_path), "--files", "backend/tests/test_clean.py"]) == 0
+    assert capsys.readouterr().err == ""
+    assert checker.main([str(tmp_path), "--files", "backend/tests/test_weak.py"]) == 1
+    diagnostic = capsys.readouterr().err
+    assert "backend/tests/test_weak.py:1: [audit-count-gte]" in diagnostic
+    assert "test_clean.py" not in diagnostic
+    assert checker.main([str(tmp_path)]) == 1
+
 
 def _load_checker_module() -> Any:
     script_path = Path(__file__).resolve().parents[3] / "scripts" / "check-test-assertions.py"
