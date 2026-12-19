@@ -10,6 +10,7 @@
 | 仕様と実装のずれ検出の試行（準備2） | [試行記録](okf-tenant-access-pilot.md) → 契約表・試行結果・準備6への採否 |
 | 領域間の依存方向の設計（準備3） | [設計文書](okf-context-dependencies.md) → 許可方向・双方向の整理・編入手順 |
 | 02〜08領域の用語集棚卸し（準備4） | [棚卸し表](okf-glossary-inventory.md) → 領域別の対象有無・分類基準・横断型の所有先 |
+| OKF移行の単位・順序と並行開発（準備5） | [移行計画](okf-migration-plan.md) → 移行単位・領域順序・並行時の進め方 |
 | 移行の完了条件と進捗の確認（準備6） | [進捗文書](okf-migration-progress.md) → 完了条件・領域別の件数・未完了理由 |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 | 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
@@ -23,6 +24,8 @@
 [設計文書](okf-context-dependencies.md) は、02〜08 の `sources` が領域をまたぐ場合の許可方向と既存検査への編入手順です。詳細は [#592](https://github.com/SatohaCC/pharmacy-domain/issues/592) を参照してください。
 
 [棚卸し表](okf-glossary-inventory.md) は、02〜08 領域のドメインパッケージと用語集の対応有無、型と Concept の分類基準、領域横断型の所有先ルールです。詳細は [#593](https://github.com/SatohaCC/pharmacy-domain/issues/593) を参照してください。
+
+[移行計画](okf-migration-plan.md) は、02〜08 の移行単位・順序と並行開発時の進め方です。詳細は [#594](https://github.com/SatohaCC/pharmacy-domain/issues/594) を参照してください。
 
 [進捗文書](okf-migration-progress.md) は、`scripts/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
 
