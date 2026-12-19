@@ -4,8 +4,8 @@
 
 ## 完了条件
 
-- Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。
-- UseCase 系：Model 系の条件に加え、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。
+- Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。sources は `{resource: ...}` のマッピング形式（単一マッピングも可）で、文書相対または `/` 始まり（バンドル起点）で記述する。
+- UseCase 系：Model 系の条件に加え、安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。
 - README・diagram・index は移行対象から除外する（手運用・生成物のため）。
 
 ## 領域別の進捗

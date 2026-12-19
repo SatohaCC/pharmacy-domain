@@ -9,7 +9,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALLOWED_STATUSES, ALLOWED_TYPES, parseFrontmatter } from "./docs-okf.mts";
+import {
+  ALLOWED_STATUSES,
+  ALLOWED_TYPES,
+  parseFrontmatter,
+  resolveSourceTarget,
+} from "./docs-okf.mts";
 import { listTargetSpecFiles, parseSpecTestRefs } from "./check-usecase-e2e-coverage.mts";
 
 export interface RegistryArea {
@@ -46,10 +51,12 @@ export interface AreaProgress {
 }
 
 const COMPLETION_NOTES = [
-  "Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。",
-  "UseCase 系：Model 系の条件に加え、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。",
+  "Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。sources は `{resource: ...}` のマッピング形式（単一マッピングも可）で、文書相対または `/` 始まり（バンドル起点）で記述する。",
+  "UseCase 系：Model 系の条件に加え、安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。",
   "README・diagram・index は移行対象から除外する（手運用・生成物のため）。",
 ] as const;
+
+export type SourceResolver = (fromRel: string, resource: string) => string | null;
 
 export function loadRegistry(rootDir = process.cwd()): MigrationRegistry {
   const raw = readFileSync(join(rootDir, "scripts", "okf-migration-targets.json"), "utf8");
@@ -70,7 +77,24 @@ export function validateRegistry(registry: MigrationRegistry): MigrationRegistry
   return registry;
 }
 
-function judgeDoc(doc: string, files: Map<string, FileSnapshot>, e2e: E2ECoverage): string[] {
+function sourceEntries(sources: unknown): unknown[] {
+  return Array.isArray(sources) ? sources : [sources];
+}
+
+function targetType(files: Map<string, FileSnapshot>, target: string): string | undefined {
+  const snapshot = files.get(target);
+  if (snapshot === undefined || !snapshot.exists) return undefined;
+  const parsed = parseFrontmatter(snapshot.content);
+  if (!parsed.ok || typeof parsed.data["type"] !== "string") return undefined;
+  return parsed.data["type"];
+}
+
+function judgeDoc(
+  doc: string,
+  files: Map<string, FileSnapshot>,
+  e2e: E2ECoverage,
+  resolve: SourceResolver,
+): string[] {
   const snapshot = files.get(doc);
   if (snapshot === undefined || !snapshot.exists) {
     return ["ファイルが存在しません"];
@@ -90,19 +114,33 @@ function judgeDoc(doc: string, files: Map<string, FileSnapshot>, e2e: E2ECoverag
   } else if (status !== "stable") {
     reasons.push(`status が stable ではありません: ${status}`);
   }
+  // sources は正準形式（OKF §11.2）のマッピングで、正準の解決規則に従う。
   const sources = parsed.data["sources"];
-  if (!Array.isArray(sources)) {
-    reasons.push("sources が一覧になっていません");
+  if (sources === undefined) {
+    reasons.push("sources がありません");
   } else {
-    for (const target of sources) {
-      if (typeof target !== "string") {
-        reasons.push("sources に文字列でない参照があります");
+    let hasModelTarget = false;
+    for (const [index, entry] of sourceEntries(sources).entries()) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        reasons.push(`sources[${index}] はマッピングである必要があります`);
         continue;
       }
+      const resource = (entry as Record<string, unknown>)["resource"];
+      if (typeof resource !== "string" || resource.trim() === "") {
+        reasons.push(`sources[${index}].resource は空でない文字列である必要があります`);
+        continue;
+      }
+      const target = resolve(doc, resource);
+      if (target === null) continue;
       const resolved = files.get(target);
       if (resolved === undefined || !resolved.exists) {
         reasons.push(`sources の参照先が存在しません: ${target}`);
+        continue;
       }
+      if (targetType(files, target) === "DomainModel") hasModelTarget = true;
+    }
+    if (type === "UseCase" && status === "stable" && !hasModelTarget) {
+      reasons.push("安定版 UseCase は DomainModel への sources 参照が1件以上必要です");
     }
   }
   if (type === "UseCase") {
@@ -121,6 +159,7 @@ export function computeProgressFrom(
   registry: MigrationRegistry,
   files: Map<string, FileSnapshot>,
   e2e: E2ECoverage,
+  resolve: SourceResolver,
 ): AreaProgress[] {
   return registry.areas.map((area) => {
     if (area.status !== "確定") {
@@ -137,7 +176,7 @@ export function computeProgressFrom(
     }
     const undone: UndoneDoc[] = [];
     for (const doc of area.docs) {
-      const reasons = judgeDoc(doc, files, e2e);
+      const reasons = judgeDoc(doc, files, e2e, resolve);
       if (reasons.length > 0) {
         undone.push({ doc, reasons });
       }
@@ -201,9 +240,13 @@ function loadFileSnapshots(rootDir: string, docs: string[]): Map<string, FileSna
     const snapshot = files.get(doc);
     if (snapshot !== undefined && snapshot.exists) {
       const parsed = parseFrontmatter(snapshot.content);
-      if (parsed.ok && Array.isArray(parsed.data["sources"])) {
-        for (const target of parsed.data["sources"]) {
-          if (typeof target === "string") register(target);
+      if (parsed.ok && parsed.data["sources"] !== undefined) {
+        for (const entry of sourceEntries(parsed.data["sources"])) {
+          if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+          const resource = (entry as Record<string, unknown>)["resource"];
+          if (typeof resource !== "string") continue;
+          const target = resolveSourceTarget(rootDir, doc, resource);
+          if (target !== null) register(target);
         }
       }
     }
@@ -245,6 +288,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     registry,
     loadFileSnapshots(rootDir, docs),
     loadE2ECoverage(rootDir),
+    (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource),
   );
   const output = renderProgress(areas);
   const outputPath = join(rootDir, "docs", "okf-migration-progress.md");
