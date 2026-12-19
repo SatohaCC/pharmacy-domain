@@ -9,6 +9,7 @@
 | E2E で確認するユースケース | [ユースケース一覧](usecase-catalog.md) → 対応するテスト・業務仕様 |
 | 仕様と実装のずれ検出の試行（準備2） | [試行記録](okf-tenant-access-pilot.md) → 契約表・試行結果・準備6への採否 |
 | 領域間の依存方向の設計（準備3） | [設計文書](okf-context-dependencies.md) → 許可方向・双方向の整理・編入手順 |
+| 02〜08領域の用語集棚卸し（準備4） | [棚卸し表](okf-glossary-inventory.md) → 領域別の対象有無・分類基準・横断型の所有先 |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 | 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
@@ -19,6 +20,8 @@
 [試行記録](okf-tenant-access-pilot.md) は、tenant-access の認可・状態遷移・エラーコード各2件で契約表照合・コード参照・LLMレビューを試した結果です。再試行は `pnpm trial:tenant-access-pilot` で行います。詳細は [#591](https://github.com/SatohaCC/pharmacy-domain/issues/591) を参照してください。
 
 [設計文書](okf-context-dependencies.md) は、02〜08 の `sources` が領域をまたぐ場合の許可方向と既存検査への編入手順です。詳細は [#592](https://github.com/SatohaCC/pharmacy-domain/issues/592) を参照してください。
+
+[棚卸し表](okf-glossary-inventory.md) は、02〜08 領域のドメインパッケージと用語集の対応有無、型と Concept の分類基準、領域横断型の所有先ルールです。詳細は [#593](https://github.com/SatohaCC/pharmacy-domain/issues/593) を参照してください。
 
 ## 領域別の案内（移行対象外）
 
