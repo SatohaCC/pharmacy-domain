@@ -606,6 +606,10 @@ describe("resolveVendorActiveSection", () => {
     expect(resolveVendorActiveSection("/vendor/users")).toBe("users");
     expect(resolveVendorActiveSection("/vendor/users/user-1")).toBe("users");
     expect(resolveVendorActiveSection("/vendor/default-job-titles")).toBe("default-job-titles");
+    expect(resolveVendorActiveSection("/vendor/facility-standards")).toBe("facility-standards");
+    expect(resolveVendorActiveSection("/vendor/facility-standards/store-1")).toBe(
+      "facility-standards",
+    );
     expect(resolveVendorActiveSection("/vendor/data-successions")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/group-assessments")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/reimbursement-master-rollouts")).toBeUndefined();

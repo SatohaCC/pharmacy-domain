@@ -13,6 +13,8 @@ import {
   notificationSchema,
 } from "./schemas";
 
+export type FacilityStandardsScope = "tenant" | "vendor";
+
 /** 外部実績サマリーを登録する。 */
 export function registerExternalSummary(input: {
   store_id: string;
@@ -65,17 +67,28 @@ export function assessCompliance(input: {
 
 /** 適合性評価の履歴を取得する。 */
 export function fetchAssessments(
+  scope: FacilityStandardsScope,
   filter: { store_id?: string; requirement_version_id?: string } = {},
   signal?: AbortSignal,
 ): Promise<ComplianceAssessmentList> {
+  const parse = (data: unknown) => parseZodResponse(complianceAssessmentListSchema, data);
+  const query = {
+    store_id: filter.store_id || undefined,
+    requirement_version_id: filter.requirement_version_id || undefined,
+  };
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/facility-standards/assessments", {
+      method: "get",
+      query,
+      signal,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/facility-standards/assessments", {
     method: "get",
-    query: {
-      store_id: filter.store_id || undefined,
-      requirement_version_id: filter.requirement_version_id || undefined,
-    },
+    query,
     signal,
-    parse: (data: unknown) => parseZodResponse(complianceAssessmentListSchema, data),
+    parse,
   });
 }
 
@@ -132,16 +145,50 @@ export function transitionNotification(
 
 /** 行政届出の履歴を取得する。 */
 export function fetchNotifications(
+  scope: FacilityStandardsScope,
   filter: { store_id?: string; requirement_version_id?: string } = {},
   signal?: AbortSignal,
 ): Promise<FacilityNotificationList> {
+  const parse = (data: unknown) => parseZodResponse(notificationListSchema, data);
+  const query = {
+    store_id: filter.store_id || undefined,
+    requirement_version_id: filter.requirement_version_id || undefined,
+  };
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/facility-standards/notifications", {
+      method: "get",
+      query,
+      signal,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/facility-standards/notifications", {
     method: "get",
-    query: {
-      store_id: filter.store_id || undefined,
-      requirement_version_id: filter.requirement_version_id || undefined,
-    },
+    query,
     signal,
-    parse: (data: unknown) => parseZodResponse(notificationListSchema, data),
+    parse,
+  });
+}
+
+/** 行政届出1件の最新改訂を取得する。 */
+export function fetchNotification(
+  scope: FacilityStandardsScope,
+  notificationId: string,
+  signal?: AbortSignal,
+): Promise<FacilityNotification> {
+  const parse = (data: unknown) => parseZodResponse(notificationSchema, data);
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/facility-standards/notifications/{notification_id}", {
+      method: "get",
+      params: { notification_id: notificationId },
+      signal,
+      parse,
+    });
+  }
+  return authApiRequest("/api/tenant/facility-standards/notifications/{notification_id}", {
+    method: "get",
+    params: { notification_id: notificationId },
+    signal,
+    parse,
   });
 }

@@ -34,6 +34,12 @@ export function resolveVendorActiveSection(pathname: string | null): VendorSecti
   ) {
     return "default-job-titles";
   }
+  if (
+    pathname === "/vendor/facility-standards" ||
+    pathname.startsWith("/vendor/facility-standards/")
+  ) {
+    return "facility-standards";
+  }
   return undefined;
 }
 
@@ -77,6 +83,12 @@ export function VendorConsoleSidebar({ collapsed, navId }: VendorConsoleSidebarP
       label: "デフォルト職種・既定権限",
       href: "/vendor/default-job-titles",
       active: activeSection === "default-job-titles",
+    },
+    {
+      id: "facility-standards",
+      label: "施設基準",
+      href: "/vendor/facility-standards",
+      active: activeSection === "facility-standards",
     },
   ];
 

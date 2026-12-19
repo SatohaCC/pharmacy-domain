@@ -123,4 +123,36 @@ describe("FacilityStandardsWorkspace", () => {
       }),
     );
   });
+
+  it("参照専用モードでは書込操作を表示せず、詳細表示を通知する", async () => {
+    const user = userEvent.setup();
+    const onSelectNotification = vi.fn();
+    render(
+      <FacilityStandardsWorkspace
+        storeId="store-1"
+        summaries={summaries}
+        assessments={assessments}
+        notifications={notifications}
+        actionError={null}
+        isWorking={false}
+        readOnly
+        selectedNotification={notifications[0]}
+        onSelectNotification={onSelectNotification}
+        onStoreIdChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/判定: indeterminate（判定不能）/)).toBeInTheDocument();
+    expect(screen.queryByText("外部実績サマリーの登録")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "サマリーを登録する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "評価を実行する" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "届出の下書きを作成する" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提出する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "受理を確認する" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("行政届出の詳細")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "詳細を表示する" }));
+    expect(onSelectNotification).toHaveBeenCalledWith("notif-1");
+  });
 });
