@@ -3,26 +3,40 @@
 import { useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import type { FacilityStandardsScope } from "./api";
 import { FacilityStandardsWorkspace } from "./FacilityStandardsWorkspace";
 import {
   useAssessCompliance,
   useAssessments,
   useDraftNotification,
   useExternalSummaries,
+  useNotification,
   useNotifications,
   useRegisterExternalSummary,
   useTransitionNotification,
 } from "./useFacilityStandards";
 
-/** 施設基準管理画面のコンテナ。 */
-export function FacilityStandardsContainer() {
-  const auth = useScopeAuthGuard("tenant");
+/** 施設基準管理画面のコンテナ。vendor スコープでは参照専用（GET のみ）で動作する。 */
+export function FacilityStandardsContainer({
+  scope = "tenant",
+}: {
+  scope?: FacilityStandardsScope;
+}) {
+  const auth = useScopeAuthGuard(scope);
+  const readOnly = scope === "vendor";
   const [storeId, setStoreId] = useState("");
+  const [selectedNotificationId, setSelectedNotificationId] = useState<string | null>(null);
   const trimmed = storeId.trim();
   const enabled = auth.ready && trimmed.length > 0;
-  const summariesQuery = useExternalSummaries(trimmed, enabled);
-  const assessmentsQuery = useAssessments(trimmed, auth.ready);
-  const notificationsQuery = useNotifications(trimmed, auth.ready);
+  // 外部実績サマリーはテナント専用 API のため、ベンダー参照時は取得しない。
+  const summariesQuery = useExternalSummaries(trimmed, enabled && !readOnly);
+  const assessmentsQuery = useAssessments(scope, trimmed, auth.ready);
+  const notificationsQuery = useNotifications(scope, trimmed, auth.ready);
+  const notificationDetailQuery = useNotification(
+    scope,
+    selectedNotificationId ?? "",
+    readOnly && selectedNotificationId !== null && auth.ready,
+  );
   const registerMutation = useRegisterExternalSummary();
   const assessMutation = useAssessCompliance();
   const draftMutation = useDraftNotification();
@@ -45,7 +59,9 @@ export function FacilityStandardsContainer() {
         ? assessmentsQuery.error.message
         : notificationsQuery.error instanceof Error
           ? notificationsQuery.error.message
-          : null;
+          : notificationDetailQuery.error instanceof Error
+            ? notificationDetailQuery.error.message
+            : null;
   // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
   const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
@@ -76,23 +92,47 @@ export function FacilityStandardsContainer() {
       actionError={error}
       isWorking={isWorking}
       isLoadingList={isLoadingList}
-      onStoreIdChange={setStoreId}
-      onRegisterSummary={(input) => {
-        resetMutations();
-        registerMutation.mutate(input);
+      readOnly={readOnly}
+      selectedNotification={notificationDetailQuery.data ?? null}
+      isLoadingNotificationDetail={notificationDetailQuery.isLoading}
+      onSelectNotification={readOnly ? setSelectedNotificationId : undefined}
+      onStoreIdChange={(value) => {
+        setStoreId(value);
+        // 店舗を変更したら選択中の届出詳細を残さない（別店舗の詳細が絞り込み下に残るのを防ぐ）。
+        setSelectedNotificationId(null);
       }}
-      onAssess={(input) => {
-        resetMutations();
-        assessMutation.mutate(input);
-      }}
-      onDraft={(input) => {
-        resetMutations();
-        draftMutation.mutate(input);
-      }}
-      onTransition={(notificationId, action) => {
-        resetMutations();
-        transitionMutation.mutate({ notificationId, action });
-      }}
+      onRegisterSummary={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              registerMutation.mutate(input);
+            }
+      }
+      onAssess={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              assessMutation.mutate(input);
+            }
+      }
+      onDraft={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              draftMutation.mutate(input);
+            }
+      }
+      onTransition={
+        readOnly
+          ? undefined
+          : (notificationId, action) => {
+              resetMutations();
+              transitionMutation.mutate({ notificationId, action });
+            }
+      }
     />
   );
 }

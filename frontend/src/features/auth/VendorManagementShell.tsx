@@ -13,7 +13,8 @@ import type { AuthUser } from "./schemas";
 import { useVendorConsoleContext } from "./VendorConsoleContext";
 import { VendorPageFrame } from "./VendorPageFrame";
 
-export type VendorSection = "corporations" | "relations" | "users" | "default-job-titles";
+export type VendorSection =
+  "corporations" | "relations" | "users" | "default-job-titles" | "facility-standards";
 
 export interface VendorManagementShellProps {
   title: string;
@@ -73,6 +74,12 @@ export function VendorManagementShell({
       label: "デフォルト職種・既定権限",
       href: "/vendor/default-job-titles",
       active: activeSection === "default-job-titles",
+    },
+    {
+      id: "facility-standards",
+      label: "施設基準",
+      href: "/vendor/facility-standards",
+      active: activeSection === "facility-standards",
     },
   ];
 
