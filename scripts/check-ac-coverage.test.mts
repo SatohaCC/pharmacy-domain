@@ -56,3 +56,40 @@ test("ベースにある対応付けを今回の AC として数えない", () =
     "#582 AC-01: 対応テストがありません",
   ]);
 });
+
+test("AC-04: 部分免除は指定した AC の欠落だけを許す", () => {
+  assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: AC-02 は静的検査で確認"), [
+    "#582 AC-01: 対応テストがありません",
+  ]);
+  assert.equal(validateCoverage(issues, [], "- AC対応の免除理由: AC-05 は静的検査で確認").length, 3);
+});
+
+test("コードフェンス内の引用やプレースホルダは免除理由にならない", () => {
+  for (const body of [
+    "```md\n- AC対応の免除理由: 文書のみ\n```",
+    "   ~~~md\n- AC対応の免除理由: 文書のみ\n   ~~~",
+    "```\n- AC対応の免除理由: 文書のみ",
+    "- AC対応の免除理由: なし",
+    "- AC対応の免除理由: 不要。",
+  ]) {
+    assert.equal(validateCoverage(issues, [], body).length, 2);
+  }
+});
+
+test("複数行の each と Python のデコレータ直後にある注釈を読む", () => {
+  assert.deepEqual(validateCoverage(issues, [
+    'it.each([\n  [1], [2],\n])("AC-01: ケース %s", () => {});',
+    '@pytest.mark.parametrize("x", [1, 2])\n# AC coverage: AC-02\ndef test_example(x):\n    assert x',
+  ], ""), []);
+});
+
+test("Issue 番号だけの免除はその Issue に限る", () => {
+  assert.deepEqual(validateCoverage(new Map([...issues, ["583", "- AC-01: 条件"]]), [],
+    "- AC対応の免除理由: #582 文書のみ"), ["#583 AC-01: 対応テストがありません"]);
+});
+
+test("複数行の each は宣言の直前にある Issue 付き注釈を読む", () => {
+  assert.deepEqual(validateCoverage(issues, [
+    '// AC coverage #582: AC-01, AC-02\nit.each([\n  [1],\n])("ケース", () => {});',
+  ], ""), []);
+});
