@@ -19,7 +19,8 @@ export type VendorSection =
   | "users"
   | "default-job-titles"
   | "facility-standards"
-  | "periodic-reports";
+  | "periodic-reports"
+  | "pharmacist-notices";
 
 export interface VendorManagementShellProps {
   title: string;
@@ -91,6 +92,12 @@ export function VendorManagementShell({
       label: "定期報告",
       href: "/vendor/periodic-reports",
       active: activeSection === "periodic-reports",
+    },
+    {
+      id: "pharmacist-notices",
+      label: "薬剤師異動届",
+      href: "/vendor/pharmacist-notices",
+      active: activeSection === "pharmacist-notices",
     },
   ];
 

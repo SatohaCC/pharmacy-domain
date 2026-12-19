@@ -2,20 +2,34 @@
 
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
-import { draftPharmacistNotice, fetchPharmacistNotices, transitionPharmacistNotice } from "./api";
+import {
+  draftPharmacistNotice,
+  fetchPharmacistNotice,
+  fetchPharmacistNotices,
+  type PharmacistNoticesScope,
+  transitionPharmacistNotice,
+} from "./api";
 
 const pharmacistNoticeKeys = {
   all: ["pharmacist-notices"] as const,
-  notices: (storeId: string, staffId: string) =>
-    ["pharmacist-notices", "notices", storeId, staffId] as const,
+  notices: (scope: PharmacistNoticesScope, storeId: string, staffId: string) =>
+    ["pharmacist-notices", scope, "notices", storeId, staffId] as const,
+  notice: (scope: PharmacistNoticesScope, noticeId: string) =>
+    ["pharmacist-notices", scope, "notice", noticeId] as const,
 };
 
 /** 薬剤師異動届出の履歴を取得する。 */
-export function usePharmacistNotices(storeId: string, staffId: string, enabled: boolean) {
+export function usePharmacistNotices(
+  scope: PharmacistNoticesScope,
+  storeId: string,
+  staffId: string,
+  enabled: boolean,
+) {
   return useAppQuery({
-    queryKey: pharmacistNoticeKeys.notices(storeId, staffId),
+    queryKey: pharmacistNoticeKeys.notices(scope, storeId, staffId),
     queryFn: ({ signal }) =>
       fetchPharmacistNotices(
+        scope,
         {
           store_id: storeId.trim().length > 0 ? storeId : undefined,
           staff_id: staffId.trim().length > 0 ? staffId : undefined,
@@ -23,6 +37,20 @@ export function usePharmacistNotices(storeId: string, staffId: string, enabled: 
         signal,
       ),
     enabled,
+    retry: false,
+  });
+}
+
+/** 薬剤師異動届出1件の最新改訂を取得する。 */
+export function usePharmacistNotice(
+  scope: PharmacistNoticesScope,
+  noticeId: string,
+  enabled: boolean,
+) {
+  return useAppQuery({
+    queryKey: pharmacistNoticeKeys.notice(scope, noticeId),
+    queryFn: ({ signal }) => fetchPharmacistNotice(scope, noticeId, signal),
+    enabled: enabled && noticeId.trim().length > 0,
     retry: false,
   });
 }

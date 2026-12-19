@@ -614,6 +614,10 @@ describe("resolveVendorActiveSection", () => {
     expect(resolveVendorActiveSection("/vendor/periodic-reports/report-1")).toBe(
       "periodic-reports",
     );
+    expect(resolveVendorActiveSection("/vendor/pharmacist-notices")).toBe("pharmacist-notices");
+    expect(resolveVendorActiveSection("/vendor/pharmacist-notices/notice-1")).toBe(
+      "pharmacist-notices",
+    );
     expect(resolveVendorActiveSection("/vendor/data-successions")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/group-assessments")).toBeUndefined();
     expect(resolveVendorActiveSection("/vendor/reimbursement-master-rollouts")).toBeUndefined();

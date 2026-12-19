@@ -124,4 +124,35 @@ describe("PharmacistNoticesWorkspace", () => {
       }),
     );
   });
+
+  it("参照専用モードでは書込操作を表示せず、詳細表示を通知する", async () => {
+    const user = userEvent.setup();
+    const onSelectNotice = vi.fn();
+    render(
+      <PharmacistNoticesWorkspace
+        storeId="store-1"
+        staffId="staff-link-1"
+        notices={notices}
+        actionError={null}
+        isWorking={false}
+        readOnly
+        selectedNotice={notices[0]}
+        onSelectNotice={onSelectNotice}
+        onStoreIdChange={vi.fn()}
+        onStaffIdChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/提出先: 地方厚生局.*状態: submitted/)).toBeInTheDocument();
+    expect(screen.getByText(/提出先: 保健所.*状態: preparing/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "届出の下書きを作成する" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提出する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "受理を確認する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "差戻す" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("薬剤師異動届出の詳細")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "詳細を表示する" })[0] as HTMLElement);
+    expect(onSelectNotice).toHaveBeenCalledWith("notice-bureau");
+  });
 });
