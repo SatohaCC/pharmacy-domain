@@ -27,6 +27,31 @@ def test_cli_checks_only_selected_files(tmp_path: Path, capsys: pytest.CaptureFi
     assert checker.main([str(tmp_path)]) == 1
 
 
+def test_cli_rejects_invalid_selected_files(tmp_path: Path) -> None:
+    """--files の不正なパスは argparse のエラーとして失敗すること。"""
+    checker = _load_checker_module()
+    tests = tmp_path / "backend" / "tests"
+    tests.mkdir(parents=True)
+    invalid = tmp_path / "outside.txt"
+    invalid.write_text("not a Python test\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        checker.main([str(tmp_path), "--files", str(invalid)])
+
+    assert error.value.code == 2
+
+
+def test_cli_summarizes_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """選択されたテストファイルの構文エラーを要約して失敗すること。"""
+    checker = _load_checker_module()
+    test_file = tmp_path / "backend" / "tests" / "test_broken.py"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_text("def test_broken(:\n    pass\n", encoding="utf-8")
+
+    assert checker.main([str(tmp_path), "--files", "backend/tests/test_broken.py"]) == 1
+    assert "[syntax-error]" in capsys.readouterr().err
+
+
 def _load_checker_module() -> Any:
     script_path = Path(__file__).resolve().parents[3] / "scripts" / "check-test-assertions.py"
     spec = importlib.util.spec_from_file_location("check_test_assertions", script_path)
