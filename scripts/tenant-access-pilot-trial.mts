@@ -84,6 +84,21 @@ export function checkReferences(
   return { resolved, missing };
 }
 
+const trialAreas = ["認可", "状態遷移", "エラーコード"] as const;
+
+export function validateFixture(items: TrialItem[]): void {
+  const ids = items.map((item) => item.id);
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("フィクスチャのIDが重複しています");
+  }
+  for (const area of trialAreas) {
+    const count = items.filter((item) => item.area === area).length;
+    if (count !== 2) {
+      throw new Error(`フィクスチャの分類 ${area} が${count}件です（2件が必要です）`);
+    }
+  }
+}
+
 export function detectMutations(
   items: TrialItem[],
   root: string,
@@ -95,9 +110,12 @@ export function detectMutations(
       throw new Error(`不正フィクスチャ: ${item.id} の変異が原文と同一です`);
     }
     const content = readRootFile(root, item.spec.file);
-    (content !== undefined && !content.includes(item.mutation.quote) ? detected : missed).push(
-      item.id,
-    );
+    if (content === undefined) {
+      missed.push(item.id);
+      continue;
+    }
+    const mutated = content.replace(item.spec.quote, item.mutation.quote);
+    (mutated.includes(item.spec.quote) ? missed : detected).push(item.id);
   }
   return { detected, missed };
 }
@@ -107,6 +125,7 @@ export function runTrial(root: string): TrialReport {
   if (items.length === 0) {
     throw new Error("試行対象が0件です");
   }
+  validateFixture(items);
   const contract = checkContractTable(items, root);
   const references = checkReferences(items, root);
   const mutations = detectMutations(items, root);

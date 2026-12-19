@@ -9,6 +9,7 @@ import {
   detectMutations,
   loadFixture,
   runTrial,
+  validateFixture,
   type TrialItem,
 } from "./tenant-access-pilot-trial.mts";
 
@@ -134,10 +135,10 @@ test("AC-02: 改名・コメントアウトされた参照を欠落として報�
   }
 });
 
-test("AC-02: 変異が原文に残る場合は見逃しとして報告する", () => {
+test("AC-02: 引用が重複して残る場合は見逃しとして報告する", () => {
   const work = mkdtempSync(path.join(os.tmpdir(), "pilot-"));
   try {
-    writeFileSync(path.join(work, "spec.md"), `${itemA1.spec.quote}\n${itemA1.mutation.quote}\n`);
+    writeFileSync(path.join(work, "spec.md"), `${itemA1.spec.quote}\n${itemA1.spec.quote}\n`);
     assert.deepEqual(detectMutations([{ ...itemA1, spec: { file: "spec.md", quote: itemA1.spec.quote } }], work), {
       detected: [],
       missed: ["A1"],
@@ -145,6 +146,14 @@ test("AC-02: 変異が原文に残る場合は見逃しとして報告する", (
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test("AC-02: ID重複のフィクスチャを拒否する", () => {
+  assert.throws(() => validateFixture([itemA1, { ...itemS1, id: "A1" }]), /IDが重複/);
+});
+
+test("AC-02: 分類が偏ったフィクスチャを拒否する", () => {
+  assert.throws(() => validateFixture([itemA1, { ...itemS1, area: "認可" }]), /分類 状態遷移 が0件/);
 });
 
 test("AC-03: 対象0件の試行を異常終了する", () => {
