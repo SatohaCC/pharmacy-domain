@@ -12,7 +12,7 @@ export function maskCode(text: string): string {
   let lastSignificant = "";
   let lastWord = "";
   while (i < text.length) {
-    const ch = text[i];
+    const ch = text[i] ?? ""; // i < text.length のループ内
     const next = text[i + 1] ?? "";
     if (ch === "/" && next === "/") {
       while (i < text.length && text[i] !== "\n") {
@@ -85,7 +85,7 @@ export function maskCode(text: string): string {
         if (c === "/" && !inClass) break;
         if (c === "\n") break;
       }
-      while (i < text.length && /[a-z]/.test(text[i])) {
+      while (i < text.length && /[a-z]/.test(text[i] ?? "")) {
         blank(i);
         i += 1;
       }

@@ -61,7 +61,9 @@ function statusBadge(certificate: TerminalCertificate): {
 
 function toValidToIso(dateInput: string): string {
   const [year, month, day] = dateInput.split("-").map(Number);
-  const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+  const nextDay = new Date(
+    Date.UTC(year ?? Number.NaN, (month ?? Number.NaN) - 1, (day ?? Number.NaN) + 1),
+  );
   const formatted = `${nextDay.getUTCFullYear()}-${String(nextDay.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDay.getUTCDate()).padStart(2, "0")}`;
   return `${formatted}T00:00:00+09:00`;
 }

@@ -16,7 +16,7 @@ export function measureContrast(element: Element, target: "text" | "switch-thumb
     context.clearRect(0, 0, 1, 1);
     context.fillStyle = css;
     context.fillRect(0, 0, 1, 1);
-    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    const [red = 0, green = 0, blue = 0, alpha = 0] = context.getImageData(0, 0, 1, 1).data;
     return [red, green, blue, alpha / 255];
   }
 
@@ -54,7 +54,7 @@ export function measureContrast(element: Element, target: "text" | "switch-thumb
   }
 
   function luminance([red, green, blue]: Color) {
-    const [r, g, b] = [red, green, blue].map((value) => {
+    const [r = 0, g = 0, b = 0] = [red, green, blue].map((value) => {
       const srgb = value / 255;
       return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
     });

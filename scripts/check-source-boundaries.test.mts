@@ -28,7 +28,7 @@ test("エイリアスと相対パスで同じ禁止レイヤーを検出する",
 });
 
 test("共有コンポーネントと機能から内部 UI への参照を拒否する", () => {
-  const cases = [
+  const cases: [string, string][] = [
     ["shared/components/card/Card.tsx", "../../ui/internal/mergeDescribedBy"],
     ["features/tasks/module.ts", "../../shared/ui/internal/mergeDescribedBy"],
     ["app/page.tsx", "@/shared/ui/internal/mergeDescribedBy"],
@@ -37,7 +37,7 @@ test("共有コンポーネントと機能から内部 UI への参照を拒否�
   for (const [file, target] of cases) {
     const issues = checkSourceFile(sourceRoot, path.join(sourceRoot, file), `export * from ${JSON.stringify(target)};`);
     assert.equal(issues.length, 1, file);
-    assert.match(issues[0].message, /依存方向/);
+    assert.match(issues[0]?.message ?? "", /依存方向/);
   }
 });
 
@@ -56,7 +56,7 @@ test("直接・名前付きの StyleX 定義とトークンの非相対参照を
   const issues = checkSourceFile(sourceRoot, file, code);
 
   assert.deepEqual(issues.map(({ line }) => line), [3, 4, 5, 6]);
-  assert.match(issues[0].message, /相対パス/);
+  assert.match(issues[0]?.message ?? "", /相対パス/);
   assert.ok(issues.slice(1).every(({ message }) => message.includes("*.styles.ts")));
 });
 

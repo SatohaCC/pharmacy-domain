@@ -161,7 +161,7 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     );
     expect(read.status(), await read.text()).toBe(200);
     const events = ((await read.json()) as { events: { draft: Record<string, string> }[] }).events;
-    expect(events[0].draft).toEqual({ SOAP: "腹痛あり" });
+    expect(events[0]?.draft).toEqual({ SOAP: "腹痛あり" });
   });
 });
 

@@ -130,11 +130,17 @@ test("営業時間と連絡先の入力エラーを止め、24:00 の終了時�
 
   await user.click(monday.getByRole("button", { name: "終了を24:00にする" }));
   await user.click(monday.getByRole("button", { name: "時間帯を追加" }));
-  fireEvent.input(monday.getAllByLabelText(/開始時刻/)[1], { target: { value: "10:00" } });
-  fireEvent.input(monday.getAllByLabelText(/終了時刻/)[1], { target: { value: "11:00" } });
+  // 時間帯を追加済みで開始・終了時刻は2件ずつある
+  const secondStart = monday.getAllByLabelText(/開始時刻/)[1];
+  const secondEnd = monday.getAllByLabelText(/終了時刻/)[1];
+  if (!secondStart || !secondEnd) throw new Error("追加した時間帯の入力欄がありません");
+  fireEvent.input(secondStart, { target: { value: "10:00" } });
+  fireEvent.input(secondEnd, { target: { value: "11:00" } });
   expect(monday.getByText("時間帯が重複しています。")).toBeVisible();
   expect(save).toBeDisabled();
-  await user.click(monday.getAllByRole("button", { name: "時間帯を削除" })[1]);
+  const secondDelete = monday.getAllByRole("button", { name: "時間帯を削除" })[1];
+  if (!secondDelete) throw new Error("追加した時間帯の削除ボタンがありません");
+  await user.click(secondDelete);
 
   await user.click(save);
   expect(onSave).toHaveBeenCalledExactlyOnceWith({

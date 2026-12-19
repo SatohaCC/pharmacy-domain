@@ -7,7 +7,7 @@ import {
 } from "./ReimbursementMasterRolloutsWorkspace";
 import type { ReimbursementMasterRollout } from "./schemas";
 
-const rollouts: ReimbursementMasterRollout[] = [
+const rollouts: [ReimbursementMasterRollout, ReimbursementMasterRollout] = [
   {
     id: "rollout-tokyo",
     kind: "drug_price",
