@@ -46,16 +46,16 @@ function normalizePaths(lines: readonly string[]): string[] {
   return lines.map((line) => line.trim()).filter(Boolean).map((line) => line.replaceAll("\\", "/"));
 }
 
-function getStagedFiles(): string[] {
+function getStagedFiles(): string[] | null {
   const result = spawnSync(
     "git",
     ["-C", root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
     { encoding: "utf8" },
   );
   if (result.status !== 0) {
-    return [];
+    return null;
   }
-  return normalizePaths(result.stdout.split("\0"));
+  return result.stdout.split("\0").filter(Boolean);
 }
 
 function diffNameOnly(range: string): string[] | null {
@@ -115,7 +115,7 @@ export function getPrePushChangedFiles(
       changed = diffNameOnlyFn(`${remoteSha}..${localSha}`);
     } else {
       const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
-      changed = base ? diffNameOnlyFn(`${base}..${localSha}`) : null;
+      changed = base && base !== localSha ? diffNameOnlyFn(`${base}..${localSha}`) : null;
     }
     if (changed === null) {
       unresolvedRef = true;
@@ -169,7 +169,7 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
         maxBuffer: 64 * 1024 * 1024,
       });
       if (shown.status !== 0 || !shown.stdout) {
-        continue;
+        throw new Error("ステージ済みファイルを読み取れませんでした: " + file);
       }
       const destination = path.join(dir, file);
       mkdirSync(path.dirname(destination), { recursive: true });
@@ -300,12 +300,20 @@ function executePreCommitStep(
 
 function executePreCommit(): boolean {
   const stagedFiles = getStagedFiles();
+  if (!stagedFiles) {
+    console.error("ステージ済みファイル一覧を取得できませんでした。");
+    return false;
+  }
+  if (stagedFiles.length === 0) return true;
   const snapshotDir = createStagedSnapshot(stagedFiles);
-  const toolRoot = snapshotDir ?? root;
+  if (!snapshotDir) {
+    console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
+    return false;
+  }
   let failed = false;
   try {
     for (const step of planPreCommitSteps(stagedFiles)) {
-      if (executePreCommitStep(step, stagedFiles, toolRoot) !== 0) {
+      if (executePreCommitStep(step, stagedFiles, snapshotDir) !== 0) {
         failed = true;
       }
     }

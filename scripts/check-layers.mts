@@ -126,8 +126,19 @@ function relatedTestSteps(changedFiles: readonly string[] | null): LayerStep[] {
     return [testScriptsStep(), testBackendStep(), testFrontendStep()];
   }
   const files = changedFiles.map(normalizeRelPath);
+  if (files.includes("pnpm-lock.yaml") || files.includes("pnpm-workspace.yaml")) {
+    return [testScriptsStep(), testBackendStep(), testFrontendStep()];
+  }
   const steps: LayerStep[] = [];
-  if (files.some((file) => file.startsWith("scripts/") || file === "package.json")) {
+  if (
+    files.some(
+      (file) =>
+        file.startsWith("scripts/") ||
+        file.startsWith(".githooks/") ||
+        file.startsWith(".agents/") ||
+        file === "package.json",
+    )
+  ) {
     steps.push(testScriptsStep());
   }
   if (files.some((file) => file.startsWith("backend/"))) {
@@ -349,6 +360,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
+    if (script === "format") {
+      const fixes = result.output.matchAll(
+        /\b(?:Fixed [1-9]\d* files?|[1-9]\d* files? reformatted|Found \d+ errors? \([1-9]\d* fixed, \d+ remaining\))/gi,
+      );
+      for (const match of fixes) {
+        console.log(`[check:changed] ${step.label}: ${match[0]}`);
+      }
+    }
     if (result.status !== 0) {
       const summary = summarizeStepOutput(result.output, root);
       console.error(`[check:changed] ${step.label}: 失敗${summary ? `（${summary}）` : ""}`);

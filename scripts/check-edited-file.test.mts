@@ -39,7 +39,7 @@ test("編集直後のfrontendファイルは整形されlint違反が要約で�
 
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, /__edited_file_probe__\.ts/);
-    assert.match(result.stdout, /lint|debugger|noDebugger/i);
+    assert.match(result.stdout, /^- biome-lint: 違反あり[^\r\n]*noDebugger/m);
     assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
     assert.equal(readFileSync(probe, "utf8").includes(";;"), false);
   } finally {
@@ -64,7 +64,7 @@ test("編集直後のbackendテストは弱いアサーションが要約で返�
     });
 
     assert.equal(result.status, 0, result.stdout);
-    assert.match(result.stdout, /weak-assertions|audit-count-gte|弱い/);
+    assert.match(result.stdout, /^- weak-assertions: 違反あり[^\r\n]*audit-count-gte/m);
     assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
     assert.equal(readFileSync(probe, "utf8").includes('"action"'), true);
   } finally {
