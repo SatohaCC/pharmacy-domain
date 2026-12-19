@@ -17,6 +17,11 @@ test("AC-01: pytest のテスト ID と期待する AssertionError 断片を取�
   assert.equal(parseRedProbe(nodeid, "AssertionError:"), null);
 });
 
+test("AC-01: 想定した失敗結果が短すぎる場合は受理しない", () => {
+  assert.equal(parseRedProbe(nodeid, "AssertionError: too shy"), null);
+  assert.deepEqual(parseRedProbe(nodeid, "AssertionError: too shy!"), { nodeid, message: "too shy!" });
+});
+
 test("AC-04: 再承認 SHA に実装変更が含まれていると失敗する", () => {
   const cwd = mkdtempSync(join(tmpdir(), "red-baseline-test-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();

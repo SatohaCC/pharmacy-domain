@@ -34,8 +34,12 @@ export interface RedApproval {
 export const FROZEN_PATHS: readonly string[] = [
   "backend/tests/** (test_*.py・*_test.py・conftest.py・ヘルパー・__init__.py を含む)",
   "backend/pyproject.toml (pytest の収集・実行設定)",
+  "backend/conftest.py (pytest の収集フック。新設も再記録)",
+  "backend/pytest.ini (pytest の収集・実行設定。pyproject.toml より優先。新設も再記録)",
   "frontend/src/**/*.test.{ts,tsx} (Vitest のテスト本体)",
   "frontend/src/**/*.test-utils.* (Vitest の共有テストヘルパー。新設も再記録)",
+  "frontend/__mocks__/** (Vitest の自動モック。新設も再記録)",
+  "frontend/vite.config.* (Vite の実行設定。新設も再記録)",
   "frontend/vitest.config.mts (Vitest の収集・実行設定)",
   "frontend/vitest.setup.ts (Vitest の共通セットアップ)",
   "frontend/e2e/** (*.spec.ts と共有ヘルパーを含む)",
@@ -51,6 +55,8 @@ export const FROZEN_PATHS: readonly string[] = [
   "**/__snapshots__/** (スナップショット)",
 ];
 // 対象外: frontend/package.json・pnpm-lock.yaml 等の依存定義は試行範囲外とし #606 で扱う。
+// backend/tox.ini・setup.cfg は pyproject.toml の [tool.pytest.ini_options] が存在する限り pytest に読まれないため対象外。
+// vitest.workspace.* は CI で --workspace を使わないため対象外。
 
 const FROZEN_PREFIXES = [
   "backend/tests/",
@@ -61,6 +67,8 @@ const FROZEN_PREFIXES = [
 
 const FROZEN_EXACT = new Set([
   "backend/pyproject.toml",
+  "backend/conftest.py",
+  "backend/pytest.ini",
   "frontend/vitest.config.mts",
   "frontend/vitest.setup.ts",
   "frontend/playwright.config.ts",
@@ -70,6 +78,7 @@ const FROZEN_EXACT = new Set([
 ]);
 
 const SNAPSHOT_SEGMENT = "__snapshots__/";
+const MOCKS_SEGMENT = "__mocks__/";
 
 function normalizePath(file: string): string {
   return file.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -108,11 +117,18 @@ function isScriptsTest(file: string): boolean {
   return file.startsWith("scripts/") && file.endsWith(".test.mts");
 }
 
+/** 存在しない場合に新設できる Vite の実行設定。vitest.config.mts と同じく収集・実行に影響する。 */
+function isFrontendViteConfig(file: string): boolean {
+  return /^frontend\/vite\.config\.(?:mts|ts|js|cjs|mjs)$/.test(file);
+}
+
 /** 凍結対象パスかを判定する。 */
 export function isFrozenPath(file: string): boolean {
   const rel = normalizePath(file);
   if (FROZEN_EXACT.has(rel)) return true;
   if (rel.includes(SNAPSHOT_SEGMENT)) return true;
+  if (rel.includes(MOCKS_SEGMENT)) return true;
+  if (isFrontendViteConfig(rel)) return true;
   if (isFrontendUnitTest(rel)) return true;
   if (isFrontendTestHelper(rel)) return true;
   if (isBackendTestFile(rel)) return true;

@@ -336,6 +336,41 @@ test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録�
   assert.equal(added.ok, false);
 });
 
+test("AC-02: pytest のルート収集フックと設定の新設は再記録を求める", () => {
+  assert.equal(isFrozenPath("backend/conftest.py"), true);
+  assert.equal(isFrozenPath("backend/pytest.ini"), true);
+  assert.equal(isAllowedNewTestFile("backend/conftest.py"), false);
+  assert.equal(isAllowedNewTestFile("backend/pytest.ini"), false);
+  const addedConftest = validateFreezeDiff(
+    [{ path: "backend/conftest.py", status: "A" }],
+    "abc123",
+  );
+  assert.equal(addedConftest.ok, false);
+  const addedIni = validateFreezeDiff(
+    [{ path: "backend/pytest.ini", status: "A" }],
+    "abc123",
+  );
+  assert.equal(addedIni.ok, false);
+});
+
+test("AC-02: Vitest の自動モックと vite 設定の新設は再記録を求める", () => {
+  assert.equal(isFrozenPath("frontend/__mocks__/fs.ts"), true);
+  assert.equal(isFrozenPath("frontend/src/features/auth/__mocks__/api.ts"), true);
+  assert.equal(isFrozenPath("frontend/vite.config.ts"), true);
+  assert.equal(isAllowedNewTestFile("frontend/__mocks__/fs.ts"), false);
+  assert.equal(isAllowedNewTestFile("frontend/vite.config.ts"), false);
+  const addedMocks = validateFreezeDiff(
+    [{ path: "frontend/__mocks__/fs.ts", status: "A" }],
+    "abc123",
+  );
+  assert.equal(addedMocks.ok, false);
+  const addedViteConfig = validateFreezeDiff(
+    [{ path: "frontend/vite.config.ts", status: "A" }],
+    "abc123",
+  );
+  assert.equal(addedViteConfig.ok, false);
+});
+
 test("AC-02: pytest の *_test.py と共有ヘルパーも凍結範囲に含める", () => {
   assert.equal(isFrozenPath("backend/tests/unit/test_example.py"), true);
   assert.equal(isFrozenPath("backend/tests/unit/example_test.py"), true);

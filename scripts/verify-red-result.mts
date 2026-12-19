@@ -9,10 +9,16 @@ export interface RedProbe {
   message: string;
 }
 
+/** 想定した失敗結果に求める最小文字数。短い断片は別ケースの失敗にも一致しうるため。 */
+export const MIN_EXPECTED_MESSAGE_LENGTH = 8;
+
 export function parseRedProbe(testName: string | null, expectedFailure: string | null): RedProbe | null {
   const nodeid = testName?.trim();
   const message = expectedFailure?.match(/^AssertionError:\s*(\S.*)$/)?.[1]?.trim();
   if (!nodeid || !/^tests\/(?:[\w-]+\/)*(?:test_[\w-]+|[\w-]+_test)\.py::\S/.test(nodeid) || !message) {
+    return null;
+  }
+  if (message.length < MIN_EXPECTED_MESSAGE_LENGTH) {
     return null;
   }
   return { nodeid, message };

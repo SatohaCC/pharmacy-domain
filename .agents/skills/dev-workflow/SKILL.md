@@ -72,7 +72,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
     承認者: <Issue の起票者の GitHub アカウント>
     実行コマンド: pnpm -C backend exec python -B -m pytest tests/unit/test_example.py::test_example -n 0
     テスト名: tests/unit/test_example.py::test_example
-    想定した失敗結果: AssertionError: <アサーション例外メッセージに含まれる文字列>
+    想定した失敗結果: AssertionError: <アサーション例外メッセージに含まれる8文字以上の固有部分>
     ```
     pre-push は型検査と push 対象 SHA の backend テストを実行し、承認されたテストのアサーション失敗が一件だけあることを確認する。構文エラー・収集失敗・想定外のテスト失敗・想定したケースが成功した場合は push を止める。他のランナーは通常検証を適用する。試行 PR の本文に `Red-freeze: #<番号>` と `Closes #<番号>` を置く。凍結対象の変更が必要になったら上位が差分を確認し、実装前の状態で修正版テストが意図どおり失敗することを確認してから、新しい Red SHA と変更理由を Issue の新規コメントに記録する。最終 head の CI では、凍結対象の差分を検査し、新しい Red SHA のテストを再実行する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスは `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。
     Red の公開前に push 対象 SHA をチェックアウトし、作業ツリーをクリーンにする。再承認では初回と同じテスト ID を使い、初回 Red の履歴にテスト関連の変更を加えたコミットを作る。再承認 SHA は Green の最終 head に取り込む。
