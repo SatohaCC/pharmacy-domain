@@ -174,7 +174,7 @@ export function CorporateRelationTreeView({
     const isCollapsed = collapsedKeys.has(node.key);
     const rel = node.incomingRelation;
     const isEnded = node.incomingPeriodStatus === "ended";
-    const summaryLabelId = `tree-node-summary-${node.key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    const summaryLabelId = `tree-node-summary-${node.key.replace(/[^a-z0-9_-]/gi, "_")}`;
 
     return (
       <div {...stylex.props(s.nodeStack)}>

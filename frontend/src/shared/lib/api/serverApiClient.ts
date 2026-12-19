@@ -1,3 +1,4 @@
+import process from "node:process";
 import {
   type ApiJsonResponse,
   type ApiMethodForPath,

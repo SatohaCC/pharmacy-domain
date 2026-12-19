@@ -125,7 +125,9 @@ describe("useScopeAuthGuard（Issue #525 AC-03）", () => {
       expect(screen.getByText("認証状態を確認中…")).toBeVisible();
     });
     // クエリ失敗確定後もリダイレクトされず、保護フォームも表示されない。
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("form", { name: "保護された業務フォーム" })).toBeNull();
   });

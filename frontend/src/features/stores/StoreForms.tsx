@@ -197,6 +197,8 @@ interface StoreEditFormProps {
   onSave: (input: StoreEditAction) => void;
 }
 
+const EMPTY_BRAND_OPTIONS: readonly SelectOption[] = [];
+
 export function StoreEditForm({
   store,
   location,
@@ -208,7 +210,7 @@ export function StoreEditForm({
   brand,
   section = "settings",
   corporations,
-  brandOptions = [],
+  brandOptions = EMPTY_BRAND_OPTIONS,
   brandDate,
   onBrandDateChange,
   brandCatalogLoading = false,

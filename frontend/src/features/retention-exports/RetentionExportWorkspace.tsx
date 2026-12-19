@@ -45,7 +45,7 @@ function parseRecordCounts(raw: string): Array<[string, number]> {
     .filter((entry) => entry.length > 0)
     .map((entry) => {
       const separator = entry.indexOf(":");
-      if (separator < 0) {
+      if (separator === -1) {
         throw new Error(`出力件数は「記録種別:件数」の形式で指定してください: ${entry}`);
       }
       const recordType = entry.slice(0, separator).trim();

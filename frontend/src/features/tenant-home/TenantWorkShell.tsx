@@ -18,10 +18,12 @@ export interface TenantWorkShellProps {
   children: ReactNode;
 }
 
+const EMPTY_ROLE_BADGES: readonly WorkShellBadge[] = [];
+
 /** 薬歴・店舗選択用の業務シェル（スリムヘッダーのみ・サイドメニューなし）。 */
 export function TenantWorkShell({
   title,
-  roleBadges = [],
+  roleBadges = EMPTY_ROLE_BADGES,
   showStoreSwitch = false,
   managementHref = null,
   showLogout = true,

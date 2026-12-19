@@ -2,11 +2,8 @@
 
 import * as stylex from "@stylexjs/stylex";
 import {
-  createToaster,
   type Toaster,
-  type ToastOptions,
   type ToastType,
-  toast,
   Toast as UiToast,
   ToastAction as UiToastAction,
   ToastClose as UiToastClose,
@@ -31,8 +28,8 @@ const CLOSE_ICON = (
   </svg>
 );
 
-export type { Toaster, ToastOptions, ToastType };
-export { createToaster, toast };
+export type { Toaster, ToastOptions, ToastType } from "@ui-sdk/react/toast";
+export { createToaster, toast } from "@ui-sdk/react/toast";
 
 export type ToastSide = "top" | "bottom";
 export type ToastAlign = "start" | "center" | "end";

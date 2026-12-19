@@ -53,7 +53,7 @@ test("同一グループ判定を確定し、履歴と4点セットを確認す�
     await page.getByRole("textbox", { name: "対象法人ID" }).fill(`${parentId}, ${childId}`);
     await page.getByRole("textbox", { name: "根拠" }).fill("関係図を確認");
     await page.getByRole("button", { name: "確定する" }).click();
-    const members = [parentId, childId].sort().join(", ");
+    const members = [parentId, childId].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(", ");
     await expect(page.getByText(`結果メンバー: ${members}`).first()).toBeVisible({
       timeout: 15_000,
     });

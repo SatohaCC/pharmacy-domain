@@ -72,6 +72,9 @@ export function FormErrorAlert({
       case "contact_support":
         support.current?.focus();
         break;
+      case "save_draft":
+        // 下書き保存は呼び出し側で除外されるため何もしない。
+        break;
     }
   }
 

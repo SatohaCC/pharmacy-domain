@@ -51,7 +51,7 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
   const accountsQuery = useAppQuery({
     queryKey: ["auth", "access", "accounts", user?.tenant_id ?? "", storeId],
     queryFn: ({ signal }) => fetchAccountsAccess(signal),
-    enabled: Boolean(canViewUsers && !isLoggingOut),
+    enabled: canViewUsers && !isLoggingOut,
     retry: false,
   });
 

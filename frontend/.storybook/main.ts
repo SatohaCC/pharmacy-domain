@@ -8,11 +8,11 @@ const config: StorybookConfig = {
     name: "@storybook/nextjs-vite",
     options: {},
   },
-  viteFinal(config) {
+  viteFinal(viteConfig) {
     return {
-      ...config,
+      ...viteConfig,
       plugins: [
-        ...(config.plugins ?? []),
+        ...(viteConfig.plugins ?? []),
         stylexVitePlugin({ rootDir: path.resolve(import.meta.dirname, "..") }),
       ],
     };

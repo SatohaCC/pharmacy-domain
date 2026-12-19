@@ -34,8 +34,8 @@ export function measureContrast(element: Element, target: "text" | "switch-thumb
     ];
   }
 
-  function renderColor(start: Element, foreground = transparent): Color {
-    let color = foreground;
+  function renderColor(start: Element, initial = transparent): Color {
+    let color = initial;
     for (let node: Element | null = start; node; node = node.parentElement) {
       const style = getComputedStyle(node);
       const background = parseColor(style.backgroundColor);

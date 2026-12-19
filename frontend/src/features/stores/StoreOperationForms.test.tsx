@@ -186,14 +186,14 @@ test("同じ掲示項目の薬局とウェブの確認結果を別々に送信�
 test("再取得時に編集中のFAX番号を保持し、未編集の電話番号と営業時間を更新する", async () => {
   const user = userEvent.setup();
   const onSave = vi.fn().mockResolvedValue(true);
-  const operations = (recorded_at: string, phone: string, end: string): StoreOperations => {
+  const operations = (recorded_at: string, phone: string, endTime: string): StoreOperations => {
     const revision = { valid_from: "2026-06-01", recorded_at, evidence: null, recorded_by: null };
     return {
       as_of: "2026-06-01",
       contact: { revision, data: { phone, fax: "03-1111-1112" } },
       schedule: {
         revision,
-        data: { weekly: [{ weekday: 1, intervals: [{ start: "09:00", end }] }] },
+        data: { weekly: [{ weekday: 1, intervals: [{ start: "09:00", end: endTime }] }] },
       },
       postings: null,
     };

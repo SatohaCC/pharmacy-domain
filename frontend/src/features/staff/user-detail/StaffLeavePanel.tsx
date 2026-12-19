@@ -64,12 +64,14 @@ function categoryLabel(category: LeaveCategory): string {
   }
 }
 
+const EMPTY_STORES: ReadonlyArray<{ id: string; name: string }> = [];
+
 /** スタッフの休業・復職を登録し、在籍期間の合算根拠を表示するパネル。 */
 export function StaffLeavePanel({
   staffId,
   corporationId,
   canEdit,
-  stores = [],
+  stores = EMPTY_STORES,
 }: StaffLeavePanelProps) {
   const isVendor = Boolean(corporationId);
   const [category, setCategory] = useState<LeaveCategory>("childcare");
@@ -107,11 +109,11 @@ export function StaffLeavePanel({
   });
 
   const tenureMutation = useAppMutation({
-    mutationFn: (storeId: string) => {
+    mutationFn: (targetStoreId: string) => {
       if (isVendor && corporationId) {
-        return fetchVendorStaffTenureBasis(corporationId, staffId, storeId);
+        return fetchVendorStaffTenureBasis(corporationId, staffId, targetStoreId);
       }
-      return fetchStaffTenureBasis(staffId, storeId);
+      return fetchStaffTenureBasis(staffId, targetStoreId);
     },
   });
 

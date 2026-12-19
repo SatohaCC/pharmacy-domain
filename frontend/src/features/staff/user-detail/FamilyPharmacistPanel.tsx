@@ -52,12 +52,14 @@ function sectionTone(missingCount: number): "success" | "danger" {
   return missingCount === 0 ? "success" : "danger";
 }
 
+const EMPTY_STORES: ReadonlyArray<{ id: string; name: string }> = [];
+
 /** かかりつけ薬剤師要件を評価し、本人・店舗・未確認根拠を分けて表示するパネル。 */
 export function FamilyPharmacistPanel({
   staffId,
   corporationId,
   assessMode,
-  stores = [],
+  stores = EMPTY_STORES,
 }: FamilyPharmacistPanelProps) {
   const isVendor = Boolean(corporationId);
   const canAssess = assessMode !== "readonly";

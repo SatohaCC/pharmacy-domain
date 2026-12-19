@@ -149,7 +149,7 @@ export function CorporationStoreAssignments({
           {assignments.isLoading && <p role="status">配属を読み込み中…</p>}
           {assignments.errorMessage && <Alert tone="error">{assignments.errorMessage}</Alert>}
           {assignments.data?.length === 0 && <p>基準日に有効な店舗配属はありません。</p>}
-          {!!assignments.data?.length && (
+          {assignments.data?.length ? (
             <ul>
               {assignments.data.map((item) => (
                 <li key={item.id}>
@@ -162,7 +162,7 @@ export function CorporationStoreAssignments({
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </section>
       )}
     </div>

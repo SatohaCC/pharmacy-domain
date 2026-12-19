@@ -30,7 +30,7 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
     !isManagedSession && Boolean(user?.affiliation_type === "vendor" && user.must_change_password);
   const isVendorUser = isManagedSession
     ? true
-    : Boolean(user?.affiliation_type === "vendor" && !requiresPasswordChange);
+    : user?.affiliation_type === "vendor" && !requiresPasswordChange;
   const listQuery = useTerminalCertificates("vendor", corporationId, isVendorUser);
   const issueMutation = useIssueTerminalCertificate("vendor", corporationId);
   const renewMutation = useRenewTerminalCertificate("vendor", corporationId);
@@ -66,9 +66,8 @@ export function VendorTerminalCertificatesContainer({ corporationId }: { corpora
       return;
     }
     if (requiresPasswordChange) {
-      router.replace(
-        `/change-password?next=${encodeURIComponent(`/vendor/corporations/${corporationId}/terminal-certificates`)}`,
-      );
+      const terminalCertificatesPath = `/vendor/corporations/${corporationId}/terminal-certificates`;
+      router.replace(`/change-password?next=${encodeURIComponent(terminalCertificatesPath)}`);
     }
   }, [
     clearAuthCache,

@@ -56,9 +56,9 @@ test("店舗を開設準備・閉店初期で登録し、登録イベントと�
     await page.getByText("日付を指定（省略時は当日）", { exact: true }).click();
     await page.getByLabel("登録日", { exact: true }).fill("2025-02-01");
     const created = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/stores" &&
-        response.request().method() === "POST",
+      (candidate) =>
+        new URL(candidate.url()).pathname === "/api/stores" &&
+        candidate.request().method() === "POST",
     );
     await page.getByRole("button", { name: "店舗を登録" }).click();
     const response = await created;
@@ -86,9 +86,9 @@ test("店舗を開設準備・閉店初期で登録し、登録イベントと�
     await page.getByText("日付を指定（省略時は当日）", { exact: true }).click();
     await page.getByLabel("登録日", { exact: true }).fill("2024-12-01");
     const created = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/stores" &&
-        response.request().method() === "POST",
+      (candidate) =>
+        new URL(candidate.url()).pathname === "/api/stores" &&
+        candidate.request().method() === "POST",
     );
     await page.getByRole("button", { name: "店舗を登録" }).click();
     const response = await created;

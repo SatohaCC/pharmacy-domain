@@ -31,11 +31,11 @@ const licenseLabels: Record<LicenseKind, string> = {
 type SaveProps = { pending: boolean; onSave: (input: DetailMutation) => void };
 const NO_PREDECESSOR = "none";
 
-const toTokyoDatetime = (value: string) => (value ? `${value}+09:00` : undefined);
+const toTokyoDatetime = (raw: string) => (raw ? `${raw}+09:00` : undefined);
 
 function LicenseCreateForm({ items, pending, onSave }: SaveProps & { items: FacilityLicense[] }) {
   const [kind, setKind] = useState<LicenseKind>("pharmacy_opening");
-  const labels = Object.entries(licenseLabels).map(([value, label]) => ({ value, label }));
+  const labels = Object.entries(licenseLabels).map(([entry, label]) => ({ value: entry, label }));
   const predecessors = items
     .filter((item) => item.kind === kind)
     .map((item) => ({
@@ -309,8 +309,8 @@ export function StoreDesignationForms({
           description="引き継ぐ旧保険薬局指定が登録されている店舗です。新規指定は「承継元なし」を選びます。"
           value={predecessorStore ?? NO_PREDECESSOR}
           items={[{ value: NO_PREDECESSOR, label: "承継元なし" }, ...storeChoices]}
-          onValueChange={(value) => {
-            onPredecessorStoreChange(value === NO_PREDECESSOR ? null : value);
+          onValueChange={(chosen) => {
+            onPredecessorStoreChange(chosen === NO_PREDECESSOR ? null : chosen);
           }}
         />
         {predecessorStore !== null && (

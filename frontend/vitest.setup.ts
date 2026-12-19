@@ -14,11 +14,11 @@ beforeAll(() => {
   document.head.append(popoverStyle);
 });
 
+afterEach(() => {
+  cleanup();
+});
+
 afterAll(() => {
   popoverStyle?.remove();
   popoverStyle = null;
-});
-
-afterEach(() => {
-  cleanup();
 });

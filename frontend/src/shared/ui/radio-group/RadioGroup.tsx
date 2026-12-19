@@ -113,14 +113,14 @@ export function RadioGroup({
       {items.map((item, index) => {
         const itemDisabled = disabled || Boolean(item.disabled);
         const radioId = `${baseId}-radio-${index}`;
-        const descId = `${baseId}-desc-${index}`;
+        const itemDescId = `${baseId}-desc-${index}`;
         return (
           <div key={item.value} {...stylex.props(s.itemField)}>
             <Radio
               id={radioId}
               value={item.value}
               disabled={itemDisabled}
-              aria-describedby={item.description ? descId : undefined}
+              aria-describedby={item.description ? itemDescId : undefined}
               aria-invalid={isInvalid ? true : undefined}
               className={(state) =>
                 stylex.props(
@@ -161,7 +161,7 @@ export function RadioGroup({
               </label>
               {item.description && (
                 <p
-                  id={descId}
+                  id={itemDescId}
                   {...stylex.props(s.itemDescription, itemDisabled && s.itemDescriptionDisabled)}
                 >
                   {item.description}

@@ -33,11 +33,13 @@ export interface VendorManagementShellProps {
   children: ReactNode;
 }
 
+const EMPTY_BREADCRUMBS: readonly ManagementShellBreadcrumb[] = [];
+
 /** ベンダー管理コンソール共通の管理シェル（左サイドメニュー＋パンくずリスト）。 */
 export function VendorManagementShell({
   title,
   activeSection,
-  breadcrumbs = [],
+  breadcrumbs = EMPTY_BREADCRUMBS,
   currentUser,
   isLoggingOut,
   onLogout,

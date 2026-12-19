@@ -66,9 +66,11 @@ export function StoreLocationSection(props: {
   return <StoreLocationSectionInner key={revisionKey} {...props} />;
 }
 
+const EMPTY_LOCATION_HISTORY: readonly StoreLocation[] = [];
+
 function StoreLocationSectionInner({
   location,
-  locationHistoryList = [],
+  locationHistoryList = EMPTY_LOCATION_HISTORY,
   isLoadingLocations = false,
   locationsError = null,
   onRetryLocations,

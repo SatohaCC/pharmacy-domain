@@ -85,6 +85,8 @@ type RevisionState =
   | { kind: "loaded"; revisionCount: number; revisions: readonly AssignmentRevisionEntry[] }
   | { kind: "error" };
 
+const EMPTY_APPOINTMENTS: readonly AssignmentAppointmentEntry[] = [];
+
 /**
  * 配属履歴タブの年表セクション（表示専用）。
  * データ取得と変更操作は Props のコールバックから呼び出し側が担うため、
@@ -94,7 +96,7 @@ type RevisionState =
  */
 export function UserStoreAssignmentHistorySection({
   entries,
-  appointments = [],
+  appointments = EMPTY_APPOINTMENTS,
   appointmentHistoryStatus,
   today,
   canEdit,

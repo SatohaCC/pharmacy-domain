@@ -12,8 +12,14 @@ export interface VendorPageFrameProps {
   children: ReactNode;
 }
 
+const EMPTY_BREADCRUMBS: readonly ManagementShellBreadcrumb[] = [];
+
 /** 永続ベンダーレイアウトのメイン領域内で、パンくずリスト・ページ見出し（h1）・本体を描画するフレーム。 */
-export function VendorPageFrame({ title, breadcrumbs = [], children }: VendorPageFrameProps) {
+export function VendorPageFrame({
+  title,
+  breadcrumbs = EMPTY_BREADCRUMBS,
+  children,
+}: VendorPageFrameProps) {
   return (
     <div {...stylex.props(s.frame)}>
       <div {...stylex.props(s.header)}>

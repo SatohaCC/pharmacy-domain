@@ -20,7 +20,7 @@ vi.mock("@/shared/ui/badge/Badge", async (importOriginal) => {
   const ActualBadge = actual.Badge;
   return {
     ...actual,
-    Badge: function SpyBadge(props: ComponentProps<typeof ActualBadge>) {
+    Badge: function Badge(props: ComponentProps<typeof ActualBadge>) {
       headerBadgeRenderCount += 1;
       return <ActualBadge {...props} />;
     },

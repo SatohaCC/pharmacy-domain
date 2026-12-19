@@ -30,13 +30,43 @@
     },
     "rules": {
       "preset": "recommended",
+      "complexity": {
+        "noImplicitCoercions": "error"
+      },
+      "correctness": {
+        "noProcessGlobal": "error"
+      },
+      "nursery": {
+        "noNestedTemplateLiterals": "error",
+        "noPromiseExecutorReturn": "error",
+        "noReactObjectTypeAsDefaultProp": "error",
+        "noReturnArrayPush": "error",
+        "noUnsafeMemberAccess": "error",
+        "noUselessNestedTernary": "error",
+        "noUselessTypeConversion": "error",
+        "useConsistentExistenceIndexCheck": "error",
+        "useExhaustiveSwitchCases": "error",
+        "useMatchingFunctionName": "error",
+        "usePackageJsonEngines": "error",
+        "useRegexIgnoreCase": "error"
+      },
       "style": {
+        "noExportedImports": "error",
+        "noUnusedTemplateLiteral": "error",
         "useConsistentMethodSignatures": {
           "level": "error",
           "options": {
             "style": "property"
           }
-        }
+        },
+        "useTestHooksInOrder": "error"
+      },
+      "suspicious": {
+        "noConsole": "error",
+        "noPlaywrightNetworkidle": "error",
+        "noShadow": "error",
+        "useArraySortCompare": "error",
+        "useStrictMode": "error"
       }
     }
   },
@@ -204,6 +234,16 @@
             "noFocusedTests": "error",
             "noPlaywrightWaitForTimeout": "error",
             "useExpect": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["scripts/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
           }
         }
       }

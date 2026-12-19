@@ -505,7 +505,12 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
       if (url.endsWith("/api/tenant/staff/appointment-stores")) return Response.json([]);
       if (url.endsWith("/api/tenant/staff") && method === "GET") return Response.json(staffList);
       if (url.endsWith("/api/tenant/staff") && method === "POST") {
-        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        const parsed: {
+          family_name: string;
+          given_name: string;
+          contact: null;
+          valid_until: string;
+        } = JSON.parse(String(init?.body ?? "{}"));
         postBodies.push(parsed);
         const created = {
           id: "staff-2",
@@ -520,7 +525,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
         return Response.json(created, { status: 201 });
       }
       if (url.endsWith("/api/tenant/staff/staff-1") && method === "PATCH") {
-        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        const parsed: { valid_until: string } = JSON.parse(String(init?.body ?? "{}"));
         patchBodies.push(parsed);
         const updated = { ...staffList[0], valid_until: parsed.valid_until };
         staffList = [updated, ...staffList.slice(1)];

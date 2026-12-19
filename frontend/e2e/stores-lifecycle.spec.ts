@@ -204,10 +204,10 @@ test("店舗を登録・検索し、営業状態、開設者、所在地、屋�
   await expect(secondOperatorStores.getByRole("rowheader", { name: "みどり薬局" })).toBeVisible();
   await secondOperatorStores.getByRole("searchbox", { name: "店舗名で検索" }).fill("中央店");
   const filtered = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/stores" &&
-      new URL(response.url()).searchParams.get("q") === "中央店" &&
-      response.request().method() === "GET",
+    (candidate) =>
+      new URL(candidate.url()).pathname === "/api/stores" &&
+      new URL(candidate.url()).searchParams.get("q") === "中央店" &&
+      candidate.request().method() === "GET",
   );
   await secondOperatorStores.getByRole("button", { name: "検索" }).click();
   expect((await filtered).status()).toBe(200);
@@ -223,8 +223,9 @@ test("店舗を登録・検索し、営業状態、開設者、所在地、屋�
   await page.getByRole("option", { name: "ひかり本店" }).click();
   await page.getByRole("textbox", { name: "店舗名" }).fill("当日登録の薬局");
   const created = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/stores" && response.request().method() === "POST",
+    (candidate) =>
+      new URL(candidate.url()).pathname === "/api/stores" &&
+      candidate.request().method() === "POST",
   );
   await page.getByRole("button", { name: "店舗を登録" }).click();
   const response = await created;

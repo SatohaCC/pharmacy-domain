@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import path from "node:path";
+import process from "node:process";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export const ADMIN_EMAIL = "initial-admin@vendor.example.com";
