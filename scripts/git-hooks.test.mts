@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -17,6 +18,7 @@ import { test } from "node:test";
 import { stagedReview, topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import {
+  copyBackendPackageMarkers,
   getPrePushChangedFiles,
   getPrePushFreezeStatuses,
   getPushedSubjects,
@@ -469,4 +471,56 @@ test("AC-01: pre-push の差分状態は削除と改名を区別して返す", (
       { path: "backend/tests/unit/test_new.py", status: "R" },
     ],
   );
+});
+
+test("AC-01: ステージ外の __init__.py をスナップショットへ補う", () => {
+  const source = mkdtempSync(path.join(os.tmpdir(), "hook-source-"));
+  const snapshot = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
+  try {
+    mkdirSync(path.join(source, "backend", "app", "nested"), { recursive: true });
+    writeFileSync(path.join(source, "backend", "app", "__init__.py"), "# pkg\n");
+    writeFileSync(path.join(source, "backend", "app", "nested", "__init__.py"), "# nested\n");
+    writeFileSync(path.join(source, "backend", "app", "nested", "service.py"), "x = 1\n");
+    copyBackendPackageMarkers(source, snapshot, ["backend/app/nested/service.py"]);
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "utf8"),
+      "# pkg\n",
+    );
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "nested", "__init__.py"), "utf8"),
+      "# nested\n",
+    );
+    assert.equal(existsSync(path.join(snapshot, "backend", "app", "nested", "service.py")), false);
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
+});
+
+test("AC-02: ステージ済みマーカーを優先し対象外では何もしない", () => {
+  const source = mkdtempSync(path.join(os.tmpdir(), "hook-source-"));
+  const snapshot = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
+  try {
+    mkdirSync(path.join(source, "backend", "app"), { recursive: true });
+    mkdirSync(path.join(source, "frontend"), { recursive: true });
+    mkdirSync(path.join(snapshot, "backend", "app"), { recursive: true });
+    writeFileSync(path.join(source, "backend", "app", "__init__.py"), "# worktree\n");
+    writeFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "# staged\n");
+    writeFileSync(path.join(source, "frontend", "app.ts"), "export {};\n");
+    copyBackendPackageMarkers(source, snapshot, [
+      "backend/app/service.py",
+      "frontend/app.ts",
+      "backend/missing/deep.py",
+      "backend/root.py",
+    ]);
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "utf8"),
+      "# staged\n",
+    );
+    assert.equal(existsSync(path.join(snapshot, "frontend", "app.ts")), false);
+    assert.equal(existsSync(path.join(snapshot, "backend", "missing")), false);
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
 });
