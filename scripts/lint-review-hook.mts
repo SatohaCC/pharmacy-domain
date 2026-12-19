@@ -192,12 +192,12 @@ export function extractFailureCause(errorSummary: string): string | null {
 
   const mypyMatch = /:\s+error:\s+.+?\[([a-z0-9-]+)\](?:\s*(?:\||$))/i.exec(errorSummary);
   if (mypyMatch) {
-    return `mypy:${mypyMatch[1].toLowerCase()}`;
+    return `mypy:${(mypyMatch[1] ?? "").toLowerCase()}`;
   }
 
   const importLinterBrokenMatch = /([^|]+?)\s+BROKEN\b/.exec(errorSummary);
   if (importLinterBrokenMatch) {
-    const contractName = importLinterBrokenMatch[1]
+    const contractName = (importLinterBrokenMatch[1] ?? "")
       .trim()
       .toLowerCase()
       .replace(/\s+/g, " ")
@@ -255,7 +255,7 @@ function findStepEntryInJsonl(
     const stepIdxStr = String(stepIdx);
     // 最新の失敗ステップは末尾付近に記録されるため逆順で探索する。
     for (let i = lines.length - 1; i >= 0; i -= 1) {
-      const line = lines[i];
+      const line = lines[i] ?? "";
       if (!line.includes('"step_index"') || !line.includes(stepIdxStr)) {
         continue;
       }
@@ -306,7 +306,7 @@ function parseCommandStepOutput(content: string): { exitCode: number | null; out
     ? content.slice(separatorMatch.index + separatorMatch[0].length)
     : content;
   const codeMatch = /^Command exited with code (\d+)\./m.exec(header);
-  const exitCode = codeMatch ? Number.parseInt(codeMatch[1], 10) : null;
+  const exitCode = codeMatch?.[1] ? Number.parseInt(codeMatch[1], 10) : null;
   return { exitCode, output };
 }
 
@@ -354,7 +354,7 @@ export function extractDiagnosticSnippet(output: string, root: string): string |
   const seen = new Set<string>();
 
   for (let i = 0; i < rawLines.length && collected.length < 2; i += 1) {
-    const line = rawLines[i];
+    const line = rawLines[i] ?? "";
     if (isNoiseLine(line)) {
       continue;
     }
@@ -382,7 +382,7 @@ export function extractDiagnosticSnippet(output: string, root: string): string |
 
     if (isBiomeHeader && collected.length < 2) {
       for (let j = i + 1; j <= Math.min(rawLines.length - 1, i + 3); j += 1) {
-        const nextLine = rawLines[j];
+        const nextLine = rawLines[j] ?? "";
         if (!isNoiseLine(nextLine) && /^[×✖]\s+\S/.test(nextLine)) {
           addUniqueSnippet(collected, seen, nextLine);
           break;
@@ -393,7 +393,7 @@ export function extractDiagnosticSnippet(output: string, root: string): string |
 
   if (collected.length === 0) {
     for (let i = 0; i < rawLines.length && collected.length < 2; i += 1) {
-      const line = rawLines[i];
+      const line = rawLines[i] ?? "";
       if (isNoiseLine(line)) {
         continue;
       }
@@ -584,7 +584,7 @@ function formatTargets(targets: Set<string>): string {
     return "unknown";
   }
   if (list.length === 1) {
-    return list[0];
+    return list[0] ?? "unknown";
   }
   if (list.length === 2) {
     return list.map((item) => truncateTarget(item)).join(", ");
@@ -832,9 +832,10 @@ function resolveWorkspaceRoot(payload?: HookPayload): string {
 function readFlagArg(argv: string[], flag: string): string {
   const prefix = `${flag}=`;
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === flag && typeof argv[i + 1] === "string") {
-      return argv[i + 1];
+    const arg = argv[i] ?? "";
+    const next = argv[i + 1];
+    if (arg === flag && typeof next === "string") {
+      return next;
     }
     if (arg.startsWith(prefix)) {
       return arg.slice(prefix.length);

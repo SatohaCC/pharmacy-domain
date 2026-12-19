@@ -276,7 +276,9 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
       await screen.findByText("要件警告: 実務経験年数要件（3年以上）を満たしていません。"),
     ).toBeInTheDocument();
 
-    await user.click(openQualButtons[0]);
+    const [openQualButton] = openQualButtons;
+    if (!openQualButton) throw new Error("資格を開くボタンがありません");
+    await user.click(openQualButton);
     expect(screen.getByText("登録済みの資格・免許はありません。")).toBeInTheDocument();
   });
 

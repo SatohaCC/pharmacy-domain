@@ -527,7 +527,9 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
       if (url.endsWith("/api/tenant/staff/staff-1") && method === "PATCH") {
         const parsed: { valid_until: string } = JSON.parse(String(init?.body ?? "{}"));
         patchBodies.push(parsed);
-        const updated = { ...staffList[0], valid_until: parsed.valid_until };
+        const current = staffList[0];
+        if (!current) return Response.json({}, { status: 404 });
+        const updated = { ...current, valid_until: parsed.valid_until };
         staffList = [updated, ...staffList.slice(1)];
         return Response.json(updated);
       }

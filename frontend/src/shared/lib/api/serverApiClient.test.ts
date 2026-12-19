@@ -81,7 +81,9 @@ describe("serverApiRequest", () => {
 
     expect(data).toEqual({ status: "ok", service: "template-backend" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [call] = fetchMock.mock.calls;
+    if (!call) throw new Error("fetch が呼ばれていません");
+    const [url, init] = call;
     expect(url).toBe("http://127.0.0.1:8000/api/health");
     const sentHeaders = new Headers(init?.headers);
     expect(sentHeaders.get("x-request-id")).toBe("req-rsc-1");

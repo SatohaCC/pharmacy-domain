@@ -35,7 +35,7 @@ test("AC-02: 必須項目の欠落を1件ずつ検出する", () => {
   for (const field of ["name", "file", "issuer", "title", "edition", "acquired", "sha256", "url"] as const) {
     const { errors } = validateSources([{ ...entry(), [field]: "" }]);
     assert.equal(errors.length, 1, field);
-    assert.ok(errors[0].includes(field), field);
+    assert.ok(errors[0]?.includes(field), field);
   }
 });
 
@@ -72,7 +72,7 @@ test("AC-02: ハッシュ不一致は改版として検出し、refresh で受�
   const refreshed = buildManifest([entry()], optionsOf(() => "b".repeat(64), true));
   assert.deepEqual(refreshed.errors, []);
   assert.ok(refreshed.text.includes("b".repeat(64)));
-  assert.equal(refreshed.sources[0].sha256, "b".repeat(64));
+  assert.equal(refreshed.sources[0]?.sha256, "b".repeat(64));
 });
 
 test("AC-01: PDFがない環境では入力のハッシュで生成し、手編集は再生成比較で検出できる", () => {

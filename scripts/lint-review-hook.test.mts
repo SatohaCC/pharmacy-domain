@@ -246,10 +246,10 @@ test("handlePostToolUse はトランスクリプトの対象ステップから�
     const logPath = path.join(root, ".cache", "agent-failures", `${headSha}.jsonl`);
     const linesAfterFirst = readFileSync(logPath, "utf8").split(/\r?\n/).filter(Boolean);
     assert.equal(linesAfterFirst.length, 1);
-    assert.match(linesAfterFirst[0], /error TS4104/);
-    assert.match(linesAfterFirst[0], /<workspace>/);
-    assert.equal(linesAfterFirst[0].includes(esc), false);
-    assert.equal(linesAfterFirst[0].includes(root), false);
+    assert.match(linesAfterFirst[0] ?? "", /error TS4104/);
+    assert.match(linesAfterFirst[0] ?? "", /<workspace>/);
+    assert.equal(linesAfterFirst[0]?.includes(esc), false);
+    assert.equal(linesAfterFirst[0]?.includes(root), false);
 
     // ヘッダが code 0 の場合は本文に code 1 文字列があっても失敗記録しない。
     handlePostToolUse(

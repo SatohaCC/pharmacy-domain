@@ -33,10 +33,11 @@ export function findBiomeSchemaMismatch(
   const config = JSON.parse(readFileSync(biomeConfigPath, "utf8")) as { $schema?: string };
   const pkg = JSON.parse(readFileSync(biomePkgPath, "utf8")) as { version?: string };
   const match = config.$schema?.match(/\/schemas\/([^/]+)\/schema\.json$/);
-  if (!match || !pkg.version) {
+  const actual = match?.[1];
+  if (actual === undefined || !pkg.version) {
     return null;
   }
-  return match[1] === pkg.version ? null : { expected: pkg.version, actual: match[1] };
+  return actual === pkg.version ? null : { expected: pkg.version, actual };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

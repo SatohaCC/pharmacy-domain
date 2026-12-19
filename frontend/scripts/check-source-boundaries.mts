@@ -127,7 +127,7 @@ export function checkSharedUiLayout(sourceRoot: string, files: readonly string[]
 
     if (parts.length === 1) {
       const isAllowedRootTest =
-        rootKind === "shared/ui" && /\.(?:test|test-utils)\.[cm]?[jt]sx?$/.test(parts[0]);
+        rootKind === "shared/ui" && /\.(?:test|test-utils)\.[cm]?[jt]sx?$/.test(parts[0] ?? "");
       if (!isAllowedRootTest) {
         issues.push({
           file: relative,
@@ -151,7 +151,8 @@ export function checkSharedUiLayout(sourceRoot: string, files: readonly string[]
 
     const dirKey = `${rootKind}/${parts[0]}`;
     const list = componentDirs.get(dirKey) ?? [];
-    list.push(parts[1]);
+    const fileName = parts[1];
+    if (fileName !== undefined) list.push(fileName);
     componentDirs.set(dirKey, list);
   }
 
@@ -167,7 +168,7 @@ export function checkSharedUiLayout(sourceRoot: string, files: readonly string[]
       continue;
     }
 
-    const componentName = primaryTsx[0].slice(0, -4);
+    const componentName = primaryTsx[0]?.slice(0, -4) ?? ""; // 直前で primaryTsx.length === 1 を確認済み
     const required = [
       `${componentName}.tsx`,
       `${componentName}.styles.ts`,

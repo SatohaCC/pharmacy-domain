@@ -375,8 +375,9 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
   const [addValidTo, setAddValidTo] = useState("");
 
   useEffect(() => {
-    if (!addStoreId && availableStores.length > 0) {
-      setAddStoreId(availableStores[0].id);
+    const firstStore = availableStores[0];
+    if (!addStoreId && firstStore) {
+      setAddStoreId(firstStore.id);
     }
   }, [addStoreId, availableStores]);
 
@@ -752,7 +753,7 @@ export function UserDetailTwoPane(props: UserDetailTwoPaneProps) {
     [relations],
   );
   const currentEmploymentCategory =
-    contractRelations.length > 0 ? contractRelations[contractRelations.length - 1].category : null;
+    contractRelations[contractRelations.length - 1]?.category ?? null;
   const selectedStoreAssignments = useMemo(
     () => (selectedStore ? relations.filter((rel) => rel.store_id === selectedStore.store_id) : []),
     [relations, selectedStore],
