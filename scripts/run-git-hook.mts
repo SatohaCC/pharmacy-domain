@@ -181,7 +181,7 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       mkdirSync(path.dirname(destination), { recursive: true });
       writeFileSync(destination, shown.stdout);
     }
-    copyBackendPackageMarkers(root, dir, stagedFiles);
+    copyBackendPythonContext(root, dir, stagedFiles);
     // Biome の Grit プラグイン群も同じ相対位置へ複製する（biome.json の plugins が参照する）。
     const frontendConfigSource = path.join(root, "frontend", "config");
     if (existsSync(frontendConfigSource)) {
@@ -208,28 +208,44 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
   }
 }
 
-/** Ruff の first-party 判定に使うパッケージ境界（__init__.py）をスナップショットへ補う。ステージ済み分は先に複製されており、ここでは上書きしない。 */
-export function copyBackendPackageMarkers(
+/** Ruff の import 解決に使う backend 配下の .py をスナップショットへ補う。判定対象のステージ済み分は先に複製されており、ここでは上書きしない。 */
+const BACKEND_CONTEXT_EXCLUDE = new Set([
+  ".venv",
+  "node_modules",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".hypothesis",
+  ".ruff_cache",
+]);
+
+export function copyBackendPythonContext(
   sourceRoot: string,
   snapshotDir: string,
   stagedFiles: readonly string[],
 ): void {
+  if (!stagedFiles.some((file) => file.startsWith("backend/") && file.endsWith(".py"))) return;
   const backendRoot = path.join(sourceRoot, "backend");
-  for (const file of stagedFiles) {
-    if (!file.startsWith("backend/") || !file.endsWith(".py")) continue;
-    let current = path.dirname(path.join(sourceRoot, file));
-    for (;;) {
-      const rel = path.relative(backendRoot, current);
-      if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) break;
-      const marker = path.join(current, "__init__.py");
-      const destination = path.join(snapshotDir, path.relative(sourceRoot, marker));
-      if (!existsSync(destination) && existsSync(marker)) {
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, readFileSync(marker));
+  const pending = [backendRoot];
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (!BACKEND_CONTEXT_EXCLUDE.has(entry.name)) pending.push(full);
+      } else if (entry.isFile() && entry.name.endsWith(".py")) {
+        const destination = path.join(snapshotDir, path.relative(sourceRoot, full));
+        if (!existsSync(destination)) {
+          mkdirSync(path.dirname(destination), { recursive: true });
+          writeFileSync(destination, readFileSync(full));
+        }
       }
-      const parent = path.dirname(current);
-      if (parent === current) break;
-      current = parent;
     }
   }
 }
