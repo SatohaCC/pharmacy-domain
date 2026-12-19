@@ -139,6 +139,12 @@ function collectSpecFiles(root: string, relDir: string, out: string[]): void {
   }
 }
 
+export function listTargetSpecFiles(root: string): string[] {
+  const files: string[] = [];
+  collectSpecFiles(root, E2E_DIR, files);
+  return files.sort();
+}
+
 export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
   const errors: string[] = [];
 
@@ -148,13 +154,9 @@ export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
     return parsed.ok && parsed.data["type"] === "UseCase" && parsed.data["status"] === "stable";
   });
 
-  const specFiles: string[] = [];
-  collectSpecFiles(root, E2E_DIR, specFiles);
-  specFiles.sort();
-
   const covered = new Set<string>();
   const invalidHints = new Map<string, string[]>();
-  for (const specRel of specFiles) {
+  for (const specRel of listTargetSpecFiles(root)) {
     const { tests, orphans } = parseSpecTestRefs(
       readFileSync(path.join(root, specRel), "utf8"),
     );
