@@ -1,0 +1,90 @@
+# docs/reference/manifest.yaml は scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。
+sources:
+  - name: chouzai-tensuuhyou-jikou-r8
+    file: docs/reference/調剤報酬点数表に関する事項R8.pdf
+    issuer: 厚生労働省
+    title: 調剤報酬点数表に関する事項（別添3）
+    edition: 令和8年度
+    acquired: 2026-11-22
+    sha256: 274c5a68e577a56677ff9ca1f40cde8a3336e7629fae2bbd6bb06d365446c739
+    url: https://www.mhlw.go.jp/stf/newpage_67729.html
+  - name: chouzai-tensuuhyou-r8
+    file: docs/reference/調剤報酬点数表R8.pdf
+    issuer: 厚生労働省
+    title: 調剤報酬点数表（別表第三）
+    edition: 令和8年度
+    acquired: 2026-11-22
+    sha256: 315ef07990199dab22b0be9ab67559e67a4c5566e79061f84bc68c632ba87e5b
+    url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/paMenu/doPaListCp
+  - name: hoken-chouzai-checklist-r7
+    file: docs/reference/保険調剤確認事項リスト （薬局） 令和７年度改訂版.pdf
+    issuer: 厚生労働省保険局医療課医療指導監査室
+    title: 保険調剤確認事項リスト（薬局）
+    edition: 令和7年度改訂版
+    acquired: 2026-11-22
+    sha256: 6f808332c124ef7c5fc2f40c5ddadda05f1ec2f34ab3b237b662b173f524edb5
+    url: https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/iryouhoken/shidou_kansa.html
+  - name: hoken-chouzai-rikai-r8
+    file: docs/reference/保険調剤の理解のために （令和８年度）.pdf
+    issuer: 厚生労働省保険局医療課医療指導監査室
+    title: 保険調剤の理解のために（令和8年度）
+    edition: 令和8年度
+    acquired: 2026-11-22
+    sha256: 40b25af1b20e904d602ba39cf78aedf9d477c7e2eddd9e79bc39ff75fec9d121
+    url: https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/iryouhoken/shidou_kansa.html
+  - name: jahis-okusuri-techou-24-104-v26
+    file: docs/reference/24-104_JAHIS電子版お薬手帳データフォーマット仕様書Ver.2.pdf
+    issuer: 一般社団法人保健医療福祉情報システム工業会
+    title: JAHIS電子版お薬手帳データフォーマット仕様書 24-104
+    edition: Ver.2.6（2024年9月）
+    acquired: 2026-11-22
+    sha256: 7ea2c75d2fcfa8ec75e3f122c393911a3fd5a4dc6c1c73cc3fb1500cf0740277
+    url: https://www.jahis.jp/files/user/04_JAHIS%20standard/24-104_JAHIS%E9%9B%BB%E5%AD%90%E7%89%88%E3%81%8A%E8%96%AC%E6%89%8B%E5%B8%B3%E3%83%87%E3%83%BC%E3%82%BF%E3%83%95%E3%82%A9%E3%83%BC%E3%83%9E%E3%83%83%E3%83%88%E4%BB%95%E6%A7%98%E6%9B%B8Ver.2.6.pdf
+  - name: jahis-shohousen-2d-26-101-v111
+    file: docs/reference/26-101_JAHIS院外処方箋２次元シンボル記録条件規約Ver.1.pdf
+    issuer: 一般社団法人保健医療福祉情報システム工業会
+    title: JAHIS院外処方箋２次元シンボル記録条件規約 26-101
+    edition: Ver.1.11（2026年5月）
+    acquired: 2026-11-22
+    sha256: 9d63a7ba2a57dcb70fdd874f413dc90a165e2c97f38041900592bda24cd092f7
+    url: https://www.jahis.jp/files/user/04_JAHIS%20standard/26-101_JAHIS%E9%99%A2%E5%A4%96%E5%87%A6%E6%96%B9%E7%AE%8B%EF%BC%92%E6%AC%A1%E5%85%83%E3%82%B7%E3%83%B3%E3%83%9C%E3%83%AB%E8%A8%98%E9%8C%B2%E6%9D%A1%E4%BB%B6%E8%A6%8F%E7%B4%84Ver.1.11.pdf
+  - name: rece-denpyo-tebiki-chouzai-r8-10
+    file: docs/reference/jiki_t01.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 電子レセプトの作成手引き（調剤）
+    edition: 令和8年10月版
+    acquired: 2026-11-22
+    sha256: 2853c797770791b80dfb00a70d670cc7e0e328d0dda4b8633f23f43c9cf6d939
+    url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
+  - name: rece-denpyo-tebiki-chouzai-r8-10-duplicate
+    file: docs/reference/jiki_t01(1).pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 電子レセプトの作成手引き（調剤）
+    edition: 令和8年10月版
+    acquired: 2026-11-22
+    sha256: 2853c797770791b80dfb00a70d670cc7e0e328d0dda4b8633f23f43c9cf6d939
+    url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
+  - name: rece-master-spec-r8
+    file: docs/reference/master_0_20260501.pdf
+    issuer: 社会保険診療報酬支払基金
+    title: レセプト電算処理用マスター（令和8年5月1日適用）
+    edition: 令和8年度版
+    acquired: 2026-11-22
+    sha256: 926928055bfe0dd8e0717a2676fd4dd1fc815664927aeaf37eba95262f205d46
+    url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
+  - name: reden-code-shiyou-chouzai-r8-06
+    file: docs/reference/rezept12.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: レセプト電算処理システム レセ電コード情報ファイル記録条件仕様（調剤）別添4
+    edition: 令和8年6月版
+    acquired: 2026-11-22
+    sha256: aa9b1097de6f14c6cd86b7c215bbd8b87753be903122d8601ab27300258b7292
+    url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
+  - name: seikyu-kisei-yoryo-r8
+    file: docs/reference/001759489.pdf
+    issuer: 厚生労働省保険局
+    title: 診療報酬請求書等の記載要領（別紙1）
+    edition: 令和8年改定版
+    acquired: 2026-11-22
+    sha256: c9beb619a185d5f65f64d0dccbb79d9bae77962cf379f6ae77dc4e66bfde05cb
+    url: https://www.mhlw.go.jp/stf/newpage_67729.html

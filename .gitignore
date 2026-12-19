@@ -31,4 +31,5 @@ Thumbs.db
 frontend/debug-storybook.log
 
 graphify-out
-/docs/reference/
+/docs/reference/*
+!/docs/reference/manifest.yaml
