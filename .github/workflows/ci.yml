@@ -78,6 +78,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-ac-coverage.mts ci
 
+      - name: Test Red freeze checker
+        run: node --test scripts/check-red-freeze.test.mts
+
+      - name: Verify Red test freeze
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-red-freeze.mts ci
+
       - name: Verify implementation review
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: node scripts/implementation-review.mts ci
