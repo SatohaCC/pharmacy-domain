@@ -48,7 +48,8 @@ test("編集直後のfrontendファイルは整形されlint違反が要約で�
 });
 
 test("編集直後のbackendテストは弱いアサーションが要約で返る", () => {
-  const probe = path.join(root, "backend", "tests", "test___edited_file_probe__.py");
+  // pytest の収集対象（test_*.py）にならない名前で置き、並行実行中の収集と衝突させない。
+  const probe = path.join(root, "backend", "tests", "edited_file_probe_fixture.py");
   try {
     writeFileSync(
       probe,

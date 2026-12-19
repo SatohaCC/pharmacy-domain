@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { installGitHooks } from "./install-git-hooks.mts";
+import { getPrePushChangedFiles } from "./run-git-hook.mts";
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
@@ -159,6 +160,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   const venvLink = path.join(root, "backend", ".venv");
+  const frontendLink = path.join(root, "frontend", "node_modules");
   const pythonCandidates = [
     path.join(root, "backend", ".venv", "Scripts", "python.exe"),
     path.join(root, "backend", ".venv", "bin", "python"),
@@ -188,6 +190,49 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     const python = pythonCandidates.find((candidate) => existsSync(candidate));
     assert.ok(python, "backend の Python が見つかること");
     installGitHooks(root);
+
+    // frontend ファイルのコミットがスナップショット検査（Grit プラグイン複製を含む）で通ること。
+    mkdirSync(path.join(root, "frontend", "src"), { recursive: true });
+    cpSync(
+      path.join(sourceRoot, "frontend", "biome.json"),
+      path.join(root, "frontend", "biome.json"),
+    );
+    cpSync(path.join(sourceRoot, "frontend", "config"), path.join(root, "frontend", "config"), {
+      recursive: true,
+    });
+    // node_modules 全体ではなく biome パッケージだけをリンクする（pnpm の相対リンクを壊さないため）。
+    mkdirSync(path.join(frontendLink, "@biomejs"), { recursive: true });
+    symlinkSync(
+      path.join(sourceRoot, "frontend", "node_modules", "@biomejs", "biome"),
+      path.join(frontendLink, "@biomejs", "biome"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const earlyGitArgs = [
+      "-C",
+      root,
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+    ];
+    writeFileSync(path.join(root, "frontend", "src", "probe.ts"), "export const probe = 1;\n", "utf8");
+    git("add", "frontend/src/probe.ts");
+    const cleanFrontendCommit = spawnSync(
+      "git",
+      [...earlyGitArgs, "commit", "-m", "test: frontendプローブを追加する"],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.equal(cleanFrontendCommit.status, 0, cleanFrontendCommit.stderr);
+
+    // 空ファイルのコミットがスナップショット検査で誤遮断されないこと。
+    writeFileSync(path.join(root, "backend", "tests", "probe_empty.py"), "", "utf8");
+    git("add", "backend/tests/probe_empty.py");
+    const emptyFileCommit = spawnSync(
+      "git",
+      [...earlyGitArgs, "commit", "-m", "test: 空ファイルをコミットする"],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.equal(emptyFileCommit.status, 0, emptyFileCommit.stderr);
 
     writeFileSync(
       path.join(root, "backend", "tests", "test_probe_violation.py"),
@@ -245,6 +290,22 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       `${renamedBlocked.stdout ?? ""}${renamedBlocked.stderr ?? ""}`,
       /audit-count-gte/,
     );
+
+    // 部分ステージ時はステージ済み内容で判定される（未ステージの修正ではすり抜けない）。
+    writeFileSync(
+      path.join(root, "backend", "tests", "test_probe_renamed.py"),
+      'def test_probe(db) -> None:\n    assert _audit_count(db, "action") == 1\n',
+      "utf8",
+    );
+    const partiallyStagedBlocked = spawnSync("git", [...gitArgs, "commit", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(partiallyStagedBlocked.status, 0, "ステージ済みの違反は部分ステージでも止めること");
+    assert.match(
+      `${partiallyStagedBlocked.stdout ?? ""}${partiallyStagedBlocked.stderr ?? ""}`,
+      /audit-count-gte/,
+    );
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
     try {
@@ -252,6 +313,42 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     } catch {
       // リンクが無い場合はそのまま進む。
     }
+    try {
+      rmdirSync(path.join(frontendLink, "@biomejs", "biome"));
+    } catch {
+      // リンクが無い場合はそのまま進む。
+    }
+    try {
+      rmdirSync(frontendLink);
+    } catch {
+      // リンクが無い場合はそのまま進む。
+    }
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("pre-pushの変更範囲は新規refを含めて解決し、解決できないrefがあれば全対象にする", () => {
+  const diff = (range: string): string[] | null => {
+    if (range === "remote..local1") return ["notes.txt"];
+    if (range === "base..local2") return ["backend/app/domain/model.py"];
+    return null;
+  };
+  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
+  const stdinText = [
+    "refs/heads/main local1 refs/heads/main remote",
+    "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
+  ].join("\n");
+  assert.deepEqual(getPrePushChangedFiles(stdinText, diff, mergeBase)?.sort(), [
+    "backend/app/domain/model.py",
+    "notes.txt",
+  ]);
+  assert.equal(getPrePushChangedFiles(stdinText, diff, () => null), null);
+  assert.deepEqual(
+    getPrePushChangedFiles(
+      "refs/heads/old 0000000000000000000000000000000000000000 refs/heads/old remote",
+      diff,
+      mergeBase,
+    ),
+    [],
+  );
 });

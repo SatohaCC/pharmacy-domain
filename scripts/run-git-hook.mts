@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkLocalPaths } from "./check-local-paths.mts";
@@ -69,34 +78,67 @@ export function readPrePushStdin(): string {
   }
 }
 
+export type DiffNameOnlyFn = (range: string) => string[] | null;
+export type MergeBaseFn = (ref: string, sha: string) => string | null;
+
+function defaultMergeBase(ref: string, sha: string): string | null {
+  const base = spawnSync("git", ["-C", root, "merge-base", ref, sha], { encoding: "utf8" });
+  return base.status === 0 && base.stdout.trim() ? base.stdout.trim() : null;
+}
+
 /** pre-push の変更範囲を解決する。解決できない場合は null（全テスト対象）を返す。 */
-export function getPrePushChangedFiles(stdinText: string): string[] | null {
+export function getPrePushChangedFiles(
+  stdinText: string,
+  diffNameOnlyFn: DiffNameOnlyFn = diffNameOnly,
+  mergeBaseFn: MergeBaseFn = defaultMergeBase,
+): string[] | null {
   const zeroSha = /^0+$/;
   const changedFiles = new Set<string>();
   let resolvedAnyRef = false;
+  let unresolvedRef = false;
+  let sawDeletionRef = false;
   for (const line of stdinText.split(/\r?\n/)) {
     const parts = line.trim().split(/\s+/).filter(Boolean);
     if (parts.length < 4) {
       continue;
     }
     const [, localSha, , remoteSha] = parts;
-    if (localSha && remoteSha && !zeroSha.test(localSha) && !zeroSha.test(remoteSha)) {
-      const changed = diffNameOnly(`${remoteSha}..${localSha}`);
-      if (changed) {
-        resolvedAnyRef = true;
-        for (const file of changed) {
-          changedFiles.add(file);
-        }
+    if (!localSha) {
+      continue;
+    }
+    if (zeroSha.test(localSha)) {
+      sawDeletionRef = true;
+      continue;
+    }
+    let changed: string[] | null;
+    if (remoteSha && !zeroSha.test(remoteSha)) {
+      changed = diffNameOnlyFn(`${remoteSha}..${localSha}`);
+    } else {
+      const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
+      changed = base ? diffNameOnlyFn(`${base}..${localSha}`) : null;
+    }
+    if (changed === null) {
+      unresolvedRef = true;
+    } else {
+      resolvedAnyRef = true;
+      for (const file of changed) {
+        changedFiles.add(file);
       }
     }
+  }
+  if (unresolvedRef) {
+    return null;
   }
   if (resolvedAnyRef) {
     return [...changedFiles];
   }
+  if (sawDeletionRef) {
+    return [];
+  }
   for (const baseRef of ["origin/main", "main"]) {
-    const base = spawnSync("git", ["-C", root, "merge-base", baseRef, "HEAD"], { encoding: "utf8" });
-    if (base.status === 0 && base.stdout.trim()) {
-      const changed = diffNameOnly(`${base.stdout.trim()}..HEAD`);
+    const base = mergeBaseFn(baseRef, "HEAD");
+    if (base) {
+      const changed = diffNameOnlyFn(`${base}..HEAD`);
       if (changed) {
         return changed;
       }
@@ -114,7 +156,70 @@ function summarizeResult(output: string): string {
   return summarizeStepOutput(output, root);
 }
 
-function executePreCommitStep(step: LayerStep, stagedFiles: readonly string[]): number {
+/**
+ * ステージ済み内容だけを一時ディレクトリへ書き出す（部分ステージ時の取りこぼし防止）。
+ * 設定ファイルと検査スクリプトも同じ相対位置へ複製し、ツールが実ツリーと同じ設定で判定できるようにする。
+ */
+export function createStagedSnapshot(stagedFiles: readonly string[]): string | undefined {
+  let dir: string | undefined;
+  try {
+    dir = mkdtempSync(path.join(os.tmpdir(), "precommit-snapshot-"));
+    for (const file of stagedFiles) {
+      const shown = spawnSync("git", ["-C", root, "show", `:${file}`], {
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      if (shown.status !== 0 || !shown.stdout) {
+        continue;
+      }
+      const destination = path.join(dir, file);
+      mkdirSync(path.dirname(destination), { recursive: true });
+      writeFileSync(destination, shown.stdout);
+    }
+    // Biome の Grit プラグイン群も同じ相対位置へ複製する（biome.json の plugins が参照する）。
+    const frontendConfigSource = path.join(root, "frontend", "config");
+    if (existsSync(frontendConfigSource)) {
+      copyTreeSkipExisting(frontendConfigSource, path.join(dir, "frontend", "config"));
+    }
+    for (const rel of ["backend/pyproject.toml", "frontend/biome.json", "scripts/check-test-assertions.py"]) {
+      const source = path.join(root, rel);
+      if (!existsSync(source)) {
+        continue;
+      }
+      const destination = path.join(dir, rel);
+      if (existsSync(destination)) {
+        continue;
+      }
+      mkdirSync(path.dirname(destination), { recursive: true });
+      writeFileSync(destination, readFileSync(source));
+    }
+    return dir;
+  } catch {
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return undefined;
+  }
+}
+
+/** 既存の宛先ファイルを上書きせずにツリーを複製する（ステージ済み側を優先する）。 */
+function copyTreeSkipExisting(sourceDir: string, destinationDir: string): void {
+  mkdirSync(destinationDir, { recursive: true });
+  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
+    const source = path.join(sourceDir, entry.name);
+    const destination = path.join(destinationDir, entry.name);
+    if (entry.isDirectory()) {
+      copyTreeSkipExisting(source, destination);
+    } else if (entry.isFile() && !existsSync(destination)) {
+      writeFileSync(destination, readFileSync(source));
+    }
+  }
+}
+
+function executePreCommitStep(
+  step: LayerStep,
+  stagedFiles: readonly string[],
+  toolRoot: string,
+): number {
   if (step.id === "local-paths") {
     const problems = checkLocalPaths({ root, staged: true });
     const summary =
@@ -135,7 +240,7 @@ function executePreCommitStep(step: LayerStep, stagedFiles: readonly string[]): 
     const result = runBiome(
       root,
       ["check", "--no-errors-on-unmatched", ...files],
-      path.join(root, "frontend"),
+      path.join(toolRoot, "frontend"),
     );
     if (!result) {
       printStepResult("pre-commit", step, 1, "Biomeが見つかりません（依存をインストールしてください）");
@@ -154,7 +259,7 @@ function executePreCommitStep(step: LayerStep, stagedFiles: readonly string[]): 
       printStepResult("pre-commit", step, 1, "Ruffが見つかりません（依存をインストールしてください）");
       return 1;
     }
-    const result = runCaptured(ruff, ["check", ...files], path.join(root, "backend"));
+    const result = runCaptured(ruff, ["check", ...files], path.join(toolRoot, "backend"));
     printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
     return result.status ?? 1;
   }
@@ -170,8 +275,15 @@ function executePreCommitStep(step: LayerStep, stagedFiles: readonly string[]): 
     }
     const result = runCaptured(
       python,
-      ["-B", "-X", "utf8", path.join(root, "scripts", "check-test-assertions.py"), "--files", ...files],
-      root,
+      [
+        "-B",
+        "-X",
+        "utf8",
+        path.join(toolRoot, "scripts", "check-test-assertions.py"),
+        "--files",
+        ...files,
+      ],
+      toolRoot,
     );
     printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
     return result.status ?? 1;
@@ -188,10 +300,18 @@ function executePreCommitStep(step: LayerStep, stagedFiles: readonly string[]): 
 
 function executePreCommit(): boolean {
   const stagedFiles = getStagedFiles();
+  const snapshotDir = createStagedSnapshot(stagedFiles);
+  const toolRoot = snapshotDir ?? root;
   let failed = false;
-  for (const step of planPreCommitSteps(stagedFiles)) {
-    if (executePreCommitStep(step, stagedFiles) !== 0) {
-      failed = true;
+  try {
+    for (const step of planPreCommitSteps(stagedFiles)) {
+      if (executePreCommitStep(step, stagedFiles, toolRoot) !== 0) {
+        failed = true;
+      }
+    }
+  } finally {
+    if (snapshotDir) {
+      rmSync(snapshotDir, { recursive: true, force: true });
     }
   }
   return !failed;
