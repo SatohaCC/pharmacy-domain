@@ -29,7 +29,7 @@ export function verifyRedResult(root: string, sha: string, probe: RedProbe, scop
     const checkout = join(temp, "source");
     mkdirSync(checkout);
     execFileSync("git", ["archive", "--format=tar", "--output", archive, sha], { cwd: root });
-    execFileSync("tar", ["-xf", archive, "-C", checkout]);
+    execFileSync("tar", ["-xf", "red.tar", "-C", "source"], { cwd: temp });
     const result = runCaptured(python, [
       "-B", "-X", "utf8", join(root, "scripts", "verify-red-pytest.py"), probe.nodeid, probe.message, scope,
     ], join(checkout, "backend"), {
