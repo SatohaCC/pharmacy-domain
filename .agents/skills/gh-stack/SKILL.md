@@ -28,6 +28,24 @@ Left is the **bottom**, right is the **top**. `auth` is based on `main` and merg
 Foundational work belongs at the bottom, code that depends on it above. For how to choose the
 layers, read `references/stack-design.md`.
 
+## Repository policy override (this repository)
+
+This vendored skill is subordinate to this repository's own stacked-PR policy in
+`.agents/skills/dev-workflow/references/project-context.md`, which `AGENTS.md` makes
+authoritative. Where the upstream guidance below conflicts with that policy, follow the policy:
+
+- **No force-push synchronization.** When an already-published lower layer changes, merge the
+  predecessor branch into each successor branch instead of rebasing descendants and pushing
+  rewritten history (the force-with-lease behavior of `gh stack push` / `sync` / `rebase`).
+  Avoid force-pushing published stack branches.
+- **Sequential merges only.** Merge one PR at a time with merge commits. After a lower PR
+  merges, retarget the next PR's base to `main`, then confirm CI success, mergeability, and the
+  `Closes #…` linkage before merging it. Do not use all-at-once stack merges or squash methods
+  for this repository's stacks.
+
+The upstream sections below (Branch placement, Staying in sync, Merging) describe `gh stack`
+mechanics; apply the two rules above wherever they conflict.
+
 ## Setup
 
 Requires Git 2.36+ and an authenticated GitHub CLI.
