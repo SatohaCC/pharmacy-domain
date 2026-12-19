@@ -56,6 +56,18 @@ export function checkContractTable(
   return { passed, failed };
 }
 
+function escapesRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasTestDefinition(content: string, file: string, name: string): boolean {
+  if (file.endsWith(".py")) {
+    const pattern = new RegExp(`^\\s*(?:async\\s+)?def\\s+${escapesRegExp(name)}\\s*\\(`, "m");
+    return pattern.test(content);
+  }
+  return content.includes(name);
+}
+
 export function checkReferences(
   items: TrialItem[],
   root: string,
@@ -64,9 +76,10 @@ export function checkReferences(
   const missing: string[] = [];
   for (const item of items) {
     const content = readRootFile(root, item.test.file);
-    (content !== undefined && content.includes(item.test.name) ? resolved : missing).push(
-      item.id,
-    );
+    (content !== undefined && hasTestDefinition(content, item.test.file, item.test.name)
+      ? resolved
+      : missing
+    ).push(item.id);
   }
   return { resolved, missing };
 }

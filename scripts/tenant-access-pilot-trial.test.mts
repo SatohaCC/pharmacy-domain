@@ -114,6 +114,26 @@ test("AC-02: 存在しないテスト参照を欠落として報告する", () =
   );
 });
 
+test("AC-02: 改名・コメントアウトされた参照を欠落として報告する", () => {
+  const work = mkdtempSync(path.join(os.tmpdir(), "pilot-"));
+  try {
+    writeFileSync(path.join(work, "test_renamed.py"), `def ${itemA1.test.name}_v2():\n    pass\n`);
+    writeFileSync(path.join(work, "test_commented.py"), `# def ${itemA1.test.name}():\n`);
+    assert.deepEqual(
+      checkReferences(
+        [
+          { ...itemA1, id: "R1", test: { file: "test_renamed.py", name: itemA1.test.name } },
+          { ...itemA1, id: "R2", test: { file: "test_commented.py", name: itemA1.test.name } },
+        ],
+        work,
+      ),
+      { resolved: [], missing: ["R1", "R2"] },
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("AC-02: 変異が原文に残る場合は見逃しとして報告する", () => {
   const work = mkdtempSync(path.join(os.tmpdir(), "pilot-"));
   try {
