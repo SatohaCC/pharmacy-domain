@@ -17,7 +17,7 @@
     "build": "pnpm --filter frontend build",
     "lint": "pnpm lint:frontend && pnpm lint:backend",
     "lint:frontend": "pnpm --filter frontend lint && pnpm --filter frontend check:dead-code",
-    "lint:backend": "node scripts/check-store-domain-layout.mts && pnpm -C backend exec python -B -X utf8 ../scripts/check-test-assertions.py && pnpm -C backend exec python -B ../scripts/check-backend-dead-code.py && pnpm -C backend exec ruff check . && pnpm -C backend exec lint-imports --cache-dir ../.cache/import-linter",
+    "lint:backend": "node scripts/check-store-domain-layout.mts && pnpm -C backend exec python -B -X utf8 ../scripts/check-test-assertions.py && pnpm -C backend exec python -B -X utf8 ../scripts/check-backend-dead-code.py && pnpm -C backend exec ruff check . && pnpm -C backend exec python -B -X utf8 -c \"from importlinter.cli import lint_imports_command; lint_imports_command()\" --cache-dir ../.cache/import-linter",
     "format": "pnpm format:frontend && pnpm format:backend",
     "format:frontend": "pnpm --filter frontend format",
     "format:backend": "pnpm -C backend exec ruff check --fix --output-format concise . && pnpm -C backend exec ruff format .",
