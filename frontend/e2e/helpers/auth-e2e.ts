@@ -169,7 +169,9 @@ export interface SeededTenantAdmin {
 /**
  * 並列テストや再試行でも他テストと競合しない独立した法人と法人管理者アカウントをまとめて作成する。
  */
-export function seedIsolatedTenantAdmins(prefixes: readonly string[]): SeededTenantAdmin[] {
+export function seedIsolatedTenantAdmins<const T extends readonly string[]>(
+  prefixes: T,
+): { [K in keyof T]: SeededTenantAdmin } {
   const loginId = "admin";
   const password = TENANT_PASSWORD;
   const specs: SeededTenantAdmin[] = prefixes.map((prefix) => ({
@@ -257,7 +259,8 @@ export function seedIsolatedTenantAdmins(prefixes: readonly string[]): SeededTen
     },
   );
 
-  return specs;
+  // prefixes と同じ長さの specs を作るため、戻り値は入力と同長のタプルとして扱える。
+  return specs as { [K in keyof T]: SeededTenantAdmin };
 }
 
 /**

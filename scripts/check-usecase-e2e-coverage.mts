@@ -61,7 +61,7 @@ function extractRefs(commentBody: string): string[] {
   const refs: string[] = [];
   for (const line of lines.slice(markerIndex)) {
     for (const match of line.matchAll(/`?(docs\/[^\s`]*\.md)`?/g)) {
-      refs.push(match[1]);
+      if (match[1]) refs.push(match[1]);
     }
   }
   return refs;
@@ -96,7 +96,7 @@ export function parseSpecTestRefs(content: string): {
     const interpolated = titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
     declarations.push({
       index: match.index,
-      title: titleMatch && !interpolated ? titleMatch[2] : "",
+      title: titleMatch && !interpolated ? (titleMatch[2] ?? "") : "",
       modifier: match[1] ?? "",
     });
   }

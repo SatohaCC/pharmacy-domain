@@ -146,7 +146,9 @@ describe("StoreAttendanceAndFtePanel (Issue #365)", () => {
 
     // 2. 単体ワンクリック確認（訂正理由不要）
     const singleConfirmButtons = await screen.findAllByRole("button", { name: "確認済みにする" });
-    await user.click(singleConfirmButtons[0]);
+    const [singleConfirmButton] = singleConfirmButtons;
+    if (!singleConfirmButton) throw new Error("確認済みにするボタンがありません");
+    await user.click(singleConfirmButton);
 
     // 3. 残りの未確認実績を一括確認
     await user.click(await screen.findByRole("button", { name: "未確認実績を一括確認（1件）" }));
@@ -154,7 +156,9 @@ describe("StoreAttendanceAndFtePanel (Issue #365)", () => {
 
     // 4. 訂正理由付き訂正
     const editButtons = await screen.findAllByRole("button", { name: "訂正" });
-    await user.click(editButtons[0]);
+    const [editButton] = editButtons;
+    if (!editButton) throw new Error("訂正ボタンがありません");
+    await user.click(editButton);
     await user.type(screen.getByLabelText(/訂正理由/, { selector: "input" }), "打刻漏れ修正");
     await user.click(screen.getByRole("button", { name: "訂正を保存" }));
     await waitFor(() => expect(correctionPayloads).toHaveLength(1));

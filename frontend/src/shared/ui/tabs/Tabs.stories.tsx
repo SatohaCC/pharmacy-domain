@@ -21,7 +21,7 @@ export const Primary: Story = {};
 export const Secondary: Story = { args: { variant: "secondary" } };
 export const Disabled: Story = {
   args: {
-    items: [...meta.args.items.slice(0, 2), { ...meta.args.items[2], disabled: true }],
+    items: meta.args.items.map((item, index) => (index === 2 ? { ...item, disabled: true } : item)),
   },
 };
 export const ManualActivation: Story = { args: { activation: "manual" } };

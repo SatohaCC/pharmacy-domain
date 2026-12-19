@@ -83,7 +83,7 @@ export function validateSources(sources: unknown): { sources: ReferenceSource[];
         errors.push(`sources[${index}].acquired はYYYY-MM-DD形式である必要があります`);
         invalid = true;
       } else {
-        const [year, month, day] = item["acquired"].split("-").map(Number);
+        const [year = 0, month = 1, day = 1] = item["acquired"].split("-").map(Number); // ACQUIRED_PATTERN 検証済み
         const date = new Date(Date.UTC(year, month - 1, day));
         if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
           errors.push(`sources[${index}].acquired は存在する日付である必要があります`);
@@ -197,7 +197,7 @@ export function findUnregisteredPdfs(pdfFiles: string[], sources: ReferenceSourc
 export function extractReferenceNames(markdown: string): string[] {
   const names: string[] = [];
   for (const match of markdown.matchAll(REF_PATTERN)) {
-    if (!names.includes(match[1])) names.push(match[1]);
+    if (match[1] && !names.includes(match[1])) names.push(match[1]);
   }
   return names;
 }
@@ -216,15 +216,16 @@ function maskInlineCode(line: string): string {
       i += 1;
       continue;
     }
-    const rest = line.slice(i + open[1].length);
-    const close = new RegExp(`\`{${open[1].length},}`).exec(rest);
+    const ticks = open[1] ?? "";
+    const rest = line.slice(i + ticks.length);
+    const close = new RegExp(`\`{${ticks.length},}`).exec(rest);
     if (close === null) {
-      result += open[1];
-      i += open[1].length;
+      result += ticks;
+      i += ticks.length;
       continue;
     }
     result += "``";
-    i += open[1].length + close.index + close[0].length;
+    i += ticks.length + close.index + close[0].length;
   }
   return result;
 }
@@ -235,12 +236,13 @@ export function maskMarkdownCode(markdown: string): string {
   let fenced: { char: string; length: number } | undefined;
   for (const line of lines) {
     const fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence !== null && fenced === undefined) {
-      fenced = { char: fence[1][0], length: fence[1].length };
+    const marker = fence?.[1];
+    if (marker !== undefined && fenced === undefined) {
+      fenced = { char: marker[0] ?? "", length: marker.length };
       out.push("");
       continue;
     }
-    if (fence !== null && fence[1][0] === fenced?.char && fence[1].length >= (fenced?.length ?? 0)) {
+    if (marker !== undefined && marker[0] === fenced?.char && marker.length >= (fenced?.length ?? 0)) {
       // 閉じフェンスに情報文字列は付けられないため、余分な文字がある行は内容として扱う。
       if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.test(line)) {
         fenced = undefined;

@@ -283,7 +283,7 @@ test("SwitchがLTR・RTLで鏡像配置され、全状態でつまみがトラ�
       offsets.push(position.inlineStart);
     }
 
-    const [ltrOffset, rtlOffset] = offsets;
+    const [ltrOffset = Number.NaN, rtlOffset = Number.NaN] = offsets;
     expect(Math.abs(ltrOffset - rtlOffset)).toBeLessThanOrEqual(1);
   }
 });

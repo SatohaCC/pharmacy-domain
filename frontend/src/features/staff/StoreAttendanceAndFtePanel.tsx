@@ -147,8 +147,9 @@ export function StoreAttendanceAndFtePanel({
       setSelectedStaffId("");
       return;
     }
-    if (!staffOptions.some((opt) => opt.staffId === selectedStaffId)) {
-      setSelectedStaffId(staffOptions[0].staffId);
+    const firstOption = staffOptions[0];
+    if (firstOption && !staffOptions.some((opt) => opt.staffId === selectedStaffId)) {
+      setSelectedStaffId(firstOption.staffId);
     }
   }, [selectedStaffId, staffOptions]);
 

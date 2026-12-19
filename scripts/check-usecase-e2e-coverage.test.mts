@@ -74,8 +74,8 @@ test("TC-02: 対応E2Eがない安定文書を示して失敗する", () => {
     writeFixture(root, DOC_A, useCaseDoc("stable"));
     const errors = checkUsecaseE2eCoverage({ root });
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /対応するE2Eがありません/);
-    assert.ok(errors[0].includes(DOC_A));
+    assert.match(errors[0] ?? "", /対応するE2Eがありません/);
+    assert.ok(errors[0]?.includes(DOC_A));
   });
 });
 
