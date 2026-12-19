@@ -160,6 +160,16 @@ export function selectPrePushSteps(changedFiles: readonly string[] | null): Laye
   return [typecheckStep(), ...relatedTestSteps(changedFiles)];
 }
 
+/** Red 公開コミットの件名か（TDD の Red を push する際の合図）。 */
+export function isRedCommitSubject(subject: string): boolean {
+  return /^test\(red\):\s+\S/.test(subject.trim());
+}
+
+/** Red push 時のステップ選択。型検査のみを行い、意図したテスト失敗を通す。 */
+export function selectRedPushSteps(): LayerStep[] {
+  return [typecheckStep()];
+}
+
 /** git status --porcelain の出力から変更パス一覧を取り出す。 */
 export function parseGitStatusPaths(output: string): string[] {
   const paths: string[] = [];
@@ -289,9 +299,10 @@ export interface CommandResult {
 }
 
 /** コマンドを同期実行し、標準出力と標準エラーを合わせて返す。 */
-export function runCaptured(command: string, args: readonly string[], cwd: string): CommandResult {
+export function runCaptured(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): CommandResult {
   const result = spawnSync(command, [...args], {
     cwd,
+    env,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
