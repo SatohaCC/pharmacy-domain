@@ -12,6 +12,7 @@
 | 02〜08領域の用語集棚卸し（準備4） | [棚卸し表](okf-glossary-inventory.md) → 領域別の対象有無・分類基準・横断型の所有先 |
 | OKF移行の単位・順序と並行開発（準備5） | [移行計画](okf-migration-plan.md) → 移行単位・領域順序・並行時の進め方 |
 | 移行の完了条件と進捗の確認（準備6） | [進捗文書](okf-migration-progress.md) → 完了条件・領域別の件数・未完了理由 |
+| 公的根拠資料の引用（#601） | [根拠資料の一覧](reference/manifest.yaml) → 登録名・版・ハッシュ・入手先 |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 | 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
@@ -28,6 +29,8 @@
 [移行計画](okf-migration-plan.md) は、02〜08 の移行単位・順序と並行開発時の進め方です。詳細は [#594](https://github.com/SatohaCC/pharmacy-domain/issues/594) を参照してください。
 
 [進捗文書](okf-migration-progress.md) は、`scripts/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
+
+[根拠資料の一覧](reference/manifest.yaml) は、ローカル保管の公的PDFから `pnpm gen:reference-manifest` で生成する、発行元・文書名・版・取得日・ハッシュ・入手先URLの登録簿です。本文から引用するときは `[表示](reference:<登録名>)` と書き、版の表示が必要な場合は `[表示](reference:<登録名> "版など")` のように末尾へタイトルを付けることができます。`pnpm check:reference-manifest` が未登録名を検出します。PDF自体はリポジトリに入れません。原典の改版を確認した場合は `pnpm gen:reference-manifest --refresh-hashes` で登録ハッシュを更新します。詳細は [#601](https://github.com/SatohaCC/pharmacy-domain/issues/601) を参照してください。
 
 ## 領域別の案内（移行対象外）
 
