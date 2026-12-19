@@ -43,6 +43,12 @@ export function resolveVendorActiveSection(pathname: string | null): VendorSecti
   if (pathname === "/vendor/periodic-reports" || pathname.startsWith("/vendor/periodic-reports/")) {
     return "periodic-reports";
   }
+  if (
+    pathname === "/vendor/pharmacist-notices" ||
+    pathname.startsWith("/vendor/pharmacist-notices/")
+  ) {
+    return "pharmacist-notices";
+  }
   return undefined;
 }
 
@@ -98,6 +104,12 @@ export function VendorConsoleSidebar({ collapsed, navId }: VendorConsoleSidebarP
       label: "定期報告",
       href: "/vendor/periodic-reports",
       active: activeSection === "periodic-reports",
+    },
+    {
+      id: "pharmacist-notices",
+      label: "薬剤師異動届",
+      href: "/vendor/pharmacist-notices",
+      active: activeSection === "pharmacist-notices",
     },
   ];
 

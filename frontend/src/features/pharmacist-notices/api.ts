@@ -7,6 +7,8 @@ import {
   pharmacistNoticeSchema,
 } from "./schemas";
 
+export type PharmacistNoticesScope = "tenant" | "vendor";
+
 /** 薬剤師異動届出の下書きを作成する。 */
 export function draftPharmacistNotice(input: {
   staff_id: string;
@@ -60,17 +62,51 @@ export type PharmacistNoticeStatusFilter = "accepted" | "preparing" | "returned"
 
 /** 薬剤師異動届出の履歴を取得する。 */
 export function fetchPharmacistNotices(
+  scope: PharmacistNoticesScope,
   filter: { store_id?: string; staff_id?: string; status?: PharmacistNoticeStatusFilter } = {},
   signal?: AbortSignal,
 ): Promise<PharmacistNoticeList> {
+  const parse = (data: unknown) => parseZodResponse(pharmacistNoticeListSchema, data);
+  const query = {
+    store_id: filter.store_id || undefined,
+    staff_id: filter.staff_id || undefined,
+    status: filter.status || undefined,
+  };
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/pharmacist-notices", {
+      method: "get",
+      query,
+      signal,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/pharmacist-notices", {
     method: "get",
-    query: {
-      store_id: filter.store_id || undefined,
-      staff_id: filter.staff_id || undefined,
-      status: filter.status || undefined,
-    },
+    query,
     signal,
-    parse: (data: unknown) => parseZodResponse(pharmacistNoticeListSchema, data),
+    parse,
+  });
+}
+
+/** 薬剤師異動届出1件の最新改訂を取得する。 */
+export function fetchPharmacistNotice(
+  scope: PharmacistNoticesScope,
+  noticeId: string,
+  signal?: AbortSignal,
+): Promise<PharmacistNotice> {
+  const parse = (data: unknown) => parseZodResponse(pharmacistNoticeSchema, data);
+  if (scope === "vendor") {
+    return authApiRequest("/api/vendor/pharmacist-notices/{notice_id}", {
+      method: "get",
+      params: { notice_id: noticeId },
+      signal,
+      parse,
+    });
+  }
+  return authApiRequest("/api/tenant/pharmacist-notices/{notice_id}", {
+    method: "get",
+    params: { notice_id: noticeId },
+    signal,
+    parse,
   });
 }
