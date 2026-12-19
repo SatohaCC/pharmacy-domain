@@ -16,6 +16,8 @@ This skill is subordinate to `AGENTS.md` and `.agents/skills/dev-workflow/`. Whe
 - **No automatic installation.** If the CLI is missing, stop and show the install command pinned to `.graphify_version` (`uv tool install graphifyy==0.9.131`). Never install unpinned, and never use `--break-system-packages`.
 - **No automatic external extraction.** Do not send corpus content to Gemini or any external backend merely because an API key is set. External backends require explicit user opt-in for that run; otherwise the host agent performs semantic extraction.
 - **No hosted-service promotion.** Do not suggest Graphify Cloud or other paid/hosted services.
+- **Multi-repo builds.** When building several cloned repositories, run each build inside its own clone directory so outputs do not overwrite one another, and publish the merged result as `graphify-out/graph.json`.
+- **PDF coverage.** Compare PDF coverage by page count, not by newline records in the raw binary; reserve line-count comparison for text inputs.
 
 Turn any folder of files into a navigable knowledge graph with community detection, an honest audit trail, and three outputs: interactive HTML, GraphRAG-ready JSON, and a plain-language GRAPH_REPORT.md.
 
