@@ -14,8 +14,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { stagedReview, topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import { getPrePushChangedFiles } from "./run-git-hook.mts";
+
+const review = "## 実装者の振り返り\n" + topics.map((topic) => "- " + topic + ": 該当なし（フック検証用のフィクスチャ）").join("\n");
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
@@ -31,6 +34,8 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     mkdirSync(path.join(root, "scripts"));
     for (const name of [
       "run-git-hook.mts",
+      "implementation-review.mts",
+      "mask-code.mts",
       "check-layers.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
@@ -60,6 +65,16 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     assert.match(blocked.stderr, /コミットを中止/);
     assert.equal(blocked.stderr.includes(privatePath), false);
     git("add", "sample.txt");
+    const missing = spawnSync("git", [...commitArgs, validHeader], { encoding: "utf8" });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /振り返りを記録/);
+    stagedReview(root, review);
+    writeFileSync(path.join(root, "sample.txt"), "updated\n");
+    git("add", "sample.txt");
+    const stale = spawnSync("git", [...commitArgs, validHeader], { encoding: "utf8" });
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /振り返りを記録/);
+    stagedReview(root, review);
     const invalid = spawnSync("git", [...commitArgs, "形式違反"], { encoding: "utf8" });
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /Conventional Commits/);
@@ -108,17 +123,44 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("switch", "-c", "maintenance");
     writeFileSync(path.join(root, "maintenance.txt"), "safe\n");
     git("add", "maintenance.txt");
+    stagedReview(root, review);
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", validHeader);
+    const eventFile = path.join(root, ".git", "pull-request.json");
+    const event = { pull_request: { body: review, base: { sha: git("rev-parse", main) }, head: { sha: git("rev-parse", "HEAD") } } };
+    const runReviewCi = () => {
+      writeFileSync(eventFile, JSON.stringify(event));
+      return spawnSync(process.execPath, ["scripts/implementation-review.mts", "ci"], {
+        cwd: root, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: eventFile },
+      });
+    };
+    const validCi = runReviewCi();
+    assert.equal(validCi.status, 0, validCi.stderr);
+    event.pull_request.body = review.replace("フック検証用のフィクスチャ", "転記後に変更したフィクスチャ");
+    const invalidCi = runReviewCi();
+    assert.notEqual(invalidCi.status, 0);
+    assert.match(invalidCi.stderr, /振り返りと先頭コミットの記録が一致しません/);
+    stagedReview(root, event.pull_request.body, main);
+    git(...gitArgs.slice(2), "commit", "--allow-empty", "-m", validHeader);
+    event.pull_request.head.sha = git("rev-parse", "HEAD");
+    const refreshedCi = runReviewCi();
+    assert.equal(refreshedCi.status, 0, refreshedCi.stderr);
     git("switch", main);
     const mergeHeader = "Merge https://example.invalid/maintenance";
 
+    git(...gitArgs.slice(2), "merge", "--no-ff", "--no-commit", "maintenance");
+    stagedReview(root, review, "maintenance");
     const merge = spawnSync(
       "git",
-      [...gitArgs, "merge", "--no-ff", "--no-edit", "-m", mergeHeader, "maintenance"],
+      [...gitArgs, "commit", "-m", mergeHeader],
       { encoding: "utf8" },
     );
     assert.equal(merge.status, 0, merge.stderr);
     assert.equal(git("log", "-1", "--format=%s"), mergeHeader);
+    event.pull_request.body = review;
+    event.pull_request.base.sha = git("rev-parse", "maintenance");
+    event.pull_request.head.sha = git("rev-parse", "HEAD");
+    const mergedCi = runReviewCi();
+    assert.equal(mergedCi.status, 0, mergedCi.stderr);
     const amend = spawnSync("git", [...gitArgs, "commit", "--amend", "--no-edit"], { encoding: "utf8" });
 
     assert.equal(amend.status, 0, amend.stderr);
@@ -173,6 +215,8 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
     for (const name of [
       "run-git-hook.mts",
+      "implementation-review.mts",
+      "mask-code.mts",
       "check-layers.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
@@ -217,6 +261,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     ];
     writeFileSync(path.join(root, "frontend", "src", "probe.ts"), "export const probe = 1;\n", "utf8");
     git("add", "frontend/src/probe.ts");
+    stagedReview(root, review);
     const cleanFrontendCommit = spawnSync(
       "git",
       [...earlyGitArgs, "commit", "-m", "test: frontendプローブを追加する"],
@@ -227,6 +272,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     // 空ファイルのコミットがスナップショット検査で誤遮断されないこと。
     writeFileSync(path.join(root, "backend", "tests", "probe_empty.py"), "", "utf8");
     git("add", "backend/tests/probe_empty.py");
+    stagedReview(root, review);
     const emptyFileCommit = spawnSync(
       "git",
       [...earlyGitArgs, "commit", "-m", "test: 空ファイルをコミットする"],

@@ -25,6 +25,8 @@ import {
   type LayerStep,
 } from "./check-layers.mts";
 
+import { stagedReview } from "./implementation-review.mts";
+
 const root = path.resolve(import.meta.dirname, "..");
 
 function isMergeSubject(header: string): boolean {
@@ -321,7 +323,15 @@ function executePreCommit(): boolean {
       rmSync(snapshotDir, { recursive: true, force: true });
     }
   }
-  return !failed;
+  if (failed) return false;
+  if (stagedFiles.length === 0 && spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return true;
+  try {
+    stagedReview(root);
+    return true;
+  } catch {
+    console.error("振り返りを記録してください: node scripts/implementation-review.mts record <PR本文ファイル>");
+    return false;
+  }
 }
 
 function executePrePush(stdinText: string): boolean {
@@ -382,7 +392,20 @@ function executeCommitMessage(args: readonly string[]): number {
     console.error("コミットの件名を Conventional Commits 形式にしてください（例: fix(ui): ボタンの表示を修正）。");
     return 1;
   }
-  return 0;
+  let reviewDigest: string;
+  try {
+    reviewDigest = stagedReview(root);
+  } catch (error) {
+    if (spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return 0;
+    throw error;
+  }
+  const trailer = spawnSync(
+    "git",
+    ["-C", root, "interpret-trailers", "--in-place", "--if-exists", "replace",
+      "--trailer", `Implementation-Review: ${reviewDigest}`, messageFile],
+    { stdio: "inherit" },
+  );
+  return trailer.status ?? 1;
 }
 
 /** Git フックのエントリポイント。終了コードを返す。 */
