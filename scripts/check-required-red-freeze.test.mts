@@ -44,6 +44,14 @@ test("免除記録と変更が一致しなければ失敗する", () => {
   assert.throws(() => exemption("Red-freeze-exempt: docs", []), /一致しません/);
 });
 
+test("AC-02: 正当な免除と承認の経路は従来どおり通る", () => {
+  assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "docs/INDEX.md", status: "M" }]), "docs");
+  assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "README.md", status: "M" }]), "docs");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]"), "dependencies");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "backend/pylock.toml", status: "M" }], "dependabot[bot]"), "dependencies");
+  assert.equal(selectUpperApproval([record("b".repeat(40))], "601", "606", target).redSha, "b".repeat(40));
+});
+
 test("AC-01: 指示系ファイルは docs 免除の対象外にする", () => {
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "AGENTS.md", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: ".agents/skills/dev-workflow/SKILL.md", status: "M" }]), /一致しません/);
