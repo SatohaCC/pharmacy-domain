@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { issueNumbers, validateCoverage as validate } from "./check-ac-coverage.mts";
+import {
+  collectChangedFiles,
+  issueNumbers,
+  mergeUntrackedFiles,
+  parseChangedEntries,
+  validateCoverage as validate,
+  type ChangedFileForCoverage,
+} from "./check-ac-coverage.mts";
 
-const validateCoverage = (issues: ReadonlyMap<string, string>, tests: string[], body: string) =>
-  validate(issues, tests.map((source) => ({ source })), body);
+const validateCoverage = (
+  issues: ReadonlyMap<string, string>,
+  tests: string[],
+  body: string,
+  changedFiles?: readonly ChangedFileForCoverage[],
+) =>
+  validate(issues, tests.map((source) => ({ source })), body, changedFiles);
 
 const issues = new Map([["582", "- [ ] AC-01: 欠落\n- [ ] AC-02: 不正"]]);
 
@@ -106,4 +119,212 @@ test("複数 Issue では番号なしの全体免除を認めない", () => {
     "#583 AC-01: 対応テストがありません",
   ]);
   assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: #582 文書のみ\n- AC対応の免除理由: #583 文書のみ"), []);
+});
+
+// 文書のみ差分の自動免除（#634）
+const templateBefore = [
+  "name: 作業タスク",
+  "description: 旧案内",
+  'labels: ["refining"]',
+  "body:",
+  "  - type: markdown",
+  "    attributes:",
+  "      value: |",
+  "        旧案内文",
+  "  - type: textarea",
+  "    id: purpose",
+  "    attributes:",
+  "      label: 目的",
+  "      description: 旧説明",
+  "      placeholder: 旧例",
+  "    validations:",
+  "      required: true",
+  "",
+].join("\n");
+
+const templateAfterGuidance = templateBefore
+  .replace("description: 旧案内", "description: 新案内")
+  .replace("旧案内文", "新案内文")
+  .replace("description: 旧説明", "description: 新説明")
+  .replace("placeholder: 旧例", "placeholder: 新例");
+
+const missingBoth = [
+  "#582 AC-01: 対応テストがありません",
+  "#582 AC-02: 対応テストがありません",
+];
+
+test("AC-01: README と docs のみの差分は対応テストなしで通る", () => {
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: "README.md" },
+    { path: "docs/guide.md" },
+    { path: "docs/deep/spec.md" },
+  ]), []);
+  // 許可範囲の中での改名は文書のみの差分として通る
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: "docs/new-name.md", oldPath: "docs/old-name.md", status: "R" },
+  ]), []);
+});
+
+test("AC-01: Skill 文書と Issue フォーム案内文のみの差分は通る", () => {
+  const templates = ["bug_report.yml", "feature_request.yml", "maintenance.yml", "work_item.yml"];
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: ".agents/skills/dev-workflow/SKILL.md" },
+    ...templates.map((name) => ({
+      path: `.github/ISSUE_TEMPLATE/${name}`,
+      before: templateBefore,
+      after: templateAfterGuidance,
+    })),
+  ]), []);
+});
+
+test("AC-01: 差分が空の場合は自動免除されない", () => {
+  assert.deepEqual(validateCoverage(issues, [], "", []), missingBoth);
+});
+
+test("AC-02: 文書に実装ファイルを含む差分は自動免除されない", () => {
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: "docs/guide.md" },
+    { path: "scripts/check-ac-coverage.mts" },
+  ]), missingBoth);
+});
+
+test("AC-02: Issue フォームの必須設定変更は自動免除されない", () => {
+  const after = templateAfterGuidance.replace("required: true", "required: false");
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: ".github/ISSUE_TEMPLATE/work_item.yml", before: templateBefore, after },
+  ]), missingBoth);
+});
+
+test("AC-02: Issue フォームの既定ラベル変更は自動免除されない", () => {
+  const after = templateAfterGuidance.replace('labels: ["refining"]', 'labels: ["enhancement"]');
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: ".github/ISSUE_TEMPLATE/work_item.yml", before: templateBefore, after },
+  ]), missingBoth);
+});
+
+test("AC-02: 許可範囲をまたぐ改名と新規フォームは自動免除されない", () => {
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: "scripts/example.md", oldPath: "docs/example.md", status: "R" },
+  ]), missingBoth);
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: ".github/ISSUE_TEMPLATE/new_template.yml", after: templateAfterGuidance },
+  ]), missingBoth);
+});
+
+test("AC-03: PR テンプレートに免除例と INV-T1 との区別がある", () => {
+  const template = readFileSync(new URL("../.github/PULL_REQUEST_TEMPLATE.md", import.meta.url), "utf8");
+  assert.ok(template.includes("- AC対応の免除理由: 文書のみを更新"));
+  assert.ok(template.includes("INV-T1の免除とは別の記録です"));
+});
+
+test("AC-02: 許可区分をまたぐ改名は自動免除されない", () => {
+  // フォームから docs への改名（中身が同じでも区分をまたぐ）
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    {
+      path: "docs/form.md",
+      oldPath: ".github/ISSUE_TEMPLATE/work_item.yml",
+      status: "R100",
+      before: templateBefore,
+      after: templateBefore,
+    },
+  ]), missingBoth);
+  // docs からフォームへの改名による新規フォーム作成
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    {
+      path: ".github/ISSUE_TEMPLATE/guide.yml",
+      oldPath: "docs/guide.md",
+      status: "R100",
+      before: templateBefore,
+      after: templateBefore,
+    },
+  ]), missingBoth);
+  // 同一区分（フォーム同士）の改名で案内文のみなら免除される
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    {
+      path: ".github/ISSUE_TEMPLATE/renamed.yml",
+      oldPath: ".github/ISSUE_TEMPLATE/work_item.yml",
+      status: "R100",
+      before: templateBefore,
+      after: templateAfterGuidance,
+    },
+  ]), []);
+  // YAMLとして解析できないフォーム変更は免除されない
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: ".github/ISSUE_TEMPLATE/work_item.yml", before: templateBefore, after: "labels: [unclosed" },
+  ]), missingBoth);
+  // `..` を含むパスは入力層でも許可範囲に入れない
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    { path: "docs/../scripts/evil.md" },
+  ]), missingBoth);
+  // 型の異なる値への変更は案内文の変更として扱わない（数値と null の取り違え防止）
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    {
+      path: ".github/ISSUE_TEMPLATE/work_item.yml",
+      before: templateBefore.replace("name: 作業タスク", "name: .inf"),
+      after: templateBefore.replace("name: 作業タスク", "name: null"),
+    },
+  ]), missingBoth);
+});
+
+test("name-status の解析と変更一覧の収集を配線どおり行う", () => {
+  const entries = parseChangedEntries([
+    "M", "docs/guide.md",
+    "R100", "docs/old.md", "docs/new.md",
+    "D", "docs/gone.md",
+    "C75", ".github/ISSUE_TEMPLATE/src.yml", ".github/ISSUE_TEMPLATE/copy.yml",
+    "T", "README.md",
+  ]);
+  assert.deepEqual(entries, [
+    { status: "M", oldPath: "docs/guide.md", newPath: "docs/guide.md" },
+    { status: "R100", oldPath: "docs/old.md", newPath: "docs/new.md" },
+    { status: "D", oldPath: "docs/gone.md", newPath: "docs/gone.md" },
+    { status: "C75", oldPath: ".github/ISSUE_TEMPLATE/src.yml", newPath: ".github/ISSUE_TEMPLATE/copy.yml" },
+    { status: "T", oldPath: "README.md", newPath: "README.md" },
+  ]);
+
+  const blobCalls: string[] = [];
+  const { changedFiles, files } = collectChangedFiles(entries, {
+    before: (path) => {
+      blobCalls.push(`before:${path}`);
+      return "before";
+    },
+    after: (entry) => {
+      blobCalls.push(`after:${entry.newPath}`);
+      return "after";
+    },
+  });
+  // フォームが絡むエントリだけblobを取りに行き、削除はテスト取得対象から外れる
+  assert.deepEqual(blobCalls, [
+    "before:.github/ISSUE_TEMPLATE/src.yml",
+    "after:.github/ISSUE_TEMPLATE/copy.yml",
+  ]);
+  assert.deepEqual(changedFiles[2], { path: "docs/gone.md", status: "D" });
+  assert.deepEqual(changedFiles[3], {
+    path: ".github/ISSUE_TEMPLATE/copy.yml",
+    status: "C75",
+    oldPath: ".github/ISSUE_TEMPLATE/src.yml",
+    before: "before",
+    after: "after",
+  });
+  assert.equal(files.has("docs/gone.md"), false);
+  assert.equal(files.get("docs/new.md"), "docs/old.md");
+});
+
+test("配線で集めた変更一覧が案内文のみの差分を免除する", () => {
+  const templatePath = ".github/ISSUE_TEMPLATE/work_item.yml";
+  const entries = parseChangedEntries(["M", templatePath]);
+  const { changedFiles, files } = collectChangedFiles(entries, {
+    before: () => templateBefore,
+    after: () => templateAfterGuidance,
+  });
+  assert.equal(files.get(templatePath), templatePath);
+  assert.deepEqual(validateCoverage(issues, [], "", changedFiles), []);
+
+  // 未追跡フォームは before が無いため自動免除されない
+  const untracked: ChangedFileForCoverage[] = [];
+  const untrackedFiles = new Map<string, string>();
+  mergeUntrackedFiles(untracked, untrackedFiles, [templatePath, "docs/new.md"], (path) =>
+    path === templatePath ? templateAfterGuidance : "本文");
+  assert.equal(untrackedFiles.get(templatePath), templatePath);
+  assert.deepEqual(validateCoverage(issues, [], "", untracked), missingBoth);
 });
