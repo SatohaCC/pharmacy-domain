@@ -16,8 +16,8 @@ import {
   validateUseCaseDocs,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const CHECK_SCRIPT = path.join(REPO_ROOT, "scripts", "check-docs-okf.mts");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const CHECK_SCRIPT = path.join(import.meta.dirname, "check-docs-okf.mts");
 const STORE_REL = "docs/pharmacy/01-organization/store.md";
 const USECASE_REL = "docs/pharmacy/01-organization/use-cases/02-store/register-store.md";
 

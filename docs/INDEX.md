@@ -28,7 +28,7 @@
 
 [移行計画](okf-migration-plan.md) は、02〜08 の移行単位・順序と並行開発時の進め方です。詳細は [#594](https://github.com/SatohaCC/pharmacy-domain/issues/594) を参照してください。
 
-[進捗文書](okf-migration-progress.md) は、`scripts/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
+[進捗文書](okf-migration-progress.md) は、`.agents/skills/docs-maintenance/scripts/okf-migration-targets.json` の登録一覧から `pnpm gen:okf-migration-progress` で生成する、02〜08 の移行完了条件と領域別の進捗です。`pnpm check:okf-migration-progress` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。詳細は [#595](https://github.com/SatohaCC/pharmacy-domain/issues/595) を参照してください。
 
 [根拠資料の一覧](reference/manifest.yaml) は、ローカル保管の公的PDFから `pnpm gen:reference-manifest` で生成する、発行元・文書名・版・取得日・ハッシュ・入手先URLの登録簿です。本文から引用するときは `[表示](reference:<登録名>)` と書き、版の表示が必要な場合は `[表示](reference:<登録名> "版など")` のように末尾へタイトルを付けることができます。`pnpm check:reference-manifest` が未登録名を検出します。PDF自体はリポジトリに入れません。原典の改版を確認した場合は `pnpm gen:reference-manifest --refresh-hashes` で登録ハッシュを更新します。詳細は [#601](https://github.com/SatohaCC/pharmacy-domain/issues/601) を参照してください。
 
@@ -56,7 +56,7 @@
 
 - フロントマターを持つ移行対象文書（`type`・`title`・`description`・`status`）が正本です。バンドル、組織・基盤、ユースケースの索引（領域別の子索引を含む）は `pnpm gen:docs-index` で生成します。索引は直接編集しません。
 - README 群は案内であり、正本ではありません。
-- 移行対象文書の一覧は `scripts/docs-okf.mts` の `TARGET_DOCS` を正とします。
+- 移行対象文書の一覧は `.agents/skills/docs-maintenance/scripts/docs-okf.mts` の `TARGET_DOCS` を正とします。
 
 ## 機械規則（検査・生成）
 
@@ -64,7 +64,7 @@
 - `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
 - `sources` の内部参照は根拠の依存方向（Glossary → DomainModel → UseCase）および領域間の依存方向（`ALLOWED_CONTEXT_DEPENDENCIES`: まず `01-organization` を最上流とし、他領域 `02〜08` への `sources` 参照を禁止）に従います。共通用語集は内部参照を持たず、組織・基盤の用語集は共通用語集のみ、DomainContract は Glossary のみ、DomainModel は Glossary・DomainContract・別の DomainModel、UseCase は DomainModel・DomainContract を参照できます（`pnpm check:docs` で検査します）。参照の循環と自己参照は表記の違いによらず検出します。安定版 UseCase は DomainModel への参照を1件以上持ち、draft は根拠未確定でも作成できますが、記載した内部参照には同じ方向検査を適用します。
 - `01-organization` 配下の登録文書は、本文中の内部 Markdown リンクの実在（リンク切れ）と、UseCase 本文から DomainModel / DomainContract への参照が `sources` にも記載されていることを `pnpm check:docs` で検査します。外部資料と DomainModel 等の本文案内リンクは方向検査の対象外です。
-- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `scripts/docs-okf.mts` の `EXCLUDED_01_ORG_DOCS` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `TARGET_DOCS` と `ALLOWED_CONTEXT_DEPENDENCIES` へ編入します。
+- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `.agents/skills/docs-maintenance/scripts/docs-okf.mts` の `EXCLUDED_01_ORG_DOCS` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `TARGET_DOCS` と `ALLOWED_CONTEXT_DEPENDENCIES` へ編入します。
 - 日時（`generated.at`・`verified[].at`・`stale_after`）は時差付き RFC 3339 でなければなりません（日付のみ・時差なしは拒否します）。
 - 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、`pnpm check:docs-glossary`（用語集とドメイン型）、これらをまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
 
@@ -112,4 +112,4 @@
 - 受入条件には、業務上の期待結果を自然文・箇条書き・表のいずれかで記載します（必須）。AC ID や固定形式の表は必須としません。テストファイル・ケース名・検証状態はユースケースに記載せず、開発側で管理します。
 - テストからユースケースへの参照は、テスト直前に連続するブロックコメントに `対応ユースケース:` 行と文書のリポジトリ相対パスの箇条書きで記載します（1テストで複数文書を検証する場合は複数行）。対応粒度は文書単位とします。
 - ヘルスチェックなど業務対象外のテストには文書参照を要求しません。
-- 上記参照の対応は `pnpm check:docs` の検査（`scripts/check-usecase-e2e-coverage.mts`）で検証します。`type: UseCase` かつ `status: stable` の全文書に、スキップされていない実行対象E2Eが1件以上結びついていることと、参照先の実在を検査します。対象はCIでDBを伴って実行されるPlaywrightプロジェクト（bootstrap・chromium）に沿い、`health`と`corporation-filters`を除く `frontend/e2e/*.spec.ts` です。アサーションの妥当性はレビューで確認し、この検査は参照と実行対象の存在のみを保証します。
+- 上記参照の対応は `pnpm check:docs` の検査（`.agents/skills/docs-maintenance/scripts/check-usecase-e2e-coverage.mts`）で検証します。`type: UseCase` かつ `status: stable` の全文書に、スキップされていない実行対象E2Eが1件以上結びついていることと、参照先の実在を検査します。対象はCIでDBを伴って実行されるPlaywrightプロジェクト（bootstrap・chromium）に沿い、`health`と`corporation-filters`を除く `frontend/e2e/*.spec.ts` です。アサーションの妥当性はレビューで確認し、この検査は参照と実行対象の存在のみを保証します。

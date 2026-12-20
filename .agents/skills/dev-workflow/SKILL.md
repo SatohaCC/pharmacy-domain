@@ -35,6 +35,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 
 | 依頼内容 | 呼び出す Skill | 併せて参照するプロジェクト固有情報 |
 | --- | --- | --- |
+| docs整備・OKF移行 | [docs-maintenance](../docs-maintenance/SKILL.md) | [docs/INDEX.md](../../../docs/INDEX.md) |
 | Issue の参照・要約・進捗確認 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | — |
 | Issue の下書き・起票・分割 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（テンプレート・ラベル基準） |
 | Issue の対話精査（`refining` → `ready`） | [issue-refinement](../issue-refinement/SKILL.md) | `.github/ISSUE_TEMPLATE/work_item.yml`（INV 正本） |

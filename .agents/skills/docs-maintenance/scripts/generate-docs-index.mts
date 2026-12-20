@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { findStaleIndexes, generateDocsIndex, resolveRootArg } from "./docs-okf.mts";
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const fallbackRoot = path.resolve(import.meta.dirname, "..");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../../../..");
   const root = resolveRootArg(process.argv.slice(2), fallbackRoot);
   if (process.argv.includes("--check")) {
     const problems = findStaleIndexes(root);

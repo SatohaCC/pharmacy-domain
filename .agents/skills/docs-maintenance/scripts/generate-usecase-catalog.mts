@@ -34,7 +34,7 @@ export function renderUsecaseCatalog(root: string): string {
   const output = [
     "# E2E で確認するユースケース一覧",
     "",
-    "<!-- scripts/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
+    "<!-- .agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
     "",
     "入力源は [Playwright の E2E テスト](../frontend/e2e/) の対応ユースケース注記です。業務上の意図や禁止事項は各仕様を、一覧の生成方針は [Issue #584](https://github.com/SatohaCC/pharmacy-domain/issues/584) を参照してください。",
     "",
@@ -56,7 +56,7 @@ export function renderUsecaseCatalog(root: string): string {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const root = resolveRootArg(args, path.resolve(import.meta.dirname, ".."));
+  const root = resolveRootArg(args, path.resolve(import.meta.dirname, "../../../.."));
   const target = path.join(root, catalog);
   const output = (() => {
     try {
