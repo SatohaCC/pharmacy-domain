@@ -51,7 +51,7 @@
 | [run-backend-mutation.py](../../../../scripts/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](verification.md) |
 | [run-dev-backend.mts](../../../../scripts/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](verification.md) |
 | [run-dev-backend.test.mts](../../../../scripts/run-dev-backend.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
-| [run-git-hook.mts](../../../../scripts/run-git-hook.mts) | `pnpm hooks:install` | Git フック | [参照](project-context.md) |
+| [run-git-hook.mts](../../../../scripts/run-git-hook.mts) | Git フック（`pnpm hooks:install` で設置） | `pre-commit`、`commit-msg`、`pre-push` | [参照](project-context.md) |
 | [start-e2e-backend.mts](../../../../scripts/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](verification.md) |
 | [tenant-access-pilot-fixtures.json](../../../../scripts/tenant-access-pilot-fixtures.json) | `pnpm trial:tenant-access-pilot` | 手動の試行コマンドが読む入力 | [参照](verification.md) |
 | [tenant-access-pilot-trial.mts](../../../../scripts/tenant-access-pilot-trial.mts) | `pnpm trial:tenant-access-pilot` | 手動 | [参照](verification.md) |
