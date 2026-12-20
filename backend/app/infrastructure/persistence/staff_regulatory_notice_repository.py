@@ -184,7 +184,7 @@ class SqlAlchemyPharmacistNoticeRepository:
         if row is None:
             return None
         created_at = self._created_at_for(notice_id.value)
-        assert created_at is not None  # noqa: S101 - 最新改訂がある場合は初回改訂も存在する
+        assert created_at is not None  # 最新改訂がある場合は初回改訂も存在する
         return _hydrate_notice(row, created_at=created_at)
 
     def list_notices(
@@ -214,7 +214,7 @@ class SqlAlchemyPharmacistNoticeRepository:
         result: list[PharmacistRegulatoryNotice] = []
         for row in rows:
             created_at = self._created_at_for(str(row["notice_id"]))
-            assert created_at is not None  # noqa: S101 - 最新改訂がある場合は初回改訂も存在する
+            assert created_at is not None  # 最新改訂がある場合は初回改訂も存在する
             result.append(_hydrate_notice(row, created_at=created_at))
         return tuple(result)
 

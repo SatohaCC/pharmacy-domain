@@ -108,11 +108,11 @@ def test_schedule_rejects_duplicate_weekdays_and_dates_and_invalid_exception_con
     exception = OpeningDayException(_MONDAY, "holiday", ())
     rotation = HolidayRotation(_MONDAY, (interval,))
 
-    with pytest.raises(DomainValidationError, match="重複|一つ"):
+    with pytest.raises(DomainValidationError, match=r"重複|一つ"):
         StoreSchedule(weekly=(weekly, weekly))
-    with pytest.raises(DomainValidationError, match="重複|一つ"):
+    with pytest.raises(DomainValidationError, match=r"重複|一つ"):
         StoreSchedule(exceptions=(exception, exception))
-    with pytest.raises(DomainValidationError, match="重複|一つ"):
+    with pytest.raises(DomainValidationError, match=r"重複|一つ"):
         StoreSchedule(rotations=(rotation, rotation))
     with pytest.raises(DomainValidationError, match="臨時休業"):
         OpeningDayException(_MONDAY, "temporary_closure", (interval,))

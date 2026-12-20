@@ -47,6 +47,7 @@ from app.domain.auth.value_objects import (
 
 __all__ = [
     "ACCESS_TOKEN_TTL_MINUTES",
+    "REFRESH_TOKEN_TTL_MINUTES",
     "AffiliationType",
     "AuthScope",
     "AuthUserNotFoundError",
@@ -58,7 +59,6 @@ __all__ = [
     "InvalidCredentialsError",
     "PasswordHash",
     "PlainPassword",
-    "REFRESH_TOKEN_TTL_MINUTES",
     "RefreshSession",
     "RefreshSessionId",
     "RefreshSessionInvalidError",

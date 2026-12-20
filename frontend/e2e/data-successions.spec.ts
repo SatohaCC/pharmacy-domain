@@ -70,7 +70,7 @@ test("データ承継を実行し、重複コピーと遡及修正を拒否す�
     expect(listed.status()).toBe(200);
     const items = (await listed.json()).items as { id: string }[];
     expect(items.length).toBeGreaterThanOrEqual(1);
-    successionId = items[items.length - 1].id;
+    successionId = items[items.length - 1]?.id ?? "";
     expect(successionId).not.toBe("");
   });
 

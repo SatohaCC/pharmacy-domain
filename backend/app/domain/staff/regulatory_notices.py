@@ -239,13 +239,13 @@ class PharmacistRegulatoryNotice:
             accepted_at=None,
             returned_at=None,
             return_reason=None,
-            _history=self._history + ("resubmitted" if is_resubmit else "submitted",),
+            _history=(*self._history, "resubmitted" if is_resubmit else "submitted"),
         )
 
     def accept(self, *, accepted_at: AwareDatetime) -> Self:
         """提出済みの届出を提出先の受理済みとして確定する。"""
         self._require_status((PharmacistNoticeStatus.SUBMITTED,), action="届出の受理")
-        assert self.submitted_at is not None  # noqa: S101 - __post_init__ が保証する
+        assert self.submitted_at is not None  # __post_init__ が保証する
         if accepted_at.value < self.submitted_at.value:
             raise InvalidPharmacistRegulatoryNoticeError(
                 "受理日時は提出日時以降を指定してください。",
@@ -260,13 +260,13 @@ class PharmacistRegulatoryNotice:
             self,
             status=PharmacistNoticeStatus.ACCEPTED,
             accepted_at=accepted_at,
-            _history=self._history + ("accepted",),
+            _history=(*self._history, "accepted"),
         )
 
     def return_for_correction(self, *, returned_at: AwareDatetime, return_reason: str) -> Self:
         """提出済みの届出を差戻し、差戻し理由を記録する。再提出まで提出控えは固定される。"""
         self._require_status((PharmacistNoticeStatus.SUBMITTED,), action="届出の差戻し")
-        assert self.submitted_at is not None  # noqa: S101 - __post_init__ が保証する
+        assert self.submitted_at is not None  # __post_init__ が保証する
         if returned_at.value < self.submitted_at.value:
             raise InvalidPharmacistRegulatoryNoticeError(
                 "差戻し日時は提出日時以降を指定してください。",
@@ -278,7 +278,7 @@ class PharmacistRegulatoryNotice:
             status=PharmacistNoticeStatus.RETURNED,
             returned_at=returned_at,
             return_reason=reason,
-            _history=self._history + ("returned",),
+            _history=(*self._history, "returned"),
         )
 
     def is_accepted(self) -> bool:

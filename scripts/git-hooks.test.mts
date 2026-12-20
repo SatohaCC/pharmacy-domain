@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -16,7 +17,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { stagedReview, topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
-import { getPrePushChangedFiles } from "./run-git-hook.mts";
+import {
+  copyBackendPythonContext,
+  getPrePushChangedFiles,
+  getPrePushFreezeStatuses,
+  getPushedSubjects,
+  isRedPush,
+} from "./run-git-hook.mts";
 
 const review = "## 実装者の振り返り\n" + topics.map((topic) => "- " + topic + ": 該当なし（フック検証用のフィクスチャ）").join("\n");
 
@@ -37,6 +44,8 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
+      "check-red-freeze.mts",
+      "verify-red-result.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
@@ -218,6 +227,8 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
+      "check-red-freeze.mts",
+      "verify-red-result.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
@@ -397,4 +408,136 @@ test("pre-pushの変更範囲は新規refを含めて解決し、解決できな
     ),
     [],
   );
+});
+
+test("AC-01: push されるコミット件名の一覧を範囲ごとに取得する", () => {
+  const logged = (range: string): string[] | null => {
+    if (range === "remote..local1") return ["test(red): Red を記録する"];
+    if (range === "base..local2") return ["test(red): 2 件目", "docs: 追記"];
+    return null;
+  };
+  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
+  const stdinText = [
+    "refs/heads/main local1 refs/heads/main remote",
+    "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
+  ].join("\n");
+  assert.deepEqual(getPushedSubjects(stdinText, logged, mergeBase), [
+    "test(red): Red を記録する",
+    "test(red): 2 件目",
+    "docs: 追記",
+  ]);
+  assert.equal(getPushedSubjects(stdinText, () => null, mergeBase), null);
+  assert.equal(getPushedSubjects("", logged, mergeBase), null);
+});
+
+test("AC-01: Red push は全件名が test(red) で差分がテスト関連のみのときに限る", () => {
+  const red = ["test(red): Red を記録する"];
+  const mixed = ["test(red): Red を記録する", "docs: 追記"];
+  const testOnly = [{ path: "backend/tests/unit/test_new.py", status: "A" as const }];
+  const withDocs = [
+    { path: "backend/tests/unit/test_new.py", status: "A" as const },
+    { path: "docs/pharmacy/README.md", status: "M" as const },
+  ];
+  assert.equal(isRedPush(red, ["backend/tests/unit/test_new.py"], testOnly), true);
+  assert.equal(isRedPush(mixed, ["backend/tests/unit/test_new.py"], testOnly), false);
+  assert.equal(isRedPush(red, ["docs/pharmacy/README.md"], withDocs), false);
+  assert.equal(isRedPush([], ["backend/tests/unit/test_new.py"], testOnly), false);
+  assert.equal(isRedPush(null, ["backend/tests/unit/test_new.py"], testOnly), false);
+  assert.equal(isRedPush(red, null, testOnly), false);
+  assert.equal(isRedPush(red, ["backend/tests/unit/test_new.py"], null), false);
+});
+
+test("AC-01: pre-push の差分状態は削除と改名を区別して返す", () => {
+  const diff = (range: string): string[] | null => {
+    if (range === "remote..local1") return ["D", "backend/tests/unit/test_old.py"];
+    if (range === "base..local2") {
+      return ["R100", "backend/tests/unit/test_old.py", "backend/tests/unit/test_new.py"];
+    }
+    return null;
+  };
+  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
+  assert.deepEqual(
+    getPrePushFreezeStatuses("refs/heads/main local1 refs/heads/main remote", diff, mergeBase),
+    [{ path: "backend/tests/unit/test_old.py", status: "D" }],
+  );
+  assert.deepEqual(
+    getPrePushFreezeStatuses(
+      "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
+      diff,
+      mergeBase,
+    ),
+    [
+      { path: "backend/tests/unit/test_old.py", status: "R" },
+      { path: "backend/tests/unit/test_new.py", status: "R" },
+    ],
+  );
+});
+
+test("AC-01: 別サブツリーの __init__.py もスナップショットへ補う", () => {
+  const source = mkdtempSync(path.join(os.tmpdir(), "hook-source-"));
+  const snapshot = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
+  try {
+    mkdirSync(path.join(source, "backend", "app", "nested"), { recursive: true });
+    mkdirSync(path.join(source, "backend", "tests", "shop"), { recursive: true });
+    writeFileSync(path.join(source, "backend", "app", "__init__.py"), "# pkg\n");
+    writeFileSync(path.join(source, "backend", "app", "nested", "__init__.py"), "# nested\n");
+    writeFileSync(path.join(source, "backend", "app", "greeter.py"), "x = 1\n");
+    writeFileSync(path.join(source, "backend", "tests", "shop", "__init__.py"), "# shop\n");
+    copyBackendPythonContext(source, snapshot, ["backend/tests/shop/test_a.py"]);
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "utf8"),
+      "# pkg\n",
+    );
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "nested", "__init__.py"), "utf8"),
+      "# nested\n",
+    );
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "greeter.py"), "utf8"),
+      "x = 1\n",
+    );
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "tests", "shop", "__init__.py"), "utf8"),
+      "# shop\n",
+    );
+    assert.equal(existsSync(path.join(snapshot, "backend", "tests", "shop", "test_a.py")), false);
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
+});
+
+test("AC-02: 別サブツリーでもステージ済みを優先し対象外では何もしない", () => {
+  const source = mkdtempSync(path.join(os.tmpdir(), "hook-source-"));
+  const snapshot = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
+  try {
+    mkdirSync(path.join(source, "backend", "app"), { recursive: true });
+    mkdirSync(path.join(source, "frontend"), { recursive: true });
+    mkdirSync(path.join(snapshot, "backend", "app"), { recursive: true });
+    writeFileSync(path.join(source, "backend", "app", "__init__.py"), "# worktree\n");
+    writeFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "# staged\n");
+    writeFileSync(path.join(source, "frontend", "app.ts"), "export {};\n");
+    copyBackendPythonContext(source, snapshot, [
+      "backend/app/service.py",
+      "frontend/app.ts",
+      "backend/missing/deep.py",
+      "backend/root.py",
+    ]);
+    assert.equal(
+      readFileSync(path.join(snapshot, "backend", "app", "__init__.py"), "utf8"),
+      "# staged\n",
+    );
+    assert.equal(existsSync(path.join(snapshot, "frontend", "app.ts")), false);
+    assert.equal(existsSync(path.join(snapshot, "backend", "missing")), false);
+    const empty = mkdtempSync(path.join(os.tmpdir(), "hook-snapshot-"));
+    try {
+      copyBackendPythonContext(source, empty, ["frontend/app.ts"]);
+      assert.equal(existsSync(path.join(empty, "backend")), false);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
 });

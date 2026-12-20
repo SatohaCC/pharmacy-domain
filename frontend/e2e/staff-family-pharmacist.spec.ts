@@ -88,7 +88,9 @@ test("かかりつけ薬剤師要件を評価し、本人・店舗・未確認�
 
   const registerWeekAttendance = async (weekStart: string) => {
     const [year, month, day] = weekStart.split("-").map(Number);
-    const base = new Date(Date.UTC(year, month - 1, day));
+    const base = new Date(
+      Date.UTC(year ?? Number.NaN, (month ?? Number.NaN) - 1, day ?? Number.NaN),
+    );
     for (let offset = 0; offset < 5; offset += 1) {
       const workday = new Date(base.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
       const created = await request.post(`/api/tenant/staff/${target.id}/work-records`, {

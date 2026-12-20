@@ -359,7 +359,7 @@ class PharmacistNoticeService:
                     created_at=now,
                     submission_copy_refs=tuple(data.submission_copy_refs),
                 )
-                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                assert _audit.recorded_by is not None  # 認可時に記録者を設定済み
                 uow.notices.append_notice(notice, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
@@ -435,14 +435,14 @@ class PharmacistNoticeService:
                     updated = current.accept(accepted_at=now)
                     audit_operation = "confirm"
                 elif operation == "return":
-                    assert return_reason is not None  # noqa: S101 - 差戻し時のみ参照する
+                    assert return_reason is not None  # 差戻し時のみ参照する
                     updated = current.return_for_correction(
                         returned_at=now, return_reason=return_reason
                     )
                     audit_operation = "update"
                 else:  # pragma: no cover - 内部呼び出しのみ
                     raise ApplicationAuthorizationError("不明な届出操作です。")
-                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                assert _audit.recorded_by is not None  # 認可時に記録者を設定済み
                 uow.notices.append_notice(updated, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
@@ -606,7 +606,7 @@ class PharmacistNoticeService:
                 status=status,
             )
             if scope_type == "tenant" and store_id is None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 allowed = self._allowed_read_store_ids(
                     tuple(item.store_id for item in items),
                     tenant_id=tenant_id,
@@ -614,7 +614,7 @@ class PharmacistNoticeService:
                 )
                 items = tuple(item for item in items if item.store_id.value in allowed)
             if scope_type == "tenant" and actor_user_id is not None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 self._read_audit_writer.append_read_audit(
                     tenant_id=tenant_id,
                     actor_user_id=actor_user_id,

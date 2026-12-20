@@ -123,7 +123,7 @@ def _transition(
     """届出の状態遷移を実行する。"""
     tenant_id = _tenant(actor)
     if action == "submit":
-        assert isinstance(body, SubmitPharmacistNoticeRequest)  # noqa: S101 - 提出時のみ参照する
+        assert isinstance(body, SubmitPharmacistNoticeRequest)  # 提出時のみ参照する
         item = service.submit_notice(
             notice_id,
             to_submit_input(body),
@@ -139,7 +139,7 @@ def _transition(
             tenant_id=tenant_id,
         )
     else:
-        assert isinstance(body, ReturnPharmacistNoticeRequest)  # noqa: S101 - 差戻し時のみ参照する
+        assert isinstance(body, ReturnPharmacistNoticeRequest)  # 差戻し時のみ参照する
         item = service.return_notice(
             notice_id,
             to_return_input(body),

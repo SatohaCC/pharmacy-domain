@@ -830,7 +830,7 @@ class FacilityStandardService:
                 store_id=store_id, requirement_version_id=version_id
             )
             if scope_type == "tenant" and store_id is None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 allowed = self._tenant_store_ids(tuple(item.store_id for item in items), tenant_id)
                 items = tuple(item for item in items if item.store_id.value in allowed)
         except DomainError as exc:
@@ -861,7 +861,7 @@ class FacilityStandardService:
                 store_id=store_id, requirement_version_id=version_id
             )
             if scope_type == "tenant" and store_id is None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 allowed = self._tenant_store_ids(tuple(item.store_id for item in items), tenant_id)
                 items = tuple(item for item in items if item.store_id.value in allowed)
         except DomainError as exc:

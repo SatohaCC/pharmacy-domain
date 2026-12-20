@@ -52,7 +52,7 @@ def test_cli_summarizes_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "[syntax-error]" in capsys.readouterr().err
 
 
-def _load_checker_module() -> Any:
+def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
     script_path = Path(__file__).resolve().parents[3] / "scripts" / "check-test-assertions.py"
     spec = importlib.util.spec_from_file_location("check_test_assertions", script_path)
     assert spec is not None and spec.loader is not None

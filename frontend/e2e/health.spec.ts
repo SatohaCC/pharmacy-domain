@@ -41,7 +41,7 @@ test("狭い画面とダークテーマでも内容が収まり、モーショ�
 });
 
 test("APIの失敗を表示し、更新操作で復帰できる", async ({ page }) => {
-  let healthy = false;
+  let healthy: boolean = false;
   await page.route("**/api/health", async (route) => {
     await route.fulfill({
       status: healthy ? 200 : 503,

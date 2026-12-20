@@ -300,7 +300,7 @@ class PeriodicReportService:
                     created_at=now,
                     submission_copy_refs=tuple(data.submission_copy_refs),
                 )
-                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                assert _audit.recorded_by is not None  # 認可時に記録者を設定済み
                 uow.periodic.append_report(report, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
@@ -366,14 +366,14 @@ class PeriodicReportService:
                     updated = current.accept(accepted_at=now)
                     audit_operation = "confirm"
                 elif operation == "return":
-                    assert return_reason is not None  # noqa: S101 - 差戻し時のみ参照する
+                    assert return_reason is not None  # 差戻し時のみ参照する
                     updated = current.return_for_correction(
                         returned_at=now, return_reason=return_reason
                     )
                     audit_operation = "update"
                 else:  # pragma: no cover - 内部呼び出しのみ
                     raise ApplicationAuthorizationError("不明な報告操作です。")
-                assert _audit.recorded_by is not None  # noqa: S101 - 認可時に記録者を設定済み
+                assert _audit.recorded_by is not None  # 認可時に記録者を設定済み
                 uow.periodic.append_report(updated, recorded_at=now, recorded_by=_audit.recorded_by)
                 self._audit(
                     uow,
@@ -579,7 +579,7 @@ class PeriodicReportService:
                     self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_reports(store_id=store_id, kind=kind, status=status)
             if scope_type == "tenant" and store_id is None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 allowed = self._allowed_read_store_ids(
                     tuple(item.store_id for item in items),
                     tenant_id=tenant_id,
@@ -637,7 +637,7 @@ class PeriodicReportService:
                     self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_inspections(store_id=target)
             if scope_type == "tenant" and target is None:
-                assert tenant_id is not None  # noqa: S101 - 直上で検証済み
+                assert tenant_id is not None  # 直上で検証済み
                 allowed = self._allowed_read_store_ids(
                     tuple(item.store_id for item in items),
                     tenant_id=tenant_id,

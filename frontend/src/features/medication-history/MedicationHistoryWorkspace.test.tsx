@@ -152,7 +152,9 @@ describe("MedicationHistoryWorkspace", () => {
 
     const unconfirmed = screen.getAllByRole("button", { name: "追記・訂正を確定" });
     expect(unconfirmed).toHaveLength(1);
-    await user.click(unconfirmed[0]);
+    const [unconfirmedButton] = unconfirmed;
+    if (!unconfirmedButton) throw new Error("追記・訂正を確定ボタンがありません");
+    await user.click(unconfirmedButton);
     expect(handlers.onConfirmRevision).toHaveBeenCalledWith("event-1", "revision-1");
 
     await user.type(screen.getByRole("textbox", { name: "追記・訂正の内容" }), "発熱あり");

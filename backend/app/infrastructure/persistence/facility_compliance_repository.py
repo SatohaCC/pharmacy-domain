@@ -461,7 +461,7 @@ class SqlAlchemyFacilityComplianceRepository:
         if row is None:
             return None
         created_at = self._created_at_for(notification_id.value)
-        assert created_at is not None  # noqa: S101 - 最新改訂がある場合は初回改訂も存在する
+        assert created_at is not None  # 最新改訂がある場合は初回改訂も存在する
         return _hydrate_notification(row, created_at=created_at)
 
     def list_notifications(

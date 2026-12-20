@@ -196,7 +196,9 @@ describe("CorporateRelationsWorkspace", () => {
     expect(collapseButtons).toHaveLength(2);
 
     // 親ノードの配下を折りたたむと子・孫が非表示になる
-    await user.click(collapseButtons[0]);
+    const [collapseButton] = collapseButtons;
+    if (!collapseButton) throw new Error("折りたたみボタンがありません");
+    await user.click(collapseButton);
     expect(screen.queryByText("子薬局")).not.toBeInTheDocument();
     expect(screen.queryByText("株式会社孫薬局")).not.toBeInTheDocument();
 

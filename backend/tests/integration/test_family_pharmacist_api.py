@@ -467,7 +467,7 @@ def test_store_admin_read_scope_and_inactive_actor(tmp_path: Path) -> None:
 
 def test_invalid_identifier_formats_return_422(tmp_path: Path) -> None:
     """AC-05 / TC-05: 不正形式の店舗ID・評価IDが500でなく422になること。"""
-    app, client = _setup_app(tmp_path)
+    _app, client = _setup_app(tmp_path)
     with client:
         _login(client, "corp-a", "admin")
         staff1 = _register_staff(client, "staff-1")

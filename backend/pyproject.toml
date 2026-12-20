@@ -38,7 +38,15 @@ target-version = "py314"
 cache-dir = "../.cache/ruff"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "DTZ", "TID251"]
+# ANN401（Any 禁止）・ASYNC・TRY・RUF を採用する（Issue #611）。
+# TRY003 は message と code を持つ既存の例外設計に対して違反 176 件となり、
+# メッセージごとに例外クラスを増やす費用に見合わないため除外する。
+# RUF001 / RUF002 / RUF003 は日本語の全角文字等を曖昧な Unicode と判定する
+# 誤検出が 1194 件あるため除外する。
+# S（bandit）は S101 が 4192 件（うちテスト 4174 件）、S105 / S106 が
+# テスト用パスワード中心に 78 件と誤検出・ノイズが支配的なため採用しない。
+select = ["E", "F", "I", "UP", "B", "SIM", "DTZ", "TID251", "ANN401", "ASYNC", "TRY", "RUF"]
+ignore = ["TRY003", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 # 外層のインフラ・プレゼンテーション・起動点・マイグレーション・テストでは現在時刻や ID 生成、環境変数参照を許可する。

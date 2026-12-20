@@ -107,7 +107,7 @@ function schemaToTs(schema: OpenApiSchema | undefined, depth: number): string {
   if (Array.isArray(schema.allOf)) {
     const rendered = Array.from(new Set(schema.allOf.map((item) => schemaToTs(item, depth))));
     if (rendered.length === 0) return "unknown";
-    if (rendered.length === 1) return rendered[0];
+    if (rendered.length === 1) return rendered[0] ?? "unknown";
     return rendered.map((part) => `(${part})`).join(" & ");
   }
 
