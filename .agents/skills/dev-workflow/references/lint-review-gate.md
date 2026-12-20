@@ -49,3 +49,4 @@
 
    - `PreToolUse` フックはコマンド実行前に評価されるため、`mark-reviewed` と `git commit` を同一コマンドで連結せず、別々のコマンドとして順に実行する。
    - フックで一時停止された場合は、コードレビューと上記確認・`mark-reviewed` 完了後に元の `git commit` を再実行する。
+   - `mark-reviewed` は既定でステージ済み差分だけを確認済みにする。`git add && git commit` や `git commit -a`、パス指定コミットのように未ステージ・未追跡も含めてコミットする場合は、全体差分（`git diff HEAD` と未追跡ファイル）を確認したうえで `mark-reviewed --scope full` を明示する。

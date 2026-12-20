@@ -27,7 +27,62 @@ export interface RedApproval {
   redSha: string;
   approver: string;
   commentAuthor: string;
+  /** 承認コメント自体の本文。失敗再現の記録はここから取る。 */
+  body: string;
   probe?: RedProbe;
+}
+
+export interface CommitIdentity {
+  authorName: string;
+  authorEmail: string;
+  committerName: string;
+  committerEmail: string;
+}
+
+const DEPENDABOT_AUTHOR = {
+  name: "dependabot[bot]",
+  email: "49699333+dependabot[bot]@users.noreply.github.com",
+};
+
+/**
+ * 全コミットが Dependabot 自身のものか。
+ * PR 作者と変更パスだけでは、追加コミットによる任意変更（package.json の
+ * scripts やワークフローの書き換え等）まで免除されてしまうため、
+ * author と committer の両方を確認する。人間が amend すると committer が
+ * 変わるので検出できる。
+ */
+export function isDependabotOnlyCommits(commits: readonly CommitIdentity[]): boolean {
+  return (
+    commits.length > 0 &&
+    commits.every(
+      (commit) =>
+        commit.authorName === DEPENDABOT_AUTHOR.name &&
+        commit.authorEmail === DEPENDABOT_AUTHOR.email &&
+        ((commit.committerName === DEPENDABOT_AUTHOR.name &&
+          commit.committerEmail === DEPENDABOT_AUTHOR.email) ||
+          (commit.committerName === "GitHub" && commit.committerEmail === "noreply@github.com")),
+    )
+  );
+}
+
+/** `git log --format=%an%x00%ae%x00%cn%x00%ce%x1e` の出力を解釈する。 */
+export function parseCommitIdentities(raw: string): CommitIdentity[] {
+  return raw
+    .split("\x1e")
+    .map((record) => record.replace(/^\n/, ""))
+    .filter((record) => record.trim().length > 0)
+    .map((record) => {
+      const [authorName = "", authorEmail = "", committerName = "", committerEmail = ""] =
+        record.split("\0");
+      return { authorName, authorEmail, committerName, committerEmail };
+    });
+}
+
+/** base..head のコミット作者・コミッタ一覧を返す。 */
+export function collectCommitIdentities(base: string, head: string): CommitIdentity[] {
+  return parseCommitIdentities(
+    gitShow(["log", "--format=%an%x00%ae%x00%cn%x00%ce%x1e", `${base}..${head}`]),
+  );
 }
 
 /**
@@ -278,6 +333,7 @@ export function parseApprovalComment(
     redSha: redSha.trim(),
     approver: approver.trim(),
     commentAuthor: author,
+    body,
     ...(probe ? { probe } : {}),
   };
 }
@@ -514,6 +570,33 @@ export function resolveIssueGate(
   return errors;
 }
 
+/** `gh pr view --json ...` の結果を local モードの入力へ変換する。base SHA と作者も含める。 */
+export function parseLocalPrView(raw: string): {
+  body: string;
+  branch: string;
+  head: string;
+  baseBranch: string;
+  baseSha: string;
+  author: string | null;
+} {
+  const pr = JSON.parse(raw) as {
+    body?: string | null;
+    headRefName?: string;
+    headRefOid?: string;
+    baseRefName?: string;
+    baseRefOid?: string;
+    author?: { login?: string } | null;
+  };
+  return {
+    body: pr.body ?? "",
+    branch: pr.headRefName ?? "",
+    head: pr.headRefOid ?? "",
+    baseBranch: pr.baseRefName ?? "",
+    baseSha: pr.baseRefOid ?? "",
+    author: pr.author?.login ?? null,
+  };
+}
+
 function check(mode: string): void {
   let body: string;
   let repository: string;
@@ -533,11 +616,15 @@ function check(mode: string): void {
     baseSha = pr.base.sha;
     author = pr.user?.login ?? null;
   } else if (mode === "local") {
-    const pr = JSON.parse(github(["pr", "view", "--json", "body,headRefName,headRefOid,baseRefName"]));
-    body = pr.body ?? "";
-    branch = pr.headRefName;
-    head = pr.headRefOid;
-    baseBranch = pr.baseRefName;
+    const pr = parseLocalPrView(
+      github(["pr", "view", "--json", "body,headRefName,headRefOid,baseRefName,baseRefOid,author"]),
+    );
+    body = pr.body;
+    branch = pr.branch;
+    head = pr.head;
+    baseBranch = pr.baseBranch;
+    baseSha = pr.baseSha;
+    author = pr.author;
     repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
   } else {
     throw new Error("使い方: node scripts/check-red-freeze.mts ci|local");
@@ -594,11 +681,15 @@ export function verifyRedFailureInCi(
   const issues = extractIssueNumbers(body, repository);
   if (issues.length !== 1) return;
   const issue = Number(issues[0]);
+  if (!/^[a-f0-9]{40}$/.test(baseSha) || !/^[a-f0-9]{40}$/.test(head)) {
+    throw new Error(`#${issue} Red 凍結検査にはベース SHA と head SHA が必要です`);
+  }
   const baseCommit = gitShow(["merge-base", baseSha, head]).trim();
   const files = collectChanged(baseCommit, head);
   const docsOnly = files.length > 0 && files.every(({ path }) => /^docs\/.*\.md$/.test(path) || path === "README.md");
   const dependencyOnly =
     author === "dependabot[bot]" &&
+    isDependabotOnlyCommits(collectCommitIdentities(baseCommit, head)) &&
     files.length > 0 &&
     files.every(
       ({ path, status }) =>
@@ -619,16 +710,16 @@ export function verifyRedFailureInCi(
   }
   const freeze = validateFreezeDiff(collectChanged(approval.redSha, head), approval.redSha);
   if (!freeze.ok) throw new Error(`#${issue} ${freeze.errors.join("\n")}`);
-  const record = comments.filter((comment) => parseApprovalComment(comment, issue)?.redSha === approval.redSha).at(-1);
+  // 失敗再現の記録は承認コメント自体から取る。同じ Red SHA の後続コメントで差し替えさせない。
   const testPath = approval.probe
     ? `backend/${approval.probe.nodeid.split("::")[0]}`
-    : parseField(record?.body ?? "", ["失敗テストファイル"]);
+    : parseField(approval.body, ["失敗テストファイル"]);
   if (!testPath || !isAllowedNewTestFile(testPath)) {
     throw new Error(`#${issue} 承認記録の対象テストファイルが不正です`);
   }
   verifyRedFailure(resolve(import.meta.dirname, ".."), approval.redSha, {
-    command: parseField(record?.body ?? "", ["実行コマンド"]),
-    expectedFailure: parseField(record?.body ?? "", ["想定した失敗結果"]),
+    command: parseField(approval.body, ["実行コマンド"]),
+    expectedFailure: parseField(approval.body, ["想定した失敗結果"]),
     testPath,
     probe: approval.probe,
   });

@@ -26,9 +26,13 @@ export function installGitHooks(root: string): boolean {
   if (topLevel.status !== 0 || path.resolve(topLevel.stdout.trim()) !== path.resolve(root)) return false;
 
   // --path は相対パスを実行時の cwd 基準で展開するため使わず、root 基準で解決する。
-  const current = spawnSync("git", ["-C", root, "config", "--get", "core.hooksPath"], { encoding: "utf8" });
+  const current = spawnSync("git", ["-C", root, "config", "--show-origin", "--get", "core.hooksPath"], { encoding: "utf8" });
   if (current.status !== 0 && current.status !== 1) throw new Error("Gitフック設定を読み込めませんでした。");
-  const rawCurrentPath = current.stdout.trim();
+  // コマンドライン由来（実行環境の注入）はユーザーの設定ではないため無視する。
+  const originMatch = /^([^\t]+)\t(.*)$/s.exec(current.stdout.trim());
+  const rawCurrentPath = originMatch && originMatch[1] !== "command line:" ? originMatch[2]!.trim() : "";
+  // 設定ファイルの core.hooksPath=/dev/null はフック無効化の明示設定なので上書きしない。
+  if (rawCurrentPath === "/dev/null") return false;
   const currentPath = rawCurrentPath.startsWith("~/")
     ? path.join(process.env.HOME ?? root, rawCurrentPath.slice(2))
     : rawCurrentPath;
@@ -46,7 +50,7 @@ export function installGitHooks(root: string): boolean {
   }
   const previous = installed
     ? saved?.stdout.trim()
-    : currentPath && currentPath !== "/dev/null"
+    : currentPath
       ? currentPath
       : path.join(commonDir, "hooks");
   const previousDir = previous ? path.resolve(root, previous) : path.join(commonDir, "hooks");
@@ -72,6 +76,13 @@ export function installGitHooks(root: string): boolean {
       if (entry.isDirectory() || entry.name.endsWith(".sample")) continue;
       if ((MANAGED_EVENTS as readonly string[]).includes(entry.name)) continue;
       const target = path.join(previousDir, entry.name);
+      // 実行権限のない旧フックは無効化されたものとして復活させない。
+      try {
+        const stat = statSync(target);
+        if (!stat.isFile() || (stat.mode & 0o111) === 0) continue;
+      } catch {
+        continue;
+      }
       const wrapper = path.join(wrapperDir, entry.name);
       writeFileSync(wrapper, `#!/bin/sh\nexec ${shellQuote(target)} "$@"\n`);
       chmodSync(wrapper, 0o755);

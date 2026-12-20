@@ -445,34 +445,140 @@ function getHeadSha(root: string): string {
   }
 }
 
-function stripQuotedSegments(commandLine: string): string {
-  return commandLine.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
+/** シェルコマンドを引用符を尊重してトークン化する（引用符付きパスも1トークンになる）。 */
+function tokenizeShell(segment: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let started = false;
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i]!;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      else current += ch;
+    } else if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === "\\" && i + 1 < segment.length) current += segment[++i];
+      else current += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+    } else if (ch === "\\" && i + 1 < segment.length) {
+      current += segment[++i];
+      started = true;
+    } else if (/\s/.test(ch)) {
+      if (started || current) tokens.push(current);
+      current = "";
+      started = false;
+    } else {
+      current += ch;
+      started = true;
+    }
+  }
+  if (started || current) tokens.push(current);
+  return tokens;
 }
 
-function commitArgs(commandLine?: string): string {
-  if (!commandLine) return "";
-  const stripped = stripQuotedSegments(commandLine);
-  const match =
-    /\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|-[^\s]+))*\s+commit\b([^;&|\r\n]*)/.exec(
-      stripped,
-    );
-  return match?.[1] ?? "";
+/** 引用符の外にある ; & | 改行でコマンドを分割する。 */
+function splitShellSegments(commandLine: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < commandLine.length; i += 1) {
+    const ch = commandLine[i]!;
+    if (quote) {
+      current += ch;
+      if (ch === quote && commandLine[i - 1] !== "\\") quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (ch === ";" || ch === "&" || ch === "|" || ch === "\n") {
+      segments.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  segments.push(current);
+  return segments;
 }
+
+/** セグメントが git のサブコマンド実行なら、サブコマンド名と残りの引数を返す。 */
+function gitSubcommand(segment: string): { name: string; args: string[] } | null {
+  const tokens = tokenizeShell(segment);
+  let i = 0;
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i += 1;
+  if (tokens[i] !== "git" && tokens[i] !== "git.exe") return null;
+  i += 1;
+  while (i < tokens.length && tokens[i]!.startsWith("-")) {
+    const option = tokens[i]!;
+    i += 1;
+    if (["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"].includes(option)) i += 1;
+  }
+  const name = tokens[i];
+  if (!name) return null;
+  return { name, args: tokens.slice(i + 1) };
+}
+
+const COMMIT_VALUE_OPTIONS = new Set([
+  "--message", "--file", "--author", "--date", "--template", "--cleanup", "--trailer",
+  "--squash", "--fixup", "--reedit-message", "--reuse-message", "--pathspec-from-file",
+]);
+const COMMIT_FLAG_OPTIONS = new Set([
+  "--amend", "--no-edit", "--edit", "--no-verify", "--signoff", "--no-signoff",
+  "--allow-empty", "--allow-empty-message", "--dry-run", "--verbose", "--quiet",
+  "--status", "--no-status", "--no-gpg-sign", "--porcelain", "--long", "--short",
+  "--branch", "--null", "--pathspec-file-nul", "--renames", "--no-renames",
+  "--ahead-behind", "--no-ahead-behind", "--no-untracked-files",
+]);
 
 /**
  * コミット対象がステージ済み差分を超えるコマンドか。
  * `git add . && git commit` のような同一コマンド内のステージング、
- * `commit -a`、パス指定コミットは未ステージ・未追跡も含めて確認する。
+ * `commit -a/-i/-o/-p`・`--all/--include/--only/--patch`、パス指定コミット
+ * （引用符付き・拡張子なしディレクトリ含む）は未ステージ・未追跡も含めて確認する。
+ * 解釈できないオプションは安全側に倒して全体確認を要求する。
  */
 function needsFullTreeReview(commandLine?: string): boolean {
   if (!commandLine) return false;
-  const stripped = stripQuotedSegments(commandLine);
-  if (/\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|-[^\s]+))*\s+(?:add|rm|mv)\b/.test(stripped)) return true;
-  const args = commitArgs(commandLine);
-  if (/\s(?:-[A-Za-z]*[ai][A-Za-z]*|--all|--include)(?=\s|$)/.test(args)) return true;
-  if (/\s--\s+\S/.test(args)) return true;
-  // パス指定コミット（git commit <path>）も未ステージ内容を取り込む。
-  if (/\s[\w./-]+\.(?:ts|tsx|mts|py|md|json|ya?ml|toml|css)(?=\s|$)/.test(args)) return true;
+  for (const segment of splitShellSegments(commandLine)) {
+    const git = gitSubcommand(segment);
+    if (!git) continue;
+    if (git.name === "add" || git.name === "rm" || git.name === "mv") return true;
+    if (git.name !== "commit") continue;
+    const args = git.args;
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]!;
+      if (arg === "--") return args.length > i + 1;
+      if (arg.startsWith("--")) {
+        const [name] = arg.split("=", 1) as [string];
+        if (["--all", "--include", "--only", "--patch", "--interactive"].includes(name)) return true;
+        if (COMMIT_VALUE_OPTIONS.has(name)) {
+          if (!arg.includes("=")) i += 1;
+          continue;
+        }
+        if (COMMIT_FLAG_OPTIONS.has(name) || name === "--gpg-sign" || name === "--untracked-files") continue;
+        return true;
+      }
+      if (arg.startsWith("-") && arg !== "-") {
+        let consumedNext = false;
+        for (let j = 1; j < arg.length; j += 1) {
+          const flag = arg[j]!;
+          if ("aiop".includes(flag)) return true;
+          if ("mFCct".includes(flag)) {
+            // 値を取る短縮オプション。残りが値、無ければ次トークンが値。
+            if (j === arg.length - 1) consumedNext = true;
+            break;
+          }
+          if (!"nsevqzSu".includes(flag)) return true;
+        }
+        if (consumedNext) i += 1;
+        continue;
+      }
+      // 位置引数はパス指定（引用符付き・拡張子なしも含む）。
+      return true;
+    }
+  }
   return false;
 }
 
@@ -754,39 +860,50 @@ export function clearReviewArtifacts(root: string): void {
   }
 }
 
-/** 現在のステージ済み差分を確認済みとしてマークする。 */
-export function markReviewed({ root, note = "" }: { root: string; note?: string }): {
+/**
+ * 指定範囲の差分を確認済みとしてマークする。
+ * 既定は staged のみで、未ステージ・未追跡まで確認済みにしない。
+ * 全体（`git add && git commit` や `commit -a` 等）を確認した場合は
+ * scope: "full" を明示する。
+ */
+export function markReviewed({
+  root,
+  note = "",
+  scope = "staged",
+}: {
+  root: string;
+  note?: string;
+  scope?: "staged" | "full";
+}): {
   reviewKey: string;
   markerPath: string;
 } {
-  // 通常コミット（ステージ済み）と同一コマンド内ステージング（全体）の両方を記録する。
-  const staged = computeReviewKey(root, undefined, "staged");
-  const full = computeReviewKey(root, undefined, "full");
-  const primary = staged ?? full;
-  if (!primary) {
-    throw new Error("ステージ済みの変更がないため確認マーカーを作成できません。");
+  const computed = computeReviewKey(root, undefined, scope);
+  if (!computed) {
+    throw new Error(
+      scope === "full"
+        ? "確認対象の変更がないため確認マーカーを作成できません。"
+        : "ステージ済みの変更がないため確認マーカーを作成できません。",
+    );
   }
   const reviewDir = getReviewDir(root);
   mkdirSync(reviewDir, { recursive: true });
-  for (const computed of [staged, full]) {
-    if (!computed) continue;
-    writeFileSync(
-      getMarkerPath(root, computed.reviewKey),
-      JSON.stringify(
-        {
-          reviewKey: computed.reviewKey,
-          headSha: computed.headSha,
-          scope: computed.scope,
-          note,
-          reviewedAt: new Date().toISOString(),
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-  }
-  return { reviewKey: primary.reviewKey, markerPath: getMarkerPath(root, primary.reviewKey) };
+  writeFileSync(
+    getMarkerPath(root, computed.reviewKey),
+    JSON.stringify(
+      {
+        reviewKey: computed.reviewKey,
+        headSha: computed.headSha,
+        scope: computed.scope,
+        note,
+        reviewedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+  return { reviewKey: computed.reviewKey, markerPath: getMarkerPath(root, computed.reviewKey) };
 }
 
 /** PreToolUse フック: git commit 実行前に未確認の差分があれば SKILL 実行を促して 1 回停止する。 */
@@ -822,10 +939,14 @@ export function handlePreToolUse(payload: HookPayload, root: string): PreToolUse
   const { count } = writeFailureSummary(root);
   const reason = [
     "コミット前チェックが未完了のため git commit を一時停止しました。",
-    "1. `.agents/skills/code-review/SKILL.md` に従い、ステージ済み差分（`git diff --cached`）をレビューしてください（同一のステージ済み差分で直前に完了済みなら再実行不要）。",
+    computed.scope === "full"
+      ? "1. `.agents/skills/code-review/SKILL.md` に従い、全体差分（`git diff HEAD` と未追跡ファイル）をレビューしてください（同一の全体差分で直前に完了済みなら再実行不要）。"
+      : "1. `.agents/skills/code-review/SKILL.md` に従い、ステージ済み差分（`git diff --cached`）をレビューしてください（同一のステージ済み差分で直前に完了済みなら再実行不要）。",
     "2. `.agents/skills/dev-workflow/references/lint-review-gate.md` を読み込み、ステージ済み差分と `.cache/lint-review/failure-summary.md`（2回以上の失敗: " +
       `${count}件）から、既存リンター設定や独自リンターで品質を縛れるか判断してください（静的判定できない項目は無理にリンター化不要）。`,
-    '3. 確認後（修正やリンター追加を行った場合はステージ後）に `node scripts/lint-review-hook.mts mark-reviewed --note "<レビュー・判断結果>"` を実行してから再コミットしてください。',
+    computed.scope === "full"
+      ? '3. 全体差分を確認後（修正やリンター追加を行った場合はステージ後）に `node scripts/lint-review-hook.mts mark-reviewed --scope full --note "<レビュー・判断結果>"` を実行してから再コミットしてください。'
+      : '3. 確認後（修正やリンター追加を行った場合はステージ後）に `node scripts/lint-review-hook.mts mark-reviewed --note "<レビュー・判断結果>"` を実行してから再コミットしてください。',
   ].join("\n");
 
   return { decision: "deny", reason };
@@ -933,7 +1054,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else if (subcommand === "mark-reviewed") {
     const root = resolveWorkspaceRoot();
     const note = readFlagArg(process.argv.slice(3), "--note");
-    const { reviewKey, markerPath } = markReviewed({ root, note });
+    const scopeArg = readFlagArg(process.argv.slice(3), "--scope");
+    if (scopeArg && scopeArg !== "staged" && scopeArg !== "full") {
+      console.error('使い方: node scripts/lint-review-hook.mts mark-reviewed [--scope staged|full] --note "<判断結果>"');
+      process.exit(1);
+    }
+    const { reviewKey, markerPath } = markReviewed({ root, note, scope: scopeArg === "full" ? "full" : "staged" });
     const relativeMarker = path.relative(root, markerPath).replaceAll("\\", "/");
     console.log(`コミット前チェックを記録しました (key=${reviewKey}, marker=${relativeMarker})`);
   } else if (subcommand === "record-failure") {

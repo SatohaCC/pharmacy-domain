@@ -8,6 +8,12 @@ import { confirmFreshApproval, exemption, selectUpperApproval, verifyApprovedTre
 import { affectedPullRequests, routeNumbers } from "./route-red-freeze.mts";
 
 const target = { repository: "Org/Project", branch: "feature", baseBranch: "main", baseCommit: "a".repeat(40) };
+const dependabotCommits = [{
+  authorName: "dependabot[bot]",
+  authorEmail: "49699333+dependabot[bot]@users.noreply.github.com",
+  committerName: "GitHub",
+  committerEmail: "noreply@github.com",
+}];
 
 function record(redSha: string, baseCommit = target.baseCommit) {
   return {
@@ -33,13 +39,13 @@ function record(redSha: string, baseCommit = target.baseCommit) {
 
 test("免除記録と変更が一致しなければ失敗する", () => {
   assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "docs/INDEX.md", status: "M" }]), "docs");
-  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]"), "dependencies");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]", dependabotCommits), "dependencies");
   assert.equal(exemption("<!-- Red-freeze-exempt: docs -->", [{ path: "README.md", status: "M" }]), null);
   assert.equal(exemption("```md\nRed-freeze-exempt: docs\n```", [{ path: "README.md", status: "M" }]), null);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [
     { path: "README.md", status: "M" }, { path: "backend/app.py", status: "A" },
   ]), /一致しません/);
-  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "package.json", status: "M" }], "dependabot[bot]"), "dependencies");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "package.json", status: "M" }], "dependabot[bot]", dependabotCommits), "dependencies");
   assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "human"), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", []), /一致しません/);
@@ -48,8 +54,8 @@ test("免除記録と変更が一致しなければ失敗する", () => {
 test("AC-02: 正当な免除と承認の経路は従来どおり通る", () => {
   assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "docs/INDEX.md", status: "M" }]), "docs");
   assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "README.md", status: "M" }]), "docs");
-  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]"), "dependencies");
-  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "backend/pylock.toml", status: "M" }], "dependabot[bot]"), "dependencies");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]", dependabotCommits), "dependencies");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "backend/pylock.toml", status: "M" }], "dependabot[bot]", dependabotCommits), "dependencies");
   assert.equal(selectUpperApproval([record("b".repeat(40))], "601", "606", target).redSha, "b".repeat(40));
 });
 
@@ -221,17 +227,41 @@ test("AC-01/AC-02: 通常の Dependabot PR は必須ゲートの免除条件と�
   // 免除記録を書かない通常の Dependabot PR（マニフェスト＋lockfile）を通す。
   assert.equal(exemption("", [
     { path: "package.json", status: "M" }, { path: "pnpm-lock.yaml", status: "M" },
-  ], dep), "dependencies");
-  assert.equal(exemption("", [{ path: "backend/pyproject.toml", status: "M" }], dep), "dependencies");
-  assert.equal(exemption("", [{ path: ".github/workflows/other.yml", status: "M" }], dep), "dependencies");
+  ], dep, dependabotCommits), "dependencies");
+  assert.equal(exemption("", [{ path: "backend/pyproject.toml", status: "M" }], dep, dependabotCommits), "dependencies");
+  assert.equal(exemption("", [{ path: ".github/workflows/other.yml", status: "M" }], dep, dependabotCommits), "dependencies");
   // ゲート定義ワークフロー自体・コード・追加/削除は免除しない。
-  assert.equal(exemption("", [{ path: ".github/workflows/ci.yml", status: "M" }], dep), null);
-  assert.equal(exemption("", [{ path: ".github/workflows/red-freeze.yml", status: "M" }], dep), null);
+  assert.equal(exemption("", [{ path: ".github/workflows/ci.yml", status: "M" }], dep, dependabotCommits), null);
+  assert.equal(exemption("", [{ path: ".github/workflows/red-freeze.yml", status: "M" }], dep, dependabotCommits), null);
   assert.equal(exemption("", [
     { path: "package.json", status: "M" }, { path: "scripts/check-layers.mts", status: "M" },
-  ], dep), null);
-  assert.equal(exemption("", [{ path: "package.json", status: "A" }], dep), null);
+  ], dep, dependabotCommits), null);
+  assert.equal(exemption("", [{ path: "package.json", status: "A" }], dep, dependabotCommits), null);
   // 人間が同じ変更をしても自動免除しない。
   assert.equal(exemption("", [{ path: "package.json", status: "M" }], "human"), null);
   assert.equal(exemption("", [{ path: "package.json", status: "M" }]), null);
+});
+
+test("AC-01: Dependabot PR への追加コミットは免除しない", () => {
+  const dep = "dependabot[bot]";
+  const files = [{ path: "package.json", status: "M" as const }];
+  const humanCommit = {
+    authorName: "human",
+    authorEmail: "human@example.invalid",
+    committerName: "human",
+    committerEmail: "human@example.invalid",
+  };
+  // 作者が dependabot でも、人間の追加コミットがあれば自動免除・記録免除とも不可。
+  assert.equal(exemption("", files, dep, [...dependabotCommits, humanCommit]), null);
+  assert.throws(
+    () => exemption("Red-freeze-exempt: dependencies", files, dep, [...dependabotCommits, humanCommit]),
+    /一致しません/,
+  );
+  // dependabot の author を保ったまま人間が amend した場合（committer が人間）も不可。
+  assert.equal(exemption("", files, dep, [{ ...dependabotCommits[0]!, ...humanCommit, authorName: "dependabot[bot]", authorEmail: dependabotCommits[0]!.authorEmail }]), null);
+  // コミット情報が無ければ免除しない（fail-closed）。
+  assert.equal(exemption("", files, dep), null);
+  assert.equal(exemption("", files, dep, []), null);
+  // 全コミットが dependabot なら従来どおり免除する（AC-02）。
+  assert.equal(exemption("", files, dep, dependabotCommits), "dependencies");
 });

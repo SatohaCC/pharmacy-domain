@@ -551,7 +551,7 @@ test("handlePreToolUse は git commit -a / --all 時に未ステージの追跡�
     assert.equal(allowedMessageOnly.decision, "allow");
 
     git("add", "README.md");
-    markReviewed({ root, note: "全変更を確認" });
+    markReviewed({ root, note: "全変更を確認", scope: "full" });
     const allowedAfterReview = handlePreToolUse(
       { toolCall: { name: "run_command", args: { CommandLine: 'git commit -am "feat: change"' } } },
       root,
@@ -571,7 +571,7 @@ test("AC-01: git add と同一コマンドの commit は未ステージ・未追
     assert.equal(handlePreToolUse(payload, root).decision, "deny");
     // ステージ後に確認すれば、同じ複合コマンドは通る（AC-02）。
     git("add", "new.ts");
-    markReviewed({ root, note: "全変更を確認" });
+    markReviewed({ root, note: "全変更を確認", scope: "full" });
     assert.equal(handlePreToolUse(payload, root).decision, "allow");
     // 確認後に未追跡ファイルが増えたら再び止める。
     writeFileSync(path.join(root, "extra.ts"), "export const extra = 1;\n", "utf8");
@@ -612,6 +612,61 @@ test("AC-01: バイナリ差分の内容が変わればレビューキーが変�
     writeFileSync(path.join(root, "blob.bin"), Buffer.from([0, 9, 9, 9]));
     git("add", "blob.bin");
     assert.equal(handlePreToolUse(payload, root).decision, "deny");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: --only/-o/-p/--patch・引用符付き・拡張子なしパス指定コミットも全体レビューを要求する", () => {
+  const { root, git } = createTempRepo();
+  try {
+    writeFileSync(path.join(root, "staged.ts"), "export const x = 1;\n", "utf8");
+    git("add", "staged.ts");
+    markReviewed({ root, note: "staged のみ確認" });
+    writeFileSync(path.join(root, "README.md"), "unstaged change\n", "utf8");
+    const decide = (commandLine: string) =>
+      handlePreToolUse({ toolCall: { name: "run_command", args: { CommandLine: commandLine } } }, root).decision;
+    for (const command of [
+      'git commit --only -m "fix: x" docs',
+      'git commit -o docs -m "fix: x"',
+      'git commit --include docs -m "fix: x"',
+      'git commit -i docs -m "fix: x"',
+      'git commit -p -m "fix: x"',
+      'git commit --patch -m "fix: x"',
+      'git commit -m "fix: x" "docs"',
+      "git commit -m 'fix: x' 'docs'",
+      'git commit -m "fix: x" docs',
+      'git commit -m "fix: x" -- docs',
+    ]) {
+      assert.equal(decide(command), "deny", command);
+    }
+    // 正当な通常コミットは staged マーカで通る（AC-02）。
+    for (const command of [
+      'git commit -m "fix: docs"',
+      "git commit --amend --no-edit",
+      'git commit --message="fix: x" --signoff',
+      "git commit -F message.txt",
+      'git commit --author="A <a@example.invalid>" -m "fix: x"',
+    ]) {
+      assert.equal(decide(command), "allow", command);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: markReviewed は既定で staged だけを記録し、full は明示したときだけ記録する", () => {
+  const { root, git } = createTempRepo();
+  try {
+    writeFileSync(path.join(root, "staged.ts"), "export const x = 1;\n", "utf8");
+    git("add", "staged.ts");
+    writeFileSync(path.join(root, "README.md"), "unstaged change\n", "utf8");
+    writeFileSync(path.join(root, "untracked.ts"), "export const y = 2;\n", "utf8");
+    markReviewed({ root, note: "staged のみ確認" });
+    const payload = { toolCall: { name: "run_command", args: { CommandLine: 'git commit -am "fix: x"' } } };
+    assert.equal(handlePreToolUse(payload, root).decision, "deny", "未ステージ・未追跡まで確認済みにしない");
+    markReviewed({ root, note: "全体を確認", scope: "full" });
+    assert.equal(handlePreToolUse(payload, root).decision, "allow");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

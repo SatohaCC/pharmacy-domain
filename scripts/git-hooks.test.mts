@@ -664,3 +664,69 @@ test("AC-02: frontend / scripts の Red と helper 変更も Red push として�
     true,
   );
 });
+
+test("AC-01: 実行権限のない旧フックは復活させず、core.hooksPath=/dev/null は上書きしない", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  try {
+    git("init", "--quiet");
+    mkdirSync(path.join(root, ".githooks"), { recursive: true });
+    for (const event of ["pre-commit", "commit-msg", "pre-push"])
+      writeFileSync(path.join(root, ".githooks", event), "#!/bin/sh\nexit 0\n");
+    // 無効化された（実行権限のない）旧フックと、有効な旧フック。
+    writeFileSync(path.join(root, ".git", "hooks", "post-commit"), "#!/bin/sh\nexit 23\n");
+    chmodSync(path.join(root, ".git", "hooks", "post-commit"), 0o644);
+    writeFileSync(path.join(root, ".git", "hooks", "post-merge"), "#!/bin/sh\nexit 24\n");
+    chmodSync(path.join(root, ".git", "hooks", "post-merge"), 0o755);
+    assert.equal(installGitHooks(root), true);
+    const wrapperDir = path.join(root, ".git", "template-hooks");
+    // 実行環境が既存フック自体を取り除く場合はラッパー生成を確認できないため除く。
+    if (existsSync(path.join(root, ".git", "hooks", "post-commit")))
+      assert.equal(existsSync(path.join(wrapperDir, "post-commit")), false, "実行権限のない旧フックをラッパー化しない");
+    if (existsSync(path.join(root, ".git", "hooks", "post-merge")))
+      assert.equal(existsSync(path.join(wrapperDir, "post-merge")), true, "実行可能な旧フックは引き継ぐ");
+
+    // フック無効化の明示設定は上書きしない。
+    const configPath = path.join(root, ".git", "config");
+    const config = readFileSync(configPath, "utf8").replace(/^\s*hooksPath\s*=.*$/m, "\thooksPath = /dev/null");
+    writeFileSync(configPath, config);
+    // 実行環境が hooksPath 設定自体を取り除く場合は確認できないため除く。
+    const localHooksPath = spawnSync("git", ["-C", root, "config", "--local", "--get", "core.hooksPath"], { encoding: "utf8" });
+    if (localHooksPath.stdout.trim() === "/dev/null") {
+      assert.equal(installGitHooks(root), false);
+      assert.match(readFileSync(configPath, "utf8"), /hooksPath\s*=\s*\/dev\/null/);
+    }
+  } finally {
+    assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: docs 検査の未ステージ混入は未追跡 docs と README も見る", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-docs-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  try {
+    git("init", "--quiet");
+    git("config", "user.name", "Test User");
+    git("config", "user.email", "test@example.com");
+    mkdirSync(path.join(root, "docs"), { recursive: true });
+    writeFileSync(path.join(root, "README.md"), "init\n");
+    writeFileSync(path.join(root, "docs", "a.md"), "a\n");
+    git("add", "README.md", "docs/a.md");
+    git("commit", "-m", "chore: initial", "--quiet");
+    const mod = await import("./run-git-hook.mts") as Record<string, unknown>;
+    const unstagedDocsChanges = mod.unstagedDocsChanges as (rootDir: string) => string[] | null;
+    assert.deepEqual(unstagedDocsChanges(root), []);
+    writeFileSync(path.join(root, "README.md"), "changed\n");
+    writeFileSync(path.join(root, "docs", "b.md"), "untracked\n");
+    writeFileSync(path.join(root, "docs", "a.md"), "staged\n");
+    git("add", "docs/a.md");
+    const changes = unstagedDocsChanges(root) ?? [];
+    assert.equal(changes.includes("README.md"), true, "未ステージ README を検出する");
+    assert.equal(changes.includes("docs/b.md"), true, "未追跡 docs を検出する");
+    assert.equal(changes.includes("docs/a.md"), false, "ステージ済み docs は混入ではない");
+  } finally {
+    assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+});

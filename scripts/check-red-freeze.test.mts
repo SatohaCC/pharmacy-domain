@@ -11,6 +11,7 @@ import {
   isFrozenPath,
   isTestOnlyChange,
   parseApprovalComment,
+  parseField,
   parseNameStatus,
   pilotIssueNumber,
   resolveIssueGate,
@@ -459,4 +460,71 @@ test("AC-04: 複数ページの取得結果でも承認記録を解釈できる"
   assert.throws(() => decodeCommentsJson('{"body": "x"}'), /解釈できません/);
   assert.throws(() => decodeCommentsJson('[{"body": "x"}]'), /解釈できません/);
   assert.throws(() => decodeCommentsJson("not json"), SyntaxError);
+});
+
+test("AC-01: 失敗再現の記録は承認コメント自体から取る", () => {
+  const redSha = "b".repeat(40);
+  const approvalBody = [
+    "Red承認記録",
+    "Issue: #629",
+    "対象ブランチ: feature",
+    `Red SHA: ${redSha}`,
+    "承認者: upper-review[bot]",
+    "失敗テストファイル: scripts/example.test.mts",
+    "実行コマンド: node --test scripts/example.test.mts",
+    "想定した失敗結果: AssertionError: expected behavior",
+  ].join("\n");
+  const laterBody = [
+    "Red承認記録",
+    "Issue: #629",
+    "対象ブランチ: other",
+    `Red SHA: ${redSha}`,
+    "承認者: human",
+    "失敗テストファイル: scripts/evil.test.mts",
+    "実行コマンド: node --test scripts/evil.test.mts",
+    "想定した失敗結果: AssertionError: replaced",
+  ].join("\n");
+  const approval = selectLatestApproval(
+    [{ body: approvalBody, author: "upper-review[bot]" }, { body: laterBody, author: "human" }],
+    629,
+    "feature",
+  );
+  assert.equal(approval?.body, approvalBody);
+  assert.equal(parseField(approval?.body ?? "", ["実行コマンド"]), "node --test scripts/example.test.mts");
+});
+
+test("AC-01: local モードは base SHA と作者を取得し、空の base SHA では落ちる", async () => {
+  const mod = await import("./check-red-freeze.mts") as Record<string, unknown>;
+  const parseLocalPrView = mod.parseLocalPrView as (raw: string) => Record<string, unknown>;
+  const verifyRedFailureInCi = mod.verifyRedFailureInCi as (...args: unknown[]) => void;
+  const parsed = parseLocalPrView(JSON.stringify({
+    body: "Closes #629",
+    headRefName: "feature",
+    headRefOid: "b".repeat(40),
+    baseRefName: "main",
+    baseRefOid: "a".repeat(40),
+    author: { login: "dependabot[bot]" },
+  }));
+  assert.equal(parsed.baseSha, "a".repeat(40));
+  assert.equal(parsed.author, "dependabot[bot]");
+  assert.equal(parsed.branch, "feature");
+  assert.throws(
+    () => verifyRedFailureInCi("Closes #629", "SatohaCC/pharmacy-domain", "", "b".repeat(40), "feature", null),
+    /ベース SHA/,
+  );
+});
+
+test("AC-01: Dependabot コミット判定は author と committer の両方を見る", async () => {
+  const mod = await import("./check-red-freeze.mts") as Record<string, unknown>;
+  const isDependabotOnlyCommits = mod.isDependabotOnlyCommits as (commits: unknown[]) => boolean;
+  const dependabot = {
+    authorName: "dependabot[bot]",
+    authorEmail: "49699333+dependabot[bot]@users.noreply.github.com",
+    committerName: "GitHub",
+    committerEmail: "noreply@github.com",
+  };
+  assert.equal(isDependabotOnlyCommits([dependabot]), true);
+  assert.equal(isDependabotOnlyCommits([]), false);
+  assert.equal(isDependabotOnlyCommits([{ ...dependabot, committerName: "human", committerEmail: "h@example.invalid" }]), false);
+  assert.equal(isDependabotOnlyCommits([{ ...dependabot, authorEmail: "dependabot[bot]@example.invalid" }]), false);
 });

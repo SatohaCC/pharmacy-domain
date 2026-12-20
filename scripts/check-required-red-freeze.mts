@@ -2,15 +2,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
+  collectCommitIdentities,
   extractIssueNumbers,
   github,
   isAllowedNewTestFile,
+  isDependabotOnlyCommits,
   isFrozenPath,
   parseApprovalComment,
   parseField,
   parseNameStatus,
   validateFreezeDiff,
   verifyRedBaseline,
+  type CommitIdentity,
   type FreezeChangedFile,
 } from "./check-red-freeze.mts";
 import { parseRedCommand } from "./verify-red-result.mts";
@@ -43,14 +46,22 @@ function isDependencyOnlyChange(files: readonly FreezeChangedFile[]): boolean {
   );
 }
 
-export function exemption(body: string, files: readonly FreezeChangedFile[], author?: string | null): "docs" | "dependencies" | null {
+export function exemption(
+  body: string,
+  files: readonly FreezeChangedFile[],
+  author?: string | null,
+  commits?: readonly CommitIdentity[],
+): "docs" | "dependencies" | null {
+  // 追加コミットによる任意変更まで免除しないよう、全コミットが
+  // Dependabot 自身のものであることを要求する（情報が無ければ免除しない）。
+  const dependabotOnly = isDependabotAuthor(author) && isDependabotOnlyCommits(commits ?? []);
   const visible = body.replace(/<!--[\s\S]*?-->/g, "")
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "");
   const records = [...visible.matchAll(/^Red-freeze-exempt:[ \t]*(.*)$/gm)];
   if (!records.length) {
     // 通常の Dependabot PR は免除記録を書かないため、作者と変更範囲が
     // 依存定義だけに限る場合に限り自動で免除する（必須ゲートとの不整合解消）。
-    if (!/^Red-freeze:/m.test(visible) && isDependabotAuthor(author) && isDependencyOnlyChange(files)) {
+    if (!/^Red-freeze:/m.test(visible) && dependabotOnly && isDependencyOnlyChange(files)) {
       return "dependencies";
     }
     return null;
@@ -61,7 +72,7 @@ export function exemption(body: string, files: readonly FreezeChangedFile[], aut
     /^docs\/.*\.md$/.test(path) || path === "README.md");
   const matches = record === "docs"
     ? docsOnly
-    : record === "dependencies" && isDependabotAuthor(author) && isDependencyOnlyChange(files);
+    : record === "dependencies" && dependabotOnly && isDependencyOnlyChange(files);
   if (records.length !== 1 || !files.length || !matches || /^Red-freeze:/m.test(visible)) {
     throw new Error("Red 凍結の免除記録と PR の変更内容が一致しません");
   }
@@ -252,7 +263,14 @@ function run(repository: string, number: string): void {
   report(merge, "pending", "Red freeze is being verified");
   try {
     const body = pr.body ?? "";
-    const exempt = exemption(body, changed(pr.base.sha, merge), pr.user?.login ?? null);
+    const exempt = exemption(
+      body,
+      changed(pr.base.sha, merge),
+      pr.user?.login ?? null,
+      pr.user?.login === "dependabot[bot]"
+        ? collectCommitIdentities(mergeBase(pr.base.sha, pr.head.sha), pr.head.sha)
+        : [],
+    );
     // 承認の取り直しは検査直後の PR 状態で行い、古い本文・base での再検証を塞ぐ。
     const appId = process.env.RED_FREEZE_APPROVER_APP_ID ?? "";
     const freshApproval = (snapshot: Pick<PullRequest, "body" | "base" | "head">, recordEvent = false) => {

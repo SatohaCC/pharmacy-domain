@@ -260,6 +260,29 @@ export function copyBackendPythonContext(
   }
 }
 
+/**
+ * docs 検査へ混入しうる未ステージ変更（docs 配下と README）。
+ * 追跡ファイルの未ステージ変更だけでなく、未追跡の docs / README も含める。
+ * 取得に失敗した場合は null（検査を止める）。
+ */
+export function unstagedDocsChanges(rootDir: string = root): string[] | null {
+  const paths = ["docs", "README.md"];
+  const diff = spawnSync("git", ["-C", rootDir, "diff", "--name-only", "-z", "--", ...paths], {
+    encoding: "utf8",
+  });
+  if (diff.status !== 0) return null;
+  const untracked = spawnSync(
+    "git",
+    ["-C", rootDir, "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths],
+    { encoding: "utf8" },
+  );
+  if (untracked.status !== 0) return null;
+  return [
+    ...diff.stdout.split("\0").filter(Boolean),
+    ...untracked.stdout.split("\0").filter(Boolean),
+  ];
+}
+
 function executePreCommitStep(
   step: LayerStep,
   stagedFiles: readonly string[],
@@ -336,10 +359,8 @@ function executePreCommitStep(
 
   if (step.id === "docs") {
     // docs 検査は作業ツリーで走るため、未ステージの docs 変更が混入する場合は止める。
-    const unstaged = spawnSync("git", ["-C", root, "diff", "--name-only", "-z", "--", "docs"], {
-      encoding: "utf8",
-    });
-    if (unstaged.status !== 0 || unstaged.stdout.split("\0").filter(Boolean).length > 0) {
+    const unstaged = unstagedDocsChanges(root);
+    if (unstaged === null || unstaged.length > 0) {
       printStepResult("pre-commit", step, 1, "未ステージの docs 変更があります。ステージしてからコミットしてください");
       return 1;
     }
