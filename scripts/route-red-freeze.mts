@@ -1,4 +1,5 @@
-import { extractIssueNumbers, github } from "./check-red-freeze.mts";
+import { readFileSync } from "node:fs";
+import { extractIssueNumbers, github, hasRecordMarker } from "./check-red-freeze.mts";
 
 interface Candidate {
   number: number;
@@ -39,12 +40,16 @@ if (import.meta.main) {
       "api", `repos/${repository}/pulls?state=open&per_page=100`, "--paginate", "--slurp",
     ])).flat()
     : [];
-  const numbers = routeNumbers(
-    repository,
-    number,
-    issueComment,
-    process.env.RED_FREEZE_APPROVAL_COMMENT === "true",
-    candidates,
-  );
+  // 承認記録かどうかはイベント本文から判定する（ワークフロー側の配線に依存しない）。
+  let approvalComment = process.env.RED_FREEZE_APPROVAL_COMMENT === "true";
+  if (issueComment && !approvalComment && process.env.GITHUB_EVENT_PATH) {
+    try {
+      const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+      approvalComment = typeof event?.comment?.body === "string" && hasRecordMarker(event.comment.body);
+    } catch {
+      approvalComment = true;
+    }
+  }
+  const numbers = routeNumbers(repository, number, issueComment, approvalComment, candidates);
   console.log(`numbers=${JSON.stringify(numbers)}`);
 }
