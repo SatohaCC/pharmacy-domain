@@ -51,7 +51,7 @@ export const FROZEN_PATHS: readonly string[] = [
   "scripts/*.mts (テストと共有する検査実装。本体・CI 配線の変更時は再記録)",
   "scripts/verify-red-pytest.py (Red の失敗を再現する検査)",
   "scripts/tsconfig.json (スクリプトテストの実行設定)",
-  ".github/workflows/ci.yml (検査配線。変更時は再記録)",
+  ".github/workflows/** (検査配線。ゲート自体の弱体化・削除も含め変更時は再記録)",
   "**/__snapshots__/** (スナップショット)",
 ];
 // 対象外: frontend/package.json・pnpm-lock.yaml 等の依存定義は試行範囲外とし #606 で扱う。
@@ -135,7 +135,7 @@ export function isFrozenPath(file: string): boolean {
   if (isE2eSpec(rel)) return true;
   if (isStorybookSpec(rel)) return true;
   if (isScriptsTest(rel)) return true;
-  if (rel === ".github/workflows/ci.yml") return true;
+  if (rel.startsWith(".github/workflows/")) return true;
   for (const prefix of FROZEN_PREFIXES) {
     if (rel.startsWith(prefix)) return true;
   }
@@ -174,7 +174,7 @@ export function validateFreezeDiff(
   return { ok: errors.length === 0, errors };
 }
 
-function parseField(body: string, names: readonly string[]): string | null {
+export function parseField(body: string, names: readonly string[]): string | null {
   for (const name of names) {
     const match = body.match(
       new RegExp(`^(?:[^\\S\\r\\n]*[-*+][^\\S\\r\\n]+)?[^\\S\\r\\n]*${name}\\s*[:：]\\s*(.+)$`, "m"),

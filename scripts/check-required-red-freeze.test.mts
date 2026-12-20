@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { exemption, selectUpperApproval, verifyApprovedTrees } from "./check-required-red-freeze.mts";
+
+const target = { repository: "Org/Project", branch: "feature", baseBranch: "main", baseCommit: "a".repeat(40) };
+
+function record(redSha: string, baseCommit = target.baseCommit) {
+  return {
+    body: [
+      "Red承認記録",
+      "Issue: #606",
+      "対象リポジトリ: Org/Project",
+      "対象ブランチ: feature",
+      "ベースブランチ: main",
+      `ベース SHA: ${baseCommit}`,
+      `Red SHA: ${redSha}`,
+      "承認者: upper-review[bot]",
+      "実行コマンド: pnpm -C backend exec python -B -m pytest tests/unit/test_behavior.py::test_expected -n 0",
+      "テスト名: tests/unit/test_behavior.py::test_expected",
+      "想定した失敗結果: AssertionError: Expected behavior is missing",
+    ].join("\n"),
+    created_at: "2026-12-20T00:00:00Z",
+    updated_at: "2026-12-20T00:00:00Z",
+    user: { login: "upper-review[bot]", type: "Bot" },
+    performed_via_github_app: { id: 601, slug: "upper-review" },
+  };
+}
+
+test("免除記録と変更が一致しなければ失敗する", () => {
+  assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "docs/INDEX.md", status: "M" }]), "docs");
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }]), "dependencies");
+  assert.equal(exemption("<!-- Red-freeze-exempt: docs -->", [{ path: "README.md", status: "M" }]), null);
+  assert.equal(exemption("```md\nRed-freeze-exempt: docs\n```", [{ path: "README.md", status: "M" }]), null);
+  assert.throws(() => exemption("Red-freeze-exempt: docs", [
+    { path: "README.md", status: "M" }, { path: "backend/app.py", status: "A" },
+  ]), /一致しません/);
+  assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "package.json", status: "M" }]), /一致しません/);
+  assert.throws(() => exemption("Red-freeze-exempt: docs", []), /一致しません/);
+});
+
+test("GitHub が識別した独立承認 App だけが承認を更新できる", () => {
+  const initial = record("b".repeat(40));
+  const revised = record("c".repeat(40));
+  const green = { ...revised, user: { login: "green", type: "User" }, performed_via_github_app: null };
+  const userViaApp = { ...revised, user: { login: "green", type: "User" } };
+  const otherApp = { ...revised, performed_via_github_app: { id: 602, slug: "upper-review" } };
+  assert.throws(() => selectUpperApproval([], "601", "606", target), /承認記録がありません/);
+  const edited = { ...revised, updated_at: "2026-12-20T01:00:00Z" };
+  for (const comment of [green, userViaApp, otherApp, edited]) {
+    assert.throws(() => selectUpperApproval([comment], "601", "606", target), /承認記録がありません/);
+  }
+  assert.equal(selectUpperApproval([initial, revised, green], "601", "606", target).redSha, "c".repeat(40));
+  // 編集済みの再承認は無効となり、初回の未編集記録だけが残る。
+  assert.equal(selectUpperApproval([initial, edited], "601", "606", target).redSha, "b".repeat(40));
+  assert.throws(() => selectUpperApproval([initial], "", "606", target), /App ID/);
+  assert.throws(() => selectUpperApproval([initial], "601", "606", { ...target, baseBranch: "stack" }), /承認記録がありません/);
+  assert.throws(() => selectUpperApproval([initial], "601", "606", { ...target, baseCommit: "d".repeat(40) }), /承認記録がありません/);
+});
+
+test("同一 head の凍結違反を拒み、独立承認の再記録後に通す", () => {
+  const previousDirectory = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), "required-red-freeze-"));
+  const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
+  const commit = (message: string) => {
+    git("add", ".");
+    git("commit", "-qm", message);
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    process.chdir(directory);
+    git("init", "-q");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "core.hooksPath", ".");
+    writeFileSync("app.py", "initial");
+    mkdirSync("backend/tests/unit", { recursive: true });
+    const baseTestPath = "backend/tests/unit/test_existing.py";
+    writeFileSync(baseTestPath, "existing test");
+    const base = commit("base");
+    const testPath = "backend/tests/unit/test_behavior.py";
+    writeFileSync(testPath, "initial test");
+    const first = commit("red");
+    writeFileSync(testPath, "revised test");
+    const second = commit("revised red");
+    writeFileSync("app.py", "implementation");
+    const head = commit("green");
+    const scope = { ...target, baseCommit: base };
+    const firstApproval = selectUpperApproval([record(first, base)], "601", "606", scope);
+    assert.throws(() => verifyApprovedTrees(base, head, head, firstApproval), /凍結対象の変更/);
+    const secondApproval = selectUpperApproval([record(first, base), record(second, base)], "601", "606", scope);
+    assert.doesNotThrow(() => verifyApprovedTrees(base, head, head, secondApproval));
+    assert.throws(() => verifyApprovedTrees(second, head, head, secondApproval), /履歴/);
+    git("switch", "--detach", base);
+    writeFileSync(baseTestPath, "updated on base");
+    const updatedBase = commit("update frozen file on base");
+    git("switch", "--detach", head);
+    git("merge", "--no-ff", "-qm", "merge updated base", updatedBase);
+    const merge = git("rev-parse", "HEAD");
+    assert.throws(() => verifyApprovedTrees(base, head, merge, secondApproval), /凍結対象が更新/);
+  } finally {
+    process.chdir(previousDirectory);
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("pytest 以外の承認は対象テストファイルと実行証跡を要求する", () => {
+  const comment = record("b".repeat(40));
+  const body = comment.body
+    .replace("pnpm -C backend exec python -B -m pytest tests/unit/test_behavior.py::test_expected -n 0", "pnpm test:scripts")
+    .replace("tests/unit/test_behavior.py::test_expected", "新しい検査で失敗する");
+  assert.throws(() => selectUpperApproval([{ ...comment, body }], "601", "606", target), /承認記録がありません/);
+  const explicit = `${body}\n失敗テストファイル: scripts/check-example.test.mts`;
+  assert.equal(selectUpperApproval([{ ...comment, body: explicit }], "601", "606", target).testPath, "scripts/check-example.test.mts");
+});

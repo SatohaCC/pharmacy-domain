@@ -63,19 +63,23 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
      - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
-  - **Red の公開と凍結（pytest の試行）**: 上位が対象テストを実行して意図した失敗を確認し、`backend/tests/` の変更を件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。Issue の起票者が次の形式で記録してから、`origin` の対象ブランチ一つに push し、Green に引き渡す。
+  - **Red の公開と凍結**: 独立したエージェントが実装前の pytest で意図したアサーション失敗を確認し、対象テストを件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。独立したエージェントが専用 GitHub App から Issue に次の記録を投稿してから、対象ブランチ一つに push し Green に引き渡す。
     ```text
     Red承認記録
     Issue: #<番号>
-    対象ブランチ: <ブランチ名>
+    対象リポジトリ: <owner/repo>
+    対象ブランチ: <head ブランチ>
+    ベースブランチ: <base ブランチ>
+    ベース SHA: <base と head の共通祖先 SHA>
     Red SHA: <コミットSHA>
-    承認者: <Issue の起票者の GitHub アカウント>
+    承認者: <独立承認 App の bot ログイン>
     実行コマンド: pnpm -C backend exec python -B -m pytest tests/unit/test_example.py::test_example -n 0
     テスト名: tests/unit/test_example.py::test_example
-    想定した失敗結果: AssertionError: <アサーション例外メッセージに含まれる8文字以上の固有部分>
+    想定した失敗結果: AssertionError: <失敗メッセージの8文字以上の固有部分>
     ```
-    pre-push は型検査と push 対象 SHA の backend テストを実行し、承認されたテストのアサーション失敗が一件だけあることを確認する。構文エラー・収集失敗・想定外のテスト失敗・想定したケースが成功した場合は push を止める。他のランナーは通常検証を適用する。試行 PR の本文に `Red-freeze: #<番号>` と `Closes #<番号>` を置く。凍結対象の変更が必要になったら上位が差分を確認し、実装前の状態で修正版テストが意図どおり失敗することを確認してから、新しい Red SHA と変更理由を Issue の新規コメントに記録する。最終 head の CI では、凍結対象の差分を検査し、新しい Red SHA のテストを再実行する。最終 PR では全差分の振り返りと適用対象テストの成功を求める。凍結パスは `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。
-    Red の公開前に push 対象 SHA をチェックアウトし、作業ツリーをクリーンにする。再承認では初回と同じテスト ID を使い、初回 Red の履歴にテスト関連の変更を加えたコミットを作る。再承認 SHA は Green の最終 head に取り込む。
+    公開前に origin のベースを取得し、Red をチェックアウトして作業ツリーをクリーンにする。`RED_FREEZE_APPROVER_APP_ID` を独立承認 App の数値 ID に設定する。依存 PR では `RED_FREEZE_BASE_BRANCH` に対象ベースを設定する。pre-push は、型検査と push 対象 SHA の backend テストで、記録したケースの想定したアサーション失敗が一件だけであることを確認する。
+    pytest 以外ではランナーの実行コマンド、テスト名、失敗結果と `失敗テストファイル: <リポジトリ相対パス>` を記録する。Red コミットを Green と共有し、通常の検証を通過する最終 head にその Red を含めて公開する。
+    凍結対象を修正する場合は独立したエージェントが差分と実装前の失敗証跡を再確認し、修正理由と新しい Red SHA を同じ Issue の新規コメントに記録する。独立したエージェントが承認を記録する。再記録は同じテストを使い、Red の履歴と実装前の状態を保持する。最終 head に承認済み Red を含め、通常のテストを成功させる。凍結対象は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。検査対象の指定・免除・ベース変更・再検証は [Red 凍結の運用](references/project-context.md#red-凍結の運用) を参照する。
     - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**

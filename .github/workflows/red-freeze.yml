@@ -1,0 +1,69 @@
+name: Red freeze gate
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 再検証する PR 番号
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: red-freeze-${{ inputs.pr_number || github.event.number }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Red freeze metadata
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: red-freeze-status
+    env:
+      RED_FREEZE_PR_NUMBER: ${{ inputs.pr_number || github.event.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Fetch the PR merge commit without checking it out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RED_FREEZE_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          gh auth setup-git
+          for attempt in 1 2 3; do
+            if git fetch --no-tags origin "+refs/pull/$RED_FREEZE_PR_NUMBER/merge:refs/red-freeze/merge"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+
+      - name: Authenticate the status publisher
+        id: publisher
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RED_FREEZE_STATUS_CLIENT_ID }}
+          private-key: ${{ secrets.RED_FREEZE_STATUS_APP_KEY }}
+          permission-statuses: write
+
+      - name: Verify and publish the PR merge commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RED_FREEZE_STATUS_TOKEN: ${{ steps.publisher.outputs.token }}
+          RED_FREEZE_APPROVER_APP_ID: ${{ vars.RED_FREEZE_APPROVER_APP_ID }}
+        run: node scripts/check-required-red-freeze.mts

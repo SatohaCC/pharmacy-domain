@@ -79,7 +79,7 @@ jobs:
         run: node scripts/check-ac-coverage.mts ci
 
       - name: Test Red freeze checker
-        run: node --test scripts/check-red-freeze.test.mts
+        run: node --test scripts/check-red-freeze.test.mts scripts/check-required-red-freeze.test.mts
 
       - name: Verify implementation review
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'

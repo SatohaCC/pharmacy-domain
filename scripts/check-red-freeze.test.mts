@@ -327,8 +327,15 @@ test("AC-04: 文中の言及だけではゲートを発動させない", () => {
 test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録を求める", () => {
   assert.equal(isFrozenPath("scripts/check-red-freeze.mts"), true);
   assert.equal(isFrozenPath(".github/workflows/ci.yml"), true);
+  assert.equal(isFrozenPath(".github/workflows/red-freeze.yml"), true);
   assert.equal(isAllowedNewTestFile("scripts/check-red-freeze.mts"), false);
   assert.equal(isAllowedNewTestFile(".github/workflows/ci.yml"), false);
+  assert.equal(isAllowedNewTestFile(".github/workflows/red-freeze.yml"), false);
+  const weakenedGate = validateFreezeDiff(
+    [{ path: ".github/workflows/red-freeze.yml", status: "M" }],
+    "abc123",
+  );
+  assert.equal(weakenedGate.ok, false);
   const added = validateFreezeDiff(
     [{ path: "scripts/check-red-freeze.mts", status: "A" }],
     "abc123",
