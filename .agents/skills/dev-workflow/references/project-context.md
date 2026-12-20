@@ -63,3 +63,21 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
   - 先行 PR と後続 PR を順にマージするときは、必ず既定ブランチ（`main`）をベースとする PR に切り替えてからマージする（旧作業ブランチ向けのままマージしない）。
   - Stacked PR の履歴整合を保つためマージ方式は通常のマージコミット（`--merge`）を使い、1 件マージするごとに次の PR のベースを `main` へ切り替え、`mergeable: clean`・CI 全通過・PR 本文の `Closes #番号` 確定を確認してから次をマージする。
   - マージ完了後は対象 Issue が `closed` になっているか確認し、親 Issue は配下の全サブ Issue が `main` へ反映・クローズされたことを確認してから閉じる。
+
+## Red 凍結の運用
+
+[#600](https://github.com/SatohaCC/pharmacy-domain/issues/600) の [試行 PR #619](https://github.com/SatohaCC/pharmacy-domain/pull/619) で凍結違反の拒否と上位の再記録後の成功を確認した。上位と Green の承認主体の分離は #606 の運用で検証する。
+
+- PR 本文に担当 Issue を単一の `Closes #番号` で指定する。依存 PR でも検査はこの記載を使う。GitHub による Issue の自動クローズは既定ブランチ向けの PR で有効になる。
+- 文書のみの PR は本文の独立した行に `Red-freeze-exempt: docs` を記す。対象はルート、`docs/`、`.agents/` の Markdown。依存更新のみの PR は `Red-freeze-exempt: dependencies` を記す。対象は既存の `pnpm-lock.yaml` と `backend/pylock.toml` の変更。マニフェストや実行設定の変更は通常検査を適用する。自動生成 PR にも同じ記録を付ける。
+- GitHub の試験マージコミットを現在のベースと head に照合する。ベース変更や依存 PR の同期後は共通祖先を取り直し、承認記録のベースと凍結対象を再判定する。新しい基点を使う際は上位 LLM がその基点の Red を確認する。ベース側で凍結対象が更新された場合は同期し、再承認を取得する。
+- 上位 LLM の再記録が現在の head に含まれる Red を承認する場合は、コミットの追加なしで Red freeze gate の失敗した実行を再実行する。手動実行する場合は `main` のワークフローに PR 番号を渡す。ステータスは取得し直した試験マージコミットに投稿する。ベース更新後に新しい試験マージコミットが作られた場合も同様に再検証する。
+
+### GitHub の設定と必須化
+
+1. 上位承認 App を対象リポジトリに Issues 書き込み権限でインストールし、上位 LLM 専用の実行環境だけに承認用資格情報を渡す。`RED_FREEZE_APPROVER_APP_ID` に数値 App ID を設定する。上位 LLM の投稿にはインストールトークンを使う。Green にこの資格情報、設定変更権限、main への直接更新権限を付与しない。
+2. 結果投稿用の別 App を Commit statuses 書き込み権限でインストールする。GitHub Actions の `red-freeze-status` 環境を作り、利用可能なデプロイブランチを `main` に限定し、環境の `RED_FREEZE_STATUS_CLIENT_ID` と `RED_FREEZE_STATUS_APP_KEY` を設定する。ワークフローは main の検査コードだけを実行し、PR からは Git オブジェクトを取得する。PR のチェックアウト、依存インストール、Red テストの実行はこの環境で行わない。
+3. 実 PR で承認欠落・Green の投稿・凍結違反が失敗することを確認する。続けて上位 App の投稿を API で照合し、再記録後に同一 head の再実行が成功すること、ベース変更後に再検証されること、文書・依存更新の免除が変更範囲と一致するときだけ通ることを確認する。
+4. 実地確認後に main の必須ステータスに `Red freeze` を追加し、ステータスの発行元に結果投稿 App を指定する。現在の必須ステータス・他のルール・マージ方式を保持する。他の条件が揃った試行 PR で、凍結検査の失敗時はマージ不可、同じ head の再検証成功後はマージ可能と確認する。試行 PR はマージせず閉じてよい。
+
+関連資料: [Issue コメント API](https://docs.github.com/en/rest/issues/comments)、[ステータスの判定対象](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)。

@@ -26,7 +26,8 @@ import {
   summarizeStepOutput,
   type LayerStep,
 } from "./check-layers.mts";
-import { github, isTestOnlyChange, loadPilotApproval, parseNameStatus, type FreezeChangedFile, verifyRedBaseline } from "./check-red-freeze.mts";
+import { github, isTestOnlyChange, parseNameStatus, type FreezeChangedFile } from "./check-red-freeze.mts";
+import { loadUpperApproval, mergeBase, verifyApprovedTrees } from "./check-required-red-freeze.mts";
 import { verifyRedResult } from "./verify-red-result.mts";
 
 import { stagedReview } from "./implementation-review.mts";
@@ -558,13 +559,19 @@ function executePrePush(stdinText: string, remote: string | undefined): boolean 
     const issue = runCaptured("git", ["log", "-1", "--format=%(trailers:key=Red-Issue,valueonly)", target.sha], root).output.trim();
     if (!/^[1-9]\d*$/.test(issue)) throw new Error("Red 公開コミットには Red-Issue トレーラーが必要です");
     const repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
-    const approval = loadPilotApproval(repository, issue, target.branch);
+    const baseBranch = process.env.RED_FREEZE_BASE_BRANCH ?? "main";
+    const remoteBase = runCaptured("git", ["rev-parse", "--verify", `refs/remotes/origin/${baseBranch}`], root);
+    if (remoteBase.status !== 0) throw new Error("Red 公開前に origin のベースブランチを取得してください");
+    const baseCommit = mergeBase(remoteBase.output.trim(), target.sha);
+    const approval = loadUpperApproval(repository, issue, {
+      repository, branch: target.branch, baseBranch, baseCommit,
+    }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
     if (approval.redSha !== target.sha || !approval.probe) {
       throw new Error("push 対象 SHA と pytest の失敗証跡が Red 承認記録と一致しません");
     }
     const testPath = `backend/${approval.probe.nodeid.split("::")[0]}`;
     if (!statuses.some(({ path }) => path === testPath)) throw new Error("承認されたテストが push の差分にありません");
-    verifyRedBaseline(approval.initialRedSha, target.sha);
+    verifyApprovedTrees(baseCommit, target.sha, target.sha, approval);
     verifyRedResult(root, target.sha, approval.probe, "suite");
     console.log("[pre-push] 承認された Red の失敗を確認しました");
   }

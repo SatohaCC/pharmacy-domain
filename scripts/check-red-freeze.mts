@@ -174,7 +174,7 @@ export function validateFreezeDiff(
   return { ok: errors.length === 0, errors };
 }
 
-function parseField(body: string, names: readonly string[]): string | null {
+export function parseField(body: string, names: readonly string[]): string | null {
   for (const name of names) {
     const match = body.match(
       new RegExp(`^(?:[^\\S\\r\\n]*[-*+][^\\S\\r\\n]+)?[^\\S\\r\\n]*${name}\\s*[:：]\\s*(.+)$`, "m"),

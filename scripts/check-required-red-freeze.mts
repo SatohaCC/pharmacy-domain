@@ -1,0 +1,192 @@
+/** 必須 Red 凍結検査。GitHub App の承認記録と Git のツリーを照合する。 */
+import { execFileSync } from "node:child_process";
+import {
+  extractIssueNumbers,
+  github,
+  isAllowedNewTestFile,
+  isFrozenPath,
+  parseApprovalComment,
+  parseField,
+  parseNameStatus,
+  validateFreezeDiff,
+  verifyRedBaseline,
+  type FreezeChangedFile,
+} from "./check-red-freeze.mts";
+
+const fullSha = /^[a-f0-9]{40}$/;
+const locks = new Set(["pnpm-lock.yaml", "backend/pylock.toml"]);
+const context = "Red freeze";
+
+export function exemption(body: string, files: readonly FreezeChangedFile[]): "docs" | "dependencies" | null {
+  const visible = body.replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "");
+  const records = [...visible.matchAll(/^Red-freeze-exempt:[ \t]*(.*)$/gm)];
+  if (!records.length) return null;
+  const record = records[0]?.[1]?.trim();
+  const matches = record === "docs"
+    ? files.every(({ path }) => /^(?:docs\/|\.agents\/).*\.md$/.test(path) || /^[^/]+\.md$/.test(path))
+    : record === "dependencies" && files.every(({ path, status }) => locks.has(path) && status === "M");
+  if (records.length !== 1 || !files.length || !matches || /^Red-freeze:/m.test(visible)) {
+    throw new Error("Red 凍結の免除記録と PR の変更内容が一致しません");
+  }
+  return record === "docs" ? "docs" : "dependencies";
+}
+
+interface AppComment {
+  body: string;
+  user: { login: string; type: string };
+  performed_via_github_app: { id: number; slug: string } | null;
+}
+
+interface Target {
+  repository: string;
+  branch: string;
+  baseBranch: string;
+  baseCommit: string;
+}
+
+export function selectUpperApproval(comments: readonly AppComment[], appId: string, issue: string, target: Target) {
+  if (!/^[1-9]\d*$/.test(appId) || !fullSha.test(target.baseCommit)) {
+    throw new Error("上位承認 App ID と Red の基点 SHA が必要です");
+  }
+  const records = comments.flatMap((comment) => {
+    const app = comment.performed_via_github_app;
+    if (String(app?.id) !== appId || comment.user.type !== "Bot" ||
+      comment.user.login !== `${app?.slug}[bot]`) return [];
+    const lines = comment.body.split(/\r?\n/);
+    if (![
+      `Issue: #${issue}`,
+      `対象リポジトリ: ${target.repository}`,
+      `対象ブランチ: ${target.branch}`,
+      `ベースブランチ: ${target.baseBranch}`,
+      `ベース SHA: ${target.baseCommit}`,
+    ].every((line) => lines.filter((value) => value === line).length === 1)) return [];
+    const approval = parseApprovalComment({ author: comment.user.login, body: comment.body });
+    if (!approval || approval.issue !== Number(issue) || approval.branch !== target.branch) return [];
+    const testName = parseField(comment.body, ["テスト名"]);
+    const expectedFailure = parseField(comment.body, ["想定した失敗結果"]);
+    const testPath = approval.probe
+      ? `backend/${approval.probe.nodeid.split("::")[0]}`
+      : parseField(comment.body, ["失敗テストファイル"]);
+    return [{ ...approval, testName, expectedFailure, testPath, command: parseField(comment.body, ["実行コマンド"]) }];
+  });
+  const valid = (record: typeof records[number]) => record.approver === record.commentAuthor &&
+    fullSha.test(record.redSha) && !!record.testName && !!record.command &&
+    (record.expectedFailure?.length ?? 0) >= 8 && record.testPath !== null &&
+    isAllowedNewTestFile(record.testPath) && (!!record.probe || !record.testPath.startsWith("backend/"));
+  const initial = records.find(valid);
+  const latest = records.at(-1);
+  if (!initial || !latest || !valid(latest) || !latest.testPath) {
+    throw new Error(`#${issue} 上位承認 App による対象ベースの Red 承認記録がありません`);
+  }
+  if (initial.testName !== latest.testName || initial.testPath !== latest.testPath) {
+    throw new Error("再承認には初回 Red と同じテストが必要です");
+  }
+  return { ...latest, testPath: latest.testPath, initialRedSha: initial.redSha };
+}
+
+export function loadUpperApproval(repository: string, issue: string, target: Target, appId: string) {
+  const pages: AppComment[][] = JSON.parse(github([
+    "api", `repos/${repository}/issues/${issue}/comments?per_page=100`, "--paginate", "--slurp",
+  ]));
+  return selectUpperApproval(pages.flat(), appId, issue, target);
+}
+
+function git(...args: string[]): string {
+  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+}
+
+function changed(from: string, to: string): FreezeChangedFile[] {
+  return parseNameStatus(git("diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", from, to, "--")
+    .split("\0").filter(Boolean));
+}
+
+export function mergeBase(base: string, head: string): string {
+  if (!fullSha.test(base) || !fullSha.test(head)) throw new Error("ベースと head の完全な SHA が必要です");
+  const common = git("merge-base", "--all", base, head).trim();
+  if (!fullSha.test(common)) throw new Error("Red 凍結検査には単一の共通祖先が必要です");
+  return common;
+}
+
+export function verifyApprovedTrees(base: string, head: string, merge: string, approval: ReturnType<typeof selectUpperApproval>): void {
+  if (mergeBase(approval.redSha, head) !== approval.redSha || mergeBase(base, approval.initialRedSha) !== base) {
+    throw new Error("承認された Red の履歴が現在の PR と一致しません");
+  }
+  verifyRedBaseline(approval.initialRedSha, approval.redSha);
+  const redFiles = changed(base, approval.initialRedSha);
+  if (!redFiles.some(({ path, status }) => path === approval.testPath && status !== "D") ||
+      redFiles.some(({ path }) => !isFrozenPath(path))) {
+    throw new Error("初回 Red の基点からの差分は失敗を確認したテストを含む凍結対象に限ります");
+  }
+  const freeze = validateFreezeDiff(changed(approval.redSha, head), approval.redSha);
+  if (!freeze.ok) throw new Error(freeze.errors.join("\n"));
+  if (changed(head, merge).some(({ path }) => isFrozenPath(path))) {
+    throw new Error("ベースの凍結対象が更新されました。同期して上位承認を取り直してください");
+  }
+}
+
+interface PullRequest {
+  state: string;
+  body: string | null;
+  merge_commit_sha: string | null;
+  base: { ref: string; sha: string };
+  head: { ref: string; sha: string; repo: { full_name: string } };
+}
+
+function inspect(repository: string, number: string): PullRequest {
+  return JSON.parse(github(["api", `repos/${repository}/pulls/${number}`]));
+}
+
+function report(sha: string, state: string, description: string): void {
+  const token = process.env.RED_FREEZE_STATUS_TOKEN;
+  if (!token) throw new Error("凍結検査の結果投稿 App の認証がありません");
+  execFileSync("gh", ["api", "--method", "POST", `repos/${process.env.GITHUB_REPOSITORY}/statuses/${sha}`,
+    "-f", `state=${state}`, "-f", `context=${context}`, "-f", `description=${description}`,
+    "-f", `target_url=${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+  ], { env: { ...process.env, GH_TOKEN: token }, stdio: "ignore" });
+}
+
+function run(repository: string, number: string): void {
+  if (!/^[1-9]\d*$/.test(number)) throw new Error("PR 番号が不正です");
+  const pr = inspect(repository, number);
+  if (pr.state !== "open") return;
+  const merge = git("rev-parse", "--verify", "refs/red-freeze/merge").trim();
+  if (merge !== pr.merge_commit_sha || !fullSha.test(merge) ||
+    git("show", "-s", "--format=%P", merge).trim() !== `${pr.base.sha} ${pr.head.sha}`) {
+    throw new Error("GitHub の試験マージコミットが現在の PR に一致しません。再実行してください");
+  }
+
+  report(merge, "pending", "Red freeze is being verified");
+  try {
+    const body = pr.body ?? "";
+    const base = mergeBase(pr.base.sha, pr.head.sha);
+    const exempt = exemption(body, changed(pr.base.sha, merge));
+    if (!exempt) {
+      const issues = extractIssueNumbers(body, repository);
+      const issue = issues.length === 1 ? issues[0] : undefined;
+      if (!issue) throw new Error("Red 凍結検査には対応する Issue を指定してください");
+      const approval = loadUpperApproval(repository, issue, {
+        repository: pr.head.repo.full_name, branch: pr.head.ref, baseBranch: pr.base.ref, baseCommit: base,
+      }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
+      verifyApprovedTrees(base, pr.head.sha, merge, approval);
+    }
+    const current = inspect(repository, number);
+    if (current.state !== "open" || current.body !== pr.body || current.base.ref !== pr.base.ref ||
+      current.base.sha !== pr.base.sha || current.head.sha !== pr.head.sha || current.merge_commit_sha !== merge) {
+      throw new Error("検査中に PR が更新されました。再実行してください");
+    }
+    report(merge, "success", exempt ? `Verified exemption: ${exempt}` : "Approved Red and test trees verified");
+  } catch (error) {
+    report(merge, "failure", "Red freeze verification failed");
+    throw error;
+  }
+}
+
+if (import.meta.main) {
+  try {
+    run(process.env.GITHUB_REPOSITORY ?? "", process.env.RED_FREEZE_PR_NUMBER ?? "");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}
