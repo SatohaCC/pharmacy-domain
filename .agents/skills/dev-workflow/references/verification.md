@@ -13,7 +13,9 @@
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
-| エージェント失敗ログの集計・再発検知（Evals） | `pnpm eval:agent`（JSON 出力は `pnpm eval:agent -- --json`、しきい値超過で失敗させる場合は `--strict`）。 |
+| エージェント失敗ログの集計・再発検知（Evals） | `pnpm eval:agent`（JSON 出力は `pnpm eval:agent -- --json`、しきい値超過で失敗させる場合は `--strict`）。実装は [eval-agent-loop.mts](../scripts/eval-agent-loop.mts)。 |
+
+スキル固有の手順で使うスクリプトと対応するテストは、そのスキルの `scripts/` に置く。スキルの利用にかかわらず動く共通検査・フック・開発ツールは、ルートの `scripts/` など既存の共通ディレクトリに置く。
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
