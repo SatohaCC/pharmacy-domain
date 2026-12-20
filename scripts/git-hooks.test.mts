@@ -15,14 +15,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { stagedReview, topics } from "./implementation-review.mts";
+import { topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import {
   copyBackendPythonContext,
   getPrePushChangedFiles,
-  getPrePushFreezeStatuses,
-  getPushedSubjects,
-  isRedPush,
 } from "./run-git-hook.mts";
 
 const review = "## 実装者の振り返り\n" + topics.map((topic) => "- " + topic + ": 該当なし（フック検証用のフィクスチャ）").join("\n");
@@ -44,9 +41,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
-      "check-red-freeze.mts",
-      "check-required-red-freeze.mts",
-      "verify-red-result.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
@@ -75,16 +69,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     assert.match(blocked.stderr, /コミットを中止/);
     assert.equal(blocked.stderr.includes(privatePath), false);
     git("add", "sample.txt");
-    const missing = spawnSync("git", [...commitArgs, validHeader], { encoding: "utf8" });
-    assert.notEqual(missing.status, 0);
-    assert.match(missing.stderr, /振り返りを記録/);
-    stagedReview(root, review);
-    writeFileSync(path.join(root, "sample.txt"), "updated\n");
-    git("add", "sample.txt");
-    const stale = spawnSync("git", [...commitArgs, validHeader], { encoding: "utf8" });
-    assert.notEqual(stale.status, 0);
-    assert.match(stale.stderr, /振り返りを記録/);
-    stagedReview(root, review);
     const invalid = spawnSync("git", [...commitArgs, "形式違反"], { encoding: "utf8" });
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /Conventional Commits/);
@@ -133,7 +117,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("switch", "-c", "maintenance");
     writeFileSync(path.join(root, "maintenance.txt"), "safe\n");
     git("add", "maintenance.txt");
-    stagedReview(root, review);
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", validHeader);
     const eventFile = path.join(root, ".git", "pull-request.json");
     const event = { pull_request: { body: review, base: { sha: git("rev-parse", main) }, head: { sha: git("rev-parse", "HEAD") } } };
@@ -146,19 +129,17 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     const validCi = runReviewCi();
     assert.equal(validCi.status, 0, validCi.stderr);
     event.pull_request.body = review.replace("フック検証用のフィクスチャ", "転記後に変更したフィクスチャ");
-    const invalidCi = runReviewCi();
-    assert.notEqual(invalidCi.status, 0);
-    assert.match(invalidCi.stderr, /振り返りと先頭コミットの記録が一致しません/);
-    stagedReview(root, event.pull_request.body, main);
-    git(...gitArgs.slice(2), "commit", "--allow-empty", "-m", validHeader);
-    event.pull_request.head.sha = git("rev-parse", "HEAD");
-    const refreshedCi = runReviewCi();
-    assert.equal(refreshedCi.status, 0, refreshedCi.stderr);
+    const editedCi = runReviewCi();
+    assert.equal(editedCi.status, 0, editedCi.stderr);
+    assert.equal(git("log", "-1", "--format=%(trailers:key=Implementation-Review,valueonly)"), "");
+    event.pull_request.body = review.split("\n").slice(0, -1).join("\n");
+    const incompleteCi = runReviewCi();
+    assert.notEqual(incompleteCi.status, 0);
+    assert.match(incompleteCi.stderr, /ACごとの反証テスト/);
     git("switch", main);
     const mergeHeader = "Merge https://example.invalid/maintenance";
 
     git(...gitArgs.slice(2), "merge", "--no-ff", "--no-commit", "maintenance");
-    stagedReview(root, review, "maintenance");
     const merge = spawnSync(
       "git",
       [...gitArgs, "commit", "-m", mergeHeader],
@@ -228,9 +209,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
-      "check-red-freeze.mts",
-      "check-required-red-freeze.mts",
-      "verify-red-result.mts",
       "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
@@ -274,7 +252,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     ];
     writeFileSync(path.join(root, "frontend", "src", "probe.ts"), "export const probe = 1;\n", "utf8");
     git("add", "frontend/src/probe.ts");
-    stagedReview(root, review);
     const cleanFrontendCommit = spawnSync(
       "git",
       [...earlyGitArgs, "commit", "-m", "test: frontendプローブを追加する"],
@@ -285,7 +262,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     // 空ファイルのコミットがスナップショット検査で誤遮断されないこと。
     writeFileSync(path.join(root, "backend", "tests", "probe_empty.py"), "", "utf8");
     git("add", "backend/tests/probe_empty.py");
-    stagedReview(root, review);
     const emptyFileCommit = spawnSync(
       "git",
       [...earlyGitArgs, "commit", "-m", "test: 空ファイルをコミットする"],
@@ -409,69 +385,6 @@ test("pre-pushの変更範囲は新規refを含めて解決し、解決できな
       mergeBase,
     ),
     [],
-  );
-});
-
-test("AC-01: push されるコミット件名の一覧を範囲ごとに取得する", () => {
-  const logged = (range: string): string[] | null => {
-    if (range === "remote..local1") return ["test(red): Red を記録する"];
-    if (range === "base..local2") return ["test(red): 2 件目", "docs: 追記"];
-    return null;
-  };
-  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
-  const stdinText = [
-    "refs/heads/main local1 refs/heads/main remote",
-    "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
-  ].join("\n");
-  assert.deepEqual(getPushedSubjects(stdinText, logged, mergeBase), [
-    "test(red): Red を記録する",
-    "test(red): 2 件目",
-    "docs: 追記",
-  ]);
-  assert.equal(getPushedSubjects(stdinText, () => null, mergeBase), null);
-  assert.equal(getPushedSubjects("", logged, mergeBase), null);
-});
-
-test("AC-01: Red push は全件名が test(red) で差分がテスト関連のみのときに限る", () => {
-  const red = ["test(red): Red を記録する"];
-  const mixed = ["test(red): Red を記録する", "docs: 追記"];
-  const testOnly = [{ path: "backend/tests/unit/test_new.py", status: "A" as const }];
-  const withDocs = [
-    { path: "backend/tests/unit/test_new.py", status: "A" as const },
-    { path: "docs/pharmacy/README.md", status: "M" as const },
-  ];
-  assert.equal(isRedPush(red, ["backend/tests/unit/test_new.py"], testOnly), true);
-  assert.equal(isRedPush(mixed, ["backend/tests/unit/test_new.py"], testOnly), false);
-  assert.equal(isRedPush(red, ["docs/pharmacy/README.md"], withDocs), false);
-  assert.equal(isRedPush([], ["backend/tests/unit/test_new.py"], testOnly), false);
-  assert.equal(isRedPush(null, ["backend/tests/unit/test_new.py"], testOnly), false);
-  assert.equal(isRedPush(red, null, testOnly), false);
-  assert.equal(isRedPush(red, ["backend/tests/unit/test_new.py"], null), false);
-});
-
-test("AC-01: pre-push の差分状態は削除と改名を区別して返す", () => {
-  const diff = (range: string): string[] | null => {
-    if (range === "remote..local1") return ["D", "backend/tests/unit/test_old.py"];
-    if (range === "base..local2") {
-      return ["R100", "backend/tests/unit/test_old.py", "backend/tests/unit/test_new.py"];
-    }
-    return null;
-  };
-  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
-  assert.deepEqual(
-    getPrePushFreezeStatuses("refs/heads/main local1 refs/heads/main remote", diff, mergeBase),
-    [{ path: "backend/tests/unit/test_old.py", status: "D" }],
-  );
-  assert.deepEqual(
-    getPrePushFreezeStatuses(
-      "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
-      diff,
-      mergeBase,
-    ),
-    [
-      { path: "backend/tests/unit/test_old.py", status: "R" },
-      { path: "backend/tests/unit/test_new.py", status: "R" },
-    ],
   );
 });
 

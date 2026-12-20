@@ -70,23 +70,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
      - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
-  - **Red の公開と凍結**: 独立したエージェントが実装前の pytest で意図したアサーション失敗を確認し、対象テストを件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。独立したエージェントが専用 GitHub App から Issue に次の記録を投稿してから、対象ブランチ一つに push し Green に引き渡す。
-    ```text
-    Red承認記録
-    Issue: #<番号>
-    対象リポジトリ: <owner/repo>
-    対象ブランチ: <head ブランチ>
-    ベースブランチ: <base ブランチ>
-    ベース SHA: <base と head の共通祖先 SHA>
-    Red SHA: <コミットSHA>
-    承認者: <独立承認 App の bot ログイン>
-    実行コマンド: pnpm -C backend exec python -B -m pytest tests/unit/test_example.py::test_example -n 0
-    テスト名: tests/unit/test_example.py::test_example
-    想定した失敗結果: AssertionError: <失敗メッセージの8文字以上の固有部分>
-    ```
-    公開前に origin のベースを取得し、Red をチェックアウトして作業ツリーをクリーンにする。`RED_FREEZE_APPROVER_APP_ID` を独立承認 App の数値 ID に設定する。依存 PR では `RED_FREEZE_BASE_BRANCH` に対象ベースを設定する。pre-push は、型検査と push 対象 SHA の backend テストで、記録したケースの想定したアサーション失敗が一件だけであることを確認する。
-    pytest 以外ではランナーの実行コマンド、テスト名、失敗結果と `失敗テストファイル: <リポジトリ相対パス>` を記録する。Red コミットを Green と共有し、通常の検証を通過する最終 head にその Red を含めて公開する。
-    凍結対象を修正する場合は独立したエージェントが差分と実装前の失敗証跡を再確認し、修正理由と新しい Red SHA を同じ Issue の新規コメントに記録する。独立したエージェントが承認を記録する。再記録は同じテストを使い、Red の履歴と実装前の状態を保持する。最終 head に承認済み Red を含め、通常のテストを成功させる。凍結対象は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。検査対象の指定・免除・ベース変更・再検証は [Red 凍結の運用](references/project-context.md#red-凍結の運用) を参照する。
+  - **Red の証跡**: 実装前に対象テストが意図した理由で失敗することを確認する。変更・削除時の記録は [Red の変更](references/project-context.md#red-の変更) に従う。
     - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**
@@ -95,8 +79,8 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 6. **コミット前レビュー・リンター化判断・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - 実装したエージェントが[独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック)を行い、見つけた問題の修正と関連する検証の再実行を済ませる。
-   - PR テンプレートの振り返り欄を埋めてから、`node scripts/implementation-review.mts record <PR本文ファイル>` を実行する。フックがステージ済み差分との一致を確認し、最新コミットのトレーラーと PR 本文を CI が照合する。複数コミットの PR では最終コミット前に第2引数で PR ベース参照を渡し、PR 全体の振り返りを記録する。公開後に本文だけを改める場合も、ベース参照を指定して再記録したうえで、空コミットに新しいトレーラーを付けて提出する。
-   - コメントのみ・整形のみの免除は、レビュワーが差分と理由を照合する。フック自動設定が既存フックを検知して停止した場合は、既存フックを維持するよう連携してからコミットする。
+   - PR テンプレートの振り返り欄に6観点を記入する。CI は各観点の記入を確認する。
+   - フック自動設定が既存フックを検知して停止した場合は、既存フックを維持するよう連携してからコミットする。
    - Blocking 指摘の修正後は再ステージし、振り返り記録と関連検証を更新して同じレビュワーに再確認を依頼する。
    - 振り返り後のステージ済み差分（`git diff --cached`）を [code-review](../code-review/SKILL.md) に渡す。対象 Issue・担当受入条件・振り返りと検証の結果・未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を添える。
    - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表のレビュー Skill をコードレビューの入力に追加する。
