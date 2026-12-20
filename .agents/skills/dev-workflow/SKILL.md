@@ -27,7 +27,27 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 - **ラベルの種類と意味**: `refining` は対話精査中（振る舞いに影響する未決事項がある状態）、`ready` は着手可能（未決ゼロ・AC・範囲外・INV 発動判定が揃った状態）を示す。`complexity:*`（`trivial` / `low` / `mid` / `high`）は実装単位の Issue に 1 件だけ付け、全体の目的を管理する親 Issue には付けない。判定基準の正本は [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) とする。主たる種別ラベルは 1 つ付け、テンプレート既定ラベルと必要な補助ラベルを組み合わせる（詳細は [プロジェクト固有手順](references/project-context.md#ラベル運用)）。
 - **`refining` → `ready` へ移す条件**: 振る舞いに影響する未決事項がゼロ（未決事項欄が「なし」）になり、AC・範囲外・INV 発動判定・難易度根拠（`changed_files_estimate` / `complexity_rationale`）が揃うこと。型ごとの終了条件の正本は [issue-refinement](../issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) とする。入口は緩く（起票時は目的のみで可）、出口は厳しく運用する。
 - **`ready` 化前の対話手順**: 未決事項は推奨案付きでまとめてユーザーへ確認し、決定内容はコメントに散らさず Issue 本文へ記録する。AC・INV・範囲外が Issue 本文だけで判定できる状態にしてから `refining` を外して `ready` を付与する。
-- **`refining` への差し戻し**: 実装中に新たな未決事項・設計判断・仕様上の反例が見つかったら、テストを書き換えず停止・上位へ返し、`ready` を外して `refining` へ戻す。精査して Issue 本文を更新（変更履歴はコメントへ記録）したうえで再び `ready` にする。
+- **`refining` への差し戻し**: 実装中に新たな未決事項・設計判断・仕様上の反例が見つかったら、テストを書き換えず停止して精査担当へ返し、`ready` を外して `refining` へ戻す。精査して Issue 本文を更新（変更履歴はコメントへ記録）したうえで再び `ready` にする。
+
+## 共通定義（正本）
+
+定義の食い違いを防ぐため、以下の語はこの節を正本とし、他の Skill・テンプレートはここを参照する。
+
+- **独立**: 独立＝実装者とも Red 作成者とも異なる主体・文脈であること。自己承認は禁止する。Red の承認者、最終レビュワーは、対象の作成者・実装者と主体も文脈も分ける。「上位／下位」という主体区分は廃止し、担当は工程名（精査・Red・レビュー担当／Green 担当）で呼ぶ。
+- **免除**: 免除はゲートごとに別物で、流用できない。あるゲートで免除されても、他のゲートは免除されない。
+
+  | ゲート | 免除の形 | 対象範囲 |
+  | --- | --- | --- |
+  | INV-T1（反証テスト） | PR 本文に免除理由を1行明記 | 型・配線・ドキュメントのみ。認可・evidence・状態遷移は免除不可 |
+  | AC 対応 | 文書のみ差分の自動免除、または `- AC対応の免除理由: <具体的理由>` | 自動免除は README・`docs/` の Markdown・Skill 手順（`SKILL.md`）・Issue フォーム案内文のみ |
+  | Red 凍結 | `Red-freeze-exempt: docs` / `Red-freeze-exempt: dependencies` を独立した行に記載 | docs は `README.md` と `docs/**/*.md` のみ（`AGENTS.md`・`.agents/` は対象外）。dependencies は lockfile 単独変更の dependabot PR のみ |
+  | 実装者の振り返り | `- 免除理由: 文書のみ／コメントのみ／整形のみ — <具体的理由>` の1行 | 文書のみは全変更ファイルが `.md` の場合のみ |
+  | レビュー軽量化 | 独立レビュー用サブエージェントを起動せず目視確認 | ドキュメント・コメント・フォーマット・ロックファイルのみ |
+
+- **PR と Issue の対応**: 1 PR は1 Issue に対応させ、PR 本文の `Closes #番号` は1件だけ書く。親 Issue や関連 Issue は `Refs #番号` と書き、クローズキーワードを付けない（Red 凍結検査が単一の `Closes` を要求するため）。
+- **AC 番号**: AC 番号は親 Issue から引き継ぎ、サブ Issue への割当による欠番を許す。担当 AC だけをサブ Issue に書き、番号を振り直さない。
+- **要望段階**: `feature_request.yml` は要望段階で、`refining` / `ready` / `complexity:*` を付けない。実装へ進む場合は作業タスク（`work_item.yml`）へ変換・起票し、元 Issue へリンクしてから精査する。ラベル検査（`scripts/check-issue-labels.mts`、issues イベント）が変換漏れを検出する。
+- **親 Issue**: 本文に `種別: 親Issue` と書き、`complexity:*` は0件、`ready` は付けない。着手対象はサブ Issue とする。
 
 ## 依頼タイプ別の入口（単発・部分依頼のルーティング）
 
@@ -67,10 +87,10 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
    - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は `.github/ISSUE_TEMPLATE/work_item.yml` を正本として番号参照する）。`feature_request.yml`（要望段階）から実装へ進む場合は、実装単位の `work_item.yml` へ変換・起票して `refining` ラベルを付与し、精査して `ready` にしてから着手する。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
-   - **上位／下位モデル分担（フェーズ分離運用）**:
-     - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
-     - **下位モデル**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに上位へ返し、Issue を `refining` へ差し戻す。
-  - **Red の公開と凍結**: 独立したエージェントが実装前の pytest で意図したアサーション失敗を確認し、対象テストを件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。独立したエージェントが専用 GitHub App から Issue に次の記録を投稿してから、対象ブランチ一つに push し Green に引き渡す。
+   - **工程分担（フェーズ分離運用）**: 「上位／下位」という主体区分は使わない。担当は工程名で呼ぶ。
+     - **精査・Red・レビュー担当**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
+     - **Green 担当**: TDD の Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)）を担当する。既存テスト・Red テストの変更は禁止とし、仕様不備や反例・未決が見つかった場合は自分で書き換えずに精査担当へ返し、Issue を `refining` へ差し戻す。
+  - **Red の公開と凍結**: Red 作成者が実装前の失敗（pytest の場合は意図したアサーション失敗）を確認し、対象テストを件名 `test(red): ...` とトレーラー `Red-Issue: <番号>` でコミットする。承認は Red 作成者とも Green 担当とも異なる独立したエージェント（下の「共通定義」参照）が、専用 GitHub App から Issue に次の10項目の記録を投稿して行う。自己承認は禁止する。承認後に、対象ブランチ一つに push し Green に引き渡す。
     ```text
     Red承認記録
     Issue: #<番号>
@@ -85,8 +105,8 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
     想定した失敗結果: AssertionError: <失敗メッセージの8文字以上の固有部分>
     ```
     公開前に origin のベースを取得し、Red をチェックアウトして作業ツリーをクリーンにする。`RED_FREEZE_APPROVER_APP_ID` を独立承認 App の数値 ID に設定する。依存 PR では `RED_FREEZE_BASE_BRANCH` に対象ベースを設定する。pre-push は、型検査と push 対象 SHA の backend テストで、記録したケースの想定したアサーション失敗が一件だけであることを確認する。
-    pytest 以外ではランナーの実行コマンド、テスト名、失敗結果と `失敗テストファイル: <リポジトリ相対パス>` を記録する。Red コミットを Green と共有し、通常の検証を通過する最終 head にその Red を含めて公開する。
-    凍結対象を修正する場合は独立したエージェントが差分と実装前の失敗証跡を再確認し、修正理由と新しい Red SHA を同じ Issue の新規コメントに記録する。独立したエージェントが承認を記録する。再記録は同じテストを使い、Red の履歴と実装前の状態を保持する。最終 head に承認済み Red を含め、通常のテストを成功させる。凍結対象は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。検査対象の指定・免除・ベース変更・再検証は [Red 凍結の運用](references/project-context.md#red-凍結の運用) を参照する。
+    pytest 以外ではランナーの実行コマンド、テスト名、失敗結果と `失敗テストファイル: <リポジトリ相対パス>` を11項目目として記録する。承認記録の代表テストは1件で、複数 AC を担う場合はテスト名または AC 対応注釈に担当 AC をすべて書く。残りの AC の反証テストは新規テストファイルとして追加してよく、AC 対応検査が全 AC の対応を要求する。契約骨格（型・Port 等）は Red コミットではテストファイル内か凍結対象内に置き、プロダクション側の骨格は Green で追加する（初回 Red の差分は凍結対象に限るため）。Red コミットを Green と共有し、通常の検証を通過する最終 head にその Red を含めて公開する。
+    凍結対象を修正する場合は、修正者とも Green 担当とも異なる独立したエージェントが差分と実装前の失敗証跡を再確認し、修正理由と新しい Red SHA を同じ Issue の新規コメントに記録して承認する（自己承認は禁止）。再記録は同じテストを使い、Red の履歴と実装前の状態を保持する。最終 head に承認済み Red を含め、通常のテストを成功させる。凍結対象は `scripts/check-red-freeze.mts` の `FROZEN_PATHS` を参照する。検査対象の指定・免除・ベース変更・再検証は [Red 凍結の運用](references/project-context.md#red-凍結の運用) を参照する。
     - Issue の「未決事項」に残した外部基盤や重要論点（可観測性・認証方式等）を今回の PR から見送る場合は、黙って先送りせず「今回の PR に含めるか／別 Issue として追補するか」をユーザーへ確認・相談する。
    - 作業中に独立して検証・レビューできる別の成果が見つかった場合は、追加の変更を取り込む前に作業単位を見直す。
 5. **担当の条件に沿って検証する。**

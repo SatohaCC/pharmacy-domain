@@ -61,7 +61,7 @@
 ## 機械規則（検査・生成）
 
 - `type` は DomainModel / DomainContract / Workflow / Glossary / UseCase の5種、`title` と1文の `description`、`status`（stable / draft / deprecated）はいずれも必須です。
-- `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
+- `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。外部資料は http(s) URL か、根拠資料一覧の登録名を使う `reference:<登録名>` で書きます。スラッシュも拡張子も含まない裸の外部資料名は、タイプミスや未登録参照と区別できないためエラーです。パスらしく見える不在参照もエラーです。`sources` 自体は任意で、安定版 UseCase の DomainModel 参照だけが必須です。
 - `sources` の内部参照は根拠の依存方向（Glossary → DomainModel → UseCase）および領域間の依存方向（`ALLOWED_CONTEXT_DEPENDENCIES`: まず `01-organization` を最上流とし、他領域 `02〜08` への `sources` 参照を禁止）に従います。共通用語集は内部参照を持たず、組織・基盤の用語集は共通用語集のみ、DomainContract は Glossary のみ、DomainModel は Glossary・DomainContract・別の DomainModel、UseCase は DomainModel・DomainContract を参照できます（`pnpm check:docs` で検査します）。参照の循環と自己参照は表記の違いによらず検出します。安定版 UseCase は DomainModel への参照を1件以上持ち、draft は根拠未確定でも作成できますが、記載した内部参照には同じ方向検査を適用します。
 - `01-organization` 配下の登録文書は、本文中の内部 Markdown リンクの実在（リンク切れ）と、UseCase 本文から DomainModel / DomainContract への参照が `sources` にも記載されていることを `pnpm check:docs` で検査します。外部資料と DomainModel 等の本文案内リンクは方向検査の対象外です。
 - `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `scripts/docs-okf.mts` の `EXCLUDED_01_ORG_DOCS` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `TARGET_DOCS` と `ALLOWED_CONTEXT_DEPENDENCIES` へ編入します。

@@ -21,6 +21,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - **精査状態ラベル（`refining` / `ready`）**:
   - 起票時は `refining`（対話精査中）を付与し、振る舞いに影響する未決事項がゼロになり全 AC・INV 発動判定・範囲外が揃ったら `refining` を外して `ready` へ遷移させる（手順は `issue-refinement` Skill 参照）。
   - 実装中に新たな未決事項や仕様上の反例が見つかった場合は、`ready` を外して `refining` へ差し戻す。
+- **ラベルの機械検査**: `complexity:*` がちょうど1件（親 Issue は0件）、`refining` / `ready` が同時につかないこと、`ready` 時に未決事項なし＋難易度根拠（`changed_files_estimate` / `complexity_rationale`）があることは、issues イベントのワークフロー（`.github/workflows/issue-labels.yml`、`scripts/check-issue-labels.mts`）が検査する。要望段階（`feature_request.yml`）の Issue に精査状態・難易度ラベルを付けると失敗するため、実装へ進む場合は作業タスクへ変換・起票する。
 
 ### T3 Code の着手とモデル選択
 
@@ -39,7 +40,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - 個別に作業単位（Issue / サブ Issue）の着手を依頼された場合は、各単位の実装・検証・コミットが完了し次第、追加の承認を待たずに作業ブランチを push し、対応する PR を提出または更新する。複数のサブ Issue がある場合も、担当する単位が完了した時点で提出する。
 - push 前に `pnpm check` と対象ブランチを確認し、`git push <remote> <branch>` のように対象を明示する。
 - 提出前にベースブランチとの差分を確認し、担当 Issue の成果物と検証だけを含める。他のサブ Issue の差分が混ざっていたら、担当ブランチへ分ける。サブ Issue や Stacked PR に分割する場合でも、各 PR が単独で既定ブランチにマージされた時点で既存ルートや既存機能の契約が壊れない状態を保つ。
-- PR のベースは原則として既定ブランチ（`main`）とする。本文に担当 Issue、変更内容、受入条件ごとの検証結果と未確認の範囲を記す。既定ブランチ向けの PR は `Closes #番号` で担当 Issue に紐付ける。親 Issue は関連先として記載し、全体の完了は親 Issue で判定する。
+- PR のベースは原則として既定ブランチ（`main`）とする。本文に担当 Issue、変更内容、受入条件ごとの検証結果と未確認の範囲を記す。既定ブランチ向けの PR は単一の `Closes #番号` で担当 Issue に紐付ける。親 Issue や関連 Issue は `Refs #番号` と記載し（クローズキーワードを付けない）、全体の完了は親 Issue で判定する。
 - 未マージの先行 PR に依存する場合は、そのブランチをベースとする PR を使ってよい。本文に先行 PR と担当 Issue を明記する。先行 PR のマージ後にベースを既定ブランチに切り替え、差分と `Closes #番号` による紐付けを確認する。
 - 既存 PR 本文を更新する際、`gh pr edit` が GraphQL エラー（旧 Projects `projectCards` 廃止等）で失敗する場合は REST API（`gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`）で更新し、コマンド成功と本文反映を確認する（`gh issue view` が同様の GraphQL エラーを出す場合も `gh api repos/<owner>/<repo>/issues/<number>` を用いる）。
 - `gh issue create --body-file` や `gh pr create --body-file`、REST API 更新で使う一時本文ファイルは、リポジトリ作業ツリー外（スクラッチディレクトリ等）に作成し、`pnpm check:paths` 違反や未追跡ファイル混入を防ぐ。
@@ -69,7 +70,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 [#600](https://github.com/SatohaCC/pharmacy-domain/issues/600) の [試行 PR #619](https://github.com/SatohaCC/pharmacy-domain/pull/619) で凍結違反の拒否と独立承認の再記録後の成功を確認した。独立承認と Green の承認主体の分離は #606 の運用で検証する。
 
 - PR 本文に担当 Issue を単一の `Closes #番号` で指定する。依存 PR でも検査はこの記載を使う。GitHub による Issue の自動クローズは既定ブランチ向けの PR で有効になる。
-- 文書のみの PR は本文の独立した行に `Red-freeze-exempt: docs` を記す。対象はルート、`docs/`、`.agents/` の Markdown。依存更新のみの PR は `Red-freeze-exempt: dependencies` を記す。対象は既存の `pnpm-lock.yaml` と `backend/pylock.toml` の変更。マニフェストや実行設定の変更は通常検査を適用する。自動生成 PR にも同じ記録を付ける。
+- 文書のみの PR は本文の独立した行に `Red-freeze-exempt: docs` を記す。対象は `README.md` と `docs/**/*.md` のみで、`AGENTS.md` や `.agents/` 配下の指示系文書は対象外（通常検査を適用する）。依存更新のみの PR は `Red-freeze-exempt: dependencies` を記す。対象は既存の `pnpm-lock.yaml` と `backend/pylock.toml` の変更。マニフェストや実行設定の変更は通常検査を適用する。自動生成 PR にも同じ記録を付ける。
 - GitHub の試験マージコミットを現在のベースと head に照合する。ベース変更や依存 PR の同期後は共通祖先を取り直し、承認記録のベースと凍結対象を再判定する。新しい基点を使う際は独立したエージェントがその基点の Red を確認する。ベース側で凍結対象が更新された場合は同期し、再承認を取得する。
 - 独立承認の再記録が現在の head に含まれる Red を承認する場合は、コミットの追加なしで Red freeze gate の失敗した実行を再実行する。手動実行する場合は `main` のワークフローに PR 番号を渡す。ステータスは取得し直した試験マージコミットに投稿する。ベース更新後に新しい試験マージコミットが作られた場合も同様に再検証する。
 

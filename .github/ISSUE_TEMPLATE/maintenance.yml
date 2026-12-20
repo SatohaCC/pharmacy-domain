@@ -38,7 +38,7 @@ body:
     id: inv_t1_exemption
     attributes:
       label: 反証テスト（INV-T1）免除理由
-      description: "挙動不変（型・配線・ドキュメント・テンプレート・設定のみ）であるため INV-T1（定義正本: work_item.yml）を免除する根拠を記載してください（認可・evidence・状態遷移に触れる変更は免除不可）。"
+      description: "型・配線・ドキュメントのみの変更であるため INV-T1（定義正本: work_item.yml）を免除する根拠を記載してください。テンプレート案内文や設定の変更は、挙動に影響しない根拠を個別に示した場合のみ免除できます（認可・evidence・状態遷移に触れる変更は免除不可）。"
   - type: textarea
     id: open_questions
     attributes:
@@ -48,4 +48,4 @@ body:
     id: references
     attributes:
       label: 親 Issue・参照先
-      description: 親 Issue や関連 PR・仕様へのリンク、`changed_files_estimate` / `complexity_rationale` を記載してください。
+      description: 親 Issue や関連 PR・仕様へのリンク、`changed_files_estimate` / `complexity_rationale`（難易度根拠）を記載してください（`ready` 時にラベル機械検査が確認します）。AC 番号は親 Issue から引き継ぎ、欠番は許します。

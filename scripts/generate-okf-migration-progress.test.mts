@@ -79,7 +79,7 @@ test("AC-03: 不足要件ごとに未完了理由を区別する", () => {
   const reasons04 = byId.get("04-prescription-dispensing")?.undone[0]?.reasons ?? [];
   assert.ok(reasons04.some((reason) => reason.includes("stable")));
   assert.ok(reasons04.some((reason) => reason.includes("マッピング")));
-  assert.ok(!reasons04.some((reason) => reason.includes("外部資料名")));
+  assert.ok(reasons04.some((reason) => reason.includes("未登録の外部参照")));
   const reasons07 = byId.get("07-reimbursement-billing")?.undone[0]?.reasons ?? [];
   assert.ok(reasons07.some((reason) => reason.includes("実行対象外")));
   assert.ok(reasons07.some((reason) => reason.includes("DomainModel")));
@@ -101,4 +101,14 @@ test("AC-03: 重複登録のフィクスチャを拒否する", () => {
       }),
     /重複/,
   );
+});
+
+test("AC-01: sources がない Model 文書も完了条件を満たす（空配列と同じ扱い）", () => {
+  const noSources = new Map(files);
+  noSources.set("docs/pharmacy/02-reference/medicine-catalog.md", {
+    exists: true,
+    content: "---\ntype: DomainModel\nstatus: stable\n---\n",
+  });
+  const areas = computeProgressFrom(registry(), noSources, e2e, resolve);
+  assert.equal(areas.find((a) => a.area === "02-reference")?.state, "移行済み");
 });

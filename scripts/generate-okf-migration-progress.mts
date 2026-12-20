@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   ALLOWED_STATUSES,
   ALLOWED_TYPES,
+  externalRefProblem,
   parseFrontmatter,
   resolveSourceTarget,
 } from "./docs-okf.mts";
@@ -51,8 +52,9 @@ export interface AreaProgress {
 }
 
 const COMPLETION_NOTES = [
-  "Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。sources は `{resource: ...}` のマッピング形式（単一マッピングも可）で、文書相対または `/` 始まり（バンドル起点）で記述する。",
-  "UseCase 系：Model 系の条件に加え、安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。",
+  "type は固定5種（DomainModel / DomainContract / Workflow / Glossary / UseCase）のいずれかで、status が stable であること。",
+  "sources は任意（安定版 UseCase の DomainModel 参照を除く）。書く場合は `{resource: ...}` のマッピング形式（単一マッピングも可）で、内部参照は文書相対または `/` 始まり（バンドル起点）で実在し、外部参照は http(s) URL か `reference:<登録名>` で書くこと。",
+  "UseCase 系：安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。",
   "README・diagram・index は移行対象から除外する（手運用・生成物のため）。",
 ] as const;
 
@@ -94,6 +96,7 @@ function judgeDoc(
   files: Map<string, FileSnapshot>,
   e2e: E2ECoverage,
   resolve: SourceResolver,
+  rootDir: string,
 ): string[] {
   const snapshot = files.get(doc);
   if (snapshot === undefined || !snapshot.exists) {
@@ -114,12 +117,11 @@ function judgeDoc(
   } else if (status !== "stable") {
     reasons.push(`status が stable ではありません: ${status}`);
   }
-  // sources は正準形式（OKF §11.2）のマッピングで、正準の解決規則に従う。
+  // sources は任意（安定版 UseCase の DomainModel 参照を除く）。書く場合は
+  // 正準形式（OKF §11.2）のマッピングで、正準の解決規則に従う。
   const sources = parsed.data["sources"];
-  if (sources === undefined) {
-    reasons.push("sources がありません");
-  } else {
-    let hasModelTarget = false;
+  let hasModelTarget = false;
+  if (sources !== undefined) {
     for (const [index, entry] of sourceEntries(sources).entries()) {
       if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
         reasons.push(`sources[${index}] はマッピングである必要があります`);
@@ -131,7 +133,11 @@ function judgeDoc(
         continue;
       }
       const target = resolve(doc, resource);
-      if (target === null) continue;
+      if (target === null) {
+        const problem = externalRefProblem(rootDir, resource.trim());
+        if (problem !== null) reasons.push(`sources[${index}].resource は${problem}`);
+        continue;
+      }
       const resolved = files.get(target);
       if (resolved === undefined || !resolved.exists) {
         reasons.push(`sources の参照先が存在しません: ${target}`);
@@ -139,9 +145,9 @@ function judgeDoc(
       }
       if (targetType(files, target) === "DomainModel") hasModelTarget = true;
     }
-    if (type === "UseCase" && status === "stable" && !hasModelTarget) {
-      reasons.push("安定版 UseCase は DomainModel への sources 参照が1件以上必要です");
-    }
+  }
+  if (type === "UseCase" && status === "stable" && !hasModelTarget) {
+    reasons.push("安定版 UseCase は DomainModel への sources 参照が1件以上必要です");
   }
   if (type === "UseCase") {
     if (e2e.covered.has(doc)) {
@@ -160,6 +166,7 @@ export function computeProgressFrom(
   files: Map<string, FileSnapshot>,
   e2e: E2ECoverage,
   resolve: SourceResolver,
+  rootDir: string = process.cwd(),
 ): AreaProgress[] {
   return registry.areas.map((area) => {
     if (area.status !== "確定") {
@@ -176,7 +183,7 @@ export function computeProgressFrom(
     }
     const undone: UndoneDoc[] = [];
     for (const doc of area.docs) {
-      const reasons = judgeDoc(doc, files, e2e, resolve);
+      const reasons = judgeDoc(doc, files, e2e, resolve, rootDir);
       if (reasons.length > 0) {
         undone.push({ doc, reasons });
       }
@@ -289,6 +296,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     loadFileSnapshots(rootDir, docs),
     loadE2ECoverage(rootDir),
     (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource),
+    rootDir,
   );
   const output = renderProgress(areas);
   const outputPath = join(rootDir, "docs", "okf-migration-progress.md");

@@ -227,9 +227,8 @@ export function validateCoverage(
       ids.add(id);
     }
     if (ids.size) expected.set(issue, ids);
-    for (let id = 1; id <= ids.size; id++) {
-      if (!ids.has(String(id))) errors.push(`#${issue} AC-${String(id).padStart(2, "0")}: Issue 内で欠番`);
-    }
+    // AC 番号は親 Issue から引き継ぐため、サブ Issue への割当による欠番は許す（#630）。
+    // 重複と、定義されていない AC への対応付けは引き続きエラーにする。
   }
   const seen = new Set<string>();
   for (const { source, baseline } of tests) {

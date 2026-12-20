@@ -4,8 +4,9 @@
 
 ## 完了条件
 
-- Model 系（DomainModel/SystemModel）：frontmatter の type・status が揃い、status が stable、sources の参照先がすべて存在すること。sources は `{resource: ...}` のマッピング形式（単一マッピングも可）で、文書相対または `/` 始まり（バンドル起点）で記述する。
-- UseCase 系：Model 系の条件に加え、安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。
+- type は固定5種（DomainModel / DomainContract / Workflow / Glossary / UseCase）のいずれかで、status が stable であること。
+- sources は任意（安定版 UseCase の DomainModel 参照を除く）。書く場合は `{resource: ...}` のマッピング形式（単一マッピングも可）で、内部参照は文書相対または `/` 始まり（バンドル起点）で実在し、外部参照は http(s) URL か `reference:<登録名>` で書くこと。
+- UseCase 系：安定版は DomainModel への sources 参照が1件以上あり、実行対象の E2E テストに対応付けられていること（参照のみ・未対応は未完了）。
 - README・diagram・index は移行対象から除外する（手運用・生成物のため）。
 
 ## 領域別の進捗

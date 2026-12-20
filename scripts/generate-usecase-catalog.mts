@@ -21,7 +21,15 @@ export function renderUsecaseCatalog(root: string): string {
     for (const test of tests) {
       for (const ref of new Set(test.refs)) {
         if (!docs.has(ref)) {
-          throw new Error(`${file}:${test.line}: 対応ユースケースの参照先が UseCase 文書ではありません: ${ref}`);
+          // 02〜08 の移行途中文書は TARGET_DOCS 編入前でも、type: UseCase なら注記を受け付ける。
+          // 編入前は E2E 注記を付けられず移行完了条件を満たせない、という詰まりを避ける（#630）。
+          const absolute = path.join(root, ref);
+          const metadata = existsSync(absolute)
+            ? parseFrontmatter(readFileSync(absolute, "utf8"))
+            : null;
+          if (!metadata?.ok || metadata.data["type"] !== "UseCase") {
+            throw new Error(`${file}:${test.line}: 対応ユースケースの参照先が UseCase 文書ではありません: ${ref}`);
+          }
         }
         if (!test.valid) continue;
         const lines = entries.get(ref) ?? [];

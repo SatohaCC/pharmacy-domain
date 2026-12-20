@@ -289,6 +289,9 @@ test("TC-02（AC-05）sources 参照の欠落・ディレクトリ・大小文�
     { resource: "fixtures", expected: "ファイルではありません" },
     { resource: "Fixtures", expected: "大小文字" },
     { resource: "https://", expected: "有効な外部 URL" },
+    { resource: "htps://example.com/spec", expected: "外部参照" },
+    { resource: "外部カタログ全体", expected: "未登録の外部参照" },
+    { resource: "reference:unregistered-name", expected: "未登録の外部参照" },
     { resource: ["C:", "/outside/doc.md"].join(""), expected: "ドライブ指定" },
     { resource: "C:relative.md", expected: "ドライブ指定" },
   ];
@@ -305,6 +308,11 @@ test("TC-02（AC-05）sources 参照の欠落・ディレクトリ・大小文�
 test("TC-02（AC-05）正当なローカル参照と外部資料を受け入れる", (t) => {
   const root = makeFixture(t);
   writeFixtureFile(root, "docs/pharmacy/01-organization/policy#draft.md", "# 資料\n");
+  writeFixtureFile(
+    root,
+    "scripts/reference-sources.json",
+    JSON.stringify([{ name: "seikyu-kisei-yoryo-r8" }]),
+  );
 
   rewriteStore(
     root,
@@ -315,7 +323,7 @@ test("TC-02（AC-05）正当なローカル参照と外部資料を受け入れ�
         "../workflow.md",
         "./policy%23draft.md#本文",
         "https://example.com/spec",
-        "外部カタログ全体",
+        "reference:seikyu-kisei-yoryo-r8",
       ]),
     ].join("\n"),
   );

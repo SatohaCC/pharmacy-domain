@@ -40,12 +40,14 @@ test("AC-04: 具体的な免除理由を要求する", () => {
   assert.equal(validateCoverage(issues, [], "- AC対応の免除理由: <!-- 記入 -->").length, 2);
 });
 
-test("重複と欠番を報告する", () => {
+test("重複を報告し、親 AC の割当による欠番は許す", () => {
   const invalid = new Map([["582", "- AC-02: 条件\n- AC-02: 重複"]]);
   assert.deepEqual(validateCoverage(invalid, [], "- AC対応の免除理由: 文書のみ"), [
     "#582 AC-02: Issue 内で重複",
-    "#582 AC-01: Issue 内で欠番",
   ]);
+  // 親 Issue の AC-03 だけを割り当てたサブ Issue は、番号を振り直さなくても通る（#630 AC-01）。
+  const sub = new Map([["630", "- [ ] AC-03: ラベル検査が違反を検出する"]]);
+  assert.deepEqual(validateCoverage(sub, ['test("AC-03: ラベル違反を検出する", () => {});'], ""), []);
 });
 
 test("複数 Issue を注釈で区別し、AC のない親 Issue を除外する", () => {

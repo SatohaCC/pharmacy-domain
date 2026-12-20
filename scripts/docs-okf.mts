@@ -284,6 +284,63 @@ function resolveLocalRef(
   }
 }
 
+/** 登録済み外部資料名（scripts/reference-sources.json の name）の一覧。 */
+const referenceNameCache = new Map<string, ReadonlySet<string>>();
+
+export function registeredReferenceNames(root: string): ReadonlySet<string> {
+  const cached = referenceNameCache.get(root);
+  if (cached) return cached;
+  let names = new Set<string>();
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(path.join(root, "scripts", "reference-sources.json"), "utf8"),
+    );
+    if (Array.isArray(parsed)) {
+      names = new Set(
+        parsed.flatMap((entry) =>
+          isRecord(entry) && typeof entry.name === "string" ? [entry.name] : [],
+        ),
+      );
+    }
+  } catch {
+    names = new Set();
+  }
+  referenceNameCache.set(root, names);
+  return names;
+}
+
+/**
+ * 外部参照の形式判定（#630）。
+ * 外部資料は http(s) URL か `reference:<登録名>` のどちらかで書き、
+ * スラッシュも拡張子もない裸の名前はタイプミスと区別できないため受け付けない。
+ * 戻り値は問題の理由、問題がなければ null。内部パスらしい参照も null（実在検査は別）。
+ */
+export function externalRefProblem(root: string, reference: string): string | null {
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(reference)?.[1]?.toLowerCase();
+  if (scheme === "reference") {
+    const name = reference.slice("reference:".length).trim();
+    return registeredReferenceNames(root).has(name)
+      ? null
+      : "未登録の外部参照です（reference:<登録名> で登録済みの名前を指定してください）";
+  }
+  if (scheme !== undefined) {
+    if (scheme !== "http" && scheme !== "https") {
+      return "外部参照は http(s) URL か reference:<登録名> で指定してください";
+    }
+    let url: URL;
+    try {
+      url = new URL(reference);
+    } catch {
+      return "有効な外部 URL ではありません";
+    }
+    return url.hostname ? null : "有効な外部 URL ではありません";
+  }
+  if (!PATH_LIKE.test(reference)) {
+    return "未登録の外部参照です（裸の外部資料名は使えません。http(s) URL か reference:<登録名> で指定してください）";
+  }
+  return null;
+}
+
 function validateRef(
   root: string,
   fromRel: string,
@@ -303,18 +360,20 @@ function validateRef(
     reject("ドライブ指定のパスは使用できません");
     return;
   }
-  if (URI_SCHEME.test(reference)) {
-    if (!URL.canParse(reference)) reject("有効な外部 URL ではありません");
-    return;
-  }
-
   const anchor = path.join(root, BUNDLE_DIR);
   const startsAtAnchor = reference.startsWith("/");
   const directory = startsAtAnchor ? anchor : path.dirname(path.join(root, fromRel));
-  const unqualifiedName = !PATH_LIKE.test(reference);
-  // 既存のローカル項目と同名の場合は、外部資料名よりファイルの検査を優先する。
-  if (unqualifiedName && !readdirSync(directory).some((name) => name.toLowerCase() === reference.toLowerCase())) {
-    return;
+  // 同名のローカル項目がある裸の名前はファイル参照として検査し、それ以外は外部参照の形式を要求する。
+  const localName =
+    !PATH_LIKE.test(reference) &&
+    readdirSync(directory).some((name) => name.toLowerCase() === reference.toLowerCase());
+  if (!localName) {
+    const problem = externalRefProblem(root, reference);
+    if (problem !== null) {
+      reject(problem);
+      return;
+    }
+    if (URI_SCHEME.test(reference)) return;
   }
   const rawPath = (reference.split(/[?#]/, 1)[0] ?? "").replace(/^\//, "");
   const result = resolveLocalRef(anchor, directory, rawPath);
@@ -514,8 +573,21 @@ export function findUseCaseDocs(root: string): string[] {
   return files
     .filter((rel) => {
       const segments = rel.split("/");
-      if (!segments.includes("use-cases")) return false;
-      if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2] ?? "")) return false;
+      if (!segments.includes("use-cases")) {
+        // use-cases 配下でない文書は、TARGET_DOCS へ編入済みの UseCase だけを対象にする。
+        if (!TARGET_DOCS.includes(rel)) return false;
+        const parsed = parseFrontmatter(readFileSync(path.join(root, rel), "utf8"));
+        if (!parsed.ok || parsed.data.type !== "UseCase") return false;
+      }
+      // 未移行領域（02〜08）は対象外。ただし TARGET_DOCS へ編入済みの文書は
+      // 移行済みとして E2E 対応検査の対象に含める（注記を付けても付けなくても詰まる形を避ける）。
+      if (
+        segments.length > 3 &&
+        NON_MIGRATED_DIRS.has(segments[2] ?? "") &&
+        !TARGET_DOCS.includes(rel)
+      ) {
+        return false;
+      }
       const filename = segments[segments.length - 1]?.toLowerCase() ?? "";
       return !RESERVED_FILENAMES.has(filename) && !EXCLUDED_FILENAMES.has(filename);
     })
@@ -706,7 +778,7 @@ function allowedSourceTypes(fromRel: string, fromType: string): readonly string[
 
 /**
  * 内部 `sources` 参照をリポジトリ相対の POSIX パスへ解決する。
- * 外部 URL・外部資料名・解決できない参照は `null`（方向検査の対象外）を返す。
+ * 外部 URL・`reference:<登録名>`・解決できない参照は `null`（方向検査の対象外）を返す。
  * 実在検査自体は `validateConceptData` が担当する。
  */
 export function resolveSourceTarget(root: string, fromRel: string, resource: string): string | null {
@@ -716,7 +788,7 @@ export function resolveSourceTarget(root: string, fromRel: string, resource: str
   }
   const rawPath = reference.split(/[?#]/, 1)[0] ?? "";
   const fromDirRel = path.posix.dirname(fromRel);
-  // 拡張子もスラッシュもない名前は外部資料名として扱う（同名ファイルがある場合を除く）。
+  // 拡張子もスラッシュもない名前は外部参照として扱う（同名ファイルがある場合を除く。形式検査は validateRef）。
   if (!PATH_LIKE.test(rawPath)) {
     const candidate = path.posix.join(fromDirRel, rawPath);
     if (!existsSync(path.join(root, candidate))) return null;

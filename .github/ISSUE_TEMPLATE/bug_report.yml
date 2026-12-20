@@ -9,7 +9,7 @@ body:
         ### 起票と精査（`refining` → `ready`）の運用
         - 起票時の必須は「概要・反例」のみです。違反している約束・回帰 AC・未決事項・範囲外は空欄／未決のまま起票し、精査（`refining`）で埋めて `ready` へ進めます。
         - INV（共通不変条件: `INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください。
-        - 未決事項は対話で相談・決定し、決定内容は Issue 本文へ記録します。実装単位のため `complexity:*` を 1 件付けます。新たな未決事項が出たら `ready` を外して `refining` へ戻します。
+        - 未決事項は対話で相談・決定し、決定内容は Issue 本文へ記録します。実装単位のため `complexity:*` を 1 件付け、`changed_files_estimate` と `complexity_rationale`（難易度根拠）を参照先欄へ記載します（`ready` 時にラベル機械検査が確認します）。AC 番号は親 Issue から引き継ぎ、欠番は許します。新たな未決事項が出たら `ready` を外して `refining` へ戻します。
   - type: textarea
     id: summary
     attributes:
@@ -73,3 +73,11 @@ body:
       placeholder: |
         - OS:
         - ブラウザ:
+  - type: textarea
+    id: references
+    attributes:
+      label: 親 Issue・参照先・難易度根拠
+      description: 親 Issue や関連仕様へのリンク、`changed_files_estimate` / `complexity_rationale` を記載してください（ready 前に必須）。
+      placeholder: |
+        - `changed_files_estimate`: ...
+        - `complexity_rationale`: ...
