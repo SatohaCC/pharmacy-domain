@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { confirmFreshApproval, exemption, selectUpperApproval, verifyApprovedTrees } from "./check-required-red-freeze.mts";
-import { affectedPullRequests } from "./route-red-freeze.mts";
+import { affectedPullRequests, routeNumbers } from "./route-red-freeze.mts";
 
 const target = { repository: "Org/Project", branch: "feature", baseBranch: "main", baseCommit: "a".repeat(40) };
 
@@ -68,6 +68,12 @@ test("AC-01: Issue コメントの変更を関連するすべての PR に振り
     { number: 632, body: "Closes Other/Project#606" },
     { number: 633, body: null },
   ]), [630, 631]);
+  // 承認記録の変更で対応 PR が特定できない場合は素通りさせず失敗させる。
+  assert.throws(() => routeNumbers("Org/Project", "606", true, true, [
+    { number: 633, body: null },
+  ]), /特定できません/);
+  assert.deepEqual(routeNumbers("Org/Project", "606", true, false, []), []);
+  assert.deepEqual(routeNumbers("Org/Project", "631", false, false, []), [631]);
 });
 
 test("AC-01: 承認削除を記録した後は古い承認を拒否し、新しい承認を受理する", () => {
