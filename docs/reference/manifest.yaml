@@ -55,7 +55,7 @@ sources:
     edition: 令和8年10月版
     acquired: 2026-12-20
     sha256: 2afb0fcd692d32328368b28b4796d5d06c35fe5ec641489333ea5581226e712c
-    url: http://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/checkichiran_chozai.pdf
+    url: https://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/checkichiran_chozai.pdf
   - name: hpdx-comment-table-spec-r8
     file: docs/reference/hpdx-comment-table-spec-r8.pdf
     issuer: 医療情報基盤・診療報酬審査支払機構
@@ -79,7 +79,7 @@ sources:
     edition: 令和8年6月版
     acquired: 2026-12-20
     sha256: 6ccb3183edaffc7ee801f5f6a1e34498d585eb38ed95a538f477fec77cd64562
-    url: http://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/rezept04.pdf
+    url: https://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/rezept04.pdf
   - name: hpdx-master-spec-r8
     file: docs/reference/hpdx-master-spec-r8.pdf
     issuer: 医療情報基盤・診療報酬審査支払機構
@@ -220,7 +220,7 @@ sources:
     file: docs/reference/portal-shikaku-koumoku.pdf
     issuer: 医療機関等向け総合ポータルサイト
     title: 資格確認照会可能項目一覧・連携内容事例（参考資料）
-    edition: 版未確認（2026-12-20取得）
+    edition: 版表記なし（PDF作成日2026年9月29日、2026-12-20取得）
     acquired: 2026-12-20
     sha256: 4a29de0f712748d4a8f8ac99ee4d3491c83b9ab18ea39a9d8a4e1c129f669e89
     url: https://iryohokenjyoho.hpdx.or.jp/sys_attachment.do?sys_id=c864875b93af4350e4b0f0ca2bba10ff
@@ -274,9 +274,9 @@ sources:
     url: https://www.mhlw.go.jp/stf/newpage_67729.html
   - name: shisetsu-kijun-teisei-r8
     file: docs/reference/shisetsu-kijun-teisei-r8.pdf
-    issuer: 厚生労働省九州厚生局
-    title: 特掲診療料の施設基準等及びその届出に関する手続きの取扱いについて（訂正事務連絡）
-    edition: 令和8年
+    issuer: 厚生労働省保険局医療課（掲載は九州厚生局）
+    title: 令和８年度診療報酬改定関連通知及び官報掲載事項の一部訂正について（特掲診療料の施設基準等は別添３、令和８年３月５日保医発0305第８号の訂正）
+    edition: 令和8年5月1日事務連絡
     acquired: 2026-12-20
     sha256: fbfcd01f41c1be5825332486224bf12debd22b37a63c45dc0b5c6f068756b556
     url: https://kouseikyoku.mhlw.go.jp/kyushu/000483954.pdf
