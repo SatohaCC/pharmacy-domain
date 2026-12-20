@@ -1,4 +1,4 @@
-# docs/reference/manifest.yaml は .agents/skills/docs-maintenance/scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。
+# 根拠資料一覧の正本です。直接編集し、編集後は pnpm check:reference-manifest で検証してください。
 sources:
   - name: chouzai-tensuuhyou-jikou-r8
     file: docs/reference/調剤報酬点数表に関する事項R8.pdf
@@ -304,6 +304,7 @@ sources:
     acquired: 2026-11-22
     sha256: 2853c797770791b80dfb00a70d670cc7e0e328d0dda4b8633f23f43c9cf6d939
     url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
+    note: 同一内容のPDFが重複保管されていたため棚卸しでは2件登録するが、引用時はrece-denpyo-tebiki-chouzai-r8-10を使う。ローカル整理後に1件へ寄せる。
   - name: rece-master-spec-r8
     file: docs/reference/master_0_20260501.pdf
     issuer: 医療情報基盤・診療報酬審査支払機構（旧・社会保険診療報酬支払基金）

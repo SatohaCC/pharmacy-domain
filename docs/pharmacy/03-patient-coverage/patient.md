@@ -8,8 +8,6 @@ references:
   - jahis-shohousen-2d-26-101-v111
   - jahis-okusuri-techou-24-104-v26
   - online-eligibility-vendor-guide
-  - myna-shikakukakuninsho-2026-08
-  - online-eligibility-madoguchi-guide
 ---
 
 # 患者
@@ -54,7 +52,7 @@ flowchart TD
 | 併用薬・生活習慣 (`ConcomitantAndLifestyle`) | 他院処方薬、OTC・要指導医薬品（名称・JANコード・成分名コード・服用期間）、医薬部外品・サプリ・健康食品、嗜好品・相互作用飲食物（GFJ・納豆・セントジョーンズワート等）、職業・生活リズム、更新日時 | 相互作用・重複投薬・生活指導の前提情報 （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) p.19, p.26-27）（出典: [hoken-chouzai-rikai-r8](reference:hoken-chouzai-rikai-r8) p.37-38, p.46） |
 | 検査値 (`LabResult`) | 検査項目（eGFR、Cr、AST、ALT、HbA1c、K 等）、測定値・単位、検査日、出典（検査結果用紙・お薬手帳・医療機関連携） | 検査日と併せて保持し、腎機能低下時の用量監査等に利用 （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) p.19, p.26-27）（出典: [jahis-okusuri-techou-24-104-v26](reference:jahis-okusuri-techou-24-104-v26) p.5-6, p.17） |
 | ケア・服薬上の配慮 (`CarePreference`) | 嚥下・視覚・聴覚・手指巧緻性等の配慮、一包化/粉砕/剤形希望、主たる介護者・家族連絡先、**お薬手帳利用状況（1冊活用 / 当日持参忘れ［指導料2説明・次回持参指導フラグ］ / 不使用［理由必須］ / 複数冊非統合［理由必須］、媒体［紙/電子JAHIS］、日常利用薬局記載有無）**、後発品・バイオ後続品・選定療養に関する意向 | 不使用・複数冊非統合時は理由入力を必須とし、当日持参忘れ時は理由ではなく説明・次回指導フラグと紐づける（特定共同指導指摘事項対応） （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) p.19, p.26-27, p.42-43）（出典: [hoken-chouzai-rikai-r8](reference:hoken-chouzai-rikai-r8) p.37-38, p.46） |
-| 同意・契約状態 (`PatientConsent`) | 同意種別（個人情報利用、かかりつけ薬剤師、情報提供文書、調剤後フォロー、在宅訪問等）、同意日時、取得者、対象店舗/薬剤師、有効状態 | 算定要件（かかりつけ・特定薬剤管理指導2・吸入薬指導・服薬情報等提供料・在宅）の根拠 （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) p.27, p.35, p.37, p.43）（出典: [hoken-chouzai-rikai-r8](reference:hoken-chouzai-rikai-r8) p.46）（出典: [online-eligibility-vendor-guide](reference:online-eligibility-vendor-guide) p.8） |
+| 同意・契約状態（05の `KakaritsukeAgreement` へ統合。03では独立概念を持たない） | 同意種別（個人情報利用、かかりつけ薬剤師、情報提供文書、調剤後フォロー、在宅訪問等）、同意日時、取得者、対象店舗/薬剤師、有効状態 | 算定要件（かかりつけ・特定薬剤管理指導2・吸入薬指導・服薬情報等提供料・在宅）の根拠 （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) p.27, p.35, p.37, p.43）（出典: [hoken-chouzai-rikai-r8](reference:hoken-chouzai-rikai-r8) p.46）（出典: [online-eligibility-vendor-guide](reference:online-eligibility-vendor-guide) p.8） |
 | 家族関係・家族連絡先 (`PatientFamilyRelation` / `PatientFamilyContact`) | 患者同士の紐づけ（対象患者ID、続柄、同居/別居区分、期間）と、患者以外の家族・介護者（氏名、続柄、連絡先、役割［緊急連絡先・主介護者・代理受取・在宅立会者等］） | 重複統合の「親患者・子患者」とは完全に別概念。家族関係だけで他人の薬歴閲覧や代理同意を自動許可しない （出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) 通則(1) p.18・通則(4)ウ(ヘ) p.19・区分15 1(12) p.47）（出典: [hoken-chouzai-rikai-r8](reference:hoken-chouzai-rikai-r8) p.37-38, p.67, p.88） |
 
 **決定（2026-12-20）［頭書きはフリーテキスト枠のみ］**: 頭書きはフリーテキスト枠のみとし、構造化した内訳は持たない。現行実装 `ClinicalProfile` はアレルギー・副作用反応の2項目が正本であり、フリーテキスト化はモデル更新時に行う（理由: 構造化の粒度を先に固定すると記載実態とずれるため）。上表の身体的特徴・アレルギー・疾患・併用薬・検査値・配慮は、薬歴記載事項としての確認項目であり、頭書きの構造化内訳を意味しない。お薬手帳の記録は05の `NotebookRecord` へ委譲する。同意・契約状態は05の `KakaritsukeAgreement` へ統合し、`PatientConsent` として独立には持たない。
@@ -122,7 +120,7 @@ flowchart TD
   - 家族も自局の患者として登録されている場合は `PatientFamilyRelation` で患者同士を紐づけ、続柄・同居/別居区分を保持する。
   - 自局の患者ではない家族・介護者（緊急連絡先、小児の保護者、在宅の主介護者・立会者等）は `PatientFamilyContact` として氏名・続柄・連絡先・役割を保持する（処方箋なしの架空患者としては登録しない）。
 - **決定（2026-12-20）［家族関係と閲覧境界］**: 自局患者同士の家族関係（`PatientFamilyRelation`）と患者外の家族・キーパーソン（`PatientFamilyContact`）を分け、家族関係だけで他人の薬歴閲覧や代理同意を自動許可しない。
-- **プライバシー・閲覧境界**: 家族関係があることだけで別患者（特に成人家族）の薬歴や処方内容を自動共有・閲覧許可しない。服薬指導・交付における「患者又はその家族等」の特定、代理受取人の記録、および在宅医療における「同居する同一世帯の患者（R8区分15の単一建物診療患者判定の特例）」の確認材料として参照する。
+- **プライバシー・閲覧境界**: 家族関係があることだけで別患者（特に成人家族）の薬歴や処方内容を自動共有・閲覧許可しない。服薬指導・交付における「患者又はその家族等」の特定、代理受取人の記録、および在宅医療における「同居する同一世帯の患者（R8区分15の単一建物診療患者判定の特例）」の確認材料として参照する（出典: [chouzai-tensuuhyou-jikou-r8](reference:chouzai-tensuuhyou-jikou-r8) 区分15 1(12) p.47）。
 
 ## 外部連携：NSIPS受信時の患者照合・更新
 
