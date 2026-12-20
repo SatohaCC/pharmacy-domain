@@ -36,3 +36,21 @@
 - **PostgreSQL 統合テストの直列実行と実行先**: `tests/integration/test_postgres_integration.py` は `DROP SCHEMA public CASCADE` を伴うためローカル開発用 Postgres コンテナへは向けず、CI サービスコンテナや使い捨て DB 上で `-n 0`（`pytest -n 0`）を指定して直列実行する。
 - **既存画面変更時の E2E ロケータ影響確認**: 既存画面の見出し・`<form>` のアクセシブル名・テキスト要素の分割/統合・日付入力欄の有無などを変更した場合は、push 前に `git grep` で `frontend/e2e/` 全体の該当箇所を網羅確認し、同一 spec 内の複数フロー（登録・更新・再読込等）を含めて漏れなく追従させる。
 - **フロントエンド単体テストでの `TextField` / `Dialog` 操作**: `@ui-sdk/react/input` ベースの制御入力（日付入力等）は `fireEvent.change` では値が反映されない場合があるため、`user.clear()` + `user.type()` を用いる。`Dialog` 内のフォームやエラー表示を検証する際は、`screen.getByRole("dialog", { name: ... })` を取得して `within(dialog)` 内で検索する。
+
+## 検査器の失敗時に確認する箇所
+
+[scripts カタログ](scripts-catalog.md)に各ファイルの入口と呼び出し元を記載している。
+
+| 検査器 | コマンド | 対象と失敗時の確認箇所 |
+| --- | --- | --- |
+| check-ac-coverage | `pnpm check:ac-coverage`。CI は `node scripts/check-ac-coverage.mts ci` | PR の受入条件とテストの対応。出力された AC ID と PR 本文の対応表を開き、参照先のテストと照合する。 |
+| implementation-review | `node scripts/implementation-review.mts ci` | PR の実装レビュー記録。失敗メッセージに従い、PR 本文、レビュー対象差分、コミットの記録を照合する。 |
+| check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向。出力されたファイルと依存先を確認する。 |
+| check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
+| check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
+| check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |
+| check-backend-dead-code | `pnpm lint:backend` | バックエンドの未使用コード。出力された定義と参照元を確認する。 |
+| check-test-assertions | `pnpm check:test-assertions` | バックエンドテストのアサーション。出力されたテストを開き、期待する動作を検証している箇所を確認する。 |
+| check-source-boundaries | `pnpm check:frontend-boundaries` | フロントエンドのソース境界。出力された import 元と参照先を確認する。 |
+
+API 契約を変更したら `pnpm gen:api-types` で型を再生成する。生成済みの型の鮮度だけを確認するときは `pnpm check:api-types` を実行する。差分が報告されたら生成コマンドを実行し、変更した API と型の差分を照合する。
