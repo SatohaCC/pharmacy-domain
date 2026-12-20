@@ -256,6 +256,14 @@ test("AC-02: 許可区分をまたぐ改名は自動免除されない", () => {
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: "docs/../scripts/evil.md" },
   ]), missingBoth);
+  // タブを含むフォームは特定できない形として免除されない
+  assert.deepEqual(validateCoverage(issues, [], "", [
+    {
+      path: ".github/ISSUE_TEMPLATE/work_item.yml",
+      before: templateBefore,
+      after: templateAfterGuidance.replace("新案内文", "\t新案内文"),
+    },
+  ]), missingBoth);
   // 型の異なる値への変更は案内文の変更として扱わない（数値と null の取り違え防止）
   assert.deepEqual(validateCoverage(issues, [], "", [
     {

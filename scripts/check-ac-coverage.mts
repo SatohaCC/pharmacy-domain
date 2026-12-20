@@ -1,8 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { parse as parseYaml } from "yaml";
-
 import { maskCode } from "./mask-code.mts";
 
 const acPattern = /\bAC[-_]?(\d{2,})(?![\w-])/gi;
@@ -53,64 +51,53 @@ function hasDotSegment(path: string): boolean {
   return path.split("/").some((segment) => segment === "." || segment === "..");
 }
 
-function canonicalStringify(value: unknown): string {
-  if (value === null) return "null";
-  if (value instanceof Date) return `date:${value.toISOString()}`;
-  if (value instanceof Map) {
-    const entries = [...value.entries()]
-      .map(([key, entryValue]) => `${canonicalStringify(key)}=>${canonicalStringify(entryValue)}`)
-      .sort();
-    return `map:{${entries.join(",")}}`;
-  }
-  if (value instanceof Set) {
-    const items = [...value].map(canonicalStringify).sort();
-    return `set:[${items.join(",")}]`;
-  }
-  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(",")}]`;
-  switch (typeof value) {
-    case "string":
-      return JSON.stringify(value);
-    case "number":
-    case "boolean":
-    case "bigint":
-      return `${typeof value}:${String(value)}`;
-    case "undefined":
-      return "undefined:";
-    case "object": {
-      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-      return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${canonicalStringify(entryValue)}`).join(",")}}`;
+/**
+ * 案内文（description・placeholder・markdown項目のvalue）の行を取り除いた正規形を返す。
+ * この検査器は依存インストール前のCIでも動くため外部パッケージを使わず、インデントで案内文の範囲だけを特定する。
+ * タブやアンカーなど特定できない形は undefined を返し、自動免除の対象外にする。
+ */
+function normalizeIssueTemplate(source: string): string | undefined {
+  const lines: string[] = [];
+  let guidanceIndent: number | undefined;
+  let itemType: string | undefined;
+  for (const rawLine of source.split(/\r?\n/)) {
+    if (rawLine.includes("\t")) return undefined;
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+    if (guidanceIndent !== undefined) {
+      if (indent > guidanceIndent) continue;
+      guidanceIndent = undefined;
     }
-    default:
-      return `${typeof value}:`;
+    const sequence = trimmed.startsWith("- ");
+    const content = sequence ? trimmed.slice(2).trimStart() : trimmed;
+    const effectiveIndent = sequence ? indent + 2 : indent;
+    if (sequence) itemType = undefined;
+    const keyMatch = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(content);
+    if (!keyMatch) {
+      if (/(^|\s)[&*][\w-]/.test(content)) return undefined;
+      lines.push(`${" ".repeat(indent)}${trimmed}`);
+      continue;
+    }
+    const [, key, rest] = keyMatch;
+    if (key === "type") itemType = (rest ?? "").trim().replace(/^["']|["']$/g, "");
+    if (key === "description" || key === "placeholder" || (key === "value" && itemType === "markdown")) {
+      lines.push(`${" ".repeat(indent)}${sequence ? "- " : ""}${key}:`);
+      guidanceIndent = effectiveIndent;
+      continue;
+    }
+    if (/(^|\s)[&*][\w-]/.test(content)) return undefined;
+    lines.push(`${" ".repeat(indent)}${trimmed}`);
   }
+  return lines.join("\n");
 }
 
 /** Issueフォームの案内文だけが変わっているか（必須設定・既定ラベル・入力項目の定義は対象外）。 */
 function isGuidanceOnlyChange(before: string | undefined, after: string | undefined): boolean {
   if (before === undefined || after === undefined) return false;
-  try {
-    const stripGuidance = (source: string): string => {
-      const doc: unknown = parseYaml(source);
-      if (typeof doc !== "object" || doc === null) throw new Error("フォーム定義がオブジェクトではありません");
-      const root = doc as Record<string, unknown>;
-      delete root.description;
-      if (Array.isArray(root.body)) {
-        for (const item of root.body) {
-          if (typeof item !== "object" || item === null) continue;
-          const record = item as Record<string, unknown>;
-          if (typeof record.attributes !== "object" || record.attributes === null) continue;
-          const attributes = record.attributes as Record<string, unknown>;
-          delete attributes.description;
-          delete attributes.placeholder;
-          if (record.type === "markdown") delete attributes.value;
-        }
-      }
-      return canonicalStringify(root);
-    };
-    return stripGuidance(before) === stripGuidance(after);
-  } catch {
-    return false;
-  }
+  const normalizedBefore = normalizeIssueTemplate(before);
+  const normalizedAfter = normalizeIssueTemplate(after);
+  return normalizedBefore !== undefined && normalizedBefore === normalizedAfter;
 }
 
 /**
