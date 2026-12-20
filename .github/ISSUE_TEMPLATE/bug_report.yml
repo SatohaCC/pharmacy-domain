@@ -9,6 +9,7 @@ body:
         ### 起票と精査（`refining` → `ready`）の運用
         - 起票時の必須は「概要・反例」のみです。違反している約束・回帰 AC・未決事項・範囲外は空欄／未決のまま起票し、精査（`refining`）で埋めて `ready` へ進めます。
         - INV（共通不変条件: `INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください。
+        - 未決事項は対話で相談・決定し、決定内容は Issue 本文へ記録します。実装単位のため `complexity:*` を 1 件付けます。新たな未決事項が出たら `ready` を外して `refining` へ戻します。
   - type: textarea
     id: summary
     attributes:

@@ -10,6 +10,7 @@ body:
         - アプリの振る舞いを変えない保全作業に使います。振る舞いが変わる場合は「作業タスク」または「バグ報告」を使用してください。
         - 起票時の必須は「目的・背景」のみです。他の欄は精査（`refining`）で埋めて `ready` へ進めます。
         - INV（共通不変条件）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください（保全型では `INV-T1` 免除理由と保全条件を本文で確定します）。
+        - 未決事項は対話で相談・決定し、決定内容は Issue 本文へ記録します。実装単位のため `complexity:*` を 1 件付けます。新たな未決事項が出たら `ready` を外して `refining` へ戻します。
   - type: textarea
     id: purpose
     attributes:
