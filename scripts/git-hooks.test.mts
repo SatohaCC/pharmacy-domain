@@ -15,6 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { checkLocalPaths } from "./check-local-paths.mts";
 import { stagedReview, topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import {
@@ -628,22 +629,22 @@ test("AC-01: スナップショットは作業ツリーではなく index の設
   }
 });
 
-test("AC-01: CI の文書分類で .agents/hooks.json 破損が緑にならない", () => {
-  const sourceRoot = path.resolve(import.meta.dirname, "..");
-  const ci = readFileSync(path.join(sourceRoot, ".github", "workflows", "ci.yml"), "utf8");
-  const match = /NON_DOCS=.*grep -vE '([^']+)'/.exec(ci);
-  assert.ok(match, "ci.yml に文書分類の正規表現があること");
-  const docsPattern = new RegExp(match[1]!);
-  const isDocs = (file: string) => docsPattern.test(file);
-  assert.equal(isDocs(".agents/hooks.json"), false, "フック定義は文書ではない");
-  assert.equal(isDocs("AGENTS.md"), false, "指示系文書は文書免除にしない");
-  assert.equal(isDocs("docs/pharmacy/README.md"), true);
-  assert.equal(isDocs("README.md"), true);
-  assert.equal(isDocs(".agents/skills/dev-workflow/SKILL.md"), true);
-  // フック定義そのものが妥当な JSON であり、CI でも検証される。
-  assert.doesNotThrow(() => JSON.parse(readFileSync(path.join(sourceRoot, ".agents", "hooks.json"), "utf8")));
-  assert.match(ci, /hooks\.json/);
-  assert.match(ci, /JSON\.parse/);
+test("AC-01: .agents/hooks.json 破損は常時走る検査で検出される", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-hooks-json-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    mkdirSync(path.join(root, ".agents"), { recursive: true });
+    writeFileSync(path.join(root, ".agents", "hooks.json"), "{ broken json\n");
+    git("add", ".agents/hooks.json");
+    const problems = checkLocalPaths({ root, staged: true });
+    assert.deepEqual(problems, [{ file: ".agents/hooks.json", line: 1 }]);
+    writeFileSync(path.join(root, ".agents", "hooks.json"), "{}\n");
+    git("add", ".agents/hooks.json");
+    assert.deepEqual(checkLocalPaths({ root, staged: true }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("AC-02: frontend / scripts の Red と helper 変更も Red push として扱う", () => {

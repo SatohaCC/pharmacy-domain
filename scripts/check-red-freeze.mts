@@ -2,7 +2,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseRedProbe, RED_FAILURE_SCOPE, type RedProbe, verifyRedResult } from "./verify-red-result.mts";
+import {
+  parseRedCommand,
+  parseRedProbe,
+  RED_FAILURE_SCOPE,
+  type RedProbe,
+  verifyRedFailure,
+  verifyRedResult,
+} from "./verify-red-result.mts";
 
 export interface FreezeChangedFile {
   path: string;
@@ -513,6 +520,8 @@ function check(mode: string): void {
   let head: string;
   let branch: string;
   let baseBranch: string;
+  let baseSha = "";
+  let author: string | null = null;
   if (mode === "ci" && process.env.GITHUB_EVENT_PATH) {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
     const pr = event.pull_request;
@@ -521,6 +530,8 @@ function check(mode: string): void {
     head = pr.head.sha;
     branch = pr.head.ref;
     baseBranch = pr.base.ref;
+    baseSha = pr.base.sha;
+    author = pr.user?.login ?? null;
   } else if (mode === "local") {
     const pr = JSON.parse(github(["pr", "view", "--json", "body,headRefName,headRefOid,baseRefName"]));
     body = pr.body ?? "";
@@ -532,7 +543,10 @@ function check(mode: string): void {
     throw new Error("使い方: node scripts/check-red-freeze.mts ci|local");
   }
   const issue = pilotIssueNumber(body, repository);
-  if (!issue) return;
+  if (!issue) {
+    verifyRedFailureInCi(body, repository, baseSha, head, branch, author);
+    return;
+  }
   if (baseBranch !== "main") throw new Error("Red 凍結の試行対象は main 向け PR です");
   const approval = loadPilotApproval(repository, issue, branch);
   const validation = validateApproval(approval, head, isAncestorCommit(approval.redSha, head));
@@ -553,4 +567,70 @@ if (import.meta.main) {
     console.error(`[Red凍結] ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
+}
+
+const CI_DEPENDENCY_FILES = new Set([
+  "package.json",
+  "frontend/package.json",
+  "backend/pyproject.toml",
+  "pnpm-lock.yaml",
+  "backend/pylock.toml",
+]);
+
+/**
+ * CI で Red の実失敗を再確認する（pre-push を飛ばしても検出する）。
+ * 免除記録の厳密な検証と独立承認 App の固定は必須ゲート
+ * （check-required-red-freeze.mts）が担い、ここでは承認記録・凍結差分・
+ * 実際の失敗の再現を確認する。再現範囲は pre-push と共通の suite 定義。
+ */
+export function verifyRedFailureInCi(
+  body: string,
+  repository: string,
+  baseSha: string,
+  head: string,
+  branch: string,
+  author: string | null,
+): void {
+  const issues = extractIssueNumbers(body, repository);
+  if (issues.length !== 1) return;
+  const issue = Number(issues[0]);
+  const baseCommit = gitShow(["merge-base", baseSha, head]).trim();
+  const files = collectChanged(baseCommit, head);
+  const docsOnly = files.length > 0 && files.every(({ path }) => /^docs\/.*\.md$/.test(path) || path === "README.md");
+  const dependencyOnly =
+    author === "dependabot[bot]" &&
+    files.length > 0 &&
+    files.every(
+      ({ path, status }) =>
+        status === "M" &&
+        (CI_DEPENDENCY_FILES.has(path) ||
+          (/^\.github\/workflows\/[^/]+\.yml$/.test(path) &&
+            path !== ".github/workflows/ci.yml" &&
+            path !== ".github/workflows/red-freeze.yml")),
+    );
+  if (docsOnly || dependencyOnly || /^Red-freeze-exempt:/m.test(body)) return;
+  const comments = fetchComments(repository, String(issue));
+  const approval = selectLatestApproval(comments, issue, branch);
+  if (!approval || !approval.approver.endsWith("[bot]") || approval.commentAuthor !== approval.approver) {
+    throw new Error(`#${issue} 独立承認による Red 承認記録がありません`);
+  }
+  if (!isAncestorCommit(approval.redSha, head)) {
+    throw new Error(`#${issue} Red SHA が PR head の祖先にありません`);
+  }
+  const freeze = validateFreezeDiff(collectChanged(approval.redSha, head), approval.redSha);
+  if (!freeze.ok) throw new Error(`#${issue} ${freeze.errors.join("\n")}`);
+  const record = comments.filter((comment) => parseApprovalComment(comment, issue)?.redSha === approval.redSha).at(-1);
+  const testPath = approval.probe
+    ? `backend/${approval.probe.nodeid.split("::")[0]}`
+    : parseField(record?.body ?? "", ["失敗テストファイル"]);
+  if (!testPath || !isAllowedNewTestFile(testPath)) {
+    throw new Error(`#${issue} 承認記録の対象テストファイルが不正です`);
+  }
+  verifyRedFailure(resolve(import.meta.dirname, ".."), approval.redSha, {
+    command: parseField(record?.body ?? "", ["実行コマンド"]),
+    expectedFailure: parseField(record?.body ?? "", ["想定した失敗結果"]),
+    testPath,
+    probe: approval.probe,
+  });
+  console.log(`#${issue} 承認済み Red の実失敗を CI で再確認しました`);
 }

@@ -13,7 +13,7 @@ import {
   verifyRedBaseline,
   type FreezeChangedFile,
 } from "./check-red-freeze.mts";
-import { parseRedCommand, verifyRedFailure } from "./verify-red-result.mts";
+import { parseRedCommand } from "./verify-red-result.mts";
 
 const fullSha = /^[a-f0-9]{40}$/;
 const context = "Red freeze";
@@ -293,45 +293,9 @@ function run(repository: string, number: string): void {
   }
 }
 
-/**
- * CI（通常の pull_request）で Red の実失敗を再確認する。
- * pre-push を飛ばしても、承認記録・凍結ツリー・実際の失敗がここで検証される。
- * 特権ジョブ（red-freeze.yml）では PR コードを実行しないため、再現は CI 側で行う。
- */
-export function verifyRedFailureForCi(): void {
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  if (!eventPath) throw new Error("Red 再検証には GitHub イベント情報が必要です");
-  const event = JSON.parse(readFileSync(eventPath, "utf8"));
-  const pr = event.pull_request;
-  const repository: string = event.repository.full_name;
-  const body: string = pr.body ?? "";
-  const baseCommit = mergeBase(pr.base.sha, pr.head.sha);
-  const files = changed(baseCommit, pr.head.sha);
-  if (exemption(body, files, pr.user?.login ?? null)) {
-    console.log("Red 凍結の免除対象のため、Red の失敗再現を省略しました");
-    return;
-  }
-  const issues = extractIssueNumbers(body, repository);
-  const issue = issues.length === 1 ? issues[0] : undefined;
-  if (!issue) throw new Error("Red 再検証には対応する Issue を指定してください");
-  const approval = loadUpperApproval(repository, issue, {
-    repository,
-    branch: pr.head.ref,
-    baseBranch: pr.base.ref,
-    baseCommit,
-  }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
-  verifyApprovedTrees(baseCommit, pr.head.sha, pr.head.sha, approval);
-  verifyRedFailure(process.cwd(), approval.redSha, approval);
-  console.log(`#${issue} 承認済み Red の実失敗を再確認しました`);
-}
-
 if (import.meta.main) {
   try {
-    if (process.argv[2] === "ci-red-failure") {
-      verifyRedFailureForCi();
-    } else {
-      run(process.env.GITHUB_REPOSITORY ?? "", process.env.RED_FREEZE_PR_NUMBER ?? "");
-    }
+    run(process.env.GITHUB_REPOSITORY ?? "", process.env.RED_FREEZE_PR_NUMBER ?? "");
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

@@ -65,6 +65,16 @@ export function checkLocalPaths({
       content = readFileSync(absolute);
     }
 
+    // フック定義の破損は CI の変更分類で重い検査が飛んでも、常時走る
+    // ローカルパス検査で検出する（文書扱いで緑のまま入らないようにする）。
+    if (file === ".agents/hooks.json") {
+      try {
+        JSON.parse(content.toString("utf8"));
+      } catch {
+        problems.push({ file, line: 1 });
+        continue;
+      }
+    }
     // バイナリはテキスト検査から除外し、検出した値自体はログに出さない。
     if (content.includes(0)) continue;
     for (const [index, line] of content.toString("utf8").split(/\r?\n/).entries()) {
