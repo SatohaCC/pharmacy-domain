@@ -37,7 +37,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       "run-git-hook.mts",
       "mask-code.mts",
       "check-layers.mts",
-      "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
     ])
@@ -181,7 +180,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "run-git-hook.mts",
       "mask-code.mts",
       "check-layers.mts",
-      "lint-review-hook.mts",
       "check-local-paths.mts",
       "check-test-assertions.py",
     ])

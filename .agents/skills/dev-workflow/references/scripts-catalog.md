@@ -26,8 +26,6 @@
 | [generate-api-types.test.mts](../../../../scripts/generate-api-types.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [git-hooks.test.mts](../../../../scripts/git-hooks.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [install-git-hooks.mts](../../../../scripts/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](verification.md) |
-| [lint-review-hook.mts](../../../../scripts/lint-review-hook.mts) | `node scripts/lint-review-hook.mts` | エージェントフック、手動 | [参照](lint-review-gate.md) |
-| [lint-review-hook.test.mts](../../../../scripts/lint-review-hook.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [mask-code.mts](../../../../scripts/mask-code.mts) | `pnpm check:docs` | 検査器から import | [参照](verification.md) |
 | [run-backend-mutation.py](../../../../scripts/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](verification.md) |
 | [run-dev-backend.mts](../../../../scripts/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](verification.md) |

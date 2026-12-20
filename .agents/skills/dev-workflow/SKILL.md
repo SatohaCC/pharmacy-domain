@@ -47,7 +47,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | TDD の Green 実装・検証・確認証跡作成（テスト改変禁止） | [tdd-green-impl](../tdd-green-impl/SKILL.md) | 対象 Issue（AC）・事前調査パック（ある場合）・設計メモ・Red テストと実行結果・該当領域 Skill・[検証手順](references/verification.md) |
 | 差分の独立コードレビューのみ | [code-review](../code-review/SKILL.md) | [プロジェクト固有手順](references/project-context.md)（規約・静的検査前提） |
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md)（Conventional Commits 節のみ） | ステージ済み差分・変更内容 |
-| Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | [リンター化判断ゲート](references/lint-review-gate.md) |
+| Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | — |
 | PR レビュー指摘の確認・対応・返信 | [github-pr-review-response](../github-pr-review-response/SKILL.md) | 対象 PR 番号・リポジトリ |
 
 ## 着手から PR 提出まで（標準開発フロー）
@@ -78,7 +78,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 5. **担当の条件に沿って検証する。**
    - 着手前に選んだケースと確認操作を「作業に合わせた検証」および [検証手順](references/verification.md) に沿って実行する。検証経路やケースを変更したときは、受入条件への対応と理由を記録する。
    - ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) と [検証手順](references/verification.md) を使う。
-6. **コミット前レビュー・リンター化判断・コミットを行う。**
+6. **コミット前レビュー・コミットを行う。**
    - `git status` と `git diff --cached` を確認し、`pnpm check`（少なくとも `pnpm check:paths` と関連する lint / 型チェック / テスト）が通過していることを確認する。
    - 実装したエージェントが[独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック)を行い、見つけた問題の修正と関連する検証の再実行を済ませる。
    - PR テンプレートの振り返り欄に6観点を記入し、独立レビューで確認する。
@@ -86,7 +86,6 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - Blocking 指摘の修正後は再ステージし、振り返り記録と関連検証を更新して同じレビュワーに再確認を依頼する。
    - 振り返り後のステージ済み差分（`git diff --cached`）を [code-review](../code-review/SKILL.md) に渡す。対象 Issue・担当受入条件・振り返りと検証の結果・未確認の範囲・[プロジェクト固有手順](references/project-context.md) の規約と静的検査前提を添える。
    - 認可・テナント境界・機密データ・ドメイン不変条件に影響する差分では、下の選択表のレビュー Skill をコードレビューの入力に追加する。
-   - [リンター化判断ゲート](references/lint-review-gate.md) に従い、`.cache/lint-review/failure-summary.md` を確認してリンター化可否を判断し、`mark-reviewed` を実行する。
    - [git-commit](../git-commit/SKILL.md) に従い、ステージ済み差分と一致する Conventional Commits 1.0.0（日本語）メッセージでコミットする。
 7. **作業単位ごとに PR を提出し、CI とレビューを確認する。**
    - 分割した場合はサブ Issue 一件につき PR を一件ずつ提出する。作業が一単位なら Issue 一件と PR 一件で完結させる。同じ作業単位のオープンな PR があれば更新する。
@@ -103,7 +102,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 3. **層 3（テスト）**: 統合・E2E・性質ベース・ミューテーションテストで振る舞いを検証できないか。
 4. **層 4（形式手法）**: 不変条件を Z3 等の SMT ソルバーで網羅検証できないか。
 5. **層 5（ランタイム）**: ランタイムガード・構造化ログ・OpenTelemetry トレース等で実行時に防御・観測できないか。
-6. **層 6（フィードバックループ）**: CI ゲートや失敗ログ集計（`pnpm eval:agent`）で自動検知できないか。
+6. **層 6（フィードバックループ）**: CI ゲートで自動検知できないか。
 7. **層 7（エージェントの判断）**: 上記 1〜6 で判定できない業務仕様・設計判断・エッジケースだけを Skill・ルール・コードレビューに残す。PR 本文やテスト名の定型文だけを縛る手続き門番は機械強制を増やさず、独立レビュー（層 7）に委ねる（#640・#658）。
 
 ## 変更領域別の Skill 選択表（オンデマンド読込）

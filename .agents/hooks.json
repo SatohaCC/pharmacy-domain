@@ -1,17 +1,5 @@
 {
-  "git-commit-review": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ../scripts/lint-review-hook.mts pre-tool",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
+  "edited-file-check": {
     "PostToolUse": [
       {
         "matcher": "edit_file|write_file",
@@ -20,16 +8,6 @@
             "type": "command",
             "command": "node ../scripts/check-edited-file.mts",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "run_command|edit_file|write_file",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ../scripts/lint-review-hook.mts post-tool",
-            "timeout": 10
           }
         ]
       }

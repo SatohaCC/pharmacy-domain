@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  extractDiagnosticSnippet,
   extractEditedFilePath,
   parseGitStatusPaths,
   planEditedFileChecks,
@@ -182,19 +183,63 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
   assert.match(packageJson.scripts["check:changed"] ?? "", /check-layers\.mts changed/);
   assert.doesNotMatch(packageJson.scripts["check:changed"] ?? "", /\bbiome\b|\bruff\b|\btsc\b|\bmypy\b/);
 
-  // 編集直後hookは既存の lint-review hook を残しつつ単一ファイル検査を足す。
-  const hooks = JSON.parse(read(".agents/hooks.json")) as {
-    "git-commit-review": {
-      PostToolUse: { matcher: string; hooks: { command: string }[] }[];
-    };
-  };
-  const postToolUse = hooks["git-commit-review"].PostToolUse;
-  assert.ok(postToolUse.some((entry) => entry.hooks.some((h) => h.command.includes("lint-review-hook"))));
-  assert.ok(
-    postToolUse.some(
-      (entry) =>
-        entry.matcher.includes("edit_file") &&
-        entry.hooks.some((h) => h.command.includes("check-edited-file")),
-    ),
+  // 編集直後hookは check-edited-file のみを残し、廃止した lint-review-hook や PreToolUse を含まない。
+  const hooksRaw = read(".agents/hooks.json");
+  assert.doesNotMatch(hooksRaw, /lint-review-hook/);
+  const hooks = JSON.parse(hooksRaw) as Record<
+    string,
+    Record<string, { matcher: string; hooks: { command: string }[] }[]>
+  >;
+  assert.deepEqual(Object.keys(hooks), ["edited-file-check"]);
+  const hookGroup = hooks["edited-file-check"]!;
+  assert.deepEqual(Object.keys(hookGroup), ["PostToolUse"]);
+  const postToolUse = hookGroup["PostToolUse"]!;
+  assert.equal(postToolUse.length, 1);
+  assert.equal(postToolUse[0]?.matcher.includes("edit_file"), true);
+  assert.equal(postToolUse[0]?.hooks.length, 1);
+  assert.equal(postToolUse[0]?.hooks[0]?.command.includes("check-edited-file"), true);
+});
+
+test("extractDiagnosticSnippet は pnpm ラッパーと ANSI を除外しワークスペースパスを伏せる", () => {
+  const root = path.resolve("..", "repo");
+  const slashRoot = root.replaceAll("\\", "/");
+  const esc = String.fromCharCode(27);
+  const directSnippet = extractDiagnosticSnippet(
+    [
+      "Error: ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL",
+      "[ELIFECYCLE] Command failed with exit code 1.",
+      `${esc}[31m${slashRoot}/frontend/src/main.ts(3,1): error TS5033: Could not write file.${esc}[0m`,
+    ].join("\n"),
+    root,
   );
+  assert.match(directSnippet ?? "", /<workspace>\/frontend\/src\/main\.ts\(3,1\): error TS5033/);
+  assert.equal((directSnippet ?? "").includes("ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL"), false);
+  assert.equal((directSnippet ?? "").includes("ELIFECYCLE"), false);
+  assert.equal((directSnippet ?? "").includes(esc), false);
+  assert.equal((directSnippet ?? "").includes(slashRoot), false);
+});
+
+test("extractDiagnosticSnippet は Ruff 接頭辞の誤マッチで TAP ヘッダ等を拾わない", () => {
+  const root = path.resolve("..", "repo");
+  const tapFailure = [
+    "TAP version 13",
+    "# Subtest: reports a failure",
+    "not ok 1 - reports a failure",
+    "  ---",
+    "  duration_ms: 1.23",
+    "  ...",
+    "AssertionError: expected 1 to equal 2",
+  ].join("\n");
+
+  const tapSnippet = extractDiagnosticSnippet(tapFailure, root);
+  assert.equal(
+    tapSnippet,
+    "not ok 1 - reports a failure | AssertionError: expected 1 to equal 2",
+  );
+
+  const ruffSnippet = extractDiagnosticSnippet(
+    "F401 [*] `os` imported but unused\nTID251 Banned import",
+    root,
+  );
+  assert.equal(ruffSnippet, "F401 [*] `os` imported but unused | TID251 Banned import");
 });
