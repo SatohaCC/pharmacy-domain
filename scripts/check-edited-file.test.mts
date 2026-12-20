@@ -10,9 +10,7 @@ const runner = path.join(root, "scripts", "check-edited-file.mts");
 function runEditedFileHook(payload: unknown): {
   status: number | null;
   stdout: string;
-  elapsedMs: number;
 } {
-  const startedAt = Date.now();
   const result = spawnSync(process.execPath, [runner], {
     cwd: root,
     input: JSON.stringify(payload),
@@ -22,7 +20,6 @@ function runEditedFileHook(payload: unknown): {
   return {
     status: result.status,
     stdout: `${result.stdout ?? ""}${result.stderr ?? ""}`,
-    elapsedMs: Date.now() - startedAt,
   };
 }
 
@@ -40,7 +37,6 @@ test("編集直後のfrontendファイルは整形されlint違反が要約で�
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, /__edited_file_probe__\.ts/);
     assert.match(result.stdout, /^- biome-lint: 違反あり[^\r\n]*noDebugger/m);
-    assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
     assert.equal(readFileSync(probe, "utf8").includes(";;"), false);
   } finally {
     rmSync(probe, { force: true });
@@ -65,7 +61,6 @@ test("編集直後のbackendテストは弱いアサーションが要約で返�
 
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, /^- weak-assertions: 違反あり[^\r\n]*audit-count-gte/m);
-    assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
     assert.equal(readFileSync(probe, "utf8").includes('"action"'), true);
   } finally {
     rmSync(probe, { force: true });

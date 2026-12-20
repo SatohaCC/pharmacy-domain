@@ -279,6 +279,11 @@ function loadE2ECoverage(rootDir: string): E2ECoverage {
   return { covered, referencedOnly };
 }
 
+/** 改行コード差を無視して進捗文書が最新かどうかを判定する。 */
+export function isProgressUpToDate(current: string, expected: string): boolean {
+  return current.replaceAll("\r\n", "\n") === expected.replaceAll("\r\n", "\n");
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2] ?? "";
   const rootDir = process.cwd();
@@ -294,7 +299,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const outputPath = join(rootDir, "docs", "okf-migration-progress.md");
   if (mode === "--check") {
     const current = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
-    if (current !== output) {
+    if (!isProgressUpToDate(current, output)) {
       console.error(
         "docs/okf-migration-progress.md が最新ではありません。pnpm gen:okf-migration-progress を実行してください。",
       );

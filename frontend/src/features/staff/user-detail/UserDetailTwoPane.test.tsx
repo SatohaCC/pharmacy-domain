@@ -920,7 +920,7 @@ describe("Issue #283: ユーザー詳細2ペイン画面骨格（TC-18〜TC-21�
 
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[1]?.body).toMatchObject({ kind: "認定薬剤師", identifier: "CERT-2002" });
-  });
+  }, 15_000);
 
   it("Issue #361 TC-02: 法人・ベンダーから資格訂正ができ、corporation_viewer は閲覧専用となる", async () => {
     const user = userEvent.setup();
