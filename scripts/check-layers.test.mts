@@ -4,13 +4,11 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   extractEditedFilePath,
-  isRedCommitSubject,
   parseGitStatusPaths,
   planEditedFileChecks,
   planPreCommitSteps,
   selectChangedSteps,
   selectPrePushSteps,
-  selectRedPushSteps,
   summarizeStepOutput,
 } from "./check-layers.mts";
 
@@ -112,15 +110,6 @@ test("pre-pushは型検査と変更領域のテストだけを選び、判定不
     "test-backend",
     "test-frontend",
   ]);
-});
-
-test("AC-01: Red 公開コミットの件名を判定し通常件名と区別する", () => {
-  assert.equal(isRedCommitSubject("test(red): Red を記録する"), true);
-  assert.equal(isRedCommitSubject("  test(red): 前後空白あり"), true);
-  assert.equal(isRedCommitSubject("test: 通常のテスト追加"), false);
-  assert.equal(isRedCommitSubject("test(red):"), false);
-  assert.equal(isRedCommitSubject("feat: 機能追加"), false);
-  assert.deepEqual(stepIds(selectRedPushSteps()), ["typecheck"]);
 });
 
 test("git status出力から変更パスを取り出す", () => {

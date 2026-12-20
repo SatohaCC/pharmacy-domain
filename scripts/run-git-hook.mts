@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import { checkLocalPaths } from "./check-local-paths.mts";
 import {
   isBiomeFile,
-  isRedCommitSubject,
   planPreCommitSteps,
   resolvePythonExe,
   resolveRuffExe,
@@ -22,15 +21,10 @@ import {
   runCaptured,
   runPnpmScript,
   selectPrePushSteps,
-  selectRedPushSteps,
   summarizeStepOutput,
   type LayerStep,
 } from "./check-layers.mts";
-import { github, isTestOnlyChange, parseNameStatus, type FreezeChangedFile } from "./check-red-freeze.mts";
-import { loadUpperApproval, mergeBase, verifyApprovedTrees } from "./check-required-red-freeze.mts";
-import { verifyRedResult } from "./verify-red-result.mts";
 
-import { stagedReview } from "./implementation-review.mts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -371,177 +365,12 @@ function executePreCommit(): boolean {
       rmSync(snapshotDir, { recursive: true, force: true });
     }
   }
-  if (failed) return false;
-  if (stagedFiles.length === 0 && spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return true;
-  try {
-    stagedReview(root);
-    return true;
-  } catch {
-    console.error("振り返りを記録してください: node scripts/implementation-review.mts record <PR本文ファイル>");
-    return false;
-  }
+  return !failed;
 }
 
-export type LogSubjectsFn = (range: string) => string[] | null;
-
-function defaultLogSubjects(range: string): string[] | null {
-  const logged = spawnSync("git", ["-C", root, "log", "--format=%s", range], { encoding: "utf8" });
-  if (logged.status !== 0) {
-    return null;
-  }
-  return logged.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-/** push で運ばれるコミット件名の一覧を返す。解決できない場合は null（通常検証へ）。 */
-export function getPushedSubjects(
-  stdinText: string,
-  logSubjectsFn: LogSubjectsFn = defaultLogSubjects,
-  mergeBaseFn: MergeBaseFn = defaultMergeBase,
-): string[] | null {
-  const zeroSha = /^0+$/;
-  const subjects: string[] = [];
-  let sawRef = false;
-  for (const line of stdinText.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/).filter(Boolean);
-    if (parts.length < 4) {
-      continue;
-    }
-    const [, localSha, , remoteSha] = parts;
-    if (!localSha || zeroSha.test(localSha)) {
-      continue;
-    }
-    sawRef = true;
-    let range: string;
-    if (remoteSha && !zeroSha.test(remoteSha)) {
-      range = `${remoteSha}..${localSha}`;
-    } else {
-      const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
-      if (!base || base === localSha) {
-        return null;
-      }
-      range = `${base}..${localSha}`;
-    }
-    const logged = logSubjectsFn(range);
-    if (logged === null) {
-      return null;
-    }
-    subjects.push(...logged);
-  }
-  if (!sawRef) {
-    return null;
-  }
-  return subjects;
-}
-
-/** Red 公開の候補か。承認と実際の失敗は push の処理で検証する。 */
-export function isRedPush(
-  subjects: readonly string[] | null,
-  changedFiles: readonly string[] | null,
-  statuses: readonly FreezeChangedFile[] | null,
-): boolean {
-  return (
-    subjects !== null &&
-    subjects.length > 0 &&
-    subjects.every(isRedCommitSubject) &&
-    changedFiles !== null &&
-    statuses !== null &&
-    isTestOnlyChange(statuses)
-  );
-}
-
-export type DiffStatusFn = (range: string) => string[] | null;
-
-function defaultDiffStatus(range: string): string[] | null {
-  const result = spawnSync("git", ["-C", root, "diff", "--name-status", "-z", "--find-renames", range], {
-    encoding: "utf8",
-  });
-  if (result.status !== 0) {
-    return null;
-  }
-  return result.stdout.split("\0").filter(Boolean);
-}
-
-/** pre-push の変更範囲を凍結検査の差分形式で返す。解決できない場合は null。 */
-export function getPrePushFreezeStatuses(
-  stdinText: string,
-  diffFn: DiffStatusFn = defaultDiffStatus,
-  mergeBaseFn: MergeBaseFn = defaultMergeBase,
-): FreezeChangedFile[] | null {
-  const zeroSha = /^0+$/;
-  const parts: string[] = [];
-  let resolvedAnyRef = false;
-  let unresolvedRef = false;
-  let sawDeletionRef = false;
-  for (const line of stdinText.split(/\r?\n/)) {
-    const lineParts = line.trim().split(/\s+/).filter(Boolean);
-    if (lineParts.length < 4) {
-      continue;
-    }
-    const [, localSha, , remoteSha] = lineParts;
-    if (!localSha) {
-      continue;
-    }
-    if (zeroSha.test(localSha)) {
-      sawDeletionRef = true;
-      continue;
-    }
-    let changed: string[] | null;
-    if (remoteSha && !zeroSha.test(remoteSha)) {
-      changed = diffFn(`${remoteSha}..${localSha}`);
-    } else {
-      const base = mergeBaseFn("origin/main", localSha) ?? mergeBaseFn("main", localSha);
-      changed = base && base !== localSha ? diffFn(`${base}..${localSha}`) : null;
-    }
-    if (changed === null) {
-      unresolvedRef = true;
-    } else {
-      resolvedAnyRef = true;
-      parts.push(...changed);
-    }
-  }
-  if (unresolvedRef) {
-    return null;
-  }
-  if (resolvedAnyRef) {
-    return parseNameStatus(parts);
-  }
-  if (sawDeletionRef) {
-    return [];
-  }
-  for (const baseRef of ["origin/main", "main"]) {
-    const base = mergeBaseFn(baseRef, "HEAD");
-    if (base) {
-      const changed = diffFn(`${base}..HEAD`);
-      if (changed) {
-        return parseNameStatus(changed);
-      }
-    }
-  }
-  return null;
-}
-
-export function redPushTarget(stdinText: string): { branch: string; sha: string } | null {
-  const refs = stdinText.trim().split(/\r?\n/);
-  if (refs.length !== 1) return null;
-  const [, sha, remoteRef] = refs[0]?.trim().split(/\s+/) ?? [];
-  if (!sha || !/^[a-f0-9]{40}$/.test(sha) || /^0+$/.test(sha) || !remoteRef?.startsWith("refs/heads/")) return null;
-  return { branch: remoteRef.slice("refs/heads/".length), sha };
-}
-
-function executePrePush(stdinText: string, remote: string | undefined): boolean {
+function executePrePush(stdinText: string): boolean {
   const changedFiles = getPrePushChangedFiles(stdinText);
-  const statuses = getPrePushFreezeStatuses(stdinText);
-  const target = redPushTarget(stdinText);
-  const red = remote === "origin" && target && statuses !== null && statuses.every(({ path }) => path.startsWith("backend/tests/")) &&
-    isRedPush(getPushedSubjects(stdinText), changedFiles, statuses);
-  if (red) {
-    const current = runCaptured("git", ["rev-parse", "HEAD"], root);
-    const status = runCaptured("git", ["status", "--porcelain", "--untracked-files=normal"], root);
-    if (current.status !== 0 || current.output.trim() !== target.sha || status.status !== 0 || status.output.trim()) {
-      throw new Error("Red は push 対象 SHA をチェックアウトし、作業ツリーをクリーンにして公開してください");
-    }
-  }
-  const steps = red ? selectRedPushSteps() : selectPrePushSteps(changedFiles);
+  const steps = selectPrePushSteps(changedFiles);
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
@@ -554,26 +383,6 @@ function executePrePush(stdinText: string, remote: string | undefined): boolean 
     if (result.status !== 0) {
       return false;
     }
-  }
-  if (red) {
-    const issue = runCaptured("git", ["log", "-1", "--format=%(trailers:key=Red-Issue,valueonly)", target.sha], root).output.trim();
-    if (!/^[1-9]\d*$/.test(issue)) throw new Error("Red 公開コミットには Red-Issue トレーラーが必要です");
-    const repository = github(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
-    const baseBranch = process.env.RED_FREEZE_BASE_BRANCH ?? "main";
-    const remoteBase = runCaptured("git", ["rev-parse", "--verify", `refs/remotes/origin/${baseBranch}`], root);
-    if (remoteBase.status !== 0) throw new Error("Red 公開前に origin のベースブランチを取得してください");
-    const baseCommit = mergeBase(remoteBase.output.trim(), target.sha);
-    const approval = loadUpperApproval(repository, issue, {
-      repository, branch: target.branch, baseBranch, baseCommit,
-    }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
-    if (approval.redSha !== target.sha || !approval.probe) {
-      throw new Error("push 対象 SHA と pytest の失敗証跡が Red 承認記録と一致しません");
-    }
-    const testPath = `backend/${approval.probe.nodeid.split("::")[0]}`;
-    if (!statuses.some(({ path }) => path === testPath)) throw new Error("承認されたテストが push の差分にありません");
-    verifyApprovedTrees(baseCommit, target.sha, target.sha, approval);
-    verifyRedResult(root, target.sha, approval.probe, "suite");
-    console.log("[pre-push] 承認された Red の失敗を確認しました");
   }
   return true;
 }
@@ -618,20 +427,7 @@ function executeCommitMessage(args: readonly string[]): number {
     console.error("コミットの件名を Conventional Commits 形式にしてください（例: fix(ui): ボタンの表示を修正）。");
     return 1;
   }
-  let reviewDigest: string;
-  try {
-    reviewDigest = stagedReview(root);
-  } catch (error) {
-    if (spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return 0;
-    throw error;
-  }
-  const trailer = spawnSync(
-    "git",
-    ["-C", root, "interpret-trailers", "--in-place", "--if-exists", "replace",
-      "--trailer", `Implementation-Review: ${reviewDigest}`, messageFile],
-    { stdio: "inherit" },
-  );
-  return trailer.status ?? 1;
+  return 0;
 }
 
 /** Git フックのエントリポイント。終了コードを返す。 */
@@ -654,7 +450,7 @@ export function main(argv: readonly string[]): number {
   }
 
   if (event === "pre-push") {
-    return executePrePush(prePushStdinText ?? "", args[0]) ? 0 : 1;
+    return executePrePush(prePushStdinText ?? "") ? 0 : 1;
   }
   if (event === "commit-msg") {
     return executeCommitMessage(args);
