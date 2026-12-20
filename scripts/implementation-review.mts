@@ -16,7 +16,8 @@ export function validateReview(section: string): void {
     const prefix = `- ${topic}:`;
     const entries = lines.filter((line) => line.startsWith(prefix));
     const value = entries[0]?.slice(prefix.length).trim();
-    if (entries.length !== 1 || !value || value === "<記入>") {
+    const placeholder = value && /^(?:[.．…]+|<[^<>]*>|(?:TODO|TBD|FIXME)\b.*|記入|未記入)$/iu.test(value);
+    if (entries.length !== 1 || !value || placeholder) {
       throw new Error(`振り返りを一行記入してください（${topic}）。`);
     }
   }

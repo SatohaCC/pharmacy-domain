@@ -17,3 +17,10 @@ test("AC-04: 欠落、重複、未記入の観点を拒否する", () => {
     assert.throws(() => validateReview(invalid.join("\n")), /呼び出し元・横断影響/);
   }
 });
+
+test("AC-04: プレースホルダを記入済みとして扱わない", () => {
+  for (const placeholder of ["...", "…", "<...>", "<記入例>", "TODO", "TODO: 後で記入", "TBD", "FIXME"]) {
+    const section = [`- ${topics[0]}: ${placeholder}`, ...entries.slice(1)].join("\n");
+    assert.throws(() => validateReview(section), /呼び出し元・横断影響/, placeholder);
+  }
+});

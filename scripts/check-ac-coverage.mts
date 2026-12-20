@@ -277,7 +277,7 @@ export function validateCoverage(
       }
     }
   }
-  // 文書のみの差分は、対応テストや免除行がなくてもAC対応を満たす（#634）。Red凍結など他のゲートは変更しない
+  // 文書のみの差分は、対応テストや免除行がなくてもAC対応を満たす（#634）。
   const docsOnlyWaived = isDocsOnlyDiff(changedFiles);
   if (!waiveAll && !docsOnlyWaived) {
     if (!expected.size) errors.push("AC を持つ Closes 対象 Issue または AC対応の免除理由が必要です");
