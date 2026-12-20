@@ -15,14 +15,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import {
   copyBackendPythonContext,
   getPrePushChangedFiles,
 } from "./run-git-hook.mts";
-
-const review = "## 実装者の振り返り\n" + topics.map((topic) => "- " + topic + ": 該当なし（フック検証用のフィクスチャ）").join("\n");
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
@@ -38,7 +35,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     mkdirSync(path.join(root, "scripts"));
     for (const name of [
       "run-git-hook.mts",
-      "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
       "lint-review-hook.mts",
@@ -118,24 +114,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     writeFileSync(path.join(root, "maintenance.txt"), "safe\n");
     git("add", "maintenance.txt");
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", validHeader);
-    const eventFile = path.join(root, ".git", "pull-request.json");
-    const event = { pull_request: { body: review, base: { sha: git("rev-parse", main) }, head: { sha: git("rev-parse", "HEAD") } } };
-    const runReviewCi = () => {
-      writeFileSync(eventFile, JSON.stringify(event));
-      return spawnSync(process.execPath, ["scripts/implementation-review.mts", "ci"], {
-        cwd: root, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: eventFile },
-      });
-    };
-    const validCi = runReviewCi();
-    assert.equal(validCi.status, 0, validCi.stderr);
-    event.pull_request.body = review.replace("フック検証用のフィクスチャ", "転記後に変更したフィクスチャ");
-    const editedCi = runReviewCi();
-    assert.equal(editedCi.status, 0, editedCi.stderr);
-    assert.equal(git("log", "-1", "--format=%(trailers:key=Implementation-Review,valueonly)"), "");
-    event.pull_request.body = review.split("\n").slice(0, -1).join("\n");
-    const incompleteCi = runReviewCi();
-    assert.notEqual(incompleteCi.status, 0);
-    assert.match(incompleteCi.stderr, /ACごとの反証テスト/);
     git("switch", main);
     const mergeHeader = "Merge https://example.invalid/maintenance";
 
@@ -147,11 +125,6 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     );
     assert.equal(merge.status, 0, merge.stderr);
     assert.equal(git("log", "-1", "--format=%s"), mergeHeader);
-    event.pull_request.body = review;
-    event.pull_request.base.sha = git("rev-parse", "maintenance");
-    event.pull_request.head.sha = git("rev-parse", "HEAD");
-    const mergedCi = runReviewCi();
-    assert.equal(mergedCi.status, 0, mergedCi.stderr);
     const amend = spawnSync("git", [...gitArgs, "commit", "--amend", "--no-edit"], { encoding: "utf8" });
 
     assert.equal(amend.status, 0, amend.stderr);
@@ -206,7 +179,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
     for (const name of [
       "run-git-hook.mts",
-      "implementation-review.mts",
       "mask-code.mts",
       "check-layers.mts",
       "lint-review-hook.mts",

@@ -19,4 +19,4 @@ description: docs変更、OKF移行、索引・カタログ・進捗の生成、
 
 生成物は手編集せず、入力を更新して対応するコマンドで再生成する。ただし `docs/reference/manifest.yaml` は正本であるため直接編集し、`pnpm check:reference-manifest` で検証する。check系は出力を書き換えない。鮮度検査は文書本文の陳腐化を検出しないため、仕様の参照先や実装との照合も行う。
 
-このスキル専用の生成・検査コードとテストは [scripts/](scripts/) にある。E2E注記検査で使う [mask-code.mts](../../../scripts/mask-code.mts) はAC検査と共有する。用語集検査の [check-glossary-sync.py](../../../scripts/check-glossary-sync.py) はバックエンドのテストからも参照する。
+このスキル専用の生成・検査コードとテストは [scripts/](scripts/) にある。E2E注記検査では共通の [mask-code.mts](../../../scripts/mask-code.mts) を使う。用語集検査の [check-glossary-sync.py](../../../scripts/check-glossary-sync.py) はバックエンドのテストからも参照する。

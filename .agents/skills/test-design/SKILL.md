@@ -63,7 +63,3 @@ it("エラーを表示してもチェック状態とフォーカスを保つ", a
   expect(updatedCheckbox).toHaveAccessibleDescription("選択を確認してください。");
 });
 ```
-
-## AC とテストの対応
-
-[AC 対応の検査規約](../../rules/ac-coverage.md)を参照する。

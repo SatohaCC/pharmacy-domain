@@ -4,8 +4,6 @@
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [check-ac-coverage.mts](../../../../scripts/check-ac-coverage.mts) | `pnpm check:ac-coverage / node scripts/check-ac-coverage.mts ci` | 手動、CI | [参照](verification.md#検査器の失敗時に確認する箇所) |
-| [check-ac-coverage.test.mts](../../../../scripts/check-ac-coverage.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [check-backend-dead-code.py](../../../../scripts/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動 | [参照](verification.md) |
 | [check-dependencies.mts](../../../../scripts/check-dependencies.mts) | `pnpm check:deps` | CI、手動 | [参照](verification.md) |
 | [check-dependencies.test.mts](../../../../scripts/check-dependencies.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
@@ -27,12 +25,10 @@
 | [generate-api-types.mts](../../../../scripts/generate-api-types.mts) | `pnpm gen:api-types / pnpm check:api-types` | CI、手動 | [参照](verification.md) |
 | [generate-api-types.test.mts](../../../../scripts/generate-api-types.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [git-hooks.test.mts](../../../../scripts/git-hooks.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
-| [implementation-review.mts](../../../../scripts/implementation-review.mts) | `node scripts/implementation-review.mts ci` | CI、手動のレビュー記録 | [参照](project-context.md) |
-| [implementation-review.test.mts](../../../../scripts/implementation-review.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
 | [install-git-hooks.mts](../../../../scripts/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](verification.md) |
 | [lint-review-hook.mts](../../../../scripts/lint-review-hook.mts) | `node scripts/lint-review-hook.mts` | エージェントフック、手動 | [参照](lint-review-gate.md) |
 | [lint-review-hook.test.mts](../../../../scripts/lint-review-hook.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
-| [mask-code.mts](../../../../scripts/mask-code.mts) | `pnpm check:docs / pnpm check:ac-coverage` | 検査器から import | [参照](verification.md) |
+| [mask-code.mts](../../../../scripts/mask-code.mts) | `pnpm check:docs` | 検査器から import | [参照](verification.md) |
 | [run-backend-mutation.py](../../../../scripts/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](verification.md) |
 | [run-dev-backend.mts](../../../../scripts/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](verification.md) |
 | [run-dev-backend.test.mts](../../../../scripts/run-dev-backend.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](verification.md) |
