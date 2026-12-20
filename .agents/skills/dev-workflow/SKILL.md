@@ -66,6 +66,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
    - 実装着手前は「入口ゲート」に従い、`ready` 判定結果（分割時は親子 Issue の URL・対象範囲・受入条件・ケース案を含む）を提示してユーザーの着手承認を得る。既存の `ready` 状態の Issue / サブ Issue を指定した着手依頼は当該 Issue の着手承認とし、未精査（`refining` 等）の場合は精査後に `ready` 判定結果を提示して承認を得る。
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
+   - ワークツリー（`git worktree` や別チェックアウト）は使わず、メインの作業ディレクトリで既定ブランチ（`main`）等から作業ブランチを切って進める（未マージの先行 PR に依存する場合は先行ブランチから切る）。
    - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は `.github/ISSUE_TEMPLATE/work_item.yml` を正本として番号参照する）。`feature_request.yml`（要望段階）から実装へ進む場合は、実装単位の `work_item.yml` へ変換・起票して `refining` ラベルを付与し、精査して `ready` にしてから着手する。
    - 実装前に [AGENTS.md](../../../AGENTS.md) および下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
    - **上位／下位モデル分担（フェーズ分離運用）**:
