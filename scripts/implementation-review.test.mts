@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { reviewSection, topics, validateReview } from "./implementation-review.mts";
+import { reviewSection, tokenStream, topics, validateReview } from "./implementation-review.mts";
 
 const claim = "scripts/probe.mts:1 | 欠落した記録を許可する | scripts/probe.test.mts | 記録の欠落を拒否";
 const section = topics.map((topic) => `- ${topic}: ${claim}`).join("\n");
@@ -94,4 +94,30 @@ test("AC-02: トークン列が不変なコメント・整形のみと文書の�
 
 test("削除済みファイルの行を引用したときは振り返り欄のエラーを表示する", () => {
   assert.throws(() => validateReview(section, paths, () => undefined, false), /差分内のファイル・行/);
+});
+
+test("式本体のテストを振り返りの対応宣言として認める", () => {
+  const expressionTest = (file: string) => file.endsWith(".test.mts")
+    ? 'test("記録の欠落を拒否", () => expect(1).toBe(1));'
+    : read(file);
+  assert.doesNotThrow(() => validateReview(section, paths, expressionTest, false));
+});
+
+test("整形免除ではPython・YAMLの字下げとPython床除算の変更を検出する", () => {
+  assert.notEqual(
+    tokenStream("if allowed:\nnotify()\n", "scripts/probe.py"),
+    tokenStream("if allowed:\n    notify()\n", "scripts/probe.py"),
+  );
+  assert.notEqual(
+    tokenStream("jobs:\ncheck:\n  run: pnpm check\n", "workflow.yml"),
+    tokenStream("jobs:\n  check:\n  run: pnpm check\n", "workflow.yml"),
+  );
+  assert.notEqual(
+    tokenStream("count = total // 2\n", "scripts/probe.py"),
+    tokenStream("count = total // 3\n", "scripts/probe.py"),
+  );
+  assert.equal(
+    tokenStream("if allowed:\n    notify()\n", "scripts/probe.py"),
+    tokenStream("if allowed:\n  notify()\n", "scripts/probe.py"),
+  );
 });

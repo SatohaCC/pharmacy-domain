@@ -372,6 +372,47 @@ def test_ac01_frontend_weak_audit_assertions_are_detected(tmp_path: Path) -> Non
     ]
 
 
+def test_frontend_scanner_ignores_comments_and_strings_and_honors_slash_suppression() -> None:
+    checker = _load_checker_module()
+    source = (
+        "// expect(auditLogs.length).toBeGreaterThan(0);\n"
+        'const fixture = "expect(auditLogs.length).toBeGreaterThan(0);";\n'
+        "const auditLogs = getAuditLogs();\n"
+        "expect(auditLogs.length).toBeGreaterThan(0);\n"
+        "// allow-weak-audit-count: 件数より監査内容を検証\n"
+        "expect(auditLogs.length).toBeGreaterThan(0);\n"
+    )
+    problems = checker.scan_frontend_test_assertions("frontend/src/audit.test.ts", source)
+    assert [(problem.line, problem.kind) for problem in problems] == [(4, "audit-count-gte")]
+
+
+def test_frontend_scanner_checks_template_interpolations_but_ignores_template_text() -> None:
+    checker = _load_checker_module()
+    source = (
+        "expect(`auditLogs.length > 0`).toBeTruthy();\n"
+        "expect(`\u0024{auditLogs.length > 0}`).toBeTruthy();\n"
+        "expect(`\u0024{format({ count: auditLogs.length })}`).toBeTruthy();\n"
+        "expect(`\\\u0024{auditLogs.length > 0}`).toBeTruthy();\n"
+    )
+    problems = checker.scan_frontend_test_assertions("frontend/src/audit.test.ts", source)
+    assert [(problem.line, problem.kind) for problem in problems] == [
+        (2, "audit-count-gte"),
+        (3, "audit-count-gte"),
+    ]
+
+
+def test_python_alias_cycles_do_not_abort_assertion_scanning() -> None:
+    checker = _load_checker_module()
+    source = """
+def test_alias_cycle() -> None:
+    a = True
+    b = a
+    a = b
+    assert a
+"""
+    assert checker.scan_python_test_assertions("backend/tests/test_sample.py", source) == []
+
+
 def test_ac02_exact_counts_and_reassignment_still_pass() -> None:
     """厳密件数・0件確認・再代入後の通常変数は誤検知しないこと。"""
     checker = _load_checker_module()

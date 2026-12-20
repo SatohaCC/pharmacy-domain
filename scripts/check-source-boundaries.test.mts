@@ -51,13 +51,44 @@ test("直接・名前付きの StyleX 定義とトークンの非相対参照を
     'const b = css["create"]({});',
     'const c = defineStyles({});',
     'function local(css: { create(): void }) { css.create(); }',
+    'const { create: extractedCreate } = css;',
+    'const styleFactory = extractedCreate;',
+    'const d = styleFactory({});',
   ].join("\n");
 
   const issues = checkSourceFile(sourceRoot, file, code);
 
-  assert.deepEqual(issues.map(({ line }) => line), [3, 4, 5, 6]);
+  assert.deepEqual(issues.map(({ line }) => line), [3, 4, 5, 6, 10]);
   assert.match(issues[0]?.message ?? "", /相対パス/);
   assert.ok(issues.slice(1).every(({ message }) => message.includes("*.styles.ts")));
+});
+
+test("式を含む動的importテンプレートも禁止レイヤーを検査する", () => {
+  const file = path.join(sourceRoot, "shared/ui/button/Button.tsx");
+  const code =
+    "export const load = (name: string) => import(" +
+    String.fromCharCode(96) +
+    "@/features/" +
+    String.fromCharCode(36) +
+    "{name}/tasksApi" +
+    String.fromCharCode(96) +
+    ");";
+  const issues = checkSourceFile(sourceRoot, file, code);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0]?.message ?? "", /依存方向/);
+});
+
+test("可変import先は静的解決せず、禁止パスの部分セグメントも検出する", () => {
+  const file = path.join(sourceRoot, "features/staff/Panel.tsx");
+  const code = [
+    'let mutablePath = "@/shared/ui/internal/Panel";',
+    'mutablePath = "@/features/staff/Panel";',
+    "const loadMutable = () => import(mutablePath);",
+    'const loadPrefix = (name: string) => import("@/shared/ui/inte" + name);',
+  ].join("\n");
+  const issues = checkSourceFile(sourceRoot, file, code);
+  assert.equal(issues.length, 2);
+  assert.ok(issues.every(({ message }) => message.includes("依存方向")));
 });
 
 test("正規のスタイルファイルと検証用スタイルを許可する", () => {

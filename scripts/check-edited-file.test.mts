@@ -102,3 +102,14 @@ test("AC-02: 対象外ツール実行は従来どおり成功する", () => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /対象外|対象なし/);
 });
+
+test("AC-03: ツール名や編集対象を特定できないペイロードは失敗する", () => {
+  for (const payload of [
+    { cwd: root },
+    { cwd: root, toolCall: { name: "edit_file", args: {} } },
+  ]) {
+    const result = runEditedFileHook(payload);
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stdout, /失敗/);
+  }
+});

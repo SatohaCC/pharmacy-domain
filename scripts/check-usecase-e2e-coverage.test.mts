@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkUsecaseE2eCoverage, isTargetSpecFile } from "./check-usecase-e2e-coverage.mts";
+import { checkUsecaseE2eCoverage, isTargetSpecFile, parseSpecTestRefs } from "./check-usecase-e2e-coverage.mts";
 
 const DOC_A =
   "docs/pharmacy/01-organization/use-cases/02-store/fixture-a.md";
@@ -100,6 +100,65 @@ test("TC-02: スキップされたテストの参照は数えない", () => {
       specWithRefs("検証ケースA", [DOC_A], `test.skip("検証ケースA", async ({ page }) => { await page.goto("/"); });`),
     );
     const errors = checkUsecaseE2eCoverage({ root });
+    assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
+  });
+});
+
+test("TC-02: 空のE2Eテストの参照は数えない", () => {
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "frontend/e2e/example.spec.ts",
+      specWithRefs("検証ケースA", [DOC_A], `test("検証ケースA", async () => {});`),
+    );
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
+    assert.ok(errors.some((e) => e.includes("参照はありますが実行対象外です")));
+  });
+});
+
+test("TC-02: 式本体のE2Eテストを数え、宣言外の関数本体は数えない", () => {
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "frontend/e2e/example.spec.ts",
+      specWithRefs("検証ケースA", [DOC_A], `test("検証ケースA", () => expect(true).toBe(true));`),
+    );
+    assert.deepEqual(checkUsecaseE2eCoverage({ root }), []);
+  });
+
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "frontend/e2e/example.spec.ts",
+      specWithRefs(
+        "検証ケースA",
+        [DOC_A],
+        `test("検証ケースA", callback);\nconst later = () => { expect(true).toBe(true); };`,
+      ),
+    );
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.ok(errors.some((error) => error.includes(DOC_A) && error.includes("対応するE2Eがありません")));
+  });
+});
+
+test("正規表現のtest呼び出しはE2E宣言として数えない", () => {
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    const body = [
+      `/**`,
+      ` * 対応ユースケース:`,
+      ` * - ${DOC_A}`,
+      ` */`,
+      `const matched = /example/.test("example");`,
+      "",
+    ].join("\n");
+    writeFixture(root, "frontend/e2e/example.spec.ts", body);
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.ok(errors.some((e) => e.includes("テストに結びつかない")));
     assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
   });
 });

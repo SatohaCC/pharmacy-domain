@@ -30,6 +30,24 @@ function isRelative(specifier: string): boolean {
   return specifier.startsWith("./") || specifier.startsWith("../");
 }
 
+function immutableInitializer(
+  name: string,
+  scope: NodePath<types.Node>["scope"],
+): types.Expression | null | undefined {
+  const binding = scope.getBinding(name);
+  const declaration = binding?.path.parentPath;
+  if (
+    binding?.kind !== "const" ||
+    !binding.constant ||
+    !binding.path.isVariableDeclarator() ||
+    declaration?.node.type !== "VariableDeclaration" ||
+    declaration.node.kind !== "const"
+  ) {
+    return undefined;
+  }
+  return binding.path.node.init;
+}
+
 function isModuleReference(reference: NodePath<ModuleLiteral>): boolean {
   switch (reference.parent.type) {
     case "ImportDeclaration":
@@ -74,8 +92,7 @@ function staticStringValue(
     return left !== undefined && right !== undefined ? left + right : undefined;
   }
   if (node.type === "Identifier") {
-    const binding = scope.getBinding(node.name);
-    const init = binding?.path.isVariableDeclarator() ? binding.path.node.init : undefined;
+    const init = immutableInitializer(node.name, scope);
     return init ? staticStringValue(init, scope, depth + 1) : undefined;
   }
   return undefined;
@@ -102,8 +119,7 @@ function staticStringPrefix(
     return staticStringPrefix(node.left, scope, depth + 1);
   }
   if (node.type === "Identifier") {
-    const binding = scope.getBinding(node.name);
-    const init = binding?.path.isVariableDeclarator() ? binding.path.node.init : undefined;
+    const init = immutableInitializer(node.name, scope);
     return init ? staticStringPrefix(init, scope, depth + 1) : undefined;
   }
   return undefined;
@@ -403,7 +419,8 @@ export function checkSourceFile(sourceRoot: string, file: string, source: string
     const couldReachForbidden = forbidden.some(
       (directory) =>
         isUnder(targetPrefix, directory) ||
-        directory.startsWith(`${targetPrefix.replace(/\/$/, "")}/`),
+        directory.startsWith(`${targetPrefix.replace(/\/$/, "")}/`) ||
+        directory.startsWith(targetPrefix),
     );
     if (couldReachForbidden) {
       issues.push({

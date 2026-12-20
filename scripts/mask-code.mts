@@ -123,37 +123,83 @@ export function callbackBodyRange(
   masked: string,
   fromIndex: number,
 ): { start: number; end: number } | undefined {
-  const rest = masked.slice(fromIndex);
-  const arrow = rest.search(/=>/);
-  const fn = rest.search(/\bfunction\b/);
-  let searchFrom: number;
-  if (arrow >= 0 && (fn < 0 || arrow < fn)) {
-    searchFrom = fromIndex + arrow + 2;
-  } else if (fn >= 0) {
-    const paren = masked.indexOf("(", fromIndex + fn);
-    if (paren < 0) return undefined;
-    const closeParen = matchingDelimiter(masked, paren, "(", ")");
-    if (closeParen < 0) return undefined;
-    searchFrom = closeParen + 1;
-  } else {
-    return undefined;
+  const callOpen = fromIndex - 1;
+  const callEnd = masked[callOpen] === "("
+    ? matchingDelimiter(masked, callOpen, "(", ")")
+    : -1;
+  if (callEnd < 0) return undefined;
+
+  // テスト宣言の直後にある無関係な関数本体を拾わないよう、引数を分割し、
+  // コールバックを受け取る第2または第3引数だけを調べる。
+  const arguments_: { start: number; end: number }[] = [];
+  const nesting: string[] = [];
+  let start = fromIndex;
+  for (let i = fromIndex; i < callEnd; i += 1) {
+    const ch = masked[i];
+    if (ch === "(" || ch === "[" || ch === "{") nesting.push(ch);
+    else if (ch === ")" || ch === "]" || ch === "}") nesting.pop();
+    else if (ch === "," && nesting.length === 0) {
+      arguments_.push({ start, end: i });
+      start = i + 1;
+    }
   }
-  const openBrace = masked.indexOf("{", searchFrom);
-  if (openBrace < 0) return undefined;
-  // コールバックでない後続コードのブロックを拾わないよう、開き括弧までに
-  // 文の区切りや別の宣言が現れたら本体なしとみなす。
-  if (/[;\n]\s*(?:test|it|describe|function|const|let|var|export)\b/.test(masked.slice(searchFrom, openBrace))) {
-    return undefined;
+  arguments_.push({ start, end: callEnd });
+
+  for (const argument of arguments_.slice(1, 3)) {
+    const segment = masked.slice(argument.start, argument.end);
+    const arrow = segment.search(/=>/);
+    const fn = segment.search(/\bfunction\b/);
+    if (arrow >= 0 && (fn < 0 || arrow < fn)) {
+      const arrowIndex = argument.start + arrow;
+      let bodyStart = arrowIndex + 2;
+      while (/\s/.test(masked[bodyStart] ?? "")) bodyStart += 1;
+      if (masked[bodyStart] === "{") {
+        const close = matchingDelimiter(masked, bodyStart, "{", "}");
+        return close >= 0 && close < argument.end ? { start: bodyStart, end: close } : undefined;
+      }
+      let parens = 0;
+      let brackets = 0;
+      let braces = 0;
+      let bodyEnd = argument.end;
+      for (let i = bodyStart; i < argument.end; i += 1) {
+        const ch = masked[i];
+        if (ch === "(") parens += 1;
+        else if (ch === "[") brackets += 1;
+        else if (ch === "{") braces += 1;
+        else if (ch === ")") {
+          if (parens === 0) { bodyEnd = i; break; }
+          parens -= 1;
+        } else if (ch === "]") brackets -= 1;
+        else if (ch === "}") braces -= 1;
+        else if (ch === "," && parens === 0 && brackets === 0 && braces === 0) {
+          bodyEnd = i;
+          break;
+        }
+      }
+      return bodyEnd > bodyStart ? { start: bodyStart, end: bodyEnd } : undefined;
+    }
+    if (fn >= 0) {
+      const functionIndex = argument.start + fn;
+      const paren = masked.indexOf("(", functionIndex);
+      if (paren < 0 || paren >= argument.end) continue;
+      const closeParen = matchingDelimiter(masked, paren, "(", ")");
+      if (closeParen < 0 || closeParen >= argument.end) continue;
+      let openBrace = closeParen + 1;
+      while (/\s/.test(masked[openBrace] ?? "")) openBrace += 1;
+      if (masked[openBrace] !== "{") continue;
+      const close = matchingDelimiter(masked, openBrace, "{", "}");
+      return close >= 0 && close < argument.end ? { start: openBrace, end: close } : undefined;
+    }
   }
-  const closeBrace = matchingDelimiter(masked, openBrace, "{", "}");
-  if (closeBrace < 0) return undefined;
-  return { start: openBrace, end: closeBrace };
+  return undefined;
 }
 
 /** 本体に実行される文があるか（空・コメントのみ・セミコロンのみは false）。 */
 export function hasExecutableBody(masked: string, range: { start: number; end: number } | undefined): boolean {
   if (!range) return false;
-  return masked.slice(range.start + 1, range.end).replace(/[\s;]/g, "") !== "";
+  const isBlock = masked[range.start] === "{" && masked[range.end] === "}";
+  const body = isBlock ? masked.slice(range.start + 1, range.end) : masked.slice(range.start, range.end);
+  return body.replace(/[\s;]/g, "") !== "";
 }
 
 export interface BlockComment {

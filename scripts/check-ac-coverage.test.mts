@@ -347,10 +347,13 @@ test("AC-01: 範囲なし・1文字の全体免除と空・skip・ネスト内�
     'test("AC-01: 空", () => {});\ntest("AC-02: 空", () => { /* TODO */ });',
     'test.skip("AC-01: skip", () => { expect(1).toBe(1); });\nit.todo("AC-02: todo");',
     'test.only("AC-01: only", () => { expect(1).toBe(1); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
+    'test("AC-01: runtime skip", () => { test.skip(true, "not now"); expect(1).toBe(1); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
     'describe.skip("suite", () => { test("AC-01: 内側", () => { expect(1).toBe(1); }); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
     'function helper() { test("AC-01: ネスト", () => { expect(1).toBe(1); }); }\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
     "def test_ac01_empty():\n    pass\ndef test_ac02_body():\n    assert True",
     "import pytest\n@pytest.mark.skip(reason='x')\ndef test_ac01_skipped():\n    assert True\ndef test_ac02_body():\n    assert True",
+    'import pytest\ndef test_ac01_runtime_skip():\n    pytest.skip("not run")\ndef test_ac02_body():\n    assert True',
+    'import pytest\n@pytest.mark.skip\nclass TestSkipped:\n    def test_ac01_method(self):\n        assert True\ndef test_ac02_body():\n    assert True',
     "def helper():\n    def test_ac01_nested():\n        assert True\ndef test_ac02_body():\n    assert True",
   ]) {
     const result = validateCoverage(issues, [source], "");
@@ -367,4 +370,21 @@ test("AC-02: 範囲明記の免除と本体のあるテスト・describe内テ�
   assert.deepEqual(validateCoverage(issues, [
     "class TestGrouped:\n    def test_ac01_method(self):\n        assert True\ndef test_ac02_body():\n    assert True",
   ], ""), []);
+});
+
+test("AC-03: 式本体のテストを数え、宣言外の関数本体を借りない", () => {
+  assert.deepEqual(validateCoverage(issues, [
+    '// AC coverage: AC-01\nit("expression", () => expect(1).toBe(1));',
+    'test("AC-02: no callback", callback);\nconst later = () => { expect(1).toBe(1); };',
+  ], ""), ["#582 AC-02: 対応テストがありません"]);
+});
+
+test("AC-03: Python docstring内の偽宣言と複数行skipデコレータを数えない", () => {
+  for (const source of [
+    '"""\ndef test_ac01_fake():\n    assert True\n"""\ndef test_ac02_real():\n    assert True',
+    'import pytest\n@pytest.mark.skipif(\n    True,\n    reason="platform unavailable",\n)\ndef test_ac01_skipped():\n    assert True\ndef test_ac02_real():\n    assert True',
+  ]) {
+    const result = validateCoverage(issues, [source], "");
+    assert.ok(result.some((error) => error.includes("AC-01")), source);
+  }
 });

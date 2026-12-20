@@ -54,6 +54,7 @@ LEGACY_MULTI_ANY_LIMITS: Mapping[str, int] = {
 }
 
 AUDIT_GTE_SUPPRESS = re.compile(r"#\s*allow-weak-audit-count\s*:\s*\S")
+FRONTEND_AUDIT_GTE_SUPPRESS = re.compile(r"//\s*allow-weak-audit-count\s*:\s*\S")
 MULTI_ANY_SUPPRESS = re.compile(r"#\s*allow-multi-any\s*:\s*\S")
 
 _NON_CODE_TOKEN_TYPES = frozenset(
@@ -126,12 +127,14 @@ def _has_suppression(comments: Sequence[str], pattern: re.Pattern[str]) -> bool:
 Env = Mapping[str, ast.expr]
 
 
-def _resolve_name(expr: ast.expr, env: Env, depth: int = 0) -> ast.expr:
+def _resolve_name(
+    expr: ast.expr, env: Env, depth: int = 0, seen: frozenset[str] = frozenset()
+) -> ast.expr:
     """変数経由の迂回を塞ぐため、単純代入された名前を代入式へ解決する（#628）。"""
     if depth > 8:
         return expr
-    if isinstance(expr, ast.Name) and expr.id in env:
-        return _resolve_name(env[expr.id], env, depth + 1)
+    if isinstance(expr, ast.Name) and expr.id in env and expr.id not in seen:
+        return _resolve_name(env[expr.id], env, depth + 1, seen | {expr.id})
     return expr
 
 
@@ -346,7 +349,11 @@ def _is_bool_constant(expr: ast.expr, expected: bool) -> bool:
     return isinstance(expr, ast.Constant) and expr.value is expected
 
 
-def _collect_positive_any_iterables(expr: ast.expr, env: Env | None = None) -> list[str]:
+def _collect_positive_any_iterables(
+    expr: ast.expr,
+    env: Env | None = None,
+    seen: frozenset[str] = frozenset(),
+) -> list[str]:
     """assert 条件式から否定（`not`）されていない `any(...)` の反復対象式をすべて抽出する。
 
     `BoolOp`、二重否定（`not not`）、`bool()` ラップ、`== True` / `is True` / `!= False` 等の
@@ -354,12 +361,12 @@ def _collect_positive_any_iterables(expr: ast.expr, env: Env | None = None) -> l
     """
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
         if isinstance(expr.operand, ast.UnaryOp) and isinstance(expr.operand.op, ast.Not):
-            return _collect_positive_any_iterables(expr.operand.operand, env)
+            return _collect_positive_any_iterables(expr.operand.operand, env, seen)
         return []
     if isinstance(expr, ast.BoolOp):
         result: list[str] = []
         for value in expr.values:
-            result.extend(_collect_positive_any_iterables(value, env))
+            result.extend(_collect_positive_any_iterables(value, env, seen))
         return result
     if isinstance(expr, ast.Compare) and len(expr.ops) == 1 and len(expr.comparators) == 1:
         op = expr.ops[0]
@@ -367,9 +374,9 @@ def _collect_positive_any_iterables(expr: ast.expr, env: Env | None = None) -> l
         rhs = expr.comparators[0]
         if isinstance(op, (ast.Eq, ast.Is)):
             if _is_bool_constant(rhs, True):
-                return _collect_positive_any_iterables(lhs, env)
+                return _collect_positive_any_iterables(lhs, env, seen)
             if _is_bool_constant(lhs, True):
-                return _collect_positive_any_iterables(rhs, env)
+                return _collect_positive_any_iterables(rhs, env, seen)
         elif isinstance(op, (ast.NotEq, ast.IsNot)):
             if _is_bool_constant(rhs, False):
                 return _collect_positive_any_iterables(lhs, env)
@@ -383,11 +390,11 @@ def _collect_positive_any_iterables(expr: ast.expr, env: Env | None = None) -> l
             and len(expr.args) == 1
             and not expr.keywords
         ):
-            return _collect_positive_any_iterables(expr.args[0], env)
+            return _collect_positive_any_iterables(expr.args[0], env, seen)
         iterable = _extract_any_iterable_from_call(expr)
         return [iterable] if iterable is not None else []
-    if isinstance(expr, ast.Name) and env and expr.id in env:
-        return _collect_positive_any_iterables(env[expr.id], env)
+    if isinstance(expr, ast.Name) and env and expr.id in env and expr.id not in seen:
+        return _collect_positive_any_iterables(env[expr.id], env, seen | {expr.id})
     return []
 
 
@@ -568,6 +575,119 @@ def _balanced_argument(source: str, open_index: int) -> tuple[str, int] | None:
     return None
 
 
+def _mask_frontend_source(source: str) -> tuple[str, dict[int, list[str]]]:
+    """コメントと文字列を空白化し、行コメントを行番号ごとに返す。"""
+    out = list(source)
+    comments: dict[int, list[str]] = {}
+    line = 1
+    index = 0
+    frames: list[dict[str, int | str | bool]] = [
+        {"kind": "code", "interpolation": False, "brace_depth": 0}
+    ]
+
+    def blank(position: int) -> None:
+        if out[position] != "\n":
+            out[position] = " "
+
+    while index < len(source):
+        ch = source[index]
+        next_ch = source[index + 1] if index + 1 < len(source) else ""
+        frame = frames[-1]
+        if frame["kind"] == "template":
+            if ch == "\\":
+                blank(index)
+                index += 1
+                if index < len(source):
+                    if source[index] == "\n":
+                        line += 1
+                    blank(index)
+                    index += 1
+                continue
+            if ch == "`":
+                blank(index)
+                frames.pop()
+                index += 1
+                continue
+            if ch == "$" and next_ch == "{":
+                blank(index)
+                blank(index + 1)
+                frames.append({"kind": "code", "interpolation": True, "brace_depth": 0})
+                index += 2
+                continue
+            if ch == "\n":
+                line += 1
+            blank(index)
+            index += 1
+            continue
+
+        if ch == "`":
+            blank(index)
+            frames.append({"kind": "template"})
+            index += 1
+            continue
+        if ch in "'\"`":
+            quote = ch
+            blank(index)
+            index += 1
+            while index < len(source):
+                current = source[index]
+                if current == "\\":
+                    blank(index)
+                    index += 1
+                    if index < len(source):
+                        blank(index)
+                        if source[index] == "\n":
+                            line += 1
+                        index += 1
+                    continue
+                if current == quote:
+                    blank(index)
+                    index += 1
+                    break
+                if current == "\n":
+                    line += 1
+                blank(index)
+                index += 1
+            continue
+        if ch == "/" and next_ch == "/":
+            start = index
+            start_line = line
+            while index < len(source) and source[index] != "\n":
+                blank(index)
+                index += 1
+            comments.setdefault(start_line, []).append(source[start:index])
+            continue
+        if ch == "/" and next_ch == "*":
+            start_line = line
+            start = index
+            while index < len(source):
+                if source[index] == "\n":
+                    line += 1
+                if source[index] == "*" and index + 1 < len(source) and source[index + 1] == "/":
+                    blank(index)
+                    blank(index + 1)
+                    index += 2
+                    break
+                blank(index)
+                index += 1
+            comment = source[start:index]
+            for offset, comment_line in enumerate(comment.splitlines() or [comment]):
+                comments.setdefault(start_line + offset, []).append(comment_line)
+            continue
+        if frame["interpolation"] and ch == "{":
+            frame["brace_depth"] = int(frame["brace_depth"]) + 1
+        elif frame["interpolation"] and ch == "}":
+            if int(frame["brace_depth"]) == 0:
+                frames.pop()
+                index += 1
+                continue
+            frame["brace_depth"] = int(frame["brace_depth"]) - 1
+        if ch == "\n":
+            line += 1
+        index += 1
+    return "".join(out), comments
+
+
 def scan_frontend_test_assertions(rel_posix: str, source: str) -> list[AssertionProblem]:
     """frontend テストの弱い監査件数断定を検出する（#628）。
 
@@ -575,12 +695,12 @@ def scan_frontend_test_assertions(rel_posix: str, source: str) -> list[Assertion
     `.not.toBe(0)`、`.toBeTruthy()` を対象とする。
     """
     problems: list[AssertionProblem] = []
-    lines = source.splitlines()
+    masked, comments = _mask_frontend_source(source)
     audit_count_vars: set[str] = set()
     audit_collection_vars: set[str] = set()
     assign_re = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+);")
-    for match in assign_re.finditer(source):
-        name, rhs = match.group(1), match.group(2)
+    for match in assign_re.finditer(masked):
+        name, rhs = match.group(1), masked[match.start(2) : match.end(2)]
         if _AUDIT_WORD_RE.search(rhs) and _COUNT_WORD_RE.search(rhs):
             audit_count_vars.add(name)
         elif _AUDIT_WORD_RE.search(rhs):
@@ -595,12 +715,12 @@ def scan_frontend_test_assertions(rel_posix: str, source: str) -> list[Assertion
             return True
         return bool(_AUDIT_WORD_RE.search(arg) and _COUNT_WORD_RE.search(arg))
 
-    for match in re.finditer(r"\bexpect\s*\(", source):
-        parsed = _balanced_argument(source, match.end() - 1)
+    for match in re.finditer(r"\bexpect\s*\(", masked):
+        parsed = _balanced_argument(masked, match.end() - 1)
         if parsed is None:
             continue
-        arg, close_index = parsed
-        rest = source[close_index + 1 :]
+        masked_arg, close_index = parsed
+        rest = masked[close_index + 1 :]
         matcher = re.match(
             r"\s*\.(not\s*\.\s*)?(toBeGreaterThanOrEqual|toBeGreaterThan|toBeTruthy|toBe|toEqual)\s*\(([^)]*)\)",
             rest,
@@ -615,11 +735,11 @@ def scan_frontend_test_assertions(rel_posix: str, source: str) -> list[Assertion
             or (negated and name in {"toBe", "toEqual"} and matcher_arg == "0")
             or (not negated and name in {"toBe", "toEqual"} and matcher_arg == "true")
         )
-        if not weak or not is_audit_count_arg(arg):
+        if not weak or not is_audit_count_arg(masked_arg):
             continue
-        line = source.count("\n", 0, match.start()) + 1
-        context = lines[line - 2 : line] if line >= 2 else lines[:line]
-        if any(AUDIT_GTE_SUPPRESS.search(text) for text in context):
+        line = masked.count("\n", 0, match.start()) + 1
+        context = [*comments.get(line - 1, []), *comments.get(line, [])]
+        if any(FRONTEND_AUDIT_GTE_SUPPRESS.search(text) for text in context):
             continue
         problems.append(
             AssertionProblem(

@@ -84,7 +84,22 @@ function runMain(): number {
 
   const root = resolveRoot(payload);
   const targetRaw = extractEditedFilePath(payload);
+  const payloadObject = payload && typeof payload === "object"
+    ? payload as Record<string, unknown>
+    : undefined;
+  const toolCall = payloadObject?.toolCall && typeof payloadObject.toolCall === "object"
+    ? payloadObject.toolCall as Record<string, unknown>
+    : undefined;
+  const toolName = typeof toolCall?.name === "string" ? toolCall.name : "";
+  if (!toolName) {
+    console.error("編集直後チェック: 失敗（ツール名を特定できません）");
+    return 1;
+  }
   if (!targetRaw) {
+    if (/(?:edit|write|replace|patch)/i.test(toolName)) {
+      console.error("編集直後チェック: 失敗（編集ツールの対象パスを特定できません）");
+      return 1;
+    }
     console.log("編集直後チェック: 対象外（編集ファイルが特定できませんでした）");
     return 0;
   }

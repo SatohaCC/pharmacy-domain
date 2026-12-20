@@ -30,16 +30,18 @@ export interface ReviewChange {
  */
 export function tokenStream(source: string, path: string): string {
   const hashComments = /\.(?:py|ya?ml|toml|sh|rb)$/.test(path);
+  const indentationMatters = /\.(?:py|ya?ml)$/.test(path);
+  const slashComments = !hashComments;
   let out = "";
   let i = 0;
   while (i < source.length) {
     const ch = source[i]!;
     const next = source[i + 1] ?? "";
-    if (ch === "/" && next === "/") {
+    if (slashComments && ch === "/" && next === "/") {
       while (i < source.length && source[i] !== "\n") i += 1;
       continue;
     }
-    if (ch === "/" && next === "*") {
+    if (slashComments && ch === "/" && next === "*") {
       const end = source.indexOf("*/", i + 2);
       i = end < 0 ? source.length : end + 2;
       continue;
@@ -67,7 +69,21 @@ export function tokenStream(source: string, path: string): string {
     if (!/\s/.test(ch)) out += ch;
     i += 1;
   }
-  return out;
+  if (!indentationMatters) return out;
+
+  // Python と YAML では字下げで構造が変わる。空白幅の変更は同じ階層として
+  // 扱いつつ、行が別のブロックへ移った場合はトークン列を変える。
+  const levels = [0];
+  const indentation: number[] = [];
+  for (const line of source.split(/\r?\n/)) {
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const leading = line.match(/^[ \t]*/)?.[0] ?? "";
+    const width = [...leading].reduce((total, character) => total + (character === "\t" ? 8 - (total % 8) : 1), 0);
+    while (levels.length > 1 && width < levels.at(-1)!) levels.pop();
+    if (width > levels.at(-1)!) levels.push(width);
+    indentation.push(levels.length - 1);
+  }
+  return `${out}\n${indentation.join(",")}`;
 }
 
 export function reviewSection(body: string): string {

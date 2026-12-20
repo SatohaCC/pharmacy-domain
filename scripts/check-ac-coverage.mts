@@ -272,18 +272,29 @@ function jsTestMarkers(source: string): TestMarker[] {
 
 /** Python のテスト宣言を、本体・skip・ネスト位置まで含めて判定する（#628）。 */
 function pythonTestMarkers(source: string): TestMarker[] {
-  if (/^pytestmark\s*=.*\bskip\b/m.test(source)) return [];
+  const code = maskPythonStrings(source);
+  if (/^pytestmark\s*=.*\bskip\b/m.test(code)) return [];
   const lines = source.split("\n");
+  const codeLines = code.split("\n");
   const markers: TestMarker[] = [];
-  const stack: { indent: number; kind: "class" | "def" }[] = [];
+  const stack: { indent: number; kind: "class" | "def"; skipped?: boolean }[] = [];
   let decorators: string[] = [];
+  let pendingDecorator = "";
+  let decoratorDepth = 0;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
-    const trimmed = line.trim();
+    const codeLine = codeLines[i] ?? "";
+    const trimmed = codeLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
     const indent = line.length - line.trimStart().length;
-    if (trimmed.startsWith("@")) {
-      decorators.push(trimmed);
+    if (pendingDecorator || trimmed.startsWith("@")) {
+      pendingDecorator = `${pendingDecorator} ${trimmed}`.trim();
+      decoratorDepth += (trimmed.match(/\(/g)?.length ?? 0) - (trimmed.match(/\)/g)?.length ?? 0);
+      if (decoratorDepth <= 0) {
+        decorators.push(pendingDecorator);
+        pendingDecorator = "";
+        decoratorDepth = 0;
+      }
       continue;
     }
     while (stack.length && indent <= stack.at(-1)!.indent) stack.pop();
@@ -292,19 +303,20 @@ function pythonTestMarkers(source: string): TestMarker[] {
     const anyDef = /^(?:async\s+)?def\s+\w+\s*\(/.test(trimmed);
     if (defMatch) {
       const nestedInDef = stack.some((entry) => entry.kind === "def");
-      const skipped = decorators.some((d) => /\b(?:skip|skipIf|skipUnless|xfail)\b/.test(d));
+      const skipped =
+        decorators.some((d) => /\b(?:skip|skipif|skipunless|xfail)\b/i.test(d)) ||
+        stack.some((entry) => entry.kind === "class" && entry.skipped);
       const bodyLines: string[] = [];
       for (let j = i + 1; j < lines.length; j += 1) {
-        const bodyLine = lines[j]!;
-        if (!bodyLine.trim()) continue;
+        const bodyLine = codeLines[j] ?? "";
+        if (!bodyLine.trim() || bodyLine.trim().startsWith("#")) continue;
         const bodyIndent = bodyLine.length - bodyLine.trimStart().length;
         if (bodyIndent <= indent) break;
         bodyLines.push(bodyLine.trim());
       }
-      const executable = bodyLines.filter(
-        (l) => !/^(?:pass|\.\.\.|#)/.test(l) && !/^["']{3}/.test(l),
-      );
-      if (!nestedInDef && !skipped && executable.length) {
+      const executable = bodyLines.filter((l) => !/^(?:pass|\.\.\.)\s*$/.test(l));
+      const runtimeSkipped = executable.some((line) => /\b(?:pytest\.(?:skip|xfail)|self\.skipTest)\s*\(/.test(line));
+      if (!nestedInDef && !skipped && !runtimeSkipped && executable.length) {
         const previousLine = lines.slice(0, i).reverse().find((l) => l.trim() !== "" && !l.trim().startsWith("@"));
         const annotation = previousLine?.match(/^\s*#\s+AC coverage(?: #(\d+))?:\s*(.*)$/);
         const name = defMatch[1]!.replaceAll("_", " ");
@@ -314,11 +326,57 @@ function pythonTestMarkers(source: string): TestMarker[] {
         }
       }
     }
-    if (classMatch) stack.push({ indent, kind: "class" });
+    if (classMatch) {
+      const skipped = decorators.some((d) => /\b(?:skip|skipif|skipunless|xfail)\b/i.test(d));
+      stack.push({ indent, kind: "class", skipped });
+    }
     else if (anyDef) stack.push({ indent, kind: "def" });
     decorators = [];
   }
   return markers;
+}
+
+/** Python の文字列リテラルを空白化し、docstring内の偽テスト宣言を除外する。 */
+function maskPythonStrings(source: string): string {
+  const out = source.split("");
+  const blank = (index: number): void => {
+    if (out[index] !== "\n") out[index] = " ";
+  };
+  let i = 0;
+  while (i < source.length) {
+    const quote = source[i];
+    if (quote === "#") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (quote !== "'" && quote !== '"') {
+      i += 1;
+      continue;
+    }
+    const triple = source.slice(i, i + 3) === quote.repeat(3);
+    const delimiter = triple ? quote.repeat(3) : quote;
+    for (let n = 0; n < delimiter.length; n += 1) blank(i + n);
+    i += delimiter.length;
+    while (i < source.length) {
+      if (source[i] === "\\") {
+        blank(i);
+        i += 1;
+        if (i < source.length) {
+          blank(i);
+          i += 1;
+        }
+        continue;
+      }
+      if (source.slice(i, i + delimiter.length) === delimiter) {
+        for (let n = 0; n < delimiter.length; n += 1) blank(i + n);
+        i += delimiter.length;
+        break;
+      }
+      blank(i);
+      i += 1;
+    }
+  }
+  return out.join("");
 }
 
 function testMarkers(source: string): TestMarker[] {
