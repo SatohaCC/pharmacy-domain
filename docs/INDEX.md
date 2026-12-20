@@ -14,7 +14,7 @@
 | 移行の完了条件と進捗の確認（準備6） | [進捗文書](okf-migration-progress.md) → 完了条件・領域別の件数・未完了理由 |
 | 公的根拠資料の引用（#601） | [根拠資料の一覧](reference/manifest.yaml) → 登録名・版・ハッシュ・入手先 |
 | 組織・基盤のモデル変更（法人・店舗・スタッフ・認証・テナント・施設基準） | [組織・基盤の索引](pharmacy/01-organization/index.md) → 対象の DomainModel → [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
-| 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → [組織・基盤の用語集](pharmacy/01-organization/glossary.md) → 対象仕様 |
+| 業務用語・型名の確認や変更 | [共通用語集](pharmacy/glossary.md) → 領域用語集（[組織・基盤](pharmacy/01-organization/glossary.md)・[医薬品・チェック基盤](pharmacy/02-reference/glossary.md)・[患者・受給資格](pharmacy/03-patient-coverage/glossary.md)・[薬歴・服薬ケア](pharmacy/05-pharmaceutical-care/glossary.md)） → 対象仕様 |
 | 全体業務フローの変更 | [全体業務フロー](pharmacy/workflow.md) → 関連領域の README（下表） |
 | 領域横断の用語・履歴ルールの変更 | [用語・履歴と領域間の受け渡し](pharmacy/01-organization/organization-contracts.md) |
 

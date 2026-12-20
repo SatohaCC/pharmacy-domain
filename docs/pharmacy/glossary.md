@@ -7,7 +7,7 @@ tags: [foundation, glossary]
 ---
 # 共通用語集
 
-組織・店舗・認証などで使う共通の型を記載する。業務領域固有の語と型は [組織・基盤の用語集](01-organization/glossary.md) を参照する。
+組織・店舗・認証などで使う共通の型を記載する。業務領域固有の語と型は、[組織・基盤の用語集](01-organization/glossary.md)、[医薬品・チェック基盤の用語集](02-reference/glossary.md)、[患者・受給資格の用語集](03-patient-coverage/glossary.md)、[薬歴・服薬ケアの用語集](05-pharmaceutical-care/glossary.md) を参照する。
 
 ## 分類
 

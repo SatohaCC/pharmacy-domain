@@ -109,5 +109,15 @@
     "title": "調剤報酬点数表に関する事項（別添3）",
     "url": "https://www.mhlw.go.jp/stf/newpage_67729.html",
     "sha256": "274c5a68e577a56677ff9ca1f40cde8a3336e7629fae2bbd6bb06d365446c739"
+  },
+  {
+    "acquired": "2026-12-20",
+    "edition": "2026年10月15日更新",
+    "file": "docs/reference/オンライン資格確認等システムの導入に関するシステムベンダ向け技術解説書.pdf",
+    "issuer": "厚生労働省",
+    "name": "online-eligibility-vendor-guide",
+    "title": "（医療機関・薬局）オンライン資格確認等システムの導入に関するシステムベンダ向け技術解説書",
+    "url": "https://www.mhlw.go.jp/stf/index_00093.html",
+    "sha256": "b7bdcdb9db14d8bb5331f54376d14f5475e1af13b73dba6533b10967c285659a"
   }
 ]

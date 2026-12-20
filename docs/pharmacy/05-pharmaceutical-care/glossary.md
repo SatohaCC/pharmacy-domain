@@ -1,0 +1,88 @@
+---
+type: Glossary
+title: 薬歴・服薬ケアの用語集
+description: 薬歴・服薬指導・フォローアップ・品質の業務用語とドメイン型を対応付ける。
+status: stable
+tags: [05-pharmaceutical-care, glossary]
+sources:
+  - resource: /glossary.md
+---
+# 薬歴・服薬ケアの用語集
+
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パスで、未実装の型は分類 **Planned**・モジュール `-` とし、実装と同じ PR で実際の分類へ昇格する。患者と受給資格の用語は [患者・受給資格の用語集](../03-patient-coverage/glossary.md)、医薬品・チェック基盤の用語は [医薬品・チェック基盤の用語集](../02-reference/glossary.md) を参照する。
+
+## 薬歴（実装済み型）
+
+[薬歴記載の仕様](medication-history.md)・[テナント・アクセス管理の仕様](../01-organization/tenant-access.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 薬歴患者ID | `CarePatientId` | Identifier | `medication_history/model.py` | 薬歴の対象患者を法人内で参照するための ID。 | 患者ID（`PatientId`、[患者・受給資格の用語集](../03-patient-coverage/glossary.md)）と同一の内部患者IDとする（決定1）。レセコン共通患者番号とは別番号 |
+| 薬歴イベントID | `CareEventId` | Identifier | `medication_history/model.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
+| NSIPS変更方針 | `NsipsChangePolicy` | VO | `medication_history/model.py` | 完了後の NSIPS 変更時に未完了へ戻すか完了を維持するかの方針。 | — |
+| 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
+| 記載チェック項目 | `CheckItem` | Primitive | `medication_history/model.py` | イベント種別ごとの記載チェック項目名。 | — |
+| イベント種別名 | `EventTypeName` | Primitive | `medication_history/model.py` | 法人独自イベント種別の表示名。 | — |
+| 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |
+| 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
+| 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
+| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書き。アレルギーと副作用反応を保持する。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来はフリーテキスト枠のみへ移行するが、モデル更新までは現行の2項目（アレルギー・副作用反応）が正本 |
+| 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
+| 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |
+| 追記・訂正ID | `MedicationRevisionId` | Identifier | `medication_history/identifiers.py` | 確定済み薬歴への追記・訂正履歴を一意に識別する ID。 | — |
+| イベント関連ID | `CareEventLinkId` | Identifier | `medication_history/identifiers.py` | イベント間関連を一意に識別する ID。 | — |
+| フォローアップ記録ID | `FollowUpRecordId` | Identifier | `medication_history/identifiers.py` | フォローアップ実施記録を一意に識別する ID。 | — |
+| 追記・訂正種別 | `RevisionKind` | VO | `medication_history/revisions.py` | 確定済み薬歴への追記・訂正の別（追記・訂正）。 | — |
+| 追記・訂正理由 | `RevisionReason` | Primitive | `medication_history/revisions.py` | 追記・訂正を行う理由。訂正の経緯追跡のため必須とする。 | — |
+| NSIPS受信版 | `NsipsReceiptVersion` | Primitive | `medication_history/revisions.py` | 同一受付内での NSIPS 受信順序を表す 1 以上の整数。 | — |
+| 確定済み薬歴の追記・訂正 | `MedicationRevision` | Entity | `medication_history/revisions.py` | 原記載を変更せず追記型履歴として保持する。確定は実施薬剤師本人が行う。 | 確定済み行の物理上書きは禁止 |
+| NSIPS差分確認 | `NsipsDifferenceConfirmation` | VO | `medication_history/revisions.py` | 記載修正が不要な場合の差分確認だけで再完了するための確認記録。 | 記載内容自体は変更しない |
+| イベント関連種別 | `CareEventRelationType` | VO | `medication_history/revisions.py` | イベント間関連の種別（関連・フォローアップ元）。 | — |
+| イベント間関連 | `CareEventLink` | Entity | `medication_history/revisions.py` | 同一テナント・同一患者の範囲で張るイベント間関連。 | 関連で権限は変わらない |
+| フォローアップ引継ぎ | `FollowUpHandover` | Entity | `medication_history/revisions.py` | フォローアップの店舗間引継ぎ。引継ぎ先の実施記録は別イベントとして残す。 | 引継ぎで元薬歴への権限は付与しない |
+
+## 薬歴・服薬ケア（未実装）
+
+[薬歴記載の仕様](medication-history.md)・[イベント・外部連携の仕様](care-event.md)・[服薬指導・交付の仕様](medication-counseling.md)・[フォローアップの仕様](follow-up.md)・[品質・インシデントの仕様](quality.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| SOAP記載 | `SoapNote` | Planned | `-` | S（訴え）・O（客観事実）・A（薬学的分析）・P（指導・次回確認事項）の構造化記載。 | 現行実装は CheckItem→文字列の自由項目。SOAPは法的必須形式ではなく表現として分ける。型名は推測。根拠: medication-history.md |
+| 法定確認事項 | `StatutoryConfirmation` | Planned | `-` | 残薬・副作用／体調変化・併用薬確認・お薬手帳提示・相談要点等の法定確認の記録。 | 「残薬なし」「該当なし」も明記必須。法定確認事項の記録が不変条件になる。型名は推測。根拠: medication-history.md |
+| 残薬状況 | `RemainingMedicationStatus` | Planned | `-` | 確認有無・残薬有無・残薬数・理由・未確認時の次回確認指導。 | 法定確認事項の内訳。型名は推測。根拠: medication-history.md |
+| 継続的留意点の引き継ぎ | `CarryOverPrecaution` | Planned | `-` | 前回薬歴の継続的留意点を次回確認計画として提示し、今回の確認結果（確認済み／継続観察／未確認理由）を今回記録に残す引き継ぎ。 | 次回確認計画として提示され、確認結果が今回記録に残る形とする。仕様に型名既出。根拠: medication-history.md |
+| 加算別構造化算定根拠 | `FeeJustification` | Planned | `-` | 算定する加算コードごとの必須構造化フィールド（特定薬剤管理指導1〜3、吸入、乳幼児、重複防止、麻薬等）。 | 仕様に型名既出。07算定と境界確認が要る。根拠: medication-history.md |
+| 頭書き時点参照 | `ClinicalProfileSnapshot` | Planned | `-` | 指導時点で参照した頭書きフリーテキスト枠の時点参照。後日の更新で当時の判断前提を変えない。 | 頭書きはフリーテキスト枠のみ（決定2）。型名は推測。根拠: medication-history.md |
+| 代行入力 | `-` | Concept | `-` | 事務員等の代行入力と保険薬剤師承認の区別。未承認滞留を監視する。 | 実装は MedicationDraft.on_behalf_of_user_id。根拠: medication-history.md |
+| 記載者・確定者 | `-` | Concept | `-` | 薬歴記載者と確定権限を持つ確定者を分離し、付け替えしない。 | 実装は author_id／confirmed_by。根拠: medication-history.md |
+| 指導場所 | `CounselingLocation` | Planned | `-` | 対面窓口／オンライン／患家訪問／施設訪問の別。 | 独立した用語として追加し、服薬指導の指導形態とは統合しない。型名は推測。根拠: medication-history.md |
+| 不足事項の注意喚起 | `-` | Concept | `-` | イベント種別ごとの記載事項に不足がある場合、確定時に注意を促す。 | 設定版固定は ResolvedCareSettings で既存。根拠: medication-history.md |
+| 処方・調剤・照会参照 | `-` | Concept | `-` | 疑義照会ID・残薬調整IDの単一ソース参照による処方箋・調剤録・薬歴の3者一致。 | 04領域の型が正本。参照概念のみで、照会自体は疑義照会（`PrescriptionInquiry`）と区別する。根拠: medication-history.md |
+| トレーシングレポート | `TracingReport` | Planned | `-` | 処方医・他職種へ提供した服薬情報等提供文書の写し・要点。 | 型名は推測。服薬情報等提供料と連動。根拠: medication-history.md |
+| 過去紙薬歴の保管 | `PaperHistoryArchive` | Planned | `-` | 電子化以前・併用分の紙薬歴の保管場所と最終記入日＋3年（公費5年）廃棄ロック。 | 型名は推測。根拠: medication-history.md |
+| NSIPS受信履歴 | `NsipsReceiptHistory` | Planned | `-` | 受信元・受信日時・受信順序と上書き前のデータを保持し差分比較できる受信履歴。 | 受信版・差分確認は既存。履歴本体が不足。型名は推測。根拠: care-event.md |
+| イベント完了 | `-` | Concept | `-` | 薬歴確定をもってイベント完了とする。NSIPS変更時は方針により未完了へ戻す。 | NsipsChangePolicy は既存。根拠: care-event.md |
+| 服薬指導実施 | `MedicationCounseling` | Planned | `-` | 指導形態・実施薬剤師・実施日時・対象者を持つ指導実施記録。 | 仕様に型名既出。根拠: medication-counseling.md |
+| お薬手帳確認・記載 | `NotebookRecord` | Planned | `-` | 手帳提示有無（紙／電子）・3月以内判定材料・記載有無。 | 仕様に型名既出。根拠: medication-counseling.md |
+| かかりつけ薬剤師同意 | `KakaritsukeAgreement` | Planned | `-` | 同意取得・同意書保管・24時間対応周知・有効／撤回／終了状態。同意種別で他の同意と区別する。 | 仕様に型名既出。`PatientConsent` は独立に作らず本型へ統合する（決定4）。根拠: medication-counseling.md |
+| 特定指導実施記録 | `SpecializedGuidance` | Planned | `-` | 麻薬・特定薬剤管理指導・乳幼児・吸入等の指導種別と実施記録。 | 仕様に型名既出。FeeJustification と対。根拠: medication-counseling.md |
+| 薬剤交付記録 | `MedicationDelivery` | Planned | `-` | 交付日時・方法（窓口／配送／訪問）・受取確認。 | 仕様に型名既出。根拠: medication-counseling.md |
+| フォローアップ計画 | `FollowUpPlan` | Planned | `-` | 目的・確認事項・予定日時・担当・状態（予定／実施済／連絡不能／再予定）。 | 仕様に型名既出。根拠: follow-up.md |
+| フォローアップ実施記録 | `FollowUpRecord` | Planned | `-` | 元の薬歴に関連づける独立した実施記録。実施店舗・薬剤師・日時・確認結果を持つ。 | ID（FollowUpRecordId）と引継ぎは既存、本体が不足。根拠: follow-up.md |
+| インシデント報告 | `IncidentReport` | Planned | `-` | 起票店舗・発生店舗・管理主体・状態を持つ報告。 | 仕様に型名既出。根拠: quality.md |
+| 原因調査 | `IncidentInvestigation` | Planned | `-` | 確認した事実・発生要因・根拠。 | 仕様に型名既出。根拠: quality.md |
+| 是正措置 | `CorrectiveAction` | Planned | `-` | 緊急対応・再発防止策・担当・期限・実施結果。 | 仕様に型名既出。根拠: quality.md |
+| 効果確認 | `EffectivenessReview` | Planned | `-` | 確認方法・結果・判断者・完了日時。 | 仕様に型名既出。根拠: quality.md |
+| 下書きの生成経路と確定責任 | `-` | Concept | `-` | 薬歴下書きの生成経路（AI生成／チェック転記／手入力）と、確定責任を負う確定者の境界。AI生成の下書きをそのまま確定記録にしない。 | 会話→SOAP生成AIの標準化（各社調査、2025-26年）を受けた概念。生成経路によらず確定は確定者が行う |
+| 処方監査 | `PrescriptionAudit` | Planned | `-` | 相互作用・成分重複・同効薬重複等を一次／二次チェックする処方監査。 | 型名は推測。根拠: データインデックス社XlibのチェックDB群 |
+| 疑義照会 | `PrescriptionInquiry` | Planned | `-` | 処方監査の結果として処方医へ行う照会とその回答・結果の記録。 | 型名は推測。処方・調剤・照会参照（参照概念）とは別に照会自体を定義する |
+| ハイリスク薬 | `HighRiskDrug` | Planned | `-` | 特に安全管理が必要な医薬品（ハイリスク薬）の分類と対象薬。 | 型名は推測。根拠: Xlibハイリスク薬DB（12カテゴリ）。規制・安全管理プロファイル（`DrugSafetyProfile`）と対にする |
+| 薬剤情報提供書 | `DrugInformationSheet` | Planned | `-` | 患者へ交付する薬剤情報提供書の内容と交付記録。 | 型名は推測。根拠: Xlib患者向け薬の説明DB（薬剤情報提供書版） |
+| 患者向け薬の説明 | `PatientDrugExplanation` | Planned | `-` | 患者向けに平易化した薬の説明文（医療用・OTC）。 | 型名は推測。根拠: Xlib患者向け薬の説明DB、OTC薬の説明DB |
+| 服薬指導ガイダンス | `CounselingGuidance` | Planned | `-` | 薬剤別・ハイリスク薬・コンプライアンス等の服薬指導の着眼点と説明材料。 | 型名は推測。根拠: Xlib服薬指導ガイダンスDB群 |
+| アドヒアランス | `Adherence` | Planned | `-` | 患者が治療方針を理解・納得して服薬を継続する状態とその評価。 | 型名は推測。指示への遵守を指すコンプライアンスと区別する |
+| ポリファーマシー | `-` | Concept | `-` | 多剤併用により有害事象等のリスクが高まる状態。 | 根拠: Xlib老年症候群リスク薬DB、日本版抗コリン薬リスクスケールDB |
+| 老年症候群 | `-` | Concept | `-` | 高齢者に特有の症候群（9症候）の総称で、リスク薬の照合相手になる。 | 根拠: Xlib老年症候群リスク薬DB |
+| 抗コリン薬リスクスコア | `AnticholinergicRiskScore` | Planned | `-` | 抗コリン作用を持つ薬剤の負荷を数値化したスコアと総負荷。 | 型名は推測。根拠: Xlib日本版抗コリン薬リスクスケールDB |
+| 持参薬鑑別 | `BroughtMedicationReview` | Planned | `-` | 患者が持参した薬剤の識別・鑑別とその結果の記録。 | 型名は推測。根拠: Xlib薬剤識別DB、医療用医薬品製剤写真DB |
+| 自動車運転注意 | `DrivingCaution` | Planned | `-` | 自動車運転等に関する注意喚起（運転禁止／運転注意）の区分と対象薬。 | 型名は推測。根拠: Xlib自動車運転等注意喚起DB |
