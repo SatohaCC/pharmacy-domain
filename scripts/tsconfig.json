@@ -16,5 +16,5 @@
     "types": ["node"],
     "typeRoots": ["../frontend/node_modules/@types"]
   },
-  "include": ["*.mts"]
+  "include": ["*.mts", "../.agents/skills/*/scripts/**/*.mts"]
 }

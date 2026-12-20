@@ -43,7 +43,7 @@ jobs:
             exit 0
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
-          if [ -n "$NON_DOCS" ]; then
+          if [ -n "$NON_DOCS" ] || echo "$CHANGED" | grep -Eq '^\.agents/skills/[^/]+/scripts/.*\.mts$'; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
