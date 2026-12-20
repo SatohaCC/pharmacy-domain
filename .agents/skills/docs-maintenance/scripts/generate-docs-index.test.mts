@@ -11,8 +11,8 @@ import {
   TARGET_DOCS,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const GENERATE_SCRIPT = path.join(REPO_ROOT, "scripts", "generate-docs-index.mts");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const GENERATE_SCRIPT = path.join(import.meta.dirname, "generate-docs-index.mts");
 
 function writeFixtureFile(root: string, rel: string, content: string): void {
   const absolute = path.join(root, rel);

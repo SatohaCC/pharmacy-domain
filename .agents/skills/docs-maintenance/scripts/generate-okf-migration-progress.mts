@@ -2,7 +2,7 @@
 /**
  * OKF移行の完了条件を検査し、領域ごとの進捗を生成する。
  *
- * #595 の成果物。分母は `scripts/okf-migration-targets.json` に明示登録し、
+ * #595 の成果物。分母は `.agents/skills/docs-maintenance/scripts/okf-migration-targets.json` に明示登録し、
  * 完了条件は既存の OKF 検査（frontmatter・sources）と E2E 対応検査と整合させる。
  * LLM による意味的ずれ検出は #591 の結論により条件に含めない。
  */
@@ -59,7 +59,7 @@ const COMPLETION_NOTES = [
 export type SourceResolver = (fromRel: string, resource: string) => string | null;
 
 export function loadRegistry(rootDir = process.cwd()): MigrationRegistry {
-  const raw = readFileSync(join(rootDir, "scripts", "okf-migration-targets.json"), "utf8");
+  const raw = readFileSync(join(rootDir, ".agents/skills/docs-maintenance/scripts/okf-migration-targets.json"), "utf8");
   return validateRegistry(JSON.parse(raw) as MigrationRegistry);
 }
 
@@ -196,7 +196,7 @@ export function renderProgress(areas: AreaProgress[]): string {
   const lines: string[] = [
     "# OKF移行の進捗",
     "",
-    "この文書は `scripts/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
+    "この文書は `.agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
     "",
     "## 完了条件",
     "",
@@ -304,7 +304,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(outputPath, output);
     console.log(`生成しました: docs/okf-migration-progress.md（${areas.length} 領域）`);
   } else {
-    console.error("使い方: node scripts/generate-okf-migration-progress.mts [--write|--check]");
+    console.error("使い方: node .agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts [--write|--check]");
     process.exitCode = 1;
   }
 }

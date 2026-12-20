@@ -4,7 +4,7 @@
  *
  * #601 の成果物。公的PDF自体は Git に入れず、発行元・文書名・版・取得日・
  * ハッシュ・入手先URLを記録した一覧だけをコミットする。一覧は手書きせず、
- * scripts/reference-sources.json（入力メタデータ）とローカルPDFの走査から
+ * .agents/skills/docs-maintenance/scripts/reference-sources.json（入力メタデータ）とローカルPDFの走査から
  * 生成し、再生成比較で手編集・再生成漏れを検出する。
  */
 import { execFileSync } from "node:child_process";
@@ -43,7 +43,7 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const NAME_PATTERN = /^[^\s()[\]"]+$/;
 const ACQUIRED_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MANIFEST_REL = "docs/reference/manifest.yaml";
-const SOURCES_REL = "scripts/reference-sources.json";
+const SOURCES_REL = ".agents/skills/docs-maintenance/scripts/reference-sources.json";
 const REFERENCE_DIR = "docs/reference";
 const REF_PATTERN = /\]\(reference:([^()\s"]+)(?:\s+"[^"\n]*")?\)/g;
 
@@ -147,7 +147,7 @@ export function renderManifest(entries: ManifestEntry[]): string {
       url: entry.url,
     })),
   });
-  return `# ${MANIFEST_REL} は scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。\n${body}`;
+  return `# ${MANIFEST_REL} は .agents/skills/docs-maintenance/scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。\n${body}`;
 }
 
 export interface BuildOptions {

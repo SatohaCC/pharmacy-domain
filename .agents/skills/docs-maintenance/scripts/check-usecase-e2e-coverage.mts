@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findUseCaseDocs, parseFrontmatter, resolveRootArg } from "./docs-okf.mts";
-import { maskCode } from "./mask-code.mts";
+import { maskCode } from "../../../../scripts/mask-code.mts";
 
 /**
  * 安定版ユースケースと業務 E2E の対応を静的に検査する。
@@ -195,7 +195,7 @@ export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const fallbackRoot = path.resolve(import.meta.dirname, "..");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../../../..");
   const root = resolveRootArg(process.argv.slice(2), fallbackRoot);
   const problems = checkUsecaseE2eCoverage({ root });
   if (problems.length > 0) {

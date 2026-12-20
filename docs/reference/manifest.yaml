@@ -1,4 +1,4 @@
-# docs/reference/manifest.yaml は scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。
+# docs/reference/manifest.yaml は .agents/skills/docs-maintenance/scripts/generate-reference-manifest.mts の生成物です。手で編集しないでください。
 sources:
   - name: chouzai-tensuuhyou-jikou-r8
     file: docs/reference/調剤報酬点数表に関する事項R8.pdf
