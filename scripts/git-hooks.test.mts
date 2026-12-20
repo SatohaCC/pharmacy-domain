@@ -207,7 +207,7 @@ test("親の Git 設定と引き継ぎ対象外のフックを維持する", () 
   }
 });
 
-test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エントリで落ちる", () => {
+test("hookを飛ばした違反コミットもCIと同じ検査エントリで落ちる", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-ac04-"));
   const sourceRoot = path.resolve(import.meta.dirname, "..");
   const git = (...args: string[]) =>
