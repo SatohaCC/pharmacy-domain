@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseRedProbe, type RedProbe, verifyRedResult } from "./verify-red-result.mts";
+import { parseRedProbe, RED_FAILURE_SCOPE, type RedProbe, verifyRedResult } from "./verify-red-result.mts";
 
 export interface FreezeChangedFile {
   path: string;
@@ -37,7 +37,7 @@ export const FROZEN_PATHS: readonly string[] = [
   "backend/conftest.py (pytest の収集フック。新設も再記録)",
   "backend/pytest.ini (pytest の収集・実行設定。pyproject.toml より優先。新設も再記録)",
   "frontend/src/**/*.test.{ts,tsx} (Vitest のテスト本体)",
-  "frontend/src/**/*.test-utils.* (Vitest の共有テストヘルパー。新設も再記録)",
+  "frontend/src/**/*.test-utils.*・*.test-helpers.*・*.fixtures.*・frontend/src/test/** (Vitest の共有テストヘルパー。新設も再記録)",
   "frontend/__mocks__/** (Vitest の自動モック。新設も再記録)",
   "frontend/vite.config.* (Vite の実行設定。新設も再記録)",
   "frontend/vitest.config.* (Vitest の収集・実行設定。拡張子違いの新設も再記録)",
@@ -119,7 +119,13 @@ function isBackendTestFile(file: string): boolean {
 
 function isFrontendTestHelper(file: string): boolean {
   if (!file.startsWith("frontend/src/")) return false;
-  return file.includes(".test-utils.");
+  // helper 変更を伴う Red も許可し、helper ごと凍結対象に含める。
+  return (
+    file.includes(".test-utils.") ||
+    file.includes(".test-helpers.") ||
+    file.includes(".fixtures.") ||
+    file.startsWith("frontend/src/test/")
+  );
 }
 
 function isE2eSpec(file: string): boolean {
@@ -535,7 +541,7 @@ function check(mode: string): void {
   const freeze = validateFreezeDiff(collectChanged(approval.redSha, head), approval.redSha);
   if (!freeze.ok) throw new Error(`#${issue} ${freeze.errors.join("\n")}`);
   verifyRedBaseline(approval.initialRedSha, approval.redSha);
-  verifyRedResult(resolve(import.meta.dirname, ".."), approval.redSha, approval.probe, "case");
+  verifyRedResult(resolve(import.meta.dirname, ".."), approval.redSha, approval.probe, RED_FAILURE_SCOPE);
   console.log(`#${issue} 承認済み Red の失敗を再現し、凍結対象の差分を確認しました`);
 }
 

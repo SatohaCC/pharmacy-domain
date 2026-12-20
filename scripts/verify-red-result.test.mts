@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { resolvePythonExe, runCaptured } from "./check-layers.mts";
-import { parseRedProbe } from "./verify-red-result.mts";
+import { parseRedCommand, parseRedProbe, RED_FAILURE_SCOPE } from "./verify-red-result.mts";
 
 const root = resolve(import.meta.dirname, "..");
 const nodeid = "tests/test_probe.py::test_probe";
@@ -79,4 +79,25 @@ test("AC-01 AC-05: 承認したアサーション失敗だけを受け入れる"
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("AC-01: Red の失敗再現は pre-push と必須ゲートで同じ suite 定義を使う", () => {
+  assert.equal(RED_FAILURE_SCOPE, "suite");
+});
+
+test("AC-02: frontend / scripts の Red 実行コマンドを許可リストで解釈する", () => {
+  assert.deepEqual(parseRedCommand("node --test scripts/check-example.test.mts"), {
+    kind: "scripts", testPath: "scripts/check-example.test.mts",
+  });
+  assert.deepEqual(parseRedCommand("pnpm --filter frontend exec vitest run src/features/auth/api.test.ts"), {
+    kind: "frontend-vitest", testPath: "frontend/src/features/auth/api.test.ts",
+  });
+  assert.deepEqual(parseRedCommand("pnpm -C frontend exec vitest run frontend/src/app/page.test.tsx"), {
+    kind: "frontend-vitest", testPath: "frontend/src/app/page.test.tsx",
+  });
+  // シェル連結・任意コマンド・対象外パスは受理しない。
+  assert.equal(parseRedCommand("node --test scripts/check-example.test.mts && rm -rf ."), null);
+  assert.equal(parseRedCommand("pnpm test:scripts"), null);
+  assert.equal(parseRedCommand("node --test scripts/run-git-hook.mts"), null);
+  assert.equal(parseRedCommand("pnpm --filter frontend exec vitest run src/app/page.tsx"), null);
 });

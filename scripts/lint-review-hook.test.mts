@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -559,6 +559,60 @@ test("handlePreToolUse は git commit -a / --all 時に未ステージの追跡�
     assert.equal(allowedAfterReview.decision, "allow");
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: git add と同一コマンドの commit は未ステージ・未追跡も含めてレビューを要求する", () => {
+  const { root, git } = createTempRepo();
+  try {
+    writeFileSync(path.join(root, "new.ts"), "export const value = 1;\n", "utf8");
+    const payload = { toolCall: { name: "run_command", args: { CommandLine: 'git add . && git commit -m "feat: new"' } } };
+    assert.equal(handlePreToolUse(payload, root).decision, "deny");
+    // ステージ後に確認すれば、同じ複合コマンドは通る（AC-02）。
+    git("add", "new.ts");
+    markReviewed({ root, note: "全変更を確認" });
+    assert.equal(handlePreToolUse(payload, root).decision, "allow");
+    // 確認後に未追跡ファイルが増えたら再び止める。
+    writeFileSync(path.join(root, "extra.ts"), "export const extra = 1;\n", "utf8");
+    assert.equal(handlePreToolUse(payload, root).decision, "deny");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: マーカは内容・期限を検証し、存在だけでは通らない", () => {
+  const { root, git } = createTempRepo();
+  try {
+    writeFileSync(path.join(root, "sample.ts"), "export const value = 1;\n", "utf8");
+    git("add", "sample.ts");
+    const { markerPath } = markReviewed({ root, note: "確認済み" });
+    const payload = { toolCall: { name: "run_command", args: { CommandLine: 'git commit -m "feat: sample"' } } };
+    assert.equal(handlePreToolUse(payload, root).decision, "allow");
+    const marker = JSON.parse(readFileSync(markerPath, "utf8"));
+    writeFileSync(markerPath, JSON.stringify({ ...marker, reviewedAt: "2000-01-01T00:00:00.000Z" }), "utf8");
+    assert.equal(handlePreToolUse(payload, root).decision, "deny", "期限切れマーカは通らない");
+    writeFileSync(markerPath, "{}", "utf8");
+    assert.equal(handlePreToolUse(payload, root).decision, "deny", "内容のないマーカは通らない");
+    writeFileSync(markerPath, "not json", "utf8");
+    assert.equal(handlePreToolUse(payload, root).decision, "deny", "壊れたマーカは通らない");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: バイナリ差分の内容が変わればレビューキーが変わる", () => {
+  const { root, git } = createTempRepo();
+  try {
+    writeFileSync(path.join(root, "blob.bin"), Buffer.from([0, 1, 2, 3]));
+    git("add", "blob.bin");
+    markReviewed({ root, note: "バイナリ確認" });
+    const payload = { toolCall: { name: "run_command", args: { CommandLine: 'git commit -m "feat: blob"' } } };
+    assert.equal(handlePreToolUse(payload, root).decision, "allow");
+    writeFileSync(path.join(root, "blob.bin"), Buffer.from([0, 9, 9, 9]));
+    git("add", "blob.bin");
+    assert.equal(handlePreToolUse(payload, root).decision, "deny");
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

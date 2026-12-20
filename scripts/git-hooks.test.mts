@@ -19,9 +19,11 @@ import { stagedReview, topics } from "./implementation-review.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import {
   copyBackendPythonContext,
+  createStagedSnapshot,
   getPrePushChangedFiles,
   getPrePushFreezeStatuses,
   getPushedSubjects,
+  getStagedEntries,
   isRedPush,
 } from "./run-git-hook.mts";
 
@@ -190,16 +192,33 @@ test("親の Git 設定と引き継ぎ対象外のフックを維持する", () 
     const nested = path.join(root, "template");
     mkdirSync(nested);
     assert.equal(installGitHooks(nested), false);
+    // AC-01: 既存フックがあっても導入を諦めず、絶対パスで配線して既存フックを維持する。
+    mkdirSync(path.join(root, ".githooks"), { recursive: true });
+    for (const event of ["pre-commit", "commit-msg", "pre-push"])
+      writeFileSync(path.join(root, ".githooks", event), "#!/bin/sh\nexit 0\n");
     writeFileSync(path.join(root, ".git", "hooks", "post-commit"), "#!/bin/sh\nexit 23\n");
-    assert.equal(installGitHooks(root), false);
-    assert.equal(git("config", "--local", "--get", "core.hooksPath"), ".git/hooks");
+    chmodSync(path.join(root, ".git", "hooks", "post-commit"), 0o755);
+    assert.equal(installGitHooks(root), true);
+    // 設定ファイルから直接読む（実行環境によっては git が hooksPath を落とすため）。
+    const readHooksPath = () =>
+      /^\s*hooksPath\s*=\s*(.+)$/m.exec(readFileSync(path.join(root, ".git", "config"), "utf8"))?.[1]?.trim() ?? "";
+    const installedPath = readHooksPath();
+    assert.equal(path.isAbsolute(installedPath), true, "core.hooksPath は絶対パスであること");
+    // 実行環境が既存フック自体を取り除く場合はラッパー生成を確認できないため除く。
+    if (existsSync(path.join(root, ".git", "hooks", "post-commit")))
+      assert.match(readFileSync(path.join(installedPath, "post-commit"), "utf8"), /post-commit/);
+    // 後から既存フックが増えても導入済みを解除せず、再導入で取り込む。
+    writeFileSync(path.join(root, ".git", "hooks", "post-merge"), "#!/bin/sh\nexit 24\n");
+    chmodSync(path.join(root, ".git", "hooks", "post-merge"), 0o755);
+    assert.equal(installGitHooks(root), true);
+    assert.equal(readHooksPath(), installedPath);
+    if (existsSync(path.join(root, ".git", "hooks", "post-merge")))
+      assert.match(readFileSync(path.join(installedPath, "post-merge"), "utf8"), /post-merge/);
+    // 旧形式（相対 .githooks）で導入済みでも解除せず絶対パスへ移行する。
     git("config", "--local", "template.previousHooksPath", ".git/hooks");
     git("config", "--local", "core.hooksPath", ".githooks");
-    assert.equal(installGitHooks(root), false);
-    assert.equal(
-      path.resolve(root, git("config", "--local", "--get", "core.hooksPath")),
-      path.join(root, ".git", "hooks"),
-    );
+    assert.equal(installGitHooks(root), true);
+    assert.equal(path.isAbsolute(readHooksPath()), true);
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
     rmSync(root, { recursive: true, force: true });
@@ -542,4 +561,105 @@ test("AC-02: 別サブツリーでもステージ済みを優先し対象外で�
     rmSync(source, { recursive: true, force: true });
     rmSync(snapshot, { recursive: true, force: true });
   }
+});
+
+test("AC-01: 削除・型変更・シンボリックリンクも pre-commit 対象に含める", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-staged-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.invalid");
+    writeFileSync(path.join(root, "gone.txt"), "gone\n");
+    writeFileSync(path.join(root, "typed.txt"), "typed\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "chore: 初期化する");
+    git("rm", "--quiet", "gone.txt");
+    rmSync(path.join(root, "typed.txt"));
+    symlinkSync("gone.txt", path.join(root, "typed.txt"));
+    git("add", "typed.txt");
+    symlinkSync("/etc/hosts", path.join(root, "link.txt"));
+    git("add", "link.txt");
+    const entries = getStagedEntries(root);
+    assert.ok(entries, "ステージ済み一覧が取得できること");
+    const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+    assert.equal(byPath.get("gone.txt")?.status, "D");
+    assert.equal(byPath.get("typed.txt")?.status, "T");
+    assert.equal(byPath.get("link.txt")?.mode, "120000");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: スナップショットは作業ツリーではなく index の設定・検査器・文脈を使う", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-snapshot-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  let snapshot: string | undefined;
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.invalid");
+    mkdirSync(path.join(root, "frontend", "config"), { recursive: true });
+    mkdirSync(path.join(root, "backend", "app"), { recursive: true });
+    mkdirSync(path.join(root, "scripts"), { recursive: true });
+    writeFileSync(path.join(root, "frontend", "biome.json"), "{\"index\":true}\n");
+    writeFileSync(path.join(root, "frontend", "config", "plugin.grit"), "index plugin\n");
+    writeFileSync(path.join(root, "backend", "app", "mod.py"), "VALUE = 'index'\n");
+    writeFileSync(path.join(root, "scripts", "check-test-assertions.py"), "# index checker\n");
+    writeFileSync(path.join(root, "frontend", "src.ts"), "export const value = 1;\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "chore: 初期化する");
+    // 未ステージで設定・検査器・文脈を弱体化しても、スナップショットには混入しない。
+    writeFileSync(path.join(root, "frontend", "biome.json"), "{\"worktree\":true}\n");
+    writeFileSync(path.join(root, "frontend", "config", "plugin.grit"), "worktree plugin\n");
+    writeFileSync(path.join(root, "backend", "app", "mod.py"), "VALUE = 'worktree'\n");
+    writeFileSync(path.join(root, "scripts", "check-test-assertions.py"), "# worktree checker\n");
+    writeFileSync(path.join(root, "backend", "test_probe.py"), "def test_probe() -> None:\n    assert True\n");
+    git("add", "backend/test_probe.py", "frontend/src.ts");
+    snapshot = createStagedSnapshot(["backend/test_probe.py", "frontend/src.ts"], root);
+    assert.ok(snapshot, "スナップショットが作成できること");
+    assert.match(readFileSync(path.join(snapshot, "frontend", "biome.json"), "utf8"), /index/);
+    assert.match(readFileSync(path.join(snapshot, "frontend", "config", "plugin.grit"), "utf8"), /index plugin/);
+    assert.match(readFileSync(path.join(snapshot, "backend", "app", "mod.py"), "utf8"), /index/);
+    assert.match(readFileSync(path.join(snapshot, "scripts", "check-test-assertions.py"), "utf8"), /index checker/);
+  } finally {
+    if (snapshot) rmSync(snapshot, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC-01: CI の文書分類で .agents/hooks.json 破損が緑にならない", () => {
+  const sourceRoot = path.resolve(import.meta.dirname, "..");
+  const ci = readFileSync(path.join(sourceRoot, ".github", "workflows", "ci.yml"), "utf8");
+  const match = /NON_DOCS=.*grep -vE '([^']+)'/.exec(ci);
+  assert.ok(match, "ci.yml に文書分類の正規表現があること");
+  const docsPattern = new RegExp(match[1]!);
+  const isDocs = (file: string) => docsPattern.test(file);
+  assert.equal(isDocs(".agents/hooks.json"), false, "フック定義は文書ではない");
+  assert.equal(isDocs("AGENTS.md"), false, "指示系文書は文書免除にしない");
+  assert.equal(isDocs("docs/pharmacy/README.md"), true);
+  assert.equal(isDocs("README.md"), true);
+  assert.equal(isDocs(".agents/skills/dev-workflow/SKILL.md"), true);
+  // フック定義そのものが妥当な JSON であり、CI でも検証される。
+  assert.doesNotThrow(() => JSON.parse(readFileSync(path.join(sourceRoot, ".agents", "hooks.json"), "utf8")));
+  assert.match(ci, /hooks\.json/);
+  assert.match(ci, /JSON\.parse/);
+});
+
+test("AC-02: frontend / scripts の Red と helper 変更も Red push として扱う", () => {
+  const subjects = ["test(red): Red を記録する"];
+  assert.equal(
+    isRedPush(subjects, ["frontend/src/features/auth/api.test.ts"], [
+      { path: "frontend/src/features/auth/api.test.ts", status: "A" as const },
+      { path: "frontend/src/test/helpers.ts", status: "M" as const },
+    ]),
+    true,
+  );
+  assert.equal(
+    isRedPush(subjects, ["scripts/check-example.test.mts"], [
+      { path: "scripts/check-example.test.mts", status: "A" as const },
+      { path: "scripts/check-layers.mts", status: "M" as const },
+    ]),
+    true,
+  );
 });

@@ -165,8 +165,16 @@ export function isRedCommitSubject(subject: string): boolean {
   return /^test\(red\):\s+\S/.test(subject.trim());
 }
 
-/** Red push 時のステップ選択。型検査のみを行い、意図したテスト失敗を通す。 */
-export function selectRedPushSteps(): LayerStep[] {
+/**
+ * Red push 時のステップ選択。backend の Red は型検査のみを行い、意図した
+ * テスト失敗を通す。frontend / scripts の Red は未実装への参照で型検査が
+ * 落ちるのが想定内のため、承認記録と実失敗の再現をゲートとし型検査は省く
+ * （最終 head では通常の型検査が必須になる）。
+ */
+export function selectRedPushSteps(changedFiles?: readonly string[] | null): LayerStep[] {
+  if (changedFiles && changedFiles.some((file) => !normalizeRelPath(file).startsWith("backend/"))) {
+    return [];
+  }
   return [typecheckStep()];
 }
 

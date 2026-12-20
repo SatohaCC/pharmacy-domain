@@ -39,7 +39,7 @@ test("免除記録と変更が一致しなければ失敗する", () => {
   assert.throws(() => exemption("Red-freeze-exempt: docs", [
     { path: "README.md", status: "M" }, { path: "backend/app.py", status: "A" },
   ]), /一致しません/);
-  assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "package.json", status: "M" }], "dependabot[bot]"), /一致しません/);
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "package.json", status: "M" }], "dependabot[bot]"), "dependencies");
   assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "human"), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", []), /一致しません/);
@@ -157,7 +157,7 @@ test("同一 head の凍結違反を拒み、独立承認の再記録後に通�
 test("pytest 以外の承認は対象テストファイルと実行証跡を要求する", () => {
   const comment = record("b".repeat(40));
   const body = comment.body
-    .replace("pnpm -C backend exec python -B -m pytest tests/unit/test_behavior.py::test_expected -n 0", "pnpm test:scripts")
+    .replace("pnpm -C backend exec python -B -m pytest tests/unit/test_behavior.py::test_expected -n 0", "node --test scripts/check-example.test.mts")
     .replace("tests/unit/test_behavior.py::test_expected", "新しい検査で失敗する");
   assert.throws(() => selectUpperApproval([{ ...comment, body }], "601", "606", target), /承認記録がありません/);
   const explicit = `${body}\n失敗テストファイル: scripts/check-example.test.mts`;
@@ -214,4 +214,24 @@ test("AC-01: 承認の撤回・編集・削除が再検証を発火し Action �
     assert.match(workflow, new RegExp(sha));
   }
   assert.doesNotMatch(workflow, /uses:\s*actions\/[^@\s]*@v\d/);
+});
+
+test("AC-01/AC-02: 通常の Dependabot PR は必須ゲートの免除条件と噛み合う", () => {
+  const dep = "dependabot[bot]";
+  // 免除記録を書かない通常の Dependabot PR（マニフェスト＋lockfile）を通す。
+  assert.equal(exemption("", [
+    { path: "package.json", status: "M" }, { path: "pnpm-lock.yaml", status: "M" },
+  ], dep), "dependencies");
+  assert.equal(exemption("", [{ path: "backend/pyproject.toml", status: "M" }], dep), "dependencies");
+  assert.equal(exemption("", [{ path: ".github/workflows/other.yml", status: "M" }], dep), "dependencies");
+  // ゲート定義ワークフロー自体・コード・追加/削除は免除しない。
+  assert.equal(exemption("", [{ path: ".github/workflows/ci.yml", status: "M" }], dep), null);
+  assert.equal(exemption("", [{ path: ".github/workflows/red-freeze.yml", status: "M" }], dep), null);
+  assert.equal(exemption("", [
+    { path: "package.json", status: "M" }, { path: "scripts/check-layers.mts", status: "M" },
+  ], dep), null);
+  assert.equal(exemption("", [{ path: "package.json", status: "A" }], dep), null);
+  // 人間が同じ変更をしても自動免除しない。
+  assert.equal(exemption("", [{ path: "package.json", status: "M" }], "human"), null);
+  assert.equal(exemption("", [{ path: "package.json", status: "M" }]), null);
 });

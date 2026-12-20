@@ -13,29 +13,55 @@ import {
   verifyRedBaseline,
   type FreezeChangedFile,
 } from "./check-red-freeze.mts";
+import { parseRedCommand, verifyRedFailure } from "./verify-red-result.mts";
 
 const fullSha = /^[a-f0-9]{40}$/;
-const locks = new Set(["pnpm-lock.yaml", "backend/pylock.toml"]);
 const context = "Red freeze";
+const dependencyFiles = new Set([
+  "package.json",
+  "frontend/package.json",
+  "backend/pyproject.toml",
+  "pnpm-lock.yaml",
+  "backend/pylock.toml",
+]);
+const gateWorkflows = new Set([".github/workflows/ci.yml", ".github/workflows/red-freeze.yml"]);
 
-/** dependencies 免除は lockfile 単独の変更を dependabot の作者確認付きで許可する。 */
+/** dependencies 免除は dependabot の作者確認付きで、依存定義だけの変更を許可する。 */
 function isDependabotAuthor(author: string | null | undefined): boolean {
   return author === "dependabot[bot]";
+}
+
+function isDependencyOnlyChange(files: readonly FreezeChangedFile[]): boolean {
+  return (
+    files.length > 0 &&
+    files.every(
+      ({ path, status }) =>
+        status === "M" &&
+        (dependencyFiles.has(path) ||
+          (/^\.github\/workflows\/[^/]+\.yml$/.test(path) && !gateWorkflows.has(path))),
+    )
+  );
 }
 
 export function exemption(body: string, files: readonly FreezeChangedFile[], author?: string | null): "docs" | "dependencies" | null {
   const visible = body.replace(/<!--[\s\S]*?-->/g, "")
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "");
   const records = [...visible.matchAll(/^Red-freeze-exempt:[ \t]*(.*)$/gm)];
-  if (!records.length) return null;
+  if (!records.length) {
+    // 通常の Dependabot PR は免除記録を書かないため、作者と変更範囲が
+    // 依存定義だけに限る場合に限り自動で免除する（必須ゲートとの不整合解消）。
+    if (!/^Red-freeze:/m.test(visible) && isDependabotAuthor(author) && isDependencyOnlyChange(files)) {
+      return "dependencies";
+    }
+    return null;
+  }
   const record = records[0]?.[1]?.trim();
   // 指示系（AGENTS.md・.agents 配下）は docs 免除の対象外とし、文書更新だけを通す。
   const docsOnly = files.every(({ path }) =>
     /^docs\/.*\.md$/.test(path) || path === "README.md");
   const matches = record === "docs"
     ? docsOnly
-    : record === "dependencies" && isDependabotAuthor(author) &&
-      files.every(({ path, status }) => locks.has(path) && status === "M");
+    : record === "dependencies" && isDependabotAuthor(author) && isDependencyOnlyChange(files);
   if (records.length !== 1 || !files.length || !matches || /^Red-freeze:/m.test(visible)) {
     throw new Error("Red 凍結の免除記録と PR の変更内容が一致しません");
   }
@@ -98,7 +124,10 @@ export function selectUpperApproval(comments: readonly AppComment[], appId: stri
   const valid = (record: typeof records[number]) => record.approver === record.commentAuthor &&
     fullSha.test(record.redSha) && !!record.testName && !!record.command &&
     (record.expectedFailure?.length ?? 0) >= 8 && record.testPath !== null &&
-    isAllowedNewTestFile(record.testPath) && (!!record.probe || !record.testPath.startsWith("backend/"));
+    isAllowedNewTestFile(record.testPath) &&
+    (record.probe
+      ? record.testPath.startsWith("backend/")
+      : parseRedCommand(record.command)?.testPath === record.testPath);
   const initial = records.find(valid);
   const latest = records.at(-1);
   if (!initial || !latest || !valid(latest) || !latest.testPath) {
@@ -264,9 +293,45 @@ function run(repository: string, number: string): void {
   }
 }
 
+/**
+ * CI（通常の pull_request）で Red の実失敗を再確認する。
+ * pre-push を飛ばしても、承認記録・凍結ツリー・実際の失敗がここで検証される。
+ * 特権ジョブ（red-freeze.yml）では PR コードを実行しないため、再現は CI 側で行う。
+ */
+export function verifyRedFailureForCi(): void {
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (!eventPath) throw new Error("Red 再検証には GitHub イベント情報が必要です");
+  const event = JSON.parse(readFileSync(eventPath, "utf8"));
+  const pr = event.pull_request;
+  const repository: string = event.repository.full_name;
+  const body: string = pr.body ?? "";
+  const baseCommit = mergeBase(pr.base.sha, pr.head.sha);
+  const files = changed(baseCommit, pr.head.sha);
+  if (exemption(body, files, pr.user?.login ?? null)) {
+    console.log("Red 凍結の免除対象のため、Red の失敗再現を省略しました");
+    return;
+  }
+  const issues = extractIssueNumbers(body, repository);
+  const issue = issues.length === 1 ? issues[0] : undefined;
+  if (!issue) throw new Error("Red 再検証には対応する Issue を指定してください");
+  const approval = loadUpperApproval(repository, issue, {
+    repository,
+    branch: pr.head.ref,
+    baseBranch: pr.base.ref,
+    baseCommit,
+  }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
+  verifyApprovedTrees(baseCommit, pr.head.sha, pr.head.sha, approval);
+  verifyRedFailure(process.cwd(), approval.redSha, approval);
+  console.log(`#${issue} 承認済み Red の実失敗を再確認しました`);
+}
+
 if (import.meta.main) {
   try {
-    run(process.env.GITHUB_REPOSITORY ?? "", process.env.RED_FREEZE_PR_NUMBER ?? "");
+    if (process.argv[2] === "ci-red-failure") {
+      verifyRedFailureForCi();
+    } else {
+      run(process.env.GITHUB_REPOSITORY ?? "", process.env.RED_FREEZE_PR_NUMBER ?? "");
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

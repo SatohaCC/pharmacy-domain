@@ -209,3 +209,13 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
     ),
   );
 });
+
+test("AC-02: frontend / scripts の Red 公開は型検査で止めず、backend は従来どおり", () => {
+  assert.deepEqual(stepIds(selectRedPushSteps(["backend/tests/unit/test_new.py"])), ["typecheck"]);
+  assert.deepEqual(stepIds(selectRedPushSteps(["frontend/src/features/auth/api.test.ts"])), []);
+  assert.deepEqual(stepIds(selectRedPushSteps(["scripts/check-example.test.mts"])), []);
+  assert.deepEqual(
+    stepIds(selectRedPushSteps(["frontend/src/features/auth/api.test.ts", "frontend/src/test/helpers.ts"])),
+    [],
+  );
+});

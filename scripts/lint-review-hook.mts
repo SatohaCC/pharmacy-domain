@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 
 export const FAILURE_THRESHOLD = 2;
 export const MAX_SUMMARY_ITEMS = 10;
+/** レビュー確認マーカの有効期限。古い確認で新しい差分を通さない。 */
+export const REVIEW_MARKER_TTL_MS = 24 * 60 * 60 * 1000;
 
 const FAILURES_DIR_PARTS = [".cache", "agent-failures"] as const;
 const REVIEW_DIR_PARTS = [".cache", "lint-review"] as const;
@@ -422,7 +424,9 @@ export function isGitCommitCommand(commandLine: string): boolean {
   if (/\s(?:-h|--help)(?=\s|$)/.test(commandLine)) {
     return false;
   }
-  return /\bgit\b(?:\s+(?:-C\s+\S+|-[^\s]+))*\s+commit\b/.test(commandLine);
+  return /(?:^|[\s;&|])(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*git(?:\.exe)?\b(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|-[^\s]+))*\s+commit\b/.test(
+    commandLine,
+  );
 }
 
 function runGit(root: string, args: string[]): string {
@@ -445,60 +449,101 @@ function stripQuotedSegments(commandLine: string): string {
   return commandLine.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
 }
 
-function hasCommitAllFlag(commandLine?: string): boolean {
-  if (!commandLine) {
-    return false;
-  }
+function commitArgs(commandLine?: string): string {
+  if (!commandLine) return "";
   const stripped = stripQuotedSegments(commandLine);
-  const match = /\bgit\b(?:\s+(?:-C\s+\S+|-[^\s]+))*\s+commit\b([^;&|\r\n]*)/.exec(stripped);
-  if (!match) {
-    return false;
-  }
-  const commitArgs = match[1] ?? "";
-  return /\s(?:-[A-Za-z]*a[A-Za-z]*|--all)(?=\s|$)/.test(commitArgs);
+  const match =
+    /\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|-[^\s]+))*\s+commit\b([^;&|\r\n]*)/.exec(
+      stripped,
+    );
+  return match?.[1] ?? "";
 }
 
-function getCommitDiff(root: string, commandLine?: string, headSha?: string): string {
-  try {
-    if (hasCommitAllFlag(commandLine)) {
-      if (headSha && headSha !== "NO_HEAD") {
-        return runGit(root, ["diff", "HEAD"]);
-      }
-      const staged = runGit(root, ["diff", "--cached"]);
-      const unstaged = runGit(root, ["diff"]);
-      if (!staged.trim()) {
-        return unstaged;
-      }
-      if (!unstaged.trim()) {
-        return staged;
-      }
-      return `${staged}\n${unstaged}`;
+/**
+ * コミット対象がステージ済み差分を超えるコマンドか。
+ * `git add . && git commit` のような同一コマンド内のステージング、
+ * `commit -a`、パス指定コミットは未ステージ・未追跡も含めて確認する。
+ */
+function needsFullTreeReview(commandLine?: string): boolean {
+  if (!commandLine) return false;
+  const stripped = stripQuotedSegments(commandLine);
+  if (/\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+|-[^\s]+))*\s+(?:add|rm|mv)\b/.test(stripped)) return true;
+  const args = commitArgs(commandLine);
+  if (/\s(?:-[A-Za-z]*[ai][A-Za-z]*|--all|--include)(?=\s|$)/.test(args)) return true;
+  if (/\s--\s+\S/.test(args)) return true;
+  // パス指定コミット（git commit <path>）も未ステージ内容を取り込む。
+  if (/\s[\w./-]+\.(?:ts|tsx|mts|py|md|json|ya?ml|toml|css)(?=\s|$)/.test(args)) return true;
+  return false;
+}
+
+function untrackedDigest(root: string): string {
+  const listed = runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  const hash = createHash("sha256");
+  for (const file of listed.split("\0").filter(Boolean).sort()) {
+    hash.update(file);
+    hash.update("\0");
+    try {
+      hash.update(readFileSync(path.join(root, file)));
+    } catch {
+      hash.update("<unreadable>");
     }
-    const staged = runGit(root, ["diff", "--cached"]);
-    if (staged.trim()) {
-      return staged;
-    }
-    return "";
-  } catch {
-    return "";
+    hash.update("\0");
   }
+  return hash.digest("hex");
+}
+
+function getCommitDiff(root: string, scope: "staged" | "full", headSha: string): string {
+  // --binary を付け、バイナリ差分も内容でキーが変わるようにする。
+  if (scope === "staged") return runGit(root, ["diff", "--cached", "--binary"]);
+  const tracked =
+    headSha !== "NO_HEAD"
+      ? runGit(root, ["diff", "HEAD", "--binary"])
+      : `${runGit(root, ["diff", "--cached", "--binary"])}\n${runGit(root, ["diff", "--binary"])}`;
+  const untracked = untrackedDigest(root);
+  return `${tracked}\nuntracked:${untracked}`;
 }
 
 /** 現在の HEAD とコミット対象差分から一意なレビューキーを算出する。 */
 export function computeReviewKey(
   root: string,
   commandLine?: string,
-): { headSha: string; diffText: string; reviewKey: string } | null {
+  scope: "staged" | "full" = needsFullTreeReview(commandLine) ? "full" : "staged",
+): { headSha: string; diffText: string; reviewKey: string; scope: "staged" | "full" } | null {
   const headSha = getHeadSha(root);
-  const diffText = getCommitDiff(root, commandLine, headSha);
-  if (!diffText.trim()) {
-    return null;
-  }
+  const diffText = getCommitDiff(root, scope, headSha);
+  const hasChange =
+    scope === "full"
+      ? diffText.replace(/\nuntracked:[0-9a-f]+$/, "").trim().length > 0 ||
+        runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]).trim().length > 0
+      : diffText.trim().length > 0;
+  if (!hasChange) return null;
   const reviewKey = createHash("sha256")
-    .update(`${headSha}\0${diffText}`)
+    .update(`${headSha}\0${scope}\0${diffText}`)
     .digest("hex")
     .slice(0, 16);
-  return { headSha, diffText, reviewKey };
+  return { headSha, diffText, reviewKey, scope };
+}
+
+/** マーカの内容・対象・期限を検証する。存在だけでは通さない。 */
+export function isValidReviewMarker(
+  root: string,
+  computed: { headSha: string; reviewKey: string },
+  now: number = Date.now(),
+): boolean {
+  try {
+    const marker = JSON.parse(readFileSync(getMarkerPath(root, computed.reviewKey), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (marker.reviewKey !== computed.reviewKey || marker.headSha !== computed.headSha) return false;
+    if (typeof marker.note !== "string") return false;
+    const reviewedAt = typeof marker.reviewedAt === "string" ? Date.parse(marker.reviewedAt) : Number.NaN;
+    if (!Number.isFinite(reviewedAt)) return false;
+    const age = now - reviewedAt;
+    return age >= -5 * 60 * 1000 && age <= REVIEW_MARKER_TTL_MS;
+  } catch {
+    return false;
+  }
 }
 
 /** ツール実行時の失敗情報を HEAD SHA ごとの JSONL ファイルへ追記する。 */
@@ -714,28 +759,34 @@ export function markReviewed({ root, note = "" }: { root: string; note?: string 
   reviewKey: string;
   markerPath: string;
 } {
-  const computed = computeReviewKey(root);
-  if (!computed) {
+  // 通常コミット（ステージ済み）と同一コマンド内ステージング（全体）の両方を記録する。
+  const staged = computeReviewKey(root, undefined, "staged");
+  const full = computeReviewKey(root, undefined, "full");
+  const primary = staged ?? full;
+  if (!primary) {
     throw new Error("ステージ済みの変更がないため確認マーカーを作成できません。");
   }
   const reviewDir = getReviewDir(root);
   mkdirSync(reviewDir, { recursive: true });
-  const markerPath = getMarkerPath(root, computed.reviewKey);
-  writeFileSync(
-    markerPath,
-    JSON.stringify(
-      {
-        reviewKey: computed.reviewKey,
-        headSha: computed.headSha,
-        note,
-        reviewedAt: new Date().toISOString(),
-      },
-      null,
-      2,
-    ),
-    "utf8",
-  );
-  return { reviewKey: computed.reviewKey, markerPath };
+  for (const computed of [staged, full]) {
+    if (!computed) continue;
+    writeFileSync(
+      getMarkerPath(root, computed.reviewKey),
+      JSON.stringify(
+        {
+          reviewKey: computed.reviewKey,
+          headSha: computed.headSha,
+          scope: computed.scope,
+          note,
+          reviewedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  }
+  return { reviewKey: primary.reviewKey, markerPath: getMarkerPath(root, primary.reviewKey) };
 }
 
 /** PreToolUse フック: git commit 実行前に未確認の差分があれば SKILL 実行を促して 1 回停止する。 */
@@ -750,12 +801,21 @@ export function handlePreToolUse(payload: HookPayload, root: string): PreToolUse
     return { decision: "allow" };
   }
 
-  const computed = computeReviewKey(root, commandLine);
+  let computed: ReturnType<typeof computeReviewKey>;
+  try {
+    computed = computeReviewKey(root, commandLine);
+  } catch {
+    // 例外時は fail-open にせず、確認できないコミットを止める。
+    return {
+      decision: "deny",
+      reason: "コミット前チェックの対象差分を確認できませんでした。git の状態を確認してから再実行してください。",
+    };
+  }
   if (!computed) {
     return { decision: "allow" };
   }
 
-  if (existsSync(getMarkerPath(root, computed.reviewKey))) {
+  if (isValidReviewMarker(root, computed)) {
     return { decision: "allow" };
   }
 
@@ -854,7 +914,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.log(JSON.stringify(handlePreToolUse(payload, root)));
     } catch (error) {
       console.error("lint-review-hook pre-tool 実行エラー:", error);
-      console.log(JSON.stringify({ decision: "allow" }));
+      console.log(
+        JSON.stringify({
+          decision: "deny",
+          reason: "コミット前チェックを実行できませんでした。フックのエラーを確認してから再実行してください。",
+        }),
+      );
     }
   } else if (subcommand === "post-tool") {
     try {

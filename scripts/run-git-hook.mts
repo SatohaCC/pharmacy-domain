@@ -28,7 +28,7 @@ import {
 } from "./check-layers.mts";
 import { github, isTestOnlyChange, parseNameStatus, type FreezeChangedFile } from "./check-red-freeze.mts";
 import { loadUpperApproval, mergeBase, verifyApprovedTrees } from "./check-required-red-freeze.mts";
-import { verifyRedResult } from "./verify-red-result.mts";
+import { verifyRedFailure } from "./verify-red-result.mts";
 
 import { stagedReview } from "./implementation-review.mts";
 
@@ -53,16 +53,46 @@ function normalizePaths(lines: readonly string[]): string[] {
   return lines.map((line) => line.trim()).filter(Boolean).map((line) => line.replaceAll("\\", "/"));
 }
 
-function getStagedFiles(): string[] | null {
+export interface StagedEntry {
+  path: string;
+  oldPath?: string;
+  status: string;
+  mode?: string;
+}
+
+/**
+ * ステージ済み変更を状態・モード付きで返す。削除（D）・型変更（T）・
+ * シンボリックリンク（mode 120000）も対象から漏らさない。
+ */
+export function getStagedEntries(rootDir: string = root): StagedEntry[] | null {
   const result = spawnSync(
     "git",
-    ["-C", root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+    ["-C", rootDir, "diff", "--cached", "--name-status", "-z", "--find-renames"],
     { encoding: "utf8" },
   );
-  if (result.status !== 0) {
-    return null;
+  if (result.status !== 0) return null;
+  const modes = new Map<string, string>();
+  const staged = spawnSync("git", ["-C", rootDir, "ls-files", "--stage", "-z"], { encoding: "utf8" });
+  if (staged.status === 0) {
+    for (const record of staged.stdout.split("\0").filter(Boolean)) {
+      const match = /^(\d+) [0-9a-f]+ \d+\t(.+)$/.exec(record);
+      if (match) modes.set(match[2]!, match[1]!);
+    }
   }
-  return result.stdout.split("\0").filter(Boolean);
+  const parts = result.stdout.split("\0").filter(Boolean);
+  const entries: StagedEntry[] = [];
+  for (let i = 0; i < parts.length;) {
+    const status = (parts[i++] ?? "").slice(0, 1);
+    if (status === "R" || status === "C") {
+      const oldPath = parts[i++] ?? "";
+      const newPath = parts[i++] ?? oldPath;
+      entries.push({ path: newPath, oldPath, status, mode: modes.get(newPath) });
+    } else {
+      const filePath = parts[i++] ?? "";
+      if (filePath) entries.push({ path: filePath, status, mode: modes.get(filePath) });
+    }
+  }
+  return entries;
 }
 
 function diffNameOnly(range: string): string[] | null {
@@ -164,47 +194,26 @@ function summarizeResult(output: string): string {
 }
 
 /**
- * ステージ済み内容だけを一時ディレクトリへ書き出す（部分ステージ時の取りこぼし防止）。
- * 設定ファイルと検査スクリプトも同じ相対位置へ複製し、ツールが実ツリーと同じ設定で判定できるようにする。
+ * index の内容だけを一時ディレクトリへ書き出す。設定ファイル・検査スクリプト・
+ * 文脈ファイルも index 版を使うため、未ステージの弱体化でステージ済み違反は通らない。
+ * 削除済みファイルは含まれず、シンボリックリンクはリンクとして再現される。
  */
-export function createStagedSnapshot(stagedFiles: readonly string[]): string | undefined {
+export function createStagedSnapshot(
+  _stagedFiles: readonly string[],
+  rootDir: string = root,
+): string | undefined {
   let dir: string | undefined;
   try {
     dir = mkdtempSync(path.join(os.tmpdir(), "precommit-snapshot-"));
-    for (const file of stagedFiles) {
-      const shown = spawnSync("git", ["-C", root, "show", `:${file}`], {
-        maxBuffer: 64 * 1024 * 1024,
-      });
-      if (shown.status !== 0 || !shown.stdout) {
-        throw new Error("ステージ済みファイルを読み取れませんでした: " + file);
-      }
-      const destination = path.join(dir, file);
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, shown.stdout);
-    }
-    copyBackendPythonContext(root, dir, stagedFiles);
-    // Biome の Grit プラグイン群も同じ相対位置へ複製する（biome.json の plugins が参照する）。
-    const frontendConfigSource = path.join(root, "frontend", "config");
-    if (existsSync(frontendConfigSource)) {
-      copyTreeSkipExisting(frontendConfigSource, path.join(dir, "frontend", "config"));
-    }
-    for (const rel of ["backend/pyproject.toml", "frontend/biome.json", "scripts/check-test-assertions.py"]) {
-      const source = path.join(root, rel);
-      if (!existsSync(source)) {
-        continue;
-      }
-      const destination = path.join(dir, rel);
-      if (existsSync(destination)) {
-        continue;
-      }
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, readFileSync(source));
-    }
+    const result = spawnSync(
+      "git",
+      ["-C", rootDir, "checkout-index", "--all", "--force", `--prefix=${dir}${path.sep}`],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (result.status !== 0) throw new Error(result.stderr || "index を書き出せませんでした");
     return dir;
   } catch {
-    if (dir) {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    if (dir) rmSync(dir, { recursive: true, force: true });
     return undefined;
   }
 }
@@ -247,20 +256,6 @@ export function copyBackendPythonContext(
           writeFileSync(destination, readFileSync(full));
         }
       }
-    }
-  }
-}
-
-/** 既存の宛先ファイルを上書きせずにツリーを複製する（ステージ済み側を優先する）。 */
-function copyTreeSkipExisting(sourceDir: string, destinationDir: string): void {
-  mkdirSync(destinationDir, { recursive: true });
-  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
-    const source = path.join(sourceDir, entry.name);
-    const destination = path.join(destinationDir, entry.name);
-    if (entry.isDirectory()) {
-      copyTreeSkipExisting(source, destination);
-    } else if (entry.isFile() && !existsSync(destination)) {
-      writeFileSync(destination, readFileSync(source));
     }
   }
 }
@@ -340,6 +335,14 @@ function executePreCommitStep(
   }
 
   if (step.id === "docs") {
+    // docs 検査は作業ツリーで走るため、未ステージの docs 変更が混入する場合は止める。
+    const unstaged = spawnSync("git", ["-C", root, "diff", "--name-only", "-z", "--", "docs"], {
+      encoding: "utf8",
+    });
+    if (unstaged.status !== 0 || unstaged.stdout.split("\0").filter(Boolean).length > 0) {
+      printStepResult("pre-commit", step, 1, "未ステージの docs 変更があります。ステージしてからコミットしてください");
+      return 1;
+    }
     const result = runPnpmScript(root, "check:docs");
     printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
     return result.status ?? 1;
@@ -349,11 +352,16 @@ function executePreCommitStep(
 }
 
 function executePreCommit(): boolean {
-  const stagedFiles = getStagedFiles();
-  if (!stagedFiles) {
+  const entries = getStagedEntries();
+  if (!entries) {
     console.error("ステージ済みファイル一覧を取得できませんでした。");
     return false;
   }
+  // 計画は削除・改名元も含めて立て、ツール実行は index に残る通常ファイルだけを対象にする。
+  const planningFiles = entries.flatMap((entry) => (entry.oldPath ? [entry.oldPath, entry.path] : [entry.path]));
+  const stagedFiles = entries
+    .filter((entry) => entry.status !== "D" && entry.mode !== "120000")
+    .map((entry) => entry.path);
   const snapshotDir = createStagedSnapshot(stagedFiles);
   if (!snapshotDir) {
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
@@ -361,7 +369,7 @@ function executePreCommit(): boolean {
   }
   let failed = false;
   try {
-    for (const step of planPreCommitSteps(stagedFiles)) {
+    for (const step of planPreCommitSteps(planningFiles)) {
       if (executePreCommitStep(step, stagedFiles, snapshotDir) !== 0) {
         failed = true;
       }
@@ -372,7 +380,7 @@ function executePreCommit(): boolean {
     }
   }
   if (failed) return false;
-  if (stagedFiles.length === 0 && spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return true;
+  if (entries.length === 0 && spawnSync("git", ["-C", root, "diff", "--cached", "--quiet"]).status === 0) return true;
   try {
     stagedReview(root);
     return true;
@@ -532,7 +540,9 @@ function executePrePush(stdinText: string, remote: string | undefined): boolean 
   const changedFiles = getPrePushChangedFiles(stdinText);
   const statuses = getPrePushFreezeStatuses(stdinText);
   const target = redPushTarget(stdinText);
-  const red = remote === "origin" && target && statuses !== null && statuses.every(({ path }) => path.startsWith("backend/tests/")) &&
+  // Red 公開は backend（pytest）に加え frontend のテストランナーと
+  // scripts/*.mts のテストまで許可する。helper 変更も凍結対象に含めて許可する。
+  const red = remote === "origin" && target && statuses !== null &&
     isRedPush(getPushedSubjects(stdinText), changedFiles, statuses);
   if (red) {
     const current = runCaptured("git", ["rev-parse", "HEAD"], root);
@@ -541,7 +551,7 @@ function executePrePush(stdinText: string, remote: string | undefined): boolean 
       throw new Error("Red は push 対象 SHA をチェックアウトし、作業ツリーをクリーンにして公開してください");
     }
   }
-  const steps = red ? selectRedPushSteps() : selectPrePushSteps(changedFiles);
+  const steps = red ? selectRedPushSteps(changedFiles) : selectPrePushSteps(changedFiles);
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
@@ -566,13 +576,14 @@ function executePrePush(stdinText: string, remote: string | undefined): boolean 
     const approval = loadUpperApproval(repository, issue, {
       repository, branch: target.branch, baseBranch, baseCommit,
     }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
-    if (approval.redSha !== target.sha || !approval.probe) {
-      throw new Error("push 対象 SHA と pytest の失敗証跡が Red 承認記録と一致しません");
+    if (approval.redSha !== target.sha) {
+      throw new Error("push 対象 SHA と失敗証跡が Red 承認記録と一致しません");
     }
-    const testPath = `backend/${approval.probe.nodeid.split("::")[0]}`;
-    if (!statuses.some(({ path }) => path === testPath)) throw new Error("承認されたテストが push の差分にありません");
+    if (!statuses.some(({ path }) => path === approval.testPath)) {
+      throw new Error("承認されたテストが push の差分にありません");
+    }
     verifyApprovedTrees(baseCommit, target.sha, target.sha, approval);
-    verifyRedResult(root, target.sha, approval.probe, "suite");
+    verifyRedFailure(root, target.sha, approval);
     console.log("[pre-push] 承認された Red の失敗を確認しました");
   }
   return true;
