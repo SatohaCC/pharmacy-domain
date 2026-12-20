@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { maskCode } from "./mask-code.mts";
+import { callbackBodyRange, hasExecutableBody, maskCode, matchingDelimiter } from "./mask-code.mts";
 
 const acPattern = /\bAC[-_]?(\d{2,})(?![\w-])/gi;
 const exemptionPattern = /^[ \t]*[-*][ \t]+AC対応の免除理由:[ \t]*([^\r\n]+)$/gm;
@@ -189,25 +189,177 @@ export function mergeUntrackedFiles(
   }
 }
 
-function testMarkers(source: string) {
-  const markers = [];
-  const python = /^\s*(?:async\s+)?def\s+test_/m.test(source);
-  const code = python
-    ? source.replace(/("""|''')[\s\S]*?\1/g, (value) => value.replace(/[^\r\n]/g, " "))
-    : maskCode(source);
-  const declarations = python
-    ? /^\s*(?:async\s+)?def\s+(test_\w+)\(/gm
-    : /(?:^|[^.\w$])(?:test|it)(?:\.(?:only|concurrent|each\([\s\S]*?\)(?=\s*\()))?\s*\(/gm;
-  for (const declaration of code.matchAll(declarations)) {
-    const start = declaration.index + declaration[0].search(python ? /\b(?:async|def)\b/ : /\b(?:test|it)\b/);
-    const previousLine = source.slice(0, Math.max(0, source.lastIndexOf("\n", start))).split("\n").at(-1);
-    const annotation = previousLine?.match(/^\s*(?:\/\/|#)\s+AC coverage(?: #(\d+))?:\s*(.*)$/);
-    const name = python ? declaration[1]?.replaceAll("_", " ")
-      : source.slice(declaration.index + declaration[0].length).match(/^\s*["'`]([^"'`]+)/)?.[1];
-    const labels = [...numbers(annotation?.[2] ?? ""), ...(annotation?.[1] ? [] : numbers(name ?? ""))];
-    if (labels.length) markers.push({ name, labels, issue: annotation?.[1] });
+interface TestMarker {
+  name: string | undefined;
+  labels: string[];
+  issue: string | undefined;
+  body: string;
+}
+
+const SKIP_MODIFIERS = new Set(["skip", "todo", "fixme", "only"]);
+
+/** JS/TS のテスト宣言を、本体・skip・ネスト位置まで含めて判定する（#628）。 */
+function jsTestMarkers(source: string): TestMarker[] {
+  const masked = maskCode(source);
+  interface Decl {
+    kind: string;
+    modifier: string;
+    index: number;
+    end: number;
+    title: string | undefined;
+    body: { start: number; end: number } | undefined;
+  }
+  const declarations: Decl[] = [];
+  const pattern = /(?<![\w$.])(describe|test|it)(?:\.([A-Za-z]+))?\s*\(/g;
+  for (const match of masked.matchAll(pattern)) {
+    const kind = match[1]!;
+    const modifier = match[2] ?? "";
+    let cursor = match.index + match[0].length;
+    if (modifier === "each") {
+      // it.each([...])("title", cb) の形は each の引数を読み飛ばす
+      const close = matchingDelimiter(masked, cursor - 1, "(", ")");
+      if (close < 0) continue;
+      const reopen = masked.indexOf("(", close);
+      if (reopen < 0 || masked.slice(close + 1, reopen).trim() !== "") continue;
+      cursor = reopen + 1;
+    }
+    const title = source.slice(cursor).match(/^\s*["'`]([^"'`]+)/)?.[1];
+    declarations.push({
+      kind,
+      modifier,
+      index: match.index,
+      end: cursor,
+      title,
+      body: callbackBodyRange(masked, cursor),
+    });
+  }
+  // describe 以外の関数本体（通常関数・テスト本体）の中にある宣言は収集されない
+  const describeBodies = declarations
+    .filter((d) => d.kind === "describe" && d.body)
+    .map((d) => d.body!);
+  const functionBodies: { start: number; end: number }[] = [];
+  for (const match of masked.matchAll(/\bfunction\b[^{]*\{|=>\s*\{/g)) {
+    const open = match.index + match[0].length - 1;
+    if (describeBodies.some((range) => range.start === open)) continue;
+    const close = matchingDelimiter(masked, open, "{", "}");
+    if (close >= 0) functionBodies.push({ start: open, end: close });
+  }
+  const markers: TestMarker[] = [];
+  for (const decl of declarations) {
+    if (decl.kind === "describe") continue;
+    if (SKIP_MODIFIERS.has(decl.modifier)) continue;
+    if (!hasExecutableBody(masked, decl.body)) continue;
+    const bodyText = masked.slice(decl.body!.start, decl.body!.end);
+    if (/(?<![\w$.])(?:test|it)\.(?:skip|fixme)\s*\(/.test(bodyText)) continue;
+    const inSkippedDescribe = declarations.some(
+      (d) => d.kind === "describe" && SKIP_MODIFIERS.has(d.modifier) && d.body
+        && decl.index > d.body.start && decl.index < d.body.end,
+    );
+    if (inSkippedDescribe) continue;
+    const nested = functionBodies.some(
+      (range) => decl.index > range.start && decl.index < range.end,
+    );
+    if (nested) continue;
+    const previousLine = source.slice(0, Math.max(0, source.lastIndexOf("\n", decl.index))).split("\n").at(-1);
+    const annotation = previousLine?.match(/^\s*\/\/\s+AC coverage(?: #(\d+))?:\s*(.*)$/);
+    const labels = [...numbers(annotation?.[2] ?? ""), ...(annotation?.[1] ? [] : numbers(decl.title ?? ""))];
+    if (labels.length) {
+      markers.push({ name: decl.title, labels, issue: annotation?.[1], body: bodyText.replace(/\s+/g, " ") });
+    }
   }
   return markers;
+}
+
+/** Python のテスト宣言を、本体・skip・ネスト位置まで含めて判定する（#628）。 */
+function pythonTestMarkers(source: string): TestMarker[] {
+  if (/^pytestmark\s*=.*\bskip\b/m.test(source)) return [];
+  const lines = source.split("\n");
+  const markers: TestMarker[] = [];
+  const stack: { indent: number; kind: "class" | "def" }[] = [];
+  let decorators: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (trimmed.startsWith("@")) {
+      decorators.push(trimmed);
+      continue;
+    }
+    while (stack.length && indent <= stack.at(-1)!.indent) stack.pop();
+    const classMatch = /^class\s+\w+/.test(trimmed);
+    const defMatch = /^(?:async\s+)?def\s+(test_\w+)\s*\(/.exec(trimmed);
+    const anyDef = /^(?:async\s+)?def\s+\w+\s*\(/.test(trimmed);
+    if (defMatch) {
+      const nestedInDef = stack.some((entry) => entry.kind === "def");
+      const skipped = decorators.some((d) => /\b(?:skip|skipIf|skipUnless|xfail)\b/.test(d));
+      const bodyLines: string[] = [];
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const bodyLine = lines[j]!;
+        if (!bodyLine.trim()) continue;
+        const bodyIndent = bodyLine.length - bodyLine.trimStart().length;
+        if (bodyIndent <= indent) break;
+        bodyLines.push(bodyLine.trim());
+      }
+      const executable = bodyLines.filter(
+        (l) => !/^(?:pass|\.\.\.|#)/.test(l) && !/^["']{3}/.test(l),
+      );
+      if (!nestedInDef && !skipped && executable.length) {
+        const previousLine = lines.slice(0, i).reverse().find((l) => l.trim() !== "" && !l.trim().startsWith("@"));
+        const annotation = previousLine?.match(/^\s*#\s+AC coverage(?: #(\d+))?:\s*(.*)$/);
+        const name = defMatch[1]!.replaceAll("_", " ");
+        const labels = [...numbers(annotation?.[2] ?? ""), ...(annotation?.[1] ? [] : numbers(name))];
+        if (labels.length) {
+          markers.push({ name, labels, issue: annotation?.[1], body: executable.join(" ") });
+        }
+      }
+    }
+    if (classMatch) stack.push({ indent, kind: "class" });
+    else if (anyDef) stack.push({ indent, kind: "def" });
+    decorators = [];
+  }
+  return markers;
+}
+
+function testMarkers(source: string): TestMarker[] {
+  const python = /^\s*(?:async\s+)?def\s+test_/m.test(source);
+  return python ? pythonTestMarkers(source) : jsTestMarkers(source);
+}
+
+/** 振り返り欄が指す対応テストが実在し、実行対象で本体があるか（#628）。 */
+export function hasValidTestDeclaration(source: string, testName: string): boolean {
+  const python = /^\s*(?:async\s+)?def\s+test_/m.test(source);
+  if (python) {
+    return pythonTestMarkers(source).length >= 0
+      && new RegExp(`^\\s*(?:async\\s+)?def\\s+${testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`, "m").test(source)
+      && pythonDeclarationValid(source, testName);
+  }
+  const masked = maskCode(source);
+  const pattern = /(?<![\w$.])(?:test|it)(?:\.([A-Za-z]+))?\s*\(/g;
+  for (const match of masked.matchAll(pattern)) {
+    if (SKIP_MODIFIERS.has(match[1] ?? "")) continue;
+    let cursor = match.index + match[0].length;
+    if (match[1] === "each") {
+      const close = matchingDelimiter(masked, cursor - 1, "(", ")");
+      if (close < 0) continue;
+      const reopen = masked.indexOf("(", close);
+      if (reopen < 0) continue;
+      cursor = reopen + 1;
+    }
+    const title = source.slice(cursor).match(/^\s*["'`]([^"'`]+)["'`]\s*,/)?.[1];
+    if (title !== testName) continue;
+    if (hasExecutableBody(masked, callbackBodyRange(masked, cursor))) return true;
+  }
+  return false;
+}
+
+function pythonDeclarationValid(source: string, testName: string): boolean {
+  // AC ラベルなしでも判定できるよう、名前を差し替えた写しで同じ判定を通す
+  const probe = source.replace(
+    new RegExp(`(def\\s+)${testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s*\\()`),
+    "$1test_ac01_probe$2",
+  );
+  return pythonTestMarkers(probe).some((marker) => marker.name === "test ac01 probe");
 }
 
 export function validateCoverage(
@@ -248,29 +400,40 @@ export function validateCoverage(
     }
   }
   const waived = new Set<string>();
-  let waiveAll = false;
   for (const match of visibleMarkdown(prBody).matchAll(exemptionPattern)) {
     const reason = match[1]!.trim();
     const plainReason = reason.replace(/[。.]$/, "").replace(/^[\s`"'「『“‘]+|[\s`"'」』”’]+$/g, "");
     if (!plainReason || /^(?:TODO|TBD|具体的な理由|未記入|なし|不要|該当なし|<.*>)[。.]?$/i.test(plainReason)) continue;
     const explicitIssue = reason.match(/^#([1-9]\d*)\b/)?.[1];
     const ids = numbers(reason);
-    if (!ids.length && !explicitIssue) {
-      if (expected.size <= 1) {
-        waiveAll = true;
-      } else {
-        errors.push("複数 Issue が対象の場合は Issue ごとに免除理由が必要です");
-      }
+    const allScope = /全\s*AC|すべての\s*AC|全体/.test(reason);
+    // 対象範囲（#Issue・AC番号・全AC）の明記が必須（#628）。範囲なし全体免除は通さない
+    if (!ids.length && !explicitIssue && !allScope) {
+      errors.push("AC対応の免除には対象範囲（#Issue、AC番号、または全AC）の明記が必要です");
+      continue;
+    }
+    // 理由は範囲表記を除いて最低限の長さを要求する（文字数は補助判定）
+    const reasonBody = plainReason
+      .replace(/^#\d+\s*/, "")
+      .replace(/\bAC[-_]?\d{2,}\b/gi, "")
+      .replace(/全\s*AC|すべての\s*AC|全体/g, "")
+      .replace(/[\s、。・:：,]/g, "");
+    if (reasonBody.length < 4) {
+      errors.push("AC対応の免除理由が具体的ではありません");
       continue;
     }
     const issue = explicitIssue ?? (expected.size === 1 ? expected.keys().next().value : undefined);
-    const issueIds = issue ? expected.get(issue) : undefined;
+    if (!issue) {
+      errors.push("複数 Issue が対象の場合は Issue ごとに免除理由が必要です");
+      continue;
+    }
+    const issueIds = expected.get(issue);
     if (!ids.length && !issueIds) {
       errors.push(`#${issue}: 免除対象の Issue に AC がありません`);
       continue;
     }
     for (const id of ids.length ? ids : issueIds ?? []) {
-      if (issue && expected.get(issue)?.has(id)) {
+      if (expected.get(issue)?.has(id)) {
         waived.add(`${issue}:${id}`);
       } else {
         errors.push(`AC-${id.padStart(2, "0")}: 免除対象の Issue または AC を特定できません`);
@@ -279,7 +442,7 @@ export function validateCoverage(
   }
   // 文書のみの差分は、対応テストや免除行がなくてもAC対応を満たす（#634）。Red凍結など他のゲートは変更しない
   const docsOnlyWaived = isDocsOnlyDiff(changedFiles);
-  if (!waiveAll && !docsOnlyWaived) {
+  if (!docsOnlyWaived) {
     if (!expected.size) errors.push("AC を持つ Closes 対象 Issue または AC対応の免除理由が必要です");
     for (const [issue, ids] of expected) {
       for (const id of ids) {

@@ -72,33 +72,35 @@ function describeFormatStep(
   return `- ${step.id}: ${before !== undefined && after !== before ? "整形しました" : "変更なし"}`;
 }
 
-function runMain(): void {
+function runMain(): number {
   let payload: unknown;
   try {
     payload = JSON.parse(readFileSync(0, "utf8")) as unknown;
   } catch {
-    payload = undefined;
+    // 不正ペイロードを成功として通さない（#628）
+    console.error("編集直後チェック: 失敗（ペイロードを解釈できません）");
+    return 1;
   }
 
   const root = resolveRoot(payload);
   const targetRaw = extractEditedFilePath(payload);
   if (!targetRaw) {
     console.log("編集直後チェック: 対象外（編集ファイルが特定できませんでした）");
-    return;
+    return 0;
   }
 
   const absPath = path.resolve(root, targetRaw);
   const relPath = path.relative(root, absPath);
   if (!relPath || relPath.startsWith("..") || path.isAbsolute(relPath)) {
     console.log("編集直後チェック: 対象外（リポジトリ外のファイルです）");
-    return;
+    return 0;
   }
 
   const relNorm = relPath.replaceAll("\\", "/");
   const plan = planEditedFileChecks(relNorm);
   if (plan.length === 0) {
     console.log(`編集直後チェック: 対象外（${relNorm}）`);
-    return;
+    return 0;
   }
 
   const frontendDir = path.join(root, "frontend");
@@ -106,24 +108,30 @@ function runMain(): void {
   const fromFrontend = relNorm.slice("frontend/".length);
   const fromBackend = relNorm.slice("backend/".length);
   const lines = [`編集直後チェック: ${relNorm}`];
+  let failed = false;
+  const note = (line: string, result: CommandResult | undefined): void => {
+    // ツール未検出・違反・失敗はいずれも成功表示にしない（#628）
+    if (!result || result.status !== 0) failed = true;
+    lines.push(line);
+  };
 
   for (const step of plan) {
     if (step.id === "biome-format") {
       const before = readText(absPath);
       const result = runBiome(root, ["format", "--write", fromFrontend], frontendDir);
-      lines.push(describeFormatStep(step, result, root, absPath, before));
+      note(describeFormatStep(step, result, root, absPath, before), result);
     } else if (step.id === "biome-lint") {
       const result = runBiome(root, ["lint", fromFrontend], frontendDir);
-      lines.push(describeResult(step, result, root));
+      note(describeResult(step, result, root), result);
     } else if (step.id === "ruff-format") {
       const before = readText(absPath);
       const ruff = resolveRuffExe(root);
       const result = ruff ? runCaptured(ruff, ["format", fromBackend], backendDir) : undefined;
-      lines.push(describeFormatStep(step, result, root, absPath, before));
+      note(describeFormatStep(step, result, root, absPath, before), result);
     } else if (step.id === "ruff-check") {
       const ruff = resolveRuffExe(root);
       const result = ruff ? runCaptured(ruff, ["check", fromBackend], backendDir) : undefined;
-      lines.push(describeResult(step, result, root));
+      note(describeResult(step, result, root), result);
     } else if (step.id === "weak-assertions") {
       const python = resolvePythonExe(root);
       const result = python
@@ -140,20 +148,22 @@ function runMain(): void {
             root,
           )
         : undefined;
-      lines.push(describeResult(step, result, root));
+      note(describeResult(step, result, root), result);
     }
   }
 
   console.log(lines.join("\n"));
+  return failed ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    runMain();
+    process.exit(runMain());
   } catch (error) {
-    console.log(
-      `編集直後チェック: 対象外（実行エラー: ${error instanceof Error ? error.message : String(error)}）`,
+    // 例外時も成功（exit 0）として通さない（#628）
+    console.error(
+      `編集直後チェック: 失敗（実行エラー: ${error instanceof Error ? error.message : String(error)}）`,
     );
+    process.exit(1);
   }
-  process.exit(0);
 }

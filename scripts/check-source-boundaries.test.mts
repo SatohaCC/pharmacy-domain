@@ -129,3 +129,38 @@ test("共有 UI の 1 部品 1 ディレクトリ構成規約の違反と正規�
   assert.ok(issues.some((i) => i.file === "shared/ui/badge/extra.ts"));
   assert.ok(issues.some((i) => i.file === "shared/components/card/nested/Card.tsx"));
 });
+
+test("AC-01: 動的importのテンプレート・連結・変数とStyleX別名で迂回できない", () => {
+  const file = path.join(sourceRoot, "shared/ui/button/Button.tsx");
+  const code = [
+    "export const a = () => import(`@/features/tasks/${name}`);",
+    'export const b = () => import("../../../features/" + name);',
+    'const target = "@/features/tasks/tasksApi";',
+    "export const c = () => import(target);",
+    "export const d = () => import(unknownTarget);",
+    'import * as stylex from "@stylexjs/stylex";',
+    "const sx = stylex;",
+    'const e = sx.create({ card: { color: "#ffffff" } });',
+    "const { create } = stylex;",
+    'const f = create({ card: { color: "#000000" } });',
+    "const make = stylex.create;",
+    'const g = make({ card: { color: "#123456" } });',
+    'const h = stylex["cre" + "ate"]({ card: { color: "#654321" } });',
+  ].join("\n");
+  const issues = checkSourceFile(sourceRoot, file, code);
+  const lines = issues.map(({ line }) => line);
+  for (const line of [1, 2, 4, 5, 8, 10, 12, 13]) {
+    assert.ok(lines.includes(line), `line ${line}: ${JSON.stringify(issues)}`);
+  }
+});
+
+test("AC-02: 静的な正規参照と相対StyleX参照は従来どおり通る", () => {
+  const file = path.join(sourceRoot, "shared/ui/button/Button.styles.ts");
+  const code = [
+    'import * as stylex from "@stylexjs/stylex";',
+    'import { tokens } from "../../styles/tokens.stylex";',
+    "export const styles = stylex.create({ button: { color: tokens.text } });",
+    'export const load = () => import("../alert/Alert");',
+  ].join("\n");
+  assert.deepEqual(checkSourceFile(sourceRoot, file, code), []);
+});

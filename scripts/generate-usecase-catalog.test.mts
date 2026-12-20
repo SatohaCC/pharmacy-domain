@@ -18,7 +18,7 @@ function fixture(t: TestContext) {
     writeFileSync(target, content, "utf8");
   }
   function setTitle(title: string) {
-    write(spec, `/** 対応ユースケース: ${doc} */\ntest("${title}", () => {});\n`);
+    write(spec, `/** 対応ユースケース: ${doc} */\ntest("${title}", async ({ page }) => { await page.goto("/"); });\n`);
   }
   write(doc, "---\ntype: UseCase\n---\n# 業務仕様\n");
   setTitle("初回の振る舞い");
@@ -66,7 +66,7 @@ test("AC-03: テスト変更後に検査が失敗し、再生成後に通る", (
 test("動的タイトルのテストを一覧に残す", (t) => {
   const files = fixture(t);
   for (const title of ["title", '"prefix " + name', '`名称 ${name}`']) {
-    files.write(spec, `/** 対応ユースケース: ${doc} */\ntest(${title}, () => {});\n`);
+    files.write(spec, `/** 対応ユースケース: ${doc} */\ntest(${title}, async ({ page }) => { await page.goto("/"); });\n`);
     assert.equal(files.run().status, 0);
     assert.match(files.read(), /タイトルを静的に取得できないテスト/);
   }
@@ -76,7 +76,7 @@ test("実在する索引への誤った参照は生成・検査の両方で失�
   const files = fixture(t);
   const index = doc.replace("example.md", "index.md");
   files.write(index, "# 索引\n");
-  files.write(spec, `/** 対応ユースケース: ${index} */\ntest("対応テスト", () => {});\n`);
+  files.write(spec, `/** 対応ユースケース: ${index} */\ntest("対応テスト", async ({ page }) => { await page.goto("/"); });\n`);
   for (const args of [[], ["--check"]]) {
     const result = files.run(...args);
     assert.equal(result.status, 1);

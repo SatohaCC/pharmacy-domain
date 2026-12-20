@@ -172,15 +172,13 @@ def is_model(module: str, node: ast.ClassDef) -> bool:
         return False
     if (module, node.name) == ("foundation/primitives.py", "DomainPrimitive"):
         return True
-    if module.endswith("/repositories.py") and any(
-        ast.unparse(base).split("[", 1)[0].rsplit(".", 1)[-1] == "Protocol" for base in node.bases
-    ):
-        return False
-    return not any(
-        ast.unparse(decorator).rsplit(".", 1)[-1] == "abstractmethod"
-        for method in node.body
-        if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
-        for decorator in method.decorator_list
+    # 抽象メソッドを足しても用語集への登録義務は消えない（#628）
+    return not (
+        module.endswith("/repositories.py")
+        and any(
+            ast.unparse(base).split("[", 1)[0].rsplit(".", 1)[-1] == "Protocol"
+            for base in node.bases
+        )
     )
 
 
@@ -431,6 +429,19 @@ def check(root: Path) -> list[str]:
     domain = root / "backend/app/domain"
     if not domain.is_dir():
         return ["backend/app/domain: 実装ディレクトリがありません"]
+
+    # 未割当の新規ドメインパッケージを無言で対象外にしない（#628）
+    for entry in sorted(domain.iterdir()):
+        if entry.is_dir() and entry.name != "__pycache__" and entry.name not in owners:
+            problems.append(
+                f"backend/app/domain/{entry.name}: 用語集への割当がありません。"
+                "GLOSSARIES へパッケージを追加してください"
+            )
+        elif entry.is_file() and entry.suffix == ".py" and entry.name != "__init__.py":
+            problems.append(
+                f"backend/app/domain/{entry.name}: ドメイン直下のモジュールは"
+                "用語集の対象パッケージ配下へ配置してください"
+            )
 
     for file, node in scan_classes(domain):
         module = file.as_posix()

@@ -209,3 +209,19 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
     ),
   );
 });
+
+test("AC-01: CIのcheckゲートがスクリプトテスト（layers・edited-file含む）を実行する", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const packageJson = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  assert.match(packageJson.scripts.check ?? "", /pnpm test:scripts/);
+});
+
+test("AC-02: 変更一式のステップ選択は従来どおり委譲する", () => {
+  assert.deepEqual(stepIds(selectChangedSteps(["docs/pharmacy/README.md"])), [
+    "format",
+    "typecheck",
+    "docs",
+  ]);
+});

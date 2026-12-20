@@ -20,29 +20,29 @@ const validateCoverage = (
 
 const issues = new Map([["582", "- [ ] AC-01: 欠落\n- [ ] AC-02: 不正"]]);
 
-test("AC-01 / AC-02 / AC-06: 欠落と未定義の AC を報告する", () => {
-  const result = validateCoverage(issues, ["def test_ac01_example():\ndef test_ac99_typo():"], "");
+test("欠落と未定義の AC を報告する", () => {
+  const result = validateCoverage(issues, ["def test_ac01_example():\n    assert True\ndef test_ac99_typo():\n    assert True"], "");
   assert.deepEqual(result, [
     "AC-99: #582 に定義されていません",
     "#582 AC-02: 対応テストがありません",
   ]);
 });
 
-test("AC-03: 多対多の対応で通過する", () => {
+test("多対多の対応で通過する", () => {
   assert.deepEqual(validateCoverage(issues, [
-    'test("AC-01 / AC-02: 対応", () => {});',
-    "def test_ac01_another():",
+    'test("AC-01 / AC-02: 対応", () => { expect(1).toBe(1); });',
+    "def test_ac01_another():\n    assert True",
   ], ""), []);
 });
 
-test("AC-04: 具体的な免除理由を要求する", () => {
-  assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: 文書のみを更新"), []);
+test("具体的な免除理由を要求する", () => {
+  assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: #582 全AC 文書のみを更新"), []);
   assert.equal(validateCoverage(issues, [], "- AC対応の免除理由: <!-- 記入 -->").length, 2);
 });
 
 test("重複と欠番を報告する", () => {
   const invalid = new Map([["582", "- AC-02: 条件\n- AC-02: 重複"]]);
-  assert.deepEqual(validateCoverage(invalid, [], "- AC対応の免除理由: 文書のみ"), [
+  assert.deepEqual(validateCoverage(invalid, [], "- AC対応の免除理由: #582 全AC 文書のみ"), [
     "#582 AC-02: Issue 内で重複",
     "#582 AC-01: Issue 内で欠番",
   ]);
@@ -51,8 +51,8 @@ test("重複と欠番を報告する", () => {
 test("複数 Issue を注釈で区別し、AC のない親 Issue を除外する", () => {
   assert.deepEqual(issueNumbers("Closes #582\nCloses #583\nCloses #500\n<!-- Closes #999 -->"), ["582", "583", "500"]);
   assert.deepEqual(validateCoverage(new Map([...issues, ["583", "- AC-01: 条件"], ["500", "親"]]), [
-    '// AC coverage #582: AC-01, AC-02\nit("first", () => {});',
-    '// AC coverage #583: AC-01\nit("second", () => {});',
+    '// AC coverage #582: AC-01, AC-02\nit("first", () => { expect(1).toBe(1); });',
+    '// AC coverage #583: AC-01\nit("second", () => { expect(1).toBe(1); });',
   ], ""), []);
 });
 
@@ -63,14 +63,14 @@ test("注釈や文字列だけでは対応テストとして数えない", () =>
 });
 
 test("ベースにある対応付けを今回の AC として数えない", () => {
-  const baseline = "def test_ac01_legacy():";
-  const source = baseline + "\ndef test_ac02_current():";
+  const baseline = "def test_ac01_legacy():\n    assert True";
+  const source = baseline + "\ndef test_ac02_current():\n    assert True";
   assert.deepEqual(validate(issues, [{ baseline, source }], ""), [
     "#582 AC-01: 対応テストがありません",
   ]);
 });
 
-test("AC-04: 部分免除は指定した AC の欠落だけを許す", () => {
+test("部分免除は指定した AC の欠落だけを許す", () => {
   assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: AC-02 は静的検査で確認"), [
     "#582 AC-01: 対応テストがありません",
   ]);
@@ -94,31 +94,31 @@ test("コードフェンス内の引用やプレースホルダは免除理由�
 
 test("複数行の each と Python のデコレータ直後にある注釈を読む", () => {
   assert.deepEqual(validateCoverage(issues, [
-    'it.each([\n  [1], [2],\n])("AC-01: ケース %s", () => {});',
+    'it.each([\n  [1], [2],\n])("AC-01: ケース %s", () => { expect(1).toBe(1); });',
     '@pytest.mark.parametrize("x", [1, 2])\n# AC coverage: AC-02\ndef test_example(x):\n    assert x',
   ], ""), []);
 });
 
 test("Issue 番号だけの免除はその Issue に限る", () => {
   assert.deepEqual(validateCoverage(new Map([...issues, ["583", "- AC-01: 条件"]]), [],
-    "- AC対応の免除理由: #582 文書のみ"), ["#583 AC-01: 対応テストがありません"]);
+    "- AC対応の免除理由: #582 全AC 文書のみ"), ["#583 AC-01: 対応テストがありません"]);
 });
 
 test("複数行の each は宣言の直前にある Issue 付き注釈を読む", () => {
   assert.deepEqual(validateCoverage(issues, [
-    '// AC coverage #582: AC-01, AC-02\nit.each([\n  [1],\n])("ケース", () => {});',
+    '// AC coverage #582: AC-01, AC-02\nit.each([\n  [1],\n])("ケース", () => { expect(1).toBe(1); });',
   ], ""), []);
 });
 
 test("複数 Issue では番号なしの全体免除を認めない", () => {
   const multi = new Map([...issues, ["583", "- AC-01: 条件"]]);
   assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: 文書のみを更新"), [
-    "複数 Issue が対象の場合は Issue ごとに免除理由が必要です",
+    "AC対応の免除には対象範囲（#Issue、AC番号、または全AC）の明記が必要です",
     "#582 AC-01: 対応テストがありません",
     "#582 AC-02: 対応テストがありません",
     "#583 AC-01: 対応テストがありません",
   ]);
-  assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: #582 文書のみ\n- AC対応の免除理由: #583 文書のみ"), []);
+  assert.deepEqual(validateCoverage(multi, [], "- AC対応の免除理由: #582 全AC 文書のみ\n- AC対応の免除理由: #583 全AC 文書のみ"), []);
 });
 
 // 文書のみ差分の自動免除（#634）
@@ -153,7 +153,7 @@ const missingBoth = [
   "#582 AC-02: 対応テストがありません",
 ];
 
-test("AC-01: README と docs のみの差分は対応テストなしで通る", () => {
+test("README と docs のみの差分は対応テストなしで通る", () => {
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: "README.md" },
     { path: "docs/guide.md" },
@@ -165,7 +165,7 @@ test("AC-01: README と docs のみの差分は対応テストなしで通る", 
   ]), []);
 });
 
-test("AC-01: Skill 文書と Issue フォーム案内文のみの差分は通る", () => {
+test("Skill 文書と Issue フォーム案内文のみの差分は通る", () => {
   const templates = ["bug_report.yml", "feature_request.yml", "maintenance.yml", "work_item.yml"];
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: ".agents/skills/dev-workflow/SKILL.md" },
@@ -177,32 +177,32 @@ test("AC-01: Skill 文書と Issue フォーム案内文のみの差分は通る
   ]), []);
 });
 
-test("AC-01: 差分が空の場合は自動免除されない", () => {
+test("差分が空の場合は自動免除されない", () => {
   assert.deepEqual(validateCoverage(issues, [], "", []), missingBoth);
 });
 
-test("AC-02: 文書に実装ファイルを含む差分は自動免除されない", () => {
+test("文書に実装ファイルを含む差分は自動免除されない", () => {
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: "docs/guide.md" },
     { path: "scripts/check-ac-coverage.mts" },
   ]), missingBoth);
 });
 
-test("AC-02: Issue フォームの必須設定変更は自動免除されない", () => {
+test("Issue フォームの必須設定変更は自動免除されない", () => {
   const after = templateAfterGuidance.replace("required: true", "required: false");
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: ".github/ISSUE_TEMPLATE/work_item.yml", before: templateBefore, after },
   ]), missingBoth);
 });
 
-test("AC-02: Issue フォームの既定ラベル変更は自動免除されない", () => {
+test("Issue フォームの既定ラベル変更は自動免除されない", () => {
   const after = templateAfterGuidance.replace('labels: ["refining"]', 'labels: ["enhancement"]');
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: ".github/ISSUE_TEMPLATE/work_item.yml", before: templateBefore, after },
   ]), missingBoth);
 });
 
-test("AC-02: 許可範囲をまたぐ改名と新規フォームは自動免除されない", () => {
+test("許可範囲をまたぐ改名と新規フォームは自動免除されない", () => {
   assert.deepEqual(validateCoverage(issues, [], "", [
     { path: "scripts/example.md", oldPath: "docs/example.md", status: "R" },
   ]), missingBoth);
@@ -211,13 +211,13 @@ test("AC-02: 許可範囲をまたぐ改名と新規フォームは自動免除�
   ]), missingBoth);
 });
 
-test("AC-03: PR テンプレートに免除例と INV-T1 との区別がある", () => {
+test("PR テンプレートに免除例と INV-T1 との区別がある", () => {
   const template = readFileSync(new URL("../.github/PULL_REQUEST_TEMPLATE.md", import.meta.url), "utf8");
-  assert.ok(template.includes("- AC対応の免除理由: 文書のみを更新"));
+  assert.ok(template.includes("- AC対応の免除理由: #<Issue番号> 全AC 文書のみを更新"));
   assert.ok(template.includes("INV-T1の免除とは別の記録です"));
 });
 
-test("AC-02: 許可区分をまたぐ改名は自動免除されない", () => {
+test("許可区分をまたぐ改名は自動免除されない", () => {
   // フォームから docs への改名（中身が同じでも区分をまたぐ）
   assert.deepEqual(validateCoverage(issues, [], "", [
     {
@@ -335,4 +335,36 @@ test("配線で集めた変更一覧が案内文のみの差分を免除する",
     path === templatePath ? templateAfterGuidance : "本文");
   assert.equal(untrackedFiles.get(templatePath), templatePath);
   assert.deepEqual(validateCoverage(issues, [], "", untracked), missingBoth);
+});
+
+test("AC-01: 範囲なし・1文字の全体免除と空・skip・ネスト内テストをカバー扱いにしない", () => {
+  // 対象範囲の明記がない全体免除、理由1文字の免除は通らない
+  assert.ok(validateCoverage(issues, [], "- AC対応の免除理由: 文書のみを更新").length >= 2);
+  assert.ok(validateCoverage(issues, [], "- AC対応の免除理由: #582 全AC x").length >= 2);
+  assert.ok(validateCoverage(issues, [], "- AC対応の免除理由: AC-01 x").length >= 1);
+  // 空テスト・skip・todo・only・describe.skip内・関数内ネストは対応テストにならない
+  for (const source of [
+    'test("AC-01: 空", () => {});\ntest("AC-02: 空", () => { /* TODO */ });',
+    'test.skip("AC-01: skip", () => { expect(1).toBe(1); });\nit.todo("AC-02: todo");',
+    'test.only("AC-01: only", () => { expect(1).toBe(1); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
+    'describe.skip("suite", () => { test("AC-01: 内側", () => { expect(1).toBe(1); }); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
+    'function helper() { test("AC-01: ネスト", () => { expect(1).toBe(1); }); }\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
+    "def test_ac01_empty():\n    pass\ndef test_ac02_body():\n    assert True",
+    "import pytest\n@pytest.mark.skip(reason='x')\ndef test_ac01_skipped():\n    assert True\ndef test_ac02_body():\n    assert True",
+    "def helper():\n    def test_ac01_nested():\n        assert True\ndef test_ac02_body():\n    assert True",
+  ]) {
+    const result = validateCoverage(issues, [source], "");
+    assert.ok(result.some((e) => e.includes("AC-01")), source);
+  }
+});
+
+test("AC-02: 範囲明記の免除と本体のあるテスト・describe内テストは従来どおり通る", () => {
+  assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: #582 全AC 文書のみを更新"), []);
+  assert.deepEqual(validateCoverage(issues, [], "- AC対応の免除理由: 全AC 文書のみを更新"), []);
+  assert.deepEqual(validateCoverage(issues, [
+    'describe("suite", () => { test("AC-01: 内側", () => { expect(1).toBe(1); }); });\ntest("AC-02: 本体", () => { expect(1).toBe(1); });',
+  ], ""), []);
+  assert.deepEqual(validateCoverage(issues, [
+    "class TestGrouped:\n    def test_ac01_method(self):\n        assert True\ndef test_ac02_body():\n    assert True",
+  ], ""), []);
 });

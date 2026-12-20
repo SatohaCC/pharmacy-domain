@@ -324,3 +324,64 @@ def test_real_repository_passes_assertion_checker() -> None:
     checker = _load_checker_module()
     repo_root = Path(__file__).resolve().parents[3]
     assert checker.check_test_assertions(repo_root) == []
+
+
+def test_ac01_variable_negation_bool_and_alias_bypasses_are_detected() -> None:
+    """変数経由・否定形・bool()比較・別名による弱い監査件数断定を検出すること。"""
+    checker = _load_checker_module()
+    source = """
+from helpers import audit_count as count_audits
+
+def test_bypasses(db, audit_logs) -> None:
+    n = len(audit_logs)
+    assert n >= 1
+    m = audit_logs
+    assert len(m) > 0
+    assert not (len(audit_logs) == 0)
+    assert not len(audit_logs) < 1
+    assert bool(len(audit_logs)) == True
+    assert bool(len(audit_logs)) is True
+    assert count_audits(db, "action") >= 1
+    counter = len
+    assert counter(audit_logs) >= 1
+    alias = _audit_count
+    assert alias(db, "action") != 0
+"""
+    problems = checker.scan_python_test_assertions("backend/tests/test_sample.py", source)
+    assert [(p.kind, p.line) for p in problems] == [
+        ("audit-count-gte", line) for line in (6, 8, 9, 10, 11, 12, 13, 15, 17)
+    ]
+
+
+def test_ac01_frontend_weak_audit_assertions_are_detected(tmp_path: Path) -> None:
+    """frontend テストの弱い監査件数断定も検査対象になること。"""
+    checker = _load_checker_module()
+    target = tmp_path / "frontend" / "src" / "audit.test.ts"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "const auditCount = auditLogs.length;\n"
+        "expect(auditCount).toBeGreaterThan(0);\n"
+        "expect(auditLogs.length).toBeGreaterThanOrEqual(1);\n"
+        "expect(auditLogs.length).not.toBe(0);\n"
+        "expect(auditLogs.length).toBeTruthy();\n",
+        encoding="utf-8",
+    )
+    problems = checker.check_test_assertions(tmp_path, audit_gte_limits={}, multi_any_limits={})
+    assert [(p.file, p.line) for p in problems] == [
+        ("frontend/src/audit.test.ts", line) for line in range(2, 6)
+    ]
+
+
+def test_ac02_exact_counts_and_reassignment_still_pass() -> None:
+    """厳密件数・0件確認・再代入後の通常変数は誤検知しないこと。"""
+    checker = _load_checker_module()
+    source = """
+def test_exact(audit_logs, rows) -> None:
+    n = len(audit_logs)
+    assert n == 1
+    assert not (len(audit_logs) == 1)
+    n = len(rows)
+    assert n >= 1
+    assert bool(len(rows)) == True
+"""
+    assert checker.scan_python_test_assertions("backend/tests/test_sample.py", source) == []

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findUseCaseDocs, parseFrontmatter, resolveRootArg } from "./docs-okf.mts";
-import { maskCode } from "./mask-code.mts";
+import { callbackBodyRange, extractBlockComments, hasExecutableBody, maskCode } from "./mask-code.mts";
 
 /**
  * 安定版ユースケースと業務 E2E の対応を静的に検査する。
@@ -88,30 +88,37 @@ export function parseSpecTestRefs(content: string): {
     });
   }
 
-  const declarations: { index: number; title: string; modifier: string }[] = [];
-  const declPattern = /\btest(?:\.(skip|fixme|only))?\s*\(/g;
+  const declarations: { index: number; title: string; modifier: string; hasBody: boolean }[] = [];
+  // 正規表現の `.test(` や `foo.test(` を宣言として拾わない（#628）
+  const declPattern = /(?<![\w$.])test(?:\.(skip|fixme|only|todo))?\s*\(/g;
   for (const match of masked.matchAll(declPattern)) {
     const rest = text.slice(match.index + match[0].length);
     const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,/.exec(rest);
     const interpolated = titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
+    const body = callbackBodyRange(masked, match.index + match[0].length);
+    const runtimeSkip = body
+      ? /(?<![\w$.])test\.(?:skip|fixme)\s*\(/.test(masked.slice(body.start, body.end))
+      : false;
     declarations.push({
       index: match.index,
       title: titleMatch && !interpolated ? (titleMatch[2] ?? "") : "",
       modifier: match[1] ?? "",
+      hasBody: hasExecutableBody(masked, body) && !runtimeSkip,
     });
   }
 
   const tests: SpecTestRef[] = [];
   const orphans: OrphanRefs[] = [];
-  for (const match of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
-    const refs = extractRefs(match[0]).map(normalizeRef);
+  // コメントアウトされた注記（// の中）や文字列内の注記は実在しない（#628）
+  for (const comment of extractBlockComments(text)) {
+    const refs = extractRefs(comment.text).map(normalizeRef);
     if (refs.length === 0) continue;
-    const commentEnd = match.index + match[0].length;
+    const commentEnd = comment.end;
     const decl = declarations.find((d) => d.index >= commentEnd);
     // 注記と宣言の間は空白と他のコメントのみを許す（「テスト直前に連続する」契約）。
     const adjacent = decl !== undefined && masked.slice(commentEnd, decl.index).trim() === "";
     if (decl === undefined || !adjacent) {
-      orphans.push({ refs, line: lineNumberAt(text, match.index) });
+      orphans.push({ refs, line: lineNumberAt(text, comment.start) });
       continue;
     }
     const inSkippedDescribe = skippedRanges.some(
@@ -120,7 +127,7 @@ export function parseSpecTestRefs(content: string): {
     tests.push({
       title: decl.title,
       refs,
-      valid: decl.modifier === "" && !inSkippedDescribe,
+      valid: decl.modifier === "" && !inSkippedDescribe && decl.hasBody,
       line: lineNumberAt(text, decl.index),
     });
   }

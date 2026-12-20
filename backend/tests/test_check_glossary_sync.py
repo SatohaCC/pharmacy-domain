@@ -27,6 +27,7 @@ def repo(tmp_path: Path) -> Path:
         "docs/pharmacy/01-organization/glossary.md",
         HEADER
         + "| 店舗 | `Store` | Entity | `store/entities.py` | 店舗の業務単位 | — |\n"
+        + "| 基底 | `Base` | Entity | `store/entities.py` | 抽象基底 | — |\n"
         + "| 開設者 | `-` | Concept | `-` | 法人が担う役割 | — |\n"
         + "| グループ判定 | `GroupAssessment` | Planned | `-` | 基準日時点の判定結果 | — |\n",
     )
@@ -200,3 +201,35 @@ def test_compares_shared_enum_values(repo: Path, member: str) -> None:
     assert result.returncode == 1
     assert "列挙値が不一致" in result.stderr
     assert "tenant_access/value_objects.py::Status のみ: ['paused']" in result.stderr
+
+
+def test_ac01_unknown_package_and_abstract_method_do_not_escape(repo: Path) -> None:
+    """新規ドメインパッケージと抽象メソッド追加で用語集義務が消えないこと。"""
+    assert verify(repo).returncode == 0
+    # 未割当の新規パッケージは無言で対象外にならない
+    write(repo, "backend/app/domain/new_context/entities.py", "class NewThing: pass\n")
+    result = verify(repo)
+    assert result.returncode == 1
+    assert "new_context" in result.stderr
+    # 抽象メソッドを足しても既存型の登録義務は消えない（行を消すと未登録になる）
+    glossary = repo / "docs/pharmacy/01-organization/glossary.md"
+    glossary.write_text(
+        glossary.read_text(encoding="utf-8").replace(
+            "| 店舗 | `Store` | Entity | `store/entities.py` | 店舗の業務単位 | — |\n", ""
+        ),
+        encoding="utf-8",
+    )
+    write(
+        repo,
+        "backend/app/domain/store/entities.py",
+        "from abc import ABC, abstractmethod\n"
+        "class Store(ABC):\n    @abstractmethod\n    def validate(self): ...\n",
+    )
+    result = verify(repo)
+    assert result.returncode == 1
+    assert "store/entities.py::Store は未登録" in result.stderr
+
+
+def test_ac02_registered_packages_and_types_still_pass(repo: Path) -> None:
+    """割当済みパッケージ・登録済み型は従来どおり通ること。"""
+    assert verify(repo).returncode == 0

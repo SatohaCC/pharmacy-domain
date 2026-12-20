@@ -23,7 +23,7 @@
     "format:backend": "node scripts/format-backend.mts",
     "format:file:frontend": "node scripts/format-file.mts frontend",
     "format:file:backend": "node scripts/format-file.mts backend",
-    "check": "pnpm check:deps && pnpm check:paths && concurrently --group -n fe-lint,fe-type,scripts-type,be-lint,be-type,api-types,docs \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check .\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\" \"pnpm check:docs\"",
+    "check": "pnpm test:scripts && pnpm check:deps && pnpm check:paths && concurrently --group -n fe-lint,fe-type,scripts-type,be-lint,be-type,api-types,docs \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check .\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\" \"pnpm check:docs\"",
     "check:ac-coverage": "node scripts/check-ac-coverage.mts local",
     "check:changed": "node scripts/check-layers.mts changed",
     "check:deps": "node scripts/check-dependencies.mts",

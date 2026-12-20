@@ -33,7 +33,7 @@ function useCaseDoc(status: string): string {
 function specWithRefs(
   title: string,
   refs: string[],
-  declaration = `test("${title}", async () => {});`,
+  declaration = `test("${title}", async ({ page }) => { await page.goto("/"); });`,
 ): string {
   const bullets = refs.map((ref) => ` * - ${ref}`).join("\n");
   return [`/**`, ` * 対応ユースケース:`, bullets, ` */`, declaration, ""].join("\n");
@@ -97,7 +97,7 @@ test("TC-02: スキップされたテストの参照は数えない", () => {
     writeFixture(
       root,
       "frontend/e2e/example.spec.ts",
-      specWithRefs("検証ケースA", [DOC_A], `test.skip("検証ケースA", async () => {});`),
+      specWithRefs("検証ケースA", [DOC_A], `test.skip("検証ケースA", async ({ page }) => { await page.goto("/"); });`),
     );
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
@@ -158,7 +158,7 @@ test("注記とテストの間にコードがある場合は結びつかない",
       ` * - ${DOC_A}`,
       ` */`,
       `const helper = 1;`,
-      `test("検証ケースA", async () => {});`,
+      `test("検証ケースA", async ({ page }) => { await page.goto("/"); });`,
       "",
     ].join("\n");
     writeFixture(root, "frontend/e2e/example.spec.ts", body);
@@ -176,8 +176,8 @@ test("コメントアウトされた宣言を数えない", () => {
       ` * 対応ユースケース:`,
       ` * - ${DOC_A}`,
       ` */`,
-      `// test("コメント済み", async () => {});`,
-      `test.skip("検証ケースA", async () => {});`,
+      `// test("コメント済み", async ({ page }) => { await page.goto("/"); });`,
+      `test.skip("検証ケースA", async ({ page }) => { await page.goto("/"); });`,
       "",
     ].join("\n");
     writeFixture(root, "frontend/e2e/example.spec.ts", body);
@@ -192,7 +192,7 @@ test("test.onlyの参照は数えない", () => {
     writeFixture(
       root,
       "frontend/e2e/example.spec.ts",
-      specWithRefs("検証ケースA", [DOC_A], `test.only("検証ケースA", async () => {});`),
+      specWithRefs("検証ケースA", [DOC_A], `test.only("検証ケースA", async ({ page }) => { await page.goto("/"); });`),
     );
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
@@ -207,7 +207,7 @@ test("連鎖したスキップスイートを数えず、後続の有効テス�
       `test.describe.serial.skip("検証スイート", () => {`,
       specWithRefs("検証ケースA", [DOC_A]),
       "});",
-      specWithRefs("検証ケースB", [DOC_B], `test("検証ケースB", async ({ page }) => {});`),
+      specWithRefs("検証ケースB", [DOC_B], `test("検証ケースB", async ({ page }) => { await page.goto("/"); });`),
       "",
     ].join("\n");
     writeFixture(root, "frontend/e2e/example.spec.ts", body);
@@ -225,7 +225,7 @@ test("バッククォート付きの参照パスを数える", () => {
       ` * 対応ユースケース:`,
       " * - `" + DOC_A + "`",
       ` */`,
-      `test("検証ケースA", async () => {});`,
+      `test("検証ケースA", async ({ page }) => { await page.goto("/"); });`,
       "",
     ].join("\n");
     writeFixture(root, "frontend/e2e/example.spec.ts", body);
@@ -237,11 +237,58 @@ test("テストに結びつかない注記は失敗する", () => {
   withRoot((root) => {
     writeFixture(root, DOC_A, useCaseDoc("stable"));
     const body = specWithRefs("検証ケースA", [DOC_A]).replace(
-      `test("検証ケースA", async () => {});`,
+      `test("検証ケースA", async ({ page }) => { await page.goto("/"); });`,
       "",
     );
     writeFixture(root, "frontend/e2e/example.spec.ts", body);
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes("結びつかない")));
+  });
+});
+
+test("AC-01: コメントアウト注記・空テスト・正規表現の.test(をカバー扱いにしない", () => {
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    // 注記自体が // でコメントアウトされ、続くテストも空
+    const commented = [
+      `// /**`,
+      `//  * 対応ユースケース:`,
+      `//  * - ${DOC_A}`,
+      `//  */`,
+      `test("検証ケースA", async () => {});`,
+      "",
+    ].join("\n");
+    writeFixture(root, "frontend/e2e/example.spec.ts", commented);
+    assert.ok(checkUsecaseE2eCoverage({ root }).some((e) => e.includes(DOC_A)));
+  });
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    // 正規表現の .test( をテスト宣言と取り違えない
+    const regexOnly = [
+      `/**`,
+      ` * 対応ユースケース:`,
+      ` * - ${DOC_A}`,
+      ` */`,
+      `const matched = /検証/.test("検証ケースA", async () => {});`,
+      `void matched;`,
+      "",
+    ].join("\n");
+    writeFixture(root, "frontend/e2e/example.spec.ts", regexOnly);
+    assert.ok(checkUsecaseE2eCoverage({ root }).some((e) => e.includes(DOC_A)));
+  });
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    // 注記は正規でも空テストはカバーにならない
+    writeFixture(root, "frontend/e2e/example.spec.ts",
+      specWithRefs("検証ケースA", [DOC_A], `test("検証ケースA", async () => {});`));
+    assert.ok(checkUsecaseE2eCoverage({ root }).some((e) => e.includes(DOC_A)));
+  });
+});
+
+test("AC-02: 本体のあるE2Eは従来どおりカバーとして通る", () => {
+  withRoot((root) => {
+    writeFixture(root, DOC_A, useCaseDoc("stable"));
+    writeFixture(root, "frontend/e2e/example.spec.ts", specWithRefs("検証ケースA", [DOC_A]));
+    assert.deepEqual(checkUsecaseE2eCoverage({ root }), []);
   });
 });

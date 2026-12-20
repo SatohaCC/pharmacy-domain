@@ -57,29 +57,134 @@ function isModuleReference(reference: NodePath<ModuleLiteral>): boolean {
   }
 }
 
-function isStylexCreate(call: NodePath<types.CallExpression>): boolean {
-  const { callee } = call.node;
-  const identifier = callee.type === "MemberExpression" ? callee.object : callee;
-  if (identifier.type !== "Identifier") return false;
+/** 文字列として静的に決まる式の値を返す。連結・テンプレート・const 参照を解決する（#628）。 */
+function staticStringValue(
+  node: types.Node,
+  scope: NodePath<types.Node>["scope"],
+  depth = 0,
+): string | undefined {
+  if (depth > 8) return undefined;
+  if (node.type === "StringLiteral") return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined;
+  }
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const left = staticStringValue(node.left, scope, depth + 1);
+    const right = staticStringValue(node.right, scope, depth + 1);
+    return left !== undefined && right !== undefined ? left + right : undefined;
+  }
+  if (node.type === "Identifier") {
+    const binding = scope.getBinding(node.name);
+    const init = binding?.path.isVariableDeclarator() ? binding.path.node.init : undefined;
+    return init ? staticStringValue(init, scope, depth + 1) : undefined;
+  }
+  return undefined;
+}
 
-  const imported = call.scope.getBinding(identifier.name)?.path;
-  const declaration = imported?.parentPath;
-  if (!declaration?.isImportDeclaration() || declaration.node.source.value !== "@stylexjs/stylex") {
-    return false;
+/** 動的参照の静的に分かる接頭辞を返す（テンプレート・連結・const 参照）。 */
+function staticStringPrefix(
+  node: types.Node,
+  scope: NodePath<types.Node>["scope"],
+  depth = 0,
+): string | undefined {
+  if (depth > 8) return undefined;
+  const full = staticStringValue(node, scope, depth);
+  if (full !== undefined) return full;
+  if (node.type === "TemplateLiteral") {
+    return node.quasis[0]?.value.cooked ?? undefined;
   }
-  if (callee.type === "Identifier" && imported?.isImportSpecifier()) {
-    const { imported: name } = imported.node;
-    return (name.type === "Identifier" ? name.name : name.value) === "create";
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const leftFull = staticStringValue(node.left, scope, depth + 1);
+    if (leftFull !== undefined) {
+      const rightPrefix = staticStringPrefix(node.right, scope, depth + 1);
+      return leftFull + (rightPrefix ?? "");
+    }
+    return staticStringPrefix(node.left, scope, depth + 1);
   }
+  if (node.type === "Identifier") {
+    const binding = scope.getBinding(node.name);
+    const init = binding?.path.isVariableDeclarator() ? binding.path.node.init : undefined;
+    return init ? staticStringPrefix(init, scope, depth + 1) : undefined;
+  }
+  return undefined;
+}
+
+/** 識別子が StyleX モジュール自体（namespace/default import の別名含む）を指すか。 */
+function isStylexModuleIdentifier(
+  name: string,
+  scope: NodePath<types.Node>["scope"],
+  depth = 0,
+): boolean {
+  if (depth > 8) return false;
+  const binding = scope.getBinding(name);
+  if (!binding) return false;
+  const declaration = binding.path.parentPath;
   if (
-    callee.type === "MemberExpression" &&
-    (imported?.isImportNamespaceSpecifier() || imported?.isImportDefaultSpecifier())
+    declaration?.isImportDeclaration() &&
+    declaration.node.source.value === "@stylexjs/stylex" &&
+    (binding.path.isImportNamespaceSpecifier() || binding.path.isImportDefaultSpecifier())
   ) {
-    return callee.computed
-      ? callee.property.type === "StringLiteral" && callee.property.value === "create"
-      : callee.property.type === "Identifier" && callee.property.name === "create";
+    return true;
+  }
+  const init = binding.path.isVariableDeclarator() ? binding.path.node.init : undefined;
+  return init?.type === "Identifier" && isStylexModuleIdentifier(init.name, scope, depth + 1);
+}
+
+/** 式が stylex.create 関数自体を指すか（別名・分割代入・メンバー参照）。 */
+function isStylexCreateExpression(
+  node: types.Node,
+  scope: NodePath<types.Node>["scope"],
+  depth = 0,
+): boolean {
+  if (depth > 8) return false;
+  if (node.type === "MemberExpression" && node.object.type === "Identifier") {
+    const property = node.computed
+      ? staticStringValue(node.property, scope)
+      : node.property.type === "Identifier"
+        ? node.property.name
+        : undefined;
+    return property === "create" && isStylexModuleIdentifier(node.object.name, scope, depth + 1);
+  }
+  if (node.type === "Identifier") {
+    const binding = scope.getBinding(node.name);
+    if (!binding) return false;
+    const declaration = binding.path.parentPath;
+    if (
+      declaration?.isImportDeclaration() &&
+      declaration.node.source.value === "@stylexjs/stylex" &&
+      binding.path.isImportSpecifier()
+    ) {
+      const { imported } = binding.path.node;
+      return (imported.type === "Identifier" ? imported.name : imported.value) === "create";
+    }
+    if (binding.path.isVariableDeclarator()) {
+      const { id, init } = binding.path.node;
+      if (init && isStylexCreateExpression(init, scope, depth + 1)) return true;
+      // const { create } = stylex / const { create: make } = stylex
+      if (
+        id.type === "ObjectPattern" &&
+        init?.type === "Identifier" &&
+        isStylexModuleIdentifier(init.name, scope, depth + 1)
+      ) {
+        return id.properties.some((prop) => {
+          if (prop.type !== "ObjectProperty") return false;
+          const key =
+            prop.key.type === "Identifier"
+              ? prop.key.name
+              : prop.key.type === "StringLiteral"
+                ? prop.key.value
+                : undefined;
+          const value = prop.value.type === "Identifier" ? prop.value.name : undefined;
+          return key === "create" && value === node.name;
+        });
+      }
+    }
   }
   return false;
+}
+
+function isStylexCreate(call: NodePath<types.CallExpression>): boolean {
+  return isStylexCreateExpression(call.node.callee, call.scope);
 }
 
 /** stylex.create() 引数内の生カラーコード直書きを検出する。 */
@@ -240,6 +345,74 @@ export function checkSourceFile(sourceRoot: string, file: string, source: string
     }
   };
 
+  // 動的 import / require の参照先が静的に特定できない場合は迂回として扱う（#628）
+  const checkDynamicReference = (
+    call: NodePath<types.CallExpression> | NodePath<types.ImportExpression>,
+  ) => {
+    if (call.isCallExpression()) {
+      const { callee } = call.node;
+      const isRequire =
+        callee.type === "Identifier" &&
+        callee.name === "require" &&
+        !call.scope.getBinding("require");
+      if (!isRequire) return;
+    }
+    const argument = call.isImportExpression() ? call.node.source : call.node.arguments[0];
+    if (!argument) return;
+    const full = staticStringValue(argument, call.scope);
+    if (full !== undefined) {
+      // 静的に決まる参照は StringLiteral 側でも検査されるが、const 参照はここで検査する
+      if (argument.type === "Identifier") {
+        const line = call.node.loc?.start.line ?? 1;
+        const relative = isRelative(full);
+        const target = relative
+          ? path.resolve(path.dirname(file), full)
+          : full.startsWith("@/")
+            ? path.join(sourceRoot, full.slice(2))
+            : undefined;
+        if (target && forbidden) {
+          const targetFile = path.relative(sourceRoot, target).split(path.sep).join("/");
+          if (forbidden.some((directory) => isUnder(targetFile, directory))) {
+            issues.push({ line, message: `依存方向の規約により ${full} を参照できません。` });
+          }
+        }
+      }
+      return;
+    }
+    if (!forbidden) return;
+    const line = call.node.loc?.start.line ?? 1;
+    const prefix = staticStringPrefix(argument, call.scope);
+    if (prefix === undefined || prefix === "") {
+      issues.push({
+        line,
+        message:
+          "動的 import の参照先を静的に特定できません。依存方向を検査できる形で参照してください。",
+      });
+      return;
+    }
+    const relative = isRelative(prefix);
+    const targetPrefix = relative
+      ? path
+          .relative(sourceRoot, path.resolve(path.dirname(file), prefix))
+          .split(path.sep)
+          .join("/")
+      : prefix.startsWith("@/")
+        ? prefix.slice(2)
+        : undefined;
+    if (targetPrefix === undefined) return;
+    const couldReachForbidden = forbidden.some(
+      (directory) =>
+        isUnder(targetPrefix, directory) ||
+        directory.startsWith(`${targetPrefix.replace(/\/$/, "")}/`),
+    );
+    if (couldReachForbidden) {
+      issues.push({
+        line,
+        message: `依存方向の規約により ${prefix}... を参照できません（動的 import）。`,
+      });
+    }
+  };
+
   traverse(ast, {
     StringLiteral(reference) {
       checkReference(reference, reference.node.value);
@@ -250,7 +423,11 @@ export function checkSourceFile(sourceRoot: string, file: string, source: string
         checkReference(reference, literal);
       }
     },
+    ImportExpression(call) {
+      checkDynamicReference(call);
+    },
     CallExpression(call) {
+      checkDynamicReference(call);
       if (!isStylexCreate(call)) return;
       if (isSharedUI && isProduction && !relativeFile.endsWith(".styles.ts")) {
         issues.push({

@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-import { maskCode } from "./mask-code.mts";
+import { hasValidTestDeclaration } from "./check-ac-coverage.mts";
 
 import { join } from "node:path";
 
@@ -17,6 +17,59 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+/** 変更ファイルの前後内容。コメントのみ・整形のみ免除を差分と照合する（#628）。 */
+export interface ReviewChange {
+  path: string;
+  before?: string;
+  after?: string;
+}
+
+/**
+ * コメントと空白を除いたトークン列を返す。文字列リテラルの中身は保持し、
+ * 引用符の種類だけの違いは整形として同一視する。
+ */
+export function tokenStream(source: string, path: string): string {
+  const hashComments = /\.(?:py|ya?ml|toml|sh|rb)$/.test(path);
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i]!;
+    const next = source[i + 1] ?? "";
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      i = end < 0 ? source.length : end + 2;
+      continue;
+    }
+    if (hashComments && ch === "#") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      let j = i + 1;
+      let content = "";
+      while (j < source.length && source[j] !== ch) {
+        if (source[j] === "\\" && j + 1 < source.length) {
+          content += source[j]! + source[j + 1]!;
+          j += 2;
+          continue;
+        }
+        content += source[j]!;
+        j += 1;
+      }
+      out += ch === "`" ? `\`${content}\`` : `"${content}"`;
+      i = j + 1;
+      continue;
+    }
+    if (!/\s/.test(ch)) out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 export function reviewSection(body: string): string {
   const sections = body.replaceAll("\r\n", "\n").replace(/<!--[\s\S]*?-->/g, "").split(/^##\s+/m);
   const matches = sections.slice(1).filter((section) => section.split("\n", 1)[0]?.trim() === heading.slice(3));
@@ -24,9 +77,34 @@ export function reviewSection(body: string): string {
   return matches[0]!.split("\n").slice(1).map((line) => line.trim()).filter(Boolean).join("\n");
 }
 
-export function validateReview(section: string, paths: Set<string>, read: (path: string) => string | undefined, light: boolean): void {
-  const exemption = /^- 免除理由: (文書のみ|コメントのみ|整形のみ) — (?!<|TODO\b)\S[^\n]*$/i.exec(section);
-  if (exemption && (exemption[1] !== "文書のみ" || light)) return;
+export function validateReview(
+  section: string,
+  paths: Set<string>,
+  read: (path: string) => string | undefined,
+  light: boolean,
+  changes?: readonly ReviewChange[],
+): void {
+  const exemption = /^- 免除理由: (文書のみ|コメントのみ|整形のみ) — (?!<|TODO\b)(\S[^\n]*)$/i.exec(section.trim());
+  if (exemption && section.trim().split("\n").length === 1) {
+    const reason = exemption[2]!.trim();
+    if (reason.replace(/\s/g, "").length < 4) {
+      throw new Error("免除理由が具体的ではありません。全観点を記入してください。");
+    }
+    if (exemption[1] === "文書のみ") {
+      if (light) return;
+      throw new Error("免除区分が差分と一致しません。全観点を記入してください。");
+    }
+    // コメントのみ・整形のみは、コメント・空白を除いたトークン列が
+    // 全変更ファイルで不変な場合だけ通す（#628）。差分情報が無ければ通さない。
+    if (!changes?.length) {
+      throw new Error("免除を差分と照合できません。全観点を記入してください。");
+    }
+    const invariant = changes.every(
+      (change) => tokenStream(change.before ?? "", change.path) === tokenStream(change.after ?? "", change.path),
+    );
+    if (invariant) return;
+    throw new Error("免除区分が差分と一致しません（トークン列が変わっています）。全観点を記入してください。");
+  }
   const lines = section.split("\n");
   if (lines.length !== topics.length) throw new Error("振り返りの全観点を一行ずつ記入してください。");
   for (const topic of topics) {
@@ -41,17 +119,11 @@ export function validateReview(section: string, paths: Set<string>, read: (path:
     if (changedSource === undefined || Number(line) < 1 || Number(line) > changedSource.split("\n").length || !scenario.trim() || /^(?:TODO|TBD|記入|未記入)$/i.test(scenario.trim())) {
       throw new Error(`差分内のファイル・行・失敗シナリオを指定してください（${topic}）。`);
     }
-    const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const quote = "['\"`]";
-    const declaration = new RegExp(`^\\s*(?:async )?def ${escaped}\\s*\\(`, "m");
-    const literal = new RegExp(`^\\s*${quote}${escaped}${quote}\\s*,`);
     const source = read(testFile);
     if (source === undefined) throw new Error(`対応テストのファイルを読み込めません（${topic}）。`);
-    const names = [...maskCode(source).matchAll(/(?:^|[^.\w$])(?:test|it)(?:\.each\([\s\S]*?\))?\(/g)];
     const declared = testFile.endsWith(".py")
-      ? /(?:^|\/)test_[^/]+\.py$/.test(testFile) && declaration.test(source.replace(/("""|''')[\s\S]*?\1/g, ""))
-      : /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(testFile) &&
-        names.some((name) => literal.test(source.slice(name.index + name[0].length)));
+      ? /(?:^|\/)test_[^/]+\.py$/.test(testFile) && hasValidTestDeclaration(source, testName)
+      : /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(testFile) && hasValidTestDeclaration(source, testName);
     if (!declared) {
       throw new Error(`対応テストの宣言が見つかりません（${topic}）。`);
     }
@@ -70,16 +142,30 @@ function context(root: string, revision?: string, base?: string) {
     : ["--cached", ...(base ? [stagedMergeBase(root, base)] : [])];
   const paths = new Set(git(root, "diff", ...args, "--no-renames", "--name-only", "-z").split("\0").filter(Boolean));
   const diff = git(root, "diff", ...args, "--raw", "--no-abbrev", "-z", "--no-renames");
+  const show = (ref: string, file: string): string | undefined => {
+    const result = spawnSync("git", ["show", `${ref}:${file}`], {
+      cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    });
+    return result.status === 0 ? result.stdout : undefined;
+  };
+  const read = (file: string) => show(revision ?? "", file);
+  // 免除照合用の変更前内容。PR は merge-base、ステージは HEAD（base 指定時はその merge-base）
+  const beforeRef = revision && base
+    ? git(root, "merge-base", base, revision).trim()
+    : base
+      ? stagedMergeBase(root, base)
+      : "HEAD";
+  const changes: ReviewChange[] = [...paths].map((file) => ({
+    path: file,
+    before: show(beforeRef, file),
+    after: read(file),
+  }));
   return {
     paths,
     hash: digest(diff),
     light: paths.size > 0 && [...paths].every((file) => file.endsWith(".md")),
-    read: (file: string) => {
-      const result = spawnSync("git", ["show", `${revision ?? ""}:${file}`], {
-        cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
-      });
-      return result.status === 0 ? result.stdout : undefined;
-    },
+    read,
+    changes,
   };
 }
 
@@ -89,7 +175,7 @@ export function stagedReview(root: string, input?: string, base?: string): strin
   if (input !== undefined) {
     const section = reviewSection(input);
     const scope = base ? context(root, undefined, base) : staged;
-    validateReview(section, scope.paths, scope.read, scope.light);
+    validateReview(section, scope.paths, scope.read, scope.light, scope.changes);
     writeFileSync(record, JSON.stringify({ hash: staged.hash, scopeHash: scope.hash, base, section }));
     return digest(scope.hash + "\n" + section);
   }
@@ -111,7 +197,7 @@ if (import.meta.main) {
       };
       const changed = context(root, pr.head.sha, pr.base.sha);
       const section = reviewSection(pr.body ?? "");
-      validateReview(section, changed.paths, changed.read, changed.light);
+      validateReview(section, changed.paths, changed.read, changed.light, changed.changes);
       const recorded = git(root, "log", "-1", "--format=%(trailers:key=Implementation-Review,valueonly)", pr.head.sha).trim();
       if (recorded !== digest(changed.hash + "\n" + section)) throw new Error("PR本文の振り返りと先頭コミットの記録が一致しません。");
     } else {

@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 export function containsLocalPath(text: string): boolean {
   return (
     /\b[A-Za-z]:(?:[\\/]|%2f|%5c)/i.test(text) ||
-    /\/(?:Users|home)\/[^\r\n/"'<>]+(?:\/|$)/.test(text) ||
-    /\/root\/[^\s"'<>]+/.test(text) ||
+    // 末尾に `)` `,` `:` 等の記号が付いても検出する（#628）
+    /(?<![\w.])\/(?:Users|home)\/[^/\s"'<>()[\]{}:;,.]+(?:\/|$|[\s"'<>()[\]{}:;,.])/.test(text) ||
+    /(?<![\w.])\/root\/[^\s"'<>()[\]{}:;,.]+/.test(text) ||
     /\bfile:\/\//i.test(text) ||
-    /(?:^|[\s"'])\\\\[^\s\\]+\\[^\s\\]+/.test(text)
+    // UNC は前置文字（= ( ` 等）があっても検出する（#628）
+    /\\\\[A-Za-z0-9][A-Za-z0-9._-]*\\[A-Za-z0-9][A-Za-z0-9._-]*/.test(text)
   );
 }
 
@@ -65,9 +67,10 @@ export function checkLocalPaths({
       content = readFileSync(absolute);
     }
 
-    // バイナリはテキスト検査から除外し、検出した値自体はログに出さない。
-    if (content.includes(0)) continue;
-    for (const [index, line] of content.toString("utf8").split(/\r?\n/).entries()) {
+    // NUL 混入で検査を回避できないよう、NUL を空白に置換して走査する（#628）。
+    // 検出した値自体はログに出さない。
+    const text = content.toString("utf8").replaceAll("\0", " ");
+    for (const [index, line] of text.split(/\r?\n/).entries()) {
       if (containsLocalPath(line)) problems.push({ file, line: index + 1 });
     }
   }

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractDiagnosticSnippet } from "./lint-review-hook.mts";
@@ -84,10 +85,14 @@ const testFrontendStep = (): LayerStep => ({
 export function planEditedFileChecks(relPath: string): LayerStep[] {
   const rel = normalizeRelPath(relPath);
   if (isBiomeFile(rel)) {
-    return [
+    const steps: LayerStep[] = [
       { id: "biome-format", label: "整形", kind: "tool" },
       { id: "biome-lint", label: "lint", kind: "tool" },
     ];
+    if (/^frontend\/(?:src\/.*\.test\.[cm]?[jt]sx?|e2e\/.*\.spec\.ts)$/.test(rel)) {
+      steps.push({ id: "weak-assertions", label: "弱いアサーション検査", kind: "tool" });
+    }
+    return steps;
   }
   if (isBackendPython(rel)) {
     const steps: LayerStep[] = [
@@ -359,6 +364,27 @@ export function collectChangedFiles(root: string): string[] | null {
   return [...files];
 }
 
+/** 作業ツリー内容の要約。整形ステップが書き換えたかを検出する（#628）。 */
+export function workingTreeDigest(root: string): string {
+  const hash = createHash("sha256");
+  const diff = spawnSync("git", ["-C", root, "diff", "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  hash.update(diff.stdout ?? "");
+  const untracked = spawnSync(
+    "git",
+    ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"],
+    { encoding: "utf8" },
+  );
+  for (const file of (untracked.stdout ?? "").split("\0").filter(Boolean).sort()) {
+    hash.update(file);
+    try {
+      hash.update(readFileSync(path.join(root, file)));
+    } catch {
+      // 読めない未追跡ファイルは名前だけを要約に含める
+    }
+  }
+  return hash.digest("hex");
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "changed") {
@@ -370,7 +396,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let failed = false;
   for (const step of steps) {
     const script = step.script ?? step.id;
+    const beforeDigest = script === "format" ? workingTreeDigest(root) : undefined;
     const result = runPnpmScript(root, script);
+    if (script === "format" && result.status === 0 && workingTreeDigest(root) !== beforeDigest) {
+      // 整形で書き換わった差分を成功として通さない。再実行で確認させる（#628）
+      console.error(`[check:changed] ${step.label}: 整形でファイルが書き換わりました。差分を確認して再実行してください`);
+      failed = true;
+      break;
+    }
     if (script === "format") {
       const fixes = result.output.matchAll(
         /\b(?:Fixed [1-9]\d* files?|[1-9]\d* files? reformatted|Found \d+ errors? \([1-9]\d* fixed, \d+ remaining\))/gi,

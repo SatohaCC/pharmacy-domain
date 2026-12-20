@@ -37,7 +37,7 @@ test("編集直後のfrontendファイルは整形されlint違反が要約で�
       toolCall: { name: "edit_file", args: { Path: probe } },
     });
 
-    assert.equal(result.status, 0, result.stdout);
+    assert.equal(result.status, 1, result.stdout);
     assert.match(result.stdout, /__edited_file_probe__\.ts/);
     assert.match(result.stdout, /^- biome-lint: 違反あり[^\r\n]*noDebugger/m);
     assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
@@ -63,7 +63,7 @@ test("編集直後のbackendテストは弱いアサーションが要約で返�
       toolCall: { name: "write_file", args: { path: probe } },
     });
 
-    assert.equal(result.status, 0, result.stdout);
+    assert.equal(result.status, 1, result.stdout);
     assert.match(result.stdout, /^- weak-assertions: 違反あり[^\r\n]*audit-count-gte/m);
     assert.ok(result.elapsedMs < 2000, `elapsed ${result.elapsedMs}ms`);
     assert.equal(readFileSync(probe, "utf8").includes('"action"'), true);
@@ -79,6 +79,26 @@ test("編集対象でないツール実行では対象なしの要約を返し�
     toolCall: { name: "run_command", args: { CommandLine: "git status" } },
   });
 
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /対象外|対象なし/);
+});
+
+test("AC-01: 例外・不正ペイロードでは成功表示せず非ゼロで終わる", () => {
+  const result = spawnSync(process.execPath, [runner], {
+    cwd: root,
+    input: "{not-json",
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.notEqual(result.status, 0, `${result.stdout}${result.stderr}`);
+});
+
+test("AC-02: 対象外ツール実行は従来どおり成功する", () => {
+  const result = runEditedFileHook({
+    cwd: root,
+    workspacePaths: [root],
+    toolCall: { name: "run_command", args: { CommandLine: "git status" } },
+  });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /対象外|対象なし/);
 });

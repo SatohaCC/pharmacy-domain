@@ -123,17 +123,41 @@ def _has_suppression(comments: Sequence[str], pattern: re.Pattern[str]) -> bool:
     return any(pattern.search(comment) is not None for comment in comments)
 
 
-def _expr_mentions_audit(expr: ast.expr) -> bool:
+Env = Mapping[str, ast.expr]
+
+
+def _resolve_name(expr: ast.expr, env: Env, depth: int = 0) -> ast.expr:
+    """変数経由の迂回を塞ぐため、単純代入された名前を代入式へ解決する（#628）。"""
+    if depth > 8:
+        return expr
+    if isinstance(expr, ast.Name) and expr.id in env:
+        return _resolve_name(env[expr.id], env, depth + 1)
+    return expr
+
+
+def _expr_mentions_audit(
+    expr: ast.expr, env: Env | None = None, seen: frozenset[str] = frozenset()
+) -> bool:
     """式が監査（audit）に関連する識別子・属性・辞書キーを参照しているか判定する。
 
     文字列リテラル単独（例: `"audit"`）や assert 失敗メッセージは対象外とする。
+    変数経由（`m = audit_logs` の `len(m)`）も代入を辿って判定する。
     """
+    env = env or {}
+    expr = _resolve_name(expr, env)
     for node in ast.walk(expr):
-        if isinstance(node, ast.Name) and "audit" in node.id.lower():
+        if isinstance(node, ast.Name):
+            if "audit" in node.id.lower():
+                return True
+            if (
+                node.id in env
+                and node.id not in seen
+                and _expr_mentions_audit(env[node.id], env, seen | {node.id})
+            ):
+                return True
+        elif isinstance(node, ast.Attribute) and "audit" in node.attr.lower():
             return True
-        if isinstance(node, ast.Attribute) and "audit" in node.attr.lower():
-            return True
-        if (
+        elif (
             isinstance(node, ast.Subscript)
             and isinstance(node.slice, ast.Constant)
             and isinstance(node.slice.value, str)
@@ -147,28 +171,42 @@ _AUDIT_COUNT_WORD_RE = re.compile(r"(?:counts?|total|num|size)")
 _AUDIT_LEN_WORD_RE = re.compile(r"(?:^|_)len(?:$|_)")
 
 
-def _is_audit_count_expr(expr: ast.expr) -> bool:
+def _callable_name(func: ast.expr, env: Env) -> str:
+    """呼び出し対象の名前を別名解決して返す（`counter = len`、`alias = _audit_count`）。"""
+    resolved = _resolve_name(func, env) if isinstance(func, ast.Name) else func
+    if isinstance(resolved, ast.Name):
+        return resolved.id.lower()
+    if isinstance(resolved, ast.Attribute):
+        return resolved.attr.lower()
+    return ""
+
+
+def _is_audit_count_expr(expr: ast.expr, env: Env | None = None) -> bool:
     """式が監査件数（count / len 等）を表す値式であるかを判定する。
 
     `audit_log.created_at` のような時刻属性比較や、比較・論理式自体は対象外とする。
+    変数経由・別名経由（`n = len(audit_logs)`、`counter = len`）も解決する。
     """
+    env = env or {}
+    expr = _resolve_name(expr, env)
     if isinstance(expr, ast.Call):
-        if (
-            isinstance(expr.func, ast.Name)
-            and expr.func.id == "len"
-            and len(expr.args) == 1
-            and not expr.keywords
-        ):
-            return _expr_mentions_audit(expr.args[0])
-    elif isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Sub)):
-        return _is_audit_count_expr(expr.left) or _is_audit_count_expr(expr.right)
-    elif not isinstance(expr, (ast.Name, ast.Attribute, ast.Subscript)):
+        func_name = _callable_name(expr.func, env)
+        if func_name == "len" and len(expr.args) == 1 and not expr.keywords:
+            return _expr_mentions_audit(expr.args[0], env)
+        if func_name == "__len__" and isinstance(expr.func, ast.Attribute):
+            return _expr_mentions_audit(expr.func.value, env)
+        return "audit" in func_name and _AUDIT_COUNT_WORD_RE.search(func_name) is not None
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Sub)):
+        return _is_audit_count_expr(expr.left, env) or _is_audit_count_expr(expr.right, env)
+    if not isinstance(expr, (ast.Name, ast.Attribute, ast.Subscript)):
         return False
 
     names: list[str] = []
     for node in ast.walk(expr):
         if isinstance(node, ast.Name):
             names.append(node.id.lower())
+            if node.id in env:
+                names.append(ast.unparse(env[node.id]).lower())
         elif isinstance(node, ast.Attribute):
             names.append(node.attr.lower())
         elif (
@@ -199,15 +237,16 @@ def _is_zero_literal(expr: ast.expr) -> bool:
     return False
 
 
-def _has_positive_audit_count_truthiness(expr: ast.expr) -> bool:
-    """監査件数式を非ゼロの真偽値として直接断定しているか判定する。"""
-    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
-        # 二重否定 `not not x` のみ非ゼロ断定として検査し、単一 `not x`（0件確認）は許容する。
-        if isinstance(expr.operand, ast.UnaryOp) and isinstance(expr.operand.op, ast.Not):
-            return _has_positive_audit_count_truthiness(expr.operand.operand)
-        return False
-    if isinstance(expr, ast.BoolOp):
-        return any(_has_positive_audit_count_truthiness(value) for value in expr.values)
+def _is_one_literal(expr: ast.expr) -> bool:
+    return (
+        isinstance(expr, ast.Constant)
+        and isinstance(expr.value, (int, float))
+        and not isinstance(expr.value, bool)
+        and expr.value == 1
+    )
+
+
+def _unwrap_bool(expr: ast.expr) -> ast.expr:
     if (
         isinstance(expr, ast.Call)
         and isinstance(expr.func, ast.Name)
@@ -215,29 +254,79 @@ def _has_positive_audit_count_truthiness(expr: ast.expr) -> bool:
         and len(expr.args) == 1
         and not expr.keywords
     ):
-        return _has_positive_audit_count_truthiness(expr.args[0])
-    return _is_audit_count_expr(expr)
+        return expr.args[0]
+    return expr
 
 
-def _is_weak_audit_count_assert(test_expr: ast.expr) -> bool:
-    """assert の条件式に監査件数の弱い下限・非ゼロ断定が含まれるか判定する。"""
-    for node in ast.walk(test_expr):
-        if not isinstance(node, ast.Compare):
-            continue
-        operands: list[ast.expr] = [node.left, *node.comparators]
-        for idx, op in enumerate(node.ops):
-            lhs = operands[idx]
-            rhs = operands[idx + 1]
-            if isinstance(op, (ast.GtE, ast.Gt)) and _is_audit_count_expr(lhs):
+def _compare_is_weak_positive(op: ast.cmpop, lhs: ast.expr, rhs: ast.expr, env: Env) -> bool:
+    if isinstance(op, (ast.GtE, ast.Gt)) and _is_audit_count_expr(lhs, env):
+        return True
+    if isinstance(op, (ast.LtE, ast.Lt)) and _is_audit_count_expr(rhs, env):
+        return True
+    if isinstance(op, ast.NotEq) and (
+        (_is_audit_count_expr(lhs, env) and _is_zero_literal(rhs))
+        or (_is_zero_literal(lhs) and _is_audit_count_expr(rhs, env))
+    ):
+        return True
+    if isinstance(op, ast.NotIn) and _is_audit_count_expr(lhs, env):
+        return isinstance(rhs, (ast.Tuple, ast.List, ast.Set)) and any(
+            _is_zero_literal(elt) for elt in rhs.elts
+        )
+    return False
+
+
+def _compare_is_zero_assertion(op: ast.cmpop, lhs: ast.expr, rhs: ast.expr, env: Env) -> bool:
+    """件数が 0 であることの断定か（否定されると非ゼロの弱い断定になる）。"""
+    if isinstance(op, ast.Eq) and (
+        (_is_audit_count_expr(lhs, env) and _is_zero_literal(rhs))
+        or (_is_zero_literal(lhs) and _is_audit_count_expr(rhs, env))
+    ):
+        return True
+    if isinstance(op, ast.Lt) and _is_audit_count_expr(lhs, env) and _is_one_literal(rhs):
+        return True
+    if isinstance(op, ast.LtE) and _is_audit_count_expr(lhs, env) and _is_zero_literal(rhs):
+        return True
+    if isinstance(op, ast.Gt) and _is_one_literal(lhs) and _is_audit_count_expr(rhs, env):
+        return True
+    return isinstance(op, ast.GtE) and _is_zero_literal(lhs) and _is_audit_count_expr(rhs, env)
+
+
+def _is_weak_audit_count_assert(
+    test_expr: ast.expr, env: Env | None = None, positive: bool = True
+) -> bool:
+    """assert の条件式に監査件数の弱い下限・非ゼロ断定が含まれるか判定する。
+
+    否定形（`not (n == 0)`）、`bool()` 比較（`bool(n) == True`）、
+    変数・別名経由も同じ断定として扱う（#628）。
+    """
+    env = env or {}
+    expr = _resolve_name(test_expr, env) if isinstance(test_expr, ast.Name) else test_expr
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        return _is_weak_audit_count_assert(expr.operand, env, not positive)
+    if isinstance(expr, ast.BoolOp):
+        return any(_is_weak_audit_count_assert(value, env, positive) for value in expr.values)
+    if isinstance(expr, ast.Compare):
+        operands: list[ast.expr] = [expr.left, *expr.comparators]
+        for idx, op in enumerate(expr.ops):
+            lhs, rhs = operands[idx], operands[idx + 1]
+            # bool() 比較・真偽値比較は内側の真偽値断定として展開する
+            for side, other in ((lhs, rhs), (rhs, lhs)):
+                if isinstance(other, ast.Constant) and isinstance(other.value, bool):
+                    truthy = other.value if isinstance(op, (ast.Eq, ast.Is)) else not other.value
+                    effective_positive = positive if truthy else not positive
+                    inner = _unwrap_bool(side)
+                    if effective_positive and _is_audit_count_expr(inner, env):
+                        return True
+                    if _is_weak_audit_count_assert(side, env, effective_positive):
+                        return True
+            if positive and _compare_is_weak_positive(op, lhs, rhs, env):
                 return True
-            if isinstance(op, (ast.LtE, ast.Lt)) and _is_audit_count_expr(rhs):
+            if not positive and _compare_is_zero_assertion(op, lhs, rhs, env):
                 return True
-            if isinstance(op, ast.NotEq) and (
-                (_is_audit_count_expr(lhs) and _is_zero_literal(rhs))
-                or (_is_zero_literal(lhs) and _is_audit_count_expr(rhs))
-            ):
-                return True
-    return _has_positive_audit_count_truthiness(test_expr)
+        return False
+    if positive:
+        return _is_audit_count_expr(_unwrap_bool(expr), env)
+    return False
 
 
 def _extract_any_iterable_from_call(call: ast.Call) -> str | None:
@@ -257,20 +346,20 @@ def _is_bool_constant(expr: ast.expr, expected: bool) -> bool:
     return isinstance(expr, ast.Constant) and expr.value is expected
 
 
-def _collect_positive_any_iterables(expr: ast.expr) -> list[str]:
+def _collect_positive_any_iterables(expr: ast.expr, env: Env | None = None) -> list[str]:
     """assert 条件式から否定（`not`）されていない `any(...)` の反復対象式をすべて抽出する。
 
     `BoolOp`、二重否定（`not not`）、`bool()` ラップ、`== True` / `is True` / `!= False` 等の
-    直接比較を展開する。変数代入経由の `assert a and b` はデータフロー解析を要するため対象外。
+    直接比較を展開する。変数代入経由（`a = any(...)` の `assert a`）も代入を辿る。
     """
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
         if isinstance(expr.operand, ast.UnaryOp) and isinstance(expr.operand.op, ast.Not):
-            return _collect_positive_any_iterables(expr.operand.operand)
+            return _collect_positive_any_iterables(expr.operand.operand, env)
         return []
     if isinstance(expr, ast.BoolOp):
         result: list[str] = []
         for value in expr.values:
-            result.extend(_collect_positive_any_iterables(value))
+            result.extend(_collect_positive_any_iterables(value, env))
         return result
     if isinstance(expr, ast.Compare) and len(expr.ops) == 1 and len(expr.comparators) == 1:
         op = expr.ops[0]
@@ -278,14 +367,14 @@ def _collect_positive_any_iterables(expr: ast.expr) -> list[str]:
         rhs = expr.comparators[0]
         if isinstance(op, (ast.Eq, ast.Is)):
             if _is_bool_constant(rhs, True):
-                return _collect_positive_any_iterables(lhs)
+                return _collect_positive_any_iterables(lhs, env)
             if _is_bool_constant(lhs, True):
-                return _collect_positive_any_iterables(rhs)
+                return _collect_positive_any_iterables(rhs, env)
         elif isinstance(op, (ast.NotEq, ast.IsNot)):
             if _is_bool_constant(rhs, False):
-                return _collect_positive_any_iterables(lhs)
+                return _collect_positive_any_iterables(lhs, env)
             if _is_bool_constant(lhs, False):
-                return _collect_positive_any_iterables(rhs)
+                return _collect_positive_any_iterables(rhs, env)
         return []
     if isinstance(expr, ast.Call):
         if (
@@ -294,9 +383,11 @@ def _collect_positive_any_iterables(expr: ast.expr) -> list[str]:
             and len(expr.args) == 1
             and not expr.keywords
         ):
-            return _collect_positive_any_iterables(expr.args[0])
+            return _collect_positive_any_iterables(expr.args[0], env)
         iterable = _extract_any_iterable_from_call(expr)
         return [iterable] if iterable is not None else []
+    if isinstance(expr, ast.Name) and env and expr.id in env:
+        return _collect_positive_any_iterables(env[expr.id], env)
     return []
 
 
@@ -316,6 +407,8 @@ class _AssertScanner(ast.NodeVisitor):
         self._comments_by_line = comments_by_line
         self._code_lines = code_lines
         self._scope_stack: list[tuple[str, int]] = []
+        # 単純代入・import 別名を辿るためのスコープ別環境（#628）
+        self._env_stack: list[dict[str, ast.expr]] = [{}]
         self.audit_gte: list[AssertionProblem] = []
         self.any_groups: dict[tuple[ScopeKey, str], list[int]] = defaultdict(list)
 
@@ -323,26 +416,72 @@ class _AssertScanner(ast.NodeVisitor):
     def _current_scope(self) -> ScopeKey:
         return tuple(self._scope_stack)
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self._scope_stack.append((node.name, node.lineno))
+    @property
+    def _env(self) -> dict[str, ast.expr]:
+        return self._env_stack[-1]
+
+    def _enter_scope(self, name: str, lineno: int, node: ast.AST) -> None:
+        self._scope_stack.append((name, lineno))
+        self._env_stack.append(dict(self._env))
         self.generic_visit(node)
+        self._env_stack.pop()
         self._scope_stack.pop()
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            bound = alias.asname or alias.name.split(".")[0]
+            if bound != alias.name.split(".")[0]:
+                self._env[bound] = ast.Name(id=alias.name.split(".")[0], ctx=ast.Load())
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            bound = alias.asname or alias.name
+            if bound != alias.name:
+                self._env[bound] = ast.Name(id=alias.name, ctx=ast.Load())
+
+    def _record_assignment(self, target: ast.expr, value: ast.expr) -> None:
+        if isinstance(target, ast.Name):
+            if not (isinstance(value, ast.Name) and value.id == target.id):
+                self._env[target.id] = value
+        elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, ast.Tuple):
+            for elt, val in zip(target.elts, value.elts, strict=False):
+                self._record_assignment(elt, val)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self.generic_visit(node)
+        for target in node.targets:
+            self._record_assignment(target, node.value)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.generic_visit(node)
+        if node.value is not None:
+            self._record_assignment(node.target, node.value)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self.generic_visit(node)
+        if isinstance(node.target, ast.Name):
+            self._env.pop(node.target.id, None)
+
+    def visit_For(self, node: ast.For) -> None:
+        for target in ast.walk(node.target):
+            if isinstance(target, ast.Name):
+                self._env.pop(target.id, None)
+        self.generic_visit(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._enter_scope(node.name, node.lineno, node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self._scope_stack.append((node.name, node.lineno))
-        self.generic_visit(node)
-        self._scope_stack.pop()
+        self._enter_scope(node.name, node.lineno, node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self._scope_stack.append((node.name, node.lineno))
-        self.generic_visit(node)
-        self._scope_stack.pop()
+        self._enter_scope(node.name, node.lineno, node)
 
     def visit_Assert(self, node: ast.Assert) -> None:
         comments = _collect_applicable_comments(node, self._comments_by_line, self._code_lines)
 
         if not _has_suppression(comments, AUDIT_GTE_SUPPRESS) and _is_weak_audit_count_assert(
-            node.test
+            node.test, self._env
         ):
             self.audit_gte.append(
                 AssertionProblem(
@@ -360,7 +499,7 @@ class _AssertScanner(ast.NodeVisitor):
 
         if not _has_suppression(comments, MULTI_ANY_SUPPRESS):
             scope = self._current_scope
-            for iterable in _collect_positive_any_iterables(node.test):
+            for iterable in _collect_positive_any_iterables(node.test, self._env):
                 self.any_groups[(scope, iterable)].append(node.lineno)
 
         self.generic_visit(node)
@@ -399,6 +538,104 @@ def scan_python_test_assertions(rel_posix: str, source: str) -> list[AssertionPr
     return [*scanner.audit_gte, *multi_any]
 
 
+_FRONTEND_WEAK_MATCHERS = ("toBeGreaterThan", "toBeGreaterThanOrEqual", "toBeTruthy")
+_AUDIT_WORD_RE = re.compile(r"audit", re.IGNORECASE)
+_COUNT_WORD_RE = re.compile(r"(?:length|counts?|total|size)", re.IGNORECASE)
+
+
+def _balanced_argument(source: str, open_index: int) -> tuple[str, int] | None:
+    """`expect(` の開き括弧から対応する引数文字列と閉じ位置を返す。"""
+    depth = 0
+    quote = ""
+    i = open_index
+    while i < len(source):
+        ch = source[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1 : i], i
+        i += 1
+    return None
+
+
+def scan_frontend_test_assertions(rel_posix: str, source: str) -> list[AssertionProblem]:
+    """frontend テストの弱い監査件数断定を検出する（#628）。
+
+    `expect(auditLogs.length).toBeGreaterThan(0)`、変数経由、
+    `.not.toBe(0)`、`.toBeTruthy()` を対象とする。
+    """
+    problems: list[AssertionProblem] = []
+    lines = source.splitlines()
+    audit_count_vars: set[str] = set()
+    audit_collection_vars: set[str] = set()
+    assign_re = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+);")
+    for match in assign_re.finditer(source):
+        name, rhs = match.group(1), match.group(2)
+        if _AUDIT_WORD_RE.search(rhs) and _COUNT_WORD_RE.search(rhs):
+            audit_count_vars.add(name)
+        elif _AUDIT_WORD_RE.search(rhs):
+            audit_collection_vars.add(name)
+
+    def is_audit_count_arg(arg: str) -> bool:
+        stripped = arg.strip()
+        if stripped in audit_count_vars:
+            return True
+        member = re.fullmatch(r"([A-Za-z_$][\w$]*)\.(?:length|count|total|size)", stripped)
+        if member and member.group(1) in audit_collection_vars:
+            return True
+        return bool(_AUDIT_WORD_RE.search(arg) and _COUNT_WORD_RE.search(arg))
+
+    for match in re.finditer(r"\bexpect\s*\(", source):
+        parsed = _balanced_argument(source, match.end() - 1)
+        if parsed is None:
+            continue
+        arg, close_index = parsed
+        rest = source[close_index + 1 :]
+        matcher = re.match(
+            r"\s*\.(not\s*\.\s*)?(toBeGreaterThanOrEqual|toBeGreaterThan|toBeTruthy|toBe|toEqual)\s*\(([^)]*)\)",
+            rest,
+        )
+        if matcher is None:
+            continue
+        negated = matcher.group(1) is not None
+        name = matcher.group(2)
+        matcher_arg = matcher.group(3).strip()
+        weak = (
+            (not negated and name in _FRONTEND_WEAK_MATCHERS)
+            or (negated and name in {"toBe", "toEqual"} and matcher_arg == "0")
+            or (not negated and name in {"toBe", "toEqual"} and matcher_arg == "true")
+        )
+        if not weak or not is_audit_count_arg(arg):
+            continue
+        line = source.count("\n", 0, match.start()) + 1
+        context = lines[line - 2 : line] if line >= 2 else lines[:line]
+        if any(AUDIT_GTE_SUPPRESS.search(text) for text in context):
+            continue
+        problems.append(
+            AssertionProblem(
+                file=rel_posix,
+                line=line,
+                kind="audit-count-gte",
+                message=(
+                    "監査件数の弱い下限・非ゼロ断定を検出しました（INV-E6）。"
+                    "厳密件数と監査内容を検証してください"
+                    "（やむを得ない場合は `// allow-weak-audit-count: <理由>` を明記）。"
+                ),
+            )
+        )
+    return problems
+
+
 def check_test_assertions(
     root: str | Path,
     *,
@@ -406,13 +643,13 @@ def check_test_assertions(
     audit_gte_limits: Mapping[str, int] = LEGACY_AUDIT_GTE_LIMITS,
     multi_any_limits: Mapping[str, int] = LEGACY_MULTI_ANY_LIMITS,
 ) -> list[AssertionProblem]:
-    """`backend/tests/` 配下を走査し、ラチェット上限を超える弱いアサーションを報告する。"""
+    """backend / frontend テストを走査し、ラチェット上限を超える弱いアサーションを報告する。"""
     root_path = Path(root)
     tests_dir = root_path / "backend" / "tests"
-    py_files = (
-        files
-        if files is not None
-        else sorted(
+    if files is not None:
+        target_files = list(files)
+    else:
+        target_files = sorted(
             path
             for path in tests_dir.rglob("*.py")
             if (
@@ -420,13 +657,25 @@ def check_test_assertions(
                 and not any(part.startswith(".") for part in rel_parts)
             )
         )
-    )
+        # frontend 側も無検査にしない（#628）
+        frontend_dir = root_path / "frontend"
+        if frontend_dir.is_dir():
+            target_files += sorted(
+                path
+                for pattern in ("src/**/*.test.ts", "src/**/*.test.tsx", "e2e/**/*.spec.ts")
+                for path in frontend_dir.glob(pattern)
+                if "node_modules" not in path.parts
+            )
 
     violations: list[AssertionProblem] = []
-    for file_path in py_files:
+    for file_path in target_files:
         rel_posix = file_path.relative_to(root_path).as_posix()
         source = file_path.read_text(encoding="utf-8")
-        found = scan_python_test_assertions(rel_posix, source)
+        found = (
+            scan_python_test_assertions(rel_posix, source)
+            if file_path.suffix == ".py"
+            else scan_frontend_test_assertions(rel_posix, source)
+        )
 
         audit_gte = [item for item in found if item.kind == "audit-count-gte"]
         multi_any = [item for item in found if item.kind == "multi-any-same-iterable"]
@@ -443,7 +692,7 @@ def check_test_assertions(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI エントリポイント。既定でリポジトリルートの `backend/tests/` を検査する。"""
+    """CLI エントリポイント。既定で backend / frontend テストを検査する。"""
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--files", nargs="+", type=Path, help="リポジトリルート相対または絶対パス")
@@ -457,8 +706,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.files is not None:
         files = sorted({(root / path).resolve() for path in args.files})
         for path in files:
-            if not path.is_relative_to(tests_dir) or path.suffix != ".py" or not path.is_file():
-                parser.error(f"backend/tests 配下の既存 Python ファイルを指定してください: {path}")
+            is_backend = path.is_relative_to(tests_dir) and path.suffix == ".py"
+            is_frontend = path.is_relative_to(root / "frontend") and (
+                ".test." in path.name or ".spec." in path.name
+            )
+            if not (is_backend or is_frontend) or not path.is_file():
+                parser.error(
+                    f"backend/tests または frontend テストの既存ファイルを指定してください: {path}"
+                )
     try:
         problems = check_test_assertions(root, files=files)
     except SyntaxError as error:
