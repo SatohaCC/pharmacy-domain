@@ -16,6 +16,22 @@ sources:
     acquired: 2026-11-22
     sha256: 315ef07990199dab22b0be9ab67559e67a4c5566e79061f84bc68c632ba87e5b
     url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/paMenu/doPaListCp
+  - name: denshi-hozon-3youken-r5
+    file: docs/reference/denshi-hozon-3youken-r5.pdf
+    issuer: 厚生労働省
+    title: 電子保存3要件に関する資料（医療情報システムの安全管理に関するガイドライン第5版抜粋）
+    edition: 第5版
+    acquired: 2026-12-20
+    sha256: d8d85763d900c94698466a6291586fd5a08cab8013a668de5bf3e9a261c65609
+    url: https://www.mhlw.go.jp/content/11121000/000549896.pdf
+  - name: denshi-okusuri-techou-guideline-r5
+    file: docs/reference/denshi-okusuri-techou-guideline-r5.pdf
+    issuer: 厚生労働省
+    title: 電子版お薬手帳ガイドライン
+    edition: 令和5年3月31日（薬生総発0331第1号）
+    acquired: 2026-12-20
+    sha256: 7f6bfb7d037deb767fc238d4fd62990a4c75143921b71115fa858e26fc8a4cf4
+    url: https://www.mhlw.go.jp/content/001199653.pdf
   - name: hoken-chouzai-checklist-r7
     file: docs/reference/保険調剤確認事項リスト （薬局） 令和７年度改訂版.pdf
     issuer: 厚生労働省保険局医療課医療指導監査室
@@ -32,6 +48,102 @@ sources:
     acquired: 2026-11-22
     sha256: 40b25af1b20e904d602ba39cf78aedf9d477c7e2eddd9e79bc39ff75fec9d121
     url: https://www.mhlw.go.jp/seisakunitsuite/bunya/kenkou_iryou/iryouhoken/shidou_kansa.html
+  - name: hpdx-asp-check-chozai-r8-10
+    file: docs/reference/hpdx-asp-check-chozai-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 受付・事務点検ASPチェック一覧（調剤）
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: 2afb0fcd692d32328368b28b4796d5d06c35fe5ec641489333ea5581226e712c
+    url: http://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/checkichiran_chozai.pdf
+  - name: hpdx-comment-table-spec-r8
+    file: docs/reference/hpdx-comment-table-spec-r8.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: コメント関連テーブルファイル仕様説明書
+    edition: 令和8年度版（2026年11月12日）
+    acquired: 2026-12-20
+    sha256: b1f34616d2b87c97aa3dabdd5c98b1ffd2e2f43041ad05612cbb822fc90ef53d
+    url: https://www.hpdx.or.jp/seikyushiharai/tensuhyo/kihonmasta/r08kaiteijoho.files/ck_0_20261112.pdf
+  - name: hpdx-data-teikyo-yoryo-r8-10
+    file: docs/reference/hpdx-data-teikyo-yoryo-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: レセプト電子データ提供要領
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: eee55bb5b18dc945f9780325a761e1751d6db4e84172da92209c56bc0725f11b
+    url: https://www.hpdx.or.jp/seikyushiharai/jigyonaiyo_03/index.files/data_yoryo_r0810.pdf
+  - name: hpdx-henrei-kiroku-chozai-r8-06
+    file: docs/reference/hpdx-henrei-kiroku-chozai-r8-06.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 返戻・再審査等返戻・再請求ファイル記録条件仕様 別添D（調剤用）
+    edition: 令和8年6月版
+    acquired: 2026-12-20
+    sha256: 6ccb3183edaffc7ee801f5f6a1e34498d585eb38ed95a538f477fec77cd64562
+    url: http://www.hpdx.or.jp/seikyushiharai/iryokikan/download/index.files/rezept04.pdf
+  - name: hpdx-master-spec-r8
+    file: docs/reference/hpdx-master-spec-r8.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: マスターファイル仕様説明書 本編
+    edition: 令和8年度版（2026年11月12日）
+    acquired: 2026-12-20
+    sha256: 7d8ef1c6940c0be848ac1e70758ac82a3a1d49b9ae60c45f66fe034638c9a49f
+    url: https://www.hpdx.or.jp/seikyushiharai/tensuhyo/kihonmasta/index.files/master_1_20261112.pdf
+  - name: hpdx-saishinsa-tool-r8-10
+    file: docs/reference/hpdx-saishinsa-tool-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構・都道府県国保連合会
+    title: 再審査等請求ファイル作成ツール手順書
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: ee721186d530f9162cb29f533dc0d80662dc8f4f3019bd07cd1a4de9f71cf881
+    url: https://www.hpdx.or.jp/seikyushiharai/iryokikan/download/download_01.files/file_tool.pdf
+  - name: hpdx-seikyu-mae-kiroku-r8-10
+    file: docs/reference/hpdx-seikyu-mae-kiroku-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: オンラインによる請求前資格確認 記録条件仕様
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: b5adffe3ef054c386a5bb95a19e3e03d181323cf2b63c5776679da83aa4b24d1
+    url: https://www.hpdx.or.jp/seikyushiharai/online_01/index.files/kirokujokenshiyo.pdf
+  - name: hpdx-seikyu-mae-yoryo-r8-10
+    file: docs/reference/hpdx-seikyu-mae-yoryo-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: オンラインによる請求前資格確認 実施要領
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: 40309fa5f7bfd5540021d1157849742311abca1bc68783ba0d300e65430cc3ac
+    url: https://www.hpdx.or.jp/seikyushiharai/online_01/index.files/youryou.pdf
+  - name: hpdx-setsuzoku-shiken-r8-10
+    file: docs/reference/hpdx-setsuzoku-shiken-r8-10.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: オンライン接続試験実施要領
+    edition: 令和8年10月版
+    acquired: 2026-12-20
+    sha256: 518e0eb595d4d9e7ffcca97c3d556d5deeb93cd4424b80061429936a20df94cf
+    url: https://www.hpdx.or.jp/seikyushiharai/iryokikan/index.files/setuzoku_on.pdf
+  - name: hpdx-shinsa-jirei-yakuzai-r8
+    file: docs/reference/hpdx-shinsa-jirei-yakuzai-r8.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 審査情報提供事例（薬剤全件）
+    edition: 第34次（2026年9月14日提供）
+    acquired: 2026-12-20
+    sha256: 4ddc99b2733b3b9f458bf08330d2420c566bf5cb2a209b385f391da34d5181fa
+    url: https://www.hpdx.or.jp/shinryohoshu/sinsa_jirei/teikyojirei/yakuzai/index.files/y_jirei_all_teikyo.pdf
+  - name: hpdx-zougen-mikata-r8-11
+    file: docs/reference/hpdx-zougen-mikata-r8-11.pdf
+    issuer: 医療情報基盤・診療報酬審査支払機構
+    title: 増減点連絡書・各種通知書の見方（医療機関等・薬局）
+    edition: 令和8年11月版
+    acquired: 2026-12-20
+    sha256: d72dc3b31eb1c358b233c36164445717dcc47eda68de71373251c2ed36c03b52
+    url: https://www.hpdx.or.jp/seikyushiharai/mikata/seikyushiharai_04.files/seikyushiharai_04_01.pdf
+  - name: iyakuhin-hanbai-seido-r5
+    file: docs/reference/iyakuhin-hanbai-seido-r5.pdf
+    issuer: 厚生労働省
+    title: 医薬品販売制度に関する資料
+    edition: 令和5年
+    acquired: 2026-12-20
+    sha256: 58e3082fdffc45efed14a620728d21d1e257bbbfea88ed5def79eb682dfcddab
+    url: https://www.mhlw.go.jp/content/11121000/001062525.pdf
   - name: jahis-okusuri-techou-24-104-v26
     file: docs/reference/24-104_JAHIS電子版お薬手帳データフォーマット仕様書Ver.2.pdf
     issuer: 一般社団法人保健医療福祉情報システム工業会
@@ -48,6 +160,54 @@ sources:
     acquired: 2026-11-22
     sha256: 9d63a7ba2a57dcb70fdd874f413dc90a165e2c97f38041900592bda24cd092f7
     url: https://www.jahis.jp/files/user/04_JAHIS%20standard/26-101_JAHIS%E9%99%A2%E5%A4%96%E5%87%A6%E6%96%B9%E7%AE%8B%EF%BC%92%E6%AC%A1%E5%85%83%E3%82%B7%E3%83%B3%E3%83%9C%E3%83%AB%E8%A8%98%E9%8C%B2%E6%9D%A1%E4%BB%B6%E8%A6%8F%E7%B4%84Ver.1.11.pdf
+  - name: jahis-standard-map-20250916
+    file: docs/reference/jahis-standard-map-20250916.pdf
+    issuer: 一般社団法人保健医療福祉情報システム工業会
+    title: JAHIS標準類マップ 分類別表示
+    edition: 2025年9月16日
+    acquired: 2026-12-20
+    sha256: 4ab504ca82860e13ee541a551d3a41cca955e488d6f12b841065443a6d81f0e6
+    url: https://www.jahis.jp/files/user/04_JAHIS%20standard/JAHIS%E6%A8%99%E6%BA%96%E9%A1%9E%E3%83%9E%E3%83%83%E3%83%97_%E5%88%86%E9%A1%9E%E5%88%A5%E8%A1%A8%E7%A4%BA_20250916.pdf
+  - name: kouhi-online-eligibility-r8
+    file: docs/reference/kouhi-online-eligibility-r8.pdf
+    issuer: 厚生労働省
+    title: 公費負担医療におけるオンライン資格確認の導入について
+    edition: 令和6年12月23日資料（令和8年度以降全国展開）
+    acquired: 2026-12-20
+    sha256: 9976d89302288cce0ac68643d4f6a31ffc90d2896db11fa65f4e9ee03bf18748
+    url: https://www.mhlw.go.jp/content/12201000/001360655.pdf
+  - name: kousei-tebiki-tokyo-r5
+    file: docs/reference/kousei-tebiki-tokyo-r5.pdf
+    issuer: 東京都保健医療局
+    title: 向精神薬取扱いの手引き（薬局編）
+    edition: 令和5年7月
+    acquired: 2026-12-20
+    sha256: b276e6333bfe61818ab29a0d36384b933710becae9241027b2a649dcd01dd9bb
+    url: https://www.hokeniryo.metro.tokyo.lg.jp/anzen/iyaku/sonota/toriatsukai/tebiki/kou_tebiki.files/R0507_tebiki_kousei_.pdf
+  - name: mayaku-tebiki-hyogo
+    file: docs/reference/mayaku-tebiki-hyogo.pdf
+    issuer: 兵庫県
+    title: 麻薬・向精神薬取扱い手引き（薬局編）
+    edition: 平成29年3月
+    acquired: 2026-12-20
+    sha256: e9b3d830086fd542f5221f7b8a05affbe29192d9ce237df8b18a2cab6ffa59ed
+    url: https://web.pref.hyogo.lg.jp/kf18/documents/tebikiyakkyoku2903.pdf
+  - name: medis-hot-qa-20260511
+    file: docs/reference/medis-hot-qa-20260511.pdf
+    issuer: 一般財団法人医療情報システム開発センター
+    title: 医薬品HOTコードマスター Q&A
+    edition: 2026年5月11日
+    acquired: 2026-12-20
+    sha256: 1b713e27d9903121bffc94b8efbcbdab324bc7ae8daedce64670b6b964d748da
+    url: https://www2.medis.or.jp/hcode/QA20260511.pdf
+  - name: medis-master-overview-v24
+    file: docs/reference/medis-master-overview-v24.pdf
+    issuer: 一般財団法人医療情報システム開発センター
+    title: MEDISマスター概要と使い方
+    edition: 第24版（2025年7月）
+    acquired: 2026-12-20
+    sha256: 1012bdc794fe1ffe77a14cd73a9d951858b88be54e59b459f1472e4e301723e0
+    url: https://www.medis.or.jp/7_kikaku/hanbai/file/DL_master%5Ever24_202507.pdf
   - name: online-eligibility-vendor-guide
     file: docs/reference/オンライン資格確認等システムの導入に関するシステムベンダ向け技術解説書.pdf
     issuer: 厚生労働省
@@ -56,6 +216,22 @@ sources:
     acquired: 2026-12-20
     sha256: b7bdcdb9db14d8bb5331f54376d14f5475e1af13b73dba6533b10967c285659a
     url: https://www.mhlw.go.jp/stf/index_00093.html
+  - name: portal-shikaku-koumoku
+    file: docs/reference/portal-shikaku-koumoku.pdf
+    issuer: 医療機関等向け総合ポータルサイト
+    title: 資格確認照会可能項目一覧・連携内容事例（参考資料）
+    edition: 版未確認（2026-12-20取得）
+    acquired: 2026-12-20
+    sha256: 4a29de0f712748d4a8f8ac99ee4d3491c83b9ab18ea39a9d8a4e1c129f669e89
+    url: https://iryohokenjyoho.hpdx.or.jp/sys_attachment.do?sys_id=c864875b93af4350e4b0f0ca2bba10ff
+  - name: portal-yakkyoku-manual-v400
+    file: docs/reference/portal-yakkyoku-manual-v400.pdf
+    issuer: 医療機関等向け総合ポータルサイト
+    title: 薬局向け運用マニュアル（オンライン資格確認・電子処方箋）
+    edition: 4.00版（2026年10月1日）
+    acquired: 2026-12-20
+    sha256: cc9b21f5895c84d2fc3f9058d1eb95ac8c34801b3e6d4e78d4d3bd1c598ca831
+    url: https://iryohokenjyoho.hpdx.or.jp/sys_attachment.do?sys_id=88640b5b93af4350e4b0f0ca2bba1059
   - name: rece-denpyo-tebiki-chouzai-r8-10
     file: docs/reference/jiki_t01.pdf
     issuer: 医療情報基盤・診療報酬審査支払機構
@@ -74,7 +250,7 @@ sources:
     url: https://shinryohoshu.mhlw.go.jp/shinryohoshu/receMenu/doReceInfo
   - name: rece-master-spec-r8
     file: docs/reference/master_0_20260501.pdf
-    issuer: 社会保険診療報酬支払基金
+    issuer: 医療情報基盤・診療報酬審査支払機構（旧・社会保険診療報酬支払基金）
     title: レセプト電算処理用マスター（令和8年5月1日適用）
     edition: 令和8年度版
     acquired: 2026-11-22
@@ -96,3 +272,11 @@ sources:
     acquired: 2026-11-22
     sha256: c9beb619a185d5f65f64d0dccbb79d9bae77962cf379f6ae77dc4e66bfde05cb
     url: https://www.mhlw.go.jp/stf/newpage_67729.html
+  - name: shisetsu-kijun-teisei-r8
+    file: docs/reference/shisetsu-kijun-teisei-r8.pdf
+    issuer: 厚生労働省九州厚生局
+    title: 特掲診療料の施設基準等及びその届出に関する手続きの取扱いについて（訂正事務連絡）
+    edition: 令和8年
+    acquired: 2026-12-20
+    sha256: fbfcd01f41c1be5825332486224bf12debd22b37a63c45dc0b5c6f068756b556
+    url: https://kouseikyoku.mhlw.go.jp/kyushu/000483954.pdf
