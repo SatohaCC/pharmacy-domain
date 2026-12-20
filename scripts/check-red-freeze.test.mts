@@ -343,6 +343,13 @@ test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録�
   assert.equal(added.ok, false);
 });
 
+test("AC-01: Biome と Vitest が参照するプラグインの変更を凍結違反として検出する", () => {
+  for (const file of ["frontend/config/no-ambient-inputs.grit", "frontend/config/stylexVitePlugin.mts"]) {
+    assert.equal(validateFreezeDiff([{ path: file, status: "M" }], "abc123").ok, false, file);
+    assert.equal(validateFreezeDiff([{ path: file, status: "A" }], "abc123").ok, false, file);
+  }
+});
+
 test("AC-02: pytest のルート収集フックと設定の新設は再記録を求める", () => {
   assert.equal(isFrozenPath("backend/conftest.py"), true);
   assert.equal(isFrozenPath("backend/pytest.ini"), true);

@@ -55,6 +55,7 @@ test("AC-02: 正当な免除と承認の経路は従来どおり通る", () => {
 
 test("AC-01: 指示系ファイルは docs 免除の対象外にする", () => {
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "INSTRUCTIONS.md", status: "A" }]), /一致しません/);
+  assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "CLAUDE.md", status: "A" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "AGENTS.md", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: ".agents/skills/dev-workflow/SKILL.md", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: ".agents/hooks.json", status: "M" }]), /一致しません/);

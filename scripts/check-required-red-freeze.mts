@@ -82,7 +82,7 @@ export function selectUpperApproval(comments: readonly AppComment[], appId: stri
   const tampered = comments.some((comment) =>
     isApprovalAuthor(comment, appId) && comment.updated_at !== comment.created_at);
   if (tampered) {
-    throw new Error(`#${issue} 編集済みの承認記録があります`);
+    throw new Error(`#${issue} 編集済みの承認記録があります。編集済みの記録を削除し、独立承認を取り直してください`);
   }
   const records = comments.flatMap((comment) => {
     if (!isApprovalAuthor(comment, appId) || !matchesTarget(comment, issue, target)) return [];
@@ -249,11 +249,13 @@ function run(repository: string, number: string): void {
       throw new Error("検査中に PR が更新されました。再実行してください");
     }
     if (first) {
-      const latest = freshApproval(current);
-      if (latest.approval.createdAt < first.approval.createdAt) {
-        throw new Error("検証中に最新の Red 承認が削除されました");
-      }
-      confirmFreshApproval(() => latest.approval, latest.snapshotBase, current.head.sha, merge);
+      confirmFreshApproval(() => {
+        const { approval } = freshApproval(current);
+        if (approval.createdAt < first.approval.createdAt) {
+          throw new Error("検証中に最新の Red 承認が削除されました");
+        }
+        return approval;
+      }, first.snapshotBase, current.head.sha, merge);
     }
     report(merge, "success", exempt ? `Verified exemption: ${exempt}` : "Approved Red and test trees verified");
   } catch (error) {

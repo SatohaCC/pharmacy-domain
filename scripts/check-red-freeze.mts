@@ -44,6 +44,7 @@ export const FROZEN_PATHS: readonly string[] = [
   "frontend/vitest.setup.ts (Vitest の共通セットアップ)",
   "frontend/playwright.config.*・frontend/playwright.storybook.config.* (E2E の実行設定。拡張子違いの新設も再記録)",
   "frontend/tsconfig.json・frontend/biome.json・frontend/biome.jsonc (設定の参照先)",
+  "frontend/config/** (Biome・Vitest などが参照するプラグインと設定)",
   "package.json・frontend/package.json (実行スクリプト・packageManager。新設も再記録)",
   "pnpm-workspace.yaml (workspace 定義。新設も再記録)",
   "pnpm-lock.yaml・backend/pylock.toml (依存定義。免除 PR 以外は再記録)",
@@ -72,6 +73,7 @@ const FROZEN_PREFIXES = [
   "frontend/e2e/",
   "frontend/storybook-tests/",
   "frontend/.storybook/",
+  "frontend/config/",
   "patches/",
   ".githooks/",
 ];
