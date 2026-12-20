@@ -20,6 +20,175 @@ export function issueNumbers(body: string): string[] {
   return [...new Set([...visible.matchAll(/\bcloses\s+#([1-9]\d*)\b/gi)].map((match) => match[1]!))];
 }
 
+/** 変更ファイル1件。文書のみ差分の自動免除の判定に使う（#634）。 */
+export interface ChangedFileForCoverage {
+  path: string;
+  oldPath?: string;
+  status?: string;
+  before?: string;
+  after?: string;
+}
+
+function normalizeRepoPath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/^\.\//, "");
+}
+
+function isIssueTemplatePath(path: string): boolean {
+  return /^\.github\/ISSUE_TEMPLATE\/[^/]+\.yml$/.test(path);
+}
+
+type DocsCategory = "readme" | "docs" | "skill" | "issue-template";
+
+function docsCategory(path: string): DocsCategory | undefined {
+  if (path === "README.md") return "readme";
+  if (path.startsWith("docs/") && path.endsWith(".md")) return "docs";
+  if (/^\.agents\/skills\/(?:[^/]+\/)*SKILL\.md$/.test(path)) return "skill";
+  if (isIssueTemplatePath(path)) return "issue-template";
+  return undefined;
+}
+
+function hasDotSegment(path: string): boolean {
+  return path.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+/**
+ * 案内文（description・placeholder・markdown項目のvalue）の行を取り除いた正規形を返す。
+ * この検査器は依存インストール前のCIでも動くため外部パッケージを使わず、インデントで案内文の範囲だけを特定する。
+ * タブやアンカーなど特定できない形は undefined を返し、自動免除の対象外にする。
+ */
+function normalizeIssueTemplate(source: string): string | undefined {
+  const lines: string[] = [];
+  let guidanceIndent: number | undefined;
+  let itemType: string | undefined;
+  for (const rawLine of source.split(/\r?\n/)) {
+    if (rawLine.includes("\t")) return undefined;
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+    if (guidanceIndent !== undefined) {
+      if (indent > guidanceIndent) continue;
+      guidanceIndent = undefined;
+    }
+    const sequence = trimmed.startsWith("- ");
+    const content = sequence ? trimmed.slice(2).trimStart() : trimmed;
+    const effectiveIndent = sequence ? indent + 2 : indent;
+    if (sequence) itemType = undefined;
+    const keyMatch = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(content);
+    if (!keyMatch) {
+      if (/(^|\s)[&*][\w-]/.test(content)) return undefined;
+      lines.push(`${" ".repeat(indent)}${trimmed}`);
+      continue;
+    }
+    const [, key, rest] = keyMatch;
+    if (key === "type") itemType = (rest ?? "").trim().replace(/^["']|["']$/g, "");
+    if (key === "description" || key === "placeholder" || (key === "value" && itemType === "markdown")) {
+      lines.push(`${" ".repeat(indent)}${sequence ? "- " : ""}${key}:`);
+      guidanceIndent = effectiveIndent;
+      continue;
+    }
+    if (/(^|\s)[&*][\w-]/.test(content)) return undefined;
+    lines.push(`${" ".repeat(indent)}${trimmed}`);
+  }
+  return lines.join("\n");
+}
+
+/** Issueフォームの案内文だけが変わっているか（必須設定・既定ラベル・入力項目の定義は対象外）。 */
+function isGuidanceOnlyChange(before: string | undefined, after: string | undefined): boolean {
+  if (before === undefined || after === undefined) return false;
+  const normalizedBefore = normalizeIssueTemplate(before);
+  const normalizedAfter = normalizeIssueTemplate(after);
+  return normalizedBefore !== undefined && normalizedBefore === normalizedAfter;
+}
+
+/**
+ * 差分全体が文書のみ（README・docs・Skill手順・フォーム案内文）か判定する（#634）。
+ * 差分が空の場合と、改名で許可範囲や許可区分をまたぐ場合は文書のみとしない。
+ */
+function isDocsOnlyDiff(changedFiles: readonly ChangedFileForCoverage[] | undefined): boolean {
+  if (!changedFiles?.length) return false;
+  return changedFiles.every((file) => {
+    const path = normalizeRepoPath(file.path);
+    if (hasDotSegment(path)) return false;
+    const category = docsCategory(path);
+    if (!category) return false;
+    if (category === "issue-template" && !isGuidanceOnlyChange(file.before, file.after)) return false;
+    const oldPath = file.oldPath ? normalizeRepoPath(file.oldPath) : undefined;
+    if (oldPath && oldPath !== path) {
+      if (hasDotSegment(oldPath) || docsCategory(oldPath) !== category) return false;
+      if (category === "issue-template" && !isGuidanceOnlyChange(file.before, file.after)) return false;
+    }
+    return true;
+  });
+}
+
+/** `git diff --name-status -z` の1件分（改名・コピーは旧新両パスを持つ）。 */
+export interface ChangedEntry {
+  status: string;
+  oldPath: string;
+  newPath: string;
+}
+
+/** `git diff --name-status -z` の出力断片をエントリへ変換する。 */
+export function parseChangedEntries(parts: readonly string[]): ChangedEntry[] {
+  const entries: ChangedEntry[] = [];
+  const queue = [...parts];
+  while (queue.length) {
+    const status = queue.shift()!;
+    const oldPath = queue.shift()!;
+    const newPath = status.startsWith("R") || status.startsWith("C") ? queue.shift()! : oldPath;
+    entries.push({ status, oldPath, newPath });
+  }
+  return entries;
+}
+
+export interface ChangedFileIo {
+  before: (path: string) => string | undefined;
+  after: (entry: ChangedEntry) => string | undefined;
+}
+
+/** エントリからAC検査用の変更一覧とテスト取得用マップを作る。 */
+export function collectChangedFiles(
+  entries: readonly ChangedEntry[],
+  io: ChangedFileIo,
+): { changedFiles: ChangedFileForCoverage[]; files: Map<string, string> } {
+  const files = new Map<string, string>();
+  const changedFiles: ChangedFileForCoverage[] = [];
+  for (const entry of entries) {
+    const renameOrCopy = entry.status.startsWith("R") || entry.status.startsWith("C");
+    const deleted = entry.status.startsWith("D");
+    const path = deleted ? entry.oldPath : entry.newPath;
+    if (!deleted) files.set(entry.newPath, entry.oldPath);
+    const file: ChangedFileForCoverage = {
+      path,
+      status: entry.status,
+      ...(renameOrCopy ? { oldPath: entry.oldPath } : {}),
+    };
+    if (isIssueTemplatePath(normalizeRepoPath(path)) || isIssueTemplatePath(normalizeRepoPath(entry.oldPath))) {
+      file.before = io.before(entry.oldPath);
+      file.after = io.after(entry);
+    }
+    changedFiles.push(file);
+  }
+  return { changedFiles, files };
+}
+
+/** ローカル実行時の未追跡ファイルを未コミット差分に取り込む。 */
+export function mergeUntrackedFiles(
+  changedFiles: ChangedFileForCoverage[],
+  files: Map<string, string>,
+  untrackedPaths: readonly string[],
+  readText: (path: string) => string | undefined,
+): void {
+  for (const file of untrackedPaths) {
+    files.set(file, file);
+    if (!changedFiles.some((changedFile) => changedFile.path === file)) {
+      const entry: ChangedFileForCoverage = { path: file, status: "A" };
+      if (isIssueTemplatePath(normalizeRepoPath(file))) entry.after = readText(file);
+      changedFiles.push(entry);
+    }
+  }
+}
+
 function testMarkers(source: string) {
   const markers = [];
   const python = /^\s*(?:async\s+)?def\s+test_/m.test(source);
@@ -45,6 +214,7 @@ export function validateCoverage(
   issues: ReadonlyMap<string, string>,
   tests: readonly { source: string; baseline?: string }[],
   prBody: string,
+  changedFiles?: readonly ChangedFileForCoverage[],
 ): string[] {
 
   const expected = new Map<string, Set<string>>();
@@ -107,7 +277,9 @@ export function validateCoverage(
       }
     }
   }
-  if (!waiveAll) {
+  // 文書のみの差分は、対応テストや免除行がなくてもAC対応を満たす（#634）。Red凍結など他のゲートは変更しない
+  const docsOnlyWaived = isDocsOnlyDiff(changedFiles);
+  if (!waiveAll && !docsOnlyWaived) {
     if (!expected.size) errors.push("AC を持つ Closes 対象 Issue または AC対応の免除理由が必要です");
     for (const [issue, ids] of expected) {
       for (const id of ids) {
@@ -150,18 +322,26 @@ function check(mode: string): void {
   const issues = new Map(issueNumbers(body).map((id) => [
     id, github(["api", `repos/${repository}/issues/${id}`, "--jq", ".body // \"\""]),
   ]));
-  const changed = gitPaths(["diff", "--name-status", "--find-renames", "--diff-filter=AMR", "-z", base, ...(head ? [head] : [])]);
-  const files = new Map<string, string>();
-  while (changed.length) {
-    const status = changed.shift()!;
-    const oldPath = changed.shift()!;
-    const newPath = status.startsWith("R") ? changed.shift()! : oldPath;
-    files.set(newPath, oldPath);
-  }
+  const readBlob = (ref: string, path: string): string | undefined => {
+    const result = spawnSync("git", ["show", `${ref}:${path}`], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    return result.status === 0 ? result.stdout : undefined;
+  };
+  const entries = parseChangedEntries(
+    gitPaths(["diff", "--name-status", "--find-renames", "--diff-filter=AMRCDT", "-z", base, ...(head ? [head] : [])]),
+  );
+  const { changedFiles, files } = collectChangedFiles(entries, {
+    before: (path) => readBlob(base, path),
+    after: (entry) => entry.status.startsWith("D") ? undefined
+      : head ? readBlob(head, entry.newPath)
+      : existsSync(entry.newPath) ? readFileSync(entry.newPath, "utf8") : undefined,
+  });
   if (!head) {
-    for (const file of gitPaths(["ls-files", "--others", "--exclude-standard", "-z"])) {
-      files.set(file, file);
-    }
+    mergeUntrackedFiles(
+      changedFiles,
+      files,
+      gitPaths(["ls-files", "--others", "--exclude-standard", "-z"]),
+      (path) => existsSync(path) ? readFileSync(path, "utf8") : undefined,
+    );
   }
   const sources = [...files].filter(([file]) =>
     /(?:^|\/)(?:test_[^/]+\.py|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?)$/.test(file) && (head || existsSync(file))
@@ -172,7 +352,7 @@ function check(mode: string): void {
       : readFileSync(file, "utf8");
     return { source, baseline: before.status === 0 ? before.stdout : undefined };
   });
-  const errors = validateCoverage(issues, sources, body);
+  const errors = validateCoverage(issues, sources, body, changedFiles);
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;
