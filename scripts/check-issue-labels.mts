@@ -45,20 +45,37 @@ function sectionText(body: string, headingIncludes: string): string | null {
   return text === "_No response_" ? "" : text;
 }
 
+/**
+ * プレースホルダ（`...`・`…`・`<...>`・TODO 等）だけの記載か。
+ * テンプレートの記入例をそのまま残した状態を「記載あり」と誤認しない（#638 レビュー）。
+ */
+function isPlaceholder(value: string): boolean {
+  const stripped = value.trim().replace(/^[`「『\s]+|[`」』\s]+$/g, "");
+  return (
+    stripped === "" ||
+    /^(?:TODO|TBD|未記入|未決|<.*>)$/i.test(stripped) ||
+    /^[.…・\-—_~〜\s]+$/.test(stripped) ||
+    /^(?:\.\.\.|…)+$/.test(stripped.replace(/[（）()[\]【】]/g, ""))
+  );
+}
+
 /** `changed_files_estimate` のような項目に実質的な値が書かれているか。 */
 function hasFieldValue(body: string, field: string): boolean {
   const match = new RegExp(`^[^\\n]*${field}[^\\n:：]*[:：][ \\t]*(.+)$`, "m").exec(body);
   if (!match) return false;
-  const value = match[1]!.trim().replace(/^[`「『\s]+|[`」』\s]+$/g, "");
-  return value !== "" && !/^(?:TODO|TBD|未記入|未決|<.*>)$/i.test(value);
+  return !isPlaceholder(match[1]!);
 }
 
 function isFeatureRequest(body: string): boolean {
   return body.includes("背景・業務課題") && body.includes("実現したいこと");
 }
 
+function declaresParent(body: string): boolean {
+  return /^種別[:：][ \t]*親\s*Issue[ \t]*$/m.test(body);
+}
+
 function isParentIssue(input: IssueLabelInput): boolean {
-  return input.isParent === true || /^種別[:：][ \t]*親\s*Issue[ \t]*$/m.test(input.body);
+  return input.isParent === true || declaresParent(input.body);
 }
 
 /** ラベル・本文の違反一覧を返す。違反がなければ空配列。 */
@@ -91,7 +108,18 @@ export function validateIssueLabels(input: IssueLabelInput): string[] {
     return errors;
   }
 
-  if (isParentIssue(input)) {
+  // Sub-issues の実在だけで親とみなすと、ready・complexity 付きの実装 Issue が
+  // ready 終了条件の検査を素通りする。本文に種別明記がない場合は親として扱わず、
+  // 明記を促したうえで通常の実装 Issue として検査する（#638 レビュー）。
+  const subIssuesOnlyParent =
+    input.isParent === true &&
+    !declaresParent(input.body) &&
+    (ready || complexity.length > 0);
+  if (subIssuesOnlyParent) {
+    errors.push(
+      "Sub-issues がある親 Issue は本文に「種別: 親Issue」を明記し、ready と complexity:* を外してください",
+    );
+  } else if (isParentIssue(input)) {
     if (complexity.length !== 0) {
       errors.push("親 Issue に complexity:* は付けられません（0件にしてください）");
     }
@@ -119,9 +147,14 @@ export function validateIssueLabels(input: IssueLabelInput): string[] {
 
   // ready 終了条件の機械検査（文章だけのゲートにしない範囲）。
   const openQuestions = sectionText(input.body, "未決事項");
-  const firstOpenLine = openQuestions?.split("\n")[0]?.replace(/^[-*]\s*/, "").trim();
-  if (openQuestions === null || (firstOpenLine !== "なし" && firstOpenLine !== "なし。")) {
-    errors.push("ready には未決事項欄が「なし」であることが必要です");
+  // 先頭行だけ見ると「なし」の後ろに未決が残っていても通る。欄全体が「なし」のみを許す。
+  const openQuestionsWhole = openQuestions
+    ?.split("\n")
+    .map((line) => line.replace(/^[-*]\s*/, "").trim())
+    .filter(Boolean)
+    .join("\n");
+  if (openQuestionsWhole !== "なし" && openQuestionsWhole !== "なし。") {
+    errors.push("ready には未決事項欄全体が「なし」であることが必要です");
   }
   if (!hasFieldValue(input.body, "changed_files_estimate")) {
     errors.push("ready には changed_files_estimate の記載が必要です");
@@ -134,13 +167,15 @@ export function validateIssueLabels(input: IssueLabelInput): string[] {
   }
   const scope = ["範囲外", "保全する範囲", "変えないもの"]
     .map((heading) => sectionText(input.body, heading))
-    .find((text) => text !== null && text !== "");
-  if (scope === undefined && !/範囲外[:：]\s*\S/.test(input.body)) {
+    .find((text) => text !== null && text !== "" && !isPlaceholder(text.replace(/^[-*]\s*/, "")));
+  const inlineScope = /^.*範囲外[:：][ \t]*(.+)$/m.exec(input.body)?.[1];
+  if (scope === undefined && (inlineScope === undefined || isPlaceholder(inlineScope))) {
     errors.push("ready には範囲外（または保全する範囲）の明記が必要です");
   }
   if (input.body.includes("INV 発動判定（記入欄）")) {
     for (const inv of INV_IDS) {
-      if (!new RegExp(`^[^\\n]*${inv}[:：]\\s*\\S`, "m").test(input.body)) {
+      const judgment = new RegExp(`^[^\\n]*${inv}[:：][ \\t]*(.+)$`, "m").exec(input.body)?.[1];
+      if (judgment === undefined || isPlaceholder(judgment)) {
         errors.push(`ready には ${inv} の発動判定（発動 AC または対象外理由）が必要です`);
       }
     }

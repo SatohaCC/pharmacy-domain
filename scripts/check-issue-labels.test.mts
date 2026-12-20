@@ -106,6 +106,56 @@ test("AC-02: ready でも未決事項が残る・難易度根拠がない Issue 
   );
 });
 
+test("AC-02: ready のプレースホルダ記載は記載ありとして通さない", () => {
+  const labels = ["ready", "complexity:mid"];
+  const placeholderEstimate = readyBody.replace(
+    "- `changed_files_estimate`: `scripts/example.mts`",
+    "- `changed_files_estimate`: `...`",
+  );
+  assert.ok(
+    validateIssueLabels({ labels, body: placeholderEstimate }).some((e) =>
+      e.includes("changed_files_estimate"),
+    ),
+  );
+  const placeholderRationale = readyBody.replace(
+    /^- `complexity_rationale`.*$/m,
+    "- `complexity_rationale`: …",
+  );
+  assert.ok(
+    validateIssueLabels({ labels, body: placeholderRationale }).some((e) =>
+      e.includes("complexity_rationale"),
+    ),
+  );
+  const placeholderInv = readyBody.replace("- INV-T1: 発動（AC-01）", "- INV-T1: ...");
+  assert.ok(
+    validateIssueLabels({ labels, body: placeholderInv }).some((e) => e.includes("INV-T1")),
+  );
+});
+
+test("AC-02: ready の未決事項は欄全体が「なし」の場合だけ通る", () => {
+  const labels = ["ready", "complexity:mid"];
+  const trailing = readyBody.replace(
+    "### 未決事項\nなし",
+    "### 未決事項\nなし\n- 表示順を決める",
+  );
+  assert.ok(
+    validateIssueLabels({ labels, body: trailing }).some((e) => e.includes("未決事項")),
+  );
+  const bulletOnly = readyBody.replace("### 未決事項\nなし", "### 未決事項\n- なし");
+  assert.deepEqual(validateIssueLabels({ labels, body: bulletOnly }), []);
+  const period = readyBody.replace("### 未決事項\nなし", "### 未決事項\nなし。");
+  assert.deepEqual(validateIssueLabels({ labels, body: period }), []);
+});
+
+test("AC-03: Sub-issues 実在だけでは ready・complexity 付き Issue を親として通さない", () => {
+  const errors = validateIssueLabels({
+    labels: ["ready", "complexity:mid"],
+    body: readyBody,
+    isParent: true,
+  });
+  assert.ok(errors.some((e) => e.includes("種別: 親Issue")));
+});
+
 test("AC-02: ready の作業タスクは INV 全項目の判定がなければ失敗する", () => {
   const missingInv = readyBody.replace(/^- INV-X1:.*$/m, "");
   assert.ok(

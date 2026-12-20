@@ -138,6 +138,7 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     ].join("\n"),
   );
   writeFixtureFile(root, "docs/INDEX.md", "# 手書きルーティング\n\n本文。\n");
+  writeFixtureFile(root, "scripts/reference-sources.json", "[]");
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
   return root;
 }
@@ -329,6 +330,23 @@ test("TC-02（AC-05）正当なローカル参照と外部資料を受け入れ�
   );
 
   assert.deepEqual(validateTargetDocs(root), []);
+});
+
+test("AC-02: reference-sources.json の欠落・破損は未登録と区別して報告する", (t) => {
+  for (const corrupt of [null, "{壊れた JSON"]) {
+    const root = makeFixture(t);
+    if (corrupt === null) {
+      rmSync(path.join(root, "scripts/reference-sources.json"));
+    } else {
+      writeFixtureFile(root, "scripts/reference-sources.json", corrupt);
+    }
+    rewriteStore(root, sourcesBlock(["reference:some-name"]));
+    const problems = validateTargetDocs(root);
+    assert.ok(
+      problems.some((p) => p.includes("reference-sources.json") && p.includes("読めません")),
+      problems.join("\n"),
+    );
+  }
 });
 
 test("TC-02（AC-05）symlink 経由でバンドル外を指す参照を拒否する", (t) => {

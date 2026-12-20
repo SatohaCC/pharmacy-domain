@@ -1,7 +1,48 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { listTargetSpecFiles, parseSpecTestRefs } from "./check-usecase-e2e-coverage.mts";
-import { findUseCaseDocs, parseFrontmatter, resolveRootArg } from "./docs-okf.mts";
+import {
+  findUseCaseDocs,
+  NON_MIGRATED_DIRS,
+  parseFrontmatter,
+  resolveRootArg,
+} from "./docs-okf.mts";
+
+/**
+ * TARGET_DOCS 編入前の注記緩和の対象か（#630 / #638 レビュー）。
+ * 緩和は 02〜08 の移行途中文書だけに限り、リポジトリ外（`..` や symlink 経由）や
+ * 範囲外の文書は、実在して type: UseCase でも受け付けない。
+ */
+function isMigratingUseCaseDoc(root: string, ref: string): boolean {
+  const segments = path.posix.normalize(ref.replaceAll("\\", "/")).split("/");
+  if (
+    segments.length < 4 ||
+    segments[0] !== "docs" ||
+    segments[1] !== "pharmacy" ||
+    !NON_MIGRATED_DIRS.has(segments[2] ?? "") ||
+    !segments[segments.length - 1]?.endsWith(".md")
+  ) {
+    return false;
+  }
+  const filename = (segments[segments.length - 1] ?? "").toLowerCase();
+  if (filename === "index.md" || filename === "readme.md" || filename === "discussion-log.md") {
+    return false;
+  }
+  const absolute = path.join(root, ...segments);
+  if (!existsSync(absolute) || !statSync(absolute).isFile()) return false;
+  // symlink で範囲外を指す場合も拒否する。
+  const realRoot = realpathSync(root);
+  const realRelative = path.relative(realRoot, realpathSync(absolute)).split(path.sep);
+  if (
+    realRelative[0] !== "docs" ||
+    realRelative[1] !== "pharmacy" ||
+    !NON_MIGRATED_DIRS.has(realRelative[2] ?? "")
+  ) {
+    return false;
+  }
+  const metadata = parseFrontmatter(readFileSync(absolute, "utf8"));
+  return metadata.ok && metadata.data["type"] === "UseCase";
+}
 
 const catalog = "docs/usecase-catalog.md";
 
@@ -23,11 +64,8 @@ export function renderUsecaseCatalog(root: string): string {
         if (!docs.has(ref)) {
           // 02〜08 の移行途中文書は TARGET_DOCS 編入前でも、type: UseCase なら注記を受け付ける。
           // 編入前は E2E 注記を付けられず移行完了条件を満たせない、という詰まりを避ける（#630）。
-          const absolute = path.join(root, ref);
-          const metadata = existsSync(absolute)
-            ? parseFrontmatter(readFileSync(absolute, "utf8"))
-            : null;
-          if (!metadata?.ok || metadata.data["type"] !== "UseCase") {
+          // ただし緩和範囲は 02〜08 内に限定し、範囲外・リポジトリ外は拒否する（#638 レビュー）。
+          if (!isMigratingUseCaseDoc(root, ref)) {
             throw new Error(`${file}:${test.line}: 対応ユースケースの参照先が UseCase 文書ではありません: ${ref}`);
           }
         }

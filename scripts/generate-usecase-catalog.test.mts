@@ -24,6 +24,7 @@ function fixture(t: TestContext) {
   setTitle("初回の振る舞い");
   const script = fileURLToPath(new URL("./generate-usecase-catalog.mts", import.meta.url));
   return {
+    root,
     write,
     setTitle,
     read: () => readFileSync(path.join(root, "docs/usecase-catalog.md"), "utf8"),
@@ -82,6 +83,40 @@ test("実在する索引への誤った参照は生成・検査の両方で失�
     assert.equal(result.status, 1);
     assert.match(result.stderr, /example\.spec\.ts:2:.*UseCase 文書ではありません: .*index\.md/);
   }
+});
+
+test("AC-02: 02〜08 の移行途中の UseCase 文書への注記は受け付ける", (t) => {
+  const files = fixture(t);
+  const migrating = "docs/pharmacy/04-prescription-dispensing/use-cases/dispense.md";
+  files.write(migrating, "---\ntype: UseCase\n---\n# 移行途中\n");
+  files.write(spec, `/** 対応ユースケース: ${migrating} */\ntest("対応テスト", () => {});\n`);
+  assert.equal(files.run().status, 0);
+  assert.match(files.read(), /dispense\.md/);
+});
+
+test("AC-02: 範囲外・リポジトリ外の UseCase 文書への注記は拒否する", (t) => {
+  const files = fixture(t);
+  // リポジトリ内でも 02〜08 の移行途中範囲外は受け付けない。
+  for (const ref of [
+    "docs/other.md",
+    "docs/pharmacy/01-organization/not-use-cases/x.md",
+    "docs/pharmacy/02-reference/index.md",
+  ]) {
+    files.write(ref, "---\ntype: UseCase\n---\n# 範囲外\n");
+    files.write(spec, `/** 対応ユースケース: ${ref} */\ntest("対応テスト", () => {});\n`);
+    const result = files.run();
+    assert.equal(result.status, 1, ref);
+    assert.match(result.stderr, /UseCase 文書ではありません/);
+  }
+  // `..` でリポジトリ外へ出る参照も、実在して type: UseCase でも受け付けない。
+  const outsideDir = mkdtempSync(path.join(tmpdir(), "usecase-catalog-outside-"));
+  t.after(() => rmSync(outsideDir, { recursive: true, force: true }));
+  writeFileSync(path.join(outsideDir, "outside.md"), "---\ntype: UseCase\n---\n# 外部\n", "utf8");
+  const escapeRef = `docs/../../${path.basename(outsideDir)}/outside.md`;
+  files.write(spec, `/** 対応ユースケース: ${escapeRef} */\ntest("対応テスト", () => {});\n`);
+  const result = files.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /UseCase 文書ではありません/);
 });
 
 test("実行対象 E2E がない UseCase 文書を別節に掲載する", (t) => {

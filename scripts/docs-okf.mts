@@ -129,8 +129,8 @@ export const ALLOWED_CONTEXT_DEPENDENCIES: Readonly<Record<string, readonly stri
   "01-organization": [],
 };
 
-/** Phase 1 の移行対象に含めない、`docs/pharmacy/` 直下の領域ディレクトリ。 */
-const NON_MIGRATED_DIRS = new Set([
+/** Phase 1 の移行対象に含めない、`docs/pharmacy/` 直下の領域ディレクトリ（02〜08）。 */
+export const NON_MIGRATED_DIRS: ReadonlySet<string> = new Set([
   "02-reference",
   "03-patient-coverage",
   "04-prescription-dispensing",
@@ -290,21 +290,26 @@ const referenceNameCache = new Map<string, ReadonlySet<string>>();
 export function registeredReferenceNames(root: string): ReadonlySet<string> {
   const cached = referenceNameCache.get(root);
   if (cached) return cached;
-  let names = new Set<string>();
+  // 欠落・破損を空集合に握りつぶすと、全ての reference: 参照が「未登録」に見えて
+  // 原因を誤認する。読めない場合はその旨を例外で伝える（#638 レビュー）。
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(
+    parsed = JSON.parse(
       readFileSync(path.join(root, "scripts", "reference-sources.json"), "utf8"),
     );
-    if (Array.isArray(parsed)) {
-      names = new Set(
-        parsed.flatMap((entry) =>
-          isRecord(entry) && typeof entry.name === "string" ? [entry.name] : [],
-        ),
-      );
-    }
-  } catch {
-    names = new Set();
+  } catch (error) {
+    throw new Error(
+      `scripts/reference-sources.json を読めません: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
+  if (!Array.isArray(parsed)) {
+    throw new Error("scripts/reference-sources.json を読めません: 配列ではありません");
+  }
+  const names = new Set(
+    parsed.flatMap((entry) =>
+      isRecord(entry) && typeof entry.name === "string" ? [entry.name] : [],
+    ),
+  );
   referenceNameCache.set(root, names);
   return names;
 }
@@ -319,7 +324,13 @@ export function externalRefProblem(root: string, reference: string): string | nu
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(reference)?.[1]?.toLowerCase();
   if (scheme === "reference") {
     const name = reference.slice("reference:".length).trim();
-    return registeredReferenceNames(root).has(name)
+    let registered: ReadonlySet<string>;
+    try {
+      registered = registeredReferenceNames(root);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return registered.has(name)
       ? null
       : "未登録の外部参照です（reference:<登録名> で登録済みの名前を指定してください）";
   }
