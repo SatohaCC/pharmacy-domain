@@ -27,8 +27,8 @@
 
 ### 03-patient-coverage の未完了文書
 
-- `docs/pharmacy/03-patient-coverage/coverage.md`: frontmatter がありません
-- `docs/pharmacy/03-patient-coverage/patient.md`: frontmatter がありません
+- `docs/pharmacy/03-patient-coverage/coverage.md`: type が不正です: undefined／status が不正です: undefined／sources がありません
+- `docs/pharmacy/03-patient-coverage/patient.md`: type が不正です: undefined／status が不正です: undefined／sources がありません
 
 ### 04-prescription-dispensing の未完了文書
 

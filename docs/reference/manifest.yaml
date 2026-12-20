@@ -136,6 +136,14 @@ sources:
     acquired: 2026-12-20
     sha256: d72dc3b31eb1c358b233c36164445717dcc47eda68de71373251c2ed36c03b52
     url: https://www.hpdx.or.jp/seikyushiharai/mikata/seikyushiharai_04.files/seikyushiharai_04_01.pdf
+  - name: iryouhi-jikofutan-wariai
+    file: docs/reference/iryouhi-jikofutan-wariai.pdf
+    issuer: 厚生労働省保険局
+    title: 医療費の一部負担（自己負担）割合について
+    edition: 令和4年10月施行版
+    acquired: 2026-12-20
+    sha256: 4b49ec46354cb1fc63978b75e82db2ac774429c6bd4ddc0b5c3799ade3a2a78a
+    url: https://www.mhlw.go.jp/content/000937919.pdf
   - name: iyakuhin-hanbai-seido-r5
     file: docs/reference/iyakuhin-hanbai-seido-r5.pdf
     issuer: 厚生労働省
@@ -168,6 +176,30 @@ sources:
     acquired: 2026-12-20
     sha256: 4ab504ca82860e13ee541a551d3a41cca955e488d6f12b841065443a6d81f0e6
     url: https://www.jahis.jp/files/user/04_JAHIS%20standard/JAHIS%E6%A8%99%E6%BA%96%E9%A1%9E%E3%83%9E%E3%83%83%E3%83%97_%E5%88%86%E9%A1%9E%E5%88%A5%E8%A1%A8%E7%A4%BA_20250916.pdf
+  - name: kougakuryouyouhi-annai-h30
+    file: docs/reference/kougakuryouyouhi-annai-h30.pdf
+    issuer: 厚生労働省保険局
+    title: 高額療養費制度を利用される皆さまへ
+    edition: 平成30年8月診療分から
+    acquired: 2026-12-20
+    sha256: f9ccbc744faf6e30e351c1f183c714127cc41ea19ac1d5c551a195c14908a5da
+    url: https://www.mhlw.go.jp/content/000333280.pdf
+  - name: kougakuryouyouhi-gairai-qa-hiyousha
+    file: docs/reference/kougakuryouyouhi-gairai-qa-hiyousha.pdf
+    issuer: 厚生労働省保険局
+    title: 「高額療養費の外来現物給付化」に関するQ&Aについて（被用者保険）
+    edition: 第2版（平成24年2月16日）
+    acquired: 2026-12-20
+    sha256: 1f50fafc172f1401b6891fcd0d4c46825a4faeb5370b3dadbf2b919d4da76984
+    url: https://www.mhlw.go.jp/file/06-Seisakujouhou-12400000-Hokenkyoku/0000158089.pdf
+  - name: kougakuryouyouhi-minaoshi-r8-08
+    file: docs/reference/kougakuryouyouhi-minaoshi-r8-08.pdf
+    issuer: 厚生労働省保険局
+    title: 高額療養費制度の見直しについて（令和8年8月診療分から）
+    edition: 令和8年8月診療分から（令和9年8月細分化含む）
+    acquired: 2026-12-20
+    sha256: df9834435fe4d02466f94fbc8cecf5e7e544ea169ae111942d4ae5be9974c6b9
+    url: https://www.mhlw.go.jp/content/001726232.pdf
   - name: kouhi-online-eligibility-r8
     file: docs/reference/kouhi-online-eligibility-r8.pdf
     issuer: 厚生労働省
@@ -208,6 +240,30 @@ sources:
     acquired: 2026-12-20
     sha256: 1012bdc794fe1ffe77a14cd73a9d951858b88be54e59b459f1472e4e301723e0
     url: https://www.medis.or.jp/7_kikaku/hanbai/file/DL_master%5Ever24_202507.pdf
+  - name: myna-shikakukakuninsho-2026-08
+    file: docs/reference/myna-shikakukakuninsho-2026-08.pdf
+    issuer: 厚生労働省政策統括官付
+    title: マイナ保険証と資格確認書について
+    edition: 2026年8月時点
+    acquired: 2026-12-20
+    sha256: 588f357bcba2f206fe89bc6f9aa7a4f40975cce8dbdb2722fd09e84c4fd7fc91
+    url: https://www.mhlw.go.jp/content/10200000/001576519.pdf
+  - name: online-eligibility-madoguchi-guide
+    file: docs/reference/online-eligibility-madoguchi-guide.pdf
+    issuer: 厚生労働省保険局
+    title: 12月2日以降の医療機関・薬局の窓口における資格確認方法等について
+    edition: 令和7年（2025年）公表版
+    acquired: 2026-12-20
+    sha256: 0679292794f26e28cfb15ca417659a4fd2b62dfedb22ad59f6334344ab79bd41
+    url: https://www.mhlw.go.jp/content/10200000/001332947.pdf
+  - name: online-eligibility-terminal-req-r8-05
+    file: docs/reference/online-eligibility-terminal-req-r8-05.pdf
+    issuer: 厚生労働省
+    title: 資格確認端末において満たすべき要件
+    edition: 令和8年5月1日版
+    acquired: 2026-12-20
+    sha256: e5f0b56dad854bc4d5da3bb15d471bdcaece1cec19b5913e5aa646fff0315b3a
+    url: https://www.mhlw.go.jp/content/10200000/000623527.pdf
   - name: online-eligibility-vendor-guide
     file: docs/reference/オンライン資格確認等システムの導入に関するシステムベンダ向け技術解説書.pdf
     issuer: 厚生労働省
