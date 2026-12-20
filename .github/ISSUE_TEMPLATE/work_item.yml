@@ -47,7 +47,7 @@ body:
     id: acceptance_criteria
     attributes:
       label: 受入条件（AC）
-      description: 観測可能で反証可能な受入条件（AC-01〜）をチェックリストで記載してください（起票時は空欄／未決可、ready 前に必須）。
+      description: 観測可能で反証可能な受入条件（AC-01〜）をチェックリストで記載してください（起票時は空欄／未決可、ready 前に必須）。`pnpm check` 通過など全 PR 共通の完了前提やテスト不能な項目は AC 番号に混ぜないでください。
       placeholder: |
         - [ ] AC-01: ...
         - [ ] AC-02: ...

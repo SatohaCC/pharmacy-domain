@@ -43,8 +43,6 @@
 
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |
-| check-ac-coverage | `pnpm check:ac-coverage`。CI は `node scripts/check-ac-coverage.mts ci` | PR の受入条件とテストの対応。出力された AC ID と PR 本文の対応表を開き、参照先のテストと照合する。 |
-| implementation-review | `node scripts/implementation-review.mts ci` | PR の実装レビュー記録。失敗メッセージに従い、PR 本文、レビュー対象差分、コミットの記録を照合する。 |
 | check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向。出力されたファイルと依存先を確認する。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |

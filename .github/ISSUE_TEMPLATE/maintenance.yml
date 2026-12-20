@@ -11,6 +11,7 @@ body:
         - 起票時の必須は「目的・背景」のみです。他の欄は精査（`refining`）で埋めて `ready` へ進めます。
         - INV（共通不変条件）の定義正本は `.github/ISSUE_TEMPLATE/work_item.yml` を参照してください（保全型では `INV-T1` 免除理由と保全条件を本文で確定します）。
         - 未決事項は対話で相談・決定し、決定内容は Issue 本文へ記録します。実装単位のため `complexity:*` を 1 件付けます。新たな未決事項が出たら `ready` を外して `refining` へ戻します。
+        - `pnpm check` 通過などの全 PR 共通の完了前提は AC 番号に混ぜず、確認事項として扱います。
   - type: textarea
     id: purpose
     attributes:
@@ -30,10 +31,10 @@ body:
     id: preservation_conditions
     attributes:
       label: 保全条件・受入条件（AC）
-      description: 既存テスト・静的検査・契約が壊れていないことの確認条件（AC-01〜）を記載してください（ready 前に必須）。
+      description: 変更対象に固有の保全条件（関連する既存テスト・契約が壊れていないこと）を AC-01〜 で記載してください（ready 前に必須）。
       placeholder: |
         - [ ] AC-01: ...
-        - [ ] AC-02: 既存テスト・静的検査（pnpm check 等）が変更なしで通過する
+        - [ ] AC-02: 既存の契約・動作が変わっていないことを対象テスト・検査で確認できる
   - type: textarea
     id: inv_t1_exemption
     attributes:
