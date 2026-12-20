@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { resolveSourceTarget } from "./docs-okf.mts";
 import {
   computeProgressFrom,
+  isProgressUpToDate,
   renderProgress,
   validateRegistry,
   type E2ECoverage,
@@ -101,4 +102,11 @@ test("AC-03: 重複登録のフィクスチャを拒否する", () => {
       }),
     /重複/,
   );
+});
+
+test("CRLF改行で保存された進捗文書でも内容が一致すれば最新と判定し、差分があれば不一致とする", () => {
+  const expected = renderProgress(progress());
+  const crlfCurrent = expected.replaceAll("\n", "\r\n");
+  assert.equal(isProgressUpToDate(crlfCurrent, expected), true);
+  assert.equal(isProgressUpToDate(`${crlfCurrent}\r\n余分な行`, expected), false);
 });

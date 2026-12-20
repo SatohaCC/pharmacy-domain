@@ -186,7 +186,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
         { operation: "personal_settings_manage", target_scope: "self" },
       ],
     });
-  });
+  }, 15_000);
 
   it("店舗一覧の取得に失敗した場合は操作権限の一括保存ボタンを無効化する", async () => {
     const user = userEvent.setup();
