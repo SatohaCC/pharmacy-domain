@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractDiagnosticSnippet } from "./lint-review-hook.mts";
 
 /** 検査層の1ステップ。pnpm-script は既存 Script を参照し、tool は対象ファイルを直接検査する。 */
 export interface LayerStep {
@@ -187,14 +186,150 @@ export function parseGitStatusPaths(output: string): string[] {
 
 const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 
+// TypeScript の TSxxxx や一般単語との誤衝突を避けるため、既知の Ruff ルール接頭辞を明示する。
+const RUFF_CODE_PREFIXES =
+  "TID|RUF|PLC|PLE|PLR|PLW|ASYNC|PERF|FURB|TRY|SIM|RET|ARG|PTH|ERA|PGH|PIE|PYI|DTZ|BLE|FBT|ISC|ICN|INP|LOG|SLF|SLOT|INT|FIX|NPY|FAST|AIR|DOC|YTT|ANN|COM|EXE|T10|T20|UP|C4|C90|EM|FA|PT|DJ|PD|TD|PL|E|W|F|I|N|D|S|B|A|G|Q";
+const RUFF_HEADER_RE = new RegExp(
+  `^(?:${RUFF_CODE_PREFIXES})\\d{3,4}\\s+(?:\\[[^\\]]+\\]\\s+)?\\S`,
+);
+const EXCEPTION_CLASSES =
+  "AssertionError|SyntaxError|TypeError|ReferenceError|ValueError|ImportError|ModuleNotFoundError|AttributeError|KeyError|RuntimeError|ParserError";
+const EXCEPTION_LINE_RE = new RegExp(`^(?:E\\s+)?(?:${EXCEPTION_CLASSES}):`);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_ESCAPE_RE, "");
+}
+
+function sanitizeText(text: string, root: string, maxLength = 240): string {
+  const resolvedRoot = path.resolve(root);
+  const candidates = Array.from(
+    new Set([
+      root,
+      resolvedRoot,
+      resolvedRoot.replaceAll("\\", "/"),
+      resolvedRoot.replaceAll("/", "\\"),
+    ]),
+  )
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  let sanitized = stripAnsi(text);
+  for (const candidate of candidates) {
+    sanitized = sanitized.replace(new RegExp(escapeRegExp(candidate), "gi"), "<workspace>");
+  }
+
+  sanitized = sanitized.replace(/\s+/g, " ").trim();
+  if (sanitized.length > maxLength) {
+    return `${sanitized.slice(0, maxLength - 3)}...`;
+  }
+  return sanitized;
+}
+
+function isNoiseLine(line: string): boolean {
+  if (!line) {
+    return true;
+  }
+  return (
+    /^Error:\s*ERR_PNPM_/i.test(line) ||
+    /^\[ELIFECYCLE\]\s*Command failed/i.test(line) ||
+    /^ELIFECYCLE\b/.test(line) ||
+    /^[×✖]\s+"pnpm\b/.test(line) ||
+    /^│/.test(line) ||
+    /^Log:\s/i.test(line) ||
+    /^[╔╗╚╝║═─━┌┐└┘├┤┬┴┼▶◀▲▼\s]+$/.test(line)
+  );
+}
+
+function addUniqueSnippet(collected: string[], seen: Set<string>, line: string): void {
+  const cleaned = line.replace(/\s*━+\s*$/, "").trim();
+  if (!cleaned || seen.has(cleaned)) {
+    return;
+  }
+  seen.add(cleaned);
+  collected.push(cleaned);
+}
+
+/** コマンド出力から pnpm ラッパー等を除いた具体的なエラー診断行を最大 2 行抽出する。 */
+export function extractDiagnosticSnippet(output: string, root: string): string | null {
+  const rawLines = stripAnsi(output)
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < rawLines.length && collected.length < 2; i += 1) {
+    const line = rawLines[i] ?? "";
+    if (isNoiseLine(line)) {
+      continue;
+    }
+
+    const isBiomeHeader = /\blint\/[a-zA-Z0-9/_-]+\b/.test(line) || /\bformat\s+━+/.test(line);
+    const isHighSignal =
+      /\berror\s+TS\d{4}:/.test(line) ||
+      isBiomeHeader ||
+      /^[^\s:]+:\d+:\d+:\s+[A-Z]{1,4}\d{3,4}\b/.test(line) ||
+      RUFF_HEADER_RE.test(line) ||
+      /^Would reformat:\s+\S/.test(line) ||
+      /^[^\s:]+:\d+(?::\d+)?:\s+error:\s+/.test(line) ||
+      /\bBROKEN\b/.test(line) ||
+      /^Contracts:\s+\d+\s+kept,\s+[1-9]\d*\s+broken\b/.test(line) ||
+      /^FAIL\s+\S/.test(line) ||
+      /^FAILED\s+\S/.test(line) ||
+      /^not ok\s+\d+\s+-\s+/.test(line) ||
+      EXCEPTION_LINE_RE.test(line);
+
+    if (!isHighSignal) {
+      continue;
+    }
+
+    addUniqueSnippet(collected, seen, line);
+
+    if (isBiomeHeader && collected.length < 2) {
+      for (let j = i + 1; j <= Math.min(rawLines.length - 1, i + 3); j += 1) {
+        const nextLine = rawLines[j] ?? "";
+        if (!isNoiseLine(nextLine) && /^[×✖]\s+\S/.test(nextLine)) {
+          addUniqueSnippet(collected, seen, nextLine);
+          break;
+        }
+      }
+    }
+  }
+
+  if (collected.length === 0) {
+    for (let i = 0; i < rawLines.length && collected.length < 2; i += 1) {
+      const line = rawLines[i] ?? "";
+      if (isNoiseLine(line)) {
+        continue;
+      }
+      const isFallbackError =
+        /^(?:fatal|error|Error|ParserError|CommandNotFoundException):/.test(line) ||
+        (/\berror:\s+\S/i.test(line) && !/\b(?:0|no)\s+errors?\b/i.test(line)) ||
+        /^[×✖]\s+\S/.test(line);
+      if (isFallbackError) {
+        addUniqueSnippet(collected, seen, line);
+      }
+    }
+  }
+
+  if (collected.length === 0) {
+    return null;
+  }
+
+  return sanitizeText(collected.join(" | "), root, 240);
+}
+
 /** 検査出力から、違反箇所と対処が分かる短い要約を作る。 */
 export function summarizeStepOutput(output: string, root: string): string {
   const snippet = extractDiagnosticSnippet(output, root);
   if (snippet) {
     return snippet;
   }
-  const fallbackLines = output
-    .replace(ANSI_ESCAPE_RE, "")
+  const fallbackLines = stripAnsi(output)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !/^\$ pnpm\b/.test(line) && !/ELIFECYCLE/.test(line))

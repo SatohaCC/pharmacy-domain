@@ -9,7 +9,6 @@
   - プロジェクト固有手順が必要な単発依頼（または直接個別 Skill を開いた場合）は、対象 Skill と以下の該当リファレンスを**同一ターンで並列読込**する。
     - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査: [.agents/skills/dev-workflow/references/project-context.md](.agents/skills/dev-workflow/references/project-context.md)
     - テスト・E2E・Storybook 検証手順: [.agents/skills/dev-workflow/references/verification.md](.agents/skills/dev-workflow/references/verification.md)
-    - コミット前リンター化判断（`lint-review-hook.mts`）: [.agents/skills/dev-workflow/references/lint-review-gate.md](.agents/skills/dev-workflow/references/lint-review-gate.md)
 - 該当する依頼では、何のためにどの Skill を使うかを着手時の進捗メッセージで短く伝える。
 
 ## 開発・Issue・PR 運用の原則
