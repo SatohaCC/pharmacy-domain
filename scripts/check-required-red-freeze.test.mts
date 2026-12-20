@@ -209,6 +209,7 @@ test("AC-01: 承認の撤回・編集・削除が再検証を発火し Action �
   const root = resolve(import.meta.dirname, "..");
   const workflow = readFileSync(join(root, ".github/workflows/red-freeze.yml"), "utf8");
   assert.match(workflow, /issue_comment/);
+  assert.match(workflow, /concurrency:\s*\n\s*group: red-freeze-\$\{\{ matrix\.pr \}\}/);
   for (const sha of ["3d3c42e5aac5ba805825da76410c181273ba90b1", "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "acaece7d8da19e4b5d04e168913c70a76932682e"]) {
     assert.match(workflow, new RegExp(sha));
   }
