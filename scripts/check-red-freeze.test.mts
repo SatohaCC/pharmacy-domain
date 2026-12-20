@@ -343,6 +343,13 @@ test("AC-02: 検査本体とCI配線も凍結対象で新規追加は再記録�
   assert.equal(added.ok, false);
 });
 
+test("AC-01: Biome と Vitest が参照するプラグインの変更を凍結違反として検出する", () => {
+  for (const file of ["frontend/config/no-ambient-inputs.grit", "frontend/config/stylexVitePlugin.mts"]) {
+    assert.equal(validateFreezeDiff([{ path: file, status: "M" }], "abc123").ok, false, file);
+    assert.equal(validateFreezeDiff([{ path: file, status: "A" }], "abc123").ok, false, file);
+  }
+});
+
 test("AC-02: pytest のルート収集フックと設定の新設は再記録を求める", () => {
   assert.equal(isFrozenPath("backend/conftest.py"), true);
   assert.equal(isFrozenPath("backend/pytest.ini"), true);
@@ -404,6 +411,39 @@ test("AC-03: Red push は凍結対象の追加・変更のみを通す", () => {
     isTestOnlyChange([{ path: "backend/tests/unit/test_old.py", status: "D" }]),
     false,
   );
+});
+
+test("AC-01: CI の実行経路と依存定義の変更を凍結違反として検出する", () => {
+  for (const file of ["package.json", "frontend/package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "backend/pylock.toml", "patches/manual.patch"]) {
+    assert.equal(isFrozenPath(file), true);
+  }
+  const rewritten = validateFreezeDiff(
+    [{ path: "package.json", status: "M" }],
+    "abc123",
+  );
+  assert.equal(rewritten.ok, false);
+});
+
+test("AC-01: フック定義の変更を凍結違反として検出する", () => {
+  assert.equal(isFrozenPath(".agents/hooks.json"), true);
+  assert.equal(isFrozenPath(".githooks/pre-push"), true);
+  const hooked = validateFreezeDiff(
+    [{ path: ".githooks/pre-push", status: "M" }],
+    "abc123",
+  );
+  assert.equal(hooked.ok, false);
+});
+
+test("AC-01: 設定ファイルの新設上書きと参照先を凍結違反として検出する", () => {
+  for (const file of ["frontend/vitest.config.js", "frontend/vitest.config.cts", "frontend/playwright.config.js", "frontend/playwright.storybook.config.js", "frontend/tsconfig.json", "frontend/biome.json", "frontend/biome.jsonc", "scripts/check-helper.py"]) {
+    assert.equal(isFrozenPath(file), true);
+    assert.equal(isAllowedNewTestFile(file), false);
+  }
+  const added = validateFreezeDiff(
+    [{ path: "frontend/vitest.config.js", status: "A" }],
+    "abc123",
+  );
+  assert.equal(added.ok, false);
 });
 
 test("AC-04: 複数ページの取得結果でも承認記録を解釈できる", () => {
