@@ -27,6 +27,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Check if code/config files changed
         id: filter
         shell: bash
@@ -56,6 +57,65 @@ jobs:
             echo "run_storybook=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # ゲート検査はベース（main）版の検査スクリプトで実行し、PRが検査器を書き換えて自己合格できないようにする。
+  # このジョブでは依存インストールもPRコードの実行も行わない。
+  gates:
+    name: Gate Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Checkout base gate scripts
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .gate
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Dependabotの免除は作者判定だけでなく変更ファイルの範囲でも判定する（追加コミットによるすり抜け防止）。
+      - name: Classify Dependabot exemption
+        if: github.event_name == 'pull_request'
+        id: exempt
+        shell: bash
+        run: |
+          if [ "${{ github.event.pull_request.user.login }}" != "dependabot[bot]" ]; then
+            echo "exempt=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --no-renames --name-only "origin/${{ github.event.pull_request.base.ref }}...HEAD")
+          if [ -z "$CHANGED" ]; then
+            echo "exempt=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ゲート定義ワークフロー（ci.yml / red-freeze.yml）自体の変更は免除しない
+          DISALLOWED=$(echo "$CHANGED" | grep -vE '^(pnpm-lock\.yaml|package\.json|frontend/package\.json|backend/pyproject\.toml|backend/pylock\.toml)$' | grep -vE '^\.github/workflows/[^/]+\.yml$' || true)
+          GATE_WORKFLOWS=$(echo "$CHANGED" | grep -E '^\.github/workflows/(ci|red-freeze)\.yml$' || true)
+          if [ -n "$DISALLOWED" ] || [ -n "$GATE_WORKFLOWS" ]; then
+            echo "exempt=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "exempt=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify acceptance criteria coverage (base)
+        if: github.event_name == 'pull_request' && steps.exempt.outputs.exempt != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .gate/scripts/check-ac-coverage.mts ci
+
+      - name: Verify implementation review (base)
+        if: github.event_name == 'pull_request' && steps.exempt.outputs.exempt != 'true'
+        run: node .gate/scripts/implementation-review.mts ci
+
   check:
     name: Check
     runs-on: ubuntu-latest
@@ -64,6 +124,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -72,18 +133,8 @@ jobs:
       - name: Test acceptance criteria coverage checker
         run: node --test scripts/check-ac-coverage.test.mts
 
-      - name: Verify acceptance criteria coverage
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/check-ac-coverage.mts ci
-
       - name: Test Red freeze checker
         run: node --test scripts/check-red-freeze.test.mts scripts/check-required-red-freeze.test.mts
-
-      - name: Verify implementation review
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
-        run: node scripts/implementation-review.mts ci
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -104,8 +155,9 @@ jobs:
       - name: Install dependencies (Frontend & Backend)
         run: pnpm install --frozen-lockfile
 
+      # 試行用（Red-freeze: #番号 の記載時のみ実質検査する。恒常的な必須ゲートは red-freeze ワークフローのmain版実行）
       - name: Verify Red test freeze
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-red-freeze.mts ci
@@ -134,6 +186,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -183,6 +237,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -214,13 +270,15 @@ jobs:
 
   build:
     name: Next.js Build
-    # PR 時は高速化のためスキップし、main push / 手動実行でフロントエンド本番ビルドを検証する
+    # 設定変更がmain pushで初めて赤くならないよう、PRでもフロントエンド変更時は本番ビルドを実行する
     needs: changes
-    if: github.event_name != 'pull_request' && needs.changes.outputs.run_storybook == 'true'
+    if: needs.changes.outputs.run_storybook == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -256,6 +314,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -317,6 +377,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -375,3 +437,20 @@ jobs:
           path: .cache/playwright-storybook-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # 必須チェックの正本はこの集約ジョブの needs とする。ブランチ保護ではこのジョブ1件だけを必須にする。
+  required:
+    name: Required
+    needs: [changes, gates, check, test, postgres-integration, build, e2e, storybook]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required jobs
+        run: |
+          RESULTS='${{ toJSON(needs.*.result) }}'
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"(failure|cancelled)"'; then
+            echo "必須ジョブのいずれかが失敗またはキャンセルされました"
+            exit 1
+          fi

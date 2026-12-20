@@ -215,3 +215,58 @@ test("AC-01: 承認の撤回・編集・削除が再検証を発火し Action �
   }
   assert.doesNotMatch(workflow, /uses:\s*actions\/[^@\s]*@v\d/);
 });
+
+test("AC-01: CIゲートがbase版で実行され自己合格できない", () => {
+  const root = resolve(import.meta.dirname, "..");
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  // ゲート検査はベース版スクリプト（.gate）で実行する
+  assert.match(ci, /path: \.gate/);
+  assert.match(ci, /node \.gate\/scripts\/check-ac-coverage\.mts ci/);
+  assert.match(ci, /node \.gate\/scripts\/implementation-review\.mts ci/);
+  assert.doesNotMatch(ci, /run: node scripts\/check-ac-coverage\.mts ci/);
+  assert.doesNotMatch(ci, /run: node scripts\/implementation-review\.mts ci/);
+  // 全checkoutで資格情報を保持しない
+  const checkouts = ci.match(/actions\/checkout@/g)?.length ?? 0;
+  const noPersist = ci.match(/persist-credentials: false/g)?.length ?? 0;
+  assert.equal(noPersist, checkouts);
+  // Dependabot免除は作者だけでなくファイル範囲で分類し、旧来の作者のみ判定を残さない
+  assert.match(ci, /pnpm-lock\\.yaml\|package\\.json/);
+  assert.doesNotMatch(ci, /user\.login != ['"]dependabot\[bot\]['"]/);
+  // ci.yml内のgrep条件を取り出して振る舞いで固定する（ゲート定義ワークフロー自体は免除しない）
+  const classifySection = ci.slice(ci.indexOf("Classify Dependabot exemption"));
+  const patterns = [...classifySection.matchAll(/grep -(?:vE|E) '(\^[^']+)'/g)].map((match) => new RegExp(match[1]!));
+  assert.equal(patterns.length, 3);
+  const [lockPattern, workflowPattern, gateWorkflowPattern] = patterns as [RegExp, RegExp, RegExp];
+  const exempt = (files: string[]) =>
+    files.length > 0 && files.every((file) => lockPattern.test(file) || (workflowPattern.test(file) && !gateWorkflowPattern.test(file)));
+  assert.equal(exempt(["pnpm-lock.yaml"]), true);
+  assert.equal(exempt(["package.json", "pnpm-lock.yaml"]), true);
+  assert.equal(exempt(["pnpm-lock.yaml", "scripts/check-ac-coverage.mts"]), false);
+  assert.equal(exempt([".github/workflows/ci.yml"]), false);
+  assert.equal(exempt([".github/workflows/red-freeze.yml"]), false);
+  // 本番ビルドはPRでも実行する（正の条件を固定し、PR除外を残さない）
+  assert.match(ci, /name: Next\.js Build[\s\S]*?if: needs\.changes\.outputs\.run_storybook == 'true'/);
+  assert.doesNotMatch(ci, /github\.event_name != 'pull_request'/);
+  // CODEOWNERSがゲート定義のレビューをオーナーに割り当てる
+  const codeowners = readFileSync(join(root, "CODEOWNERS"), "utf8");
+  for (const line of [
+    ".github/workflows/ @SatohaCC",
+    "package.json @SatohaCC",
+    "scripts/check-*.mts @SatohaCC",
+    "scripts/implementation-review.mts @SatohaCC",
+  ]) {
+    assert.ok(codeowners.split(/\r?\n/).includes(line), line);
+  }
+});
+
+test("AC-02: CIの必須ジョブ集約と通常のDependabot経路が保たれる", () => {
+  const root = resolve(import.meta.dirname, "..");
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.match(ci, /name: Required/);
+  assert.match(ci, /needs: \[changes, gates, check, test, postgres-integration, build, e2e, storybook\]/);
+  // 集約ジョブは失敗・キャンセル時も実行され、失敗を検出してexit 1する
+  assert.match(ci, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(ci, /grep -qE '"\(failure\|cancelled\)"'[\s\S]*?exit 1/);
+  // lockfileのみのDependabot免除（Red凍結側）は従来どおり通る
+  assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }], "dependabot[bot]"), "dependencies");
+});
