@@ -40,8 +40,17 @@ export const FROZEN_PATHS: readonly string[] = [
   "frontend/src/**/*.test-utils.* (Vitest の共有テストヘルパー。新設も再記録)",
   "frontend/__mocks__/** (Vitest の自動モック。新設も再記録)",
   "frontend/vite.config.* (Vite の実行設定。新設も再記録)",
-  "frontend/vitest.config.mts (Vitest の収集・実行設定)",
+  "frontend/vitest.config.* (Vitest の収集・実行設定。拡張子違いの新設も再記録)",
   "frontend/vitest.setup.ts (Vitest の共通セットアップ)",
+  "frontend/playwright.config.*・frontend/playwright.storybook.config.* (E2E の実行設定。拡張子違いの新設も再記録)",
+  "frontend/tsconfig.json・frontend/biome.json・frontend/biome.jsonc (設定の参照先)",
+  "package.json・frontend/package.json (実行スクリプト・packageManager。新設も再記録)",
+  "pnpm-workspace.yaml (workspace 定義。新設も再記録)",
+  "pnpm-lock.yaml・backend/pylock.toml (依存定義。免除 PR 以外は再記録)",
+  "patches/** (パッチ適用。新設も再記録)",
+  ".agents/hooks.json (フック定義)",
+  ".githooks/** (フック本体)",
+  "scripts/**/*.py (スクリプトの検査・補助。新設も再記録)",
   "frontend/e2e/** (*.spec.ts と共有ヘルパーを含む)",
   "frontend/playwright.config.ts (E2E の実行設定)",
   "frontend/storybook-tests/** (*.spec.ts と contrast.ts を含む)",
@@ -54,25 +63,33 @@ export const FROZEN_PATHS: readonly string[] = [
   ".github/workflows/** (検査配線。ゲート自体の弱体化・削除も含め変更時は再記録)",
   "**/__snapshots__/** (スナップショット)",
 ];
-// 対象外: frontend/package.json・pnpm-lock.yaml 等の依存定義は試行範囲外とし #606 で扱う。
-// backend/tox.ini・setup.cfg は pyproject.toml の [tool.pytest.ini_options] が存在する限り pytest に読まれないため対象外。
+// 対象外: backend/tox.ini・setup.cfg は pyproject.toml の [tool.pytest.ini_options] が存在する限り pytest に読まれないため対象外。
 // vitest.workspace.* は CI で --workspace を使わないため対象外。
+// 依存定義・実行スクリプト・workspace 定義は #626 で凍結範囲に含めた。マニフェスト変更は通常検査、lockfile 単独は dependabot の免除 PR で扱う。
 
 const FROZEN_PREFIXES = [
   "backend/tests/",
   "frontend/e2e/",
   "frontend/storybook-tests/",
   "frontend/.storybook/",
+  "patches/",
+  ".githooks/",
 ];
 
 const FROZEN_EXACT = new Set([
   "backend/pyproject.toml",
   "backend/conftest.py",
   "backend/pytest.ini",
-  "frontend/vitest.config.mts",
   "frontend/vitest.setup.ts",
-  "frontend/playwright.config.ts",
-  "frontend/playwright.storybook.config.ts",
+  "frontend/tsconfig.json",
+  "frontend/biome.json",
+  "frontend/biome.jsonc",
+  "package.json",
+  "frontend/package.json",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  "backend/pylock.toml",
+  ".agents/hooks.json",
   "scripts/tsconfig.json",
   "scripts/verify-red-pytest.py",
 ]);
@@ -119,7 +136,22 @@ function isScriptsTest(file: string): boolean {
 
 /** 存在しない場合に新設できる Vite の実行設定。vitest.config.mts と同じく収集・実行に影響する。 */
 function isFrontendViteConfig(file: string): boolean {
-  return /^frontend\/vite\.config\.(?:mts|ts|js|cjs|mjs)$/.test(file);
+  return /^frontend\/vite\.config\.(?:mts|cts|ts|js|cjs|mjs)$/.test(file);
+}
+
+/** 拡張子違いの新設で既存設定を上書きできないよう、Vitest の設定は拡張子を問わず凍結する。 */
+function isFrontendVitestConfig(file: string): boolean {
+  return /^frontend\/vitest\.config\.(?:mts|cts|ts|js|cjs|mjs)$/.test(file);
+}
+
+/** 拡張子違いの新設で既存設定を上書きできないよう、Playwright の設定は拡張子を問わず凍結する。 */
+function isFrontendPlaywrightConfig(file: string): boolean {
+  return /^frontend\/playwright(?:\.storybook)?\.config\.(?:mts|cts|ts|js|cjs|mjs)$/.test(file);
+}
+
+/** スクリプト配下の Python 検査・補助も凍結する。 */
+function isScriptsPython(file: string): boolean {
+  return file.startsWith("scripts/") && file.endsWith(".py");
 }
 
 /** 凍結対象パスかを判定する。 */
@@ -129,6 +161,9 @@ export function isFrozenPath(file: string): boolean {
   if (rel.includes(SNAPSHOT_SEGMENT)) return true;
   if (rel.includes(MOCKS_SEGMENT)) return true;
   if (isFrontendViteConfig(rel)) return true;
+  if (isFrontendVitestConfig(rel)) return true;
+  if (isFrontendPlaywrightConfig(rel)) return true;
+  if (isScriptsPython(rel)) return true;
   if (isFrontendUnitTest(rel)) return true;
   if (isFrontendTestHelper(rel)) return true;
   if (isBackendTestFile(rel)) return true;

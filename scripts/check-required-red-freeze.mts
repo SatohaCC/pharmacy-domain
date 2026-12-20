@@ -17,15 +17,24 @@ const fullSha = /^[a-f0-9]{40}$/;
 const locks = new Set(["pnpm-lock.yaml", "backend/pylock.toml"]);
 const context = "Red freeze";
 
-export function exemption(body: string, files: readonly FreezeChangedFile[]): "docs" | "dependencies" | null {
+/** dependencies 免除は lockfile 単独の変更を dependabot の作者確認付きで許可する。 */
+function isDependabotAuthor(author: string | null | undefined): boolean {
+  return author === "dependabot[bot]";
+}
+
+export function exemption(body: string, files: readonly FreezeChangedFile[], author?: string | null): "docs" | "dependencies" | null {
   const visible = body.replace(/<!--[\s\S]*?-->/g, "")
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*\r?$|$)/gm, "");
   const records = [...visible.matchAll(/^Red-freeze-exempt:[ \t]*(.*)$/gm)];
   if (!records.length) return null;
   const record = records[0]?.[1]?.trim();
+  // 指示系（AGENTS.md・.agents 配下）は docs 免除の対象外とし、文書更新だけを通す。
+  const docsOnly = files.every(({ path }) =>
+    /^docs\/.*\.md$/.test(path) || (/^[^/]+\.md$/.test(path) && path !== "AGENTS.md"));
   const matches = record === "docs"
-    ? files.every(({ path }) => /^(?:docs\/|\.agents\/).*\.md$/.test(path) || /^[^/]+\.md$/.test(path))
-    : record === "dependencies" && files.every(({ path, status }) => locks.has(path) && status === "M");
+    ? docsOnly
+    : record === "dependencies" && isDependabotAuthor(author) &&
+      files.every(({ path, status }) => locks.has(path) && status === "M");
   if (records.length !== 1 || !files.length || !matches || /^Red-freeze:/m.test(visible)) {
     throw new Error("Red 凍結の免除記録と PR の変更内容が一致しません");
   }
@@ -50,6 +59,16 @@ interface Target {
 export function selectUpperApproval(comments: readonly AppComment[], appId: string, issue: string, target: Target) {
   if (!/^[1-9]\d*$/.test(appId) || !fullSha.test(target.baseCommit)) {
     throw new Error("独立承認 App ID と Red の基点 SHA が必要です");
+  }
+  // 編集で記録行を消してもフォールバックさせないよう、承認 App の編集済みコメントがあれば失敗させる。
+  const tampered = comments.some((comment) => {
+    const app = comment.performed_via_github_app;
+    if (String(app?.id) !== appId || comment.user.type !== "Bot" ||
+      comment.user.login !== `${app?.slug}[bot]`) return false;
+    return comment.updated_at !== comment.created_at;
+  });
+  if (tampered) {
+    throw new Error(`#${issue} 編集済みの承認記録があります`);
   }
   const records = comments.flatMap((comment) => {
     const app = comment.performed_via_github_app;
@@ -136,6 +155,17 @@ interface PullRequest {
   merge_commit_sha: string | null;
   base: { ref: string; sha: string };
   head: { ref: string; sha: string; repo: { full_name: string } };
+  user: { login: string } | null;
+}
+
+/** success 投稿直前に承認を取り直して凍結を再検証する。撤回・編集・削除のすり抜けを塞ぐ。 */
+export function confirmFreshApproval(
+  reload: () => ReturnType<typeof selectUpperApproval>,
+  base: string,
+  head: string,
+  merge: string,
+): void {
+  verifyApprovedTrees(base, head, merge, reload());
 }
 
 function inspect(repository: string, number: string): PullRequest {
@@ -164,21 +194,30 @@ function run(repository: string, number: string): void {
   report(merge, "pending", "Red freeze is being verified");
   try {
     const body = pr.body ?? "";
-    const base = mergeBase(pr.base.sha, pr.head.sha);
-    const exempt = exemption(body, changed(pr.base.sha, merge));
-    if (!exempt) {
-      const issues = extractIssueNumbers(body, repository);
+    const exempt = exemption(body, changed(pr.base.sha, merge), pr.user?.login ?? null);
+    // 承認の取り直しは検査直後の PR 状態で行い、古い本文・base での再検証を塞ぐ。
+    const freshApproval = (snapshot: Pick<PullRequest, "body" | "base" | "head">) => {
+      const snapshotBody = snapshot.body ?? "";
+      const snapshotBase = mergeBase(snapshot.base.sha, snapshot.head.sha);
+      const issues = extractIssueNumbers(snapshotBody, repository);
       const issue = issues.length === 1 ? issues[0] : undefined;
       if (!issue) throw new Error("Red 凍結検査には対応する Issue を指定してください");
-      const approval = loadUpperApproval(repository, issue, {
-        repository: pr.head.repo.full_name, branch: pr.head.ref, baseBranch: pr.base.ref, baseCommit: base,
-      }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "");
-      verifyApprovedTrees(base, pr.head.sha, merge, approval);
+      return { snapshotBase, approval: loadUpperApproval(repository, issue, {
+        repository: pr.head.repo.full_name, branch: pr.head.ref, baseBranch: pr.base.ref, baseCommit: snapshotBase,
+      }, process.env.RED_FREEZE_APPROVER_APP_ID ?? "") };
+    };
+    if (!exempt) {
+      const first = freshApproval(pr);
+      verifyApprovedTrees(first.snapshotBase, pr.head.sha, merge, first.approval);
     }
     const current = inspect(repository, number);
     if (current.state !== "open" || current.body !== pr.body || current.base.ref !== pr.base.ref ||
       current.base.sha !== pr.base.sha || current.head.sha !== pr.head.sha || current.merge_commit_sha !== merge) {
       throw new Error("検査中に PR が更新されました。再実行してください");
+    }
+    if (!exempt) {
+      const latest = freshApproval(current);
+      confirmFreshApproval(() => latest.approval, latest.snapshotBase, current.head.sha, merge);
     }
     report(merge, "success", exempt ? `Verified exemption: ${exempt}` : "Approved Red and test trees verified");
   } catch (error) {
