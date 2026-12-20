@@ -39,7 +39,7 @@ def _view(item: StaffLeaveRecord, audit: AuditMetadata) -> StaffLeaveView:
     return StaffLeaveView(
         id=item.id.value,
         staff_id=item.staff_id.value,
-        category=item.category.value,  # type: ignore[arg-type]
+        category=item.category.value,
         store_id=item.store_id.value,
         start_date=item.start_date,
         end_date=item.end_date,

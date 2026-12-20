@@ -44,7 +44,7 @@ def to_summary_response(item: ExternalSummaryItem) -> ExternalSummaryResponse:
         target_period_start=item.target_period_start,
         target_period_end=item.target_period_end,
         source_note=item.source_note,
-        confirmed_at=item.confirmed_at,  # type: ignore[arg-type]
+        confirmed_at=item.confirmed_at,
         summary_values=list(item.summary_values),
     )
 
@@ -71,7 +71,7 @@ def to_assessment_response(item: ComplianceAssessmentItem) -> ComplianceAssessme
         store_id=item.store_id,
         requirement_version_id=item.requirement_version_id,
         result=item.result,
-        assessed_at=item.assessed_at,  # type: ignore[arg-type]
+        assessed_at=item.assessed_at,
         assessed_by=item.assessed_by,
         reasons=list(item.reasons),
         evidence_refs=list(item.evidence_refs),
@@ -125,9 +125,9 @@ def to_notification_response(item: NotificationItem) -> NotificationResponse:
         evidence_refs=list(item.evidence_refs),
         applicable_from=item.applicable_from,
         applicable_to=item.applicable_to,
-        submitted_at=item.submitted_at,  # type: ignore[arg-type]
-        confirmed_at=item.confirmed_at,  # type: ignore[arg-type]
-        withdrawn_at=item.withdrawn_at,  # type: ignore[arg-type]
+        submitted_at=item.submitted_at,
+        confirmed_at=item.confirmed_at,
+        withdrawn_at=item.withdrawn_at,
         history=list(item.history),
         effective_for_billing=item.effective_for_billing,
     )

@@ -79,12 +79,10 @@ def _to_item(
         id=job.id.value,
         corporation_id=job.corporation_id.value,
         store_ids=tuple(sorted(item.value for item in job.scope.store_ids)),
-        record_types=tuple(
-            sorted(item.value for item in job.scope.record_types)  # type: ignore[misc]
-        ),
+        record_types=tuple(sorted(item.value for item in job.scope.record_types)),
         retention_until=job.scope.retention_until,
         custodian_name=job.scope.custodian_name.value,
-        status=job.status.value,  # type: ignore[typeddict-item]
+        status=job.status.value,
         storage_contract_confirmed=job.storage_contract_confirmed,
         record_counts=tuple(
             sorted((item.value, count) for item, count in job.record_counts.items())

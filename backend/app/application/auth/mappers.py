@@ -29,10 +29,10 @@ def to_auth_user_view(user: User, assignments: Sequence[RoleAssignment]) -> Auth
         email=user.email.value if user.email is not None else None,
         login_id=user.login_id.value if user.login_id is not None else None,
         display_name=user.display_name.value,
-        affiliation_type=user.affiliation.scope_type.value,  # type: ignore[arg-type]
+        affiliation_type=user.affiliation.scope_type.value,
         tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
         roles=_to_role_literals(assignments),
-        status=user.status.value,  # type: ignore[arg-type]
+        status=user.status.value,
         created_at=user.created_at.value,
         updated_at=user.updated_at.value,
         valid_until=user.valid_until,
@@ -47,7 +47,7 @@ def to_auth_principal(user: User, assignments: Sequence[RoleAssignment]) -> Auth
         email=user.email.value if user.email is not None else None,
         login_id=user.login_id.value if user.login_id is not None else None,
         display_name=user.display_name.value,
-        scope_type=user.affiliation.scope_type.value,  # type: ignore[arg-type]
+        scope_type=user.affiliation.scope_type.value,
         tenant_id=user.affiliation.tenant_id.value if user.affiliation.tenant_id else None,
         roles=_to_role_literals(assignments),
         must_change_password=user.must_change_password,
@@ -78,7 +78,7 @@ def to_terminal_certificate_view(certificate: TerminalCertificate) -> TerminalCe
         serial=certificate.serial.value,
         valid_from=_to_utc(certificate.valid_from.value),
         valid_to=_to_utc(certificate.valid_to.value),
-        status=certificate.status.value,  # type: ignore[arg-type]
+        status=certificate.status.value,
         issued_at=_to_utc(certificate.issued_at.value),
         issuer=certificate.issuer,
         subject=certificate.subject,

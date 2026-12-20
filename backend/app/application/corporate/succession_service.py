@@ -119,15 +119,15 @@ def _to_item(
     )
     return SuccessionItem(
         id=succession.id.value,
-        kind=succession.kind.value,  # type: ignore[typeddict-item]
+        kind=succession.kind.value,
         source_corporation_id=succession.source_corporation_id.value,
         target_corporation_id=succession.target_corporation_id.value,
         migration_date=succession.migration_date,
-        store_id_continuity=succession.store_id_continuity.value,  # type: ignore[typeddict-item]
+        store_id_continuity=succession.store_id_continuity.value,
         store_ids=tuple(sorted(item.value for item in succession.scope.store_ids)),
         record_types=tuple(sorted(item.value for item in succession.scope.record_types)),
-        consent_policy=succession.scope.consent_policy.value,  # type: ignore[typeddict-item]
-        status=succession.status.value,  # type: ignore[typeddict-item]
+        consent_policy=succession.scope.consent_policy.value,
+        status=succession.status.value,
         approved_by=succession.approved_by.value if succession.approved_by is not None else None,
         approved_at=approved_at,
         executed_at=executed_at,

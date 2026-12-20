@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import ExitStack, closing
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,7 +29,7 @@ def _register_store(
     result = app.state.store_commands.register_store(  # type: ignore[attr-defined]
         RegisterStoreInput(name, corporation_id, effective_from=effective_from)
     )
-    return result.id
+    return cast(str, result.id)
 
 
 def _register_staff(client: TestClient, login_id: str) -> dict:
@@ -44,7 +45,7 @@ def _register_staff(client: TestClient, login_id: str) -> dict:
         },
     )
     assert res.status_code == 201, res.text
-    return res.json()
+    return cast(dict[Any, Any], res.json())
 
 
 def _vendor_assignments_url(corporation_id: str, staff_id: str) -> str:

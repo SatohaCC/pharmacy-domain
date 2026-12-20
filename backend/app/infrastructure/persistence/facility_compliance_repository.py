@@ -108,7 +108,7 @@ def _evidence_from_json(raw: object) -> tuple[EvidenceReferenceSnapshot, ...]:
 
 def _hydrate_version(row: object) -> FacilityStandardRequirementVersion:
     """行から施設基準要件の版を復元する。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     return FacilityStandardRequirementVersion(
         id=FacilityStandardRequirementVersionId(str(mapping["id"])),  # type: ignore[index]
         regime_version=ReimbursementRegimeVersion(str(mapping["regime_version"])),  # type: ignore[index]
@@ -124,7 +124,7 @@ def _hydrate_version(row: object) -> FacilityStandardRequirementVersion:
 
 def _hydrate_summary(row: object) -> ExternalPerformanceSummary:
     """行から外部実績サマリーを復元する。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     raw_values = mapping["summary_values"]  # type: ignore[index]
     pairs = raw_values if isinstance(raw_values, list) else []
     return ExternalPerformanceSummary(
@@ -142,7 +142,7 @@ def _hydrate_summary(row: object) -> ExternalPerformanceSummary:
 
 def _hydrate_assessment(row: object) -> ComplianceAssessment:
     """行から適合性評価を復元する。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     raw_reasons = mapping["reasons"]  # type: ignore[index]
     raw_verified = mapping["verified_evidence_ids"]  # type: ignore[index]
     group_id = mapping["group_assessment_id"]  # type: ignore[index]
@@ -170,7 +170,7 @@ def _hydrate_notification(
     row: object, *, created_at: AwareDatetime
 ) -> FacilityStandardNotification:
     """最新の改訂行から行政届出を復元する。作成日時は初回改訂から求める。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
 
     def _optional_time(field: str) -> AwareDatetime | None:
         raw = mapping[field]  # type: ignore[index]

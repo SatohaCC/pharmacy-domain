@@ -50,8 +50,8 @@ def _to_report_item(report: PeriodicRegulatoryReport) -> PeriodicReportItem:
     """定期行政報告を公開表現へ変換する。受理済みは提出控えがある場合のみである。"""
     return PeriodicReportItem(
         id=report.id.value,
-        kind=report.kind.value,  # type: ignore[arg-type]
-        status=report.status.value,  # type: ignore[arg-type]
+        kind=report.kind.value,
+        status=report.status.value,
         store_id=report.store_id.value,
         target_period_start=report.target_period_start,
         target_period_end=report.target_period_end,
@@ -89,7 +89,7 @@ def _to_inspection_item(inspection: MedicalSafetyInspection) -> MedicalSafetyIns
             InspectionItemView(
                 item_code=item.item_code,
                 item_name=item.item_name,
-                result=item.result.value,  # type: ignore[arg-type]
+                result=item.result.value,
                 note=item.note,
             )
             for item in inspection.items

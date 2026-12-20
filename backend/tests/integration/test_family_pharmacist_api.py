@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -124,7 +125,7 @@ def _register_staff(client: TestClient, login_id: str, **extra: object) -> dict:
         headers=_HEADERS,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return cast(dict[Any, Any], response.json())
 
 
 def _assign(client: TestClient, staff_id: str, store_id: str) -> None:
@@ -212,7 +213,7 @@ def _register_professional_development(
         headers=_HEADERS,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return cast(dict[Any, Any], response.json())
 
 
 def _verify_professional_development(client: TestClient, staff_id: str, record_id: str) -> None:
@@ -233,7 +234,7 @@ def _assess(client: TestClient, staff_id: str, store_id: str, as_of: str) -> dic
         headers=_HEADERS,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return cast(dict[Any, Any], response.json())
 
 
 def test_family_pharmacist_assess_finalize_and_authorization(tmp_path: Path) -> None:

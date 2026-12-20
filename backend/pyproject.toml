@@ -24,7 +24,7 @@ dev = [
     "httpx>=0.28.0",
     "hypothesis>=6.120",
     "import-linter>=2.1",
-    "mypy>=1.14.0",
+    "mypy>=2.5.0",
     "pytest>=8.3.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.8.0",
@@ -89,6 +89,19 @@ markers = [
 cache_dir = "../.cache/mypy"
 mypy_path = [".", "backend"]
 explicit_package_bases = true
+warn_unused_ignores = true
+strict_equality = true
+warn_return_any = true
+
+# disallow_untyped_defs / check_untyped_defs の段階適用（Issue #608）。
+# 適用範囲: domain 層（app.domain とその配下）のみ。
+# 残件: domain 層以外には未適用。全体へ disallow_untyped_defs を付けると注釈なし関数は
+# 16 件（app/infrastructure 2 件、tests 14 件。2026-12-19 計測）で、application /
+# presentation / cli / main / migrations には残っていない。次段階で層ごとに広げる。
+[[tool.mypy.overrides]]
+module = ["app.domain", "app.domain.*"]
+disallow_untyped_defs = true
+check_untyped_defs = true
 
 [tool.importlinter]
 root_package = "app"

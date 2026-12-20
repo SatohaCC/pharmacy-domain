@@ -107,7 +107,7 @@ def _register_corporation(client: TestClient, name: str) -> str:
         },
     )
     assert response.status_code == 201, response.text
-    return response.json()["id"]
+    return cast(str, response.json()["id"])
 
 
 def _register_store(client: TestClient, corporation_id: str, name: str) -> str:
@@ -127,7 +127,7 @@ def _register_store(client: TestClient, corporation_id: str, name: str) -> str:
         },
     )
     assert store.status_code == 201, store.text
-    return store.json()["id"]
+    return cast(str, store.json()["id"])
 
 
 def test_succession_approve_execute_idempotent_and_copy(

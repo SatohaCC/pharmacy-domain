@@ -121,7 +121,7 @@ corporations_table = Table(
     CheckConstraint("NOT (category = 'individual' AND corporate_number IS NOT NULL)"),
 )
 
-Index("idx_corporations_created_at", sa.text("created_at DESC"), _table=corporations_table)  # type: ignore[arg-type]
+Index("idx_corporations_created_at", sa.text("created_at DESC"), _table=corporations_table)
 Index(
     "uq_corporations_corporation_key",
     corporations_table.c.corporation_key,
@@ -213,7 +213,7 @@ auth_users_table = Table(
     CheckConstraint("status IN ('active', 'disabled')"),
 )
 
-Index("idx_auth_users_created_at", sa.text("created_at DESC"), _table=auth_users_table)  # type: ignore[arg-type]
+Index("idx_auth_users_created_at", sa.text("created_at DESC"), _table=auth_users_table)
 Index(
     "uq_auth_users_vendor_email",
     auth_users_table.c.email,
@@ -626,7 +626,7 @@ tenant_permission_audit_logs_table = Table(
 Index(
     "idx_tenant_permission_audit_logs_tenant",
     tenant_permission_audit_logs_table.c.tenant_id,
-    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+    sa.text("occurred_at DESC"),
     tenant_permission_audit_logs_table.c.id,
 )
 
@@ -656,14 +656,14 @@ tenant_audit_logs_table = Table(
 Index(
     "idx_tenant_audit_logs_tenant_occurred",
     tenant_audit_logs_table.c.tenant_id,
-    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+    sa.text("occurred_at DESC"),
     tenant_audit_logs_table.c.id,
 )
 Index(
     "idx_tenant_audit_logs_tenant_actor",
     tenant_audit_logs_table.c.tenant_id,
     tenant_audit_logs_table.c.actor_user_id,
-    sa.text("occurred_at DESC"),  # type: ignore[arg-type]
+    sa.text("occurred_at DESC"),
 )
 
 tenant_audit_review_records_table = Table(
@@ -681,7 +681,7 @@ tenant_audit_review_records_table = Table(
 Index(
     "idx_tenant_audit_review_records_tenant",
     tenant_audit_review_records_table.c.tenant_id,
-    sa.text("reviewed_at DESC"),  # type: ignore[arg-type]
+    sa.text("reviewed_at DESC"),
     tenant_audit_review_records_table.c.id,
 )
 
@@ -717,7 +717,7 @@ delegated_support_sessions_table = Table(
 Index(
     "idx_delegated_support_sessions_tenant",
     delegated_support_sessions_table.c.tenant_id,
-    sa.text("requested_at DESC"),  # type: ignore[arg-type]
+    sa.text("requested_at DESC"),
     delegated_support_sessions_table.c.id,
 )
 Index(
@@ -884,7 +884,7 @@ stores_table = Table(
     Index("idx_stores_corporation_id", "corporation_id"),
 )
 # SQLAlchemy の Index 型定義が TextClause を受け入れないため型チェックを抑制する。
-Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)  # type: ignore[arg-type]
+Index("idx_stores_created_at", sa.text("created_at DESC"), _table=stores_table)
 
 store_events_table = Table(
     "store_events",

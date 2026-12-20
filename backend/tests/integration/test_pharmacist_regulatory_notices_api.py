@@ -3,6 +3,7 @@
 import io
 from datetime import date
 from pathlib import Path
+from typing import Any, cast
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -74,7 +75,7 @@ def _register_staff(client: TestClient, login_id: str, **extra: object) -> dict:
         headers=_HEADERS,
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return cast(dict[Any, Any], response.json())
 
 
 def _audit_count(db_path: str, resource_type: str) -> int:

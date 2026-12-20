@@ -63,9 +63,9 @@ def to_report_response(item: PeriodicReportItem) -> PeriodicReportResponse:
         submission_deadline=item.submission_deadline,
         recipient=item.recipient,
         submission_copy_refs=list(item.submission_copy_refs),
-        submitted_at=item.submitted_at,  # type: ignore[arg-type]
-        accepted_at=item.accepted_at,  # type: ignore[arg-type]
-        returned_at=item.returned_at,  # type: ignore[arg-type]
+        submitted_at=item.submitted_at,
+        accepted_at=item.accepted_at,
+        returned_at=item.returned_at,
         return_reason=item.return_reason,
         history=list(item.history),
         is_accepted=item.is_accepted,
@@ -134,7 +134,7 @@ def to_inspection_response(
         store_id=item.store_id,
         target_period_start=item.target_period_start,
         target_period_end=item.target_period_end,
-        inspected_at=item.inspected_at,  # type: ignore[arg-type]
+        inspected_at=item.inspected_at,
         inspected_by=item.inspected_by,
         guideline_ref=item.guideline_ref,
         procedure_refs=list(item.procedure_refs),

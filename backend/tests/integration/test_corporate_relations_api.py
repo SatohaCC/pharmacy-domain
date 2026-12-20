@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+from typing import cast
 
 import pytest
 from alembic import command
@@ -42,15 +43,18 @@ def _create_corporation(client: TestClient, name: str, category: str = "corporat
 
 
 def _register(client: TestClient, source: str, target: str, kind: str = "parent_child") -> Response:
-    return client.post(
-        _RELATIONS,
-        json={
-            "source_corporation_id": source,
-            "target_corporation_id": target,
-            "relation_type": kind,
-            "valid_from": "2026-01-01",
-            "evidence": "契約書を確認",
-        },
+    return cast(
+        Response,
+        client.post(
+            _RELATIONS,
+            json={
+                "source_corporation_id": source,
+                "target_corporation_id": target,
+                "relation_type": kind,
+                "valid_from": "2026-01-01",
+                "evidence": "契約書を確認",
+            },
+        ),
     )
 
 

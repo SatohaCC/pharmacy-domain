@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import pytest
 from fastapi import FastAPI
@@ -83,13 +83,16 @@ def _staff(client: TestClient, login_id: str) -> tuple[str, str]:
 def _grant(
     client: TestClient, user: str, operation: str, store: str | None, action: str = "grant"
 ) -> Response:
-    return client.post(
-        f"{_ACCESS}/{user}/permissions/{action}",
-        json={
-            "operation": operation,
-            "target_scope": "store" if store else "self",
-            "store_id": store,
-        },
+    return cast(
+        Response,
+        client.post(
+            f"{_ACCESS}/{user}/permissions/{action}",
+            json={
+                "operation": operation,
+                "target_scope": "store" if store else "self",
+                "store_id": store,
+            },
+        ),
     )
 
 
@@ -153,37 +156,49 @@ def care(store_access_db: Path) -> Iterator[CareScenario]:
 
 
 def _create(client: TestClient, store: str, kind: str = "prescription") -> Response:
-    return client.post(
-        f"{_API}/stores/{store}/events",
-        json={
-            "patient_id": _PATIENT,
-            "event_type_id": kind,
-            "occurred_at": _OCCURRED,
-        },
+    return cast(
+        Response,
+        client.post(
+            f"{_API}/stores/{store}/events",
+            json={
+                "patient_id": _PATIENT,
+                "event_type_id": kind,
+                "occurred_at": _OCCURRED,
+            },
+        ),
     )
 
 
 def _draft(client: TestClient, store: str, event: str, version: int, text: str) -> Response:
-    return client.put(
-        f"{_API}/stores/{store}/events/{event}/draft",
-        json={
-            "version": version,
-            "entries": {"SOAP": text},
-        },
+    return cast(
+        Response,
+        client.put(
+            f"{_API}/stores/{store}/events/{event}/draft",
+            json={
+                "version": version,
+                "entries": {"SOAP": text},
+            },
+        ),
     )
 
 
 def _confirm(client: TestClient, store: str, event: str, version: int) -> Response:
-    return client.post(f"{_API}/stores/{store}/events/{event}/confirm", json={"version": version})
+    return cast(
+        Response,
+        client.post(f"{_API}/stores/{store}/events/{event}/confirm", json={"version": version}),
+    )
 
 
 def _read(client: TestClient, store: str, patient: str = _PATIENT) -> Response:
-    return client.post(f"{_API}/stores/{store}/patient-history", json={"patient_id": patient})
+    return cast(
+        Response,
+        client.post(f"{_API}/stores/{store}/patient-history", json={"patient_id": patient}),
+    )
 
 
 def _settings(client: TestClient, store: str | None = None) -> Response:
     path = "corporation" if store is None else f"stores/{store}"
-    return client.get(f"{_API}/settings/{path}")
+    return cast(Response, client.get(f"{_API}/settings/{path}"))
 
 
 def _save(
@@ -193,13 +208,16 @@ def _save(
     checklists: dict[str, list[str]],
     policy: str | None = None,
 ) -> Response:
-    return client.put(
-        f"{_API}/settings/{path}",
-        json={
-            "version": version,
-            "checklists": checklists,
-            "nsips_change_policy": policy,
-        },
+    return cast(
+        Response,
+        client.put(
+            f"{_API}/settings/{path}",
+            json={
+                "version": version,
+                "checklists": checklists,
+                "nsips_change_policy": policy,
+            },
+        ),
     )
 
 

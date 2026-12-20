@@ -57,9 +57,9 @@ def to_notice_response(item: PharmacistNoticeItem) -> PharmacistNoticeResponse:
         submission_deadline=item.submission_deadline,
         status=item.status,
         submission_copy_refs=list(item.submission_copy_refs),
-        submitted_at=item.submitted_at,  # type: ignore[arg-type]
-        accepted_at=item.accepted_at,  # type: ignore[arg-type]
-        returned_at=item.returned_at,  # type: ignore[arg-type]
+        submitted_at=item.submitted_at,
+        accepted_at=item.accepted_at,
+        returned_at=item.returned_at,
         return_reason=item.return_reason,
         history=list(item.history),
         is_accepted=item.is_accepted,

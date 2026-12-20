@@ -236,7 +236,7 @@ def test_revision_reason_and_receipt_version_reject_invalid_values() -> None:
     with pytest.raises(DomainValidationError):
         NsipsReceiptVersion(0)
     with pytest.raises(DomainValidationError):
-        NsipsReceiptVersion(True)  # type: ignore[arg-type]
+        NsipsReceiptVersion(True)
 
 
 def _nsips_confirmation() -> NsipsDifferenceConfirmation:

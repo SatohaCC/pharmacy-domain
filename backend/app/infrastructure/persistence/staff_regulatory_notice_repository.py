@@ -63,7 +63,7 @@ def _as_date(value: object) -> date:
 
 def _hydrate_notice(row: object, *, created_at: AwareDatetime) -> PharmacistRegulatoryNotice:
     """最新の改訂行から薬剤師異動届出を復元する。作成日時は初回改訂から求める。"""
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
 
     def _optional_time(field: str) -> AwareDatetime | None:
         raw = mapping[field]  # type: ignore[index]

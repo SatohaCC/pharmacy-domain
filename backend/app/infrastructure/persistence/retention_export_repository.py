@@ -179,7 +179,7 @@ def _hydrate(
     manifest_builders: dict[str, str],
     record_counts: dict[str, int],
 ) -> RetentionExportJob:
-    mapping = row  # type: ignore[union-attr]
+    mapping = row
     approved_by_raw = mapping["approved_by"]  # type: ignore[index]
     approved_at_raw = mapping["approved_at"]  # type: ignore[index]
     exported_at_raw = mapping["exported_at"]  # type: ignore[index]

@@ -3,6 +3,7 @@
 import io
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -136,7 +137,7 @@ def _login_tenant_with_certificate(
             "password": _TENANT_PASSWORD,
         },
     )
-    return res.status_code
+    return cast(int, res.status_code)
 
 
 def test_ac01_renewal_switches_usable_certificate_and_login_rejects_old(
