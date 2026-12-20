@@ -23,12 +23,14 @@ function record(redSha: string, baseCommit = target.baseCommit) {
       "テスト名: tests/unit/test_behavior.py::test_expected",
       "想定した失敗結果: AssertionError: Expected behavior is missing",
     ].join("\n"),
+    created_at: "2026-12-20T00:00:00Z",
+    updated_at: "2026-12-20T00:00:00Z",
     user: { login: "upper-review[bot]", type: "Bot" },
     performed_via_github_app: { id: 601, slug: "upper-review" },
   };
 }
 
-test("AC-01 免除記録と変更が一致しなければ失敗する", () => {
+test("免除記録と変更が一致しなければ失敗する", () => {
   assert.equal(exemption("Red-freeze-exempt: docs", [{ path: "docs/INDEX.md", status: "M" }]), "docs");
   assert.equal(exemption("Red-freeze-exempt: dependencies", [{ path: "pnpm-lock.yaml", status: "M" }]), "dependencies");
   assert.equal(exemption("<!-- Red-freeze-exempt: docs -->", [{ path: "README.md", status: "M" }]), null);
@@ -40,23 +42,26 @@ test("AC-01 免除記録と変更が一致しなければ失敗する", () => {
   assert.throws(() => exemption("Red-freeze-exempt: docs", []), /一致しません/);
 });
 
-test("AC-02 GitHub が識別した上位 App だけが承認を更新できる", () => {
+test("GitHub が識別した独立承認 App だけが承認を更新できる", () => {
   const initial = record("b".repeat(40));
   const revised = record("c".repeat(40));
   const green = { ...revised, user: { login: "green", type: "User" }, performed_via_github_app: null };
   const userViaApp = { ...revised, user: { login: "green", type: "User" } };
   const otherApp = { ...revised, performed_via_github_app: { id: 602, slug: "upper-review" } };
   assert.throws(() => selectUpperApproval([], "601", "606", target), /承認記録がありません/);
-  for (const comment of [green, userViaApp, otherApp]) {
+  const edited = { ...revised, updated_at: "2026-12-20T01:00:00Z" };
+  for (const comment of [green, userViaApp, otherApp, edited]) {
     assert.throws(() => selectUpperApproval([comment], "601", "606", target), /承認記録がありません/);
   }
   assert.equal(selectUpperApproval([initial, revised, green], "601", "606", target).redSha, "c".repeat(40));
+  // 編集済みの再承認は無効となり、初回の未編集記録だけが残る。
+  assert.equal(selectUpperApproval([initial, edited], "601", "606", target).redSha, "b".repeat(40));
   assert.throws(() => selectUpperApproval([initial], "", "606", target), /App ID/);
   assert.throws(() => selectUpperApproval([initial], "601", "606", { ...target, baseBranch: "stack" }), /承認記録がありません/);
   assert.throws(() => selectUpperApproval([initial], "601", "606", { ...target, baseCommit: "d".repeat(40) }), /承認記録がありません/);
 });
 
-test("AC-03 と AC-04 同一 head の凍結違反を拒み、上位の再記録後に通す", () => {
+test("同一 head の凍結違反を拒み、独立承認の再記録後に通す", () => {
   const previousDirectory = process.cwd();
   const directory = mkdtempSync(join(tmpdir(), "required-red-freeze-"));
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -102,7 +107,7 @@ test("AC-03 と AC-04 同一 head の凍結違反を拒み、上位の再記録�
   }
 });
 
-test("AC-02 pytest 以外の承認は対象テストファイルと実行証跡を要求する", () => {
+test("pytest 以外の承認は対象テストファイルと実行証跡を要求する", () => {
   const comment = record("b".repeat(40));
   const body = comment.body
     .replace("pnpm -C backend exec python -B -m pytest tests/unit/test_behavior.py::test_expected -n 0", "pnpm test:scripts")

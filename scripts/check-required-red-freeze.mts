@@ -34,6 +34,8 @@ export function exemption(body: string, files: readonly FreezeChangedFile[]): "d
 
 interface AppComment {
   body: string;
+  created_at: string;
+  updated_at: string;
   user: { login: string; type: string };
   performed_via_github_app: { id: number; slug: string } | null;
 }
@@ -47,10 +49,13 @@ interface Target {
 
 export function selectUpperApproval(comments: readonly AppComment[], appId: string, issue: string, target: Target) {
   if (!/^[1-9]\d*$/.test(appId) || !fullSha.test(target.baseCommit)) {
-    throw new Error("上位承認 App ID と Red の基点 SHA が必要です");
+    throw new Error("独立承認 App ID と Red の基点 SHA が必要です");
   }
   const records = comments.flatMap((comment) => {
     const app = comment.performed_via_github_app;
+    // 編集された承認コメントは無効。書き込み権限を持つ主体が他者のコメントを
+    // 編集しても投稿者表示は App のまま残るため、編集有無で弾く。
+    if (comment.updated_at !== comment.created_at) return [];
     if (String(app?.id) !== appId || comment.user.type !== "Bot" ||
       comment.user.login !== `${app?.slug}[bot]`) return [];
     const lines = comment.body.split(/\r?\n/);
@@ -77,7 +82,7 @@ export function selectUpperApproval(comments: readonly AppComment[], appId: stri
   const initial = records.find(valid);
   const latest = records.at(-1);
   if (!initial || !latest || !valid(latest) || !latest.testPath) {
-    throw new Error(`#${issue} 上位承認 App による対象ベースの Red 承認記録がありません`);
+    throw new Error(`#${issue} 独立承認 App による対象ベースの Red 承認記録がありません`);
   }
   if (initial.testName !== latest.testName || initial.testPath !== latest.testPath) {
     throw new Error("再承認には初回 Red と同じテストが必要です");
@@ -121,7 +126,7 @@ export function verifyApprovedTrees(base: string, head: string, merge: string, a
   const freeze = validateFreezeDiff(changed(approval.redSha, head), approval.redSha);
   if (!freeze.ok) throw new Error(freeze.errors.join("\n"));
   if (changed(head, merge).some(({ path }) => isFrozenPath(path))) {
-    throw new Error("ベースの凍結対象が更新されました。同期して上位承認を取り直してください");
+    throw new Error("ベースの凍結対象が更新されました。同期して独立承認を取り直してください");
   }
 }
 
