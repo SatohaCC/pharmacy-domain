@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { confirmFreshApproval, exemption, selectUpperApproval, verifyApprovedTrees } from "./check-required-red-freeze.mts";
+import { affectedPullRequests } from "./route-red-freeze.mts";
 
 const target = { repository: "Org/Project", branch: "feature", baseBranch: "main", baseCommit: "a".repeat(40) };
 
@@ -53,9 +54,31 @@ test("AC-02: 正当な免除と承認の経路は従来どおり通る", () => {
 });
 
 test("AC-01: 指示系ファイルは docs 免除の対象外にする", () => {
+  assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "INSTRUCTIONS.md", status: "A" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: "AGENTS.md", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: ".agents/skills/dev-workflow/SKILL.md", status: "M" }]), /一致しません/);
   assert.throws(() => exemption("Red-freeze-exempt: docs", [{ path: ".agents/hooks.json", status: "M" }]), /一致しません/);
+});
+
+test("AC-01: Issue コメントの変更を関連するすべての PR に振り分ける", () => {
+  assert.deepEqual(affectedPullRequests("Org/Project", "606", [
+    { number: 630, body: "Closes #606" },
+    { number: 631, body: "Closes Org/Project#606" },
+    { number: 632, body: "Closes Other/Project#606" },
+    { number: 633, body: null },
+  ]), [630, 631]);
+});
+
+test("AC-01: 承認削除を記録した後は古い承認を拒否し、新しい承認を受理する", () => {
+  const initial = record("b".repeat(40));
+  const revokedThrough = "2026-12-20T01:00:00Z";
+  const replacement = {
+    ...record("d".repeat(40)),
+    created_at: "2026-12-20T02:00:00Z",
+    updated_at: "2026-12-20T02:00:00Z",
+  };
+  assert.throws(() => selectUpperApproval([initial], "601", "606", target, revokedThrough), /新しい Red 承認/);
+  assert.equal(selectUpperApproval([initial, replacement], "601", "606", target, revokedThrough).redSha, "d".repeat(40));
 });
 
 test("GitHub が識別した独立承認 App だけが承認を更新できる", () => {
