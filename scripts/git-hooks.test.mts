@@ -42,6 +42,7 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     for (const name of [
       "run-git-hook.mts",
       "implementation-review.mts",
+      "check-ac-coverage.mts",
       "mask-code.mts",
       "check-layers.mts",
       "check-red-freeze.mts",
@@ -226,6 +227,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     for (const name of [
       "run-git-hook.mts",
       "implementation-review.mts",
+      "check-ac-coverage.mts",
       "mask-code.mts",
       "check-layers.mts",
       "check-red-freeze.mts",
