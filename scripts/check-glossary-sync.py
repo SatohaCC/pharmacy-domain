@@ -19,9 +19,11 @@ GLOSSARIES = {
             "staff",
             "tenant_access",
             "facility_compliance",
-            "medication_history",
         }
     ),
+    "docs/pharmacy/02-reference/glossary.md": frozenset({"medicine_catalog"}),
+    "docs/pharmacy/03-patient-coverage/glossary.md": frozenset({"patient", "coverage"}),
+    "docs/pharmacy/05-pharmaceutical-care/glossary.md": frozenset({"medication_history"}),
 }
 STANDARD_MODULES = {
     "entities.py": "Entity",

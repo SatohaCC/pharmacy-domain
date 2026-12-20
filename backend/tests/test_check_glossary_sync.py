@@ -30,6 +30,9 @@ def repo(tmp_path: Path) -> Path:
         + "| 開設者 | `-` | Concept | `-` | 法人が担う役割 | — |\n"
         + "| グループ判定 | `GroupAssessment` | Planned | `-` | 基準日時点の判定結果 | — |\n",
     )
+    write(tmp_path, "docs/pharmacy/02-reference/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/03-patient-coverage/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/05-pharmaceutical-care/glossary.md", HEADER)
     write(
         tmp_path,
         "backend/app/domain/store/entities.py",
