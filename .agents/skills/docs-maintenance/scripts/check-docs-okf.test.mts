@@ -138,6 +138,21 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     ].join("\n"),
   );
   writeFixtureFile(root, "docs/INDEX.md", "# 手書きルーティング\n\n本文。\n");
+  for (const area of [
+    "02-reference",
+    "03-patient-coverage",
+    "04-prescription-dispensing",
+    "05-pharmaceutical-care",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/${area}/glossary.md`,
+      conceptDoc(`${area} 用語集`, "Glossary", sourcesBlock(["/glossary.md"])),
+    );
+  }
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
   return root;
 }
@@ -710,6 +725,63 @@ test("01-organization から他領域（02〜08）への sources 参照を禁止
       (p) => p.includes(STORE_REL) && p.includes("領域 04-prescription-dispensing") && p.includes("許可されていません"),
     ),
     "01-organization から 04-prescription-dispensing への sources 参照を検出する",
+  );
+});
+
+test("02〜08 の領域用語集が共通用語集以外の内部文書を sources 参照した場合は拒否する", (t) => {
+  const root = makeFixture(t);
+
+  assert.deepEqual(validateSourceDirections(root), [], "共通用語集のみの参照は許容する");
+
+  // 02〜08 の全領域用語集で、他領域用語集への参照を拒否する。
+  for (const area of [
+    "02-reference",
+    "03-patient-coverage",
+    "04-prescription-dispensing",
+    "05-pharmaceutical-care",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
+    const areaGlossary = `docs/pharmacy/${area}/glossary.md`;
+    const forbidden =
+      area === "02-reference" ? "/03-patient-coverage/glossary.md" : "/02-reference/glossary.md";
+    const expectedTarget = `docs/pharmacy${forbidden}`;
+    writeFixtureFile(
+      root,
+      areaGlossary,
+      conceptDoc(`${area} 用語集`, "Glossary", sourcesBlock([forbidden])),
+    );
+    assert.ok(
+      validateSourceDirections(root).some(
+        (p) =>
+          p.includes(areaGlossary) &&
+          p.includes(expectedTarget) &&
+          p.includes("Glossary から許可されていません"),
+      ),
+      `${areaGlossary} から ${forbidden} への参照を拒否する`,
+    );
+    // 後続のループへ影響させないよう正常状態へ戻す。
+    writeFixtureFile(
+      root,
+      areaGlossary,
+      conceptDoc(`${area} 用語集`, "Glossary", sourcesBlock(["/glossary.md"])),
+    );
+  }
+
+  // 未登録の同一領域仕様文書への参照も拒否する。
+  const refGlossary = "docs/pharmacy/02-reference/glossary.md";
+  writeFixtureFile(root, "docs/pharmacy/02-reference/medicine-catalog.md", "# 医薬品\n");
+  writeFixtureFile(
+    root,
+    refGlossary,
+    conceptDoc("02-reference 用語集", "Glossary", sourcesBlock(["medicine-catalog.md"])),
+  );
+  assert.ok(
+    validateSourceDirections(root).some(
+      (p) => p.includes(refGlossary) && p.includes("medicine-catalog.md") && p.includes("許可されていません"),
+    ),
+    "未登録の同一領域仕様への参照を拒否する",
   );
 });
 

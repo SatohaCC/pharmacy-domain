@@ -98,7 +98,7 @@ flowchart TB
 | `pnpm lint:backend`（`import-linter`） | Backend 層依存 | `presentation → application → domain ← infrastructure` の依存方向 |
 | `pnpm check:frontend-boundaries` | Frontend 層依存 | `app → features → shared/components → shared/ui・lib` の依存方向と StyleX 配置 |
 
-`pnpm check:docs-okf` の方向検査は現在、共通用語集と `01-organization` 配下を対象としており、02〜08 領域間の許可方向（`01 > 02 > 03 > 04 > 05 > 06 > 07 > 08`）は [領域間の依存方向設計](docs/okf-context-dependencies.md) に基づき順次編入予定です。運用ルール（仕様先行更新・用語集同期など）と詳細正本は [docs/INDEX.md](docs/INDEX.md) を参照してください。
+`pnpm check:docs-okf` の方向検査は現在、共通用語集・`01-organization` 配下、および `02〜08` の各領域用語集を対象としており、02〜08 の仕様文書間の許可方向（`01 > 02 > 03 > 04 > 05 > 06 > 07 > 08`）は [領域間の依存方向設計](docs/okf-context-dependencies.md) に基づき順次編入予定です。運用ルール（仕様先行更新・用語集同期など）と詳細正本は [docs/INDEX.md](docs/INDEX.md) を参照してください。
 
 ### API 応答の実行時検証
 
