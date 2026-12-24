@@ -51,6 +51,55 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
 - `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェックは `pnpm typecheck:scripts`
 
+### 文書・コード間の依存関係
+
+文書・コード・テストは、根拠となる上流文書から下流の仕様・実装・検証へ流れる構造を持ち、`pnpm check` で各境界を機械検証します。
+
+```mermaid
+flowchart TB
+    REF["公的根拠資料 (docs/reference/manifest.yaml)"]
+
+    subgraph DOCS["OKF 文書階層（矢印は上流 → 下流。sources 参照は下流 → 上流）"]
+        GL0["共通用語集 (Glossary: docs/pharmacy/glossary.md)"]
+        GL1["領域用語集 (Glossary: docs/pharmacy/01〜08/glossary.md)"]
+        DC["領域契約 (DomainContract)"]
+        DM["ドメイン仕様 (DomainModel)"]
+        UC["ユースケース (UseCase: use-cases/**/*.md)"]
+
+        GL0 --> GL1
+        GL1 --> DC
+        GL1 --> DM
+        DC --> DM
+        DM --> UC
+        DC --> UC
+    end
+
+    CODE["Backend ドメイン実装 (backend/app/domain/)"]
+    API["Frontend API 型 (frontend/src/shared/lib/api/schema.d.ts)"]
+    E2E["業務 E2E テスト (frontend/e2e/*.spec.ts)"]
+
+    REF -. "根拠引用 (reference:登録名 / 外部URL)" .-> GL1
+    REF -. "根拠引用" .-> DC
+    REF -. "根拠引用" .-> DM
+
+    GL0 <-->|"型・分類・Concept・Enum 双方向同期"| CODE
+    GL1 <-->|"型・分類・Concept・Enum 双方向同期"| CODE
+    UC <-->|"安定版 UseCase ↔ E2E 網羅検証"| E2E
+    CODE -->|"FastAPI OpenAPI → TS 型"| API
+```
+
+| コマンド | 対象境界 | 検査内容 |
+|---|---|---|
+| `pnpm check:reference-manifest` | `docs/reference/manifest.yaml` ⇄ `docs/**/*.md` | `reference:<登録名>` の引用整合、必須項目・ハッシュ一致（ローカル PDF 存在時）、Git 管理下 PDF 非混入 |
+| `pnpm check:docs-okf` | OKF 文書階層 | `共通用語集 → 領域用語集 → DomainContract → DomainModel → UseCase` の `sources` 方向、循環・自己参照禁止、リンク実在 |
+| `pnpm check:docs-glossary` | 用語集 ⇄ `backend/app/domain/` | 公開クラス・分類・`Concept` 参照先・`Planned` 昇格・共有 Enum の双方向同期 |
+| `pnpm check:usecase-e2e` / `pnpm check:usecase-catalog` | 安定版 `UseCase` ⇄ `frontend/e2e/*.spec.ts` | 実行対象 E2E テストの網羅対応と [ユースケース一覧](docs/usecase-catalog.md) の鮮度 |
+| `pnpm check:api-types` | Backend OpenAPI → Frontend 型 | `frontend/src/shared/lib/api/schema.d.ts` のドリフト検出 |
+| `pnpm lint:backend`（`import-linter`） | Backend 層依存 | `presentation → application → domain ← infrastructure` の依存方向 |
+| `pnpm check:frontend-boundaries` | Frontend 層依存 | `app → features → shared/components → shared/ui・lib` の依存方向と StyleX 配置 |
+
+`pnpm check:docs-okf` の方向検査は現在、共通用語集と `01-organization` 配下を対象としており、02〜08 領域間の許可方向（`01 > 02 > 03 > 04 > 05 > 06 > 07 > 08`）は [領域間の依存方向設計](docs/okf-context-dependencies.md) に基づき順次編入予定です。運用ルール（仕様先行更新・用語集同期など）と詳細正本は [docs/INDEX.md](docs/INDEX.md) を参照してください。
+
 ### API 応答の実行時検証
 
 FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeScript 型を生成します。新しい API では `@/shared/lib/api/zodResponse` の `defineOpenApiSchema` / `defineApiSchema` を使って `schema.d.ts`（または `ApiJsonResponse`）と双方向一致する Zod スキーマを定義し、パーサを `apiRequest` または `serverApiRequest` の `parse` に渡します。`parseZodResponse` が検証失敗を `ApiError` の `INVALID_RESPONSE` に変換します。実装例は [店舗 API クライアント](frontend/src/features/stores/api.ts) を参照してください。
