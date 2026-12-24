@@ -1,7 +1,7 @@
 ---
 type: Glossary
 title: 医薬品・チェック基盤の用語集
-description: 医薬品マスタと処方監査チェック基盤の業務用語とドメイン型を対応付ける。
+description: 医薬品マスタ、処方監査チェック基盤、および医療機関・外部関係者マスタの業務用語とドメイン型を対応付ける。
 status: stable
 tags: [02-reference, glossary]
 sources:
@@ -9,7 +9,7 @@ sources:
 ---
 # 医薬品・チェック基盤の用語集
 
-分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パスで、未実装の型は分類 **Planned**・モジュール `-` とし、実装と同じ PR で実際の分類へ昇格する。医薬品情報マスタの責務と3層構造は [医薬品情報マスタ](medicine-catalog.md) を参照する。算定用マスタの配信・適用追跡（`ReimbursementMasterRollout` 等、[組織・基盤の用語集](../01-organization/glossary.md)）は医薬品マスタ本体とは別物である。
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パスで、未実装の型は分類 **Planned**・モジュール `-` とし、実装と同じ PR で実際の分類へ昇格する。医薬品情報マスタの責務と3層構造は [医薬品情報マスタ](medicine-catalog.md)、医療機関・外部関係者マスタは [医療機関・外部関係者マスタ](external-parties.md) を参照する。算定用マスタの配信・適用追跡（`ReimbursementMasterRollout` 等、[組織・基盤の用語集](../01-organization/glossary.md)）は医薬品マスタ本体とは別物である。
 
 ## 医薬品・チェック基盤
 
@@ -50,3 +50,18 @@ sources:
 | 薬物動態 | `Pharmacokinetics` | Planned | `-` | 半減期・Cmax・AUC・代謝酵素・腎排泄型／肝消失型等の薬物動態情報。 | 型名は推測。根拠: Xlib薬物動態DB |
 | 検査項目・基準値 | `LabTestItem` | Planned | `-` | 検査項目と基準値。マスタ側の項目・基準値で、投与可否や副作用のチェック相手になる。 | 型名は推測。患者側の検査値（頭書きフリーテキスト）とは別物。根拠: Xlib検査値チェックDB群、検査実施喚起DB |
 | 問診疾患 | `ScreeningDisease` | Planned | `-` | 問診で確認する代表疾患と、適応症から推測する禁忌疾患。 | 型名は推測。根拠: Xlib問診疾患禁忌病名DB（代表25疾患）、適応症－禁忌チェックDB |
+
+## 外部関係者
+
+[医療機関・外部関係者マスタの仕様](external-parties.md)
+
+| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
+| --- | --- | --- | --- | --- | --- |
+| 保険医療機関 | `MedicalInstitution` | Planned | `-` | 処方箋発行元や連携先となる保険医療機関のマスタ（機関コード・所在地・届出状態・有効期間）。 | `external-parties.md` に型名既出。処方箋原記載のスナップショットと区別する |
+| 処方医・保険医 | `PrescribingPhysician` | Planned | `-` | 処方箋を交付する医師（所属医療機関・診療科・保険医該当確認・麻薬施用者免許番号）。 | `external-parties.md` に型名既出。非保険医処方の保険調剤ブロックおよび麻薬処方箋監査の参照元 |
+| 介護施設・居住系施設 | `CareFacility` | Planned | `-` | 在宅訪問や施設連携の対象となる介護施設・居住系施設（所在地・距離判定用座標・施設種別）。 | `external-parties.md` に型名既出。施設種別により外来服薬管理指導料3と在宅訪問指導料／居宅療養管理指導費が分岐 |
+| 居宅介護支援事業所・ケアマネジャー | `CareManagerContact` | Planned | `-` | 居宅療養管理指導におけるケアプラン連携・情報提供文書送付先の事業所と担当ケアマネジャー。 | `external-parties.md` に型名既出 |
+| 外部連携薬局 | `PartnerPharmacy` | Planned | `-` | 在宅協力薬局や医薬品分譲・在庫案内先となる他薬局（機関コード・許可番号・連携区分・同一グループ外フラグ）。 | `external-parties.md` に型名既出。06在宅の「在宅基幹薬局・在宅協力薬局」は役割概念であり実体は本型 |
+| 医療機関コード | `MedicalInstitutionCode` | Planned | `-` | 保険医療機関を識別するコード（都道府県番号2桁＋点数表区分1桁＋医療機関コード7桁）。 | 根拠: `external-parties.md`。保険薬局コード（`InsurancePharmacyCode`）と区別する |
+| 介護施設種別 | `CareFacilityKind` | Planned | `-` | 特養（介護老人福祉施設）・老健・介護医療院・有料老人ホーム・サ高住・グループホーム等の施設区分。 | 根拠: `external-parties.md`。算定区分（外来3・施設連携・在宅・特養末期特例）の判定に必須 |
+| 外部連携薬局の連携区分 | `PartnerPharmacyKind` | Planned | `-` | 外部連携薬局との連携種別（在宅協力薬局／医薬品分譲・在庫案内先薬局）。 | 型名は推測。根拠: `external-parties.md` |

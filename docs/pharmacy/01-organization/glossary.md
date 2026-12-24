@@ -9,7 +9,7 @@ sources:
 ---
 # 組織・基盤の用語集
 
-分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パス。正本の所有領域と履歴ルールは [領域間契約](organization-contracts.md)、施設基準の詳細は [施設基準・法令順守モデル](facility-compliance.md) を参照する。薬歴・服薬ケアの用語は [薬歴・服薬ケアの用語集](../05-pharmaceutical-care/glossary.md)、患者・受給資格の用語は [患者・受給資格の用語集](../03-patient-coverage/glossary.md)、医薬品・チェック基盤の用語は [医薬品・チェック基盤の用語集](../02-reference/glossary.md) を参照する。
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パス。正本の所有領域と履歴ルールは [領域間契約](organization-contracts.md)、施設基準の詳細は [施設基準・法令順守モデル](facility-compliance.md) を参照する。他領域の用語は、[医薬品・チェック基盤の用語集](../02-reference/glossary.md)、[患者・受給資格の用語集](../03-patient-coverage/glossary.md)、[処方・調剤の用語集](../04-prescription-dispensing/glossary.md)、[薬歴・服薬ケアの用語集](../05-pharmaceutical-care/glossary.md)、[在宅医療・訪問契約の用語集](../06-home-care/glossary.md)、[算定・会計・請求の用語集](../07-reimbursement-billing/glossary.md)、[在庫・物販の用語集](../08-inventory-retail/glossary.md) を参照する。
 
 ## 認証
 
