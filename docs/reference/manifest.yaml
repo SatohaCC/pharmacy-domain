@@ -32,6 +32,14 @@ sources:
     acquired: 2026-12-20
     sha256: 7f6bfb7d037deb767fc238d4fd62990a4c75143921b71115fa858e26fc8a4cf4
     url: https://www.mhlw.go.jp/content/001199653.pdf
+  - name: denshi-shohousen-vendor-guide-v205
+    file: docs/reference/denshi-shohousen-vendor-guide-v205.pdf
+    issuer: 厚生労働省 政策統括官（情報政策担当）
+    title: 電子処方箋管理サービスの導入に関するシステムベンダ向け技術解説書【医療機関・薬局】
+    edition: 令和8年9月 2.05版
+    acquired: 2026-12-24
+    sha256: 198dfd6ad347e1b0c427dad590426a6ea0c92d5bba31498af9eaf716a69f5edf
+    url: https://www.mhlw.go.jp/content/001046588.pdf
   - name: hoken-chouzai-checklist-r7
     file: docs/reference/保険調剤確認事項リスト （薬局） 令和７年度改訂版.pdf
     issuer: 厚生労働省保険局医療課医療指導監査室
@@ -176,6 +184,30 @@ sources:
     acquired: 2026-12-20
     sha256: 4ab504ca82860e13ee541a551d3a41cca955e488d6f12b841065443a6d81f0e6
     url: https://www.jahis.jp/files/user/04_JAHIS%20standard/JAHIS%E6%A8%99%E6%BA%96%E9%A1%9E%E3%83%9E%E3%83%83%E3%83%97_%E5%88%86%E9%A1%9E%E5%88%A5%E8%A1%A8%E7%A4%BA_20250916.pdf
+  - name: kaigo-kyotaku-ryuijikou-r6
+    file: docs/reference/kaigo-kyotaku-ryuijikou-r6.pdf
+    issuer: 厚生労働省老健局
+    title: 指定居宅サービスに要する費用の額の算定に関する基準（訪問通所サービス、居宅療養管理指導及び福祉用具貸与に係る部分）及び指定居宅介護支援に要する費用の額の算定に関する基準の制定に伴う実施上の留意事項について
+    edition: 令和6年改定新旧対照（平成12年3月1日老企第36号抄）
+    acquired: 2026-12-24
+    sha256: 826dc8f8521ff8387fdde90f880290422ed9a846e71cc3277494b1ea38693241
+    url: https://www.mhlw.go.jp/content/12300000/001227887.pdf
+  - name: kaigo-seikyu-kisai-yoryo-kaisei-r8-04
+    file: docs/reference/kaigo-seikyu-kisai-yoryo-kaisei-r8-04.pdf
+    issuer: 厚生労働省老健局老人保健課
+    title: 「介護給付費請求書等の記載要領について」の一部改正について（介護保険最新情報Vol.1489・老老発0331第1号）
+    edition: 令和8年3月31日（令和8年4月1日適用）
+    acquired: 2026-12-24
+    sha256: b990a74b37349b9641dedccdb79f7c49a26d7e559d404172ab31a6b80acbbeef
+    url: https://www.mhlw.go.jp/content/001684507.pdf
+  - name: kaigo-seikyu-kisai-yoryo-r6-06
+    file: docs/reference/kaigo-seikyu-kisai-yoryo-r6-06.pdf
+    issuer: 厚生労働省老健局老人保健課
+    title: 介護給付費請求書等の記載要領について（平成13年11月16日老老発第31号）
+    edition: 令和6年6月
+    acquired: 2026-12-24
+    sha256: 8f94dc03f92f9f52a57fed1772ade8663350e6483a71d17e75ab123e5c3125d5
+    url: https://www.mhlw.go.jp/content/12300000/001227961.pdf
   - name: kougakuryouyouhi-annai-h30
     file: docs/reference/kougakuryouyouhi-annai-h30.pdf
     issuer: 厚生労働省保険局
@@ -216,6 +248,14 @@ sources:
     acquired: 2026-12-20
     sha256: b276e6333bfe61818ab29a0d36384b933710becae9241027b2a649dcd01dd9bb
     url: https://www.hokeniryo.metro.tokyo.lg.jp/anzen/iyaku/sonota/toriatsukai/tebiki/kou_tebiki.files/R0507_tebiki_kousei_.pdf
+  - name: mayaku-kanri-manual-yakkyoku
+    file: docs/reference/mayaku-kanri-manual-yakkyoku.pdf
+    issuer: 厚生労働省医薬食品局監視指導・麻薬対策課
+    title: 薬局における麻薬管理マニュアル
+    edition: 平成23年4月
+    acquired: 2026-12-24
+    sha256: 199adf8d39790eaa5a463d0c79bcc59c001081127cf1d105e8fd3d1e92c571c3
+    url: https://www.mhlw.go.jp/bunya/iyakuhin/yakubuturanyou/dl/mayaku_kanri_02.pdf
   - name: mayaku-tebiki-hyogo
     file: docs/reference/mayaku-tebiki-hyogo.pdf
     issuer: 兵庫県
@@ -272,6 +312,22 @@ sources:
     acquired: 2026-12-20
     sha256: b7bdcdb9db14d8bb5331f54376d14f5475e1af13b73dba6533b10967c285659a
     url: https://www.mhlw.go.jp/stf/index_00093.html
+  - name: otc-ranyo-iyakuhin-kaisei-no400
+    file: docs/reference/otc-ranyo-iyakuhin-kaisei-no400.pdf
+    issuer: 厚生労働省医薬・生活衛生局
+    title: 医薬品・医療機器等安全性情報 No.400（濫用等のおそれのある医薬品の改正について）
+    edition: 2023年4月
+    acquired: 2026-12-24
+    sha256: 8772cbaa8438372fbbd8011e7c1944960568be2ba2c5a269202dc98021b1bc26
+    url: https://www.mhlw.go.jp/content/11125000/001222768.pdf
+  - name: otc-ranyo-iyakuhin-sekou-h26
+    file: docs/reference/otc-ranyo-iyakuhin-sekou-h26.pdf
+    issuer: 厚生労働省医薬食品局長
+    title: 薬事法施行規則第15条の2の規定に基づき濫用等のおそれのあるものとして厚生労働大臣が指定する医薬品（告示）の施行について（薬食発0604第2号）
+    edition: 平成26年6月4日
+    acquired: 2026-12-24
+    sha256: c4a6f29bf95dfa077a93e9c96781a26f2f6fc87d30b19b31718eb4eb4c19f31b
+    url: https://www.mhlw.go.jp/file/06-Seisakujouhou-11120000-Iyakushokuhinkyoku/sankou_1.pdf
   - name: portal-shikaku-koumoku
     file: docs/reference/portal-shikaku-koumoku.pdf
     issuer: 医療機関等向け総合ポータルサイト

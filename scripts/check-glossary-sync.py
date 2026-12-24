@@ -21,9 +21,17 @@ GLOSSARIES = {
             "facility_compliance",
         }
     ),
-    "docs/pharmacy/02-reference/glossary.md": frozenset({"medicine_catalog"}),
+    "docs/pharmacy/02-reference/glossary.md": frozenset({"medicine_catalog", "external_parties"}),
     "docs/pharmacy/03-patient-coverage/glossary.md": frozenset({"patient", "coverage"}),
+    "docs/pharmacy/04-prescription-dispensing/glossary.md": frozenset(
+        {"reception_entry", "prescription", "prescription_review", "dispensing"}
+    ),
     "docs/pharmacy/05-pharmaceutical-care/glossary.md": frozenset({"medication_history"}),
+    "docs/pharmacy/06-home-care/glossary.md": frozenset({"home_care"}),
+    "docs/pharmacy/07-reimbursement-billing/glossary.md": frozenset(
+        {"reimbursement", "payment", "billing_claim"}
+    ),
+    "docs/pharmacy/08-inventory-retail/glossary.md": frozenset({"inventory", "retail"}),
 }
 STANDARD_MODULES = {
     "entities.py": "Entity",

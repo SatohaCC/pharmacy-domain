@@ -32,7 +32,11 @@ def repo(tmp_path: Path) -> Path:
     )
     write(tmp_path, "docs/pharmacy/02-reference/glossary.md", HEADER)
     write(tmp_path, "docs/pharmacy/03-patient-coverage/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/04-prescription-dispensing/glossary.md", HEADER)
     write(tmp_path, "docs/pharmacy/05-pharmaceutical-care/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/06-home-care/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/07-reimbursement-billing/glossary.md", HEADER)
+    write(tmp_path, "docs/pharmacy/08-inventory-retail/glossary.md", HEADER)
     write(
         tmp_path,
         "backend/app/domain/store/entities.py",
@@ -203,3 +207,70 @@ def test_compares_shared_enum_values(repo: Path, member: str) -> None:
     assert result.returncode == 1
     assert "列挙値が不一致" in result.stderr
     assert "tenant_access/value_objects.py::Status のみ: ['paused']" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("glossary", "package", "class_name"),
+    [
+        ("docs/pharmacy/02-reference/glossary.md", "external_parties", "MedicalInstitution"),
+        (
+            "docs/pharmacy/04-prescription-dispensing/glossary.md",
+            "reception_entry",
+            "Reception",
+        ),
+        (
+            "docs/pharmacy/04-prescription-dispensing/glossary.md",
+            "prescription",
+            "PrescriptionDocument",
+        ),
+        (
+            "docs/pharmacy/04-prescription-dispensing/glossary.md",
+            "prescription_review",
+            "SafetyCheckLog",
+        ),
+        (
+            "docs/pharmacy/04-prescription-dispensing/glossary.md",
+            "dispensing",
+            "DispensingRecord",
+        ),
+        ("docs/pharmacy/06-home-care/glossary.md", "home_care", "HomeCareAgreement"),
+        (
+            "docs/pharmacy/07-reimbursement-billing/glossary.md",
+            "reimbursement",
+            "ReimbursementStatement",
+        ),
+        (
+            "docs/pharmacy/07-reimbursement-billing/glossary.md",
+            "payment",
+            "PaymentStatement",
+        ),
+        (
+            "docs/pharmacy/07-reimbursement-billing/glossary.md",
+            "billing_claim",
+            "MonthlyReceipt",
+        ),
+        ("docs/pharmacy/08-inventory-retail/glossary.md", "inventory", "PurchaseOrder"),
+        ("docs/pharmacy/08-inventory-retail/glossary.md", "retail", "RetailProduct"),
+    ],
+)
+def test_monitors_registered_packages_for_unregistered_and_planned_types(
+    repo: Path, glossary: str, package: str, class_name: str
+) -> None:
+    """追加した用語集パッケージで未登録と Planned 昇格漏れを検知する。"""
+    write(
+        repo,
+        glossary,
+        HEADER + f"| 対象型 | `{class_name}` | Planned | `-` | 定義 | — |\n",
+    )
+    assert verify(repo).returncode == 0
+
+    write(
+        repo,
+        f"backend/app/domain/{package}/entities.py",
+        f"class {class_name}: pass\n",
+    )
+
+    result = verify(repo)
+    assert result.returncode == 1
+    assert f"{glossary}: {package}/entities.py::{class_name} は未登録です" in result.stderr
+    assert "Planned から昇格してください" in result.stderr
