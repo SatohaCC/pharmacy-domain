@@ -34,14 +34,14 @@
 
 ## 領域別の案内（移行対象外）
 
-02〜08 は Phase 1 の OKF 移行対象ではなく、既存 README へ案内します。
+02〜08 の個別仕様（19 文書）は Phase 1 の OKF 移行対象ではなく、既存 README へ案内します（各領域の用語集 `glossary.md` は OKF 索引へ編入済み）。
 
 | 領域 | README |
 | --- | --- |
 | 02 マスタ・外部参照 | [02-reference/README.md](pharmacy/02-reference/README.md) |
 | 03 患者・受給資格 | [03-patient-coverage/README.md](pharmacy/03-patient-coverage/README.md) |
 | 04 処方・調剤 | [04-prescription-dispensing/README.md](pharmacy/04-prescription-dispensing/README.md) |
-| 05 服薬持続・薬歴・継続ケア | [05-pharmaceutical-care/README.md](pharmacy/05-pharmaceutical-care/README.md) |
+| 05 服薬指導・薬歴・継続ケア | [05-pharmaceutical-care/README.md](pharmacy/05-pharmaceutical-care/README.md) |
 | 06 在宅医療・訪問契約 | [06-home-care/README.md](pharmacy/06-home-care/README.md) |
 | 07 算定・会計・請求 | [07-reimbursement-billing/README.md](pharmacy/07-reimbursement-billing/README.md) |
 | 08 在庫・物販 | [08-inventory-retail/README.md](pharmacy/08-inventory-retail/README.md) |
@@ -62,9 +62,9 @@
 
 - `type` は DomainModel / DomainContract / Workflow / Glossary / UseCase の5種、`title` と1文の `description`、`status`（stable / draft / deprecated）はいずれも必須です。
 - `sources[].resource`: 先頭 `/` はバンドルルート `docs/pharmacy/` 起点、相対参照は対象ファイルのディレクトリ起点です。いずれもバンドル外（symlink 経由を含む）を指す参照は拒否します。完全な URL は外部資料としてそのまま受け入れます。URL を持たない外部資料名（例: 外部カタログの名称）は、スラッシュも拡張子も含まない名前として識別し、受け入れます。パスらしく見える参照（スラッシュ・拡張子を含む不在参照）はエラーです。
-- `sources` の内部参照は根拠の依存方向（Glossary → DomainModel → UseCase）および領域間の依存方向（`ALLOWED_CONTEXT_DEPENDENCIES`: まず `01-organization` を最上流とし、他領域 `02〜08` への `sources` 参照を禁止）に従います。共通用語集は内部参照を持たず、組織・基盤の用語集は共通用語集のみ、DomainContract は Glossary のみ、DomainModel は Glossary・DomainContract・別の DomainModel、UseCase は DomainModel・DomainContract を参照できます（`pnpm check:docs` で検査します）。参照の循環と自己参照は表記の違いによらず検出します。安定版 UseCase は DomainModel への参照を1件以上持ち、draft は根拠未確定でも作成できますが、記載した内部参照には同じ方向検査を適用します。
+- `sources` の内部参照は根拠の依存方向（Glossary → DomainModel → UseCase）および領域間の依存方向（`ALLOWED_CONTEXT_DEPENDENCIES`: まず `01-organization` を最上流とし、他領域 `02〜08` への `sources` 参照を禁止）に従います。共通用語集は内部参照を持たず、各領域（01〜08）の用語集は共通用語集のみ、DomainContract は Glossary のみ、DomainModel は Glossary・DomainContract・別の DomainModel、UseCase は DomainModel・DomainContract を参照できます（`pnpm check:docs` で検査します）。参照の循環と自己参照は表記の違いによらず検出します。安定版 UseCase は DomainModel への参照を1件以上持ち、draft は根拠未確定でも作成できますが、記載した内部参照には同じ方向検査を適用します。
 - `01-organization` 配下の登録文書は、本文中の内部 Markdown リンクの実在（リンク切れ）と、UseCase 本文から DomainModel / DomainContract への参照が `sources` にも記載されていることを `pnpm check:docs` で検査します。外部資料と DomainModel 等の本文案内リンクは方向検査の対象外です。
-- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `.agents/skills/docs-maintenance/scripts/docs-okf.mts` の `EXCLUDED_01_ORG_DOCS` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `TARGET_DOCS` と `ALLOWED_CONTEXT_DEPENDENCIES` へ編入します。
+- `01-organization` 配下の移行対象外文書（`organization.md`・`cross-cutting-issues.md`・`doc-impl-gap-review.md`）は `.agents/skills/docs-maintenance/scripts/docs-okf.mts` の `EXCLUDED_01_ORG_DOCS` で明示管理し、それ以外の未登録 `.md` 追加はフロントマターの有無にかかわらず検出します。`Workflow` と 02〜08 の個別仕様の移行は後続フェーズに委ね、新領域に着手するタイミングで順次 `TARGET_DOCS` と `ALLOWED_CONTEXT_DEPENDENCIES` へ編入します。
 - 日時（`generated.at`・`verified[].at`・`stale_after`）は時差付き RFC 3339 でなければなりません（日付のみ・時差なしは拒否します）。
 - 検査: `pnpm check:docs-okf`（メタデータと参照）、`pnpm check:docs-index`（索引の鮮度のみ。差分があれば非ゼロ終了し、書き換えません）、`pnpm check:docs-glossary`（用語集とドメイン型）、これらをまとめる `pnpm check:docs`。生成: `pnpm gen:docs-index`。
 

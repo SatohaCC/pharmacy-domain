@@ -93,6 +93,13 @@ export const TARGET_DOCS: readonly string[] = [
   "docs/pharmacy/01-organization/use-cases/03-staff/track-pharmacist-regulatory-notices.md",
   "docs/pharmacy/01-organization/use-cases/03-staff/update-and-end-store-assignment.md",
   "docs/pharmacy/01-organization/use-cases/03-staff/update-staff-profile.md",
+  "docs/pharmacy/02-reference/glossary.md",
+  "docs/pharmacy/03-patient-coverage/glossary.md",
+  "docs/pharmacy/04-prescription-dispensing/glossary.md",
+  "docs/pharmacy/05-pharmaceutical-care/glossary.md",
+  "docs/pharmacy/06-home-care/glossary.md",
+  "docs/pharmacy/07-reimbursement-billing/glossary.md",
+  "docs/pharmacy/08-inventory-retail/glossary.md",
 ];
 
 /** プロジェクト規約として固定する type の5種（親 Issue #425）。 */
@@ -148,6 +155,13 @@ const DIR_TITLES: Record<string, string> = {
   "docs/pharmacy/01-organization/use-cases/01-corporation": "法人のユースケース",
   "docs/pharmacy/01-organization/use-cases/02-store": "店舗のユースケース",
   "docs/pharmacy/01-organization/use-cases/03-staff": "スタッフのユースケース",
+  "docs/pharmacy/02-reference": "マスタ・外部参照",
+  "docs/pharmacy/03-patient-coverage": "患者・受給資格",
+  "docs/pharmacy/04-prescription-dispensing": "処方・調剤",
+  "docs/pharmacy/05-pharmaceutical-care": "服薬指導・薬歴・継続ケア",
+  "docs/pharmacy/06-home-care": "在宅医療・訪問契約",
+  "docs/pharmacy/07-reimbursement-billing": "算定・会計・請求",
+  "docs/pharmacy/08-inventory-retail": "在庫・物販",
 };
 
 const DEFAULT_ROOT_FRONTMATTER = [
@@ -666,15 +680,20 @@ export function validateUseCaseDocs(root: string): string[] {
 }
 
 /**
- * `sources` の依存方向ルール（Issue #453 Phase 1）の適用範囲。
- * 共通用語集と `01-organization` 配下の登録文書だけを対象とし、
- * `Workflow` と 02〜08 の文書は後続フェーズに委ねる。
+ * `sources` の依存方向ルール（Issue #453 Phase 1 / Issue #672）の適用範囲。
+ * 共通用語集、`01-organization` 配下の登録文書、および `02〜08` の各領域用語集を対象とし、
+ * `Workflow` と 02〜08 の個別仕様文書は後続フェーズに委ねる。
  */
 const COMMON_GLOSSARY_REL = "docs/pharmacy/glossary.md";
 const DIRECTION_SCOPE_PREFIX = "docs/pharmacy/01-organization/";
+const DOMAIN_GLOSSARY_PATTERN = /^docs\/pharmacy\/\d{2}-[^/]+\/glossary\.md$/;
 
 function isDirectionScoped(rel: string): boolean {
-  return rel === COMMON_GLOSSARY_REL || rel.startsWith(DIRECTION_SCOPE_PREFIX);
+  return (
+    rel === COMMON_GLOSSARY_REL ||
+    rel.startsWith(DIRECTION_SCOPE_PREFIX) ||
+    DOMAIN_GLOSSARY_PATTERN.test(rel)
+  );
 }
 
 /** `docs/pharmacy/<NN-context>/...` から領域ディレクトリ名を返す（共通文書は `null`）。 */
@@ -803,8 +822,15 @@ export function validateSourceDirections(root: string): string[] {
         }
       }
       const targetDoc = docs.get(target);
-      // 登録済み文書でない参照先は型判定できないため、実在検査（validateConceptData）に委ねる。
-      if (targetDoc === undefined) continue;
+      // 登録済み文書でない参照先は通常実在検査に委ねるが、Glossary の場合は内部参照制限（共通用語集は不可、領域用語集は共通用語集のみ）を先に適用する。
+      if (targetDoc === undefined) {
+        if (doc.type === "Glossary" && (rel === COMMON_GLOSSARY_REL || target !== COMMON_GLOSSARY_REL)) {
+          problems.push(
+            `${rel}: sources の参照 ${target} は Glossary から許可されていません`,
+          );
+        }
+        continue;
+      }
       if (targetDoc.type === "DomainModel") hasModelTarget = true;
       const permitted =
         allowed.includes(targetDoc.type) &&

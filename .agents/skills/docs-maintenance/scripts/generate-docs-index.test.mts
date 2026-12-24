@@ -77,7 +77,23 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     ].join("\n"),
   );
   writeFixtureFile(root, "docs/INDEX.md", "# 手書きルーティング\n\n生成器が書き換えないこと。\n");
+  for (const area of [
+    "02-reference",
+    "03-patient-coverage",
+    "04-prescription-dispensing",
+    "05-pharmaceutical-care",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/${area}/glossary.md`,
+      conceptDoc(`${area} 用語集`, "Glossary"),
+    );
+  }
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
+  writeFixtureFile(root, "docs/pharmacy/99-unregistered/README.md", "# 未登録領域\n");
   return root;
 }
 
@@ -111,9 +127,20 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
     "docs/pharmacy/01-organization/use-cases/02-store/index.md",
     "docs/pharmacy/01-organization/use-cases/03-staff/index.md",
     "docs/pharmacy/01-organization/use-cases/index.md",
+    "docs/pharmacy/02-reference/index.md",
+    "docs/pharmacy/03-patient-coverage/index.md",
+    "docs/pharmacy/04-prescription-dispensing/index.md",
+    "docs/pharmacy/05-pharmaceutical-care/index.md",
+    "docs/pharmacy/06-home-care/index.md",
+    "docs/pharmacy/07-reimbursement-billing/index.md",
+    "docs/pharmacy/08-inventory-retail/index.md",
     "docs/pharmacy/index.md",
   ]);
-  assert.equal(readdirSync(path.join(root, "docs/pharmacy/02-reference")).includes("index.md"), false, "対象外ディレクトリの索引を生成しない");
+  assert.equal(
+    readdirSync(path.join(root, "docs/pharmacy/99-unregistered")).includes("index.md"),
+    false,
+    "対象外ディレクトリの索引を生成しない",
+  );
   assert.equal(readdirSync(path.join(root, "docs")).includes("index.md"), false, "バンドル外の索引を生成しない");
 
   const firstBytes = new Map(
@@ -127,6 +154,24 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   const bundleIndex = firstBytes.get("docs/pharmacy/index.md") ?? "";
   assert.match(bundleIndex, /\(workflow\.md\)/);
   assert.match(bundleIndex, /\(01-organization\/index\.md\)/, "子索引へ到達できる");
+  for (const [area, title] of [
+    ["02-reference", "マスタ・外部参照"],
+    ["03-patient-coverage", "患者・受給資格"],
+    ["04-prescription-dispensing", "処方・調剤"],
+    ["05-pharmaceutical-care", "服薬指導・薬歴・継続ケア"],
+    ["06-home-care", "在宅医療・訪問契約"],
+    ["07-reimbursement-billing", "算定・会計・請求"],
+    ["08-inventory-retail", "在庫・物販"],
+  ] as const) {
+    assert.ok(
+      bundleIndex.includes(`[${title}](${area}/index.md)`),
+      `${area} の子索引リンクと日本語見出しがルート索引にある`,
+    );
+    const areaIndex = firstBytes.get(`docs/pharmacy/${area}/index.md`) ?? "";
+    assert.match(areaIndex, /\(glossary\.md\)/, `${area}/index.md から glossary.md へ到達できる`);
+  }
+  const referenceIndex = firstBytes.get("docs/pharmacy/02-reference/index.md") ?? "";
+  assert.equal(referenceIndex.includes("README.md"), false, "README.md は索引に含めない");
   const organizationIndex = firstBytes.get("docs/pharmacy/01-organization/index.md") ?? "";
   for (const name of ["corporate", "facility-compliance", "organization-contracts", "staff", "store", "tenant-access", "vendor-auth"]) {
     assert.match(organizationIndex, new RegExp(`\\(${name}\\.md\\)`), `${name}.md へのリンクがある`);
