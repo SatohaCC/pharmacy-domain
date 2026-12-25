@@ -135,6 +135,7 @@ function relatedTestSteps(changedFiles: readonly string[] | null): LayerStep[] {
         file.startsWith("scripts/") ||
         file.startsWith(".githooks/") ||
         file.startsWith(".agents/") ||
+        file.startsWith(".agent-kit/") ||
         file === "package.json",
     )
   ) {

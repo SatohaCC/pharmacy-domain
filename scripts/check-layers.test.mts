@@ -77,6 +77,9 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   const scriptsSteps = selectChangedSteps(["package.json"]);
   assert.equal(stepIds(scriptsSteps).includes("test-scripts"), true);
 
+  const agentKitSteps = selectChangedSteps([".agent-kit/scripts/sync-skill-wrappers.mts"]);
+  assert.equal(stepIds(agentKitSteps).includes("test-scripts"), true);
+
   const docsOnly = selectChangedSteps(["docs/pharmacy/README.md"]);
   assert.deepEqual(stepIds(docsOnly), ["format", "typecheck", "docs"]);
 
@@ -95,6 +98,10 @@ test("pre-pushは型検査と変更領域のテストだけを選び、判定不
   assert.deepEqual(stepIds(selectPrePushSteps(["backend/app/domain/model.py"])), [
     "typecheck",
     "test-backend",
+  ]);
+  assert.deepEqual(stepIds(selectPrePushSteps([".agent-kit/scripts/sync-skill-wrappers.mts"])), [
+    "typecheck",
+    "test-scripts",
   ]);
   assert.deepEqual(stepIds(selectPrePushSteps(["frontend/src/app/page.tsx"])), [
     "typecheck",

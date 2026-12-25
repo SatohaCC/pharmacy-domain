@@ -2,13 +2,14 @@
 
 ## 作業の入口（`dev-workflow` Skill への一元化）
 
-このリポジトリでの複数工程・変更を伴う開発作業は、着手時に必ず **[dev-workflow Skill](.agents/skills/dev-workflow/SKILL.md)** を入口として読み、依頼内容に応じて適切な Skill とプロジェクト固有手順を呼び分ける。依頼内容から対象 Skill が明らかな場合は、`dev-workflow/SKILL.md` と対象 Skill を**同一ターンで並列読込**する。
+このリポジトリでの複数工程・変更を伴う開発作業は、着手時に必ず **[dev-workflow Skill](.agent-kit/skills/dev-workflow/SKILL.md)**（ラッパー: [.agents/skills/dev-workflow/SKILL.md](.agents/skills/dev-workflow/SKILL.md)）を入口として読み、依頼内容に応じて適切な Skill とプロジェクト固有手順を呼び分ける。依頼内容から対象 Skill が明らかな場合は、`dev-workflow/SKILL.md` と対象 Skill を**同一ターンで並列読込**する。
 
+- **汎用層（`.agent-kit/`）の扱い**: `.agent-kit/` は他プロジェクトでも再利用する汎用スキル・スクリプト層である。本リポジトリの通常作業では原則直接編集せず、プロジェクト固有の規約・上書きルール・設定は `.agents/` に記載する。
 - **単発依頼のショートカット**:
   - プロジェクト固有手順が不要な読み取り・案作成のみの単発依頼（既存 Issue の要約のみ、コミットメッセージ案の作成のみ、単発の設計相談など）は、`dev-workflow/SKILL.md` を経由せず該当 Skill のみを直接読んでよい。
   - プロジェクト固有手順が必要な単発依頼（または直接個別 Skill を開いた場合）は、対象 Skill と以下の該当リファレンスを**同一ターンで並列読込**する。
-    - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査: [.agents/skills/dev-workflow/references/project-context.md](.agents/skills/dev-workflow/references/project-context.md)
-    - テスト・E2E・Storybook 検証手順: [.agents/skills/dev-workflow/references/verification.md](.agents/skills/dev-workflow/references/verification.md)
+    - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査・固有上書き: [.agents/project-context.md](.agents/project-context.md)
+    - テスト・E2E・Storybook 検証手順: [.agents/verification.md](.agents/verification.md)
 - 該当する依頼では、何のためにどの Skill を使うかを着手時の進捗メッセージで短く伝える。
 
 ## 開発・Issue・PR 運用の原則

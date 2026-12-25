@@ -46,7 +46,9 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 - `frontend/src/shared/lib/`: OpenAPI 型付き API クライアント（Client 用 `apiRequest` / RSC 用 `serverApiRequest`）、レスポンス検証、React Query ラッパー等の外部ライブラリアダプタ
 - `frontend/config/stylexVitePlugin.mts`: Storybook / Vitest 共通の StyleX 変換
 - `backend/app/`: FastAPI の `presentation` / `application` / `domain` / `infrastructure`
-- `.agents/skills/`: `dev-workflow` を入口とする開発・設計・検証の Skill 群
+- `.agent-kit/`: 他プロジェクトと共有する汎用 Skill 本体（`skills/`）と汎用スクリプト（`scripts/`）
+- `.agents/`: このリポジトリ固有の規約（`project-context.md` / `verification.md` / `rules/` / `references/`）、設定（`config/agent-kit.json`）、固有 Skill と薄いラッパー（`skills/`）
+- `.claude/skills/`: Claude Code 向けの薄いスキルラッパー（`pnpm gen:skill-wrappers` で生成）
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
 - `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェックは `pnpm typecheck:scripts`
@@ -114,7 +116,8 @@ FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeSc
 | `pnpm dev:frontend` / `pnpm dev:backend` | 各サーバーを単独起動 |
 | `pnpm lint` | Biome、Ruff、Backend の依存方向チェック |
 | `pnpm format` | Biome / Ruff による整形・修正 |
-| `pnpm check` | 依存のインストール状況、ローカルパス、Biome、フロントエンドの依存方向・StyleX の配置、TypeScript、mypy、Ruff、Backend の依存方向・整形、OpenAPI 生成型を検査 |
+| `pnpm check` | 依存のインストール状況、ローカルパス、スキルラッパー鮮度、Biome、フロントエンドの依存方向・StyleX の配置、TypeScript、mypy、Ruff、Backend の依存方向・整形、OpenAPI 生成型を検査 |
+| `pnpm check:skill-wrappers` | `.agent-kit/skills/` と `.agents/skills/`・`.claude/skills/` の薄いラッパー整合を検査（再生成は `pnpm gen:skill-wrappers`） |
 | `pnpm check:deps` | ルートと `frontend` の JavaScript 直接依存に未インストールのものがないか検査 |
 | `pnpm check:frontend-boundaries` | 相対パスとエイリアスの依存先、StyleX 定義のファイル配置と参照パスを検査 |
 | `pnpm check:paths` | Git対象のファイルとリンクにローカルの絶対パスがないか検査 |
