@@ -13,6 +13,7 @@
 | React コンポーネントの操作と表示 | `pnpm test:frontend`。ブラウザ固有の動作や StyleX の実描画が対象なら `pnpm test:storybook` を使う。 |
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
+| バックエンドと開発用 Python スクリプトの lint・整形 | `pnpm lint:backend` と `pnpm check` の Ruff 検査。対象は `backend/` と `scripts/`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
 スキル固有の手順で使うスクリプトと対応するテストは、そのスキルの `scripts/` に置く。スキルの利用にかかわらず動く共通検査・フック・開発ツールは、ルートの `scripts/` など既存の共通ディレクトリに置く。
@@ -44,7 +45,7 @@
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |
 | sync-skill-wrappers | `pnpm check:skill-wrappers` | 汎用スキル（`.agent-kit/skills/`）と薄いラッパー（`.agents/skills/`・`.claude/skills/`）の整合。再生成は `pnpm gen:skill-wrappers`。 |
-| check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向。出力されたファイルと依存先を確認する。 |
+| check-layers | `pnpm check:changed` | 変更ファイルの種類に応じて検査を選ぶ。失敗した検査名と対象ファイルを確認する。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
 | check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |

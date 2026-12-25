@@ -2,13 +2,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { resolveDisposableE2eDbPath } from "./e2e-db.mts";
+import { backendPythonPath } from "./tool-runner.mts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const backendDir = path.join(repoRoot, "backend");
-const pythonPath =
-  process.platform === "win32"
-    ? path.join(backendDir, ".venv", "Scripts", "python.exe")
-    : path.join(backendDir, ".venv", "bin", "python");
+const pythonPath = backendPythonPath(repoRoot);
 
 const backendPort = process.env.E2E_BACKEND_PORT?.trim() || "18000";
 const e2eDatabaseUrl = process.env.E2E_DATABASE_URL?.trim();

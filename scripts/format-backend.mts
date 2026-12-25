@@ -1,21 +1,15 @@
-import { existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export interface FormatCommandResult {
-  status: number | null;
-  output: string;
-}
+import { resolveRuffExe, runCaptured, type CommandResult } from "./tool-runner.mts";
+
+export type FormatCommandResult = CommandResult;
 
 export type RuffCommandRunner = (args: readonly string[]) => FormatCommandResult;
 
 const root = path.resolve(import.meta.dirname, "..");
 const backendDir = path.join(root, "backend");
-const ruff = [
-  path.join(backendDir, ".venv", "Scripts", "ruff.exe"),
-  path.join(backendDir, ".venv", "bin", "ruff"),
-].find(existsSync);
+const ruff = resolveRuffExe(root);
 
 function runRuff(args: readonly string[]): FormatCommandResult {
   if (!ruff) {
@@ -24,18 +18,10 @@ function runRuff(args: readonly string[]): FormatCommandResult {
       output: "backend/.venv の Ruff が見つかりません。pnpm install を実行してください。\n",
     };
   }
-  const result = spawnSync(ruff, [...args], {
-    cwd: backendDir,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return {
-    status: result.status,
-    output: (result.stdout ?? "") + (result.stderr ?? "") + (result.error ? "\n" + result.error.message : ""),
-  };
+  return runCaptured(ruff, args, backendDir);
 }
 
-/** Ruff lint and formatting both run, while either command's failure remains a failure. */
+/** Ruff の lint と整形を両方実行し、いずれかが失敗すれば失敗を返す。 */
 export function runBackendFormatting(
   run: RuffCommandRunner = runRuff,
 ): { exitCode: number; output: string } {

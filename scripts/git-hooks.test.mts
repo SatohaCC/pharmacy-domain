@@ -21,6 +21,7 @@ import {
   executeAgentKitReadonlyStep,
   getPrePushChangedFiles,
 } from "./run-git-hook.mts";
+import { resolvePythonExe } from "./tool-runner.mts";
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
@@ -35,7 +36,7 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("config", "--local", "merge.ff", "true");
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
@@ -167,10 +168,6 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   const venvLink = path.join(root, "backend", ".venv");
   const frontendLink = path.join(root, "frontend", "node_modules");
-  const pythonCandidates = [
-    path.join(root, "backend", ".venv", "Scripts", "python.exe"),
-    path.join(root, "backend", ".venv", "bin", "python"),
-  ];
   try {
     git("init", "--quiet", "--initial-branch=main");
     git("config", "--local", "core.hooksPath", ".git/hooks");
@@ -178,7 +175,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     mkdirSync(path.join(root, "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
@@ -193,7 +190,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     const realVenv = path.join(sourceRoot, "backend", ".venv");
     assert.equal(existsSync(realVenv), true, "backend の仮想環境が存在すること");
     symlinkSync(realVenv, venvLink, process.platform === "win32" ? "junction" : "dir");
-    const python = pythonCandidates.find((candidate) => existsSync(candidate));
+    const python = resolvePythonExe(root);
     assert.ok(python, "backend の Python が見つかること");
     installGitHooks(root);
 
@@ -481,7 +478,7 @@ test("pre-commitは.agent-kitの削除のみステージ時もガードで遮断
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
@@ -543,7 +540,7 @@ test("pre-commitは.agent-kit外への改名のみステージ時もガードで
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
@@ -604,7 +601,7 @@ test("pre-commitは.agent-kitの種別変更 (T) のみステージ時もガー�
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
