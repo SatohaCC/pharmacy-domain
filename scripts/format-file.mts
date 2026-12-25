@@ -1,39 +1,9 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveRuffExe, runBiome, runCaptured } from "./tool-runner.mts";
 
 type FormatterScope = "frontend" | "backend";
-
-interface CommandResult {
-  status: number | null;
-  output: string;
-}
-
-function runCommand(command: string, args: readonly string[], cwd: string): CommandResult {
-  const result = spawnSync(command, [...args], {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return {
-    status: result.status,
-    output: (result.stdout ?? "") + (result.stderr ?? "") + (result.error ? "\n" + result.error.message : ""),
-  };
-}
-
-function runBiome(root: string, args: readonly string[], cwd: string): CommandResult | undefined {
-  const launcher = path.join(root, "frontend", "node_modules", "@biomejs", "biome", "bin", "biome");
-  return existsSync(launcher) ? runCommand(process.execPath, [launcher, ...args], cwd) : undefined;
-}
-
-function findRuff(root: string): string | undefined {
-  const candidates = [
-    path.join(root, "backend", ".venv", "Scripts", "ruff.exe"),
-    path.join(root, "backend", ".venv", "bin", "ruff"),
-  ];
-  return candidates.find(existsSync);
-}
 
 function formatFiles(scope: FormatterScope, repoRelativePaths: readonly string[]): number {
   const root = path.resolve(import.meta.dirname, "..");
@@ -61,8 +31,10 @@ function formatFiles(scope: FormatterScope, repoRelativePaths: readonly string[]
     scope === "frontend"
       ? runBiome(root, ["format", "--write", ...packageRelativePaths], packageDir)
       : (() => {
-          const ruff = findRuff(root);
-          return ruff ? runCommand(ruff, ["format", ...packageRelativePaths], packageDir) : undefined;
+          const ruff = resolveRuffExe(root);
+          return ruff
+            ? runCaptured(ruff, ["format", ...packageRelativePaths], packageDir)
+            : undefined;
         })();
 
   if (!result) {

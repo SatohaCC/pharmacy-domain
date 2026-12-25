@@ -113,7 +113,8 @@ def _run_pytest_with_overlay(
     test_paths: Sequence[str],
     timeout_seconds: int,
 ) -> bool:
-    env = dict(os.environ)
+    # 子プロセス pytest へ実行環境のパスや設定を引き継ぐ CLI スクリプトのため許可する。
+    env = dict(os.environ)  # noqa: TID251
     existing_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = (
         f"{overlay_root}{os.pathsep}{existing_pythonpath}"
@@ -203,7 +204,9 @@ def run_mutation_suite(
             test_paths=test_paths,
             timeout_seconds=timeout_seconds,
         ):
-            raise RuntimeError("ベースラインのテストが失敗したためミューテーション検証を中断しました。")
+            raise RuntimeError(
+                "ベースラインのテストが失敗したためミューテーション検証を中断しました。"
+            )
 
         killed = 0
         survived: list[Mutant] = []
@@ -235,7 +238,9 @@ def run_mutation_suite(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI エントリポイント。"""
-    parser = argparse.ArgumentParser(description="バックエンド向け AST ミューテーションテストを実行する")
+    parser = argparse.ArgumentParser(
+        description="バックエンド向け AST ミューテーションテストを実行する"
+    )
     parser.add_argument(
         "--target",
         required=True,
@@ -247,8 +252,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="backend/ からの対象テストパス",
     )
-    parser.add_argument("--max-mutants", type=int, default=None, help="実行するミュータント数の上限")
-    parser.add_argument("--timeout", type=int, default=30, help="1 ミュータントあたりのタイムアウト秒数")
+    parser.add_argument(
+        "--max-mutants", type=int, default=None, help="実行するミュータント数の上限"
+    )
+    parser.add_argument(
+        "--timeout", type=int, default=30, help="1 ミュータントあたりのタイムアウト秒数"
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     backend_root = Path(__file__).resolve().parent.parent / "backend"

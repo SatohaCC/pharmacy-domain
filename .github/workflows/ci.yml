@@ -42,7 +42,7 @@ jobs:
             exit 0
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/|^\.claude/|^\.agent-kit/skills/[^/]+/agents/openai\.yaml$)' || true)
-          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agent-kit/scripts/|\.agents/config/.*\.json$)' | grep -vE '\.md$' || true)
+          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agent-kit/scripts/|\.agents/config/.*\.json$|\.agents/hooks\.json$)' | grep -vE '\.md$' || true)
           if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else

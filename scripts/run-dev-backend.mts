@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolvePythonExe } from "./tool-runner.mts";
 
 const DEFAULT_DEV_DATABASE_URL = "postgresql://pharmacy:pharmacy@127.0.0.1:5432/pharmacy";
 
@@ -82,10 +83,11 @@ export function checkDatabaseMigrationUpToDate(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const repoRoot = path.resolve(import.meta.dirname, "..");
   const backendDir = path.join(repoRoot, "backend");
-  const pythonPath =
-    process.platform === "win32"
-      ? path.join(backendDir, ".venv", "Scripts", "python.exe")
-      : path.join(backendDir, ".venv", "bin", "python");
+  const pythonPath = resolvePythonExe(repoRoot);
+  if (!pythonPath) {
+    console.error("backend/.venv の Python が見つかりません。pnpm install を実行してください。");
+    process.exit(1);
+  }
 
   const args = process.argv.slice(2);
   if (args.length === 0) {

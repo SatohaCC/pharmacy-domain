@@ -21,13 +21,32 @@
 | [mask-code.mts](../../.agent-kit/scripts/mask-code.mts) | `pnpm check:docs` | `docs-okf/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
 | [sync-skill-wrappers.mts](../../.agent-kit/scripts/sync-skill-wrappers.mts) | `pnpm gen:skill-wrappers / pnpm check:skill-wrappers` | CI、手動（設定: `.agents/config/agent-kit.json`） | [参照](../verification.md) |
 | [sync-skill-wrappers.test.mts](../../.agent-kit/scripts/sync-skill-wrappers.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
-| [verify-red-pytest.py](../../.agent-kit/scripts/verify-red-pytest.py) | `pnpm -C backend exec python ../.agent-kit/scripts/verify-red-pytest.py --help` | 手動 | [参照](../verification.md) |
+| [verify-red-pytest.py](../../.agent-kit/scripts/verify-red-pytest.py) | （廃止済み・`.agent-kit/` 側削除待ち） | なし（#640 廃止の遺物） | — |
+
+## 汎用 OKF 文書保守スクリプト（`.agent-kit/scripts/docs-okf/`）
+
+| ファイル | 入口コマンド | 呼び出し元 | 手順 |
+| --- | --- | --- | --- |
+| [check-docs-okf.mts](../../.agent-kit/scripts/docs-okf/check-docs-okf.mts) | `pnpm check:docs-okf` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [check-docs-okf.test.mts](../../.agent-kit/scripts/docs-okf/check-docs-okf.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [check-reference-manifest.mts](../../.agent-kit/scripts/docs-okf/check-reference-manifest.mts) | `pnpm check:reference-manifest` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [check-reference-manifest.test.mts](../../.agent-kit/scripts/docs-okf/check-reference-manifest.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [check-usecase-e2e-coverage.mts](../../.agent-kit/scripts/docs-okf/check-usecase-e2e-coverage.mts) | `pnpm check:usecase-e2e` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [check-usecase-e2e-coverage.test.mts](../../.agent-kit/scripts/docs-okf/check-usecase-e2e-coverage.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [docs-okf.mts](../../.agent-kit/scripts/docs-okf/docs-okf.mts) | `pnpm check:docs` | `docs-okf/` 各スクリプトから import | [参照](../../docs/INDEX.md) |
+| [generate-docs-index.mts](../../.agent-kit/scripts/docs-okf/generate-docs-index.mts) | `pnpm gen:docs-index / pnpm check:docs-index` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [generate-docs-index.test.mts](../../.agent-kit/scripts/docs-okf/generate-docs-index.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [generate-okf-migration-progress.mts](../../.agent-kit/scripts/docs-okf/generate-okf-migration-progress.mts) | `pnpm gen:okf-migration-progress / pnpm check:okf-migration-progress` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [generate-okf-migration-progress.test.mts](../../.agent-kit/scripts/docs-okf/generate-okf-migration-progress.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [generate-usecase-catalog.mts](../../.agent-kit/scripts/docs-okf/generate-usecase-catalog.mts) | `pnpm gen:usecase-catalog / pnpm check:usecase-catalog` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [generate-usecase-catalog.test.mts](../../.agent-kit/scripts/docs-okf/generate-usecase-catalog.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [okf-config.test.mts](../../.agent-kit/scripts/docs-okf/okf-config.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
 
 ## リポジトリ固有スクリプト（`scripts/`）
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [check-edited-file.mts](../../scripts/check-edited-file.mts) | `node scripts/check-edited-file.mts` | エージェントフック | [参照](../../.agent-kit/skills/dev-workflow/SKILL.md) |
+| [check-edited-file.mts](../../scripts/check-edited-file.mts) | `node scripts/check-edited-file.mts` | エージェントフック（[.agents/hooks.json](../hooks.json)） | [参照](../verification.md) |
 | [check-edited-file.test.mts](../../scripts/check-edited-file.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
 | [check-glossary-sync.py](../../scripts/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
 | [check-layers.mts](../../scripts/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
@@ -49,4 +68,5 @@
 | [tenant-access-pilot-fixtures.json](../../scripts/tenant-access-pilot-fixtures.json) | `pnpm trial:tenant-access-pilot` | 手動の試行コマンドが読む入力 | [参照](../verification.md) |
 | [tenant-access-pilot-trial.mts](../../scripts/tenant-access-pilot-trial.mts) | `pnpm trial:tenant-access-pilot` | 手動 | [参照](../verification.md) |
 | [tenant-access-pilot-trial.test.mts](../../scripts/tenant-access-pilot-trial.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [tool-runner.mts](../../scripts/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |

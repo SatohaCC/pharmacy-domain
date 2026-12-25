@@ -15,7 +15,7 @@
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
-スキル固有の手順で使うスクリプトと対応するテストは、そのスキルの `scripts/` に置く。スキルの利用にかかわらず動く共通検査・フック・開発ツールは、ルートの `scripts/` など既存の共通ディレクトリに置く。
+汎用スクリプトと対応するテストは `.agent-kit/scripts/`（外部再利用前提・通常作業では編集禁止）に置き、このリポジトリ固有の検査・フック・開発ツールと対応するテストはルートの `scripts/` に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
