@@ -5,15 +5,15 @@
 ## UI SDK の部品選定と操作確認
 
 - `TextField` / `Select` / `Button` / `Dialog` / `Tabs` / `DataTable` などの共通 UI を優先して使う。
-- フォームの入力枠はコンテナ幅いっぱいに広げず、登録内容と同じくらいの幅にする。プロジェクトで共有幅トークンが定義されている場合はそれを使い、`type="number"` の入力欄にはスピンボタン分の余白を確保する。
+- フォームの入力枠（`TextField` / `Select` 等）はコンテナ幅いっぱいに広げず、`@/shared/styles/formFieldWidths.styles` の `formFieldWidths`（`oneDigit` / `twoDigits` / `twoDigitsNumber` / `date` / `compactSelect` / `referenceCode` / `name` / `email` / `longText` 等）を `style` prop に指定して統一する。特に `type="number"` の入力欄にはスピンボタン分の余白を確保した `twoDigitsNumber` 等を使用する。
 
-1. プロジェクト既存の共有 UI 部品を確認する。追加・拡張が必要なら、採用している UI SDK のインストール済みドキュメントから対象部品の構成・API を読む。公開エントリを使い、既存部品で組めない場合のみコア層から該当する振る舞いを探す。[UI SDK 公式ドキュメント](https://ui-sdk.dev/docs)
+1. 既存の共有 UI 部品は [frontend/src/shared/ui/](../../../../frontend/src/shared/ui/) を確認する。追加・拡張が必要なら、インストール済みの `frontend/node_modules/@ui-sdk/react/docs/llms.txt`（および不足時 `frontend/node_modules/@ui-sdk/core/docs/core.md`）を読む。公開エントリを使い、既存部品で組めない場合のみコア層から該当する振る舞いを探す。[UI SDK 公式ドキュメント](https://ui-sdk.dev/docs)
 2. 役割とアクセシブルな名前、開閉・選択、キーボード操作、フォーカスの移動・復帰から、その部品の契約に関わる項目を確認する。例えばダイアログでは、開いたときのフォーカス、Escape で閉じた場合のフォーカス復帰を確認する。画面上でしか観測できないフォーカス表示やコントラストはブラウザで確認する。[WAI-ARIA Authoring Practices の部品別パターン](https://www.w3.org/WAI/ARIA/apg/patterns/)
 
 ## StyleX の実装とビルド診断
 
 - 周辺の `*.styles.ts` とセマンティックトークンから始める。状態別のスタイルを合成する場合は、`stylex.props()` の順序と、呼び出し元に公開するスタイル Props の型を確認する。[StyleX のスタイルと変数のガイド](https://stylexjs.com/docs/learn/)
-- スタイルが出力・適用されない場合は、対象ファイルが変換対象か、アプリのスタイル入口から生成 CSS が読み込まれるかを確認する。プロジェクトの Babel / PostCSS / Storybook Vite 変換設定を、影響する実行経路に合わせて読む。
+- スタイルが出力・適用されない場合は、対象ファイルが変換対象か、アプリのスタイル入口から生成 CSS が読み込まれるかを確認する。Next.js / StyleX ビルド診断では [Babel 設定](../../../../frontend/babel.config.js)・[PostCSS 設定](../../../../frontend/postcss.config.mjs)・Storybook の [Vite 変換設定](../../../../frontend/config/stylexVitePlugin.mts) を確認する。
 
 ## Web 標準・React・性能
 

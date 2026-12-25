@@ -1,13 +1,13 @@
 ---
 name: dev-workflow
-description: 対象プロジェクトでの開発作業、Issue 参照・起票・分割、要求分析・テスト設計、コードレビュー、コミット、PR 提出・レビュー対応の唯一の入口として使う。依頼内容や工程に応じて各 Skill とプロジェクト固有手順（`.agents/project-context.md` 等）を呼び分ける。
+description: このリポジトリでの開発作業、Issue 参照・起票・分割、要求分析・テスト設計、コードレビュー、コミット、PR 提出・レビュー対応の唯一の入口として使う。依頼内容や工程に応じて各 Skill と運用手順（`.agents/project-context.md` 等）を呼び分ける。
 ---
 
 # 開発ワークフロー（唯一の入口）
 
-この Skill は、対象プロジェクトにおける開発・レビュー・Issue/PR 運用のオーケストレーターである。複数工程や変更を伴う開発ではこの Skill を入口として該当する汎用 Skill とプロジェクト固有手順（`.agents/project-context.md` 等）を呼び分ける。
+この Skill は、このリポジトリにおける開発・レビュー・Issue/PR 運用のオーケストレーターである。複数工程や変更を伴う開発ではこの Skill を入口として該当する Skill と運用手順（`.agents/project-context.md` 等）を呼び分ける。
 
-- **並列読込と単発依頼のショートカット**: 依頼内容から対象 Skill が明らかな場合は、このファイルと対象 Skill を同一ターンで並列読込する。プロジェクト固有手順が不要な読み取り・案作成のみの単発依頼は対象 Skill のみ直接読んでよく、固有手順が必要な単発依頼は対象 Skill と `.agents/project-context.md` / `.agents/verification.md` を同一ターンで並列読込してよい。
+- **並列読込と単発依頼のショートカット**: 依頼内容から対象 Skill が明らかな場合は、このファイルと対象 Skill を同一ターンで並列読込する。運用手順の参照が不要な読み取り・案作成のみの単発依頼は対象 Skill のみ直接読んでよく、運用手順が必要な単発依頼は対象 Skill と `.agents/project-context.md` / `.agents/verification.md` を同一ターンで並列読込してよい。
 - 依頼着手時は、何のためにどの Skill を使うかを進捗メッセージで短く伝える。
 
 ## 入口ゲート（モード判定と停止条件）
@@ -24,21 +24,19 @@ description: 対象プロジェクトでの開発作業、Issue 参照・起票�
 
 ## ラベル運用と `ready` 化の対話手順
 
-- **ラベルの種類と意味**: `refining` は対話精査中（振る舞いに影響する未決事項がある状態）、`ready` は着手可能（未決ゼロ・AC・範囲外・INV 発動判定が揃った状態）を示す。`complexity:*`（`trivial` / `low` / `mid` / `high`）は実装単位の Issue に 1 件だけ付け、全体の目的を管理する親 Issue には付けない。判定基準の正本は [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) とする。主たる種別ラベルは 1 つ付け、テンプレート既定ラベルと必要な補助ラベルを組み合わせる（詳細は `.agents/project-context.md` のラベル運用）。
-- **`refining` → `ready` へ移す条件**: 振る舞いに影響する未決事項がゼロ（未決事項欄が「なし」）になり、AC・範囲外・INV 発動判定・難易度根拠（`changed_files_estimate` / `complexity_rationale`）が揃うこと。型ごとの終了条件の正本は [issue-refinement](../issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) とする。入口は緩く（起票時は目的のみで可）、出口は厳しく運用する。
-- **`ready` 化前の対話手順**: 未決事項は推奨案付きでまとめてユーザーへ確認し、決定内容はコメントに散らさず Issue 本文へ記録する。AC・INV・範囲外が Issue 本文だけで判定できる状態にしてから `refining` を外して `ready` を付与する。
-- **`refining` への差し戻し**: 実装中に新たな未決事項・設計判断・仕様上の反例が見つかったら、テストを書き換えず停止・上位へ返し、`ready` を外して `refining` へ戻す。精査して Issue 本文を更新（変更履歴はコメントへ記録）したうえで再び `ready` にする。
+- **難易度・種別ラベル**: 難易度ラベル（`complexity:*`）の判定基準と親/実装単位の付与ルールは [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) を正本とし、テンプレート・種別ラベル運用は `.agents/project-context.md` に従う。
+- **`refining` ↔ `ready` の遷移と差し戻し**: 型別の終了条件・差し戻し条件は [issue-refinement](../issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とする。未決事項は推奨案付きでまとめて確認し、決定内容はコメントに散らさず Issue 本文へ反映してから `refining` を外し `ready` を付与する。
 
 ## 依頼タイプ別の入口（単発・部分依頼のルーティング）
 
-フルフローではなく特定の作業だけを依頼された場合は、以下の表から必要な Skill とプロジェクト固有リファレンスだけを選んで実行する。
+フルフローではなく特定の作業だけを依頼された場合は、以下の表から必要な Skill とリポジトリの運用手順だけを選んで実行する。
 
-| 依頼内容 | 呼び出す Skill | 併せて参照するプロジェクト固有情報 |
+| 依頼内容 | 呼び出す Skill | 併せて参照するリポジトリ情報 |
 | --- | --- | --- |
-| docs整備・OKF移行 | [docs-maintenance](../docs-maintenance/SKILL.md) | プロジェクトのドキュメント索引（`.agents/project-context.md` 参照） |
+| docs整備・OKF移行 | [docs-maintenance](../docs-maintenance/SKILL.md) | `docs/INDEX.md` |
 | Issue の参照・要約・進捗確認 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | — |
 | Issue の下書き・起票・分割 | [github-issue-workflow](../github-issue-workflow/SKILL.md) | `.agents/project-context.md`（テンプレート・ラベル基準） |
-| Issue の対話精査（`refining` → `ready`） | [issue-refinement](../issue-refinement/SKILL.md) | INV 正本（`.agents/project-context.md` 参照、未定義なら省略可） |
+| Issue の対話精査（`refining` → `ready`） | [issue-refinement](../issue-refinement/SKILL.md) | [work_item.yml](../../../.github/ISSUE_TEMPLATE/work_item.yml)（INV 正本） |
 | 要求分析・仕様化・受入条件の精査・変更影響分析 | [requirements-management](../requirements-management/SKILL.md) | 既存の正本・仕様・関連 Issue |
 | 受入条件からのケース設計、単体・統合・ブラウザテストの追加・修正・レビュー | [test-design](../test-design/SKILL.md) | 担当の受入条件・リスク・未決事項、`.agents/verification.md` |
 | E2E テスト設計・Playwright 実装・自然言語ブラウザ検証 | [e2e-testing](../e2e-testing/SKILL.md) | `.agents/verification.md` |
@@ -67,7 +65,7 @@ description: 対象プロジェクトでの開発作業、Issue 参照・起票�
 4. **作業単位ごとに調査・設計・実装する。**
    - 作業ブランチ一つに、対象の Issue またはサブ Issue 一件を対応させる。
    - ワークツリー（`git worktree` や別チェックアウト）は使わず、メインの作業ディレクトリで既定ブランチ（`main`）等から作業ブランチを切って進める（未マージの先行 PR に依存する場合は先行ブランチから切る）。
-   - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV 定義がある場合は `.agents/project-context.md` で指定された正本を番号参照する）。要望段階のテンプレートから実装へ進む場合は、実装単位のタスクテンプレートへ変換・起票して `refining` ラベルを付与し、精査して `ready` にしてから着手する。
+   - 実装着手前に [issue-refinement](../issue-refinement/SKILL.md) で精査し、振る舞いに影響する未決がゼロになった `ready` 状態の Issue を実装対象とする（INV は [work_item.yml](../../../.github/ISSUE_TEMPLATE/work_item.yml) を番号参照する）。要望段階のテンプレートから実装へ進む場合は、実装単位のタスクテンプレートへ変換・起票して `refining` ラベルを付与し、精査して `ready` にしてから着手する。
    - 実装前にプロジェクトの `AGENTS.md`（および `.agents/project-context.md`）と下の「変更領域別の Skill 選択表」から該当する Skill だけを読み、担当の完了条件に沿って進める。
    - **上位／下位モデル分担（フェーズ分離運用）**:
      - **上位モデル**: 事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）、Issue 精査（[issue-refinement](../issue-refinement/SKILL.md)）、テスト設計・TDD の Red（[test-design](../test-design/SKILL.md)）、最終レビュー（[code-review](../code-review/SKILL.md)）を担当する。
@@ -79,9 +77,9 @@ description: 対象プロジェクトでの開発作業、Issue 参照・起票�
    - 着手前に選んだケースと確認操作を「作業に合わせた検証」および `.agents/verification.md` に沿って実行する。検証経路やケースを変更したときは、受入条件への対応と理由を記録する。
    - ブラウザから API や保存先までなど、利用者経路がまたぐ境界を実際に通す必要がある場合は [e2e-testing](../e2e-testing/SKILL.md) と `.agents/verification.md` を使う。
 6. **コミット前レビュー・コミットを行う。**
-   - `git status` と `git diff --cached` を確認し、プロジェクト所定の全体検査（`.agents/verification.md` 参照）が通過していることを確認する。
+   - `git status` と `git diff --cached` を確認し、`.agents/verification.md` の全体検査（`pnpm check`）が通過していることを確認する。
    - 実装したエージェントが[独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック)を行い、見つけた問題の修正と関連する検証の再実行を済ませる。
-   - プロジェクトに PR テンプレートの振り返り欄がある場合は記入し、独立レビューで確認する。
+   - [PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md) の振り返り欄に記入し、独立レビューで確認する。
    - フック自動設定が既存フックを検知して停止した場合は、既存フックを維持するよう連携してからコミットする。
    - Blocking 指摘の修正後は再ステージし、振り返り記録と関連検証を更新して同じレビュワーに再確認を依頼する。
    - 振り返り後のステージ済み差分（`git diff --cached`）を [code-review](../code-review/SKILL.md) に渡す。対象 Issue・担当受入条件・振り返りと検証の結果・未確認の範囲・`.agents/project-context.md` の規約と静的検査前提を添える。
@@ -118,7 +116,7 @@ description: 対象プロジェクトでの開発作業、Issue 参照・起票�
 | Frontend の変更・レビュー | [frontend-development](../frontend-development/SKILL.md) |
 | Material Design 3 の設計・実装・レビュー | [material-design-3](../material-design-3/SKILL.md) |
 | Vercel へのデプロイ（対話認証・トークン認証） | [deploy-to-vercel](../deploy-to-vercel/SKILL.md) |
-| プロジェクト固有の追加規約・ツール（AST コードモッド、形式検証等） | `.agents/project-context.md` |
+| リポジトリの追加規約・ツール（AST コードモッド、形式検証等） | `.agents/project-context.md` |
 | 文体レビュー | [文体レビューの参照先](../frontend-development/references/frontend.md#文体レビュー) |
 
 ## 合意済みの要求が変わるとき

@@ -5,17 +5,17 @@ description: docs変更、OKF移行、索引・カタログ・進捗の生成、
 
 # ドキュメント保守
 
-リポジトリルートから実行する。仕様の正本、参照順、具体的な実行コマンド、設定ファイルと検査スクリプトの所在はプロジェクトのドキュメント索引および `.agents/project-context.md`・`.agents/verification.md` に従う。
+リポジトリルートから実行する。仕様の正本と参照順は [docs/INDEX.md](../../../docs/INDEX.md) と [docs/reference/manifest.yaml](../../../docs/reference/manifest.yaml) に従う（設定: `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、スクリプト所在: `scripts/docs-okf/`・`scripts/mask-code.mts`・`scripts/check-glossary-sync.py`）。
 
-| 作業 | 確認する項目 |
+| 作業 | 実行コマンド |
 | --- | --- |
-| docs編集・OKF移行・検査失敗の確認 | プロジェクト所定の docs 整合検査コマンド（例: `check:docs`） |
-| 索引が古い | 索引生成コマンド（例: `gen:docs-index`） |
-| E2E のユースケース注記を変更した | カタログ生成コマンド（例: `gen:usecase-catalog`） |
-| OKF移行の進捗を更新する | 進捗生成コマンド（例: `gen:okf-migration-progress`） |
-| 参照資料を追加・改版した | 参照 manifest を直接編集し、manifest 検査コマンドを実行する |
-| 用語集とドメイン型のずれを調べる | 用語集同期検査コマンド（例: `check:docs-glossary`） |
-| 作業の仕上げ | プロジェクト所定の全体検査コマンド |
+| docs編集・OKF移行・検査失敗の確認 | `pnpm check:docs` |
+| 索引が古い | `pnpm gen:docs-index` |
+| E2E のユースケース注記を変更した | `pnpm gen:usecase-catalog` |
+| OKF移行の進捗を更新する | `pnpm gen:okf-migration-progress` |
+| 参照資料を追加・改版した | `docs/reference/manifest.yaml` を直接編集し、`pnpm check:reference-manifest` を実行する |
+| 用語集とドメイン型のずれを調べる | `pnpm check:docs-glossary` |
+| 作業の仕上げ | `pnpm check` |
 
 ## 原則
 

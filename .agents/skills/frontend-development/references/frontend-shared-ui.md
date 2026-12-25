@@ -1,10 +1,10 @@
 # 共有 UI と入力欄の設計・移植ルール
 
-共有 UI ディレクトリ（`shared/ui`・`shared/components` 等）配下の部品は、他のプロジェクトへディレクトリごとそのまま移植できる状態を維持する。
+共有 UI ディレクトリ（`frontend/src/shared/ui`・`frontend/src/shared/components`）配下の部品は、他のプロジェクトへディレクトリごとそのまま移植できる状態を維持する。
 
 ## 1. レイヤーと依存方向
 
-層間の依存方向および外部ライブラリ import 制限はプロジェクト所定の静的検査（Biome・依存境界チェッカー等）で強制する。機能層・ルート層では UI 基本部品、複合部品、非 UI アダプタ（スキーマ検証・API 応答変換等）を各層の公開入口から参照する。
+層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `frontend/biome.json` と `scripts/check-source-boundaries.mts`（設定: `.agents/config/boundaries.config.json`、`pnpm check`）で強制する。`features/*` / `app/*` では UI 基本部品を `@/shared/ui`、複合部品を `@/shared/components`、非 UI アダプタを `@/shared/lib`（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）から参照する。`shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生カラーコード直書きを避ける。
 
 ## 2. 移植性（禁止事項）
 
@@ -19,21 +19,22 @@
 
 ## 4. ファイル構成と StyleX 分離
 
-- 共有部品の 1 部品 1 ディレクトリ構成（`.tsx` / `.styles.ts` / `.stories.tsx` / `.test.tsx`）、`stylex.create` の分離、トークンファイルの相対パス、生カラーコード直書き禁止はプロジェクト所定の静的検査で機械強制する。
-- 設計・実装時はセマンティックトークン選定、既存共有部品の再利用可否、UI SDK 選定と StyleX 診断（[フロントエンド作業の資料](frontend.md)）の判断に集中する。
+- 共有部品の 1 部品 1 ディレクトリ構成（`.tsx` / `.styles.ts` / `.stories.tsx` / `.test.tsx`）、`stylex.create` の分離、トークンファイルの相対パス、生カラーコード直書き禁止は `scripts/check-source-boundaries.mts`（`pnpm check`）で機械強制する。
+- 設計・実装時はセマンティックトークン（`shared/styles/tokens.stylex.ts`）選定、既存共有部品の再利用可否、UI SDK 選定と StyleX 診断（[フロントエンド作業の資料](frontend.md)）の判断に集中する。
 
 ## 5. データ取得・更新時の同期契約
 
 - 権限や条件で `enabled: false` にしている `useAppQuery` に対して更新後に手動 `refetch()` を呼ぶ場合は、必ず同一の権限・条件ガードの内側で実行する（TanStack Query の手動 `refetch()` は `enabled: false` を無視して通信するため）。
 - 隣接コンポーネントや `keepMounted: true` タブ内で登録・更新操作を行う場合、関連する一覧クエリの再取得（`refetch` / 通知コールバック）を必ず接続し、操作直後に最新状態が反映されるようにする。
 - 編集フォームやローカル展開キャッシュ（訂正履歴の展開状態等）を持つコンポーネントでは、対象切替だけでなく同一 ID の訂正・更新後にも状態が最新化・リセットされるよう複合リビジョンキー（例: `` `${item.id}-${item.recorded_at}` ``）を付与する。兄弟要素に同じ ID をキー指定すると衝突するため、役割ごとの接頭辞（例: `assign-${id}` / `managing-${id}`）を付ける。
-- 既存レコードの訂正（`PUT` / `PATCH`）フォームでは、画面上に編集欄を持たない項目を空配列・`null` で上書きせず元の値を保持して送信する。また、前提条件の変更時やダイアログ再オープン時には、前回の mutation エラーや派生評価結果を必ずリセットする。
+- 既存レコードの訂正（`PUT` / `PATCH`）フォームでは、画面上に編集欄を持たない項目（例: 勤務実績の `breaks`、管理薬剤師の `tenure_to`）を空配列・`null` で上書きせず元の値を保持して送信する。また、前提条件の変更時やダイアログ再オープン時には、前回の mutation エラーや派生評価結果（例: `assessment`）を必ずリセットする。
+- 閲覧専用ロール（`corporation_viewer` 等）は画面全体を案内文で塞がず、API で許可された閲覧対象を表示したうえで変更・作成・削除操作だけを非表示／無効化する。
 
 ## 6. API スキーマ・入力変換の契約
 
-- 生成された API 型定義に合わせてスキーマ検証（Zod 等）の nullable / optional および列挙値を厳密に一致させる。
-- 任意テキスト項目でバックエンドが空文字や空白のみを拒否する場合は、空欄時にキーを省略するか `null` / `undefined` を送信する。
-- `datetime-local` 入力をタイムゾーン付き ISO 日時へ変換する際は、分まで（16 文字）だけでなく秒付き（19 文字）にも対応し、末尾にタイムゾーンがない場合にプロジェクト既定のタイムゾーンオフセットを補う。逆変換も既定タイムゾーン基準で行う。
+- 生成された `schema.d.ts` に合わせて Zod スキーマの nullable / optional および列挙値（例: `StoreAccessModeLiteral`）を厳密に一致させる。必須 nullable `string | null` は `.nullable()`、任意 nullable `string | null | undefined` は `.nullable().optional()` / `.nullish()` とする。
+- Backend の `normalize_evidence` は `None`（省略・`null`）を許容する一方、`""` / `"  "` を 422 エラーとするため、任意の `evidence` 入力が空欄の場合はキーを省略（`...(ev ? { evidence: ev } : {})`）するか `null` / `undefined` を送信する。
+- `datetime-local` 入力を Backend の `AwareDatetime`（タイムゾーン付き ISO 日時）へ変換する際は、分まで（16 文字）だけでなく秒付き（19 文字）にも対応し、末尾にタイムゾーン（`/(?:Z|[+-]\d{2}:\d{2})$/i`）がない場合に `Asia/Tokyo` の `+09:00` を補う。逆変換も `Asia/Tokyo` 基準で行う。
 
 ## 入力欄のサイズ
 

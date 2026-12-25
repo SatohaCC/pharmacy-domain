@@ -1,17 +1,17 @@
-# このリポジトリ固有の開発手順・規約・PR 運用
+# このリポジトリの開発手順・規約・PR 運用
 
-汎用 Skill を他プロジェクトでも使い回せるよう、このリポジトリ固有のテンプレート・ラベル・規約・PR 運用・汎用 Skill への上書きルールをここに集約する。
+このリポジトリのテンプレート・ラベル・PR 運用・固有規約の参照先をここにまとめる。
 
 ## 0. 有効スキルと固有規約・正本の対応表
 
-スキル本体は `.agents/skills/` に直接配置する（`.agent-kit/` 分離とラッパー同期は廃止）。
+スキル本体は `.agents/skills/` に配置する。
 
 - **INV 正本定義**: [work_item.yml](../.github/ISSUE_TEMPLATE/work_item.yml)（`INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）
 - **PR テンプレート**: [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
 - **コメント・docstring 言語規約**: コードやテスト内のコメントおよび docstring は **すべて日本語** で記述する（リンター抑制コメントの理由説明も含む）。
-- **ドキュメント保守**: 仕様の正本と参照順・実行コマンドは [docs/INDEX.md](../docs/INDEX.md) と [docs/reference/manifest.yaml](../docs/reference/manifest.yaml) に従う（設定: `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、スクリプト所在: `scripts/docs-okf/`、`scripts/mask-code.mts`、`scripts/check-glossary-sync.py`）。
-- **Backend 変更・レビュー**: [backend-architecture.md](rules/backend-architecture.md)
-- **Frontend 変更・レビュー**: [frontend-architecture.md](rules/frontend-architecture.md)
+- **ドキュメント保守**: [docs-maintenance](skills/docs-maintenance/SKILL.md) / [docs/INDEX.md](../docs/INDEX.md) / [docs/reference/manifest.yaml](../docs/reference/manifest.yaml)
+- **Backend 変更・レビュー**: [backend-architecture.md](skills/ddd-onion-bestpractices/references/backend-architecture.md)
+- **Frontend 変更・レビュー**: [frontend-development](skills/frontend-development/SKILL.md)
 - **認可・テナント境界・機密データ（固有補足）**:
   - 法人をテナントの分離単位とする。[テナント・法人アクセス仕様](../docs/pharmacy/01-organization/tenant-access.md) を正本とする。
   - 患者・処方情報や秘密情報は目的に必要な範囲で扱い、応答・エラー・ログ・監査・テスト証跡に不要な機密値・認証生値を記録しない。
@@ -40,18 +40,12 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - 主たる種別は 1 つ（例: バグなら `bug`、機能追加・改善なら `enhancement`、ドキュメントなら `documentation`）を付ける。
 - アクセシビリティに関わる場合は `accessibility`、追加情報が必要なら `question` など、補助ラベルは必要時のみ追加する。
 - `.github/ISSUE_TEMPLATE/*.yml` に `labels:` が設定されている場合はそれを必ず付与する。
-- **精査状態ラベル（`refining` / `ready`）**:
-  - 起票時は `refining`（対話精査中）を付与し、振る舞いに影響する未決事項がゼロになり全 AC・INV 発動判定・範囲外が揃ったら `refining` を外して `ready` へ遷移させる（手順は `issue-refinement` Skill 参照）。
-  - 実装中に新たな未決事項や仕様上の反例が見つかった場合は、`ready` を外して `refining` へ差し戻す。
+- **精査状態ラベル（`refining` / `ready`）**: 遷移条件と差し戻し手順は [issue-refinement](skills/issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とする。
+- **実装対象 Issue の選定**: [github-issue-workflow](skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) に従い、難易度ラベルが付いた実装単位の Issue で依存解決・着手承認済みのものを作業対象にする。
 
-### 実装対象 Issue の選定
+## 2. コードレビュー時に渡すリポジトリ規約
 
-- [難易度ラベルの判定と付与](skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
-- サブ Issue の起票後は親子関係と依存関係を確認する。依存する先行作業が完了し、着手承認を得た Issue を実装対象にする。
-
-## 2. コードレビュー時に渡すプロジェクト固有情報
-
-`code-review` Skill を実行する際は、汎用観点に加えて以下のプロジェクト固有コンテキストを渡す。
+`code-review` Skill を実行する際は、以下を前提として渡す。
 
 - **機械検出済みの静的検査（`pnpm check`）**: Biome / Ruff / mypy / `import-linter` / `check:deps` / `check:paths` / `check:frontend-boundaries` / `check:api-types` で機械検出できる項目は繰り返さず、静的ツールが拾えない観点に集中する。
 - **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](skills/dev-workflow/SKILL.md#変更領域別の-skill-選択表オンデマンド読込) と本ファイルの「0. 有効スキルと固有規約・正本の対応表」に従い、差分に該当する Skill と規約をレビューの入力に追加する。
@@ -90,5 +84,3 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 
 - 実装前に失敗を確認したテストを変更・削除する場合は、対応 Issue に対象ファイルとテスト名、変更理由、変更前の失敗証跡を記録してから進める。記録に承認は不要。
 - 独立レビューでは、記録のないテストの削除、skip 化、期待値の緩和を Blocking とする。
-- 試行 PR #613・#619 はクローズ済みで、専用ワークフローは撤去済み（#640）。専用 GitHub App のインストールはこのリポジトリの変更では解除しない。
-- GitHub Actions の `red-freeze-status` 環境は残す。確認時点では当該環境にシークレット・変数はなく、リポジトリ変数にも `RED_FREEZE_` で始まる設定はなかった。

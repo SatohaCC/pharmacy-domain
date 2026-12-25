@@ -48,8 +48,8 @@ jobs:
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
           fi
-          # バックエンドや compose のみの変更時は Storybook をスキップする
-          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$)' || true)
+          # バックエンドや compose・OKF スクリプトのみの変更時は Storybook をスキップする
+          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$|scripts/docs-okf/)' || true)
           if [ -n "$FRONTEND_OR_ROOT" ]; then
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
           else
