@@ -1,0 +1,21 @@
+{
+  "resolveFrom": "frontend/package.json",
+  "sourceRoot": "frontend/src",
+  "tokensFile": "shared/styles/tokens.stylex.ts",
+  "sharedUiDirs": ["shared/ui", "shared/components"],
+  "internalSubdir": "internal",
+  "rules": [
+    {
+      "sources": ["shared/ui"],
+      "forbidden": ["app", "features", "shared/components", "shared/lib"]
+    },
+    {
+      "sources": ["shared/components"],
+      "forbidden": ["app", "features", "shared/lib", "shared/ui/internal"]
+    },
+    {
+      "sources": ["app", "features"],
+      "forbidden": ["shared/ui/internal"]
+    }
+  ]
+}

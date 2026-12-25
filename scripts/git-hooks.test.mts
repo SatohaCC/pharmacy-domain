@@ -15,7 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { installGitHooks } from "./install-git-hooks.mts";
+import { installGitHooks } from "../.agent-kit/scripts/install-git-hooks.mts";
 import {
   copyBackendPythonContext,
   getPrePushChangedFiles,
@@ -33,14 +33,14 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("config", "--local", "commit.gpgSign", "false");
     git("config", "--local", "merge.ff", "true");
     mkdirSync(path.join(root, "scripts"));
-    for (const name of [
-      "run-git-hook.mts",
-      "mask-code.mts",
-      "check-layers.mts",
-      "check-local-paths.mts",
-      "check-test-assertions.py",
-    ])
+    mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
+    for (const name of ["run-git-hook.mts", "check-layers.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
+      cpSync(
+        path.join(sourceRoot, ".agent-kit", "scripts", name),
+        path.join(root, ".agent-kit", "scripts", name),
+      );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     const previousPush = path.join(root, ".git", "hooks", "pre-push");
     writeFileSync(previousPush, "#!/bin/sh\nexit 23\n");
@@ -175,15 +175,15 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     git("config", "--local", "core.hooksPath", ".git/hooks");
     git("config", "--local", "commit.gpgSign", "false");
     mkdirSync(path.join(root, "scripts"), { recursive: true });
+    mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
-    for (const name of [
-      "run-git-hook.mts",
-      "mask-code.mts",
-      "check-layers.mts",
-      "check-local-paths.mts",
-      "check-test-assertions.py",
-    ])
+    for (const name of ["run-git-hook.mts", "check-layers.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
+      cpSync(
+        path.join(sourceRoot, ".agent-kit", "scripts", name),
+        path.join(root, ".agent-kit", "scripts", name),
+      );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     cpSync(
       path.join(sourceRoot, "backend", "pyproject.toml"),
@@ -267,7 +267,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     const ciEntry = spawnSync(
       python,
       [
-        path.join(root, "scripts", "check-test-assertions.py"),
+        path.join(root, ".agent-kit", "scripts", "check-test-assertions.py"),
         "--files",
         "backend/tests/test_probe_violation.py",
       ],
@@ -277,10 +277,14 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     assert.match(`${ciEntry.stdout ?? ""}${ciEntry.stderr ?? ""}`, /audit-count-gte/);
 
     // CI の既定モード（全体走査）でも同じ違反が落ちる。
-    const ciDefault = spawnSync(python, [path.join(root, "scripts", "check-test-assertions.py")], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const ciDefault = spawnSync(
+      python,
+      [path.join(root, ".agent-kit", "scripts", "check-test-assertions.py")],
+      {
+        cwd: root,
+        encoding: "utf8",
+      },
+    );
     assert.notEqual(ciDefault.status, 0);
     assert.match(`${ciDefault.stdout ?? ""}${ciDefault.stderr ?? ""}`, /audit-count-gte/);
 

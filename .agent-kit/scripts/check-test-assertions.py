@@ -1,9 +1,9 @@
-"""バックエンドテストの弱いアサーション（監査件数の下限/非ゼロ断定・重複 `any()`）を検出する。
+"""Python テストの弱いアサーション（監査件数の下限/非ゼロ断定・重複 `any()`）を検出する。
 
-Issue #543（対策 C）の機械的検証として、Python の `ast` / `tokenize` により以下を検出する。
-1. `audit-count-gte`（INV-E6）: 監査件数に対する `>=` / `>` / `!= 0` / 真偽値のみの弱い断定。
-2. `multi-any-same-iterable`（INV-T1）: 同一テスト関数内で同じコレクションに対し
-   正の `assert any(...)` を 2 回以上繰り返すパターン（#529 型）。
+Python の `ast` / `tokenize` により以下を検出する。
+1. `audit-count-gte`: 監査件数に対する `>=` / `>` / `!= 0` / 真偽値のみの弱い断定。
+2. `multi-any-same-iterable`: 同一テスト関数内で同じコレクションに対し
+   正の `assert any(...)` を 2 回以上繰り返すパターン。
 """
 
 from __future__ import annotations
@@ -11,13 +11,14 @@ from __future__ import annotations
 import argparse
 import ast
 import io
+import json
 import re
 import sys
 import tokenize
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 
 AssertionViolationKind = Literal["audit-count-gte", "multi-any-same-iterable"]
@@ -33,25 +34,111 @@ class AssertionProblem:
     message: str
 
 
-# 既存テストに残る監査件数の弱い下限・非ゼロ断定の上限（ラチェット）。
-# 新規ファイルおよび上限超過の追加を機械的に禁止する。
-# 運用上は既存違反を削減した際に上限を下げること。
-# 置き換え防止も必要になった場合は行内容ベース許可リストへの移行を検討する。
-LEGACY_AUDIT_GTE_LIMITS: Mapping[str, int] = {
-    "backend/tests/integration/test_facility_standards_api.py": 2,
-    "backend/tests/integration/test_periodic_reports_api.py": 2,
-    "backend/tests/integration/test_pharmacist_regulatory_notices_api.py": 2,
-    "backend/tests/integration/test_public_program_designations_api.py": 1,
-    "backend/tests/integration/test_reimbursement_master_rollouts_api.py": 2,
-}
+DEFAULT_CONFIG_PATH = ".agents/config/assertions.config.json"
+DEFAULT_TESTS_DIR = "backend/tests"
 
-# 既存テストに残る同一コレクションへの複数 `assert any(...)` の上限（ラチェット）。
-# 同一関数・同一コレクションの 2 回目以降の各出現を 1 件として数え、新規混入および回数増加を防ぐ。
-LEGACY_MULTI_ANY_LIMITS: Mapping[str, int] = {
-    "backend/tests/integration/test_observability.py": 1,
-    "backend/tests/integration/test_opentelemetry.py": 1,
-    "backend/tests/integration/test_staff_api.py": 1,
-}
+# 設定ファイル未指定・未存在時の汎用デフォルト（プロジェクト固有ラチェットを持たない）。
+LEGACY_AUDIT_GTE_LIMITS: Mapping[str, int] = {}
+LEGACY_MULTI_ANY_LIMITS: Mapping[str, int] = {}
+
+
+@dataclass(frozen=True)
+class AssertionsConfig:
+    """弱いテストアサーション検査の設定。"""
+
+    default_target: str
+    audit_gte_limits: Mapping[str, int]
+    multi_any_limits: Mapping[str, int]
+
+
+def _validate_rel_path(value: object, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} は空でない相対パス文字列で指定してください。")
+    if "\\" in value:
+        raise ValueError(f"{field_name} にバックスラッシュは使用できません: {value}")
+    if value.startswith("/") or re.match(r"^[A-Za-z]:", value):
+        raise ValueError(f"{field_name} に絶対パスは使用できません: {value}")
+    normalized = PurePosixPath(value).as_posix()
+    if normalized in ("", ".") or ".." in PurePosixPath(normalized).parts:
+        raise ValueError(f"{field_name} がリポジトリ外を参照しています: {value}")
+    return normalized
+
+
+def _resolve_inside_root(root_real: Path, rel_path: str) -> Path:
+    full_path = (root_real / rel_path).resolve()
+    if full_path == root_real or not full_path.is_relative_to(root_real):
+        raise ValueError(f"パスがルート外を指しています: {rel_path}")
+    current = root_real
+    for part in PurePosixPath(rel_path).parts:
+        current = current / part
+        if current.is_symlink() or (hasattr(current, "is_junction") and current.is_junction()):
+            raise ValueError(f"シンボリックリンクは許可されていません: {rel_path}")
+        if current.exists():
+            resolved = current.resolve()
+            if not resolved.is_relative_to(root_real):
+                raise ValueError(f"パスがルート外を指しています: {rel_path}")
+    return full_path
+
+
+def _parse_limits_map(value: object, field_name: str) -> dict[str, int]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{field_name} はオブジェクトで指定してください。")
+    result: dict[str, int] = {}
+    for key, limit in value.items():
+        rel = _validate_rel_path(key, f"{field_name} のキー")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError(f"{field_name}[{rel}] は 0 以上の整数で指定してください。")
+        result[rel] = limit
+    return result
+
+
+def load_assertions_config(root: str | Path, config_path: str | None = None) -> AssertionsConfig:
+    """設定 JSON を読み込んで検証する。`config_path` 明示時は欠落をエラーにする。"""
+    root_real = Path(root).resolve()
+    explicit = config_path is not None
+    rel_path = _validate_rel_path(config_path if config_path is not None else DEFAULT_CONFIG_PATH, "configPath")
+    full_path = _resolve_inside_root(root_real, rel_path)
+    if not full_path.exists():
+        if explicit:
+            raise ValueError(f"設定ファイルが見つかりません: {rel_path}")
+        return AssertionsConfig(
+            default_target=DEFAULT_TESTS_DIR,
+            audit_gte_limits={},
+            multi_any_limits={},
+        )
+    if not full_path.is_file():
+        raise ValueError(f"設定ファイルが通常ファイルではありません: {rel_path}")
+    try:
+        raw = json.loads(full_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"設定 JSON の解析に失敗しました ({rel_path}): {error}") from error
+    if not isinstance(raw, dict):
+        raise ValueError(f"設定 JSON はオブジェクトである必要があります: {rel_path}")
+    default_target = (
+        DEFAULT_TESTS_DIR
+        if "defaultTarget" not in raw
+        else _validate_rel_path(raw["defaultTarget"], "defaultTarget")
+    )
+    audit_limits = (
+        {}
+        if "legacyAuditGteLimits" not in raw
+        else _parse_limits_map(raw["legacyAuditGteLimits"], "legacyAuditGteLimits")
+    )
+    any_limits = (
+        {}
+        if "legacyMultiAnyLimits" not in raw
+        else _parse_limits_map(raw["legacyMultiAnyLimits"], "legacyMultiAnyLimits")
+    )
+    _resolve_inside_root(root_real, default_target)
+    for key in audit_limits:
+        _resolve_inside_root(root_real, key)
+    for key in any_limits:
+        _resolve_inside_root(root_real, key)
+    return AssertionsConfig(
+        default_target=default_target,
+        audit_gte_limits=audit_limits,
+        multi_any_limits=any_limits,
+    )
 
 AUDIT_GTE_SUPPRESS = re.compile(r"#\s*allow-weak-audit-count\s*:\s*\S")
 MULTI_ANY_SUPPRESS = re.compile(r"#\s*allow-multi-any\s*:\s*\S")
@@ -403,12 +490,28 @@ def check_test_assertions(
     root: str | Path,
     *,
     files: Sequence[Path] | None = None,
-    audit_gte_limits: Mapping[str, int] = LEGACY_AUDIT_GTE_LIMITS,
-    multi_any_limits: Mapping[str, int] = LEGACY_MULTI_ANY_LIMITS,
+    audit_gte_limits: Mapping[str, int] | None = None,
+    multi_any_limits: Mapping[str, int] | None = None,
+    config_path: str | None = None,
+    default_target: str | None = None,
 ) -> list[AssertionProblem]:
-    """`backend/tests/` 配下を走査し、ラチェット上限を超える弱いアサーションを報告する。"""
-    root_path = Path(root)
-    tests_dir = root_path / "backend" / "tests"
+    """テストディレクトリ配下を走査し、ラチェット上限を超える弱いアサーションを報告する。"""
+    root_path = Path(root).resolve()
+    if audit_gte_limits is None or multi_any_limits is None or default_target is None:
+        config = load_assertions_config(root_path, config_path)
+        effective_target = default_target if default_target is not None else config.default_target
+        effective_audit_limits = (
+            audit_gte_limits if audit_gte_limits is not None else config.audit_gte_limits
+        )
+        effective_any_limits = (
+            multi_any_limits if multi_any_limits is not None else config.multi_any_limits
+        )
+    else:
+        effective_target = default_target
+        effective_audit_limits = audit_gte_limits
+        effective_any_limits = multi_any_limits
+
+    tests_dir = root_path / effective_target
     py_files = (
         files
         if files is not None
@@ -431,11 +534,11 @@ def check_test_assertions(
         audit_gte = [item for item in found if item.kind == "audit-count-gte"]
         multi_any = [item for item in found if item.kind == "multi-any-same-iterable"]
 
-        audit_limit = audit_gte_limits.get(rel_posix, 0)
+        audit_limit = effective_audit_limits.get(rel_posix, 0)
         if len(audit_gte) > audit_limit:
             violations.extend(audit_gte[audit_limit:])
 
-        any_limit = multi_any_limits.get(rel_posix, 0)
+        any_limit = effective_any_limits.get(rel_posix, 0)
         if len(multi_any) > any_limit:
             violations.extend(multi_any[any_limit:])
 
@@ -443,13 +546,20 @@ def check_test_assertions(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI エントリポイント。既定でリポジトリルートの `backend/tests/` を検査する。"""
+    """CLI エントリポイント。既定でリポジトリルートの設定に従いテストを検査する。"""
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--config", type=str, default=None, help="設定 JSON ファイル（ルート相対パス）")
     parser.add_argument("--files", nargs="+", type=Path, help="リポジトリルート相対または絶対パス")
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    tests_dir = root / "backend" / "tests"
+    try:
+        config = load_assertions_config(root, args.config)
+    except ValueError as error:
+        print(f"エラー: {error}", file=sys.stderr)
+        return 1
+
+    tests_dir = (root / config.default_target).resolve()
     if args.files is None and not tests_dir.is_dir():
         print(f"検査対象ディレクトリが見つかりません: {tests_dir}", file=sys.stderr)
         return 1
@@ -458,9 +568,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         files = sorted({(root / path).resolve() for path in args.files})
         for path in files:
             if not path.is_relative_to(tests_dir) or path.suffix != ".py" or not path.is_file():
-                parser.error(f"backend/tests 配下の既存 Python ファイルを指定してください: {path}")
+                parser.error(f"{config.default_target} 配下の既存 Python ファイルを指定してください: {path}")
     try:
-        problems = check_test_assertions(root, files=files)
+        problems = check_test_assertions(
+            root,
+            files=files,
+            audit_gte_limits=config.audit_gte_limits,
+            multi_any_limits=config.multi_any_limits,
+            default_target=config.default_target,
+        )
     except SyntaxError as error:
         print(
             f"{error.filename}:{error.lineno}: [syntax-error] {error.msg}。Python の構文を修正してください。",

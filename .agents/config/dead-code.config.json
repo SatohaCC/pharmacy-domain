@@ -1,0 +1,19 @@
+{
+  "defaultTargets": ["backend/app"],
+  "ignoreDecorators": [
+    "@*router.*",
+    "@*.exception_handler",
+    "@event.listens_for*"
+  ],
+  "ignoreNames": [
+    "exc_val",
+    "exc_tb",
+    "model_config",
+    "_value_",
+    "format",
+    "isolation_level",
+    "from_value"
+  ],
+  "minConfidence": 60,
+  "nonStructuralMinConfidence": 80
+}

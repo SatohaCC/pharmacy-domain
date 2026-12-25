@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -126,6 +126,9 @@ function runMain(): void {
       lines.push(describeResult(step, result, root));
     } else if (step.id === "weak-assertions") {
       const python = resolvePythonExe(root);
+      const configArgs = existsSync(path.join(root, ".agents", "config", "assertions.config.json"))
+        ? ["--config", ".agents/config/assertions.config.json"]
+        : [];
       const result = python
         ? runCaptured(
             python,
@@ -133,7 +136,8 @@ function runMain(): void {
               "-B",
               "-X",
               "utf8",
-              path.join(root, "scripts", "check-test-assertions.py"),
+              path.join(root, ".agent-kit", "scripts", "check-test-assertions.py"),
+              ...configArgs,
               "--files",
               relNorm,
             ],

@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { resolveRootArg } from "./docs-okf.mts";
+import { loadOkfConfig, resolveConfigArg, resolveRootArg, type OkfConfig } from "./docs-okf.mts";
 
 export interface ManifestEntry {
   name: string;
@@ -45,11 +45,14 @@ const MANIFEST_REL = "docs/reference/manifest.yaml";
 const REFERENCE_DIR = "docs/reference";
 const REF_PATTERN = /\]\(reference:([^()\s"]+)(?:\s+"[^"\n]*")?\)/g;
 
-function isReferencePdf(file: string): boolean {
+function isReferencePdf(file: string, referenceDir = "docs/reference"): boolean {
   if (!file.toLowerCase().endsWith(".pdf")) return false;
-  const segments = file.split("/");
-  if (segments.length < 3 || segments[0] !== "docs" || segments[1] !== "reference") return false;
-  return !segments.slice(2).some((segment) => segment === ".." || segment === "" || segment === ".");
+  const refPrefix = `${referenceDir}/`;
+  if (!file.startsWith(refPrefix)) return false;
+  const rest = file.slice(refPrefix.length);
+  const segments = rest.split("/");
+  if (segments.length < 1) return false;
+  return !segments.some((segment) => segment === ".." || segment === "" || segment === ".");
 }
 
 const ALLOWED_ENTRY_FIELDS = new Set<string>([...REQUIRED_FIELDS, "note"]);
@@ -58,7 +61,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function validateManifestSources(sources: unknown): { sources: ManifestEntry[]; errors: string[] } {
+export function validateManifestSources(
+  sources: unknown,
+  referenceDir = REFERENCE_DIR,
+): { sources: ManifestEntry[]; errors: string[] } {
   const errors: string[] = [];
   if (!Array.isArray(sources)) {
     return { sources: [], errors: ["manifest.yaml の sources は配列である必要があります"] };
@@ -113,8 +119,8 @@ export function validateManifestSources(sources: unknown): { sources: ManifestEn
       errors.push(`sources[${index}].url はhttp(s)から始まる必要があります`);
       invalid = true;
     }
-    if (typeof item["file"] === "string" && item["file"] !== "" && !isReferencePdf(item["file"])) {
-      errors.push(`sources[${index}].file は${REFERENCE_DIR}/ 配下のPDFである必要があります`);
+    if (typeof item["file"] === "string" && item["file"] !== "" && !isReferencePdf(item["file"], referenceDir)) {
+      errors.push(`sources[${index}].file は${referenceDir}/ 配下のPDFである必要があります`);
       invalid = true;
     }
     if (invalid) return;
@@ -133,37 +139,43 @@ export function validateManifestSources(sources: unknown): { sources: ManifestEn
   return { sources: entries, errors };
 }
 
-export function parseManifestYaml(text: string): { sources: ManifestEntry[]; errors: string[] } {
+export function parseManifestYaml(
+  text: string,
+  options: { manifestRel?: string; referenceDir?: string } = {},
+): { sources: ManifestEntry[]; errors: string[] } {
+  const manifestRel = options.manifestRel ?? MANIFEST_REL;
+  const referenceDir = options.referenceDir ?? REFERENCE_DIR;
   let parsed: unknown;
   try {
     parsed = parseYaml(text, { uniqueKeys: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { sources: [], errors: [`${MANIFEST_REL} のYAML構文が不正です: ${message}`] };
+    return { sources: [], errors: [`${manifestRel} のYAML構文が不正です: ${message}`] };
   }
   if (!isRecord(parsed)) {
-    return { sources: [], errors: [`${MANIFEST_REL} のルートはマッピングである必要があります`] };
+    return { sources: [], errors: [`${manifestRel} のルートはマッピングである必要があります`] };
   }
   const unknownRootKeys = Object.keys(parsed).filter((key) => key !== "sources");
   if (unknownRootKeys.length > 0) {
     return {
       sources: [],
-      errors: unknownRootKeys.map((key) => `${MANIFEST_REL} に未対応のルートキーがあります: ${key}`),
+      errors: unknownRootKeys.map((key) => `${manifestRel} に未対応のルートキーがあります: ${key}`),
     };
   }
-  return validateManifestSources(parsed["sources"]);
+  return validateManifestSources(parsed["sources"], referenceDir);
 }
 
 export function checkLocalPdfHashes(
   sources: ManifestEntry[],
   hashOf: (file: string) => string | undefined,
+  manifestRel = MANIFEST_REL,
 ): string[] {
   const errors: string[] = [];
   for (const source of sources) {
     const computed = hashOf(source.file);
     if (computed !== undefined && computed !== source.sha256) {
       errors.push(
-        `${source.file} のハッシュが登録値と一致しません。原典の改版の可能性があります。改版を確認した場合は ${MANIFEST_REL} の版・取得日・sha256 を更新してください`,
+        `${source.file} のハッシュが登録値と一致しません。原典の改版の可能性があります。改版を確認した場合は ${manifestRel} の版・取得日・sha256 を更新してください`,
       );
     }
   }
@@ -253,9 +265,12 @@ function listFilesRecursive(rootDir: string, relDir: string, suffix: string, out
   if (!existsSync(absolute)) return;
   for (const entry of readdirSync(absolute, { withFileTypes: true })) {
     const rel = relDir === "" ? entry.name : `${relDir}/${entry.name}`;
+    if (entry.isSymbolicLink()) {
+      throw new Error(`シンボリックリンクは許可されていません: ${rel}`);
+    }
     if (entry.isDirectory()) {
       listFilesRecursive(rootDir, rel, suffix, out);
-    } else if (entry.name.toLowerCase().endsWith(suffix)) {
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(suffix)) {
       out.push(rel.split(sep).join(posix.sep));
     }
   }
@@ -267,12 +282,17 @@ function sha256Of(rootDir: string, rel: string): string | undefined {
   return createHash("sha256").update(readFileSync(absolute)).digest("hex");
 }
 
-function collectDocRefs(rootDir: string): { file: string; names: string[] }[] {
+function collectDocRefs(
+  rootDir: string,
+  manifestRel: string,
+  referenceDir: string,
+  docsRootDir = "docs",
+): { file: string; names: string[] }[] {
   const docs: string[] = [];
-  listFilesRecursive(rootDir, "docs", ".md", docs);
+  listFilesRecursive(rootDir, docsRootDir, ".md", docs);
   const refs: { file: string; names: string[] }[] = [];
   for (const file of docs) {
-    if (file === MANIFEST_REL || file.startsWith(`${REFERENCE_DIR}/`)) continue;
+    if (file === manifestRel || file.startsWith(`${referenceDir}/`)) continue;
     const names = extractDocRefs(readFileSync(join(rootDir, file), "utf8"));
     if (names.length > 0) refs.push({ file, names });
   }
@@ -288,37 +308,58 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === "--root") {
+    if (arg === "--root" || arg === "--config") {
       i += 1;
+      continue;
+    }
+    if (arg !== undefined && (arg.startsWith("--root=") || arg.startsWith("--config="))) {
       continue;
     }
     if (arg !== undefined && arg.startsWith("-")) {
       fail(`未対応の引数です: ${arg}`);
     }
   }
-  const rootDir = resolveRootArg(args, process.cwd());
-  const manifestPath = join(rootDir, MANIFEST_REL);
+  const fallbackRoot = resolve(import.meta.dirname, "../../..");
+  let rootDir = fallbackRoot;
+  let config: OkfConfig;
+  try {
+    rootDir = resolveRootArg(args, fallbackRoot);
+    const configPath = resolveConfigArg(args);
+    config = loadOkfConfig(rootDir, configPath);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  const manifestRel = config!.referenceManifestPath;
+  const referenceDir = config!.referenceDir;
+  const docsRootDir = config!.bundleDir.split("/")[0] ?? "docs";
+  const manifestPath = join(rootDir, manifestRel);
   let manifestText = "";
   try {
     manifestText = readFileSync(manifestPath, "utf8");
   } catch {
-    fail(`根拠資料の一覧がありません: ${MANIFEST_REL}`);
+    fail(`根拠資料の一覧がありません: ${manifestRel}`);
   }
-  const parsed = parseManifestYaml(manifestText);
+  const parsed = parseManifestYaml(manifestText, { manifestRel, referenceDir });
   if (parsed.errors.length > 0) {
     for (const error of parsed.errors) console.error(error);
     process.exit(1);
   }
   const pdfFiles: string[] = [];
-  listFilesRecursive(rootDir, REFERENCE_DIR, ".pdf", pdfFiles);
-  pdfFiles.sort();
   const problems: string[] = [];
-  for (const file of findUnregisteredPdfs(pdfFiles, parsed.sources)) {
-    problems.push(`未登録のPDFがあります。${MANIFEST_REL} へ登録してください: ${file}`);
+  let docRefs: { file: string; names: string[] }[] = [];
+  try {
+    listFilesRecursive(rootDir, referenceDir, ".pdf", pdfFiles);
+    pdfFiles.sort();
+    docRefs = collectDocRefs(rootDir, manifestRel, referenceDir, docsRootDir);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
-  problems.push(...checkLocalPdfHashes(parsed.sources, (file) => sha256Of(rootDir, file)));
+  for (const file of findUnregisteredPdfs(pdfFiles, parsed.sources)) {
+    problems.push(`未登録のPDFがあります。${manifestRel} へ登録してください: ${file}`);
+  }
+  problems.push(...checkLocalPdfHashes(parsed.sources, (file) => sha256Of(rootDir, file), manifestRel));
   const known = new Set(parsed.sources.map((entry) => entry.name));
-  for (const ref of collectDocRefs(rootDir)) {
+  for (const ref of docRefs) {
     for (const name of findUnknownRefs(ref.names, known)) {
       problems.push(`${ref.file}: 未登録の根拠資料への参照があります: ${name}`);
     }
@@ -330,7 +371,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     fail("Git管理下ファイルの一覧を取得できません。Gitリポジトリ内で実行してください");
   }
   for (const file of findTrackedPdfs(tracked)) {
-    problems.push(`Git管理下にPDFがあります。PDFはリポジトリに入れず、${MANIFEST_REL} へ登録してください: ${file}`);
+    problems.push(`Git管理下にPDFがあります。PDFはリポジトリに入れず、${manifestRel} へ登録してください: ${file}`);
   }
   if (problems.length > 0) {
     for (const error of problems) console.error(error);

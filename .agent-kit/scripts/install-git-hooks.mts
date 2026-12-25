@@ -47,7 +47,7 @@ export function installGitHooks(root: string): boolean {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(import.meta.dirname, "..");
+  const root = path.resolve(import.meta.dirname, "../..");
   if (!process.env.CI && installGitHooks(root)) {
     console.log("ローカルパスとコミットメッセージの検査を設定しました。");
   }

@@ -42,6 +42,17 @@ function specWithRefs(
 function withRoot(run: (root: string) => void): void {
   const root = mkdtempSync(path.join(os.tmpdir(), "usecase-e2e-coverage-"));
   try {
+    writeFixture(
+      root,
+      ".agents/config/okf.config.json",
+      JSON.stringify({
+        bundleDir: "docs/pharmacy",
+        rootIndexPath: "docs/pharmacy/index.md",
+        targetDocs: [DOC_A, DOC_B],
+        e2eDir: "frontend/e2e",
+        e2eExcludedSpecs: ["health.spec.ts", "corporation-filters.spec.ts"],
+      }),
+    );
     run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -132,10 +143,11 @@ test("TC-03: 対象外ファイルの参照は数えない", () => {
     writeFixture(root, "frontend/e2e/health.spec.ts", specWithRefs("検証ケースA", [DOC_A]));
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
-    assert.equal(isTargetSpecFile("frontend/e2e/health.spec.ts"), false);
-    assert.equal(isTargetSpecFile("frontend/e2e/corporation-filters.spec.ts"), false);
-    assert.equal(isTargetSpecFile("frontend/e2e/example.spec.ts"), true);
-    assert.equal(isTargetSpecFile("frontend/e2e/auth-bootstrap.spec.ts"), true);
+    const excluded = ["health.spec.ts", "corporation-filters.spec.ts"];
+    assert.equal(isTargetSpecFile("frontend/e2e/health.spec.ts", excluded), false);
+    assert.equal(isTargetSpecFile("frontend/e2e/corporation-filters.spec.ts", excluded), false);
+    assert.equal(isTargetSpecFile("frontend/e2e/example.spec.ts", excluded), true);
+    assert.equal(isTargetSpecFile("frontend/e2e/auth-bootstrap.spec.ts", excluded), true);
   });
 });
 
@@ -244,4 +256,45 @@ test("テストに結びつかない注記は失敗する", () => {
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes("結びつかない")));
   });
+});
+
+test("docs/ 以外の bundleDir でも通常・バッククォート付き参照を抽出し、URL 内パスは誤認しない", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "usecase-e2e-custom-bundle-"));
+  try {
+    const docPlain = "handbook/domain/01-core/use-cases/example.md";
+    const docQuoted = "handbook/domain/01-core/use-cases/quoted.md";
+    const docMissing = "handbook/domain/01-core/use-cases/missing.md";
+    writeFixture(
+      root,
+      ".agents/config/okf.config.json",
+      JSON.stringify({
+        bundleDir: "handbook/domain",
+        rootIndexPath: "handbook/domain/index.md",
+        targetDocs: [docPlain, docQuoted, docMissing],
+        e2eDir: "tests/e2e",
+        e2eExcludedSpecs: [],
+      }),
+    );
+    writeFixture(root, docPlain, useCaseDoc("stable"));
+    writeFixture(root, docQuoted, useCaseDoc("stable"));
+    writeFixture(root, docMissing, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "tests/e2e/example.spec.ts",
+      [
+        "/**",
+        " * 対応ユースケース:",
+        ` * - ${docPlain}`,
+        ` * - \`${docQuoted}\``,
+        " * - https://example.com/handbook/domain/fake.md",
+        " */",
+        `test("独自bundleDir検証", async () => {});`,
+        "",
+      ].join("\n"),
+    );
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.deepEqual(errors, [`安定版ユースケースに対応するE2Eがありません: ${docMissing}`]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

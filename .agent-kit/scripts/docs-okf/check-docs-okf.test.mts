@@ -7,8 +7,8 @@ import test from "node:test";
 import {
   checkDocsOkf,
   findUnregisteredConcepts,
-  TARGET_DOCS,
   isValidRfc3339DateTime,
+  loadOkfConfig,
   validateBodyLinks,
   validateSourceDirections,
   validateTargetDocs,
@@ -16,7 +16,9 @@ import {
   validateUseCaseDocs,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+const REPO_OKF_CONFIG = loadOkfConfig(REPO_ROOT);
+const TARGET_DOCS = REPO_OKF_CONFIG.targetDocs;
 const CHECK_SCRIPT = path.join(import.meta.dirname, "check-docs-okf.mts");
 const STORE_REL = "docs/pharmacy/01-organization/store.md";
 const USECASE_REL = "docs/pharmacy/01-organization/use-cases/02-store/register-store.md";
@@ -154,6 +156,11 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     );
   }
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
+  writeFixtureFile(
+    root,
+    ".agents/config/okf.config.json",
+    readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
+  );
   return root;
 }
 

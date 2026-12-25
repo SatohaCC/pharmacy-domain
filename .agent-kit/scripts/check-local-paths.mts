@@ -75,7 +75,7 @@ export function checkLocalPaths({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(import.meta.dirname, "..");
+  const root = path.resolve(import.meta.dirname, "../..");
   const problems = checkLocalPaths({ root, staged: process.argv.includes("--staged") });
   for (const problem of problems) {
     console.error(`${problem.file}:${problem.line}: ローカルの絶対パスを検出しました。`);
