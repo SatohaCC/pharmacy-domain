@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import {
   GENERATED_MARKER,
   main,
@@ -565,8 +566,10 @@ test("TC-12: UTF-8 BOM・ブロックスカラー修飾子 (|2 / >- # note)・�
     const synced = syncSkillWrappers({ root, configPath: CONFIG_REL });
     assert.equal(synced.ok, true, synced.errors.join("\n"));
     const wrapperA = readText(root, ".agents/skills/block-a/SKILL.md");
+    assert.match(wrapperA, /description: \|2-/);
     assert.match(wrapperA, /    1行目/);
     assert.match(wrapperA, /    2行目/);
+    assert.equal(parseFrontmatter(wrapperA).description, "  1行目\n  2行目");
     const wrapperB = readText(root, ".agents/skills/block-b/SKILL.md");
     assert.match(wrapperB, /description: 折り返し 説明文/);
 
@@ -607,5 +610,52 @@ test("TC-12: UTF-8 BOM・ブロックスカラー修飾子 (|2 / >- # note)・�
     const dupRes = syncSkillWrappers({ root, configPath: ".agents/config/dup-key.json" });
     assert.equal(dupRes.ok, false);
     assert.ok(dupRes.errors.some((msg) => msg.includes("重複キー")));
+  });
+});
+
+test("TC-13: 先頭空白を含む単一行・複数行 description を |2- で出力し、YAML パーサと parseFrontmatter で往復一致する", () => {
+  withTempWorkspace((root) => {
+    const cases = [
+      {
+        name: "leading-multi",
+        rawYaml: '"  first\\nsecond"',
+        expected: "  first\nsecond",
+      },
+      {
+        name: "leading-single",
+        rawYaml: '"  leading"',
+        expected: "  leading",
+      },
+    ];
+    for (const item of cases) {
+      writeText(
+        root,
+        `.agent-kit/skills/${item.name}/SKILL.md`,
+        ["---", `name: ${item.name}`, `description: ${item.rawYaml}`, "---", ""].join("\n"),
+      );
+    }
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: cases.map((item) => item.name),
+      }),
+    );
+
+    const synced = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(synced.ok, true, synced.errors.join("\n"));
+
+    for (const item of cases) {
+      const wrapper = readText(root, `.agents/skills/${item.name}/SKILL.md`);
+      assert.match(wrapper, /description: \|2-/);
+      assert.equal(parseFrontmatter(wrapper).description, item.expected);
+      const fm = wrapper.split("---\n")[1] ?? "";
+      const parsed = parseYaml(fm) as { name?: string; description?: string };
+      assert.equal(parsed.name, item.name);
+      assert.equal(parsed.description, item.expected);
+    }
   });
 });

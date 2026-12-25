@@ -265,11 +265,12 @@ function formatYamlDescription(description: string): string {
   if (!needsBlock) {
     return `description: ${description}`;
   }
-  const indented = description
-    .split("\n")
-    .map((line) => (line === "" ? "" : `  ${line}`))
-    .join("\n");
-  return `description: |-\n${indented}`;
+  const lines = description.split("\n");
+  const firstNonEmpty = lines.find((line) => line !== "");
+  // 先頭非空行が空白始まりだと YAML 暗黙インデントがずれるため、明示インデント |2- を出力する。
+  const header = firstNonEmpty?.startsWith(" ") ? "|2-" : "|-";
+  const indented = lines.map((line) => (line === "" ? "" : `  ${line}`)).join("\n");
+  return `description: ${header}\n${indented}`;
 }
 
 function renderWrapper(options: {
