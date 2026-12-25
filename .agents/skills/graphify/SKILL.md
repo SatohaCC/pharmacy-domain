@@ -84,33 +84,60 @@ Only when the path is one or more `https://github.com/...` URLs, or several loca
 ### Step 1 - Ensure graphify is installed
 
 ```bash
-# Detect the correct Python interpreter (handles uv tool, pipx, venv, system installs)
+# Detect an already-installed Python interpreter WITHOUT downloading or installing.
+# Repository policy override: never run `uv tool run` before checking existing installs,
+# never auto-install, and never pass `--break-system-packages`.
 PYTHON=""
-GRAPHIFY_BIN=$(which graphify 2>/dev/null)
-# 1. uv tool installs — most reliable on modern Mac/Linux
-if [ -z "$PYTHON" ] && command -v uv >/dev/null 2>&1; then
-    _UV_PY=$(uv tool run --from graphifyy python -c "import sys; print(sys.executable)" 2>/dev/null)
-    if [ -n "$_UV_PY" ]; then PYTHON="$_UV_PY"; fi
-fi
-# 2. Read shebang from graphify binary (pipx and direct pip installs)
-if [ -z "$PYTHON" ] && [ -n "$GRAPHIFY_BIN" ]; then
-    _SHEBANG=$(head -1 "$GRAPHIFY_BIN" | tr -d '#!')
+GRAPHIFY_BIN=$(command -v graphify 2>/dev/null || true)
+# 1. Read shebang or sibling interpreter from an already-installed graphify binary (pipx, uv tool, venv, direct pip)
+if [ -z "$PYTHON" ] && [ -n "$GRAPHIFY_BIN" ] && [ -f "$GRAPHIFY_BIN" ]; then
+    _SHEBANG=$(head -1 "$GRAPHIFY_BIN" 2>/dev/null | tr -d '\0#!')
     case "$_SHEBANG" in
         *[!a-zA-Z0-9/_.@-]*) ;;
+        "") ;;
         *) "$_SHEBANG" -c "import graphify" 2>/dev/null && PYTHON="$_SHEBANG" ;;
     esac
-fi
-# 3. Fall back to python3
-if [ -z "$PYTHON" ]; then PYTHON="python3"; fi
-if ! "$PYTHON" -c "import graphify" 2>/dev/null; then
-    if command -v uv >/dev/null 2>&1; then
-        uv tool install --upgrade graphifyy -q 2>&1 | tail -3
-        _UV_PY=$(uv tool run --from graphifyy python -c "import sys; print(sys.executable)" 2>/dev/null)
-        if [ -n "$_UV_PY" ]; then PYTHON="$_UV_PY"; fi
-    else
-        "$PYTHON" -m pip install graphifyy -q 2>/dev/null \
-          || "$PYTHON" -m pip install graphifyy -q --break-system-packages 2>&1 | tail -3
+    if [ -z "$PYTHON" ]; then
+        _BIN_DIR=$(dirname "$GRAPHIFY_BIN")
+        for _CAND in "$_BIN_DIR/python" "$_BIN_DIR/python.exe"; do
+            if [ -x "$_CAND" ] && "$_CAND" -c "import graphify" 2>/dev/null; then
+                PYTHON="$_CAND"
+                break
+            fi
+        done
     fi
+fi
+# 2. Check existing uv tool install directory (never invokes `uv tool run`)
+if [ -z "$PYTHON" ] && command -v uv >/dev/null 2>&1; then
+    _UV_TOOL_DIR=$(uv tool dir 2>/dev/null || true)
+    if [ -n "$_UV_TOOL_DIR" ]; then
+        for _CAND in "$_UV_TOOL_DIR/graphifyy/bin/python" "$_UV_TOOL_DIR/graphifyy/Scripts/python.exe"; do
+            if [ -x "$_CAND" ] && "$_CAND" -c "import graphify" 2>/dev/null; then
+                PYTHON="$_CAND"
+                break
+            fi
+        done
+    fi
+fi
+# 3. Fall back to existing python3 / python without installing anything
+if [ -z "$PYTHON" ]; then
+    for _PY in python3 python; do
+        if command -v "$_PY" >/dev/null 2>&1 && "$_PY" -c "import graphify" 2>/dev/null; then
+            PYTHON="$_PY"
+            break
+        fi
+    done
+fi
+# 4. Stop and show pinned install command if missing
+if [ -z "$PYTHON" ]; then
+    _PIN_FILE=".agents/skills/graphify/.graphify_version"
+    _PIN=""
+    if [ -f "$_PIN_FILE" ]; then
+        _PIN=$(tr -d '\r\n' < "$_PIN_FILE" 2>/dev/null || true)
+    fi
+    [ -n "$_PIN" ] || _PIN="0.9.131"
+    echo "ERROR: graphify CLI is not installed. Run manually: uv tool install graphifyy==${_PIN}" >&2
+    exit 1
 fi
 # Write interpreter path for all subsequent steps (persists across invocations)
 mkdir -p graphify-out

@@ -35,7 +35,7 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("config", "--local", "merge.ff", "true");
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
@@ -178,7 +178,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     mkdirSync(path.join(root, "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
@@ -481,7 +481,7 @@ test("pre-commitは.agent-kitの削除のみステージ時もガードで遮断
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
@@ -543,7 +543,7 @@ test("pre-commitは.agent-kit外への改名のみステージ時もガードで
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
@@ -604,7 +604,7 @@ test("pre-commitは.agent-kitの種別変更 (T) のみステージ時もガー�
     mkdirSync(path.join(root, "scripts"));
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
-    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+    for (const name of ["run-git-hook.mts", "check-layers.mts", "tool-runner.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
       cpSync(
