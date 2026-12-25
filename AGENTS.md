@@ -7,9 +7,15 @@
 - **単発依頼のショートカット**:
   - プロジェクト固有手順が不要な読み取り・案作成のみの単発依頼（既存 Issue の要約のみ、コミットメッセージ案の作成のみ、単発の設計相談など）は、`dev-workflow/SKILL.md` を経由せず該当 Skill のみを直接読んでよい。
   - プロジェクト固有手順が必要な単発依頼（または直接個別 Skill を開いた場合）は、対象 Skill と以下の該当リファレンスを**同一ターンで並列読込**する。
-    - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査: [.agents/skills/dev-workflow/references/project-context.md](.agents/skills/dev-workflow/references/project-context.md)
-    - テスト・E2E・Storybook 検証手順: [.agents/skills/dev-workflow/references/verification.md](.agents/skills/dev-workflow/references/verification.md)
+    - Issue 起票・分割 / PR 運用 / レビュー前提規約・静的検査: [.agents/project-context.md](.agents/project-context.md)
+    - テスト・E2E・Storybook 検証手順: [.agents/verification.md](.agents/verification.md)
 - 該当する依頼では、何のためにどの Skill を使うかを着手時の進捗メッセージで短く伝える。
+
+## スキルの配置と同期
+
+[汎用スキルの本体](.agent-kit/skills/) は .agents/skills/ と .claude/skills/ のラッパーから参照し、本体の相対リンクは本体の位置を基準に解決する。[プロジェクト固有手順](.agents/project-context.md) を優先する。
+
+[設定](.agents/config/agent-kit.json) と本体の frontmatter を更新したら `pnpm gen:skill-wrappers` で再生成し、`pnpm check:skill-wrappers` で鮮度を確認する。
 
 ## 開発・Issue・PR 運用の原則
 

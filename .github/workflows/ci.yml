@@ -42,7 +42,7 @@ jobs:
             exit 0
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
-          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^\.agents/skills/[^/]+/scripts/' | grep -vE '\.md$' || true)
+          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agents/skills/[^/]+/scripts|\.agent-kit/scripts)/' | grep -vE '\.md$' || true)
           if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
@@ -99,7 +99,7 @@ jobs:
           restore-keys: |
             check-cache-${{ runner.os }}-
 
-      - name: Check paths, lint, typecheck, format & API types
+      - name: Check skill wrappers, paths, lint, typecheck, format & API types
         run: pnpm check
 
   test:

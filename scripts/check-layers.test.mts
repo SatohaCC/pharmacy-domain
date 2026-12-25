@@ -15,6 +15,17 @@ import {
 
 const stepIds = (steps: readonly { id: string }[]): string[] => steps.map((step) => step.id);
 
+test("agent-kit の変更で check:changed と pre-push がスクリプトテストを選ぶ", () => {
+  const changed = [".agent-kit/scripts/sync-skill-wrappers.mts"];
+  assert.deepEqual(stepIds(selectChangedSteps(changed)), [
+    "format",
+    "typecheck",
+    "test-scripts",
+    "docs",
+  ]);
+  assert.deepEqual(stepIds(selectPrePushSteps(changed)), ["typecheck", "test-scripts"]);
+});
+
 test("編集直後プランは整形とlint、弱いアサーションに限り型検査・テストを含まない", () => {
   assert.deepEqual(stepIds(planEditedFileChecks("frontend/src/app/page.tsx")), [
     "biome-format",

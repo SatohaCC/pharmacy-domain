@@ -1,14 +1,14 @@
 # このリポジトリの検証手順
 
-変更の影響を観測できる最小の検証から始める。回帰テストを追加する場合は、可能なら修正前に元の症状に対応するアサーションが失敗することを確かめる。検証の入口はルートの `package.json` と [README](../../../../README.md) を参照する。
+変更の影響を観測できる最小の検証から始める。回帰テストを追加する場合は、可能なら修正前に元の症状に対応するアサーションが失敗することを確かめる。検証の入口はルートの `package.json` と [README](../README.md) を参照する。
 
-通常の実行時は [RTK 共通ルール](../../../rules/rtk-rules.md) に従い、静的検査・型・Lint は `rtk err <コマンド>`、テストは `rtk test <コマンド>` で出力を圧縮する（失敗詳細が必要な場合のみ対象を絞って `rtk proxy <コマンド>` を使う）。
+通常の実行時は [RTK 共通ルール](rules/rtk-rules.md) に従い、静的検査・型・Lint は `rtk err <コマンド>`、テストは `rtk test <コマンド>` で出力を圧縮する（失敗詳細が必要な場合のみ対象を絞って `rtk proxy <コマンド>` を使う）。
 
 | 確認する契約 | 既存の入口 |
 | --- | --- |
 | 静的検査一式（依存・パス・lint・型・境界・OpenAPI 型） | `pnpm check` |
 | FastAPI の HTTP 応答 | `pnpm test:backend`。絞る場合は `pnpm -C backend exec python -B -m pytest` に対象テストを渡す。 |
-| 重要不変条件の形式検証（Z3） | `pnpm -C backend exec python -B -m pytest tests/domain/test_formal_invariants_z3.py`。基準は [形式検証運用方針](formal-verification.md)。 |
+| 重要不変条件の形式検証（Z3） | `pnpm -C backend exec python -B -m pytest tests/domain/test_formal_invariants_z3.py`。基準は [形式検証運用方針](references/formal-verification.md)。 |
 | React コンポーネントの操作と表示 | `pnpm test:frontend`。ブラウザ固有の動作や StyleX の実描画が対象なら `pnpm test:storybook` を使う。 |
 | ブラウザから API までの接続（E2E） | `pnpm test:e2e`。サンプル画面を確認する場合は `pnpm test:e2e health.spec.ts`、対象 spec を絞って反復する場合は `pnpm test:e2e health.spec.ts --workers=1 --repeat-each=3`。 |
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
@@ -21,9 +21,9 @@
 
 ## ブラウザから API までの確認（Playwright / Storybook）
 
-1. 設定、ポート、レポートの場所は [README](../../../../README.md) と [Playwright 設定](../../../../frontend/playwright.config.ts) を確認する。
+1. 設定、ポート、レポートの場所は [README](../README.md) と [Playwright 設定](../frontend/playwright.config.ts) を確認する。
 2. E2E は Playwright が必要なサーバー（Next.js と FastAPI）を起動する。ローカルの 3000 / 8000 番ポートに起動済みのサーバーがある場合は、対象ワークツリーのものか確認する。別のインスタンスなら再利用を避ける。
-3. [サンプル画面の E2E](../../../../frontend/e2e/health.spec.ts) には、`/` を開き「状態を更新」を押したときに `/api/health` の成功応答と `ok (template-backend)` を確認する実バックエンド疎通と、`page.route` で失敗・不正応答を作るブラウザ統合テストがある。障害と復帰を模擬するケースは、実 API の結合確認と区別して報告し、新しいケースの位置や命名を決める際も実際に通した境界で説明する。
+3. [サンプル画面の E2E](../frontend/e2e/health.spec.ts) には、`/` を開き「状態を更新」を押したときに `/api/health` の成功応答と `ok (template-backend)` を確認する実バックエンド疎通と、`page.route` で失敗・不正応答を作るブラウザ統合テストがある。障害と復帰を模擬するケースは、実 API の結合確認と区別して報告し、新しいケースの位置や命名を決める際も実際に通した境界で説明する。
 4. 別の画面を手動で確認する場合は `pnpm dev` で立ち上げ、変更した実際の利用者経路を操作する。ブラウザで発生する症状は画面で再現し、通信の結果と画面の表示を確かめる。保存を伴う変更では保存結果も確認する。手動で立ち上げたサーバーは、自分のセッションで起動したものを終了する。
 
 ## 検証時の既知の注意点
@@ -38,7 +38,7 @@
 
 ## 検査器の失敗時に確認する箇所
 
-[scripts カタログ](scripts-catalog.md)に各ファイルの入口と呼び出し元を記載している。
+[scripts カタログ](references/scripts-catalog.md)に各ファイルの入口と呼び出し元を記載している。
 
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |

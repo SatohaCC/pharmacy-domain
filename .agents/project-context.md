@@ -6,10 +6,10 @@
 
 GitHub Issue を新規起票する直前に、目的に合うテンプレートを開いて必須項目と既定ラベルを確認し、起票後は GitHub 上の本文とラベルを確認する。
 
-- **バグ報告**: [bug_report.yml](../../../../.github/ISSUE_TEMPLATE/bug_report.yml) — 概要・反例を必須とし、違反している既存の約束（ユースケース／AC／INV）、再現手順、影響範囲・緊急度、回帰 AC（反例＋同種の脇の入口）を記録する。
-- **機能追加・改善要望**: [feature_request.yml](../../../../.github/ISSUE_TEMPLATE/feature_request.yml) — Business（背景・業務課題、実現したいこと、対象範囲・業務制約）→ 技術（技術メモ・実現方法の案・技術的制約）→ 受け入れ（受入条件、根拠・参照先、未決事項）の順で分離して記録する（要望段階として維持）。
-- **作業タスク（ユースケース・実装単位）**: [work_item.yml](../../../../.github/ISSUE_TEMPLATE/work_item.yml) — アクターと目的を必須とし、ユースケース（前提条件・基本の流れ・例外/禁止）、受入条件（AC）、INV 発動判定（INV-E1〜E6・T1/A1/C1/S1/D1/X1 の正本定義）、未決事項、範囲外、技術方針・参照先を記録する。調査型・親 Issue 型も当面流用する。
-- **保全タスク（振る舞い不変）**: [maintenance.yml](../../../../.github/ISSUE_TEMPLATE/maintenance.yml) — 目的を必須とし、変えるもの／変えないもの、保全条件・AC、INV-T1 免除理由を記録する。
+- **バグ報告**: [bug_report.yml](../.github/ISSUE_TEMPLATE/bug_report.yml) — 概要・反例を必須とし、違反している既存の約束（ユースケース／AC／INV）、再現手順、影響範囲・緊急度、回帰 AC（反例＋同種の脇の入口）を記録する。
+- **機能追加・改善要望**: [feature_request.yml](../.github/ISSUE_TEMPLATE/feature_request.yml) — Business（背景・業務課題、実現したいこと、対象範囲・業務制約）→ 技術（技術メモ・実現方法の案・技術的制約）→ 受け入れ（受入条件、根拠・参照先、未決事項）の順で分離して記録する（要望段階として維持）。
+- **作業タスク（ユースケース・実装単位）**: [work_item.yml](../.github/ISSUE_TEMPLATE/work_item.yml) — アクターと目的を必須とし、ユースケース（前提条件・基本の流れ・例外/禁止）、受入条件（AC）、INV 発動判定（INV-E1〜E6・T1/A1/C1/S1/D1/X1 の正本定義）、未決事項、範囲外、技術方針・参照先を記録する。調査型・親 Issue 型も当面流用する。
+- **保全タスク（振る舞い不変）**: [maintenance.yml](../.github/ISSUE_TEMPLATE/maintenance.yml) — 目的を必須とし、変えるもの／変えないもの、保全条件・AC、INV-T1 免除理由を記録する。
 - 既存 Issue をテンプレート刷新や分割で書き換える場合は、元の受入条件・テストケース案を削減・省略せず、すべての項目がいずれかの Issue へ引き継がれていることを対応表で確認する。
 
 ### ラベル運用
@@ -24,7 +24,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 
 ### 実装対象 Issue の選定
 
-- [難易度ラベルの判定と付与](../../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
+- [難易度ラベルの判定と付与](../.agent-kit/skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
 - サブ Issue の起票後は親子関係と依存関係を確認する。依存する先行作業が完了し、着手承認を得た Issue を実装対象にする。
 
 ## 2. コードレビュー時に渡すプロジェクト固有情報
@@ -32,7 +32,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 `code-review` Skill を実行する際は、汎用観点に加えて以下のプロジェクト固有コンテキストを渡す。
 
 - **機械検出済みの静的検査（`pnpm check`）**: Biome / Ruff / mypy / `import-linter` / `check:deps` / `check:paths` / `check:frontend-boundaries` / `check:api-types` で機械検出できる項目は繰り返さず、静的ツールが拾えない観点に集中する。
-- **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](../SKILL.md#変更領域別の-skill-選択表オンデマンド読込) に従い、差分に該当する Skill と規約をレビューの入力に追加する。
+- **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](../.agent-kit/skills/dev-workflow/SKILL.md#変更領域別の-skill-選択表オンデマンド読込) に従い、差分に該当する Skill と規約をレビューの入力に追加する。
 
 ## 3. PR 提出・Stacked PR・CI 確認の手順
 
@@ -70,3 +70,26 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - 独立レビューでは、記録のないテストの削除、skip 化、期待値の緩和を Blocking とする。
 - 試行 PR #613・#619 はクローズ済み。専用ワークフローを撤去する。専用 GitHub App のインストールはこのリポジトリの変更では解除しない。
 - GitHub Actions の `red-freeze-status` 環境は残す。確認時点では当該環境にシークレット・変数はなく、リポジトリ変数にも `RED_FREEZE_` で始まる設定はなかった。
+
+## 領域別の作業指示
+
+- Backend は [Backend 設計ルール](rules/backend-architecture.md) を適用する。
+- 認可・テナント境界・機密データ・不変条件は [セキュアバイデザイン](rules/security-by-design.md) を適用する。
+- Frontend は [共有 UI と入力欄](rules/frontend-shared-ui.md)、[App Router](rules/frontend-app-router.md)、[UI SDK・StyleX・文体](rules/frontend.md) の該当箇所を読む。
+- 文書の正本・索引・検査コマンドは [ドキュメント保守](references/docs-maintenance.md) を参照する。
+- [検証手順](verification.md)、[AST コードモッド](references/codemods.md)、[形式検証](references/formal-verification.md) の該当する手順を適用する。
+- コメントと docstring（抑制理由を含む）は日本語で記述する。
+- 独立レビュー前の振り返りは [PR テンプレート](../.github/PULL_REQUEST_TEMPLATE.md) の形式で記録する。
+
+## スタック PR のプロジェクト固有方針
+
+以下を gh-stack の一般手順より優先する。
+
+- **No force-push synchronization.** When an already-published lower layer changes, merge the
+  predecessor branch into each successor branch instead of rebasing descendants and pushing
+  rewritten history (the force-with-lease behavior of `gh stack push` / `sync` / `rebase`).
+  Avoid force-pushing published stack branches.
+- **Sequential merges only.** Merge one PR at a time with merge commits. After a lower PR
+  merges, retarget the next PR's base to `main`, or verify GitHub has retargeted it, then confirm CI success, mergeability, and the
+  `Closes #…` linkage before merging it. Do not use all-at-once stack merges or squash methods
+  for this repository's stacks.

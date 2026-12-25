@@ -1,6 +1,6 @@
 # Frontend の作業ルール
 
-フロントエンドの設計・実装・レビューでは [frontend-development Skill](../.agents/skills/frontend-development/SKILL.md) を使う。
+フロントエンドの設計・実装・レビューでは [frontend-development Skill](../.agents/skills/frontend-development/SKILL.md) を使い、[プロジェクト固有手順](../.agents/project-context.md#領域別の作業指示) と [検証手順](../.agents/verification.md) を適用する。
 
 <!-- BEGIN:nextjs-agent-rules -->
 
