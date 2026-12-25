@@ -1,0 +1,19 @@
+{
+  "sourceDir": ".agent-kit/skills",
+  "projectContextPath": ".agents/project-context.md",
+  "targets": [
+    ".agents/skills",
+    ".claude/skills"
+  ],
+  "skills": [
+    "dev-workflow",
+    "issue-refinement",
+    "test-design",
+    "tdd-green-impl",
+    "code-review",
+    "git-commit"
+  ],
+  "guard": {
+    "allowCommitTrailer": false
+  }
+}

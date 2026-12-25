@@ -250,3 +250,24 @@ test("extractDiagnosticSnippet は Ruff 接頭辞の誤マッチで TAP ヘッ�
   );
   assert.equal(ruffSnippet, "F401 [*] `os` imported but unused | TID251 Banned import");
 });
+
+test("pre-commitプランは削除のみの変更で内容ステップを計画しない", () => {
+  assert.deepEqual(stepIds(planPreCommitSteps([], [".agent-kit/old.txt"])), [
+    "agent-kit-readonly",
+    "local-paths",
+  ]);
+  assert.deepEqual(stepIds(planPreCommitSteps([], ["backend/tests/test_old.py"])), ["local-paths"]);
+  assert.equal(
+    stepIds(planPreCommitSteps(["backend/tests/test_new.py"])).includes("weak-assertions"),
+    true,
+  );
+});
+
+test("pre-commitプランは.agent-kit変更時のみ編集禁止ガードを先頭に含む", () => {
+  assert.equal(
+    stepIds(planPreCommitSteps([".agent-kit/scripts/check-agent-kit-readonly.mts"])).at(0),
+    "agent-kit-readonly",
+  );
+  assert.equal(stepIds(planPreCommitSteps(["README.md"])).includes("agent-kit-readonly"), false);
+  assert.equal(stepIds(planPreCommitSteps([])).includes("agent-kit-readonly"), false);
+});
