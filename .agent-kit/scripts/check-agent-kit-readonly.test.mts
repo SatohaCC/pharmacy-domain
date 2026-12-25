@@ -126,6 +126,18 @@ test("ステージ済みの.agent-kit削除を拒否する（TC-01・Green追記
   });
 });
 
+test("ステージ済みの.agent-kit外への改名を拒否する（レビュー指摘対応）", () => {
+  withRepo(({ root, git }) => {
+    mkdirSync(path.join(root, ".agent-kit"), { recursive: true });
+    writeFileSync(path.join(root, ".agent-kit", "note.txt"), "内容\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "chore: 準備コミット");
+    git("mv", ".agent-kit/note.txt", "note.txt");
+
+    assert.equal(main(["--staged"], root), 1);
+  });
+});
+
 test("subtree と無関係の squash メッセージでは拒否する（TC-01）", () => {
   withRepo(({ root, git }) => {
     mkdirSync(path.join(root, ".agent-kit"), { recursive: true });
@@ -307,6 +319,20 @@ test("差分なしは通過する（TC-02）", () => {
     repo.git("commit", "--quiet", "-m", "chore: 作業ブランチの更新");
 
     assert.equal(main(["--base", "main"], repo.root), 0);
+  });
+});
+
+test("改名で持ち出したコミットを検査対象にする（レビュー指摘対応）", () => {
+  withRepo((repo) => {
+    mkdirSync(path.join(repo.root, ".agent-kit"), { recursive: true });
+    writeFileSync(path.join(repo.root, ".agent-kit", "note.txt"), "内容\n");
+    repo.git("add", ".");
+    repo.git("commit", "--quiet", "-m", "chore: 準備コミット");
+    repo.git("switch", "--quiet", "-c", "work");
+    repo.git("mv", ".agent-kit/note.txt", "note.txt");
+    repo.git("commit", "--quiet", "-m", "chore: 汎用層ファイルを移動");
+
+    assert.equal(main(["--base", "main"], repo.root), 1);
   });
 });
 

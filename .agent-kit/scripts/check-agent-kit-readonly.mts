@@ -168,7 +168,15 @@ export function checkStagedGuard(
     return failResult([], [error instanceof Error ? error.message : String(error)]);
   }
 
-  const staged = runGit(root, ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACDMRT"]);
+  // 改名検出を無効化し、改名前の保護対象パスも列挙する（改名による持ち出しの素通り防止）。
+  const staged = runGit(root, [
+    "diff",
+    "--cached",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    "--diff-filter=ACDMRT",
+  ]);
   if (staged.status !== 0) {
     return failResult([], [`ステージ済み差分を取得できませんでした: ${staged.stderr.trim()}`]);
   }
@@ -201,7 +209,16 @@ export function checkBaseGuard(
     return failResult([], ["ベースリビジョンが空です。"]);
   }
 
-  const diff = runGit(root, ["diff", "--name-only", "-z", `${base}...HEAD`, "--", `${AGENT_KIT_DIR}/`]);
+  // 改名検出を無効化し、改名前後の両パスで列挙を確定させる（実測上は両側マッチで検出できるため堅牢化）。
+  const diff = runGit(root, [
+    "diff",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    `${base}...HEAD`,
+    "--",
+    `${AGENT_KIT_DIR}/`,
+  ]);
   if (diff.status !== 0) {
     return failResult([], [`ベース差分を取得できませんでした (${base}): ${diff.stderr.trim()}`]);
   }
@@ -212,6 +229,7 @@ export function checkBaseGuard(
   const log = runGit(root, [
     "log",
     "--no-merges",
+    "--no-renames",
     "--format=%H",
     `${base}..HEAD`,
     "--",

@@ -47,10 +47,19 @@ function normalizePaths(lines: readonly string[]): string[] {
   return lines.map((line) => line.trim()).filter(Boolean).map((line) => line.replaceAll("\\", "/"));
 }
 
-function getStagedFiles(diffFilter = "ACMR"): string[] | null {
+function getStagedFiles(diffFilter = "ACMR", noRenames = false): string[] | null {
   const result = spawnSync(
     "git",
-    ["-C", root, "diff", "--cached", "--name-only", "-z", `--diff-filter=${diffFilter}`],
+    [
+      "-C",
+      root,
+      "diff",
+      "--cached",
+      "--name-only",
+      "-z",
+      ...(noRenames ? ["--no-renames"] : []),
+      `--diff-filter=${diffFilter}`,
+    ],
     { encoding: "utf8" },
   );
   if (result.status !== 0) {
@@ -387,8 +396,9 @@ function executePreCommit(): boolean {
   const stagedFiles = getStagedFiles();
   // ガード判定専用に削除・種別変更も含めて取得する。内容ステップの計画・実行は
   // stagedFiles（ACMR）のままにし、空実行による誤遮断を防ぐ。ガードは実行時に
-  // インデックスを再読込するため、実行時点のステージ内容で判定する。
-  const guardFiles = getStagedFiles("ACDMRT");
+  // インデックスを再読込するため、実行時点のステージ内容で判定する。改名検出は
+  // 無効化し、改名前の保護対象パスも計画に含める（改名による持ち出し防止）。
+  const guardFiles = getStagedFiles("ACDMRT", true);
   if (!stagedFiles || !guardFiles) {
     console.error("ステージ済みファイル一覧を取得できませんでした。");
     return false;
