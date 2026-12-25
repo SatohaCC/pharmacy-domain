@@ -127,16 +127,44 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
       assert.equal(symWs.status, 1);
       assert.ok(symWs.stderr.length > 0);
 
-      writeJson(root, ".agents/config/sym-biome.json", {
+      writeJson(root, ".agents/config/sym-biome-cfg.json", {
         workspaces: ["."],
-        biomeChecks: [{ configPath: "ext-ws/biome.json", packageDir: "ext-ws" }],
+        biomeChecks: [{ configPath: "ext-ws/biome.json", packageDir: "." }],
       });
-      const symBiome = runCli(["--root", root, "--config", ".agents/config/sym-biome.json"]);
-      assert.equal(symBiome.status, 1);
-      assert.ok(symBiome.stderr.length > 0);
+      const symBiomeCfg = runCli(["--root", root, "--config", ".agents/config/sym-biome-cfg.json"]);
+      assert.equal(symBiomeCfg.status, 1);
+      assert.ok(symBiomeCfg.stderr.length > 0);
+
+      writeJson(root, ".agents/config/sym-biome-pkg.json", {
+        workspaces: ["."],
+        biomeChecks: [{ configPath: "biome.json", packageDir: "ext-ws" }],
+      });
+      const symBiomePkg = runCli(["--root", root, "--config", ".agents/config/sym-biome-pkg.json"]);
+      assert.equal(symBiomePkg.status, 1);
+      assert.ok(symBiomePkg.stderr.length > 0);
     } finally {
       assert.equal(path.dirname(outsideDir), os.tmpdir());
       rmSync(outsideDir, { recursive: true, force: true });
+    }
+
+    // AC-03: ディレクトリ指定・バックスラッシュ・絶対パス・途中 ".."・非オブジェクト JSON を拒否する
+    mkdirSync(path.join(root, ".agents/config/dir-cfg"), { recursive: true });
+    const dirCfg = runCli(["--root", root, "--config", ".agents/config/dir-cfg"]);
+    assert.equal(dirCfg.status, 1);
+    assert.ok(dirCfg.stderr.length > 0);
+
+    for (const [idx, badConfig] of [
+      { workspaces: ["packages\\app"] },
+      { workspaces: ["/abs/path"] },
+      { workspaces: ["foo/../bar"] },
+      [],
+      null,
+    ].entries()) {
+      const rel = `.agents/config/invalid-${idx}.json`;
+      writeJson(root, rel, badConfig);
+      const res = runCli(["--root", root, "--config", rel]);
+      assert.equal(res.status, 1, rel);
+      assert.ok(res.stderr.length > 0, rel);
     }
   });
 });

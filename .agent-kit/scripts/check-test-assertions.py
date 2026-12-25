@@ -438,7 +438,7 @@ class _AssertScanner(ast.NodeVisitor):
                     kind="audit-count-gte",
                     message=(
                         "監査件数の弱い下限・非ゼロ断定"
-                        "（`>=` / `>` / `!= 0` / 真偽値）を検出しました（INV-E6）。"
+                        "（`>=` / `>` / `!= 0` / 真偽値）を検出しました。"
                         "厳密件数（`==`）と監査内容（種別・対象・根拠等）を検証してください"
                         "（やむを得ない場合は `# allow-weak-audit-count: <理由>` を明記）。"
                     ),
@@ -476,7 +476,7 @@ def scan_python_test_assertions(rel_posix: str, source: str) -> list[AssertionPr
                     message=(
                         f"関数 `{scope_label}` 内で同一コレクション `{iterable}` に対し "
                         f"`assert any(...)` が {total} 回使用されています"
-                        f"（{occurrence_index} 回目 / INV-T1）。"
+                        f"（{occurrence_index} 回目）。"
                         "条件が別行に逆転しても通る恐れがあるため行単位で特定して検証してください"
                         "（正当な場合は `# allow-multi-any: <理由>` を明記）。"
                     ),

@@ -125,6 +125,9 @@ function validateRelativePath(value: unknown, fieldName: string): string {
   ) {
     throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
   }
+  if (value.split("/").includes("..")) {
+    throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
+  }
   const normalized = path.posix.normalize(value).replace(/\/+$/, "");
   if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
     throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
@@ -206,6 +209,9 @@ export function loadBoundariesConfig(root: string, configPath?: string): Boundar
     record.internalSubdir === undefined
       ? DEFAULT_INTERNAL_SUBDIR
       : validateRelativePath(record.internalSubdir, "internalSubdir");
+  if (internalSubdir.includes("/")) {
+    throw new Error(`internalSubdir は単一ディレクトリ名で指定してください: ${internalSubdir}`);
+  }
 
   if (!Array.isArray(record.rules)) {
     throw new Error("rules は配列で指定してください。");
@@ -544,7 +550,15 @@ export function main(argv: readonly string[], defaultRoot?: string): number {
     console.error(`エラー: sourceRoot が見つかりません: ${config.sourceRoot}`);
     return 1;
   }
+  if (!lstatSync(sourceRoot).isDirectory()) {
+    console.error(`エラー: sourceRoot がディレクトリではありません: ${config.sourceRoot}`);
+    return 1;
+  }
   const resolveFromPath = path.join(rootReal, config.resolveFrom);
+  if (!existsSync(resolveFromPath) || !lstatSync(resolveFromPath).isFile()) {
+    console.error(`エラー: resolveFrom が通常ファイルとして存在しません: ${config.resolveFrom}`);
+    return 1;
+  }
   const allFiles = readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath, entry.name))

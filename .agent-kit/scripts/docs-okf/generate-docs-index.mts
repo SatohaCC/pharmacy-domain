@@ -3,8 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
   findStaleIndexes,
   generateDocsIndex,
-  resolveConfigArg,
-  resolveRootArg,
+  parseOkfCliArgs,
 } from "./docs-okf.mts";
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -12,15 +11,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const fallbackRoot = path.resolve(import.meta.dirname, "../../..");
   let root: string;
   let configPath: string;
+  let flags: Set<string>;
   try {
-    root = resolveRootArg(args, fallbackRoot);
-    configPath = resolveConfigArg(args);
+    ({ root, configPath, flags } = parseOkfCliArgs(args, {
+      fallbackRoot,
+      allowedFlags: ["--check"],
+    }));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
     throw error;
   }
-  if (args.includes("--check")) {
+  if (flags.has("--check")) {
     const problems = findStaleIndexes(root, undefined, configPath);
     if (problems.length > 0) {
       for (const problem of problems) {

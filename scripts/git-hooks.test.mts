@@ -591,3 +591,69 @@ test("pre-commitは.agent-kit外への改名のみステージ時もガードで
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("pre-commitは.agent-kitの種別変更 (T) のみステージ時もガードで遮断する", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-typechange-test-"));
+  const sourceRoot = path.resolve(import.meta.dirname, "..");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "--local", "core.hooksPath", ".git/hooks");
+    git("config", "--local", "commit.gpgsign", "false");
+    mkdirSync(path.join(root, "scripts"));
+    mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
+    mkdirSync(path.join(root, ".agents", "config"), { recursive: true });
+    for (const name of ["run-git-hook.mts", "check-layers.mts"])
+      cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const name of ["check-local-paths.mts", "check-agent-kit-readonly.mts"])
+      cpSync(
+        path.join(sourceRoot, ".agent-kit", "scripts", name),
+        path.join(root, ".agent-kit", "scripts", name),
+      );
+    cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
+    writeFileSync(path.join(root, ".agents", "config", "agent-kit.json"), "{}\n");
+    installGitHooks(root);
+
+    const gitArgs = ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    writeFileSync(path.join(root, ".agent-kit", "old.txt"), "旧内容\n");
+    git("add", ".");
+    const prev = process.env.ALLOW_AGENT_KIT_EDIT;
+    try {
+      process.env.ALLOW_AGENT_KIT_EDIT = "1";
+      const setup = spawnSync("git", [...gitArgs, "commit", "-m", "chore: 準備コミット"], {
+        encoding: "utf8",
+      });
+      delete process.env.ALLOW_AGENT_KIT_EDIT;
+      assert.equal(setup.status, 0, setup.stderr);
+
+      // OS の symlink 権限に依存せず Git インデックス上で種別変更 (T) を作成する
+      const sha = execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
+        input: "target.txt",
+        encoding: "utf8",
+      }).trim();
+      git("update-index", "--cacheinfo", `120000,${sha},.agent-kit/old.txt`);
+      assert.match(git("diff", "--cached", "--name-status"), /^T\t\.agent-kit\/old\.txt$/m);
+
+      const blocked = spawnSync("git", [...gitArgs, "commit", "-m", "chore: 汎用層ファイルの種別変更"], {
+        encoding: "utf8",
+      });
+      assert.notEqual(blocked.status, 0);
+      assert.match(blocked.stderr, /agent-kit編集禁止ガード: 失敗/);
+
+      process.env.ALLOW_AGENT_KIT_EDIT = "1";
+      const allowed = spawnSync("git", [...gitArgs, "commit", "-m", "chore: 汎用層ファイルの種別変更"], {
+        encoding: "utf8",
+      });
+      assert.equal(allowed.status, 0, allowed.stderr);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.ALLOW_AGENT_KIT_EDIT;
+      } else {
+        process.env.ALLOW_AGENT_KIT_EDIT = prev;
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

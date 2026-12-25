@@ -138,6 +138,31 @@ test("ステージ済みの.agent-kit外への改名を拒否する（レビュ�
   });
 });
 
+test("ステージ済みの.agent-kit種別変更 (T) を拒否し、明示許可で通す（PR #684 Non-blocking対応）", () => {
+  withRepo(({ root, git }) => {
+    mkdirSync(path.join(root, ".agent-kit"), { recursive: true });
+    writeFileSync(path.join(root, ".agent-kit", "old.txt"), "内容\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "chore: 準備コミット");
+
+    // OS の symlink 権限に依存せず Git インデックス上で通常ファイル (100644) -> symlink (120000) の種別変更を作る
+    const sha = execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
+      input: "target.txt",
+      encoding: "utf8",
+    }).trim();
+    git("update-index", "--cacheinfo", `120000,${sha},.agent-kit/old.txt`);
+    assert.match(git("diff", "--cached", "--name-status"), /^T\t\.agent-kit\/old\.txt$/m);
+
+    assert.equal(main(["--staged"], root), 1);
+    process.env.ALLOW_AGENT_KIT_EDIT = "1";
+    try {
+      assert.equal(main(["--staged"], root), 0);
+    } finally {
+      delete process.env.ALLOW_AGENT_KIT_EDIT;
+    }
+  });
+});
+
 test("subtree と無関係の squash メッセージでは拒否する（TC-01）", () => {
   withRepo(({ root, git }) => {
     mkdirSync(path.join(root, ".agent-kit"), { recursive: true });

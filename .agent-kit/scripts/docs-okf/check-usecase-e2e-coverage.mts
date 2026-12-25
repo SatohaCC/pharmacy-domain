@@ -5,8 +5,7 @@ import {
   findUseCaseDocs,
   loadOkfConfig,
   parseFrontmatter,
-  resolveConfigArg,
-  resolveRootArg,
+  parseOkfCliArgs,
   type OkfConfig,
 } from "./docs-okf.mts";
 import { maskCode } from "../mask-code.mts";
@@ -67,9 +66,14 @@ function findSkippedRangeEnd(masked: string, start: number): number {
 }
 
 function buildRefPattern(bundleDir = "docs"): RegExp {
-  const normalized = bundleDir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "") || "docs";
+  const raw = path.posix.normalize(bundleDir.trim().replaceAll("\\", "/")).replace(/^\/+|\/+$/g, "");
+  const normalized = raw === "" || raw === "." ? "docs" : raw;
   const prefix = escapeRegExp(normalized);
-  return new RegExp(`(?<![\\w./-])\`?(${prefix}\\/[^\\s\`]*\\.md)\`?`, "g");
+  // バッククォート有無で後読みを分け、URL のクエリ・フラグメント・`/` 直後のバッククォート誤認を防ぐ。
+  return new RegExp(
+    `(?:(?<![\\w./\\\\=#-])\`(${prefix}\\/[^\\s\`]*\\.md)\`|(?<![\\w./\\\\=#\`-])(${prefix}\\/[^\\s\`]*\\.md))`,
+    "g",
+  );
 }
 
 function extractRefs(commentBody: string, bundleDir = "docs"): string[] {
@@ -80,7 +84,8 @@ function extractRefs(commentBody: string, bundleDir = "docs"): string[] {
   const refs: string[] = [];
   for (const line of lines.slice(markerIndex)) {
     for (const match of line.matchAll(refPattern)) {
-      if (match[1]) refs.push(match[1]);
+      const ref = match[1] ?? match[2];
+      if (ref) refs.push(ref);
     }
   }
   return refs;
@@ -252,8 +257,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let root: string;
   let configPath: string;
   try {
-    root = resolveRootArg(args, fallbackRoot);
-    configPath = resolveConfigArg(args);
+    ({ root, configPath } = parseOkfCliArgs(args, { fallbackRoot, allowedFlags: [] }));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

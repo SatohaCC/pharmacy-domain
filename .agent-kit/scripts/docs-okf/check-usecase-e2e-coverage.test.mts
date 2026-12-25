@@ -298,3 +298,43 @@ test("docs/ 以外の bundleDir でも通常・バッククォート付き参照
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("メタ文字入り・正規化前 bundleDir と URL 変種・バックスラッシュを正しく判定する", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "usecase-e2e-regex-edge-"));
+  try {
+    const docMeta = "docs.v2/a+b/use-cases/case.md";
+    const docMissing = "docs.v2/a+b/use-cases/missing.md";
+    writeFixture(
+      root,
+      ".agents/config/okf.config.json",
+      JSON.stringify({
+        bundleDir: "./docs.v2/a+b/",
+        rootIndexPath: "docs.v2/a+b/index.md",
+        targetDocs: [docMeta, docMissing],
+        e2eDir: "tests/e2e",
+        e2eExcludedSpecs: [],
+      }),
+    );
+    writeFixture(root, docMeta, useCaseDoc("stable"));
+    writeFixture(root, docMissing, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "tests/e2e/edge.spec.ts",
+      [
+        "/**",
+        ` * 対応ユースケース:${docMeta}`,
+        " * - https://example.com?ref=docs.v2/a+b/use-cases/fake-q.md",
+        " * - https://example.com#docs.v2/a+b/use-cases/fake-h.md",
+        " * - https://example.com/`docs.v2/a+b/use-cases/fake-b.md`",
+        " * - " + "C" + ":\\repo\\docs.v2/a+b/use-cases/fake-w.md",
+        " */",
+        `test("メタ文字境界検証", async () => {});`,
+        "",
+      ].join("\n"),
+    );
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.deepEqual(errors, [`安定版ユースケースに対応するE2Eがありません: ${docMissing}`]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

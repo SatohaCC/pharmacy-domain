@@ -44,6 +44,9 @@ function validateRelativePath(
   ) {
     throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
   }
+  if (value.split("/").includes("..")) {
+    throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
+  }
   const normalized = path.posix.normalize(value).replace(/\/+$/, "");
   if (normalized === ".") {
     if (allowDot) return ".";

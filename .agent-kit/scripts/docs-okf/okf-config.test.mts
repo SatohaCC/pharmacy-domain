@@ -496,3 +496,122 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
     );
   });
 });
+
+test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証・referenceScanDir・node_modules 除外・例外整形を確認する", () => {
+  withTempRepo((root) => {
+    execFileSync("git", ["-C", root, "init", "--quiet"]);
+    const scripts = [
+      "check-docs-okf.mts",
+      "generate-docs-index.mts",
+      "check-reference-manifest.mts",
+      "check-usecase-e2e-coverage.mts",
+      "generate-usecase-catalog.mts",
+      "generate-okf-migration-progress.mts",
+    ];
+    for (const script of scripts) {
+      for (const badArgs of [
+        ["--confg", "x"],
+        ["--root"],
+        ["--root="],
+        ["--config"],
+        ["--config="],
+        ["extra"],
+        ["--config", "--check"],
+      ]) {
+        const res = runScript(script, badArgs);
+        assert.equal(res.status, 1, `${script} ${badArgs.join(" ")}`);
+        assert.ok(res.stderr.length > 0, `${script} ${badArgs.join(" ")}`);
+      }
+    }
+
+    // ディレクトリ --config、非オブジェクト JSON、途中 ".."、不正 defaultRootFrontmatter / usecaseCatalogIntro を拒否
+    mkdirSync(path.join(root, ".agents/config/dir-cfg"), { recursive: true });
+    const dirRes = runScript("check-docs-okf.mts", ["--root", root, "--config", ".agents/config/dir-cfg"]);
+    assert.equal(dirRes.status, 1);
+    assert.ok(dirRes.stderr.length > 0);
+
+    const invalidConfigs: unknown[] = [
+      [],
+      { bundleDir: "foo/../bar", rootIndexPath: "docs/index.md", targetDocs: [] },
+      {
+        bundleDir: "docs/sample",
+        rootIndexPath: "docs/sample/index.md",
+        targetDocs: [],
+        defaultRootFrontmatter: { okfVersion: "" },
+      },
+      {
+        bundleDir: "docs/sample",
+        rootIndexPath: "docs/sample/index.md",
+        targetDocs: [],
+        usecaseCatalogIntro: "   ",
+      },
+    ];
+    for (const [idx, badCfg] of invalidConfigs.entries()) {
+      const rel = `.agents/config/strict-${idx}.json`;
+      writeText(root, rel, JSON.stringify(badCfg));
+      const res = runScript("check-docs-okf.mts", ["--root", root, "--config", rel]);
+      assert.equal(res.status, 1, rel);
+      assert.ok(res.stderr.length > 0, rel);
+    }
+
+    // referenceScanDir 分離（other/ は走査外）と配下の .git / node_modules 除外をそれぞれ独立に検証する
+    writeText(root, "packages/app/docs/ref/manifest.yaml", "sources: []\n");
+    writeText(root, "packages/app/other/README.md", "[bad](reference:nonexistent)\n");
+    writeText(root, "packages/app/docs/node_modules/pkg/README.md", "[bad](reference:nonexistent)\n");
+    writeText(root, "packages/app/docs/.git/README.md", "[bad](reference:nonexistent)\n");
+    writeText(root, "packages/app/docs/ok.md", "# 問題なし\n");
+    writeText(
+      root,
+      ".agents/config/scan-dir.json",
+      JSON.stringify({
+        bundleDir: "packages/app/docs",
+        rootIndexPath: "packages/app/docs/index.md",
+        targetDocs: [],
+        referenceManifestPath: "packages/app/docs/ref/manifest.yaml",
+        referenceDir: "packages/app/docs/ref",
+        referenceScanDir: "packages/app/docs",
+      }),
+    );
+    const scanOk = runScript("check-reference-manifest.mts", [
+      "--root",
+      root,
+      "--config",
+      ".agents/config/scan-dir.json",
+    ]);
+    assert.equal(scanOk.status, 0, scanOk.stderr);
+
+    // generate-okf-migration-progress.mts が e2eDir 配下の symlink をスタックトレースなしで拒否する
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "agent-kit-progress-outside-"));
+    try {
+      const linkType = process.platform === "win32" ? "junction" : "dir";
+      mkdirSync(path.join(root, "e2e-sym"), { recursive: true });
+      symlinkSync(outsideDir, path.join(root, "e2e-sym/ext"), linkType);
+      writeText(root, ".agents/config/targets-sym.json", JSON.stringify({ areas: [] }));
+      writeText(
+        root,
+        ".agents/config/progress-sym.json",
+        JSON.stringify({
+          bundleDir: "docs/sample",
+          rootIndexPath: "docs/sample/index.md",
+          targetDocs: [],
+          e2eDir: "e2e-sym",
+          migrationTargetsPath: ".agents/config/targets-sym.json",
+          migrationProgressPath: "docs/progress.md",
+        }),
+      );
+      const progressRes = runScript("generate-okf-migration-progress.mts", [
+        "--root",
+        root,
+        "--config",
+        ".agents/config/progress-sym.json",
+        "--write",
+      ]);
+      assert.equal(progressRes.status, 1);
+      assert.match(progressRes.stderr, /シンボリックリンク/);
+      assert.doesNotMatch(progressRes.stderr, /\n\s+at /);
+    } finally {
+      assert.equal(path.dirname(outsideDir), os.tmpdir());
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});

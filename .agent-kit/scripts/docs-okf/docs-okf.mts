@@ -37,6 +37,7 @@ export interface OkfConfig {
   };
   referenceManifestPath: string;
   referenceDir: string;
+  referenceScanDir?: string;
   e2eDir: string;
   e2eExcludedSpecs: readonly string[];
   usecaseCatalogPath: string;
@@ -81,6 +82,9 @@ export function validateOkfRelativePath(value: unknown, fieldName: string): stri
     DRIVE_LETTER_RE.test(value)
   ) {
     throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
+  }
+  if (value.split("/").includes("..")) {
+    throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
   }
   const normalized = path.posix.normalize(value).replace(/\/+$/, "");
   if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
@@ -241,19 +245,22 @@ export function loadOkfConfig(
     if (!isRecord(raw.defaultRootFrontmatter)) {
       throw new Error("OKF 設定の defaultRootFrontmatter はオブジェクトである必要があります。");
     }
+    const readNonEmptyString = (obj: Record<string, unknown>, key: string, fallback: string): string => {
+      const val = obj[key];
+      if (val === undefined) return fallback;
+      if (typeof val !== "string" || val.trim() === "") {
+        throw new Error(`OKF 設定の defaultRootFrontmatter.${key} は空でない文字列である必要があります。`);
+      }
+      return val;
+    };
     defaultRootFrontmatter = {
-      okfVersion:
-        typeof raw.defaultRootFrontmatter.okfVersion === "string"
-          ? raw.defaultRootFrontmatter.okfVersion
-          : "0.3",
-      title:
-        typeof raw.defaultRootFrontmatter.title === "string"
-          ? raw.defaultRootFrontmatter.title
-          : "文書索引",
-      description:
-        typeof raw.defaultRootFrontmatter.description === "string"
-          ? raw.defaultRootFrontmatter.description
-          : "移行対象文書の索引を示す。",
+      okfVersion: readNonEmptyString(raw.defaultRootFrontmatter, "okfVersion", "0.3"),
+      title: readNonEmptyString(raw.defaultRootFrontmatter, "title", "文書索引"),
+      description: readNonEmptyString(
+        raw.defaultRootFrontmatter,
+        "description",
+        "移行対象文書の索引を示す。",
+      ),
     };
   }
 
@@ -265,6 +272,10 @@ export function loadOkfConfig(
     raw.referenceDir === undefined
       ? path.posix.dirname(referenceManifestPath)
       : validateOkfRelativePath(raw.referenceDir, "referenceDir");
+  const referenceScanDir =
+    raw.referenceScanDir === undefined || raw.referenceScanDir === null
+      ? undefined
+      : validateOkfRelativePath(raw.referenceScanDir, "referenceScanDir");
   const e2eDir =
     raw.e2eDir === undefined ? "e2e" : validateOkfRelativePath(raw.e2eDir, "e2eDir");
   const e2eExcludedSpecs = readStringArrayField(raw, "e2eExcludedSpecs", false);
@@ -272,10 +283,13 @@ export function loadOkfConfig(
     raw.usecaseCatalogPath === undefined
       ? "docs/usecase-catalog.md"
       : validateOkfRelativePath(raw.usecaseCatalogPath, "usecaseCatalogPath");
-  const usecaseCatalogIntro =
-    typeof raw.usecaseCatalogIntro === "string" && raw.usecaseCatalogIntro.trim() !== ""
-      ? raw.usecaseCatalogIntro
-      : `入力源は \`${e2eDir}/\` の対応ユースケース注記です。`;
+  let usecaseCatalogIntro = `入力源は \`${e2eDir}/\` の対応ユースケース注記です。`;
+  if (raw.usecaseCatalogIntro !== undefined) {
+    if (typeof raw.usecaseCatalogIntro !== "string" || raw.usecaseCatalogIntro.trim() === "") {
+      throw new Error("OKF 設定の usecaseCatalogIntro は空でない文字列である必要があります。");
+    }
+    usecaseCatalogIntro = raw.usecaseCatalogIntro;
+  }
   const migrationTargetsPath =
     raw.migrationTargetsPath === undefined
       ? ".agents/config/okf-migration-targets.json"
@@ -306,6 +320,9 @@ export function loadOkfConfig(
   }
   resolveInsideRoot(rootReal, referenceManifestPath);
   resolveInsideRoot(rootReal, referenceDir);
+  if (referenceScanDir !== undefined) {
+    resolveInsideRoot(rootReal, referenceScanDir);
+  }
   resolveInsideRoot(rootReal, e2eDir);
   resolveInsideRoot(rootReal, usecaseCatalogPath);
   resolveInsideRoot(rootReal, migrationTargetsPath);
@@ -327,6 +344,7 @@ export function loadOkfConfig(
     defaultRootFrontmatter,
     referenceManifestPath,
     referenceDir,
+    ...(referenceScanDir !== undefined ? { referenceScanDir } : {}),
     e2eDir,
     e2eExcludedSpecs,
     usecaseCatalogPath,
@@ -1503,16 +1521,20 @@ export function checkDocsOkf({
   ];
 }
 
-/** CLI の `--config <path>` / `--config=<path>` を解決する。値欠落時は例外を投げる。 */
+/** CLI の `--config <path>` / `--config=<path>` を解決する。値欠落・空値時は例外を投げる。 */
 export function resolveConfigArg(
   args: readonly string[],
   fallback: string = DEFAULT_OKF_CONFIG_PATH,
 ): string {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
+    if (arg === "--root") {
+      i += 1;
+      continue;
+    }
     if (arg === "--config") {
       const next = args[i + 1];
-      if (!next) {
+      if (!next || next.startsWith("-")) {
         throw new Error("--config の後に設定ファイルパスを指定してください。");
       }
       return next;
@@ -1528,7 +1550,7 @@ export function resolveConfigArg(
   return fallback;
 }
 
-/** CLI の `--root <path>` / `--root=<path>` を解決する。`--config` の値は無視する。 */
+/** CLI の `--root <path>` / `--root=<path>` を解決する。値欠落・空値時は例外を投げる。 */
 export function resolveRootArg(args: readonly string[], fallback: string): string {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -1536,11 +1558,77 @@ export function resolveRootArg(args: readonly string[], fallback: string): strin
       i += 1;
       continue;
     }
-    const next = args[i + 1];
-    if (arg === "--root" && next) return path.resolve(next);
-    if (arg !== undefined && arg.startsWith("--root=")) return path.resolve(arg.slice("--root=".length));
+    if (arg === "--root") {
+      const next = args[i + 1];
+      if (!next || next.startsWith("-")) {
+        throw new Error("--root の後にルートディレクトリを指定してください。");
+      }
+      return path.resolve(next);
+    }
+    if (arg !== undefined && arg.startsWith("--root=")) {
+      const value = arg.slice("--root=".length);
+      if (!value) {
+        throw new Error("--root= の後にルートディレクトリを指定してください。");
+      }
+      return path.resolve(value);
+    }
   }
   return fallback;
+}
+
+/** CLI の共通引数（`--root`・`--config`・許可フラグ）を厳格に解析する。 */
+export function parseOkfCliArgs(
+  args: readonly string[],
+  options: { fallbackRoot: string; allowedFlags?: readonly string[] },
+): { root: string; configPath: string; flags: Set<string> } {
+  const allowed = new Set(options.allowedFlags ?? []);
+  const flags = new Set<string>();
+  let root = options.fallbackRoot;
+  let configPath = DEFAULT_OKF_CONFIG_PATH;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) continue;
+    if (arg === "--root") {
+      const next = args[i + 1];
+      if (!next || next.startsWith("-")) {
+        throw new Error("--root の後にルートディレクトリを指定してください。");
+      }
+      root = path.resolve(next);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("--root=")) {
+      const value = arg.slice("--root=".length);
+      if (!value) {
+        throw new Error("--root= の後にルートディレクトリを指定してください。");
+      }
+      root = path.resolve(value);
+      continue;
+    }
+    if (arg === "--config") {
+      const next = args[i + 1];
+      if (!next || next.startsWith("-")) {
+        throw new Error("--config の後に設定ファイルパスを指定してください。");
+      }
+      configPath = next;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("--config=")) {
+      const value = arg.slice("--config=".length);
+      if (!value) {
+        throw new Error("--config= の後に設定ファイルパスを指定してください。");
+      }
+      configPath = value;
+      continue;
+    }
+    if (allowed.has(arg)) {
+      flags.add(arg);
+      continue;
+    }
+    throw new Error(`未対応の引数です: ${arg}`);
+  }
+  return { root, configPath, flags };
 }
 
 function validateRootIndexFrontmatter(root: string, config: OkfConfig): string[] {

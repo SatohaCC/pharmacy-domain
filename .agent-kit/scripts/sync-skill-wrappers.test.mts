@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import {
   GENERATED_MARKER,
   main,
@@ -501,6 +502,160 @@ test("TC-10: sourceDir と targets が同一または親子包含にある設定
       const res = syncSkillWrappers({ root, configPath: ".agents/config/overlap.json" });
       assert.equal(res.ok, false);
       assert.ok(res.errors.some((msg) => msg.includes("重複・包含関係")));
+    }
+  });
+});
+
+test("TC-11: skills が空でも出力先 target が通常ファイルなら拒否する", () => {
+  withTempWorkspace((root) => {
+    writeText(root, ".agents/skills", "これはディレクトリではなくファイルです。\n");
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: [],
+      }),
+    );
+    const res = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((msg) => msg.includes("ディレクトリではありません")));
+  });
+});
+
+test("TC-12: UTF-8 BOM・ブロックスカラー修飾子 (|2 / >- # note)・重複キーを正しく扱う", () => {
+  withTempWorkspace((root) => {
+    writeText(
+      root,
+      ".agent-kit/skills/block-a/SKILL.md",
+      [
+        "\uFEFF---",
+        "name: block-a",
+        "description: |2",
+        "    1行目",
+        "    2行目",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agent-kit/skills/block-b/SKILL.md",
+      [
+        "\uFEFF---",
+        "name: block-b",
+        "description: >- # 注釈コメント",
+        "  折り返し",
+        "  説明文",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: ["block-a", "block-b"],
+      }),
+    );
+    const synced = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(synced.ok, true, synced.errors.join("\n"));
+    const wrapperA = readText(root, ".agents/skills/block-a/SKILL.md");
+    assert.match(wrapperA, /description: \|2-/);
+    assert.match(wrapperA, /    1行目/);
+    assert.match(wrapperA, /    2行目/);
+    assert.equal(parseFrontmatter(wrapperA).description, "  1行目\n  2行目");
+    const wrapperB = readText(root, ".agents/skills/block-b/SKILL.md");
+    assert.match(wrapperB, /description: 折り返し 説明文/);
+
+    // 明示インデント未満の行は拒否する
+    writeText(
+      root,
+      ".agent-kit/skills/block-bad/SKILL.md",
+      ["---", "name: block-bad", "description: |4", "  不足", "---", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/config/bad-indent.json",
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        targets: [".agents/skills"],
+        skills: ["block-bad"],
+      }),
+    );
+    const badIndent = syncSkillWrappers({ root, configPath: ".agents/config/bad-indent.json" });
+    assert.equal(badIndent.ok, false);
+    assert.ok(badIndent.errors.some((msg) => msg.includes("インデント")));
+
+    // トップレベル重複キーは拒否する
+    writeText(
+      root,
+      ".agent-kit/skills/dup-key/SKILL.md",
+      ["---", "name: dup-key", "description: 1回目", "description: 2回目", "---", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/config/dup-key.json",
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        targets: [".agents/skills"],
+        skills: ["dup-key"],
+      }),
+    );
+    const dupRes = syncSkillWrappers({ root, configPath: ".agents/config/dup-key.json" });
+    assert.equal(dupRes.ok, false);
+    assert.ok(dupRes.errors.some((msg) => msg.includes("重複キー")));
+  });
+});
+
+test("TC-13: 先頭空白を含む単一行・複数行 description を |2- で出力し、YAML パーサと parseFrontmatter で往復一致する", () => {
+  withTempWorkspace((root) => {
+    const cases = [
+      {
+        name: "leading-multi",
+        rawYaml: '"  first\\nsecond"',
+        expected: "  first\nsecond",
+      },
+      {
+        name: "leading-single",
+        rawYaml: '"  leading"',
+        expected: "  leading",
+      },
+    ];
+    for (const item of cases) {
+      writeText(
+        root,
+        `.agent-kit/skills/${item.name}/SKILL.md`,
+        ["---", `name: ${item.name}`, `description: ${item.rawYaml}`, "---", ""].join("\n"),
+      );
+    }
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: cases.map((item) => item.name),
+      }),
+    );
+
+    const synced = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(synced.ok, true, synced.errors.join("\n"));
+
+    for (const item of cases) {
+      const wrapper = readText(root, `.agents/skills/${item.name}/SKILL.md`);
+      assert.match(wrapper, /description: \|2-/);
+      assert.equal(parseFrontmatter(wrapper).description, item.expected);
+      const fm = wrapper.split("---\n")[1] ?? "";
+      const parsed = parseYaml(fm) as { name?: string; description?: string };
+      assert.equal(parsed.name, item.name);
+      assert.equal(parsed.description, item.expected);
     }
   });
 });

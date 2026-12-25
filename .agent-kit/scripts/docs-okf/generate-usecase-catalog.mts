@@ -5,8 +5,7 @@ import {
   findUseCaseDocs,
   loadOkfConfig,
   parseFrontmatter,
-  resolveConfigArg,
-  resolveRootArg,
+  parseOkfCliArgs,
   type OkfConfig,
 } from "./docs-okf.mts";
 
@@ -71,10 +70,14 @@ if (import.meta.main) {
   const fallbackRoot = path.resolve(import.meta.dirname, "../../..");
   let root: string;
   let cfg: OkfConfig;
+  let flags: Set<string>;
   let output: string;
   try {
-    root = resolveRootArg(args, fallbackRoot);
-    const configPath = resolveConfigArg(args);
+    let configPath: string;
+    ({ root, configPath, flags } = parseOkfCliArgs(args, {
+      fallbackRoot,
+      allowedFlags: ["--check"],
+    }));
     cfg = loadOkfConfig(root, configPath);
     output = renderUsecaseCatalog(root, cfg);
   } catch (error) {
@@ -84,7 +87,7 @@ if (import.meta.main) {
   }
   const catalog = cfg.usecaseCatalogPath;
   const target = path.join(root, catalog);
-  if (args.includes("--check")) {
+  if (flags.has("--check")) {
     if (!existsSync(target) || readFileSync(target, "utf8").replaceAll("\r\n", "\n") !== output) {
       console.error(`${catalog} が入力源と一致しません。pnpm gen:usecase-catalog を実行してください。`);
       process.exitCode = 1;
