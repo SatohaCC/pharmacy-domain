@@ -193,6 +193,33 @@ test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否�
     );
     assert.equal(escaped.status, 1);
     assert.ok(escaped.stderr.length > 0);
+
+    // 実リポジトリの --root / --config 指定 CLI 正常系が終了コード 0 になること
+    const okCli = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--root", REPO_ROOT, "--config", ".agents/config/boundaries.config.json"],
+      { encoding: "utf8" },
+    );
+    assert.equal(okCli.status, 0, okCli.stderr);
+
+    // internalSubdir の複数階層・途中 ".."・通常ファイル sourceRoot・不在 resolveFrom を拒否する
+    writeFileSync(path.join(root, "source-file.ts"), "export const x = 1;\n", "utf8");
+    mkdirSync(path.join(root, "pkg/src"), { recursive: true });
+    for (const [idx, badCfg] of [
+      { ...customConfig, internalSubdir: "internal/sub" },
+      { ...customConfig, sourceRoot: "foo/../bar" },
+      { ...customConfig, sourceRoot: "source-file.ts" },
+      { ...customConfig, resolveFrom: "missing/package.json" },
+      { ...customConfig, resolveFrom: "pkg/src" },
+    ].entries()) {
+      const rel = `.agents/config/bad-boundary-${idx}.json`;
+      writeFileSync(path.join(root, rel), JSON.stringify(badCfg), "utf8");
+      const res = spawnSync(process.execPath, [SCRIPT_PATH, "--root", root, "--config", rel], {
+        encoding: "utf8",
+      });
+      assert.equal(res.status, 1, rel);
+      assert.ok(res.stderr.length > 0, rel);
+    }
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
     rmSync(root, { recursive: true, force: true });

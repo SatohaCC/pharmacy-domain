@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { loadOkfConfig, resolveConfigArg, resolveRootArg, type OkfConfig } from "./docs-okf.mts";
+import { loadOkfConfig, parseOkfCliArgs, type OkfConfig } from "./docs-okf.mts";
 
 export interface ManifestEntry {
   name: string;
@@ -269,6 +269,7 @@ function listFilesRecursive(rootDir: string, relDir: string, suffix: string, out
       throw new Error(`シンボリックリンクは許可されていません: ${rel}`);
     }
     if (entry.isDirectory()) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
       listFilesRecursive(rootDir, rel, suffix, out);
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(suffix)) {
       out.push(rel.split(sep).join(posix.sep));
@@ -306,32 +307,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
     throw new Error(message);
   };
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === "--root" || arg === "--config") {
-      i += 1;
-      continue;
-    }
-    if (arg !== undefined && (arg.startsWith("--root=") || arg.startsWith("--config="))) {
-      continue;
-    }
-    if (arg !== undefined && arg.startsWith("-")) {
-      fail(`未対応の引数です: ${arg}`);
-    }
-  }
   const fallbackRoot = resolve(import.meta.dirname, "../../..");
   let rootDir = fallbackRoot;
   let config: OkfConfig;
   try {
-    rootDir = resolveRootArg(args, fallbackRoot);
-    const configPath = resolveConfigArg(args);
+    let configPath: string;
+    ({ root: rootDir, configPath } = parseOkfCliArgs(args, { fallbackRoot, allowedFlags: [] }));
     config = loadOkfConfig(rootDir, configPath);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
   const manifestRel = config!.referenceManifestPath;
   const referenceDir = config!.referenceDir;
-  const docsRootDir = config!.bundleDir.split("/")[0] ?? "docs";
+  const docsRootDir = config!.referenceScanDir ?? (config!.bundleDir.split("/")[0] ?? "docs");
   const manifestPath = join(rootDir, manifestRel);
   let manifestText = "";
   try {

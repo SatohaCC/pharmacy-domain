@@ -22,7 +22,7 @@ const DEFAULT_PROJECT_CONTEXT_PATH = ".agents/project-context.md";
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DRIVE_LETTER_RE = /^[A-Za-z]:/;
 const TOP_LEVEL_KEY_RE = /^([A-Za-z0-9_-]+):(.*)$/;
-const BLOCK_SCALAR_RE = /^([|>])([+-]?)$/;
+const BLOCK_SCALAR_RE = /^([|>])(?:([1-9])([+-]?)|([+-]?)([1-9]?))(?:\s+#.*)?$/;
 const YAML_SPECIAL_START_RE = /^[-?:,[\]{}#&*!|>'"%@`]/;
 
 /** agent-kit のラッパー同期設定。 */
@@ -88,22 +88,41 @@ function validateSkillName(value: unknown): string {
   return value;
 }
 
-function parseBlockScalar(style: string, bodyLines: readonly string[]): string {
-  let minIndent = Number.POSITIVE_INFINITY;
-  for (const line of bodyLines) {
-    if (line.trim() === "") {
-      continue;
+function parseBlockScalar(
+  style: string,
+  bodyLines: readonly string[],
+  explicitIndent?: number,
+): string {
+  let indentWidth: number;
+  if (explicitIndent !== undefined) {
+    for (const line of bodyLines) {
+      if (line.trim() === "") {
+        continue;
+      }
+      const leadingSpaces = line.length - line.trimStart().length;
+      if (leadingSpaces < explicitIndent) {
+        throw new Error(`frontmatter のブロックスカラー行インデントが指定値 (${explicitIndent}) 未満です。`);
+      }
     }
-    const leadingSpaces = line.length - line.trimStart().length;
-    if (leadingSpaces < minIndent) {
-      minIndent = leadingSpaces;
+    indentWidth = explicitIndent;
+  } else {
+    let minIndent = Number.POSITIVE_INFINITY;
+    for (const line of bodyLines) {
+      if (line.trim() === "") {
+        continue;
+      }
+      const leadingSpaces = line.length - line.trimStart().length;
+      if (leadingSpaces < minIndent) {
+        minIndent = leadingSpaces;
+      }
     }
+    indentWidth = minIndent;
   }
   const stripped = bodyLines.map((line) => {
     if (line.trim() === "") {
       return "";
     }
-    return minIndent === Number.POSITIVE_INFINITY ? line : line.slice(minIndent);
+    return indentWidth === Number.POSITIVE_INFINITY ? line : line.slice(indentWidth);
   });
 
   while (stripped.length > 0 && stripped[0] === "") {
@@ -141,7 +160,9 @@ function parseScalarValue(rawInline: string, indentedLines: readonly string[], k
   const trimmed = rawInline.trim();
   const blockMatch = BLOCK_SCALAR_RE.exec(trimmed);
   if (blockMatch && blockMatch[1]) {
-    return parseBlockScalar(blockMatch[1], indentedLines);
+    const indentDigit = blockMatch[2] || blockMatch[5];
+    const explicitIndent = indentDigit ? Number(indentDigit) : undefined;
+    return parseBlockScalar(blockMatch[1], indentedLines, explicitIndent);
   }
   if (trimmed.startsWith('"')) {
     if (!trimmed.endsWith('"') || trimmed.length < 2) {
@@ -174,7 +195,7 @@ function parseScalarValue(rawInline: string, indentedLines: readonly string[], k
 
 /** SKILL.md の frontmatter から name と description を抽出する。 */
 export function parseFrontmatter(markdown: string): { name: string; description: string } {
-  const normalized = markdown.replaceAll("\r\n", "\n");
+  const normalized = markdown.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
   const lines = normalized.split("\n");
   if (lines[0] !== "---") {
     throw new Error("frontmatter の開始行 (---) がありません。");
@@ -185,6 +206,7 @@ export function parseFrontmatter(markdown: string): { name: string; description:
   }
 
   const values = new Map<string, string>();
+  const seenKeys = new Set<string>();
   let index = 1;
   while (index < endIndex) {
     const line = lines[index] ?? "";
@@ -201,6 +223,10 @@ export function parseFrontmatter(markdown: string): { name: string; description:
     if (!key) {
       continue;
     }
+    if (seenKeys.has(key)) {
+      throw new Error(`frontmatter に重複キーがあります: ${key}`);
+    }
+    seenKeys.add(key);
     const indentedLines: string[] = [];
     while (index < endIndex) {
       const nextLine = lines[index] ?? "";
@@ -217,14 +243,14 @@ export function parseFrontmatter(markdown: string): { name: string; description:
   }
 
   const name = values.get("name")?.trim() ?? "";
-  const description = values.get("description")?.trim() ?? "";
+  const description = values.get("description") ?? "";
   if (!name) {
     throw new Error("frontmatter に有効な name がありません。");
   }
-  if (!description) {
+  if (!description.trim()) {
     throw new Error("frontmatter に有効な description がありません。");
   }
-  return { name, description };
+  return { name, description: description.trimEnd() };
 }
 
 function formatYamlDescription(description: string): string {
@@ -233,6 +259,7 @@ function formatYamlDescription(description: string): string {
     description.includes(": ") ||
     description.includes(" #") ||
     description.endsWith(":") ||
+    description.startsWith(" ") ||
     description.endsWith(" ") ||
     YAML_SPECIAL_START_RE.test(description);
   if (!needsBlock) {
@@ -463,10 +490,15 @@ export function syncSkillWrappers(options: {
   // 出力先および生成マーカーを持たない既存 SKILL.md との衝突・非通常ファイル・symlink を書き込み前に検証する。
   const existingTargetContents = new Map<string, string>();
   for (const target of config.targets) {
+    let targetFullPath: string;
     try {
-      resolveInsideRoot(rootReal, target);
+      targetFullPath = resolveInsideRoot(rootReal, target);
     } catch (error) {
       result.errors.push(error instanceof Error ? error.message : String(error));
+      continue;
+    }
+    if (existsSync(targetFullPath) && !lstatSync(targetFullPath).isDirectory()) {
+      result.errors.push(`出力先ディレクトリがディレクトリではありません: ${target}`);
       continue;
     }
     for (const skillName of config.skills) {

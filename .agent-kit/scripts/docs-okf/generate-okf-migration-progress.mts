@@ -13,8 +13,7 @@ import {
   DEFAULT_ALLOWED_TYPES,
   loadOkfConfig,
   parseFrontmatter,
-  resolveConfigArg,
-  resolveRootArg,
+  parseOkfCliArgs,
   resolveSourceTarget,
   type OkfConfig,
 } from "./docs-okf.mts";
@@ -313,9 +312,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let rootDir: string;
   let config: OkfConfig;
   let registry: MigrationRegistry;
+  let flags: Set<string>;
   try {
-    rootDir = resolveRootArg(args, fallbackRoot);
-    const configPath = resolveConfigArg(args);
+    let configPath: string;
+    ({ root: rootDir, configPath, flags } = parseOkfCliArgs(args, {
+      fallbackRoot,
+      allowedFlags: ["--write", "--check"],
+    }));
     config = loadOkfConfig(rootDir, configPath);
     registry = loadRegistry(rootDir, config);
   } catch (error) {
@@ -324,34 +327,27 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     throw error;
   }
 
-  let mode = "";
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === "--root" || arg === "--config") {
-      i += 1;
-      continue;
-    }
-    if (arg !== undefined && (arg.startsWith("--root=") || arg.startsWith("--config="))) {
-      continue;
-    }
-    if (arg === "--write" || arg === "--check") {
-      mode = arg;
-      continue;
-    }
-    console.error(
-      "使い方: node .agent-kit/scripts/docs-okf/generate-okf-migration-progress.mts [--root <dir>] [--config <path>] [--write|--check]",
-    );
+  if (flags.has("--check") && flags.has("--write")) {
+    console.error("--write と --check は同時に指定できません。");
     process.exit(1);
   }
+  const mode = flags.has("--check") ? "--check" : flags.has("--write") ? "--write" : "";
 
   const docs = registry.areas.flatMap((area) => area.docs);
-  const areas = computeProgressFrom(
-    registry,
-    loadFileSnapshots(rootDir, docs, config),
-    loadE2ECoverage(rootDir, config),
-    (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource, config),
-    { allowedTypes: config.allowedTypes, allowedStatuses: config.allowedStatuses },
-  );
+  let areas: AreaProgress[];
+  try {
+    areas = computeProgressFrom(
+      registry,
+      loadFileSnapshots(rootDir, docs, config),
+      loadE2ECoverage(rootDir, config),
+      (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource, config),
+      { allowedTypes: config.allowedTypes, allowedStatuses: config.allowedStatuses },
+    );
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+    throw error;
+  }
   const output = renderProgress(areas);
   const outputPath = join(rootDir, config.migrationProgressPath);
   if (mode === "--check") {

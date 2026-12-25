@@ -504,3 +504,108 @@ test("TC-10: sourceDir と targets が同一または親子包含にある設定
     }
   });
 });
+
+test("TC-11: skills が空でも出力先 target が通常ファイルなら拒否する", () => {
+  withTempWorkspace((root) => {
+    writeText(root, ".agents/skills", "これはディレクトリではなくファイルです。\n");
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: [],
+      }),
+    );
+    const res = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some((msg) => msg.includes("ディレクトリではありません")));
+  });
+});
+
+test("TC-12: UTF-8 BOM・ブロックスカラー修飾子 (|2 / >- # note)・重複キーを正しく扱う", () => {
+  withTempWorkspace((root) => {
+    writeText(
+      root,
+      ".agent-kit/skills/block-a/SKILL.md",
+      [
+        "\uFEFF---",
+        "name: block-a",
+        "description: |2",
+        "    1行目",
+        "    2行目",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agent-kit/skills/block-b/SKILL.md",
+      [
+        "\uFEFF---",
+        "name: block-b",
+        "description: >- # 注釈コメント",
+        "  折り返し",
+        "  説明文",
+        "---",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        projectContextPath: ".agents/project-context.md",
+        targets: [".agents/skills"],
+        skills: ["block-a", "block-b"],
+      }),
+    );
+    const synced = syncSkillWrappers({ root, configPath: CONFIG_REL });
+    assert.equal(synced.ok, true, synced.errors.join("\n"));
+    const wrapperA = readText(root, ".agents/skills/block-a/SKILL.md");
+    assert.match(wrapperA, /    1行目/);
+    assert.match(wrapperA, /    2行目/);
+    const wrapperB = readText(root, ".agents/skills/block-b/SKILL.md");
+    assert.match(wrapperB, /description: 折り返し 説明文/);
+
+    // 明示インデント未満の行は拒否する
+    writeText(
+      root,
+      ".agent-kit/skills/block-bad/SKILL.md",
+      ["---", "name: block-bad", "description: |4", "  不足", "---", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/config/bad-indent.json",
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        targets: [".agents/skills"],
+        skills: ["block-bad"],
+      }),
+    );
+    const badIndent = syncSkillWrappers({ root, configPath: ".agents/config/bad-indent.json" });
+    assert.equal(badIndent.ok, false);
+    assert.ok(badIndent.errors.some((msg) => msg.includes("インデント")));
+
+    // トップレベル重複キーは拒否する
+    writeText(
+      root,
+      ".agent-kit/skills/dup-key/SKILL.md",
+      ["---", "name: dup-key", "description: 1回目", "description: 2回目", "---", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/config/dup-key.json",
+      JSON.stringify({
+        sourceDir: ".agent-kit/skills",
+        targets: [".agents/skills"],
+        skills: ["dup-key"],
+      }),
+    );
+    const dupRes = syncSkillWrappers({ root, configPath: ".agents/config/dup-key.json" });
+    assert.equal(dupRes.ok, false);
+    assert.ok(dupRes.errors.some((msg) => msg.includes("重複キー")));
+  });
+});
