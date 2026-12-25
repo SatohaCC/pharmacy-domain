@@ -4,7 +4,7 @@
 
 ## 0. 有効スキルと固有規約・正本の対応表
 
-汎用スキル本体は `.agent-kit/skills/`（外部再利用前提・本リポジトリ作業では原則直接編集しない）に配置し、`.agents/skills/` および `.claude/skills/` の薄いラッパーを `pnpm gen:skill-wrappers`（設定: [config/agent-kit.json](config/agent-kit.json)）で生成する。
+汎用スキル本体は `.agent-kit/skills/`（外部共有リポジトリから `git subtree` で同期する読み取り専用層・CI は `guard.allowCommitTrailer: false` で直接編集を拒否し、緊急のローカル整備時のみ `ALLOW_AGENT_KIT_EDIT=1` を使用）に配置し、`.agents/skills/` および `.claude/skills/` の薄いラッパーを `pnpm gen:skill-wrappers`（設定: [config/agent-kit.json](config/agent-kit.json)）で生成する。
 
 - **INV 正本定義**: [work_item.yml](../.github/ISSUE_TEMPLATE/work_item.yml)（`INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）
 - **PR テンプレート**: [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)

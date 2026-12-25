@@ -26,6 +26,6 @@
     "test-design"
   ],
   "guard": {
-    "allowCommitTrailer": true
+    "allowCommitTrailer": false
   }
 }
