@@ -11,9 +11,13 @@ import {
 } from "./docs-okf.mts";
 import { maskCode } from "../mask-code.mts";
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function buildExcludedSpecRegex(excludedSpecs: readonly string[]): RegExp | null {
   if (excludedSpecs.length === 0) return null;
-  const escaped = excludedSpecs.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const escaped = excludedSpecs.map(escapeRegExp);
   return new RegExp(`(?:^|[/\\\\])(${escaped.join("|")})$`);
 }
 
@@ -62,13 +66,20 @@ function findSkippedRangeEnd(masked: string, start: number): number {
   return masked.length;
 }
 
-function extractRefs(commentBody: string): string[] {
+function buildRefPattern(bundleDir = "docs"): RegExp {
+  const normalized = bundleDir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "") || "docs";
+  const prefix = escapeRegExp(normalized);
+  return new RegExp(`(?<![\\w./-])\`?(${prefix}\\/[^\\s\`]*\\.md)\`?`, "g");
+}
+
+function extractRefs(commentBody: string, bundleDir = "docs"): string[] {
   const lines = commentBody.split("\n");
   const markerIndex = lines.findIndex((line) => line.includes("対応ユースケース:"));
   if (markerIndex < 0) return [];
+  const refPattern = buildRefPattern(bundleDir);
   const refs: string[] = [];
   for (const line of lines.slice(markerIndex)) {
-    for (const match of line.matchAll(/`?(docs\/[^\s`]*\.md)`?/g)) {
+    for (const match of line.matchAll(refPattern)) {
       if (match[1]) refs.push(match[1]);
     }
   }
@@ -80,7 +91,10 @@ function normalizeRef(ref: string): string {
 }
 
 /** spec 本文から、対応注記が付いたテストとスキップ状態を静的に抽出する。 */
-export function parseSpecTestRefs(content: string): {
+export function parseSpecTestRefs(
+  content: string,
+  bundleDir = "docs",
+): {
   tests: SpecTestRef[];
   orphans: OrphanRefs[];
 } {
@@ -112,7 +126,7 @@ export function parseSpecTestRefs(content: string): {
   const tests: SpecTestRef[] = [];
   const orphans: OrphanRefs[] = [];
   for (const match of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
-    const refs = extractRefs(match[0]).map(normalizeRef);
+    const refs = extractRefs(match[0], bundleDir).map(normalizeRef);
     if (refs.length === 0) continue;
     const commentEnd = match.index + match[0].length;
     const decl = declarations.find((d) => d.index >= commentEnd);
@@ -197,6 +211,7 @@ export function checkUsecaseE2eCoverage({
   for (const specRel of specFiles) {
     const { tests, orphans } = parseSpecTestRefs(
       readFileSync(path.join(root, specRel), "utf8"),
+      cfg.bundleDir,
     );
     for (const orphan of orphans) {
       errors.push(

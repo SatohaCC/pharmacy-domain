@@ -280,7 +280,10 @@ function loadE2ECoverage(rootDir: string, config: OkfConfig): E2ECoverage {
   const covered = new Set<string>();
   const referencedOnly = new Set<string>();
   for (const specRel of listTargetSpecFiles(rootDir, config)) {
-    const { tests, orphans } = parseSpecTestRefs(readFileSync(join(rootDir, specRel), "utf8"));
+    const { tests, orphans } = parseSpecTestRefs(
+      readFileSync(join(rootDir, specRel), "utf8"),
+      config.bundleDir,
+    );
     for (const entry of tests) {
       for (const ref of entry.refs) {
         if (entry.valid && existsSync(join(rootDir, ref))) {

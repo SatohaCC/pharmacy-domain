@@ -257,3 +257,44 @@ test("テストに結びつかない注記は失敗する", () => {
     assert.ok(errors.some((e) => e.includes("結びつかない")));
   });
 });
+
+test("docs/ 以外の bundleDir でも通常・バッククォート付き参照を抽出し、URL 内パスは誤認しない", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "usecase-e2e-custom-bundle-"));
+  try {
+    const docPlain = "handbook/domain/01-core/use-cases/example.md";
+    const docQuoted = "handbook/domain/01-core/use-cases/quoted.md";
+    const docMissing = "handbook/domain/01-core/use-cases/missing.md";
+    writeFixture(
+      root,
+      ".agents/config/okf.config.json",
+      JSON.stringify({
+        bundleDir: "handbook/domain",
+        rootIndexPath: "handbook/domain/index.md",
+        targetDocs: [docPlain, docQuoted, docMissing],
+        e2eDir: "tests/e2e",
+        e2eExcludedSpecs: [],
+      }),
+    );
+    writeFixture(root, docPlain, useCaseDoc("stable"));
+    writeFixture(root, docQuoted, useCaseDoc("stable"));
+    writeFixture(root, docMissing, useCaseDoc("stable"));
+    writeFixture(
+      root,
+      "tests/e2e/example.spec.ts",
+      [
+        "/**",
+        " * 対応ユースケース:",
+        ` * - ${docPlain}`,
+        ` * - \`${docQuoted}\``,
+        " * - https://example.com/handbook/domain/fake.md",
+        " */",
+        `test("独自bundleDir検証", async () => {});`,
+        "",
+      ].join("\n"),
+    );
+    const errors = checkUsecaseE2eCoverage({ root });
+    assert.deepEqual(errors, [`安定版ユースケースに対応するE2Eがありません: ${docMissing}`]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

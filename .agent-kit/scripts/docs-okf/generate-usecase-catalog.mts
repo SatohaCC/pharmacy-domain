@@ -28,7 +28,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
   );
   const entries = new Map<string, string[]>();
   for (const file of listTargetSpecFiles(root, cfg)) {
-    const { tests } = parseSpecTestRefs(readFileSync(path.join(root, file), "utf8"));
+    const { tests } = parseSpecTestRefs(readFileSync(path.join(root, file), "utf8"), cfg.bundleDir);
     for (const test of tests) {
       for (const ref of new Set(test.refs)) {
         if (!docs.has(ref)) {

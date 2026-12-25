@@ -315,3 +315,184 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
     }
   });
 });
+
+test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプトすべてが動作する", () => {
+  withTempRepo((root) => {
+    execFileSync("git", ["-C", root, "init", "--quiet"]);
+
+    const targetDocs = [
+      "handbook/domain/glossary.md",
+      "handbook/domain/01-core/model.md",
+      "handbook/domain/01-core/use-cases/example.md",
+    ];
+
+    writeText(
+      root,
+      "handbook/domain/glossary.md",
+      [
+        "---",
+        "type: Glossary",
+        "title: 共通用語",
+        "description: 共通の用語を定義する。",
+        "status: stable",
+        "---",
+        "",
+        "# 共通用語",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      "handbook/domain/01-core/model.md",
+      [
+        "---",
+        "type: DomainModel",
+        "title: サンプルモデル",
+        "description: サンプルのモデルを定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: /glossary.md",
+        "---",
+        "",
+        "# サンプルモデル",
+        "",
+        "根拠: [公式](reference:handbook-ref)",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      "handbook/domain/01-core/use-cases/example.md",
+      [
+        "---",
+        "type: UseCase",
+        "title: サンプル操作",
+        "description: サンプルの操作を定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ../model.md",
+        "---",
+        "",
+        "# サンプル操作",
+        "",
+        "## 事前条件・認可境界",
+        "- ログイン済み。",
+        "",
+        "## 基本フロー",
+        "1. 操作する。",
+        "",
+        "## 例外・拒否フロー",
+        "- 不正入力は拒否する。",
+        "",
+        "## 受入条件",
+        "- 成功すること。",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      "handbook/domain/index.md",
+      ['---', 'okf_version: "0.3"', "title: ハンドブック索引", "---", "", "# 索引", ""].join("\n"),
+    );
+    writeText(
+      root,
+      "handbook/reference/manifest.yaml",
+      [
+        "sources:",
+        "  - name: handbook-ref",
+        "    file: handbook/reference/sample.pdf",
+        "    issuer: 検証団体",
+        "    title: ハンドブック資料",
+        "    edition: 初版",
+        "    acquired: 2026-12-01",
+        `    sha256: ${"b".repeat(64)}`,
+        "    url: https://example.invalid/handbook.pdf",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      "tests/e2e/example.spec.ts",
+      [
+        "/** 対応ユースケース: handbook/domain/01-core/use-cases/example.md */",
+        'test("ハンドブック操作が成功する", async () => {});',
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/config/handbook-targets.json",
+      JSON.stringify({
+        areas: [
+          {
+            area: "01-core",
+            status: "確定",
+            docs: ["handbook/domain/01-core/model.md", "handbook/domain/01-core/use-cases/example.md"],
+          },
+        ],
+      }),
+    );
+    writeText(
+      root,
+      CONFIG_REL,
+      JSON.stringify({
+        bundleDir: "handbook/domain",
+        rootIndexPath: "handbook/domain/index.md",
+        commonGlossaryPath: "handbook/domain/glossary.md",
+        targetDocs,
+        strictScopeDir: "handbook/domain/01-core",
+        excludedDocs: [],
+        nonMigratedDirs: [],
+        allowedContextDependencies: { "01-core": [] },
+        directionScopePrefix: "handbook/domain/01-core",
+        dirTitles: { "handbook/domain": "ハンドブック領域" },
+        defaultRootFrontmatter: {
+          okfVersion: "0.3",
+          title: "ハンドブック索引",
+          description: "ハンドブックの索引を示す。",
+        },
+        referenceManifestPath: "handbook/reference/manifest.yaml",
+        referenceDir: "handbook/reference",
+        e2eDir: "tests/e2e",
+        e2eExcludedSpecs: [],
+        usecaseCatalogPath: "handbook/usecase-catalog.md",
+        usecaseCatalogIntro: "入力源はハンドブック E2E です。",
+        migrationTargetsPath: ".agents/config/handbook-targets.json",
+        migrationProgressPath: "handbook/okf-migration-progress.md",
+      }),
+    );
+
+    const commonArgs = ["--root", root, "--config", CONFIG_REL];
+    const checkOkf = runScript("check-docs-okf.mts", commonArgs);
+    assert.equal(checkOkf.status, 0, checkOkf.stderr);
+
+    const genIdx = runScript("generate-docs-index.mts", commonArgs);
+    assert.equal(genIdx.status, 0, genIdx.stderr);
+    assert.equal(runScript("generate-docs-index.mts", [...commonArgs, "--check"]).status, 0);
+
+    const checkManifest = runScript("check-reference-manifest.mts", commonArgs);
+    assert.equal(checkManifest.status, 0, checkManifest.stderr);
+
+    const checkE2e = runScript("check-usecase-e2e-coverage.mts", commonArgs);
+    assert.equal(checkE2e.status, 0, checkE2e.stderr);
+
+    const genCatalog = runScript("generate-usecase-catalog.mts", commonArgs);
+    assert.equal(genCatalog.status, 0, genCatalog.stderr);
+    const catalog = readFileSync(path.join(root, "handbook/usecase-catalog.md"), "utf8");
+    assert.match(catalog, /example/);
+    assert.match(catalog, /ハンドブック操作が成功する/);
+    assert.doesNotMatch(catalog, /E2E 未対応のユースケース/);
+    assert.equal(runScript("generate-usecase-catalog.mts", [...commonArgs, "--check"]).status, 0);
+
+    const genProgress = runScript("generate-okf-migration-progress.mts", [...commonArgs, "--write"]);
+    assert.equal(genProgress.status, 0, genProgress.stderr);
+    assert.match(
+      readFileSync(path.join(root, "handbook/okf-migration-progress.md"), "utf8"),
+      /合計: 2 \/ 2/,
+    );
+    assert.equal(
+      runScript("generate-okf-migration-progress.mts", [...commonArgs, "--check"]).status,
+      0,
+    );
+  });
+});
