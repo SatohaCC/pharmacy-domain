@@ -9,7 +9,7 @@
 - **INV 正本定義**: [work_item.yml](../.github/ISSUE_TEMPLATE/work_item.yml)（`INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）
 - **PR テンプレート**: [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
 - **コメント・docstring 言語規約**: コードやテスト内のコメントおよび docstring は **すべて日本語** で記述する（リンター抑制コメントの理由説明も含む）。
-- **ドキュメント保守**: 仕様の正本と参照順・実行コマンドは [docs/INDEX.md](../docs/INDEX.md) と [docs/reference/manifest.yaml](../docs/reference/manifest.yaml) に従う（Phase 1 時点の補助スクリプト所在: `.agents/skills/docs-maintenance/scripts/`、`scripts/mask-code.mts`、`scripts/check-glossary-sync.py`）。
+- **ドキュメント保守**: 仕様の正本と参照順・実行コマンドは [docs/INDEX.md](../docs/INDEX.md) と [docs/reference/manifest.yaml](../docs/reference/manifest.yaml) に従う（設定: `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、スクリプト所在: `.agent-kit/scripts/docs-okf/`、`.agent-kit/scripts/mask-code.mts`、`scripts/check-glossary-sync.py`）。
 - **Backend 変更・レビュー**: [backend-architecture.md](rules/backend-architecture.md)
 - **Frontend 変更・レビュー**: [frontend-architecture.md](rules/frontend-architecture.md)
 - **認可・テナント境界・機密データ（固有補足）**:

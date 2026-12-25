@@ -1,21 +1,29 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findUseCaseDocs, parseFrontmatter, resolveRootArg } from "./docs-okf.mts";
-import { maskCode } from "../../../../scripts/mask-code.mts";
+import {
+  findUseCaseDocs,
+  loadOkfConfig,
+  parseFrontmatter,
+  resolveConfigArg,
+  resolveRootArg,
+  type OkfConfig,
+} from "./docs-okf.mts";
+import { maskCode } from "../mask-code.mts";
 
-/**
- * 安定版ユースケースと業務 E2E の対応を静的に検査する。
- *
- * 対象は CI で DB を伴って実行される Playwright プロジェクト（bootstrap と chromium）に
- * 沿い、`health` と `corporation-filters`（standalone）を除く `*.spec.ts` とする。
- * 実行対象の判定は `frontend/playwright.config.ts` に合わせること。
- */
-const EXCLUDED_SPEC = /(?:^|[/\\])(health|corporation-filters)\.spec\.ts$/;
-const E2E_DIR = "frontend/e2e";
+function buildExcludedSpecRegex(excludedSpecs: readonly string[]): RegExp | null {
+  if (excludedSpecs.length === 0) return null;
+  const escaped = excludedSpecs.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`(?:^|[/\\\\])(${escaped.join("|")})$`);
+}
 
-export function isTargetSpecFile(relPosix: string): boolean {
-  return relPosix.endsWith(".spec.ts") && !EXCLUDED_SPEC.test(relPosix);
+export function isTargetSpecFile(
+  relPosix: string,
+  excludedSpecs: readonly string[] = [],
+): boolean {
+  if (!relPosix.endsWith(".spec.ts")) return false;
+  const excludedRe = buildExcludedSpecRegex(excludedSpecs);
+  return excludedRe === null || !excludedRe.test(relPosix);
 }
 
 interface SpecTestRef {
@@ -127,29 +135,52 @@ export function parseSpecTestRefs(content: string): {
   return { tests, orphans };
 }
 
-function collectSpecFiles(root: string, relDir: string, out: string[]): void {
+function collectSpecFiles(
+  root: string,
+  relDir: string,
+  excludedSpecs: readonly string[],
+  out: string[],
+): void {
   const absDir = path.join(root, relDir);
   if (!existsSync(absDir)) return;
   for (const entry of readdirSync(absDir, { withFileTypes: true })) {
     const rel = `${relDir}/${entry.name}`;
+    if (entry.isSymbolicLink()) {
+      throw new Error(`シンボリックリンクは許可されていません: ${rel}`);
+    }
     if (entry.isDirectory()) {
-      collectSpecFiles(root, rel, out);
-    } else if (isTargetSpecFile(rel)) {
+      collectSpecFiles(root, rel, excludedSpecs, out);
+    } else if (entry.isFile() && isTargetSpecFile(rel, excludedSpecs)) {
       out.push(rel);
     }
   }
 }
 
-export function listTargetSpecFiles(root: string): string[] {
+export function listTargetSpecFiles(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const files: string[] = [];
-  collectSpecFiles(root, E2E_DIR, files);
+  collectSpecFiles(root, cfg.e2eDir, cfg.e2eExcludedSpecs, files);
   return files.sort();
 }
 
-export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
+export function checkUsecaseE2eCoverage({
+  root,
+  config,
+  configPath,
+}: {
+  root: string;
+  config?: OkfConfig;
+  configPath?: string;
+}): string[] {
+  let cfg: OkfConfig;
+  try {
+    cfg = config ?? loadOkfConfig(root, configPath);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
   const errors: string[] = [];
 
-  const stableDocs = findUseCaseDocs(root).filter((rel) => {
+  const stableDocs = findUseCaseDocs(root, cfg).filter((rel) => {
     const content = readFileSync(path.join(root, rel), "utf8");
     const parsed = parseFrontmatter(content);
     return parsed.ok && parsed.data["type"] === "UseCase" && parsed.data["status"] === "stable";
@@ -157,7 +188,13 @@ export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
 
   const covered = new Set<string>();
   const invalidHints = new Map<string, string[]>();
-  for (const specRel of listTargetSpecFiles(root)) {
+  let specFiles: string[];
+  try {
+    specFiles = listTargetSpecFiles(root, cfg);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+  for (const specRel of specFiles) {
     const { tests, orphans } = parseSpecTestRefs(
       readFileSync(path.join(root, specRel), "utf8"),
     );
@@ -195,9 +232,19 @@ export function checkUsecaseE2eCoverage({ root }: { root: string }): string[] {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../..");
-  const root = resolveRootArg(process.argv.slice(2), fallbackRoot);
-  const problems = checkUsecaseE2eCoverage({ root });
+  const args = process.argv.slice(2);
+  const fallbackRoot = path.resolve(import.meta.dirname, "../../..");
+  let root: string;
+  let configPath: string;
+  try {
+    root = resolveRootArg(args, fallbackRoot);
+    configPath = resolveConfigArg(args);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+    throw error;
+  }
+  const problems = checkUsecaseE2eCoverage({ root, configPath });
   if (problems.length > 0) {
     for (const problem of problems) {
       console.error(problem);

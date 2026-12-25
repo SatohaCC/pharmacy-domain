@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   checkSharedUiLayout,
   checkSourceFile,
-} from "../frontend/scripts/check-source-boundaries.mts";
+} from "./check-source-boundaries.mts";
 
-const sourceRoot = path.resolve("frontend/src");
+const SCRIPT_PATH = fileURLToPath(new URL("./check-source-boundaries.mts", import.meta.url));
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const sourceRoot = path.resolve(REPO_ROOT, "frontend/src");
 
 test("エイリアスと相対パスで同じ禁止レイヤーを検出する", () => {
   const file = path.join(sourceRoot, "shared/ui/button/Button.tsx");
@@ -128,4 +134,67 @@ test("共有 UI の 1 部品 1 ディレクトリ構成規約の違反と正規�
   assert.ok(issues.some((i) => i.message.includes("Badge.test.tsx")));
   assert.ok(issues.some((i) => i.file === "shared/ui/badge/extra.ts"));
   assert.ok(issues.some((i) => i.file === "shared/components/card/nested/Card.tsx"));
+});
+
+test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否を検証する", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-boundaries-test-"));
+  try {
+    const customConfig = {
+      resolveFrom: "frontend/package.json",
+      sourceRoot: "pkg/src",
+      tokensFile: "ui/tokens.stylex.ts",
+      sharedUiDirs: ["ui/primitives"],
+      internalSubdir: "private",
+      rules: [{ sources: ["ui/primitives"], forbidden: ["domain"] }],
+    };
+    const file = path.join(root, "pkg/src/ui/primitives/btn/Btn.tsx");
+    const issues = checkSourceFile(
+      path.join(root, "pkg/src"),
+      file,
+      'import { x } from "@/domain/model";\n',
+      {
+        rules: customConfig.rules,
+        sharedUiDirs: customConfig.sharedUiDirs,
+        tokensFile: customConfig.tokensFile,
+        resolveFromPath: path.join(REPO_ROOT, "frontend/package.json"),
+      },
+    );
+    assert.equal(issues.length, 1);
+    assert.match(issues[0]?.message ?? "", /依存方向/);
+
+    // 設定欠落・不正 JSON・パストラバーサルは CLI で非ゼロ終了
+    const missing = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--root", root, "--config", ".agents/config/missing.json"],
+      { encoding: "utf8" },
+    );
+    assert.equal(missing.status, 1);
+    assert.ok(missing.stderr.length > 0);
+
+    mkdirSync(path.join(root, ".agents/config"), { recursive: true });
+    writeFileSync(path.join(root, ".agents/config/broken.json"), "{ invalid", "utf8");
+    const broken = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--root", root, "--config", ".agents/config/broken.json"],
+      { encoding: "utf8" },
+    );
+    assert.equal(broken.status, 1);
+    assert.ok(broken.stderr.length > 0);
+
+    writeFileSync(
+      path.join(root, ".agents/config/escape.json"),
+      JSON.stringify({ ...customConfig, sourceRoot: "../escape" }),
+      "utf8",
+    );
+    const escaped = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, "--root", root, "--config", ".agents/config/escape.json"],
+      { encoding: "utf8" },
+    );
+    assert.equal(escaped.status, 1);
+    assert.ok(escaped.stderr.length > 0);
+  } finally {
+    assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
 });

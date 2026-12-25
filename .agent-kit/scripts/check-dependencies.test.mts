@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT_PATH = fileURLToPath(new URL("./check-dependencies.mts", import.meta.url));
+
+function withTempRoot(run: (root: string) => void): void {
+  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-deps-test-"));
+  try {
+    run(root);
+  } finally {
+    assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function writeJson(root: string, relPath: string, value: unknown): void {
+  const fullPath = path.join(root, relPath);
+  mkdirSync(path.dirname(fullPath), { recursive: true });
+  writeFileSync(fullPath, JSON.stringify(value, null, 2), "utf8");
+}
+
+function runCli(args: readonly string[]) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, ...args], { encoding: "utf8" });
+}
+
+test("TC-03: カスタム設定のワークスペース不足依存・Biome不一致を検出し、解消後に成功する", () => {
+  withTempRoot((root) => {
+    writeJson(root, ".agents/config/dependencies.config.json", {
+      workspaces: [".", "packages/app"],
+      biomeChecks: [{ configPath: "packages/app/biome.json", packageDir: "packages/app" }],
+    });
+    writeJson(root, "package.json", { devDependencies: { concurrently: "*" } });
+    writeJson(root, "packages/app/package.json", {
+      dependencies: { zod: "*", optional: "*" },
+      devDependencies: { "@types/node": "*" },
+      optionalDependencies: { optional: "*" },
+    });
+
+    const missing = runCli([
+      "--root",
+      root,
+      "--config",
+      ".agents/config/dependencies.config.json",
+    ]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^package\.json: concurrently が未インストールです。$/m);
+    assert.match(missing.stderr, /^packages\/app\/package\.json: @types\/node が未インストールです。$/m);
+    assert.match(missing.stderr, /^packages\/app\/package\.json: zod が未インストールです。$/m);
+    assert.doesNotMatch(missing.stderr, /optional/);
+    assert.match(missing.stderr, /pnpm install --frozen-lockfile/);
+
+    for (const pkg of [
+      "node_modules/concurrently",
+      "packages/app/node_modules/zod",
+      "packages/app/node_modules/@types/node",
+    ]) {
+      writeJson(root, `${pkg}/package.json`, {});
+    }
+
+    const installed = runCli([
+      "--root",
+      root,
+      "--config",
+      ".agents/config/dependencies.config.json",
+    ]);
+    assert.equal(installed.status, 0, installed.stderr);
+
+    writeJson(root, "packages/app/biome.json", {
+      $schema: "https://biomejs.dev/schemas/2.6.7/schema.json",
+    });
+    writeJson(root, "packages/app/node_modules/@biomejs/biome/package.json", { version: "2.6.8" });
+
+    const mismatched = runCli([
+      "--root",
+      root,
+      "--config",
+      ".agents/config/dependencies.config.json",
+    ]);
+    assert.equal(mismatched.status, 1);
+    assert.match(mismatched.stderr, /packages\/app\/biome\.json の \$schema \(2\.6\.7\)/);
+
+    writeJson(root, "packages/app/biome.json", {
+      $schema: "https://biomejs.dev/schemas/2.6.8/schema.json",
+    });
+    const aligned = runCli([
+      "--root",
+      root,
+      "--config",
+      ".agents/config/dependencies.config.json",
+    ]);
+    assert.equal(aligned.status, 0, aligned.stderr);
+  });
+});
+
+test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終了で拒否する", () => {
+  withTempRoot((root) => {
+    const missingCfg = runCli(["--root", root, "--config", ".agents/config/missing.json"]);
+    assert.equal(missingCfg.status, 1);
+    assert.ok(missingCfg.stderr.length > 0);
+
+    mkdirSync(path.join(root, ".agents/config"), { recursive: true });
+    writeFileSync(path.join(root, ".agents/config/broken.json"), "{ invalid", "utf8");
+    const broken = runCli(["--root", root, "--config", ".agents/config/broken.json"]);
+    assert.equal(broken.status, 1);
+    assert.ok(broken.stderr.length > 0);
+
+    writeJson(root, ".agents/config/escape.json", { workspaces: ["../outside"] });
+    const escaped = runCli(["--root", root, "--config", ".agents/config/escape.json"]);
+    assert.equal(escaped.status, 1);
+    assert.ok(escaped.stderr.length > 0);
+
+    const escapedCfgPath = runCli(["--root", root, "--config", "../outside.json"]);
+    assert.equal(escapedCfgPath.status, 1);
+    assert.ok(escapedCfgPath.stderr.length > 0);
+
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "agent-kit-deps-outside-"));
+    try {
+      const linkType = process.platform === "win32" ? "junction" : "dir";
+      symlinkSync(outsideDir, path.join(root, "ext-ws"), linkType);
+      writeJson(root, ".agents/config/sym-ws.json", { workspaces: ["ext-ws"] });
+      const symWs = runCli(["--root", root, "--config", ".agents/config/sym-ws.json"]);
+      assert.equal(symWs.status, 1);
+      assert.ok(symWs.stderr.length > 0);
+
+      writeJson(root, ".agents/config/sym-biome.json", {
+        workspaces: ["."],
+        biomeChecks: [{ configPath: "ext-ws/biome.json", packageDir: "ext-ws" }],
+      });
+      const symBiome = runCli(["--root", root, "--config", ".agents/config/sym-biome.json"]);
+      assert.equal(symBiome.status, 1);
+      assert.ok(symBiome.stderr.length > 0);
+    } finally {
+      assert.equal(path.dirname(outsideDir), os.tmpdir());
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+});

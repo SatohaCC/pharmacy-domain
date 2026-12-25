@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -10,100 +11,42 @@ import {
 import path from "node:path";
 import { parse } from "yaml";
 
-/** OKF バンドルのルート（リポジトリ相対パス）。`sources[].resource` の先頭 `/` はこの配下を起点とする。 */
-export const BUNDLE_DIR = "docs/pharmacy";
+/** 既定の OKF 設定ファイルパス（リポジトリルート相対）。 */
+export const DEFAULT_OKF_CONFIG_PATH = ".agents/config/okf.config.json";
 
-/** バンドルルートの索引ファイル（リポジトリ相対パス。OKF 0.3 では小文字 `index.md`）。 */
-export const ROOT_INDEX_PATH = "docs/pharmacy/index.md";
+const DRIVE_LETTER_RE = /^[A-Za-z]:/;
 
-/**
- * 初回移行対象の一覧。対象文書は OKF Concept として検査し、索引に載せる。
- * 新規に移行した文書もこの一覧で管理する。
- */
-export const TARGET_DOCS: readonly string[] = [
-  "docs/pharmacy/workflow.md",
-  "docs/pharmacy/glossary.md",
-  "docs/pharmacy/01-organization/glossary.md",
-  "docs/pharmacy/01-organization/organization-contracts.md",
-  "docs/pharmacy/01-organization/corporate.md",
-  "docs/pharmacy/01-organization/store.md",
-  "docs/pharmacy/01-organization/staff.md",
-  "docs/pharmacy/01-organization/vendor-auth.md",
-  "docs/pharmacy/01-organization/tenant-access.md",
-  "docs/pharmacy/01-organization/facility-compliance.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/change-corporation-status.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/confirm-reimbursement-group.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/execute-data-succession.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/export-records-for-retention.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/issue-first-corporation-admin.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-delegated-support-session.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-job-titles.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-statutory-posts.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-terminal-certificates.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/manage-vendor-users.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/register-corporate-relation.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/register-corporation.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/register-store-brand.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/roll-out-reimbursement-master-data.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/start-corporation-usage.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/update-and-end-corporate-relation.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/update-corporation.md",
-  "docs/pharmacy/01-organization/use-cases/01-corporation/view-permission-audit-logs.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/assess-and-file-facility-standards.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/cancel-store-preparation.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/change-store-brand.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/change-store-operator.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/change-store-system-input-status.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/close-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/configure-dispensing-equipment.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/import-legacy-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-insurance-designation.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-periodic-regulatory-reports.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-pharmacy-recognition.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-public-program-designations.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-store-care-settings.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/manage-store-operations.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/open-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/register-and-update-facility-license.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/register-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/relocate-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/rename-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/reopen-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/suspend-store.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/toggle-closed-store-view-option.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md",
-  "docs/pharmacy/01-organization/use-cases/02-store/view-closed-store.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/appoint-and-assess-managing-pharmacist.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/assess-family-pharmacist.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/assign-staff-to-store.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/authenticate-and-manage-personal-settings.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/calculate-store-fte.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/change-managing-pharmacist.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/deactivate-staff.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/manage-account-permissions.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/manage-staff-attendance.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/manage-staff-employment.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/manage-staff-qualifications.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/record-professional-development.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/record-staff-leave-and-return.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/register-staff.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/reset-staff-password.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/track-pharmacist-regulatory-notices.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/update-and-end-store-assignment.md",
-  "docs/pharmacy/01-organization/use-cases/03-staff/update-staff-profile.md",
-  "docs/pharmacy/02-reference/glossary.md",
-  "docs/pharmacy/03-patient-coverage/glossary.md",
-  "docs/pharmacy/04-prescription-dispensing/glossary.md",
-  "docs/pharmacy/05-pharmaceutical-care/glossary.md",
-  "docs/pharmacy/06-home-care/glossary.md",
-  "docs/pharmacy/07-reimbursement-billing/glossary.md",
-  "docs/pharmacy/08-inventory-retail/glossary.md",
-];
+/** OKF 文書検査・索引・カタログ・進捗生成の共通設定。 */
+export interface OkfConfig {
+  bundleDir: string;
+  rootIndexPath: string;
+  commonGlossaryPath: string;
+  targetDocs: readonly string[];
+  allowedTypes: readonly string[];
+  allowedStatuses: readonly string[];
+  strictScopeDir: string | null;
+  excludedDocs: ReadonlySet<string>;
+  nonMigratedDirs: ReadonlySet<string>;
+  allowedContextDependencies: Readonly<Record<string, readonly string[]>>;
+  directionScopePrefix: string | null;
+  dirTitles: Readonly<Record<string, string>>;
+  defaultRootFrontmatter: {
+    okfVersion: string;
+    title: string;
+    description: string;
+  };
+  referenceManifestPath: string;
+  referenceDir: string;
+  e2eDir: string;
+  e2eExcludedSpecs: readonly string[];
+  usecaseCatalogPath: string;
+  usecaseCatalogIntro: string;
+  migrationTargetsPath: string;
+  migrationProgressPath: string;
+}
 
-/** プロジェクト規約として固定する type の5種（親 Issue #425）。 */
-export const ALLOWED_TYPES: readonly string[] = [
+/** 汎用デフォルトの文書種別（設定で未指定の場合のみ使用）。 */
+export const DEFAULT_ALLOWED_TYPES: readonly string[] = [
   "DomainModel",
   "DomainContract",
   "Workflow",
@@ -111,8 +54,8 @@ export const ALLOWED_TYPES: readonly string[] = [
   "UseCase",
 ];
 
-/** プロジェクト規約として固定する status の値（親 Issue #425）。 */
-export const ALLOWED_STATUSES: readonly string[] = ["stable", "draft", "deprecated"];
+/** 汎用デフォルトの文書ステータス（設定で未指定の場合のみ使用）。 */
+export const DEFAULT_ALLOWED_STATUSES: readonly string[] = ["stable", "draft", "deprecated"];
 
 /** 予約ファイル名（小文字）。Concept として扱わない。 */
 const RESERVED_FILENAMES = new Set(["index.md", "log.md"]);
@@ -120,55 +63,290 @@ const RESERVED_FILENAMES = new Set(["index.md", "log.md"]);
 /** 移行対象外として明示的に除外するファイル名（小文字）。 */
 const EXCLUDED_FILENAMES = new Set(["readme.md", "discussion-log.md"]);
 
-/** `01-organization` 配下で Phase 1 の移行対象外として明示管理する文書。 */
-export const EXCLUDED_01_ORG_DOCS: ReadonlySet<string> = new Set([
-  "docs/pharmacy/01-organization/organization.md",
-  "docs/pharmacy/01-organization/cross-cutting-issues.md",
-  "docs/pharmacy/01-organization/doc-impl-gap-review.md",
-]);
+function normalizePosixPath(relPath: string): string {
+  return relPath.replaceAll("\\", "/");
+}
 
-/**
- * コンテキスト（領域）間の許可する `sources` 依存方向。
- * まず `01-organization` を最上流（他領域への依存なし）として固定し、
- * 02〜08 を OKF 移行する際は下流→上流のみをここへ追加する。
- */
-export const ALLOWED_CONTEXT_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
-  "01-organization": [],
-};
+/** 設定ファイルやその中のリポジトリ相対パスを検証・正規化する。 */
+export function validateOkfRelativePath(value: unknown, fieldName: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${fieldName} は空でない相対パス文字列で指定してください。`);
+  }
+  if (value.includes("\\")) {
+    throw new Error(`${fieldName} にバックスラッシュは使用できません: ${value}`);
+  }
+  if (
+    path.posix.isAbsolute(value) ||
+    path.win32.isAbsolute(value) ||
+    DRIVE_LETTER_RE.test(value)
+  ) {
+    throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
+  }
+  const normalized = path.posix.normalize(value).replace(/\/+$/, "");
+  if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+    throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
+  }
+  return normalized;
+}
 
-/** Phase 1 の移行対象に含めない、`docs/pharmacy/` 直下の領域ディレクトリ。 */
-const NON_MIGRATED_DIRS = new Set([
-  "02-reference",
-  "03-patient-coverage",
-  "04-prescription-dispensing",
-  "05-pharmaceutical-care",
-  "06-home-care",
-  "07-reimbursement-billing",
-  "08-inventory-retail",
-]);
+function resolveInsideRoot(rootReal: string, relPath: string): string {
+  const fullPath = path.resolve(rootReal, relPath);
+  const relative = path.relative(rootReal, fullPath);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`パスがルート外を指しています: ${relPath}`);
+  }
+  const segments = normalizePosixPath(relative).split("/").filter(Boolean);
+  let current = rootReal;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        break;
+      }
+      throw error;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`シンボリックリンクは許可されていません: ${relPath}`);
+    }
+    const resolvedCurrent = realpathSync(current);
+    const resolvedRel = path.relative(rootReal, resolvedCurrent);
+    if (resolvedRel === "" || resolvedRel.startsWith("..") || path.isAbsolute(resolvedRel)) {
+      throw new Error(`パスがルート外を指しています: ${relPath}`);
+    }
+  }
+  return fullPath;
+}
 
-/** 生成索引の見出しに使うディレクトリ名の表示名。未登録のディレクトリは実名を使う。 */
-const DIR_TITLES: Record<string, string> = {
-  "docs/pharmacy": "薬局ドメイン",
-  "docs/pharmacy/01-organization": "組織・基盤",
-  "docs/pharmacy/01-organization/use-cases": "組織・基盤のユースケース",
-  "docs/pharmacy/01-organization/use-cases/01-corporation": "法人のユースケース",
-  "docs/pharmacy/01-organization/use-cases/02-store": "店舗のユースケース",
-  "docs/pharmacy/01-organization/use-cases/03-staff": "スタッフのユースケース",
-  "docs/pharmacy/02-reference": "マスタ・外部参照",
-  "docs/pharmacy/03-patient-coverage": "患者・受給資格",
-  "docs/pharmacy/04-prescription-dispensing": "処方・調剤",
-  "docs/pharmacy/05-pharmaceutical-care": "服薬指導・薬歴・継続ケア",
-  "docs/pharmacy/06-home-care": "在宅医療・訪問契約",
-  "docs/pharmacy/07-reimbursement-billing": "算定・会計・請求",
-  "docs/pharmacy/08-inventory-retail": "在庫・物販",
-};
+function readStringArrayField(
+  record: Record<string, unknown>,
+  key: string,
+  required: boolean,
+): string[] {
+  const value = record[key];
+  if (value === undefined) {
+    if (required) throw new Error(`OKF 設定に必須項目 ${key} がありません。`);
+    return [];
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
+    throw new Error(`OKF 設定の ${key} は空でない文字列配列である必要があります。`);
+  }
+  return value;
+}
 
-const DEFAULT_ROOT_FRONTMATTER = [
-  'okf_version: "0.3"',
-  "title: 薬局ドメイン文書索引",
-  "description: 薬局ドメインの作業別参照順と移行対象文書の索引を示す。",
-].join("\n");
+function readPathArrayField(
+  record: Record<string, unknown>,
+  key: string,
+  required: boolean,
+): string[] {
+  return readStringArrayField(record, key, required).map((item, idx) =>
+    validateOkfRelativePath(item, `${key}[${idx}]`),
+  );
+}
+
+/** OKF 設定 JSON を読み込んで検証する。欠落・不正 JSON・不正パスは例外を投げる。 */
+export function loadOkfConfig(
+  root: string,
+  configPath: string = DEFAULT_OKF_CONFIG_PATH,
+): OkfConfig {
+  const rootReal = realpathSync(path.resolve(root));
+  const relConfigPath = validateOkfRelativePath(configPath, "configPath");
+  const fullConfigPath = resolveInsideRoot(rootReal, relConfigPath);
+  if (!existsSync(fullConfigPath)) {
+    throw new Error(`OKF 設定ファイルが見つかりません: ${relConfigPath}`);
+  }
+  if (!lstatSync(fullConfigPath).isFile()) {
+    throw new Error(`OKF 設定ファイルが通常ファイルではありません: ${relConfigPath}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(fullConfigPath, "utf8")) as unknown;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`OKF 設定 JSON の解析に失敗しました (${relConfigPath}): ${detail}`);
+  }
+  if (!isRecord(raw)) {
+    throw new Error(`OKF 設定 JSON はオブジェクトである必要があります: ${relConfigPath}`);
+  }
+
+  const bundleDir = validateOkfRelativePath(raw.bundleDir, "bundleDir");
+  const rootIndexPath = validateOkfRelativePath(raw.rootIndexPath, "rootIndexPath");
+  const commonGlossaryPath =
+    raw.commonGlossaryPath === undefined
+      ? path.posix.join(bundleDir, "glossary.md")
+      : validateOkfRelativePath(raw.commonGlossaryPath, "commonGlossaryPath");
+  const targetDocs = readPathArrayField(raw, "targetDocs", true);
+  const allowedTypes =
+    raw.allowedTypes === undefined
+      ? [...DEFAULT_ALLOWED_TYPES]
+      : readStringArrayField(raw, "allowedTypes", false);
+  if (allowedTypes.length === 0) {
+    throw new Error("OKF 設定の allowedTypes は 1 件以上必要です。");
+  }
+  const allowedStatuses =
+    raw.allowedStatuses === undefined
+      ? [...DEFAULT_ALLOWED_STATUSES]
+      : readStringArrayField(raw, "allowedStatuses", false);
+  if (allowedStatuses.length === 0) {
+    throw new Error("OKF 設定の allowedStatuses は 1 件以上必要です。");
+  }
+
+  const strictScopeDir =
+    raw.strictScopeDir === undefined || raw.strictScopeDir === null
+      ? null
+      : validateOkfRelativePath(raw.strictScopeDir, "strictScopeDir");
+  const directionScopePrefixBase =
+    raw.directionScopePrefix === undefined || raw.directionScopePrefix === null
+      ? strictScopeDir
+      : validateOkfRelativePath(raw.directionScopePrefix, "directionScopePrefix");
+  const directionScopePrefix =
+    directionScopePrefixBase !== null ? `${directionScopePrefixBase}/` : null;
+  const excludedDocs = new Set(readPathArrayField(raw, "excludedDocs", false));
+  const nonMigratedDirs = new Set(readStringArrayField(raw, "nonMigratedDirs", false));
+
+  const allowedContextDependencies: Record<string, readonly string[]> = {};
+  if (raw.allowedContextDependencies !== undefined) {
+    if (!isRecord(raw.allowedContextDependencies)) {
+      throw new Error("OKF 設定の allowedContextDependencies はオブジェクトである必要があります。");
+    }
+    for (const [key, value] of Object.entries(raw.allowedContextDependencies)) {
+      if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+        throw new Error(`allowedContextDependencies.${key} は文字列配列である必要があります。`);
+      }
+      allowedContextDependencies[key] = [...value];
+    }
+  }
+
+  const dirTitles: Record<string, string> = {};
+  if (raw.dirTitles !== undefined) {
+    if (!isRecord(raw.dirTitles)) {
+      throw new Error("OKF 設定の dirTitles はオブジェクトである必要があります。");
+    }
+    for (const [key, value] of Object.entries(raw.dirTitles)) {
+      if (typeof value !== "string") {
+        throw new Error(`dirTitles.${key} は文字列である必要があります。`);
+      }
+      dirTitles[validateOkfRelativePath(key, `dirTitles のキー (${key})`)] = value;
+    }
+  }
+
+  let defaultRootFrontmatter = {
+    okfVersion: "0.3",
+    title: "文書索引",
+    description: "移行対象文書の索引を示す。",
+  };
+  if (raw.defaultRootFrontmatter !== undefined) {
+    if (!isRecord(raw.defaultRootFrontmatter)) {
+      throw new Error("OKF 設定の defaultRootFrontmatter はオブジェクトである必要があります。");
+    }
+    defaultRootFrontmatter = {
+      okfVersion:
+        typeof raw.defaultRootFrontmatter.okfVersion === "string"
+          ? raw.defaultRootFrontmatter.okfVersion
+          : "0.3",
+      title:
+        typeof raw.defaultRootFrontmatter.title === "string"
+          ? raw.defaultRootFrontmatter.title
+          : "文書索引",
+      description:
+        typeof raw.defaultRootFrontmatter.description === "string"
+          ? raw.defaultRootFrontmatter.description
+          : "移行対象文書の索引を示す。",
+    };
+  }
+
+  const referenceManifestPath =
+    raw.referenceManifestPath === undefined
+      ? "docs/reference/manifest.yaml"
+      : validateOkfRelativePath(raw.referenceManifestPath, "referenceManifestPath");
+  const referenceDir =
+    raw.referenceDir === undefined
+      ? path.posix.dirname(referenceManifestPath)
+      : validateOkfRelativePath(raw.referenceDir, "referenceDir");
+  const e2eDir =
+    raw.e2eDir === undefined ? "e2e" : validateOkfRelativePath(raw.e2eDir, "e2eDir");
+  const e2eExcludedSpecs = readStringArrayField(raw, "e2eExcludedSpecs", false);
+  const usecaseCatalogPath =
+    raw.usecaseCatalogPath === undefined
+      ? "docs/usecase-catalog.md"
+      : validateOkfRelativePath(raw.usecaseCatalogPath, "usecaseCatalogPath");
+  const usecaseCatalogIntro =
+    typeof raw.usecaseCatalogIntro === "string" && raw.usecaseCatalogIntro.trim() !== ""
+      ? raw.usecaseCatalogIntro
+      : `入力源は \`${e2eDir}/\` の対応ユースケース注記です。`;
+  const migrationTargetsPath =
+    raw.migrationTargetsPath === undefined
+      ? ".agents/config/okf-migration-targets.json"
+      : validateOkfRelativePath(raw.migrationTargetsPath, "migrationTargetsPath");
+  const migrationProgressPath =
+    raw.migrationProgressPath === undefined
+      ? "docs/okf-migration-progress.md"
+      : validateOkfRelativePath(raw.migrationProgressPath, "migrationProgressPath");
+
+  // 設定内の全パス項目についてシンボリックリンク経由のルート外参照を拒否する。
+  resolveInsideRoot(rootReal, bundleDir);
+  resolveInsideRoot(rootReal, rootIndexPath);
+  resolveInsideRoot(rootReal, commonGlossaryPath);
+  for (const docPath of targetDocs) {
+    resolveInsideRoot(rootReal, docPath);
+  }
+  if (strictScopeDir !== null) {
+    resolveInsideRoot(rootReal, strictScopeDir);
+  }
+  if (directionScopePrefixBase !== null) {
+    resolveInsideRoot(rootReal, directionScopePrefixBase);
+  }
+  for (const excludedPath of excludedDocs) {
+    resolveInsideRoot(rootReal, excludedPath);
+  }
+  for (const dirKey of Object.keys(dirTitles)) {
+    resolveInsideRoot(rootReal, dirKey);
+  }
+  resolveInsideRoot(rootReal, referenceManifestPath);
+  resolveInsideRoot(rootReal, referenceDir);
+  resolveInsideRoot(rootReal, e2eDir);
+  resolveInsideRoot(rootReal, usecaseCatalogPath);
+  resolveInsideRoot(rootReal, migrationTargetsPath);
+  resolveInsideRoot(rootReal, migrationProgressPath);
+
+  return {
+    bundleDir,
+    rootIndexPath,
+    commonGlossaryPath,
+    targetDocs,
+    allowedTypes,
+    allowedStatuses,
+    strictScopeDir,
+    excludedDocs,
+    nonMigratedDirs,
+    allowedContextDependencies,
+    directionScopePrefix,
+    dirTitles,
+    defaultRootFrontmatter,
+    referenceManifestPath,
+    referenceDir,
+    e2eDir,
+    e2eExcludedSpecs,
+    usecaseCatalogPath,
+    usecaseCatalogIntro,
+    migrationTargetsPath,
+    migrationProgressPath,
+  };
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function formatDefaultRootFrontmatter(config: OkfConfig): string {
+  return [
+    `okf_version: ${JSON.stringify(config.defaultRootFrontmatter.okfVersion)}`,
+    `title: ${config.defaultRootFrontmatter.title}`,
+    `description: ${config.defaultRootFrontmatter.description}`,
+  ].join("\n");
+}
 
 export interface ConceptMeta {
   type: string;
@@ -300,6 +478,7 @@ function resolveLocalRef(
 
 function validateRef(
   root: string,
+  config: OkfConfig,
   fromRel: string,
   value: unknown,
   label: string,
@@ -322,7 +501,7 @@ function validateRef(
     return;
   }
 
-  const anchor = path.join(root, BUNDLE_DIR);
+  const anchor = path.join(root, config.bundleDir);
   const startsAtAnchor = reference.startsWith("/");
   const directory = startsAtAnchor ? anchor : path.dirname(path.join(root, fromRel));
   const unqualifiedName = !PATH_LIKE.test(reference);
@@ -369,13 +548,16 @@ function validateTimestampField(
 
 function validateConceptData(
   root: string,
+  config: OkfConfig,
   fromRel: string,
   data: Record<string, unknown>,
   problems: string[],
 ): void {
   const type = requireNonEmptyString(data, "type", fromRel, problems);
-  if (type !== null && !ALLOWED_TYPES.includes(type)) {
-    problems.push(`${fromRel}: type ${type} は固定5種のいずれかである必要があります`);
+  if (type !== null && !config.allowedTypes.includes(type)) {
+    problems.push(
+      `${fromRel}: type ${type} は固定${config.allowedTypes.length}種（${config.allowedTypes.join(" / ")}）のいずれかである必要があります`,
+    );
   }
   const title = requireNonEmptyString(data, "title", fromRel, problems);
   if (title !== null && title.includes("\n")) {
@@ -391,11 +573,11 @@ function validateConceptData(
     }
   }
   const status = requireNonEmptyString(data, "status", fromRel, problems);
-  if (status !== null && !ALLOWED_STATUSES.includes(status)) {
-    problems.push(`${fromRel}: status ${status} は ${ALLOWED_STATUSES.join(" / ")} のいずれかである必要があります`);
+  if (status !== null && !config.allowedStatuses.includes(status)) {
+    problems.push(`${fromRel}: status ${status} は ${config.allowedStatuses.join(" / ")} のいずれかである必要があります`);
   }
   if (data.resource !== undefined) {
-    validateRef(root, fromRel, data.resource, "resource", problems);
+    validateRef(root, config, fromRel, data.resource, "resource", problems);
   }
   if (data.sources !== undefined) {
     for (const [index, entry] of asList(data.sources).entries()) {
@@ -403,7 +585,7 @@ function validateConceptData(
         problems.push(`${fromRel}: sources[${index}] はマッピングである必要があります`);
         continue;
       }
-      validateRef(root, fromRel, entry.resource, `sources[${index}].resource`, problems);
+      validateRef(root, config, fromRel, entry.resource, `sources[${index}].resource`, problems);
     }
   }
   if (data.generated !== undefined) {
@@ -432,9 +614,10 @@ function validateConceptData(
 }
 
 /** 移行対象文書のメタデータと参照を検証し、問題の一覧を返す（書き込みは行わない）。 */
-export function validateTargetDocs(root: string): string[] {
+export function validateTargetDocs(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const problems: string[] = [];
-  for (const rel of TARGET_DOCS) {
+  for (const rel of cfg.targetDocs) {
     const absolute = path.join(root, rel);
     if (!existsSync(absolute)) {
       problems.push(`${rel}: 移行対象文書が存在しません`);
@@ -445,7 +628,7 @@ export function validateTargetDocs(root: string): string[] {
       problems.push(`${rel}: ${parsed.error}`);
       continue;
     }
-    validateConceptData(root, rel, parsed.data, problems);
+    validateConceptData(root, cfg, rel, parsed.data, problems);
   }
   return problems;
 }
@@ -469,25 +652,33 @@ function collectMarkdownFiles(dirAbs: string, relPrefix: string, out: string[]):
 
 /**
  * 移行対象外ファイルのうち、type を持つフロントマターを持つ未登録文書を検出する。
- * 予約ファイル・移行対象外ファイル・未移行領域（02〜08）は対象としない。
+ * 予約ファイル・移行対象外ファイル・未移行領域は対象としない。
  */
-export function findUnregisteredConcepts(root: string): string[] {
+export function findUnregisteredConcepts(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const problems: string[] = [];
-  const pharmacyAbs = path.join(root, "docs", "pharmacy");
-  if (!existsSync(pharmacyAbs)) return problems;
+  const bundleAbs = path.join(root, cfg.bundleDir);
+  if (!existsSync(bundleAbs)) return problems;
+  const bundleSegmentsCount = cfg.bundleDir.split("/").length;
+  const registered = new Set(cfg.targetDocs);
   const files: string[] = [];
-  collectMarkdownFiles(pharmacyAbs, "docs/pharmacy", files);
+  collectMarkdownFiles(bundleAbs, cfg.bundleDir, files);
   for (const rel of files) {
-    if (TARGET_DOCS.includes(rel)) continue;
+    if (registered.has(rel)) continue;
     const segments = rel.split("/");
-    // docs/pharmacy/<領域>/... のうち未移行領域は除外する。
-    if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2] ?? "")) continue;
+    // bundleDir/<領域>/... のうち未移行領域は除外する。
+    if (
+      segments.length > bundleSegmentsCount + 1 &&
+      cfg.nonMigratedDirs.has(segments[bundleSegmentsCount] ?? "")
+    ) {
+      continue;
+    }
     const filename = segments[segments.length - 1]?.toLowerCase() ?? "";
     if (RESERVED_FILENAMES.has(filename) || EXCLUDED_FILENAMES.has(filename)) continue;
-    if (rel.startsWith(DIRECTION_SCOPE_PREFIX)) {
-      if (EXCLUDED_01_ORG_DOCS.has(rel)) continue;
+    if (cfg.strictScopeDir !== null && rel.startsWith(`${cfg.strictScopeDir}/`)) {
+      if (cfg.excludedDocs.has(rel)) continue;
       problems.push(
-        `${rel}: 01-organization 配下の未登録文書です。TARGET_DOCS への登録または対象外リストの更新が必要です`,
+        `${rel}: ${cfg.strictScopeDir} 配下の未登録文書です。okf.config.json の targetDocs への登録または excludedDocs の更新が必要です`,
       );
       continue;
     }
@@ -500,14 +691,14 @@ export function findUnregisteredConcepts(root: string): string[] {
     }
     if (Object.hasOwn(parsed.data, "type")) {
       problems.push(
-        `${rel}: type を持つ未登録文書です。TARGET_DOCS への移行登録が必要です`,
+        `${rel}: type を持つ未登録文書です。okf.config.json の targetDocs への移行登録が必要です`,
       );
     }
   }
   return problems;
 }
 
-/** UseCase 文書に必須とする見出しのキーワード（親 Issue #425 の AC-03／Issue #428）。 */
+/** UseCase 文書に必須とする見出しのキーワード。 */
 const USECASE_REQUIRED_SECTION_KEYWORDS: readonly string[] = [
   "事前条件",
   "認可境界",
@@ -518,18 +709,25 @@ const USECASE_REQUIRED_SECTION_KEYWORDS: readonly string[] = [
 
 /**
  * `use-cases` ディレクトリ配下の Markdown 文書を再帰的に列挙する（索引・除外ファイルを除く）。
- * 未移行領域（02〜08）配下は対象としない。
+ * 未移行領域配下は対象としない。
  */
-export function findUseCaseDocs(root: string): string[] {
-  const pharmacyAbs = path.join(root, "docs", "pharmacy");
-  if (!existsSync(pharmacyAbs)) return [];
+export function findUseCaseDocs(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
+  const bundleAbs = path.join(root, cfg.bundleDir);
+  if (!existsSync(bundleAbs)) return [];
+  const bundleSegmentsCount = cfg.bundleDir.split("/").length;
   const files: string[] = [];
-  collectMarkdownFiles(pharmacyAbs, "docs/pharmacy", files);
+  collectMarkdownFiles(bundleAbs, cfg.bundleDir, files);
   return files
     .filter((rel) => {
       const segments = rel.split("/");
       if (!segments.includes("use-cases")) return false;
-      if (segments.length > 3 && NON_MIGRATED_DIRS.has(segments[2] ?? "")) return false;
+      if (
+        segments.length > bundleSegmentsCount + 1 &&
+        cfg.nonMigratedDirs.has(segments[bundleSegmentsCount] ?? "")
+      ) {
+        return false;
+      }
       const filename = segments[segments.length - 1]?.toLowerCase() ?? "";
       return !RESERVED_FILENAMES.has(filename) && !EXCLUDED_FILENAMES.has(filename);
     })
@@ -665,13 +863,14 @@ export function validateUseCaseDocument(root: string, rel: string): string[] {
  * `use-cases` 配下の再帰スキャンで見つかる文書は必須登録とし、登録済み文書には
  * `validateUseCaseDocument` の固有検査を適用する。
  */
-export function validateUseCaseDocs(root: string): string[] {
+export function validateUseCaseDocs(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const problems: string[] = [];
-  const discovered = findUseCaseDocs(root);
-  const registered = new Set(TARGET_DOCS);
+  const discovered = findUseCaseDocs(root, cfg);
+  const registered = new Set(cfg.targetDocs);
   for (const rel of discovered) {
     if (!registered.has(rel)) {
-      problems.push(`${rel}: use-cases 配下の文書は TARGET_DOCS への必須登録が必要です`);
+      problems.push(`${rel}: use-cases 配下の文書は okf.config.json の targetDocs への必須登録が必要です`);
       continue;
     }
     problems.push(...validateUseCaseDocument(root, rel));
@@ -679,36 +878,38 @@ export function validateUseCaseDocs(root: string): string[] {
   return problems;
 }
 
-/**
- * `sources` の依存方向ルール（Issue #453 Phase 1 / Issue #672）の適用範囲。
- * 共通用語集、`01-organization` 配下の登録文書、および `02〜08` の各領域用語集を対象とし、
- * `Workflow` と 02〜08 の個別仕様文書は後続フェーズに委ねる。
- */
-const COMMON_GLOSSARY_REL = "docs/pharmacy/glossary.md";
-const DIRECTION_SCOPE_PREFIX = "docs/pharmacy/01-organization/";
-const DOMAIN_GLOSSARY_PATTERN = /^docs\/pharmacy\/\d{2}-[^/]+\/glossary\.md$/;
-
-function isDirectionScoped(rel: string): boolean {
-  return (
-    rel === COMMON_GLOSSARY_REL ||
-    rel.startsWith(DIRECTION_SCOPE_PREFIX) ||
-    DOMAIN_GLOSSARY_PATTERN.test(rel)
+function isDirectionScoped(rel: string, config: OkfConfig): boolean {
+  if (rel === config.commonGlossaryPath) return true;
+  if (config.directionScopePrefix !== null && rel.startsWith(config.directionScopePrefix)) {
+    return true;
+  }
+  const domainGlossaryPattern = new RegExp(
+    `^${escapeRegExp(config.bundleDir)}/\\d{2}-[^/]+/glossary\\.md$`,
   );
+  return domainGlossaryPattern.test(rel);
 }
 
-/** `docs/pharmacy/<NN-context>/...` から領域ディレクトリ名を返す（共通文書は `null`）。 */
-function contextNameOf(rel: string): string | null {
-  const segments = rel.split("/");
-  if (segments.length <= 3 || segments[0] !== "docs" || segments[1] !== "pharmacy") {
+/** `<bundleDir>/<NN-context>/...` から領域ディレクトリ名を返す（共通文書は `null`）。 */
+function contextNameOf(rel: string, config: OkfConfig): string | null {
+  const bundlePrefix = `${config.bundleDir}/`;
+  if (!rel.startsWith(bundlePrefix)) {
     return null;
   }
-  const name = segments[2];
+  const rest = rel.slice(bundlePrefix.length).split("/");
+  if (rest.length < 2) {
+    return null;
+  }
+  const name = rest[0];
   return name !== undefined && /^\d{2}-/.test(name) ? name : null;
 }
 
 /** 参照元 `type` から許可する内部参照先の `type`（領域 Glossary は共通 Glossary のみに限定する）。 */
-function allowedSourceTypes(fromRel: string, fromType: string): readonly string[] | null {
-  if (fromRel === COMMON_GLOSSARY_REL) return [];
+function allowedSourceTypes(
+  fromRel: string,
+  fromType: string,
+  config: OkfConfig,
+): readonly string[] | null {
+  if (fromRel === config.commonGlossaryPath) return [];
   switch (fromType) {
     case "Glossary":
       return ["Glossary"];
@@ -728,7 +929,12 @@ function allowedSourceTypes(fromRel: string, fromType: string): readonly string[
  * 外部 URL・外部資料名・解決できない参照は `null`（方向検査の対象外）を返す。
  * 実在検査自体は `validateConceptData` が担当する。
  */
-export function resolveSourceTarget(root: string, fromRel: string, resource: string): string | null {
+export function resolveSourceTarget(
+  root: string,
+  fromRel: string,
+  resource: string,
+  config?: OkfConfig,
+): string | null {
   const reference = resource.trim();
   if (reference === "" || /^[A-Za-z]:/.test(reference) || URI_SCHEME.test(reference)) {
     return null;
@@ -742,7 +948,8 @@ export function resolveSourceTarget(root: string, fromRel: string, resource: str
   }
   let joined: string;
   if (rawPath.startsWith("/")) {
-    joined = path.posix.join(BUNDLE_DIR, rawPath.replace(/^\//, ""));
+    const bundleDir = (config ?? loadOkfConfig(root)).bundleDir;
+    joined = path.posix.join(bundleDir, rawPath.replace(/^\//, ""));
   } else {
     joined = path.posix.join(fromDirRel, rawPath);
   }
@@ -770,7 +977,7 @@ interface DirectionDoc {
   targets: string[];
 }
 
-function readDirectionDoc(root: string, rel: string): DirectionDoc | null {
+function readDirectionDoc(root: string, rel: string, config: OkfConfig): DirectionDoc | null {
   const absolute = path.join(root, rel);
   if (!existsSync(absolute)) return null;
   const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
@@ -781,7 +988,7 @@ function readDirectionDoc(root: string, rel: string): DirectionDoc | null {
   if (parsed.data.sources !== undefined) {
     for (const entry of asList(parsed.data.sources)) {
       if (!isRecord(entry) || typeof entry.resource !== "string") continue;
-      const target = resolveSourceTarget(root, rel, entry.resource);
+      const target = resolveSourceTarget(root, rel, entry.resource, config);
       if (target !== null && !targets.includes(target)) targets.push(target);
     }
   }
@@ -792,17 +999,18 @@ function readDirectionDoc(root: string, rel: string): DirectionDoc | null {
  * 登録済み文書の `sources` 依存グラフに、許可しない方向・循環・自己参照がないかを検査する。
  * 安定版 UseCase に DomainModel への参照が1件以上あることも求める（draft は参照の記載があれば方向検査のみ行う）。
  */
-export function validateSourceDirections(root: string): string[] {
+export function validateSourceDirections(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const problems: string[] = [];
   const docs = new Map<string, DirectionDoc>();
-  for (const rel of TARGET_DOCS) {
-    if (!isDirectionScoped(rel)) continue;
-    const doc = readDirectionDoc(root, rel);
+  for (const rel of cfg.targetDocs) {
+    if (!isDirectionScoped(rel, cfg)) continue;
+    const doc = readDirectionDoc(root, rel, cfg);
     if (doc !== null) docs.set(rel, doc);
   }
 
   for (const [rel, doc] of docs) {
-    const allowed = allowedSourceTypes(rel, doc.type);
+    const allowed = allowedSourceTypes(rel, doc.type, cfg);
     if (allowed === null) continue;
     let hasModelTarget = false;
     for (const target of doc.targets) {
@@ -810,10 +1018,10 @@ export function validateSourceDirections(root: string): string[] {
         problems.push(`${rel}: sources の参照 ${target} は自己参照です`);
         continue;
       }
-      const fromContext = contextNameOf(rel);
-      const targetContext = contextNameOf(target);
+      const fromContext = contextNameOf(rel, cfg);
+      const targetContext = contextNameOf(target, cfg);
       if (fromContext !== null && targetContext !== null && fromContext !== targetContext) {
-        const allowedContexts = ALLOWED_CONTEXT_DEPENDENCIES[fromContext];
+        const allowedContexts = cfg.allowedContextDependencies[fromContext];
         if (allowedContexts !== undefined && !allowedContexts.includes(targetContext)) {
           problems.push(
             `${rel}: sources の参照 ${target}（領域 ${targetContext}）は領域 ${fromContext} から許可されていません`,
@@ -822,9 +1030,12 @@ export function validateSourceDirections(root: string): string[] {
         }
       }
       const targetDoc = docs.get(target);
-      // 登録済み文書でない参照先は通常実在検査に委ねるが、Glossary の場合は内部参照制限（共通用語集は不可、領域用語集は共通用語集のみ）を先に適用する。
+      // 登録済み文書でない参照先は通常実在検査に委ねるが、Glossary の場合は内部参照制限を先に適用する。
       if (targetDoc === undefined) {
-        if (doc.type === "Glossary" && (rel === COMMON_GLOSSARY_REL || target !== COMMON_GLOSSARY_REL)) {
+        if (
+          doc.type === "Glossary" &&
+          (rel === cfg.commonGlossaryPath || target !== cfg.commonGlossaryPath)
+        ) {
           problems.push(
             `${rel}: sources の参照 ${target} は Glossary から許可されていません`,
           );
@@ -835,7 +1046,7 @@ export function validateSourceDirections(root: string): string[] {
       const permitted =
         allowed.includes(targetDoc.type) &&
         // 領域用語集が参照できる Glossary は共通用語集に限る。
-        !(doc.type === "Glossary" && target !== COMMON_GLOSSARY_REL);
+        !(doc.type === "Glossary" && target !== cfg.commonGlossaryPath);
       if (!permitted) {
         problems.push(
           `${rel}: sources の参照 ${target}（${targetDoc.type}）は ${doc.type} から許可されていません`,
@@ -919,13 +1130,13 @@ function normalizeRefLabel(label: string): string {
 }
 
 /** 本文リンクのパスをリポジトリ相対 POSIX パスへ解決する。リポジトリ外・ドライブ指定は null。 */
-function resolveBodyLinkTarget(fromRel: string, rawPath: string): string | null {
+function resolveBodyLinkTarget(fromRel: string, rawPath: string, bundleDir: string): string | null {
   if (/^[A-Za-z]:/.test(rawPath)) {
     return null;
   }
   const fromDirRel = path.posix.dirname(fromRel);
   const joined = rawPath.startsWith("/")
-    ? path.posix.join(BUNDLE_DIR, rawPath.replace(/^\//, ""))
+    ? path.posix.join(bundleDir, rawPath.replace(/^\//, ""))
     : path.posix.join(fromDirRel, rawPath);
   const decoded = joined
     .split("/")
@@ -945,16 +1156,17 @@ function resolveBodyLinkTarget(fromRel: string, rawPath: string): string | null 
 }
 
 /**
- * `01-organization` 配下の登録文書について、本文中の内部 Markdown リンクを検査する。
+ * 検査対象ディレクトリ配下の登録文書について、本文中の内部 Markdown リンクを検査する。
  * 1. リンク先ファイルの実在（リンク切れ検出）
  * 2. UseCase 本文から DomainModel / DomainContract へのリンクが `sources` に記載されていること
  */
-export function validateBodyLinks(root: string): string[] {
+export function validateBodyLinks(root: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(root);
   const problems: string[] = [];
   const docs = new Map<string, DirectionDoc>();
-  for (const rel of TARGET_DOCS) {
-    if (!isDirectionScoped(rel)) continue;
-    const doc = readDirectionDoc(root, rel);
+  for (const rel of cfg.targetDocs) {
+    if (!isDirectionScoped(rel, cfg)) continue;
+    const doc = readDirectionDoc(root, rel, cfg);
     if (doc !== null) docs.set(rel, doc);
   }
 
@@ -965,7 +1177,7 @@ export function validateBodyLinks(root: string): string[] {
   const refLinkPattern = /(?<!!)\[([^\]]*)\]\[([^\]]*)\]/g;
 
   for (const [rel, doc] of docs) {
-    if (!rel.startsWith(DIRECTION_SCOPE_PREFIX)) continue;
+    if (cfg.directionScopePrefix === null || !rel.startsWith(cfg.directionScopePrefix)) continue;
     const absolute = path.join(root, rel);
     if (!existsSync(absolute)) continue;
     const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
@@ -1017,7 +1229,7 @@ export function validateBodyLinks(root: string): string[] {
       }
       const rawPath = raw.split(/[?#]/, 1)[0] ?? "";
       if (rawPath === "") continue;
-      const resolved = resolveBodyLinkTarget(rel, rawPath);
+      const resolved = resolveBodyLinkTarget(rel, rawPath, cfg.bundleDir);
       if (resolved === null) {
         if (!seenBroken.has(raw)) {
           seenBroken.add(raw);
@@ -1072,27 +1284,27 @@ function readConceptMeta(root: string, rel: string): ConceptMeta {
   return { type, title, description, status };
 }
 
-function dirTitle(dirRel: string): string {
-  return DIR_TITLES[dirRel] ?? path.posix.basename(dirRel);
+function dirTitle(dirRel: string, config: OkfConfig): string {
+  return config.dirTitles[dirRel] ?? path.posix.basename(dirRel);
 }
 
 /** 対象文書のあるディレクトリとその祖先（バンドルルートまで）を順序付けして返す。 */
-function indexDirs(): string[] {
+function indexDirs(config: OkfConfig): string[] {
   const dirs = new Set<string>();
-  for (const rel of TARGET_DOCS) {
+  for (const rel of config.targetDocs) {
     let dir = path.posix.dirname(rel);
     for (;;) {
       dirs.add(dir);
-      if (dir === BUNDLE_DIR) break;
+      if (dir === config.bundleDir || dir === "." || dir === "/") break;
       dir = path.posix.dirname(dir);
     }
   }
   return [...dirs].sort();
 }
 
-function transitiveDocCount(dirRel: string): number {
+function transitiveDocCount(dirRel: string, config: OkfConfig): number {
   const prefix = `${dirRel}/`;
-  return TARGET_DOCS.filter((rel) => rel.startsWith(prefix)).length;
+  return config.targetDocs.filter((rel) => rel.startsWith(prefix)).length;
 }
 
 function childIndexDirs(dirRel: string, allDirs: string[]): string[] {
@@ -1117,9 +1329,10 @@ function renderEntriesSection(
   dirRel: string,
   metas: Map<string, ConceptMeta>,
   allDirs: string[],
+  config: OkfConfig,
 ): string[] {
   const lines: string[] = [];
-  const directDocs = TARGET_DOCS.filter((rel) => path.posix.dirname(rel) === dirRel).sort();
+  const directDocs = config.targetDocs.filter((rel) => path.posix.dirname(rel) === dirRel).sort();
   if (directDocs.length > 0) {
     lines.push("## 文書", "");
     for (const rel of directDocs) {
@@ -1136,7 +1349,7 @@ function renderEntriesSection(
     lines.push("## 子索引", "");
     for (const child of children) {
       lines.push(
-        `* [${dirTitle(child)}](${path.posix.basename(child)}/index.md) - 文書 ${transitiveDocCount(child)} 件を含む索引`,
+        `* [${dirTitle(child, config)}](${path.posix.basename(child)}/index.md) - 文書 ${transitiveDocCount(child, config)} 件を含む索引`,
       );
     }
     lines.push("");
@@ -1150,13 +1363,14 @@ function renderSubdirectoryIndex(
   dirRel: string,
   metas: Map<string, ConceptMeta>,
   allDirs: string[],
+  config: OkfConfig,
 ): string {
   const lines = [
-    `# ${dirTitle(dirRel)}`,
+    `# ${dirTitle(dirRel, config)}`,
     "",
     GENERATED_COMMENT,
     "",
-    ...renderEntriesSection(dirRel, metas, allDirs),
+    ...renderEntriesSection(dirRel, metas, allDirs, config),
   ];
   return `${lines.join("\n").trimEnd()}\n`;
 }
@@ -1165,20 +1379,21 @@ function renderRootIndex(
   existing: string | null,
   metas: Map<string, ConceptMeta>,
   allDirs: string[],
+  config: OkfConfig,
 ): string {
   const parsed = existing === null ? null : parseFrontmatter(existing);
-  if (parsed && !parsed.ok) throw new Error(`${ROOT_INDEX_PATH}: ${parsed.error}`);
+  if (parsed && !parsed.ok) throw new Error(`${config.rootIndexPath}: ${parsed.error}`);
   const frontmatterRaw = parsed?.ok
     ? parsed.data.okf_version === undefined
-      ? `okf_version: "0.3"\n${parsed.raw}`
+      ? `okf_version: ${JSON.stringify(config.defaultRootFrontmatter.okfVersion)}\n${parsed.raw}`
       : parsed.raw
-    : DEFAULT_ROOT_FRONTMATTER;
+    : formatDefaultRootFrontmatter(config);
   const bodyLines = [
-    `# ${dirTitle(BUNDLE_DIR)}`,
+    `# ${dirTitle(config.bundleDir, config)}`,
     "",
     GENERATED_COMMENT,
     "",
-    ...renderEntriesSection(BUNDLE_DIR, metas, allDirs),
+    ...renderEntriesSection(config.bundleDir, metas, allDirs, config),
   ];
   const body = `${bodyLines.join("\n").trimEnd()}\n`;
   return `---\n${frontmatterRaw}\n---\n\n${body}`;
@@ -1189,22 +1404,23 @@ function renderRootIndex(
  * 対象文書のあるディレクトリとその祖先だけを対象とし、対象外ディレクトリの索引は生成しない。
  * 戻り値はリポジトリ相対パスをキーとするマップ（パス順）。
  */
-export function renderDocsIndexes(root: string): Map<string, string> {
+export function renderDocsIndexes(root: string, config?: OkfConfig): Map<string, string> {
+  const cfg = config ?? loadOkfConfig(root);
   const metas = new Map<string, ConceptMeta>();
-  for (const rel of TARGET_DOCS) {
+  for (const rel of cfg.targetDocs) {
     metas.set(rel, readConceptMeta(root, rel));
   }
-  const allDirs = indexDirs();
+  const allDirs = indexDirs(cfg);
   const rendered = new Map<string, string>();
   for (const dirRel of allDirs) {
-    if (dirRel === BUNDLE_DIR) {
-      const absolute = path.join(root, ROOT_INDEX_PATH);
+    if (dirRel === cfg.bundleDir) {
+      const absolute = path.join(root, cfg.rootIndexPath);
       const existing = existsSync(absolute) ? readFileSync(absolute, "utf8") : null;
-      rendered.set(ROOT_INDEX_PATH, normalizeContent(renderRootIndex(existing, metas, allDirs)));
+      rendered.set(cfg.rootIndexPath, normalizeContent(renderRootIndex(existing, metas, allDirs, cfg)));
     } else {
       rendered.set(
         `${dirRel}/index.md`,
-        normalizeContent(renderSubdirectoryIndex(dirRel, metas, allDirs)),
+        normalizeContent(renderSubdirectoryIndex(dirRel, metas, allDirs, cfg)),
       );
     }
   }
@@ -1212,8 +1428,17 @@ export function renderDocsIndexes(root: string): Map<string, string> {
 }
 
 /** 索引ファイル群を生成・書き込み、書き込んだリポジトリ相対パスの一覧を返す。 */
-export function generateDocsIndex({ root }: { root: string }): string[] {
-  const rendered = renderDocsIndexes(root);
+export function generateDocsIndex({
+  root,
+  config,
+  configPath,
+}: {
+  root: string;
+  config?: OkfConfig;
+  configPath?: string;
+}): string[] {
+  const cfg = config ?? loadOkfConfig(root, configPath);
+  const rendered = renderDocsIndexes(root, cfg);
   const written: string[] = [];
   for (const [rel, content] of rendered) {
     const absolute = path.join(root, rel);
@@ -1225,10 +1450,11 @@ export function generateDocsIndex({ root }: { root: string }): string[] {
 }
 
 /** 生成索引と実ファイルの差分を検出する。ファイルは書き換えない。 */
-export function findStaleIndexes(root: string): string[] {
+export function findStaleIndexes(root: string, config?: OkfConfig, configPath?: string): string[] {
   let expected: Map<string, string>;
   try {
-    expected = renderDocsIndexes(root);
+    const cfg = config ?? loadOkfConfig(root, configPath);
+    expected = renderDocsIndexes(root, cfg);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [`索引を生成できません: ${message}`];
@@ -1252,38 +1478,84 @@ export function findStaleIndexes(root: string): string[] {
  * OKF 文書検査（メタデータ・参照・未登録文書・UseCase 固有検査）を実行する。ファイルは書き換えない。
  * 索引の鮮度検査は `findStaleIndexes`（`generate-docs-index.mts --check`）が担当する。
  */
-export function checkDocsOkf({ root }: { root: string }): string[] {
+export function checkDocsOkf({
+  root,
+  config,
+  configPath,
+}: {
+  root: string;
+  config?: OkfConfig;
+  configPath?: string;
+}): string[] {
+  let cfg: OkfConfig;
+  try {
+    cfg = config ?? loadOkfConfig(root, configPath);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
   return [
-    ...validateTargetDocs(root),
-    ...validateRootIndexFrontmatter(root),
-    ...findUnregisteredConcepts(root),
-    ...validateUseCaseDocs(root),
-    ...validateSourceDirections(root),
-    ...validateBodyLinks(root),
+    ...validateTargetDocs(root, cfg),
+    ...validateRootIndexFrontmatter(root, cfg),
+    ...findUnregisteredConcepts(root, cfg),
+    ...validateUseCaseDocs(root, cfg),
+    ...validateSourceDirections(root, cfg),
+    ...validateBodyLinks(root, cfg),
   ];
 }
 
-/** CLI の `--root <path>` / `--root=<path>` を解決する。 */
-export function resolveRootArg(args: readonly string[], fallback: string): string {
-  for (const [index, arg] of args.entries()) {
-    const next = args[index + 1];
-    if (arg === "--root" && next) return path.resolve(next);
-    if (arg.startsWith("--root=")) return path.resolve(arg.slice("--root=".length));
+/** CLI の `--config <path>` / `--config=<path>` を解決する。値欠落時は例外を投げる。 */
+export function resolveConfigArg(
+  args: readonly string[],
+  fallback: string = DEFAULT_OKF_CONFIG_PATH,
+): string {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--config") {
+      const next = args[i + 1];
+      if (!next) {
+        throw new Error("--config の後に設定ファイルパスを指定してください。");
+      }
+      return next;
+    }
+    if (arg !== undefined && arg.startsWith("--config=")) {
+      const value = arg.slice("--config=".length);
+      if (!value) {
+        throw new Error("--config= の後に設定ファイルパスを指定してください。");
+      }
+      return value;
+    }
   }
   return fallback;
 }
 
-function validateRootIndexFrontmatter(root: string): string[] {
-  const absolute = path.join(root, ROOT_INDEX_PATH);
+/** CLI の `--root <path>` / `--root=<path>` を解決する。`--config` の値は無視する。 */
+export function resolveRootArg(args: readonly string[], fallback: string): string {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--config") {
+      i += 1;
+      continue;
+    }
+    const next = args[i + 1];
+    if (arg === "--root" && next) return path.resolve(next);
+    if (arg !== undefined && arg.startsWith("--root=")) return path.resolve(arg.slice("--root=".length));
+  }
+  return fallback;
+}
+
+function validateRootIndexFrontmatter(root: string, config: OkfConfig): string[] {
+  const absolute = path.join(root, config.rootIndexPath);
   if (!existsSync(absolute)) return [];
   const parsed = parseFrontmatter(readFileSync(absolute, "utf8"));
   if (!parsed.ok) {
     return [
-      `${ROOT_INDEX_PATH}: okf_version: "0.3" を持つフロントマターが必要です（${parsed.error}）`,
+      `${config.rootIndexPath}: okf_version: ${JSON.stringify(config.defaultRootFrontmatter.okfVersion)} を持つフロントマターが必要です（${parsed.error}）`,
     ];
   }
-  if (parsed.data.okf_version !== "0.3") {
-    return [`${ROOT_INDEX_PATH}: okf_version は "0.3" である必要があります`];
+  if (parsed.data.okf_version !== config.defaultRootFrontmatter.okfVersion) {
+    return [
+      `${config.rootIndexPath}: okf_version は ${JSON.stringify(config.defaultRootFrontmatter.okfVersion)} である必要があります`,
+    ];
   }
   return [];
 }

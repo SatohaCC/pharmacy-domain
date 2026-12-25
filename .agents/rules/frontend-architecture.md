@@ -5,7 +5,7 @@
 ## 1. ディレクトリと依存方向
 
 - `frontend/src/shared/` 配下の UI 部品は、他のプロジェクトへディレクトリごとそのまま移植できる状態を維持する。
-- 層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `frontend/biome.json` と `frontend/scripts/check-source-boundaries.mts`（`pnpm check`）で強制する。
+- 層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `frontend/biome.json` と `.agent-kit/scripts/check-source-boundaries.mts`（設定: `.agents/config/boundaries.config.json`、`pnpm check`）で強制する。
 - `features/*` / `app/*` では UI 基本部品を `@/shared/ui`、複合部品を `@/shared/components`、非 UI アダプタを `@/shared/lib`（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）から参照する。
 - `shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生カラーコード直書きを避ける。
 

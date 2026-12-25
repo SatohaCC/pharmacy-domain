@@ -11,7 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkLocalPaths } from "./check-local-paths.mts";
+import { checkLocalPaths } from "../.agent-kit/scripts/check-local-paths.mts";
 import {
   isBiomeFile,
   planPreCommitSteps,
@@ -182,7 +182,12 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
     if (existsSync(frontendConfigSource)) {
       copyTreeSkipExisting(frontendConfigSource, path.join(dir, "frontend", "config"));
     }
-    for (const rel of ["backend/pyproject.toml", "frontend/biome.json", "scripts/check-test-assertions.py"]) {
+    for (const rel of [
+      "backend/pyproject.toml",
+      "frontend/biome.json",
+      ".agent-kit/scripts/check-test-assertions.py",
+      ".agents/config/assertions.config.json",
+    ]) {
       const source = path.join(root, rel);
       if (!existsSync(source)) {
         continue;
@@ -317,13 +322,17 @@ function executePreCommitStep(
       printStepResult("pre-commit", step, 1, "Pythonが見つかりません（依存をインストールしてください）");
       return 1;
     }
+    const configArgs = existsSync(path.join(toolRoot, ".agents", "config", "assertions.config.json"))
+      ? ["--config", ".agents/config/assertions.config.json"]
+      : [];
     const result = runCaptured(
       python,
       [
         "-B",
         "-X",
         "utf8",
-        path.join(toolRoot, "scripts", "check-test-assertions.py"),
+        path.join(toolRoot, ".agent-kit", "scripts", "check-test-assertions.py"),
+        ...configArgs,
         "--files",
         ...files,
       ],

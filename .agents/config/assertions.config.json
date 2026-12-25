@@ -1,0 +1,15 @@
+{
+  "defaultTarget": "backend/tests",
+  "legacyAuditGteLimits": {
+    "backend/tests/integration/test_facility_standards_api.py": 2,
+    "backend/tests/integration/test_periodic_reports_api.py": 2,
+    "backend/tests/integration/test_pharmacist_regulatory_notices_api.py": 2,
+    "backend/tests/integration/test_public_program_designations_api.py": 1,
+    "backend/tests/integration/test_reimbursement_master_rollouts_api.py": 2
+  },
+  "legacyMultiAnyLimits": {
+    "backend/tests/integration/test_observability.py": 1,
+    "backend/tests/integration/test_opentelemetry.py": 1,
+    "backend/tests/integration/test_staff_api.py": 1
+  }
+}

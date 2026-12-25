@@ -7,11 +7,12 @@ import test from "node:test";
 import {
   findStaleIndexes,
   generateDocsIndex,
+  loadOkfConfig,
   renderDocsIndexes,
-  TARGET_DOCS,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+const TARGET_DOCS = loadOkfConfig(REPO_ROOT).targetDocs;
 const GENERATE_SCRIPT = path.join(import.meta.dirname, "generate-docs-index.mts");
 
 function writeFixtureFile(root: string, rel: string, content: string): void {
@@ -94,6 +95,11 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   }
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
   writeFixtureFile(root, "docs/pharmacy/99-unregistered/README.md", "# 未登録領域\n");
+  writeFixtureFile(
+    root,
+    ".agents/config/okf.config.json",
+    readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
+  );
   return root;
 }
 

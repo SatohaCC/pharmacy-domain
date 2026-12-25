@@ -1,0 +1,9 @@
+{
+  "workspaces": [".", "frontend"],
+  "biomeChecks": [
+    {
+      "configPath": "frontend/biome.json",
+      "packageDir": "frontend"
+    }
+  ]
+}

@@ -42,6 +42,17 @@ function specWithRefs(
 function withRoot(run: (root: string) => void): void {
   const root = mkdtempSync(path.join(os.tmpdir(), "usecase-e2e-coverage-"));
   try {
+    writeFixture(
+      root,
+      ".agents/config/okf.config.json",
+      JSON.stringify({
+        bundleDir: "docs/pharmacy",
+        rootIndexPath: "docs/pharmacy/index.md",
+        targetDocs: [DOC_A, DOC_B],
+        e2eDir: "frontend/e2e",
+        e2eExcludedSpecs: ["health.spec.ts", "corporation-filters.spec.ts"],
+      }),
+    );
     run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -132,10 +143,11 @@ test("TC-03: 対象外ファイルの参照は数えない", () => {
     writeFixture(root, "frontend/e2e/health.spec.ts", specWithRefs("検証ケースA", [DOC_A]));
     const errors = checkUsecaseE2eCoverage({ root });
     assert.ok(errors.some((e) => e.includes(DOC_A) && e.includes("対応するE2Eがありません")));
-    assert.equal(isTargetSpecFile("frontend/e2e/health.spec.ts"), false);
-    assert.equal(isTargetSpecFile("frontend/e2e/corporation-filters.spec.ts"), false);
-    assert.equal(isTargetSpecFile("frontend/e2e/example.spec.ts"), true);
-    assert.equal(isTargetSpecFile("frontend/e2e/auth-bootstrap.spec.ts"), true);
+    const excluded = ["health.spec.ts", "corporation-filters.spec.ts"];
+    assert.equal(isTargetSpecFile("frontend/e2e/health.spec.ts", excluded), false);
+    assert.equal(isTargetSpecFile("frontend/e2e/corporation-filters.spec.ts", excluded), false);
+    assert.equal(isTargetSpecFile("frontend/e2e/example.spec.ts", excluded), true);
+    assert.equal(isTargetSpecFile("frontend/e2e/auth-bootstrap.spec.ts", excluded), true);
   });
 });
 

@@ -21,6 +21,18 @@ function fixture(t: TestContext) {
     write(spec, `/** 対応ユースケース: ${doc} */\ntest("${title}", () => {});\n`);
   }
   write(doc, "---\ntype: UseCase\n---\n# 業務仕様\n");
+  write(
+    ".agents/config/okf.config.json",
+    JSON.stringify({
+      bundleDir: "docs/pharmacy",
+      rootIndexPath: "docs/pharmacy/index.md",
+      targetDocs: [doc],
+      e2eDir: "frontend/e2e",
+      e2eExcludedSpecs: [],
+      usecaseCatalogPath: "docs/usecase-catalog.md",
+      usecaseCatalogIntro: "入力源は E2E テスト注記です。",
+    }),
+  );
   setTitle("初回の振る舞い");
   const script = fileURLToPath(new URL("./generate-usecase-catalog.mts", import.meta.url));
   return {
