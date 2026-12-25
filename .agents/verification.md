@@ -6,8 +6,7 @@
 
 | 確認する契約 | 既存の入口 |
 | --- | --- |
-| 静的検査一式（依存・パス・スキルラッパー・lint・型・境界・OpenAPI 型） | `pnpm check` |
-| スキルラッパーの鮮度（`.agent-kit/skills/` ↔ `.agents/skills/`・`.claude/skills/`） | `pnpm check:skill-wrappers`（再生成は `pnpm gen:skill-wrappers`） |
+| 静的検査一式（依存・パス・lint・型・境界・OpenAPI 型） | `pnpm check` |
 | FastAPI の HTTP 応答 | `pnpm test:backend`。絞る場合は `pnpm -C backend exec python -B -m pytest` に対象テストを渡す。 |
 | 重要不変条件の形式検証（Z3） | `pnpm -C backend exec python -B -m pytest tests/domain/test_formal_invariants_z3.py`。基準は [形式検証運用方針](references/formal-verification.md)。 |
 | React コンポーネントの操作と表示 | `pnpm test:frontend`。ブラウザ固有の動作や StyleX の実描画が対象なら `pnpm test:storybook` を使う。 |
@@ -15,7 +14,7 @@
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
-汎用スクリプトと対応するテストは `.agent-kit/scripts/`（外部再利用前提・通常作業では編集禁止）に置き、このリポジトリ固有の検査・フック・開発ツールと対応するテストはルートの `scripts/` に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
+検査・フック・開発・OKF 文書保守スクリプトと対応するテストはルートの `scripts/`（および `scripts/docs-okf/`）に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
@@ -43,7 +42,6 @@
 
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |
-| sync-skill-wrappers | `pnpm check:skill-wrappers` | 汎用スキル（`.agent-kit/skills/`）と薄いラッパー（`.agents/skills/`・`.claude/skills/`）の整合。再生成は `pnpm gen:skill-wrappers`。 |
 | check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向。出力されたファイルと依存先を確認する。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |

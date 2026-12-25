@@ -77,9 +77,6 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   const scriptsSteps = selectChangedSteps(["package.json"]);
   assert.equal(stepIds(scriptsSteps).includes("test-scripts"), true);
 
-  const agentKitSteps = selectChangedSteps([".agent-kit/scripts/sync-skill-wrappers.mts"]);
-  assert.equal(stepIds(agentKitSteps).includes("test-scripts"), true);
-
   const docsOnly = selectChangedSteps(["docs/pharmacy/README.md"]);
   assert.deepEqual(stepIds(docsOnly), ["format", "typecheck", "docs"]);
 
@@ -98,10 +95,6 @@ test("pre-pushは型検査と変更領域のテストだけを選び、判定不
   assert.deepEqual(stepIds(selectPrePushSteps(["backend/app/domain/model.py"])), [
     "typecheck",
     "test-backend",
-  ]);
-  assert.deepEqual(stepIds(selectPrePushSteps([".agent-kit/scripts/sync-skill-wrappers.mts"])), [
-    "typecheck",
-    "test-scripts",
   ]);
   assert.deepEqual(stepIds(selectPrePushSteps(["frontend/src/app/page.tsx"])), [
     "typecheck",
@@ -252,22 +245,9 @@ test("extractDiagnosticSnippet は Ruff 接頭辞の誤マッチで TAP ヘッ�
 });
 
 test("pre-commitプランは削除のみの変更で内容ステップを計画しない", () => {
-  assert.deepEqual(stepIds(planPreCommitSteps([], [".agent-kit/old.txt"])), [
-    "agent-kit-readonly",
-    "local-paths",
-  ]);
-  assert.deepEqual(stepIds(planPreCommitSteps([], ["backend/tests/test_old.py"])), ["local-paths"]);
+  assert.deepEqual(stepIds(planPreCommitSteps([])), ["local-paths"]);
   assert.equal(
     stepIds(planPreCommitSteps(["backend/tests/test_new.py"])).includes("weak-assertions"),
     true,
   );
-});
-
-test("pre-commitプランは.agent-kit変更時のみ編集禁止ガードを先頭に含む", () => {
-  assert.equal(
-    stepIds(planPreCommitSteps([".agent-kit/scripts/check-agent-kit-readonly.mts"])).at(0),
-    "agent-kit-readonly",
-  );
-  assert.equal(stepIds(planPreCommitSteps(["README.md"])).includes("agent-kit-readonly"), false);
-  assert.equal(stepIds(planPreCommitSteps([])).includes("agent-kit-readonly"), false);
 });

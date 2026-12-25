@@ -136,7 +136,7 @@ function runMain(): void {
               "-B",
               "-X",
               "utf8",
-              path.join(root, ".agent-kit", "scripts", "check-test-assertions.py"),
+              path.join(root, "scripts", "check-test-assertions.py"),
               ...configArgs,
               "--files",
               relNorm,

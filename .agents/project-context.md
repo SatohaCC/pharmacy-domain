@@ -4,12 +4,12 @@
 
 ## 0. 有効スキルと固有規約・正本の対応表
 
-汎用スキル本体は `.agent-kit/skills/`（外部共有リポジトリから `git subtree` で同期する読み取り専用層・CI は `guard.allowCommitTrailer: false` で直接編集を拒否し、緊急のローカル整備時のみ `ALLOW_AGENT_KIT_EDIT=1` を使用）に配置し、`.agents/skills/` および `.claude/skills/` の薄いラッパーを `pnpm gen:skill-wrappers`（設定: [config/agent-kit.json](config/agent-kit.json)）で生成する。
+スキル本体は `.agents/skills/` に直接配置する（`.agent-kit/` 分離とラッパー同期は廃止）。
 
 - **INV 正本定義**: [work_item.yml](../.github/ISSUE_TEMPLATE/work_item.yml)（`INV-E1〜E6`・`INV-T1`・`INV-A1`・`INV-C1`・`INV-S1`・`INV-D1`・`INV-X1`）
 - **PR テンプレート**: [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
 - **コメント・docstring 言語規約**: コードやテスト内のコメントおよび docstring は **すべて日本語** で記述する（リンター抑制コメントの理由説明も含む）。
-- **ドキュメント保守**: 仕様の正本と参照順・実行コマンドは [docs/INDEX.md](../docs/INDEX.md) と [docs/reference/manifest.yaml](../docs/reference/manifest.yaml) に従う（設定: `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、スクリプト所在: `.agent-kit/scripts/docs-okf/`、`.agent-kit/scripts/mask-code.mts`、`scripts/check-glossary-sync.py`）。
+- **ドキュメント保守**: 仕様の正本と参照順・実行コマンドは [docs/INDEX.md](../docs/INDEX.md) と [docs/reference/manifest.yaml](../docs/reference/manifest.yaml) に従う（設定: `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、スクリプト所在: `scripts/docs-okf/`、`scripts/mask-code.mts`、`scripts/check-glossary-sync.py`）。
 - **Backend 変更・レビュー**: [backend-architecture.md](rules/backend-architecture.md)
 - **Frontend 変更・レビュー**: [frontend-architecture.md](rules/frontend-architecture.md)
 - **認可・テナント境界・機密データ（固有補足）**:
@@ -46,15 +46,15 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 
 ### 実装対象 Issue の選定
 
-- [難易度ラベルの判定と付与](../.agent-kit/skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
+- [難易度ラベルの判定と付与](skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)に従い、難易度ラベルが付いた実装単位の Issue を作業候補にする。
 - サブ Issue の起票後は親子関係と依存関係を確認する。依存する先行作業が完了し、着手承認を得た Issue を実装対象にする。
 
 ## 2. コードレビュー時に渡すプロジェクト固有情報
 
 `code-review` Skill を実行する際は、汎用観点に加えて以下のプロジェクト固有コンテキストを渡す。
 
-- **機械検出済みの静的検査（`pnpm check`）**: Biome / Ruff / mypy / `import-linter` / `check:deps` / `check:paths` / `check:skill-wrappers` / `check:frontend-boundaries` / `check:api-types` で機械検出できる項目は繰り返さず、静的ツールが拾えない観点に集中する。
-- **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](../.agent-kit/skills/dev-workflow/SKILL.md#変更領域別の-skill-選択表オンデマンド読込) と本ファイルの「0. 有効スキルと固有規約・正本の対応表」に従い、差分に該当する Skill と規約をレビューの入力に追加する。
+- **機械検出済みの静的検査（`pnpm check`）**: Biome / Ruff / mypy / `import-linter` / `check:deps` / `check:paths` / `check:frontend-boundaries` / `check:api-types` で機械検出できる項目は繰り返さず、静的ツールが拾えない観点に集中する。
+- **適用すべきリポジトリ規約**: [変更領域別の Skill 選択表](skills/dev-workflow/SKILL.md#変更領域別の-skill-選択表オンデマンド読込) と本ファイルの「0. 有効スキルと固有規約・正本の対応表」に従い、差分に該当する Skill と規約をレビューの入力に追加する。
 
 ## 3. PR 提出・Stacked PR・CI 確認の手順
 

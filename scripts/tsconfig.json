@@ -16,5 +16,5 @@
     "types": ["node"],
     "typeRoots": ["../frontend/node_modules/@types"]
   },
-  "include": ["*.mts", "../.agent-kit/scripts/**/*.mts"]
+  "include": ["*.mts", "docs-okf/*.mts"]
 }
