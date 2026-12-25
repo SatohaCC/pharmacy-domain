@@ -16,7 +16,7 @@ function writeText(root: string, relPath: string, content: string): void {
 }
 
 function withTempRepo(run: (root: string) => void): void {
-  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-okf-config-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "okf-config-"));
   try {
     run(root);
   } finally {
@@ -247,7 +247,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
     }
 
     // 設定内パス・走査配下のシンボリックリンク経由ルート外参照を拒否する
-    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "agent-kit-okf-outside-"));
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "okf-outside-"));
     try {
       const linkType = process.platform === "win32" ? "junction" : "dir";
       symlinkSync(outsideDir, path.join(root, "ext-docs"), linkType);
@@ -581,7 +581,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
     assert.equal(scanOk.status, 0, scanOk.stderr);
 
     // generate-okf-migration-progress.mts が e2eDir 配下の symlink をスタックトレースなしで拒否する
-    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "agent-kit-progress-outside-"));
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "okf-progress-outside-"));
     try {
       const linkType = process.platform === "win32" ? "junction" : "dir";
       mkdirSync(path.join(root, "e2e-sym"), { recursive: true });

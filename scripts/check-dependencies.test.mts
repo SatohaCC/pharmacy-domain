@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_PATH = fileURLToPath(new URL("./check-dependencies.mts", import.meta.url));
 
 function withTempRoot(run: (root: string) => void): void {
-  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-deps-test-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "deps-test-"));
   try {
     run(root);
   } finally {
@@ -118,7 +118,7 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
     assert.equal(escapedCfgPath.status, 1);
     assert.ok(escapedCfgPath.stderr.length > 0);
 
-    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "agent-kit-deps-outside-"));
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), "deps-outside-"));
     try {
       const linkType = process.platform === "win32" ? "junction" : "dir";
       symlinkSync(outsideDir, path.join(root, "ext-ws"), linkType);

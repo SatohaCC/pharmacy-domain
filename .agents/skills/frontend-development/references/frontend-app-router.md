@@ -20,7 +20,7 @@
 
 ## 3. Next.js 同梱ドキュメントの確認トリガー
 
-- `next/navigation`、`window.history`（`pushState` / `replaceState`）、`searchParams`、`Suspense`、キャッシュ設定を扱う変更前は、インストール済み Next.js の同梱ドキュメント（`node_modules/next/dist/docs/` 等）の該当ガイドを確認する。
+- `next/navigation`、`window.history`（`pushState` / `replaceState`）、`searchParams`、`Suspense`、キャッシュ設定を扱う変更前は、インストール済み Next.js の同梱ドキュメント（`frontend/node_modules/next/dist/docs/`）の該当ガイドを確認する。
 - 例: Next.js App Router で `window.history.replaceState` を呼ぶ際は、第 1 引数に `window.history.state` を流用せず `null` を渡す（内部状態フラグにより `useSearchParams()` 更新がスキップされるのを防ぐため）。
 
 ## 4. 認証保護画面のログアウト遷移と未認証リダイレクトの競合防止

@@ -137,7 +137,7 @@ test("共有 UI の 1 部品 1 ディレクトリ構成規約の違反と正規�
 });
 
 test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否を検証する", () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "agent-kit-boundaries-test-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "boundaries-test-"));
   try {
     const customConfig = {
       resolveFrom: "frontend/package.json",
