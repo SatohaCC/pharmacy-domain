@@ -41,15 +41,15 @@ jobs:
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
-          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^\.agents/skills/[^/]+/scripts/' | grep -vE '\.md$' || true)
+          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/|^\.claude/)' || true)
+          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agents/skills/[^/]+/scripts/|\.agent-kit/scripts/)' | grep -vE '\.md$' || true)
           if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
           fi
-          # バックエンドや compose のみの変更時は Storybook をスキップする
-          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$)' || true)
+          # バックエンドや compose・agent-kit のみの変更時は Storybook をスキップする
+          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$|\.agent-kit/)' || true)
           if [ -n "$FRONTEND_OR_ROOT" ]; then
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
           else
