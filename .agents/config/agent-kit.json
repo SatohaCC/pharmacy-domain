@@ -5,6 +5,9 @@
     ".agents/skills",
     ".claude/skills"
   ],
+  "guard": {
+    "allowCommitTrailer": true
+  },
   "skills": [
     "code-review",
     "ddd-onion-bestpractices",

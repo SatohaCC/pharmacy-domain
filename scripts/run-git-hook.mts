@@ -269,6 +269,12 @@ function executePreCommitStep(
   stagedFiles: readonly string[],
   toolRoot: string,
 ): number {
+  if (step.id === "agent-kit-readonly") {
+    const result = runCaptured(process.execPath, [".agent-kit/scripts/check-agent-kit-readonly.mts", "--staged"], root);
+    printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
+    return result.status ?? 1;
+  }
+
   if (step.id === "local-paths") {
     const problems = checkLocalPaths({ root, staged: true });
     const summary =

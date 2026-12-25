@@ -104,7 +104,10 @@ export function planEditedFileChecks(relPath: string): LayerStep[] {
 /** ステージ済みファイルに対する pre-commit の検査計画。 */
 export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] {
   const files = stagedFiles.map(normalizeRelPath);
-  const steps: LayerStep[] = [{ id: "local-paths", label: "ローカル絶対パス検査", kind: "tool" }];
+  const steps: LayerStep[] = [
+    { id: "agent-kit-readonly", label: "Agent Kit 編集ガード", kind: "tool" },
+    { id: "local-paths", label: "ローカル絶対パス検査", kind: "tool" },
+  ];
   if (files.some(isBiomeFile)) {
     steps.push({ id: "biome-check", label: "Biome検査", kind: "tool" });
   }

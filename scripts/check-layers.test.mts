@@ -49,6 +49,7 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
     "README.md",
   ]);
   assert.deepEqual(stepIds(steps), [
+    "agent-kit-readonly",
     "local-paths",
     "biome-check",
     "ruff-check",
@@ -57,8 +58,8 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
   ]);
   assert.doesNotMatch(stepIds(steps).join(","), /typecheck|pytest|vitest|format/);
 
-  assert.deepEqual(stepIds(planPreCommitSteps(["README.md"])), ["local-paths"]);
-  assert.deepEqual(stepIds(planPreCommitSteps([])), ["local-paths"]);
+  assert.deepEqual(stepIds(planPreCommitSteps(["README.md"])), ["agent-kit-readonly", "local-paths"]);
+  assert.deepEqual(stepIds(planPreCommitSteps([])), ["agent-kit-readonly", "local-paths"]);
 });
 
 test("変更一式コマンドは既存Scriptへの委譲と変更領域に応じたテスト選択を行う", () => {

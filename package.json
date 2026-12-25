@@ -8,6 +8,7 @@
     "pnpm": "12.18.0"
   },
   "scripts": {
+    "check:agent-kit-readonly": "node .agent-kit/scripts/check-agent-kit-readonly.mts",
     "prepare": "node .agent-kit/scripts/install-git-hooks.mts",
     "hooks:install": "node .agent-kit/scripts/install-git-hooks.mts",
     "dev": "concurrently -n frontend,backend -c cyan,magenta \"pnpm dev:frontend\" \"pnpm dev:backend\"",

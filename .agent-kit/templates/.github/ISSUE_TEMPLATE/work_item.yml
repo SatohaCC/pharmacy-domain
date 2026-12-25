@@ -1,0 +1,17 @@
+name: 作業タスク
+description: 実装・検証・調査の作業単位
+body:
+  - type: textarea
+    id: business_problem
+    attributes:
+      label: 目的
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: 受入条件
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 範囲外

@@ -36,7 +36,7 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     mkdirSync(path.join(root, ".agent-kit", "scripts"), { recursive: true });
     for (const name of ["run-git-hook.mts", "check-layers.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
-    for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
+    for (const name of ["check-agent-kit-readonly.mts", "mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
         path.join(sourceRoot, ".agent-kit", "scripts", name),
         path.join(root, ".agent-kit", "scripts", name),
@@ -71,6 +71,16 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     const unrelatedMerge = spawnSync("git", [...commitArgs, "Merge その他の変更"], { encoding: "utf8" });
     assert.notEqual(unrelatedMerge.status, 0);
     assert.match(unrelatedMerge.stderr, /Conventional Commits/);
+
+    writeFileSync(path.join(root, ".agent-kit", "sample.txt"), "kit change\n");
+    git("add", ".agent-kit/sample.txt");
+    const kitBlocked = spawnSync("git", [...commitArgs, validHeader], {
+      encoding: "utf8",
+      env: { ...process.env, ALLOW_AGENT_KIT_EDIT: "0" },
+    });
+    assert.notEqual(kitBlocked.status, 0);
+    assert.match(kitBlocked.stderr + kitBlocked.stdout, /直接編集は禁止/);
+    git("rm", "--cached", ".agent-kit/sample.txt");
 
     const commented = spawnSync("git", [...commitArgs, "# 件名として保存される行", "-m", validHeader], {
       encoding: "utf8",
@@ -179,7 +189,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
     for (const name of ["run-git-hook.mts", "check-layers.mts"])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
-    for (const name of ["mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
+    for (const name of ["check-agent-kit-readonly.mts", "mask-code.mts", "check-local-paths.mts", "check-test-assertions.py"])
       cpSync(
         path.join(sourceRoot, ".agent-kit", "scripts", name),
         path.join(root, ".agent-kit", "scripts", name),

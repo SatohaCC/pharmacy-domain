@@ -26,6 +26,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: "26"
+      - name: Guard Agent Kit changes
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.base_ref }}
+        run: node .agent-kit/scripts/check-agent-kit-readonly.mts --base "origin/$PR_BASE"
       - name: Check if code/config files changed
         id: filter
         shell: bash
@@ -43,7 +52,8 @@ jobs:
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/|^\.claude/)' || true)
           SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agent-kit/scripts/|\.agents/config/.*\.json$)' | grep -vE '\.md$' || true)
-          if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
+          KIT_TEMPLATES=$(echo "$CHANGED" | grep -E '^\.agent-kit/(README\.md$|templates/)' || true)
+          if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ] || [ -n "$KIT_TEMPLATES" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"

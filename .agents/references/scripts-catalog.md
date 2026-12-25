@@ -16,6 +16,8 @@
 | [check-test-assertions.py](../../.agent-kit/scripts/check-test-assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック（設定: `.agents/config/assertions.config.json`） | [参照](../verification.md) |
 | [install-git-hooks.mts](../../.agent-kit/scripts/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
 | [mask-code.mts](../../.agent-kit/scripts/mask-code.mts) | `pnpm check:docs` | `docs-okf/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
+| [check-agent-kit-readonly.mts](../../.agent-kit/scripts/check-agent-kit-readonly.mts) | `pnpm check:agent-kit-readonly --staged` / `pnpm check:agent-kit-readonly --base origin/main` | pre-commit、PR CI | [導入手順](../../.agent-kit/README.md) |
+| [check-agent-kit-readonly.test.mts](../../.agent-kit/scripts/check-agent-kit-readonly.test.mts) / [agent-kit-templates.test.mts](../../.agent-kit/scripts/agent-kit-templates.test.mts) | `pnpm test:scripts` | CI、手動 | [導入手順](../../.agent-kit/README.md) |
 | [sync-skill-wrappers.mts](../../.agent-kit/scripts/sync-skill-wrappers.mts) | `pnpm gen:skill-wrappers / pnpm check:skill-wrappers` | CI、手動（設定: `.agents/config/agent-kit.json`） | [参照](../verification.md) |
 | [sync-skill-wrappers.test.mts](../../.agent-kit/scripts/sync-skill-wrappers.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
 | [verify-red-pytest.py](../../.agent-kit/scripts/verify-red-pytest.py) | `pnpm -C backend exec python ../.agent-kit/scripts/verify-red-pytest.py --help` | 手動 | [参照](../verification.md) |
