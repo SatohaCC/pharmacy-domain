@@ -41,15 +41,15 @@ jobs:
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/|^\.claude/|^\.agent-kit/skills/[^/]+/agents/openai\.yaml$)' || true)
-          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agent-kit/scripts/|\.agents/config/.*\.json$|\.agents/hooks\.json$)' | grep -vE '\.md$' || true)
+          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
+          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agents/config/.*\.json$|\.agents/hooks\.json$)' | grep -vE '\.md$' || true)
           if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
           fi
-          # バックエンドや compose・agent-kit のみの変更時は Storybook をスキップする
-          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$|\.agent-kit/)' || true)
+          # バックエンドや compose のみの変更時は Storybook をスキップする
+          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$)' || true)
           if [ -n "$FRONTEND_OR_ROOT" ]; then
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
           else
@@ -100,10 +100,6 @@ jobs:
           key: check-cache-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             check-cache-${{ runner.os }}-
-
-      - name: Check .agent-kit read-only guard (PR diff)
-        if: github.event_name == 'pull_request'
-        run: node .agent-kit/scripts/check-agent-kit-readonly.mts --base "origin/${{ github.base_ref }}" --config .agents/config/agent-kit.json
 
       - name: Check paths, lint, typecheck, format & API types
         run: pnpm check
