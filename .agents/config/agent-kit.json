@@ -24,5 +24,8 @@
     "secure-by-design-ddd-review",
     "tdd-green-impl",
     "test-design"
-  ]
+  ],
+  "guard": {
+    "allowCommitTrailer": true
+  }
 }

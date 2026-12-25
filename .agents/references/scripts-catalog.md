@@ -6,6 +6,9 @@
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
+| [agent-kit-templates.test.mts](../../.agent-kit/scripts/agent-kit-templates.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
+| [check-agent-kit-readonly.mts](../../.agent-kit/scripts/check-agent-kit-readonly.mts) | `pnpm check:agent-kit-readonly` | CI、手動、Git フック（設定: `.agents/config/agent-kit.json` の `guard` 節） | [参照](../verification.md) |
+| [check-agent-kit-readonly.test.mts](../../.agent-kit/scripts/check-agent-kit-readonly.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |
 | [check-backend-dead-code.py](../../.agent-kit/scripts/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/config/dead-code.config.json`） | [参照](../verification.md) |
 | [check-dependencies.mts](../../.agent-kit/scripts/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/config/dependencies.config.json`） | [参照](../verification.md) |
 | [check-dependencies.test.mts](../../.agent-kit/scripts/check-dependencies.test.mts) | `pnpm test:scripts` | CI、手動 | [参照](../verification.md) |

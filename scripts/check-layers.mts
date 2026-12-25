@@ -101,10 +101,27 @@ export function planEditedFileChecks(relPath: string): LayerStep[] {
   return [];
 }
 
-/** ステージ済みファイルに対する pre-commit の検査計画。 */
-export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] {
+/** 保護対象の汎用層配下のパスか。 */
+function isAgentKitPath(relPath: string): boolean {
+  const rel = normalizeRelPath(relPath);
+  return rel === ".agent-kit" || rel.startsWith(".agent-kit/");
+}
+
+/**
+ * ステージ済みファイルに対する pre-commit の検査計画。
+ * guardFiles はガード判定専用の追加入力（削除・種別変更を含む）。内容ステップの
+ * 計画は stagedFiles のみに由来し、削除のみの変更で空実行しない。
+ */
+export function planPreCommitSteps(
+  stagedFiles: readonly string[],
+  guardFiles: readonly string[] = stagedFiles,
+): LayerStep[] {
   const files = stagedFiles.map(normalizeRelPath);
-  const steps: LayerStep[] = [{ id: "local-paths", label: "ローカル絶対パス検査", kind: "tool" }];
+  const steps: LayerStep[] = [];
+  if (files.some(isAgentKitPath) || guardFiles.some(isAgentKitPath)) {
+    steps.push({ id: "agent-kit-readonly", label: "agent-kit編集禁止ガード", kind: "tool" });
+  }
+  steps.push({ id: "local-paths", label: "ローカル絶対パス検査", kind: "tool" });
   if (files.some(isBiomeFile)) {
     steps.push({ id: "biome-check", label: "Biome検査", kind: "tool" });
   }

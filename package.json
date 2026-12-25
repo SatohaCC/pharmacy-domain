@@ -27,6 +27,7 @@
     "check:skill-wrappers": "node .agent-kit/scripts/sync-skill-wrappers.mts --config .agents/config/agent-kit.json --check",
     "gen:skill-wrappers": "node .agent-kit/scripts/sync-skill-wrappers.mts --config .agents/config/agent-kit.json",
     "check:changed": "node scripts/check-layers.mts changed",
+    "check:agent-kit-readonly": "node .agent-kit/scripts/check-agent-kit-readonly.mts --staged --config .agents/config/agent-kit.json",
     "check:deps": "node .agent-kit/scripts/check-dependencies.mts --config .agents/config/dependencies.config.json",
     "check:frontend-boundaries": "node .agent-kit/scripts/check-source-boundaries.mts --config .agents/config/boundaries.config.json",
     "check:paths": "node .agent-kit/scripts/check-local-paths.mts",

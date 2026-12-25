@@ -46,7 +46,7 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 - `frontend/src/shared/lib/`: OpenAPI 型付き API クライアント（Client 用 `apiRequest` / RSC 用 `serverApiRequest`）、レスポンス検証、React Query ラッパー等の外部ライブラリアダプタ
 - `frontend/config/stylexVitePlugin.mts`: Storybook / Vitest 共通の StyleX 変換
 - `backend/app/`: FastAPI の `presentation` / `application` / `domain` / `infrastructure`
-- `.agent-kit/`: 他プロジェクトと共有する汎用 Skill 本体（`skills/`）と汎用スクリプト（`scripts/`）
+- `.agent-kit/`: 他プロジェクトと共有する汎用 Skill 本体（`skills/`）と汎用スクリプト（`scripts/`）、導入雛形（`templates/`）
 - `.agents/`: このリポジトリ固有の規約（`project-context.md` / `verification.md` / `rules/` / `references/`）、設定（`config/agent-kit.json`）、固有 Skill と薄いラッパー（`skills/`）
 - `.claude/skills/`: Claude Code 向けの薄いスキルラッパー（`pnpm gen:skill-wrappers` で生成）
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
@@ -175,7 +175,7 @@ Vercel の Git 連携では、この設定を持つリポジトリのルート�
 
 `pnpm check:paths` は追跡中・未追跡の無視されていないファイルを検査します。Windows のドライブ付きパス、Unix のホーム配下、file URI、UNCパス、絶対パスのリンクを検出すると失敗します。コミット直前のステージ内容だけを検査する場合は `pnpm check:paths --staged` を使います。検出したパスの値はログに出しません。除外済みの生成物やバイナリ、外部へ貼り付ける実行ログはこの検査の対象外です。
 
-ローカルでの `pnpm install` 時に Git フックを設定します。`pre-commit` はステージ済みのローカルパスを、`commit-msg` はコミット件名の Conventional Commits 形式を検査します。Git が生成する標準のマージ・取り消し件名と、形式に合う fixup・squash・amend 件名も受け付けます。再設定は `pnpm hooks:install` で実行できます。既存の `pre-commit`・`commit-msg`・`pre-push` を引き継ぎ、以前のパスはローカル Git 設定だけに保存します。CI や Git 管理外ではインストール処理をスキップします。
+ローカルでの `pnpm install` 時に Git フックを設定します。`pre-commit` はステージ済みのローカルパスと `.agent-kit/` の無許可変更（`pnpm check:agent-kit-readonly`）を、`commit-msg` はコミット件名の Conventional Commits 形式を検査します。Git が生成する標準のマージ・取り消し件名と、形式に合う fixup・squash・amend 件名も受け付けます。再設定は `pnpm hooks:install` で実行できます。既存の `pre-commit`・`commit-msg`・`pre-push` を引き継ぎ、以前のパスはローカル Git 設定だけに保存します。CI や Git 管理外ではインストール処理をスキップします。
 
 `post-commit` など引き継ぎ対象外のフックがある場合は、既存設定を保つため自動設定をスキップします。ローカルパス検査は `pnpm check:paths --staged` で実行できます。
 
