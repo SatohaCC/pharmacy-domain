@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_heavy: ${{ steps.filter.outputs.run_heavy }}
+      run_postgres: ${{ steps.filter.outputs.run_postgres }}
+      run_e2e: ${{ steps.filter.outputs.run_e2e }}
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
     steps:
       - uses: actions/checkout@v7
@@ -32,25 +34,37 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
+            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           CHANGED=$(git diff --no-renames --name-only "origin/${{ github.base_ref }}...HEAD")
           if [ -z "$CHANGED" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
+            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
-          SKILL_SCRIPTS=$(echo "$CHANGED" | grep -E '^(\.agents/config/.*\.json$|\.agents/hooks\.json$)' | grep -vE '\.md$' || true)
-          if [ -n "$NON_DOCS" ] || [ -n "$SKILL_SCRIPTS" ]; then
+          SKILL_CONFIG=$(echo "$CHANGED" | grep -E '^\.agents/config/.*\.json$' || true)
+          if [ -n "$NON_DOCS" ] || [ -n "$SKILL_CONFIG" ]; then
             echo "run_heavy=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_heavy=false" >> "$GITHUB_OUTPUT"
           fi
-          # バックエンドや compose・OKF スクリプトのみの変更時は Storybook をスキップする
-          FRONTEND_OR_ROOT=$(echo "$NON_DOCS" | grep -vE '^(backend/|compose\.yaml$|ruff\.toml$|scripts/docs-okf/)' || true)
-          if [ -n "$FRONTEND_OR_ROOT" ]; then
+          if grep -qE '^(backend/|compose\.yaml$|ruff\.toml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_postgres=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(frontend/|backend/|compose\.yaml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|scripts/(e2e-db|start-e2e-backend|generate-api-types|tool-runner)\.mts$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_e2e=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(frontend/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|scripts/(generate-api-types|tool-runner)\.mts$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
             echo "run_storybook=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_storybook=false" >> "$GITHUB_OUTPUT"
@@ -95,6 +109,7 @@ jobs:
             .cache/mypy
             .cache/ruff
             .cache/import-linter
+            .cache/api-types.hash
             .cache/tsconfig.frontend.tsbuildinfo
             .cache/tsconfig.scripts.tsbuildinfo
           key: check-cache-${{ runner.os }}-${{ github.sha }}
@@ -142,7 +157,7 @@ jobs:
   postgres-integration:
     name: PostgreSQL Integration Test
     needs: changes
-    if: needs.changes.outputs.run_heavy == 'true'
+    if: needs.changes.outputs.run_postgres == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -229,7 +244,7 @@ jobs:
   e2e:
     name: E2E Test
     needs: changes
-    if: needs.changes.outputs.run_heavy == 'true'
+    if: needs.changes.outputs.run_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

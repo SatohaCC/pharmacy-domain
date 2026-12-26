@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loadOkfConfig, parseOkfCliArgs } from "./docs-okf.mts";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_REL = ".agents/config/okf.config.json";
@@ -227,13 +228,9 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
       assert.ok(res.stderr.length > 0, script);
     }
 
-    // 不正 JSON
+    // 不正 JSON は loadOkfConfig でインプロセス検証する
     writeText(root, ".agents/config/broken.json", "{ broken");
-    for (const script of scripts) {
-      const res = runScript(script, ["--root", root, "--config", ".agents/config/broken.json"]);
-      assert.equal(res.status, 1, script);
-      assert.ok(res.stderr.length > 0, script);
-    }
+    assert.throws(() => loadOkfConfig(root, ".agents/config/broken.json"), /JSON/);
 
     // bundleDir / rootIndexPath / targetDocs のパストラバーサル
     const badConfigs = [
@@ -248,9 +245,7 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
     for (const [idx, cfg] of badConfigs.entries()) {
       const rel = `.agents/config/bad-${idx}.json`;
       writeText(root, rel, JSON.stringify(cfg));
-      const res = runScript("check-docs-okf.mts", ["--root", root, "--config", rel]);
-      assert.equal(res.status, 1, rel);
-      assert.ok(res.stderr.length > 0, rel);
+      assert.throws(() => loadOkfConfig(root, rel), /リポジトリ外/, rel);
     }
 
     // 設定内パス・走査配下のシンボリックリンク経由ルート外参照を拒否する
@@ -259,28 +254,18 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
       const linkType = process.platform === "win32" ? "junction" : "dir";
       symlinkSync(outsideDir, path.join(root, "ext-docs"), linkType);
       const symConfigs = [
+        { bundleDir: "ext-docs", rootIndexPath: "ext-docs/index.md", targetDocs: [] },
         {
-          script: "check-docs-okf.mts",
-          args: [] as string[],
-          cfg: { bundleDir: "ext-docs", rootIndexPath: "ext-docs/index.md", targetDocs: [] },
-        },
-        {
-          script: "generate-okf-migration-progress.mts",
-          args: ["--write"],
-          cfg: {
-            bundleDir: "docs/sample",
-            rootIndexPath: "docs/sample/index.md",
-            targetDocs: [],
-            migrationProgressPath: "ext-docs/progress.md",
-          },
+          bundleDir: "docs/sample",
+          rootIndexPath: "docs/sample/index.md",
+          targetDocs: [],
+          migrationProgressPath: "ext-docs/progress.md",
         },
       ];
-      for (const [idx, item] of symConfigs.entries()) {
+      for (const [idx, cfg] of symConfigs.entries()) {
         const rel = `.agents/config/sym-${idx}.json`;
-        writeText(root, rel, JSON.stringify(item.cfg));
-        const res = runScript(item.script, ["--root", root, "--config", rel, ...item.args]);
-        assert.equal(res.status, 1, item.script);
-        assert.ok(res.stderr.length > 0, item.script);
+        writeText(root, rel, JSON.stringify(cfg));
+        assert.throws(() => loadOkfConfig(root, rel), /シンボリックリンク/, rel);
       }
 
       mkdirSync(path.join(root, "docs/sample-ref"), { recursive: true });
@@ -521,32 +506,30 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
       "generate-usecase-catalog.mts",
       "generate-okf-migration-progress.mts",
     ];
+    // 各スクリプトの CLI 終了コードは代表 1 ケースで確認し、残りの網羅検証はインプロセスで行う
     for (const script of scripts) {
-      for (const badArgs of [
-        ["--confg", "x"],
-        ["--root"],
-        ["--root="],
-        ["--config"],
-        ["--config="],
-        ["extra"],
-        ["--config", "--check"],
-      ]) {
-        const res = runScript(script, badArgs);
-        assert.equal(res.status, 1, `${script} ${badArgs.join(" ")}`);
-        assert.ok(res.stderr.length > 0, `${script} ${badArgs.join(" ")}`);
-      }
+      const res = runScript(script, ["--confg", "x"]);
+      assert.equal(res.status, 1, script);
+      assert.ok(res.stderr.length > 0, script);
+    }
+    for (const badArgs of [
+      ["--confg", "x"],
+      ["--root"],
+      ["--root="],
+      ["--config"],
+      ["--config="],
+      ["extra"],
+      ["--config", "--check"],
+    ]) {
+      assert.throws(
+        () => parseOkfCliArgs(badArgs, { fallbackRoot: root, allowedFlags: ["--check"] }),
+        badArgs.join(" "),
+      );
     }
 
     // ディレクトリ --config、非オブジェクト JSON、途中 ".."、不正 defaultRootFrontmatter / usecaseCatalogIntro を拒否
     mkdirSync(path.join(root, ".agents/config/dir-cfg"), { recursive: true });
-    const dirRes = runScript("check-docs-okf.mts", [
-      "--root",
-      root,
-      "--config",
-      ".agents/config/dir-cfg",
-    ]);
-    assert.equal(dirRes.status, 1);
-    assert.ok(dirRes.stderr.length > 0);
+    assert.throws(() => loadOkfConfig(root, ".agents/config/dir-cfg"), /通常ファイル/);
 
     const invalidConfigs: unknown[] = [
       [],
@@ -567,9 +550,7 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
     for (const [idx, badCfg] of invalidConfigs.entries()) {
       const rel = `.agents/config/strict-${idx}.json`;
       writeText(root, rel, JSON.stringify(badCfg));
-      const res = runScript("check-docs-okf.mts", ["--root", root, "--config", rel]);
-      assert.equal(res.status, 1, rel);
-      assert.ok(res.stderr.length > 0, rel);
+      assert.throws(() => loadOkfConfig(root, rel), rel);
     }
 
     // referenceScanDir 分離（other/ は走査外）と配下の .git / node_modules 除外をそれぞれ独立に検証する

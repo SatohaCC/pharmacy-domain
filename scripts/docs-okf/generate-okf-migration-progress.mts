@@ -306,12 +306,34 @@ export function isProgressUpToDate(current: string, expected: string): boolean {
   return current.replaceAll("\r\n", "\n") === expected.replaceAll("\r\n", "\n");
 }
 
+/** OKF 移行進捗文書が最新の計算結果と一致するか検査し、差分があればエラーメッセージを返す。 */
+export function checkOkfMigrationProgress(rootDir: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(rootDir);
+  const registry = loadRegistry(rootDir, cfg);
+  const docs = registry.areas.flatMap((area) => area.docs);
+  const areas = computeProgressFrom(
+    registry,
+    loadFileSnapshots(rootDir, docs, cfg),
+    loadE2ECoverage(rootDir, cfg),
+    (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource, cfg),
+    { allowedTypes: cfg.allowedTypes, allowedStatuses: cfg.allowedStatuses },
+  );
+  const output = renderProgress(areas);
+  const outputPath = join(rootDir, cfg.migrationProgressPath);
+  const current = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
+  if (!isProgressUpToDate(current, output)) {
+    return [
+      `${cfg.migrationProgressPath} が最新ではありません。pnpm gen:okf-migration-progress を実行してください。`,
+    ];
+  }
+  return [];
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const fallbackRoot = resolve(import.meta.dirname, "../..");
   let rootDir: string;
   let config: OkfConfig;
-  let registry: MigrationRegistry;
   let flags: Set<string>;
   try {
     let configPath: string;
@@ -324,7 +346,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       allowedFlags: ["--write", "--check"],
     }));
     config = loadOkfConfig(rootDir, configPath);
-    registry = loadRegistry(rootDir, config);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
@@ -337,34 +358,34 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const mode = flags.has("--check") ? "--check" : flags.has("--write") ? "--write" : "";
 
-  const docs = registry.areas.flatMap((area) => area.docs);
-  let areas: AreaProgress[];
   try {
-    areas = computeProgressFrom(
-      registry,
-      loadFileSnapshots(rootDir, docs, config),
-      loadE2ECoverage(rootDir, config),
-      (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource, config),
-      { allowedTypes: config.allowedTypes, allowedStatuses: config.allowedStatuses },
-    );
+    if (mode === "--check") {
+      const problems = checkOkfMigrationProgress(rootDir, config);
+      if (problems.length > 0) {
+        for (const problem of problems) {
+          console.error(problem);
+        }
+        process.exitCode = 1;
+      }
+    } else {
+      const registry = loadRegistry(rootDir, config);
+      const docs = registry.areas.flatMap((area) => area.docs);
+      const areas = computeProgressFrom(
+        registry,
+        loadFileSnapshots(rootDir, docs, config),
+        loadE2ECoverage(rootDir, config),
+        (fromRel, resource) => resolveSourceTarget(rootDir, fromRel, resource, config),
+        { allowedTypes: config.allowedTypes, allowedStatuses: config.allowedStatuses },
+      );
+      const output = renderProgress(areas);
+      const outputPath = join(rootDir, config.migrationProgressPath);
+      mkdirSync(dirname(outputPath), { recursive: true });
+      writeFileSync(outputPath, output, "utf8");
+      console.log(`生成しました: ${config.migrationProgressPath}（${areas.length} 領域）`);
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
     throw error;
-  }
-  const output = renderProgress(areas);
-  const outputPath = join(rootDir, config.migrationProgressPath);
-  if (mode === "--check") {
-    const current = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
-    if (!isProgressUpToDate(current, output)) {
-      console.error(
-        `${config.migrationProgressPath} が最新ではありません。pnpm gen:okf-migration-progress を実行してください。`,
-      );
-      process.exitCode = 1;
-    }
-  } else {
-    mkdirSync(dirname(outputPath), { recursive: true });
-    writeFileSync(outputPath, output, "utf8");
-    console.log(`生成しました: ${config.migrationProgressPath}（${areas.length} 領域）`);
   }
 }

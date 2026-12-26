@@ -6,10 +6,9 @@
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック、編集直後フック | [参照](../verification.md) |
+| [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック | [参照](../verification.md) |
 | [check-backend-dead-code.py](../../scripts/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/config/dead-code.config.json`） | [参照](../verification.md) |
 | [check-dependencies.mts](../../scripts/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/config/dependencies.config.json`） | [参照](../verification.md) |
-| [check-edited-file.mts](../../scripts/check-edited-file.mts) | `node scripts/check-edited-file.mts` | エージェントフック（[.agents/hooks.json](../hooks.json)） | [参照](../verification.md) |
 | [check-glossary-sync.py](../../scripts/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
 | [check-layers.mts](../../scripts/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
 | [check-local-paths.mts](../../scripts/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
@@ -27,20 +26,21 @@
 | [run-dev-backend.mts](../../scripts/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
 | [run-git-hook.mts](../../scripts/run-git-hook.mts) | Git フック（`pnpm hooks:install` で設置） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
 | [start-e2e-backend.mts](../../scripts/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](../verification.md) |
-| [tool-runner.mts](../../scripts/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` | [参照](../verification.md) |
+| [tool-runner.mts](../../scripts/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `docs-okf/check-docs.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |
 
 ## OKF 文書保守スクリプト（`scripts/docs-okf/`）
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [check-docs-okf.mts](../../scripts/docs-okf/check-docs-okf.mts) | `pnpm check:docs-okf` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
-| [check-reference-manifest.mts](../../scripts/docs-okf/check-reference-manifest.mts) | `pnpm check:reference-manifest` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
-| [check-usecase-e2e-coverage.mts](../../scripts/docs-okf/check-usecase-e2e-coverage.mts) | `pnpm check:usecase-e2e` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [check-docs.mts](../../scripts/docs-okf/check-docs.mts) | `pnpm check:docs` | CI、手動（7 検査を単一プロセスで実行） | [参照](../../docs/INDEX.md) |
+| [check-docs-okf.mts](../../scripts/docs-okf/check-docs-okf.mts) | `pnpm check:docs-okf` | 手動（単独実行用） | [参照](../../docs/INDEX.md) |
+| [check-reference-manifest.mts](../../scripts/docs-okf/check-reference-manifest.mts) | `pnpm check:reference-manifest` | 手動（単独実行用）、`check-docs.mts` | [参照](../../docs/INDEX.md) |
+| [check-usecase-e2e-coverage.mts](../../scripts/docs-okf/check-usecase-e2e-coverage.mts) | `pnpm check:usecase-e2e` | 手動（単独実行用）、`check-docs.mts` | [参照](../../docs/INDEX.md) |
 | [docs-okf.mts](../../scripts/docs-okf/docs-okf.mts) | `pnpm check:docs` | 再エクスポートバレル（`docs-okf/` 各スクリプトから import） | [参照](../../docs/INDEX.md) |
-| [generate-docs-index.mts](../../scripts/docs-okf/generate-docs-index.mts) | `pnpm gen:docs-index / pnpm check:docs-index` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
-| [generate-okf-migration-progress.mts](../../scripts/docs-okf/generate-okf-migration-progress.mts) | `pnpm gen:okf-migration-progress / pnpm check:okf-migration-progress` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
-| [generate-usecase-catalog.mts](../../scripts/docs-okf/generate-usecase-catalog.mts) | `pnpm gen:usecase-catalog / pnpm check:usecase-catalog` | CI、手動、`check:docs` | [参照](../../docs/INDEX.md) |
+| [generate-docs-index.mts](../../scripts/docs-okf/generate-docs-index.mts) | `pnpm gen:docs-index / pnpm check:docs-index` | 手動（単独実行用）、`check-docs.mts` | [参照](../../docs/INDEX.md) |
+| [generate-okf-migration-progress.mts](../../scripts/docs-okf/generate-okf-migration-progress.mts) | `pnpm gen:okf-migration-progress / pnpm check:okf-migration-progress` | 手動（単独実行用）、`check-docs.mts` | [参照](../../docs/INDEX.md) |
+| [generate-usecase-catalog.mts](../../scripts/docs-okf/generate-usecase-catalog.mts) | `pnpm gen:usecase-catalog / pnpm check:usecase-catalog` | 手動（単独実行用）、`check-docs.mts` | [参照](../../docs/INDEX.md) |
 | [okf-config.mts](../../scripts/docs-okf/okf-config.mts) | —（内部モジュール） | `docs-okf.mts` / `okf-frontmatter.mts` / `okf-index.mts` / `okf-validate.mts` | [参照](../../docs/INDEX.md) |
 | [okf-frontmatter.mts](../../scripts/docs-okf/okf-frontmatter.mts) | —（内部モジュール） | `docs-okf.mts` / `okf-index.mts` / `okf-validate.mts` | [参照](../../docs/INDEX.md) |
 | [okf-index.mts](../../scripts/docs-okf/okf-index.mts) | —（内部モジュール） | `docs-okf.mts` | [参照](../../docs/INDEX.md) |
