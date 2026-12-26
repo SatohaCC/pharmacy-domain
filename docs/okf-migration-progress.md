@@ -15,7 +15,7 @@
 | 02-reference | 移行済み | 2 / 2 |
 | 03-patient-coverage | 移行済み | 2 / 2 |
 | 04-prescription-dispensing | 移行途中 | 0 / 4 |
-| 05-pharmaceutical-care | 移行途中 | 0 / 5 |
+| 05-pharmaceutical-care | 移行済み | 5 / 5 |
 | 06-home-care | 移行途中 | 0 / 1 |
 | 07-reimbursement-billing | 移行途中 | 0 / 3 |
 | 08-inventory-retail | 移行途中 | 0 / 2 |
@@ -26,14 +26,6 @@
 - `docs/pharmacy/04-prescription-dispensing/prescription.md`: frontmatter がありません
 - `docs/pharmacy/04-prescription-dispensing/prescription-review.md`: frontmatter がありません
 - `docs/pharmacy/04-prescription-dispensing/reception-entry.md`: frontmatter がありません
-
-### 05-pharmaceutical-care の未完了文書
-
-- `docs/pharmacy/05-pharmaceutical-care/care-event.md`: frontmatter がありません
-- `docs/pharmacy/05-pharmaceutical-care/follow-up.md`: frontmatter がありません
-- `docs/pharmacy/05-pharmaceutical-care/medication-counseling.md`: frontmatter がありません
-- `docs/pharmacy/05-pharmaceutical-care/medication-history.md`: frontmatter がありません
-- `docs/pharmacy/05-pharmaceutical-care/quality.md`: frontmatter がありません
 
 ### 06-home-care の未完了文書
 
@@ -50,4 +42,4 @@
 - `docs/pharmacy/08-inventory-retail/inventory.md`: frontmatter がありません
 - `docs/pharmacy/08-inventory-retail/retail.md`: frontmatter がありません
 
-合計: 4 / 19 文書が移行済みです。
+合計: 9 / 19 文書が移行済みです。

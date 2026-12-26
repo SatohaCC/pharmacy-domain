@@ -197,6 +197,19 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
       conceptDoc(name, "DomainModel", sourcesBlock(["glossary.md"])),
     );
   }
+  for (const name of [
+    "care-event",
+    "follow-up",
+    "medication-counseling",
+    "medication-history",
+    "quality",
+  ]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/05-pharmaceutical-care/${name}.md`,
+      conceptDoc(name, "DomainModel", sourcesBlock(["glossary.md"])),
+    );
+  }
   return root;
 }
 
@@ -896,6 +909,35 @@ test("03-patient-coverage は 02-reference を sources 参照でき、04 以降�
   }
 });
 
+test("05-pharmaceutical-care は 01・03・04 を sources 参照でき、02・06〜08 は参照できない", (t) => {
+  const root = makeFixture(t);
+  const history = "docs/pharmacy/05-pharmaceutical-care/medication-history.md";
+  const upstream = [
+    "../01-organization/glossary.md",
+    "../03-patient-coverage/patient.md",
+    "../04-prescription-dispensing/glossary.md",
+  ];
+  writeFixtureFile(root, history, conceptDoc("薬歴記載", "DomainModel", sourcesBlock(upstream)));
+  assert.deepEqual(validateSourceDirections(root), []);
+
+  for (const area of [
+    "02-reference",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
+    writeFixtureFile(
+      root,
+      history,
+      conceptDoc("薬歴記載", "DomainModel", sourcesBlock([...upstream, `../${area}/glossary.md`])),
+    );
+    const problems = validateSourceDirections(root);
+    assert.equal(problems.length, 1);
+    assert.ok(problems[0]?.includes(`docs/pharmacy/${area}/glossary.md`));
+    assert.ok(problems[0]?.includes("許可されていません"));
+  }
+});
+
 test("02〜08 の領域用語集が共通用語集以外の内部文書を sources 参照した場合は拒否する", (t) => {
   const root = makeFixture(t);
 
@@ -913,7 +955,9 @@ test("02〜08 の領域用語集が共通用語集以外の内部文書を sourc
   ]) {
     const areaGlossary = `docs/pharmacy/${area}/glossary.md`;
     const forbidden =
-      area === "02-reference" ? "/03-patient-coverage/glossary.md" : "/02-reference/glossary.md";
+      area === "02-reference" || area === "05-pharmaceutical-care"
+        ? "/03-patient-coverage/glossary.md"
+        : "/02-reference/glossary.md";
     const expectedTarget = `docs/pharmacy${forbidden}`;
     // 02-reference は allowedContextDependencies に空リストで登録されているため、
     // 他領域への参照は領域間の方向検査で先に拒否される。

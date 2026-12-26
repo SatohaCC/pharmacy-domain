@@ -1,3 +1,17 @@
+---
+type: DomainModel
+title: 受付・相談・フォローアップのイベント
+description: 患者に紐づく受付・相談・フォローアップの登録、完了および関連を定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 薬歴・服薬ケアの用語集
+  - resource: ../03-patient-coverage/patient.md
+    title: 患者
+  - resource: ../01-organization/tenant-access.md
+    title: テナント利用認可
+---
+
 # 受付・相談・フォローアップのイベント
 
 ## 一体型内部と外部連携

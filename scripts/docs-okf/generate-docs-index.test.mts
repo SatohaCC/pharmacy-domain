@@ -128,6 +128,19 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     ".agents/config/okf.config.json",
     readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
   );
+  for (const name of [
+    "care-event",
+    "follow-up",
+    "medication-counseling",
+    "medication-history",
+    "quality",
+  ]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/05-pharmaceutical-care/${name}.md`,
+      conceptDoc(name, "DomainModel"),
+    );
+  }
   return root;
 }
 

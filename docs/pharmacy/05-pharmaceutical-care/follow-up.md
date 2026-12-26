@@ -1,3 +1,15 @@
+---
+type: DomainModel
+title: フォローアップ
+description: 調剤後のフォローアップの実施記録、関連づけおよび店舗間引継ぎを定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 薬歴・服薬ケアの用語集
+  - resource: care-event.md
+    title: 受付・相談・フォローアップのイベント
+---
+
 # フォローアップ
 
 ## 基本方針
