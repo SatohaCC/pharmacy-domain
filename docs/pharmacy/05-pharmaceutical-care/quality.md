@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 品質・インシデント
+description: 薬局の医療安全に関するインシデントの収集、分析および是正を定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 薬歴・服薬ケアの用語集
+---
+
 # 品質・インシデント
 
 ## 基本方針

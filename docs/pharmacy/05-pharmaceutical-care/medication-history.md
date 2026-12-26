@@ -1,3 +1,17 @@
+---
+type: DomainModel
+title: 薬歴記載
+description: 薬歴の記載、確定、追記・訂正および患者臨床プロファイルとの連動を定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 薬歴・服薬ケアの用語集
+  - resource: care-event.md
+    title: 受付・相談・フォローアップのイベント
+  - resource: ../03-patient-coverage/patient.md
+    title: 患者
+---
+
 # 薬歴記載
 
 ## 基本方針

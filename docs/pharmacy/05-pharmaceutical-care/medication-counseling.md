@@ -1,3 +1,15 @@
+---
+type: DomainModel
+title: 服薬指導・交付
+description: 服薬指導と薬剤交付、情報提供および継続支援を定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 薬歴・服薬ケアの用語集
+  - resource: care-event.md
+    title: 受付・相談・フォローアップのイベント
+---
+
 # 服薬指導・交付
 
 ## 責務と基本方針
