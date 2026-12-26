@@ -16,8 +16,7 @@ const backendPort = process.env.E2E_BACKEND_PORT?.trim() || "18000";
 const e2eDatabaseUrl = process.env.E2E_DATABASE_URL?.trim();
 const env: NodeJS.ProcessEnv = {
   ...process.env,
-  CORS_ORIGINS:
-    process.env.CORS_ORIGINS?.trim() || "http://localhost:13000,http://127.0.0.1:13000",
+  CORS_ORIGINS: process.env.CORS_ORIGINS?.trim() || "http://localhost:13000,http://127.0.0.1:13000",
 };
 
 if (e2eDatabaseUrl) {

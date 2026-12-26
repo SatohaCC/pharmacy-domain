@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { loadOkfConfig, parseOkfCliArgs, type OkfConfig } from "./docs-okf.mts";
+import { loadOkfConfig, type OkfConfig, parseOkfCliArgs } from "./docs-okf.mts";
 
 export interface ManifestEntry {
   name: string;
@@ -90,36 +90,48 @@ export function validateManifestSources(
         invalid = true;
       }
     }
-    if (item["note"] !== undefined && (typeof item["note"] !== "string" || item["note"].trim() === "")) {
+    if (item.note !== undefined && (typeof item.note !== "string" || item.note.trim() === "")) {
       errors.push(`sources[${index}].note は空でない文字列である必要があります`);
       invalid = true;
     }
-    if (typeof item["acquired"] === "string" && item["acquired"] !== "") {
-      if (!ACQUIRED_PATTERN.test(item["acquired"])) {
+    if (typeof item.acquired === "string" && item.acquired !== "") {
+      if (!ACQUIRED_PATTERN.test(item.acquired)) {
         errors.push(`sources[${index}].acquired はYYYY-MM-DD形式である必要があります`);
         invalid = true;
       } else {
-        const [year = 0, month = 1, day = 1] = item["acquired"].split("-").map(Number); // ACQUIRED_PATTERN 検証済み
+        const [year = 0, month = 1, day = 1] = item.acquired.split("-").map(Number); // ACQUIRED_PATTERN 検証済み
         const date = new Date(Date.UTC(year, month - 1, day));
-        if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+        if (
+          date.getUTCFullYear() !== year ||
+          date.getUTCMonth() !== month - 1 ||
+          date.getUTCDate() !== day
+        ) {
           errors.push(`sources[${index}].acquired は存在する日付である必要があります`);
           invalid = true;
         }
       }
     }
-    if (typeof item["name"] === "string" && item["name"] !== "" && !NAME_PATTERN.test(item["name"])) {
+    if (typeof item.name === "string" && item.name !== "" && !NAME_PATTERN.test(item.name)) {
       errors.push(`sources[${index}].name に空白や括弧、引用符は使えません`);
       invalid = true;
     }
-    if (typeof item["sha256"] === "string" && item["sha256"] !== "" && !SHA256_PATTERN.test(item["sha256"])) {
+    if (
+      typeof item.sha256 === "string" &&
+      item.sha256 !== "" &&
+      !SHA256_PATTERN.test(item.sha256)
+    ) {
       errors.push(`sources[${index}].sha256 は64桁の16進数（SHA-256）である必要があります`);
       invalid = true;
     }
-    if (typeof item["url"] === "string" && item["url"] !== "" && !/^https?:\/\//.test(item["url"])) {
+    if (typeof item.url === "string" && item.url !== "" && !/^https?:\/\//.test(item.url)) {
       errors.push(`sources[${index}].url はhttp(s)から始まる必要があります`);
       invalid = true;
     }
-    if (typeof item["file"] === "string" && item["file"] !== "" && !isReferencePdf(item["file"], referenceDir)) {
+    if (
+      typeof item.file === "string" &&
+      item.file !== "" &&
+      !isReferencePdf(item.file, referenceDir)
+    ) {
       errors.push(`sources[${index}].file は${referenceDir}/ 配下のPDFである必要があります`);
       invalid = true;
     }
@@ -162,7 +174,7 @@ export function parseManifestYaml(
       errors: unknownRootKeys.map((key) => `${manifestRel} に未対応のルートキーがあります: ${key}`),
     };
   }
-  return validateManifestSources(parsed["sources"], referenceDir);
+  return validateManifestSources(parsed.sources, referenceDir);
 }
 
 export function checkLocalPdfHashes(
@@ -235,7 +247,11 @@ export function maskMarkdownCode(markdown: string): string {
       out.push("");
       continue;
     }
-    if (marker !== undefined && marker[0] === fenced?.char && marker.length >= (fenced?.length ?? 0)) {
+    if (
+      marker !== undefined &&
+      marker[0] === fenced?.char &&
+      marker.length >= (fenced?.length ?? 0)
+    ) {
       // 閉じフェンスに情報文字列は付けられないため、余分な文字がある行は内容として扱う。
       if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.test(line)) {
         fenced = undefined;
@@ -319,7 +335,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const manifestRel = config!.referenceManifestPath;
   const referenceDir = config!.referenceDir;
-  const docsRootDir = config!.referenceScanDir ?? (config!.bundleDir.split("/")[0] ?? "docs");
+  const docsRootDir = config!.referenceScanDir ?? config!.bundleDir.split("/")[0] ?? "docs";
   const manifestPath = join(rootDir, manifestRel);
   let manifestText = "";
   try {
@@ -345,7 +361,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const file of findUnregisteredPdfs(pdfFiles, parsed.sources)) {
     problems.push(`未登録のPDFがあります。${manifestRel} へ登録してください: ${file}`);
   }
-  problems.push(...checkLocalPdfHashes(parsed.sources, (file) => sha256Of(rootDir, file), manifestRel));
+  problems.push(
+    ...checkLocalPdfHashes(parsed.sources, (file) => sha256Of(rootDir, file), manifestRel),
+  );
   const known = new Set(parsed.sources.map((entry) => entry.name));
   for (const ref of docRefs) {
     for (const name of findUnknownRefs(ref.names, known)) {
@@ -354,12 +372,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   let tracked: string[] = [];
   try {
-    tracked = execFileSync("git", ["ls-files", "-z"], { cwd: rootDir, encoding: "utf8" }).split("\0").filter(Boolean);
+    tracked = execFileSync("git", ["ls-files", "-z"], { cwd: rootDir, encoding: "utf8" })
+      .split("\0")
+      .filter(Boolean);
   } catch {
     fail("Git管理下ファイルの一覧を取得できません。Gitリポジトリ内で実行してください");
   }
   for (const file of findTrackedPdfs(tracked)) {
-    problems.push(`Git管理下にPDFがあります。PDFはリポジトリに入れず、${manifestRel} へ登録してください: ${file}`);
+    problems.push(
+      `Git管理下にPDFがあります。PDFはリポジトリに入れず、${manifestRel} へ登録してください: ${file}`,
+    );
   }
   if (problems.length > 0) {
     for (const error of problems) console.error(error);

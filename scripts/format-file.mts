@@ -15,12 +15,7 @@ function formatFiles(scope: FormatterScope, repoRelativePaths: readonly string[]
 
     if (!repoRelativePath.startsWith(packagePrefix) || !statSync(absolutePath).isFile()) {
       throw new Error(
-        "ファイルはリポジトリルート相対の " +
-          scope +
-          "/... または " +
-          scope +
-          " 配下の絶対パスで指定してください: " +
-          rawPath,
+        `ファイルはリポジトリルート相対の ${scope}/... または ${scope} 配下の絶対パスで指定してください: ${rawPath}`,
       );
     }
 
@@ -38,7 +33,9 @@ function formatFiles(scope: FormatterScope, repoRelativePaths: readonly string[]
         })();
 
   if (!result) {
-    process.stderr.write(scope + " formatter を見つけられませんでした。依存関係を確認してください。\n");
+    process.stderr.write(
+      `${scope} formatter を見つけられませんでした。依存関係を確認してください。\n`,
+    );
     return 1;
   }
 
@@ -56,14 +53,16 @@ function main(args: readonly string[]): number {
     return 2;
   }
   if (paths.length === 0) {
-    process.stderr.write("リポジトリルート相対の " + scopeArg + "/... ファイルを1つ以上指定してください。\n");
+    process.stderr.write(
+      `リポジトリルート相対の ${scopeArg}/... ファイルを1つ以上指定してください。\n`,
+    );
     return 2;
   }
 
   try {
     return formatFiles(scopeArg, paths);
   } catch (error) {
-    process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n");
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
   }
 }

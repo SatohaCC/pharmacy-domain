@@ -1,4 +1,11 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -73,10 +80,7 @@ interface AstPath {
 }
 
 interface BabelCoreLike {
-  parseSync(
-    code: string,
-    options: Record<string, unknown>,
-  ): AstNode | null;
+  parseSync(code: string, options: Record<string, unknown>): AstNode | null;
   traverse(ast: AstNode, visitors: Record<string, (p: AstPath) => void>): void;
 }
 
@@ -118,18 +122,19 @@ function validateRelativePath(value: unknown, fieldName: string): string {
   if (value.includes("\\")) {
     throw new Error(`${fieldName} にバックスラッシュは使用できません: ${value}`);
   }
-  if (
-    path.posix.isAbsolute(value) ||
-    path.win32.isAbsolute(value) ||
-    DRIVE_LETTER_RE.test(value)
-  ) {
+  if (path.posix.isAbsolute(value) || path.win32.isAbsolute(value) || DRIVE_LETTER_RE.test(value)) {
     throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
   }
   if (value.split("/").includes("..")) {
     throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
   }
   const normalized = path.posix.normalize(value).replace(/\/+$/, "");
-  if (normalized === "" || normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+  if (
+    normalized === "" ||
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../")
+  ) {
     throw new Error(`${fieldName} がリポジトリ外を参照しています: ${value}`);
   }
   return normalized;
@@ -145,7 +150,7 @@ function resolveInsideRoot(rootReal: string, relPath: string): string {
   let current = rootReal;
   for (const segment of segments) {
     current = path.join(current, segment);
-    let stat;
+    let stat: Stats;
     try {
       stat = lstatSync(current);
     } catch (error) {
@@ -167,7 +172,10 @@ function resolveInsideRoot(rootReal: string, relPath: string): string {
 }
 
 function readStringArray(value: unknown, fieldName: string): string[] {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => typeof item !== "string" || item.trim() === "")
+  ) {
     throw new Error(`${fieldName} は空でない文字列配列で指定してください。`);
   }
   return value.map((item, idx) => validateRelativePath(item, `${fieldName}[${idx}]`));
@@ -273,7 +281,7 @@ function isStylexCreate(call: AstPath): boolean {
   const callee = call.node.callee;
   if (!callee) return false;
   const identifier = callee.type === "MemberExpression" ? callee.object : callee;
-  if (!identifier || identifier.type !== "Identifier" || !identifier.name) return false;
+  if (identifier?.type !== "Identifier" || !identifier.name) return false;
 
   const imported = call.scope.getBinding(identifier.name)?.path;
   const declaration = imported?.parentPath;
@@ -436,8 +444,7 @@ export function checkSourceFile(
   const rules = options.rules ?? DEFAULT_RULES;
   const sharedUiDirs = options.sharedUiDirs ?? DEFAULT_SHARED_UI_DIRS;
   const tokensFile = options.tokensFile ?? DEFAULT_TOKENS_FILE;
-  const resolveFromPath =
-    options.resolveFromPath ?? path.resolve(sourceRoot, "../package.json");
+  const resolveFromPath = options.resolveFromPath ?? path.resolve(sourceRoot, "../package.json");
   const babel = loadBabelCore(resolveFromPath);
 
   const relativeFile = path.relative(sourceRoot, file).split(path.sep).join("/");

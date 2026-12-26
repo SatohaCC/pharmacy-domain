@@ -41,15 +41,13 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       optionalDependencies: { optional: "*" },
     });
 
-    const missing = runCli([
-      "--root",
-      root,
-      "--config",
-      ".agents/config/dependencies.config.json",
-    ]);
+    const missing = runCli(["--root", root, "--config", ".agents/config/dependencies.config.json"]);
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^package\.json: concurrently が未インストールです。$/m);
-    assert.match(missing.stderr, /^packages\/app\/package\.json: @types\/node が未インストールです。$/m);
+    assert.match(
+      missing.stderr,
+      /^packages\/app\/package\.json: @types\/node が未インストールです。$/m,
+    );
     assert.match(missing.stderr, /^packages\/app\/package\.json: zod が未インストールです。$/m);
     assert.doesNotMatch(missing.stderr, /optional/);
     assert.match(missing.stderr, /pnpm install --frozen-lockfile/);
@@ -87,12 +85,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
     writeJson(root, "packages/app/biome.json", {
       $schema: "https://biomejs.dev/schemas/2.6.8/schema.json",
     });
-    const aligned = runCli([
-      "--root",
-      root,
-      "--config",
-      ".agents/config/dependencies.config.json",
-    ]);
+    const aligned = runCli(["--root", root, "--config", ".agents/config/dependencies.config.json"]);
     assert.equal(aligned.status, 0, aligned.stderr);
   });
 });

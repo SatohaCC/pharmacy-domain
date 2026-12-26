@@ -20,7 +20,7 @@
 
 [ユースケース一覧](usecase-catalog.md) は、`frontend/e2e/` の実行対象テストにある対応注記から `pnpm gen:usecase-catalog` で生成します。`pnpm check:usecase-catalog` は出力を変更せずに鮮度を検査し、CI の `pnpm check:docs` でも実行します。上の用途別案内にあった法人・店舗・スタッフのユースケース入口は一覧に統合しました。業務上の意図・禁止事項やモデルへの参照は、[法人](pharmacy/01-organization/use-cases/01-corporation/index.md)・[店舗](pharmacy/01-organization/use-cases/02-store/index.md)・[スタッフ](pharmacy/01-organization/use-cases/03-staff/index.md)の領域別索引から各 UseCase 本文を参照してください。入力方針と今回の試行範囲は [#543](https://github.com/SatohaCC/pharmacy-domain/issues/543) と [#584](https://github.com/SatohaCC/pharmacy-domain/issues/584) を参照してください。
 
-[試行記録](okf-tenant-access-pilot.md) は、tenant-access の認可・状態遷移・エラーコード各2件で契約表照合・コード参照・LLMレビューを試した結果です。再試行は `pnpm trial:tenant-access-pilot` で行います。詳細は [#591](https://github.com/SatohaCC/pharmacy-domain/issues/591) を参照してください。
+[試行記録](okf-tenant-access-pilot.md) は、tenant-access の認可・状態遷移・エラーコード各2件で契約表照合・コード参照・LLMレビューを試した結果です。試行完了（#591）に伴い試行スクリプトとフィクスチャは整理済みです。詳細は [#591](https://github.com/SatohaCC/pharmacy-domain/issues/591) を参照してください。
 
 [設計文書](okf-context-dependencies.md) は、02〜08 の `sources` が領域をまたぐ場合の許可方向と既存検査への編入手順です。詳細は [#592](https://github.com/SatohaCC/pharmacy-domain/issues/592) を参照してください。
 

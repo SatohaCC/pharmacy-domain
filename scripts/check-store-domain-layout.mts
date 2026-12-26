@@ -19,7 +19,10 @@ for (const entry of readdirSync(new URL(`../${directory}/`, import.meta.url), {
   withFileTypes: true,
 })) {
   if (entry.isDirectory() || !entry.name.endsWith(".py")) continue;
-  const parent = path.relative(path.resolve(import.meta.dirname, "..", directory), entry.parentPath);
+  const parent = path.relative(
+    path.resolve(import.meta.dirname, "..", directory),
+    entry.parentPath,
+  );
   if (!parent && allowedFiles.has(entry.name)) continue;
 
   const file = [directory, ...parent.split(path.sep).filter(Boolean), entry.name].join("/");

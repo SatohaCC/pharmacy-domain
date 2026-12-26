@@ -20,9 +20,6 @@
 - **scripts カタログ**: [scripts-catalog.md](references/scripts-catalog.md)
 - **検証手順**: [verification.md](verification.md)
 - **層 7 判定の運用方針**: PR 本文やテスト名の定型文だけを縛る手続き門番は機械強制を増やさず、独立レビュー（層 7）に委ねる（#640・#658）。
-- **`gh-stack` スキルの本リポジトリ上書きポリシー**:
-  - **No force-push synchronization**: 公開済みの先行層が変わった場合は rebase + force-push せず、先行ブランチを後続ブランチへマージして同期する。
-  - **Sequential merges only**: 1 PR ずつ `--merge`（通常のマージコミット）で順次マージし、次 PR のベースを `main` に切り替え、CI・`mergeable: clean`・`Closes #番号` 確定を確認してから次をマージする。
 
 ## 1. Issue テンプレートとラベル運用
 
@@ -68,7 +65,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 2. `gh --version` で 2.90.0 以上、`git --version` で 2.36 以上、`gh extension list` で `github/gh-stack` を確認する。導入する場合は `gh extension install github/gh-stack` を使う。
 3. 承認済みの各ブランチを直下のブランチから作り、各 PR をそのブランチ向けに提出する。下から順に `gh stack link <下層PR番号> <上層PR番号> --remote origin` で登録する。確認には GitHub のスタック表示、またはローカル追跡済みなら `gh stack view --json` を使う。
 4. 先行層の変更は直下から順に`git merge --no-commit` で取り込み、振り返りと検証を済ませてコミットし、通常の push で同期する。公開済み履歴を force-push する同期は使わない。GitHub が線形履歴を求めてマージを拒否し、通常のマージで解消できない場合は、マージ済みの層がないうちにネイティブ登録を解除し、手作業スタックへ切り替える。既にマージ済みの層があって登録解除できない場合は、その時点で止める。
-5. main の保護ルールは全層に適用される。最下層の CI とレビュー、マージ可否を確認して `gh stack merge <最下層PR番号> --yes --merge` を実行する。次の層のベースが main に切り替わったこと、CI とレビュー、`Closes #番号` を確認して同じ手順を繰り返す。
+5. main の保護ルールは全層に適用される。最下層の CI とレビュー、`mergeable: clean` を確認して `gh stack merge <最下層PR番号> --yes --merge` を実行する。次の層のベースが main に切り替わったこと、`mergeable: clean`・CI・レビュー・`Closes #番号` を確認して同じ手順を繰り返す。
 6. エージェントは引数なしの view、submit、init、merge や、modify、switch の対話 UI を起動しない。ネイティブスタックで `gh pr merge` は使わない。
 
 ### 手作業スタックへのフォールバック

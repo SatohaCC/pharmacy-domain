@@ -17,7 +17,7 @@
 
 ## 試行結果（AC-02）
 
-試行データは [`scripts/tenant-access-pilot-fixtures.json`](../scripts/tenant-access-pilot-fixtures.json) の6件です。一致データ（仕様引用そのまま）と、期待記述だけを一箇所ずらした変異データ（例: 「拒否する」→「許可する」）を用意しました。再試行手順は `pnpm trial:tenant-access-pilot` を実行することです。
+試行データは `scripts/tenant-access-pilot-fixtures.json` の6件です（試行完了に伴い、試行スクリプトおよびフィクスチャは整理済みです）。一致データ（仕様引用そのまま）と、期待記述だけを一箇所ずらした変異データ（例: 「拒否する」→「許可する」）を用意しました。
 
 | 方式 | 母数 | 検出 | 見逃し | 誤検知 |
 | --- | --- | --- | --- | --- |

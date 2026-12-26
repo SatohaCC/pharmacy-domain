@@ -2,21 +2,21 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type CommandResult,
   resolveBiomeLauncher,
   resolvePythonExe,
   resolveRuffExe,
   runBiome,
   runCaptured,
-  type CommandResult,
 } from "./tool-runner.mts";
 
 export {
+  type CommandResult,
   resolveBiomeLauncher,
   resolvePythonExe,
   resolveRuffExe,
   runBiome,
   runCaptured,
-  type CommandResult,
 };
 
 /** 検査層の1ステップ。pnpm-script は既存 Script を参照し、tool は対象ファイルを直接検査する。 */
@@ -44,14 +44,27 @@ function normalizeRelPath(filePath: string): string {
   return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
-/** Biome の対象ファイルか（計画と実行で共有する単一の判定）。 */
-export function isBiomeFile(relPath: string): boolean {
+/** frontend 配下の Biome 対象ファイルか（計画と実行で共有する単一の判定）。 */
+export function isFrontendBiomeFile(relPath: string): boolean {
   const rel = normalizeRelPath(relPath);
   return rel.startsWith("frontend/") && BIOME_EXTENSIONS.has(path.extname(rel).toLowerCase());
 }
 
-function isBackendPython(relPath: string): boolean {
-  return relPath.startsWith("backend/") && relPath.endsWith(".py");
+/** scripts 配下の Biome 対象ファイルか（計画と実行で共有する単一の判定）。 */
+export function isScriptsBiomeFile(relPath: string): boolean {
+  const rel = normalizeRelPath(relPath);
+  return rel.startsWith("scripts/") && BIOME_EXTENSIONS.has(path.extname(rel).toLowerCase());
+}
+
+/** Biome の対象ファイルか（計画と実行で共有する単一の判定）。 */
+export function isBiomeFile(relPath: string): boolean {
+  return isFrontendBiomeFile(relPath) || isScriptsBiomeFile(relPath);
+}
+
+/** Ruff の対象 Python ファイルか（backend/ と scripts/ の両方を対象にする）。 */
+export function isRuffPythonFile(relPath: string): boolean {
+  const rel = normalizeRelPath(relPath);
+  return (rel.startsWith("backend/") || rel.startsWith("scripts/")) && rel.endsWith(".py");
 }
 
 function isBackendTestPython(relPath: string): boolean {
@@ -104,7 +117,7 @@ export function planEditedFileChecks(relPath: string): LayerStep[] {
       { id: "biome-lint", label: "lint", kind: "tool" },
     ];
   }
-  if (isBackendPython(rel)) {
+  if (isRuffPythonFile(rel)) {
     const steps: LayerStep[] = [
       { id: "ruff-format", label: "整形", kind: "tool" },
       { id: "ruff-check", label: "lint", kind: "tool" },
@@ -124,7 +137,7 @@ export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] 
   if (files.some(isBiomeFile)) {
     steps.push({ id: "biome-check", label: "Biome検査", kind: "tool" });
   }
-  if (files.some(isBackendPython)) {
+  if (files.some(isRuffPythonFile)) {
     steps.push({ id: "ruff-check", label: "Ruff検査", kind: "tool" });
   }
   if (files.some(isBackendTestPython)) {
@@ -357,53 +370,6 @@ export function summarizeStepOutput(output: string, root: string): string {
   return fallbackLines;
 }
 
-/** PostToolUse ペイロードから編集対象ファイルパスを取り出す。 */
-export function extractEditedFilePath(payload: unknown): string | undefined {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
-  }
-  const rootObject = payload as Record<string, unknown>;
-  const scopes: Record<string, unknown>[] = [];
-  const toolCall = rootObject.toolCall;
-  if (toolCall && typeof toolCall === "object") {
-    const callObject = toolCall as Record<string, unknown>;
-    if (callObject.args && typeof callObject.args === "object") {
-      scopes.push(callObject.args as Record<string, unknown>);
-    }
-    scopes.push(callObject);
-  }
-  if (rootObject.args && typeof rootObject.args === "object") {
-    scopes.push(rootObject.args as Record<string, unknown>);
-  }
-  for (const nestedKey of ["toolInput", "tool_input", "input"]) {
-    const nested = rootObject[nestedKey];
-    if (nested && typeof nested === "object") {
-      scopes.push(nested as Record<string, unknown>);
-    }
-  }
-  scopes.push(rootObject);
-
-  const keys = [
-    "Path",
-    "path",
-    "TargetFile",
-    "targetFile",
-    "filePath",
-    "FilePath",
-    "file_path",
-    "file",
-  ];
-  for (const scope of scopes) {
-    for (const key of keys) {
-      const value = scope[key];
-      if (typeof value === "string" && value) {
-        return value;
-      }
-    }
-  }
-  return undefined;
-}
-
 /** このスクリプトが属するリポジトリルートを返す。 */
 export function scriptRepoRoot(): string {
   return path.resolve(import.meta.dirname, "..");
@@ -423,7 +389,9 @@ export function runPnpmScript(root: string, script: string): CommandResult {
 
 /** HEAD に対する変更ファイル一覧を返す。取得できない場合は null（全対象）を表す。 */
 export function collectChangedFiles(root: string): string[] | null {
-  const diff = spawnSync("git", ["-C", root, "diff", "HEAD", "--name-only", "-z"], { encoding: "utf8" });
+  const diff = spawnSync("git", ["-C", root, "diff", "HEAD", "--name-only", "-z"], {
+    encoding: "utf8",
+  });
   const status = spawnSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" });
   if (diff.status !== 0 && status.status !== 0) {
     return null;

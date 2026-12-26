@@ -4,8 +4,8 @@ import {
   chmodSync,
   cpSync,
   existsSync,
-  mkdtempSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmdirSync,
   rmSync,
@@ -16,15 +16,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { installGitHooks } from "./install-git-hooks.mts";
-import {
-  copyBackendPythonContext,
-  getPrePushChangedFiles,
-} from "./run-git-hook.mts";
+import { copyBackendPythonContext, getPrePushChangedFiles } from "./run-git-hook.mts";
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
   const sourceRoot = path.resolve(import.meta.dirname, "..");
-  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   try {
     git("init", "--quiet", "--initial-branch=main");
     git("config", "--local", "core.hooksPath", ".git/hooks");
@@ -69,19 +67,34 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /Conventional Commits/);
 
-    const unrelatedMerge = spawnSync("git", [...commitArgs, "Merge その他の変更"], { encoding: "utf8" });
+    const unrelatedMerge = spawnSync("git", [...commitArgs, "Merge その他の変更"], {
+      encoding: "utf8",
+    });
     assert.notEqual(unrelatedMerge.status, 0);
     assert.match(unrelatedMerge.stderr, /Conventional Commits/);
 
-    const commented = spawnSync("git", [...commitArgs, "# 件名として保存される行", "-m", validHeader], {
-      encoding: "utf8",
-    });
+    const commented = spawnSync(
+      "git",
+      [...commitArgs, "# 件名として保存される行", "-m", validHeader],
+      {
+        encoding: "utf8",
+      },
+    );
     assert.notEqual(commented.status, 0);
     assert.match(commented.stderr, /Conventional Commits/);
 
     const allowed = spawnSync(
       "git",
-      [...gitArgs, "-c", "commit.cleanup=strip", "commit", "-m", "# 取り除かれるコメント", "-m", validHeader],
+      [
+        ...gitArgs,
+        "-c",
+        "commit.cleanup=strip",
+        "commit",
+        "-m",
+        "# 取り除かれるコメント",
+        "-m",
+        validHeader,
+      ],
       { encoding: "utf8" },
     );
 
@@ -113,19 +126,25 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("switch", "-c", "maintenance");
     writeFileSync(path.join(root, "maintenance.txt"), "safe\n");
     git("add", "maintenance.txt");
-    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", validHeader);
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-m",
+      validHeader,
+    );
     git("switch", main);
     const mergeHeader = "Merge https://example.invalid/maintenance";
 
     git(...gitArgs.slice(2), "merge", "--no-ff", "--no-commit", "maintenance");
-    const merge = spawnSync(
-      "git",
-      [...gitArgs, "commit", "-m", mergeHeader],
-      { encoding: "utf8" },
-    );
+    const merge = spawnSync("git", [...gitArgs, "commit", "-m", mergeHeader], { encoding: "utf8" });
     assert.equal(merge.status, 0, merge.stderr);
     assert.equal(git("log", "-1", "--format=%s"), mergeHeader);
-    const amend = spawnSync("git", [...gitArgs, "commit", "--amend", "--no-edit"], { encoding: "utf8" });
+    const amend = spawnSync("git", [...gitArgs, "commit", "--amend", "--no-edit"], {
+      encoding: "utf8",
+    });
 
     assert.equal(amend.status, 0, amend.stderr);
     assert.equal(git("log", "-1", "--format=%s"), mergeHeader);
@@ -137,7 +156,8 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
 
 test("親の Git 設定と引き継ぎ対象外のフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
-  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   try {
     git("init", "--quiet");
     git("config", "--local", "core.hooksPath", ".git/hooks");
@@ -187,6 +207,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     ])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
+    cpSync(path.join(sourceRoot, "ruff.toml"), path.join(root, "ruff.toml"));
     cpSync(
       path.join(sourceRoot, "backend", "pyproject.toml"),
       path.join(root, "backend", "pyproject.toml"),
@@ -203,6 +224,10 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     cpSync(
       path.join(sourceRoot, "frontend", "biome.json"),
       path.join(root, "frontend", "biome.json"),
+    );
+    cpSync(
+      path.join(sourceRoot, "scripts", "biome.json"),
+      path.join(root, "scripts", "biome.json"),
     );
     cpSync(path.join(sourceRoot, "frontend", "config"), path.join(root, "frontend", "config"), {
       recursive: true,
@@ -222,7 +247,11 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "-c",
       "user.email=test@example.invalid",
     ];
-    writeFileSync(path.join(root, "frontend", "src", "probe.ts"), "export const probe = 1;\n", "utf8");
+    writeFileSync(
+      path.join(root, "frontend", "src", "probe.ts"),
+      "export const probe = 1;\n",
+      "utf8",
+    );
     git("add", "frontend/src/probe.ts");
     const cleanFrontendCommit = spawnSync(
       "git",
@@ -279,14 +308,10 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     assert.match(`${ciEntry.stdout ?? ""}${ciEntry.stderr ?? ""}`, /audit-count-gte/);
 
     // CI の既定モード（全体走査）でも同じ違反が落ちる。
-    const ciDefault = spawnSync(
-      python,
-      [path.join(root, "scripts", "check-test-assertions.py")],
-      {
-        cwd: root,
-        encoding: "utf8",
-      },
-    );
+    const ciDefault = spawnSync(python, [path.join(root, "scripts", "check-test-assertions.py")], {
+      cwd: root,
+      encoding: "utf8",
+    });
     assert.notEqual(ciDefault.status, 0);
     assert.match(`${ciDefault.stdout ?? ""}${ciDefault.stderr ?? ""}`, /audit-count-gte/);
 
@@ -297,10 +322,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       encoding: "utf8",
     });
     assert.notEqual(renamedBlocked.status, 0, "rename 変更も pre-commit が止めること");
-    assert.match(
-      `${renamedBlocked.stdout ?? ""}${renamedBlocked.stderr ?? ""}`,
-      /audit-count-gte/,
-    );
+    assert.match(`${renamedBlocked.stdout ?? ""}${renamedBlocked.stderr ?? ""}`, /audit-count-gte/);
 
     // 部分ステージ時はステージ済み内容で判定される（未ステージの修正ではすり抜けない）。
     writeFileSync(
@@ -312,10 +334,50 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       cwd: root,
       encoding: "utf8",
     });
-    assert.notEqual(partiallyStagedBlocked.status, 0, "ステージ済みの違反は部分ステージでも止めること");
+    assert.notEqual(
+      partiallyStagedBlocked.status,
+      0,
+      "ステージ済みの違反は部分ステージでも止めること",
+    );
     assert.match(
       `${partiallyStagedBlocked.stdout ?? ""}${partiallyStagedBlocked.stderr ?? ""}`,
       /audit-count-gte/,
+    );
+
+    // 違反していた backend テストを正常化して外し、scripts 配下の Ruff（非既定ルール含む）/ Biome 違反が止まることを確認する。
+    git("reset", "HEAD", "backend/tests/test_probe_renamed.py");
+    writeFileSync(
+      path.join(root, "scripts", "probe_lint.py"),
+      "import sys\nimport os\n\n_ = (os, sys)\n",
+      "utf8",
+    );
+    git("add", "scripts/probe_lint.py");
+    const scriptsRuffBlocked = spawnSync("git", [...gitArgs, "commit", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(
+      scriptsRuffBlocked.status,
+      0,
+      "scripts/*.py の Ruff 非既定ルール違反も pre-commit が止めること",
+    );
+    assert.match(`${scriptsRuffBlocked.stdout ?? ""}${scriptsRuffBlocked.stderr ?? ""}`, /I001/);
+    git("reset", "HEAD", "scripts/probe_lint.py");
+
+    writeFileSync(path.join(root, "scripts", "probe_lint.mts"), "debugger;\n", "utf8");
+    git("add", "scripts/probe_lint.mts");
+    const scriptsBiomeBlocked = spawnSync("git", [...gitArgs, "commit", "-m", header], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(
+      scriptsBiomeBlocked.status,
+      0,
+      "scripts/*.mts の Biome 違反も pre-commit が止めること",
+    );
+    assert.match(
+      `${scriptsBiomeBlocked.stdout ?? ""}${scriptsBiomeBlocked.stderr ?? ""}`,
+      /noDebugger/,
     );
   } finally {
     assert.equal(path.dirname(root), os.tmpdir());
@@ -344,7 +406,8 @@ test("pre-pushの変更範囲は新規refを含めて解決し、解決できな
     if (range === "base..local2") return ["backend/app/domain/model.py"];
     return null;
   };
-  const mergeBase = (_ref: string, sha: string): string | null => (sha === "local2" ? "base" : null);
+  const mergeBase = (_ref: string, sha: string): string | null =>
+    sha === "local2" ? "base" : null;
   const stdinText = [
     "refs/heads/main local1 refs/heads/main remote",
     "refs/heads/new local2 refs/heads/new 0000000000000000000000000000000000000000",
@@ -353,7 +416,10 @@ test("pre-pushの変更範囲は新規refを含めて解決し、解決できな
     "backend/app/domain/model.py",
     "notes.txt",
   ]);
-  assert.equal(getPrePushChangedFiles(stdinText, diff, () => null), null);
+  assert.equal(
+    getPrePushChangedFiles(stdinText, diff, () => null),
+    null,
+  );
   assert.deepEqual(
     getPrePushChangedFiles(
       "refs/heads/old 0000000000000000000000000000000000000000 refs/heads/old remote",
