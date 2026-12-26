@@ -14,7 +14,15 @@ test("ライト表示は白いページ背景、ダーク表示は濃いペー�
 test("トップページでバックエンドのヘルスステータスを表示・更新できる", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "サンプルページ" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "薬局ドメインシステム" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "法人ログイン" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+  await expect(
+    page.getByRole("main").getByRole("link", { name: "ベンダーログイン" }),
+  ).toHaveAttribute("href", "/vendor/login");
+  await expect(page.getByRole("heading", { name: "システム稼働状態" })).toBeVisible();
   await expect(page.getByText("バックエンド API")).toBeVisible();
   await expect(page.getByText("ok (template-backend)")).toBeVisible();
 
@@ -28,7 +36,7 @@ test("狭い画面とダークテーマでも内容が収まり、モーショ�
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "サンプルページ" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "薬局ドメインシステム" })).toBeVisible();
   await expect(page.locator("main")).toHaveCSS("padding-left", "20px");
   await expect(page.getByRole("button", { name: "状態を更新", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

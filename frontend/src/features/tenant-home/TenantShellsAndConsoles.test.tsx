@@ -1,8 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchMyAccess } from "@/features/staff/api";
 import { StaffWorkspace } from "@/features/staff/StaffWorkspace";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { TenantHomeContainer } from "./TenantHomeContainer";
 import { TenantManageStoreDetailContainer } from "./TenantManageStoreDetailContainer";
 import { TenantManageStoresContainer } from "./TenantManageStoresContainer";
@@ -32,6 +35,15 @@ const baseUser = {
   updated_at: "2026-12-01T00:00:00Z",
 };
 
+function StoreAccessQueryProbe() {
+  const access = useAppQuery({
+    queryKey: ["auth", "access", "me", baseUser.id],
+    queryFn: ({ signal }) => fetchMyAccess(signal),
+    enabled: false,
+  });
+  return access.data ? <p>アクセス情報を取得済み</p> : null;
+}
+
 describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般者・店舗管理者制御", () => {
   afterEach(() => {
     cleanup();
@@ -39,6 +51,159 @@ describe("TC-14 / TC-16: 管理シェル・業務シェル切替と法人一般�
     replaceMock.mockReset();
     pushMock.mockReset();
   });
+
+  it.each([
+    {
+      mode: "full",
+      storeAdmin: false,
+      grant: "none",
+      hasStaff: true,
+      canManage: false,
+      canEdit: false,
+      canTrain: true,
+    },
+    {
+      mode: "full",
+      storeAdmin: true,
+      grant: "today",
+      hasStaff: true,
+      canManage: true,
+      canEdit: true,
+      canTrain: true,
+    },
+    {
+      mode: "read_only",
+      storeAdmin: true,
+      grant: "today",
+      hasStaff: true,
+      canManage: false,
+      canEdit: false,
+      canTrain: false,
+    },
+    {
+      mode: "full",
+      storeAdmin: false,
+      grant: "future",
+      hasStaff: false,
+      canManage: false,
+      canEdit: false,
+      canTrain: false,
+    },
+    {
+      mode: "full",
+      storeAdmin: false,
+      grant: "expired",
+      hasStaff: true,
+      canManage: false,
+      canEdit: false,
+      canTrain: true,
+    },
+  ])(
+    "店舗業務アクションを権限と営業状態で出し分ける ($mode/$storeAdmin/$grant)",
+    async ({ mode, storeAdmin, grant, hasStaff, canManage, canEdit, canTrain }) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const pathname = new URL(url, "http://localhost").pathname;
+        switch (pathname) {
+          case "/api/auth/me":
+            return Response.json(baseUser);
+          case "/api/tenant/stores/store-01":
+            return Response.json({
+              id: "store-01",
+              name: "さくら店",
+              business_status: mode === "read_only" ? "suspended" : "open",
+              closed_store_view_enabled: mode === "read_only",
+              access_mode: mode,
+              can_edit: mode === "full",
+              is_corporation_admin: false,
+              is_corporation_viewer: false,
+              is_store_admin: storeAdmin,
+              permissions: storeAdmin
+                ? ["medication_history_read", "store_settings_manage"]
+                : ["medication_history_read"],
+            });
+          case "/api/tenant/access/me":
+            return Response.json({
+              user_id: baseUser.id,
+              login_id: baseUser.login_id,
+              staff_id: hasStaff ? "staff-1" : null,
+              family_name: "山田",
+              given_name: "花子",
+              active: true,
+              admin_tier: storeAdmin ? "store_admin" : "store_user",
+              is_corporation_admin: false,
+              is_corporation_viewer: false,
+              managed_store_ids: [],
+              managed_stores: [],
+              job_title_id: null,
+              job_title_name: null,
+              permissions:
+                grant !== "none"
+                  ? [
+                      {
+                        id: "personal-permission",
+                        operation: "personal_settings_manage",
+                        target_scope: "self",
+                        store_id: null,
+                        store_name: null,
+                        conditions: {},
+                        valid_from:
+                          grant === "today"
+                            ? formatBusinessDateInTokyo()
+                            : grant === "future"
+                              ? "2999-01-01"
+                              : null,
+                        valid_to:
+                          grant === "today"
+                            ? formatBusinessDateInTokyo()
+                            : grant === "expired"
+                              ? "2000-01-01"
+                              : null,
+                        granted_by: baseUser.id,
+                        granted_at: baseUser.created_at,
+                      },
+                    ]
+                  : [],
+            });
+          default:
+            return Response.json({});
+        }
+      });
+      render(
+        <QueryProvider>
+          <TenantStoreDetailContainer storeId="store-01" />
+          <StoreAccessQueryProbe />
+        </QueryProvider>,
+      );
+
+      const actions = within(await screen.findByRole("region", { name: "店舗業務" }));
+      if (mode === "full") await screen.findByText("アクセス情報を取得済み");
+      expect(actions.getByRole("link", { name: "薬歴業務を開く" })).toHaveAttribute(
+        "href",
+        "/tenant/medication-history?storeId=store-01",
+      );
+      const link = (name: string) => actions.queryByRole("link", { name })?.getAttribute("href");
+      expect(link("店舗管理を開く")).toBe(canManage ? "/tenant/manage/stores/store-01" : undefined);
+      await waitFor(() =>
+        expect(link("研修・資格実績を開く")).toBe(
+          canTrain ? "/tenant/professional-development" : undefined,
+        ),
+      );
+      const settings = (name: string) =>
+        actions.queryByRole("button", { name })?.getAttribute("aria-controls");
+      expect(settings("店舗の薬歴設定を開く")).toBe(canEdit ? "store-care-settings" : undefined);
+      await waitFor(() =>
+        expect(settings("薬歴の個人設定を開く")).toBe(
+          canEdit ? "personal-care-settings" : undefined,
+        ),
+      );
+      const personalSettings = actions.queryByRole("button", { name: "薬歴の個人設定を開く" });
+      if (personalSettings) await userEvent.click(personalSettings);
+      const panel = document.querySelector("#personal-care-settings details");
+      expect(panel?.hasAttribute("open") ?? false).toBe(canEdit);
+    },
+  );
 
   it("TC-14: 法人一般者（閲覧専用）は法人ホームで閲覧専用バッジが表示され業務画面へ切替でき、店舗一般者は管理導線が出ない", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
