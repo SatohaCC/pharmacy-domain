@@ -91,6 +91,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/link-patient-care-events.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md",
