@@ -8,10 +8,12 @@ import {
 } from "./helpers/auth-e2e";
 
 /**
- * 対応ユースケース・仕様:
- * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
+ * 対応仕様:
  * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14: 確定後追記・訂正時の原記載保持)
  * - docs/pharmacy/01-organization/tenant-access.md (店舗境界: 他店舗の記録・引継ぎの遮断)
+ * 対応ユースケース:
+ * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md
  * このテストは A-14 の原記載保持を検証する。2件目のテストが NSIPS 差分確認と店舗境界を検証する。
  */
 test("確定後に追記・訂正しても原記載が残り履歴として参照できる", async ({ page }) => {
