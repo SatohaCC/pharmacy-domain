@@ -316,48 +316,28 @@ function collectDocRefs(
   return refs;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const fail = (message: string): never => {
-    console.error(message);
-    process.exit(1);
-    throw new Error(message);
-  };
-  const fallbackRoot = resolve(import.meta.dirname, "../..");
-  let rootDir = fallbackRoot;
-  let config: OkfConfig;
-  try {
-    let configPath: string;
-    ({ root: rootDir, configPath } = parseOkfCliArgs(args, { fallbackRoot, allowedFlags: [] }));
-    config = loadOkfConfig(rootDir, configPath);
-  } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
-  }
-  const manifestRel = config!.referenceManifestPath;
-  const referenceDir = config!.referenceDir;
-  const docsRootDir = config!.referenceScanDir ?? config!.bundleDir.split("/")[0] ?? "docs";
+/** 根拠資料マニフェスト（manifest.yaml）・ローカル PDF・本文引用・Git 管理下 PDF を検査する。 */
+export function checkReferenceManifest(rootDir: string, config?: OkfConfig): string[] {
+  const cfg = config ?? loadOkfConfig(rootDir);
+  const manifestRel = cfg.referenceManifestPath;
+  const referenceDir = cfg.referenceDir;
+  const docsRootDir = cfg.referenceScanDir ?? cfg.bundleDir.split("/")[0] ?? "docs";
   const manifestPath = join(rootDir, manifestRel);
   let manifestText = "";
   try {
     manifestText = readFileSync(manifestPath, "utf8");
   } catch {
-    fail(`根拠資料の一覧がありません: ${manifestRel}`);
+    throw new Error(`根拠資料の一覧がありません: ${manifestRel}`);
   }
   const parsed = parseManifestYaml(manifestText, { manifestRel, referenceDir });
   if (parsed.errors.length > 0) {
-    for (const error of parsed.errors) console.error(error);
-    process.exit(1);
+    return parsed.errors;
   }
   const pdfFiles: string[] = [];
   const problems: string[] = [];
-  let docRefs: { file: string; names: string[] }[] = [];
-  try {
-    listFilesRecursive(rootDir, referenceDir, ".pdf", pdfFiles);
-    pdfFiles.sort();
-    docRefs = collectDocRefs(rootDir, manifestRel, referenceDir, docsRootDir);
-  } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
-  }
+  listFilesRecursive(rootDir, referenceDir, ".pdf", pdfFiles);
+  pdfFiles.sort();
+  const docRefs = collectDocRefs(rootDir, manifestRel, referenceDir, docsRootDir);
   for (const file of findUnregisteredPdfs(pdfFiles, parsed.sources)) {
     problems.push(`未登録のPDFがあります。${manifestRel} へ登録してください: ${file}`);
   }
@@ -376,12 +356,34 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       .split("\0")
       .filter(Boolean);
   } catch {
-    fail("Git管理下ファイルの一覧を取得できません。Gitリポジトリ内で実行してください");
+    throw new Error("Git管理下ファイルの一覧を取得できません。Gitリポジトリ内で実行してください");
   }
   for (const file of findTrackedPdfs(tracked)) {
     problems.push(
       `Git管理下にPDFがあります。PDFはリポジトリに入れず、${manifestRel} へ登録してください: ${file}`,
     );
+  }
+  return problems;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const fail = (message: string): never => {
+    console.error(message);
+    process.exit(1);
+    throw new Error(message);
+  };
+  const fallbackRoot = resolve(import.meta.dirname, "../..");
+  let problems: string[] = [];
+  try {
+    const { root: rootDir, configPath } = parseOkfCliArgs(args, {
+      fallbackRoot,
+      allowedFlags: [],
+    });
+    const config = loadOkfConfig(rootDir, configPath);
+    problems = checkReferenceManifest(rootDir, config);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
   if (problems.length > 0) {
     for (const error of problems) console.error(error);

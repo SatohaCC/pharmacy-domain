@@ -108,28 +108,6 @@ const testFrontendStep = (): LayerStep => ({
   script: "test:frontend",
 });
 
-/** 編集直後に1ファイルへ適用する検査計画（型検査・関連テストは含めない）。 */
-export function planEditedFileChecks(relPath: string): LayerStep[] {
-  const rel = normalizeRelPath(relPath);
-  if (isBiomeFile(rel)) {
-    return [
-      { id: "biome-format", label: "整形", kind: "tool" },
-      { id: "biome-lint", label: "lint", kind: "tool" },
-    ];
-  }
-  if (isRuffPythonFile(rel)) {
-    const steps: LayerStep[] = [
-      { id: "ruff-format", label: "整形", kind: "tool" },
-      { id: "ruff-check", label: "lint", kind: "tool" },
-    ];
-    if (isBackendTestPython(rel)) {
-      steps.push({ id: "weak-assertions", label: "弱いアサーション検査", kind: "tool" });
-    }
-    return steps;
-  }
-  return [];
-}
-
 /** ステージ済みファイルに対する pre-commit の検査計画。 */
 export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] {
   const files = stagedFiles.map(normalizeRelPath);
@@ -377,12 +355,22 @@ export function scriptRepoRoot(): string {
 
 /** 既存の pnpm Script を単一の定義として実行する（引数は固定の Script 名のみ）。 */
 export function runPnpmScript(root: string, script: string): CommandResult {
-  const result = spawnSync("pnpm", [script], {
-    cwd: root,
-    encoding: "utf8",
-    shell: process.platform === "win32",
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/.test(script)) {
+    throw new Error(`不正な pnpm script 名です: ${script}`);
+  }
+  // Windows の shell: true + args 配列による Node 26 DEP0190 警告を避けるため cmd.exe 経由で渡す。
+  const result =
+    process.platform === "win32"
+      ? spawnSync("cmd.exe", ["/d", "/s", "/c", `pnpm ${script}`], {
+          cwd: root,
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+        })
+      : spawnSync("pnpm", [script], {
+          cwd: root,
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+        });
   const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `\n${result.error.message}` : ""}`;
   return { status: result.status, output };
 }

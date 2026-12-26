@@ -1,50 +1,18 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import {
   extractDiagnosticSnippet,
   parseGitStatusPaths,
-  planEditedFileChecks,
   planPreCommitSteps,
+  runPnpmScript,
   selectChangedSteps,
   selectPrePushSteps,
   summarizeStepOutput,
 } from "./check-layers.mts";
 
 const stepIds = (steps: readonly { id: string }[]): string[] => steps.map((step) => step.id);
-
-test("編集直後プランは整形とlint、弱いアサーションに限り型検査・テストを含まない", () => {
-  assert.deepEqual(stepIds(planEditedFileChecks("frontend/src/app/page.tsx")), [
-    "biome-format",
-    "biome-lint",
-  ]);
-  assert.deepEqual(stepIds(planEditedFileChecks("backend/tests/test_sample.py")), [
-    "ruff-format",
-    "ruff-check",
-    "weak-assertions",
-  ]);
-  assert.deepEqual(stepIds(planEditedFileChecks("backend/app/domain/model.py")), [
-    "ruff-format",
-    "ruff-check",
-  ]);
-  assert.deepEqual(stepIds(planEditedFileChecks("frontend/scripts/check.mts")), [
-    "biome-format",
-    "biome-lint",
-  ]);
-  assert.deepEqual(planEditedFileChecks("docs/pharmacy/README.md"), []);
-  assert.deepEqual(stepIds(planEditedFileChecks("scripts/check-layers.mts")), [
-    "biome-format",
-    "biome-lint",
-  ]);
-  assert.deepEqual(stepIds(planEditedFileChecks("scripts/check-glossary-sync.py")), [
-    "ruff-format",
-    "ruff-check",
-  ]);
-
-  const allIds = stepIds(planEditedFileChecks("backend/tests/test_sample.py")).join(",");
-  assert.doesNotMatch(allIds, /typecheck|mypy|tsc|pytest|vitest/);
-});
 
 test("pre-commitプランは対象領域だけを高速に検査しdocs検査はdocs変更時のみ含む", () => {
   const steps = planPreCommitSteps([
@@ -151,7 +119,7 @@ test("検査出力の要約は診断行に絞られ長大な生ログになら�
   assert.ok(summary.length <= 260, `summary too long: ${summary.length}`);
 });
 
-test("CI・変更一式・編集直後hookが単一定義を参照する", () => {
+test("CI・変更一式が単一定義を参照し廃止済みフック設定が残っていない", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
@@ -171,21 +139,12 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
     /\bbiome\b|\bruff\b|\btsc\b|\bmypy\b/,
   );
 
-  // 編集直後hookは check-edited-file のみを残し、廃止した lint-review-hook や PreToolUse を含まない。
-  const hooksRaw = read(".agents/hooks.json");
-  assert.doesNotMatch(hooksRaw, /lint-review-hook/);
-  const hooks = JSON.parse(hooksRaw) as Record<
-    string,
-    Record<string, { matcher: string; hooks: { command: string }[] }[]>
-  >;
-  assert.deepEqual(Object.keys(hooks), ["edited-file-check"]);
-  const hookGroup = hooks["edited-file-check"]!;
-  assert.deepEqual(Object.keys(hookGroup), ["PostToolUse"]);
-  const postToolUse = hookGroup.PostToolUse!;
-  assert.equal(postToolUse.length, 1);
-  assert.equal(postToolUse[0]?.matcher.includes("edit_file"), true);
-  assert.equal(postToolUse[0]?.hooks.length, 1);
-  assert.equal(postToolUse[0]?.hooks[0]?.command.includes("check-edited-file"), true);
+  // PostToolUse の編集直後フック設定は廃止済み。
+  assert.equal(existsSync(path.join(root, ".agents", "hooks.json")), false);
+});
+
+test("runPnpmScript は不正なスクリプト名を拒否する", () => {
+  assert.throws(() => runPnpmScript(path.resolve(".."), "check && whoami"), /不正な/);
 });
 
 test("extractDiagnosticSnippet は pnpm ラッパーと ANSI を除外しワークスペースパスを伏せる", () => {

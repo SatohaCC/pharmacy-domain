@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolvePythonExe } from "./tool-runner.mts";
 
 export const DEFAULT_API_TYPES_RELATIVE_PATH = path.join(
   "frontend",
@@ -297,15 +299,78 @@ export function openApiToTypeScript(spec: OpenApiDocument): string {
   return `${sections.join("\n").replaceAll("\r\n", "\n")}\n`;
 }
 
-function getBackendPythonPath(root: string): string {
-  return process.platform === "win32"
-    ? path.join(root, "backend", ".venv", "Scripts", "python.exe")
-    : path.join(root, "backend", ".venv", "bin", "python");
+function collectPythonFiles(dirAbs: string, relPrefix: string, out: string[]): void {
+  if (!existsSync(dirAbs)) {
+    return;
+  }
+  for (const entry of readdirSync(dirAbs, { withFileTypes: true })) {
+    if (entry.name === "__pycache__") {
+      continue;
+    }
+    const rel = `${relPrefix}/${entry.name}`;
+    const full = path.join(dirAbs, entry.name);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`backend/app 配下のシンボリックリンクは許可されていません: ${rel}`);
+    }
+    if (entry.isDirectory()) {
+      collectPythonFiles(full, rel, out);
+    } else if (entry.isFile() && entry.name.endsWith(".py")) {
+      out.push(rel);
+    }
+  }
+}
+
+/** OpenAPI 型生成の入力一式（backend/app、依存定義、生成スクリプト、出力型ファイル）から SHA-256 ダイジェストを算出する。 */
+export function computeApiTypesInputHash(
+  root: string,
+  targetPath: string = path.join(root, DEFAULT_API_TYPES_RELATIVE_PATH),
+): string {
+  const hash = createHash("sha256");
+  const backendPyFiles: string[] = [];
+  collectPythonFiles(path.join(root, "backend", "app"), "backend/app", backendPyFiles);
+  backendPyFiles.sort();
+
+  const inputPaths = [
+    ...backendPyFiles,
+    "backend/pyproject.toml",
+    "backend/pylock.toml",
+    "scripts/generate-api-types.mts",
+  ];
+  for (const rel of inputPaths) {
+    const abs = path.join(root, rel);
+    const content = existsSync(abs)
+      ? readFileSync(abs, "utf8").replaceAll("\r\n", "\n")
+      : "<missing>";
+    hash.update(rel);
+    hash.update("\0");
+    hash.update(content);
+    hash.update("\0");
+  }
+
+  const relTarget = path.relative(root, targetPath).replaceAll("\\", "/");
+  const targetKey =
+    !relTarget || relTarget.startsWith("..") || path.isAbsolute(relTarget) ? "<target>" : relTarget;
+  const targetContent = existsSync(targetPath)
+    ? readFileSync(targetPath, "utf8").replaceAll("\r\n", "\n")
+    : "<missing>";
+  hash.update(targetKey);
+  hash.update("\0");
+  hash.update(targetContent);
+  hash.update("\0");
+  return hash.digest("hex");
+}
+
+function writeHashCache(cachePath: string, digest: string): void {
+  mkdirSync(path.dirname(cachePath), { recursive: true });
+  writeFileSync(cachePath, `${digest}\n`, "utf8");
 }
 
 /** FastAPI の create_app().openapi() から OpenAPI スキーマ JSON を取得する。 */
 export function fetchBackendOpenApi(root: string): OpenApiDocument {
-  const pythonPath = getBackendPythonPath(root);
+  const pythonPath = resolvePythonExe(root);
+  if (!pythonPath) {
+    throw new Error("backend/.venv の Python が見つかりません。pnpm install を実行してください。");
+  }
   const rawJson = execFileSync(
     pythonPath,
     [
@@ -320,22 +385,29 @@ export function fetchBackendOpenApi(root: string): OpenApiDocument {
   return JSON.parse(rawJson) as OpenApiDocument;
 }
 
-/** Backend の OpenAPI スキーマから TypeScript 型定義文字列を生成して返す。 */
-export function renderApiTypes(root: string): string {
-  return openApiToTypeScript(fetchBackendOpenApi(root));
+/** Backend の OpenAPI スキーマ（または注入された spec）から TypeScript 型定義文字列を生成して返す。 */
+export function renderApiTypes(root: string, spec?: OpenApiDocument): string {
+  return openApiToTypeScript(spec ?? fetchBackendOpenApi(root));
 }
 
 /** OpenAPI 型定義ファイルを生成・保存し、その内容を返す。 */
 export function generateApiTypes({
   root,
   outputPath = path.join(root, DEFAULT_API_TYPES_RELATIVE_PATH),
+  spec,
+  cachePath,
 }: {
   root: string;
   outputPath?: string;
+  spec?: OpenApiDocument;
+  cachePath?: string;
 }): string {
-  const content = renderApiTypes(root);
+  const content = renderApiTypes(root, spec);
   mkdirSync(path.dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, content, "utf8");
+  if (cachePath && !spec) {
+    writeHashCache(cachePath, computeApiTypesInputHash(root, outputPath));
+  }
   return content;
 }
 
@@ -343,30 +415,53 @@ export function generateApiTypes({
 export function checkApiTypes({
   root,
   targetPath = path.join(root, DEFAULT_API_TYPES_RELATIVE_PATH),
+  spec,
+  cachePath,
 }: {
   root: string;
   targetPath?: string;
-}): { upToDate: boolean; expected: string; actual: string | null } {
-  const expected = renderApiTypes(root);
+  spec?: OpenApiDocument;
+  cachePath?: string;
+}): { upToDate: boolean; expected: string; actual: string | null; cacheHit: boolean } {
   const actual = existsSync(targetPath)
     ? readFileSync(targetPath, "utf8").replaceAll("\r\n", "\n")
     : null;
-  return { upToDate: actual === expected, expected, actual };
+  const canUseCache = Boolean(cachePath && !spec && actual !== null);
+  const inputHash = canUseCache ? computeApiTypesInputHash(root, targetPath) : undefined;
+  if (canUseCache && cachePath && inputHash && existsSync(cachePath)) {
+    const cached = readFileSync(cachePath, "utf8").trim();
+    if (cached === inputHash) {
+      return { upToDate: true, expected: actual!, actual, cacheHit: true };
+    }
+  }
+
+  const expected = renderApiTypes(root, spec);
+  const upToDate = actual === expected;
+  if (upToDate && cachePath && inputHash) {
+    writeHashCache(cachePath, inputHash);
+  }
+  return { upToDate, expected, actual, cacheHit: false };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(import.meta.dirname, "..");
+  const useCache = !process.argv.includes("--no-cache");
+  const cachePath = useCache ? path.join(root, ".cache", "api-types.hash") : undefined;
   if (process.argv.includes("--check")) {
-    const result = checkApiTypes({ root });
+    const result = checkApiTypes({ root, cachePath });
     if (!result.upToDate) {
       console.error(
         "OpenAPI 生成型に差分があります。pnpm gen:api-types を実行して更新してください。",
       );
       process.exit(1);
     }
-    console.log("OpenAPI 生成型は最新です。");
+    console.log(
+      result.cacheHit
+        ? "OpenAPI 生成型は最新です（キャッシュ一致）。"
+        : "OpenAPI 生成型は最新です。",
+    );
   } else {
-    generateApiTypes({ root });
+    generateApiTypes({ root, cachePath });
     console.log("frontend/src/shared/lib/api/schema.d.ts を生成しました。");
   }
 }
