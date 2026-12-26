@@ -43,6 +43,9 @@ const notices: PharmacistNotice[] = [
   },
 ];
 
+const storeOptions = [{ value: "store-1", label: "さくら本店" }];
+const staffOptions = [{ value: "staff-link-1", label: "山田 花子（yamada）" }];
+
 describe("PharmacistNoticesWorkspace", () => {
   it("同一異動の複数提出先を束ねて宛先ごとの状態と操作を表示する", async () => {
     const user = userEvent.setup();
@@ -57,6 +60,9 @@ describe("PharmacistNoticesWorkspace", () => {
       <PharmacistNoticesWorkspace
         storeId="store-1"
         staffId="staff-link-1"
+        storeOptions={storeOptions}
+        staffOptions={staffOptions}
+        staffLabels={{ "staff-link-1": "山田 花子（yamada）" }}
         notices={notices}
         actionError={null}
         isWorking={false}
@@ -68,11 +74,13 @@ describe("PharmacistNoticesWorkspace", () => {
     );
 
     expect(
-      screen.getByText(/対象者: staff-link-1 異動: transfer 発生日: 2026-04-01/),
+      screen.getByText(/対象者: 山田 花子（yamada） 異動: transfer 発生日: 2026-04-01/),
     ).toBeInTheDocument();
     expect(screen.getByText(/提出先: 地方厚生局.*状態: submitted/)).toBeInTheDocument();
     expect(screen.getByText(/提出先: 保健所.*状態: preparing/)).toBeInTheDocument();
     expect(screen.getByText(/提出控え: bureau-copy-1/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "店舗ID" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "スタッフID" })).not.toBeInTheDocument();
 
     // Act: 提出控えを指定して地方厚生局分を提出する。
     await user.clear(screen.getByRole("textbox", { name: "提出控え参照" }));
@@ -91,13 +99,15 @@ describe("PharmacistNoticesWorkspace", () => {
     expect(onTransition).toHaveBeenCalledWith("notice-center", "accept");
   });
 
-  it("届出の下書き作成操作を渡す", async () => {
+  it("届出の下書き作成操作を渡し、店舗・スタッフ未選択時は抑止する", async () => {
     const user = userEvent.setup();
     const onDraft = vi.fn();
-    render(
+    const view = render(
       <PharmacistNoticesWorkspace
-        storeId="store-1"
-        staffId="staff-link-1"
+        storeId=""
+        staffId=""
+        storeOptions={storeOptions}
+        staffOptions={staffOptions}
         notices={[]}
         actionError={null}
         isWorking={false}
@@ -108,10 +118,28 @@ describe("PharmacistNoticesWorkspace", () => {
       />,
     );
 
-    // Act
+    await user.click(screen.getByRole("button", { name: "届出の下書きを作成する" }));
+    expect(onDraft).not.toHaveBeenCalled();
+    expect(screen.getByText("対象店舗を選択してください。")).toBeVisible();
+    expect(screen.getByText("対象スタッフを選択してください。")).toBeVisible();
+
+    view.rerender(
+      <PharmacistNoticesWorkspace
+        storeId="store-1"
+        staffId="staff-link-1"
+        storeOptions={storeOptions}
+        staffOptions={staffOptions}
+        notices={[]}
+        actionError={null}
+        isWorking={false}
+        onStoreIdChange={vi.fn()}
+        onStaffIdChange={vi.fn()}
+        onDraft={onDraft}
+        onTransition={vi.fn()}
+      />,
+    );
     await user.click(screen.getByRole("button", { name: "届出の下書きを作成する" }));
 
-    // Assert
     expect(onDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         staff_id: "staff-link-1",
@@ -136,6 +164,7 @@ describe("PharmacistNoticesWorkspace", () => {
         actionError={null}
         isWorking={false}
         readOnly
+        viewerNotice="閲覧専用です。"
         selectedNotice={notices[0]}
         onSelectNotice={onSelectNotice}
         onStoreIdChange={vi.fn()}
@@ -143,6 +172,7 @@ describe("PharmacistNoticesWorkspace", () => {
       />,
     );
 
+    expect(screen.getByText("閲覧専用モード")).toBeVisible();
     expect(screen.getByText(/提出先: 地方厚生局.*状態: submitted/)).toBeInTheDocument();
     expect(screen.getByText(/提出先: 保健所.*状態: preparing/)).toBeInTheDocument();
     expect(

@@ -98,7 +98,7 @@ export function resolveTenantShellMode(
   return "management";
 }
 
-/** 権限区分に応じた左サイドメニュー項目を構築する（法人管理者14 / 法人一般者10 / 店舗管理者2 / 店舗一般者0）。 */
+/** 権限区分に応じた左サイドメニュー項目を構築する（法人管理者14 / 法人一般者10 / 店舗管理者7 / 店舗一般者0）。 */
 export function buildTenantManagementNavItems(
   adminTier: TenantAdminTier,
   activeSection?: TenantManagementSection,
@@ -120,6 +120,36 @@ export function buildTenantManagementNavItems(
         label: "全社ユーザー管理",
         href: "/tenant/staff",
         active: activeSection === "staff",
+      },
+      {
+        id: "facility-standards",
+        label: "施設基準",
+        href: "/tenant/facility-standards",
+        active: activeSection === "facility-standards",
+      },
+      {
+        id: "periodic-reports",
+        label: "定期報告",
+        href: "/tenant/periodic-reports",
+        active: activeSection === "periodic-reports",
+      },
+      {
+        id: "pharmacist-notices",
+        label: "薬剤師異動届",
+        href: "/tenant/pharmacist-notices",
+        active: activeSection === "pharmacist-notices",
+      },
+      {
+        id: "pharmacy-recognitions",
+        label: "薬局認定",
+        href: "/tenant/pharmacy-recognitions",
+        active: activeSection === "pharmacy-recognitions",
+      },
+      {
+        id: "public-program-designations",
+        label: "公費指定",
+        href: "/tenant/public-program-designations",
+        active: activeSection === "public-program-designations",
       },
     ];
   }

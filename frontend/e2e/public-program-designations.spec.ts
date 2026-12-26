@@ -184,7 +184,8 @@ test("公費指定を店舗別・制度別に登録し基準日ごとに有効�
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant/public-program-designations", { timeout: 30_000 });
 
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeId);
+    await page.getByRole("combobox", { name: "対象店舗" }).click();
+    await page.getByRole("option", { name: new RegExp(`公費指定検証店舗-${tag}`) }).click();
     await page.getByRole("textbox", { name: "基準日" }).fill("2026-06-15");
     await expect(page.getByText(/制度: 生活保護/).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/生活保護001改-/).first()).toBeVisible();

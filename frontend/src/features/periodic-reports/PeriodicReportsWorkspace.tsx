@@ -1,12 +1,35 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { periodicReportsWorkspaceStyles as s } from "./PeriodicReportsWorkspace.styles";
 import type { MedicalSafetyInspection, PeriodicReport } from "./schemas";
+
+const ALL_STORES_VALUE = "__all__";
+
+const REPORT_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: "g_mis", label: "G-MIS" },
+  { value: "narcotics_annual", label: "麻薬年間届" },
+  { value: "july_periodic", label: "7月定例報告" },
+];
+
+const INSPECTION_RESULT_OPTIONS: readonly SelectOption[] = [
+  { value: "compliant", label: "適合" },
+  { value: "non_compliant", label: "不適合" },
+  { value: "not_applicable", label: "対象外" },
+];
 
 export interface PeriodicReportsWorkspaceProps {
   storeId: string;
+  storeOptions?: readonly SelectOption[];
+  isLoadingStores?: boolean;
+  viewerNotice?: string | null;
   reports: PeriodicReport[];
   inspections: MedicalSafetyInspection[];
   actionError: string | null;
@@ -42,23 +65,6 @@ export interface PeriodicReportsWorkspaceProps {
   }) => void;
 }
 
-const styles = stylex.create({
-  section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-  list: {
-    listStyle: "none",
-    padding: 0,
-    margin: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
-  badge: { fontWeight: "bold" },
-  row: { display: "flex", gap: 8, flexWrap: "wrap" },
-});
-
 function splitRefs(value: string): string[] {
   return value
     .split(",")
@@ -66,9 +72,18 @@ function splitRefs(value: string): string[] {
     .filter((part) => part.length > 0);
 }
 
+function reportBadgeTone(status: string): "success" | "danger" | "neutral" {
+  if (status === "accepted") return "success";
+  if (status === "returned") return "danger";
+  return "neutral";
+}
+
 /** 定期行政報告と医療安全点検の作業画面。readOnly 時は登録・遷移操作を表示しない。 */
 export function PeriodicReportsWorkspace({
   storeId,
+  storeOptions,
+  isLoadingStores = false,
+  viewerNotice = null,
   reports,
   inspections,
   actionError,
@@ -94,41 +109,84 @@ export function PeriodicReportsWorkspace({
   const [itemCode, setItemCode] = useState("safety-01");
   const [itemName, setItemName] = useState("インシデント報告手順");
   const [itemResult, setItemResult] = useState("compliant");
+  const [storeError, setStoreError] = useState<string | null>(null);
+
+  const isSelectMode = storeOptions !== undefined;
+  const filterStoreItems = useMemo<readonly SelectOption[]>(() => {
+    if (!storeOptions) return [];
+    return [{ value: ALL_STORES_VALUE, label: "すべての店舗" }, ...storeOptions];
+  }, [storeOptions]);
+
+  function ensureStoreSelected(): string | null {
+    const trimmed = storeId.trim();
+    if (isSelectMode && trimmed.length === 0) {
+      setStoreError("対象店舗を選択してください。");
+      return null;
+    }
+    setStoreError(null);
+    return trimmed;
+  }
 
   return (
-    <div>
-      {readOnly && actionError ? (
-        <p role="alert" {...stylex.props(styles.error)}>
-          {actionError}
-        </p>
+    <div {...stylex.props(s.root)}>
+      {viewerNotice ? (
+        <Alert tone="info" title="閲覧専用モード">
+          {viewerNotice}
+        </Alert>
       ) : null}
 
-      <section {...stylex.props(styles.section)} aria-label="対象店舗">
-        <h2>対象店舗</h2>
-        <label {...stylex.props(styles.field)}>
-          店舗ID
-          <input
-            aria-label="店舗ID"
-            value={storeId}
-            onChange={(event) => onStoreIdChange(event.target.value)}
-            placeholder="store-1"
+      {actionError ? <Alert tone="error">{actionError}</Alert> : null}
+
+      <section {...stylex.props(s.section)} aria-label="対象店舗">
+        <h2 {...stylex.props(s.sectionTitle)}>対象店舗</h2>
+        {isSelectMode ? (
+          <Select
+            label="対象店舗"
+            items={filterStoreItems}
+            value={storeId || ALL_STORES_VALUE}
+            disabled={isLoadingStores}
+            errorMessage={storeError ?? undefined}
+            description={
+              isLoadingStores
+                ? "店舗一覧を読み込み中…"
+                : "店舗を選ぶと定期行政報告・医療安全点検を絞り込めます。"
+            }
+            onValueChange={(value) => {
+              const next = !value || value === ALL_STORES_VALUE ? "" : value;
+              setStoreError(null);
+              onStoreIdChange(next);
+            }}
+            style={s.fieldMedium}
           />
-        </label>
+        ) : (
+          <TextField
+            label="店舗ID"
+            value={storeId}
+            onValueChange={onStoreIdChange}
+            placeholder="store-1"
+            style={s.fieldMedium}
+          />
+        )}
         {isLoadingList ? <Spinner size="sm" label="定期行政報告を読み込み中…" showLabel /> : null}
       </section>
 
       <section
-        {...stylex.props(styles.section)}
+        {...stylex.props(s.section)}
         aria-label={readOnly ? "定期行政報告の履歴" : "定期行政報告の管理"}
       >
-        <h2>{readOnly ? "定期行政報告の履歴" : "定期行政報告の管理"}</h2>
+        <h2 {...stylex.props(s.sectionTitle)}>
+          {readOnly ? "定期行政報告の履歴" : "定期行政報告の管理"}
+        </h2>
         {!readOnly ? (
           <form
+            {...stylex.props(s.form)}
             aria-label="定期行政報告の下書き作成"
             onSubmit={(event) => {
               event.preventDefault();
+              const targetStoreId = ensureStoreSelected();
+              if (targetStoreId === null) return;
               onDraft?.({
-                store_id: storeId.trim(),
+                store_id: targetStoreId,
                 kind,
                 target_period_start: periodStart,
                 target_period_end: periodEnd,
@@ -138,91 +196,87 @@ export function PeriodicReportsWorkspace({
               });
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              報告種別
-              <input
-                aria-label="報告種別"
+            <div {...stylex.props(s.fieldGrid)}>
+              <Select
+                label="報告種別"
+                items={REPORT_KIND_OPTIONS}
                 value={kind}
-                onChange={(event) => setKind(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setKind(value);
+                }}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              対象期間（開始）
-              <input
-                aria-label="対象期間（開始）"
+              <TextField
+                label="提出先"
+                value={recipient}
+                onValueChange={setRecipient}
+                style={s.fieldMedium}
+              />
+            </div>
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="対象期間（開始）"
                 type="date"
                 value={periodStart}
-                onChange={(event) => setPeriodStart(event.target.value)}
+                onValueChange={setPeriodStart}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              対象期間（終了）
-              <input
-                aria-label="対象期間（終了）"
+              <TextField
+                label="対象期間（終了）"
                 type="date"
                 value={periodEnd}
-                onChange={(event) => setPeriodEnd(event.target.value)}
+                onValueChange={setPeriodEnd}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出期限
-              <input
-                aria-label="提出期限"
+              <TextField
+                label="提出期限"
                 type="date"
                 value={deadline}
-                onChange={(event) => setDeadline(event.target.value)}
+                onValueChange={setDeadline}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出先
-              <input
-                aria-label="提出先"
-                value={recipient}
-                onChange={(event) => setRecipient(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出控え参照（カンマ区切り）
-              <input
-                aria-label="提出控え参照"
-                value={copyRefs}
-                onChange={(event) => setCopyRefs(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              差戻し理由
-              <input
-                aria-label="差戻し理由"
-                value={returnReason}
-                onChange={(event) => setReturnReason(event.target.value)}
-              />
-            </label>
-            {actionError ? (
-              <p role="alert" {...stylex.props(styles.error)}>
-                {actionError}
-              </p>
-            ) : null}
-            <button type="submit" disabled={isWorking}>
-              報告の下書きを作成する
-            </button>
+            </div>
+            <TextField
+              label="提出控え参照"
+              description="カンマ区切り"
+              value={copyRefs}
+              onValueChange={setCopyRefs}
+              style={s.fieldWide}
+            />
+            <TextField
+              label="差戻し理由"
+              value={returnReason}
+              onValueChange={setReturnReason}
+              style={s.fieldWide}
+            />
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                報告の下書きを作成する
+              </Button>
+            </div>
           </form>
         ) : null}
         <ul
-          {...stylex.props(styles.list)}
+          {...stylex.props(s.list)}
           aria-label={readOnly ? "定期行政報告の履歴一覧" : "定期行政報告の履歴"}
         >
           {reports.map((report) => (
-            <li key={report.id} {...stylex.props(styles.card)}>
-              <span {...stylex.props(styles.badge)}>
-                種別: {report.kind} 状態: {report.status}
-              </span>{" "}
-              提出控え: {report.submission_copy_refs.join("、") || "なし"} 履歴:{" "}
-              {report.history.join("→") || "なし"}
-              {report.return_reason ? <span> 差戻し理由: {report.return_reason}</span> : null}
+            <li key={report.id} {...stylex.props(s.card)}>
+              <div {...stylex.props(s.cardHeader)}>
+                <Badge tone={reportBadgeTone(report.status)}>
+                  種別: {report.kind} 状態: {report.status}
+                </Badge>
+              </div>
+              <p {...stylex.props(s.metaText)}>
+                提出控え: {report.submission_copy_refs.join("、") || "なし"} 履歴:{" "}
+                {report.history.join("→") || "なし"}
+                {report.return_reason ? ` 差戻し理由: ${report.return_reason}` : ""}
+              </p>
               {!readOnly ? (
-                <div {...stylex.props(styles.row)}>
-                  <button
-                    type="button"
+                <div {...stylex.props(s.actions)}>
+                  <Button
+                    size="sm"
+                    variant="tonal"
                     disabled={isWorking}
                     onClick={() =>
                       onTransition?.(report.id, "submit", {
@@ -231,16 +285,18 @@ export function PeriodicReportsWorkspace({
                     }
                   >
                     提出する
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="filled"
                     disabled={isWorking}
                     onClick={() => onTransition?.(report.id, "accept")}
                   >
                     受理を確認する
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outlined"
                     disabled={isWorking}
                     onClick={() =>
                       onTransition?.(report.id, "return", {
@@ -249,14 +305,14 @@ export function PeriodicReportsWorkspace({
                     }
                   >
                     差戻す
-                  </button>
+                  </Button>
                 </div>
               ) : null}
               {readOnly && onSelectReport ? (
-                <div {...stylex.props(styles.row)}>
-                  <button type="button" onClick={() => onSelectReport(report.id)}>
+                <div {...stylex.props(s.actions)}>
+                  <Button size="sm" variant="outlined" onClick={() => onSelectReport(report.id)}>
                     詳細を表示する
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </li>
@@ -266,9 +322,9 @@ export function PeriodicReportsWorkspace({
           <Spinner size="sm" label="定期行政報告の詳細を読み込み中…" showLabel />
         ) : null}
         {selectedReport ? (
-          <section aria-label="定期行政報告の詳細" {...stylex.props(styles.section)}>
-            <h3>定期行政報告の詳細</h3>
-            <ul {...stylex.props(styles.list)}>
+          <section aria-label="定期行政報告の詳細" {...stylex.props(s.detailPanel)}>
+            <h3 {...stylex.props(s.subTitle)}>定期行政報告の詳細</h3>
+            <ul {...stylex.props(s.detailList)}>
               <li>種別: {selectedReport.kind}</li>
               <li>状態: {selectedReport.status}</li>
               <li>店舗ID: {selectedReport.store_id}</li>
@@ -290,17 +346,22 @@ export function PeriodicReportsWorkspace({
       </section>
 
       <section
-        {...stylex.props(styles.section)}
+        {...stylex.props(s.section)}
         aria-label={readOnly ? "医療安全点検の履歴" : "医療安全点検の記録"}
       >
-        <h2>{readOnly ? "医療安全点検の履歴" : "医療安全点検の記録"}</h2>
+        <h2 {...stylex.props(s.sectionTitle)}>
+          {readOnly ? "医療安全点検の履歴" : "医療安全点検の記録"}
+        </h2>
         {!readOnly ? (
           <form
+            {...stylex.props(s.form)}
             aria-label="医療安全点検の登録"
             onSubmit={(event) => {
               event.preventDefault();
+              const targetStoreId = ensureStoreSelected();
+              if (targetStoreId === null) return;
               onRecordInspection?.({
-                store_id: storeId.trim(),
+                store_id: targetStoreId,
                 target_period_start: periodStart,
                 target_period_end: periodEnd,
                 guideline_ref: guidelineRef.trim(),
@@ -316,52 +377,57 @@ export function PeriodicReportsWorkspace({
               });
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              医療安全管理指針
-              <input
-                aria-label="医療安全管理指針"
-                value={guidelineRef}
-                onChange={(event) => setGuidelineRef(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              点検項目コード
-              <input
-                aria-label="点検項目コード"
+            <TextField
+              label="医療安全管理指針"
+              value={guidelineRef}
+              onValueChange={setGuidelineRef}
+              style={s.fieldWide}
+            />
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="点検項目コード"
                 value={itemCode}
-                onChange={(event) => setItemCode(event.target.value)}
+                onValueChange={setItemCode}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              点検項目名
-              <input
-                aria-label="点検項目名"
+              <TextField
+                label="点検項目名"
                 value={itemName}
-                onChange={(event) => setItemName(event.target.value)}
+                onValueChange={setItemName}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              点検結果
-              <input
-                aria-label="点検結果"
+              <Select
+                label="点検結果"
+                items={INSPECTION_RESULT_OPTIONS}
                 value={itemResult}
-                onChange={(event) => setItemResult(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setItemResult(value);
+                }}
+                style={s.fieldCompact}
               />
-            </label>
-            <button type="submit" disabled={isWorking}>
-              点検結果を記録する
-            </button>
+            </div>
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                点検結果を記録する
+              </Button>
+            </div>
           </form>
         ) : null}
         <ul
-          {...stylex.props(styles.list)}
+          {...stylex.props(s.list)}
           aria-label={readOnly ? "医療安全点検の履歴一覧" : "医療安全点検の履歴"}
         >
           {inspections.map((inspection) => (
-            <li key={inspection.id} {...stylex.props(styles.card)}>
-              点検: {inspection.guideline_ref}（{inspection.target_period_start}〜
-              {inspection.target_period_end}）不適合あり:{" "}
-              {inspection.has_non_compliance ? "あり" : "なし"}
+            <li key={inspection.id} {...stylex.props(s.card)}>
+              <div {...stylex.props(s.cardHeader)}>
+                <span>
+                  点検: {inspection.guideline_ref}（{inspection.target_period_start}〜
+                  {inspection.target_period_end}）
+                </span>
+                <Badge tone={inspection.has_non_compliance ? "danger" : "success"}>
+                  不適合あり: {inspection.has_non_compliance ? "あり" : "なし"}
+                </Badge>
+              </div>
             </li>
           ))}
         </ul>

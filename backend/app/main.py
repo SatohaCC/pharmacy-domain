@@ -366,15 +366,16 @@ def create_app(
                 clock=clock,
                 id_generator=id_generator,
             )
+            authorization_read_gateway = SqlAlchemyAuthorizationReadGateway(engine)
             application.state.facility_standard_service = FacilityStandardService(
                 uow_factory=SqlAlchemyFacilityComplianceUnitOfWorkFactory(engine),
                 queries=SqlAlchemyFacilityComplianceQueryGateway(engine),
                 group_queries=SqlAlchemyGroupAssessmentQueryGateway(engine),
                 store_queries=SqlAlchemyStoreQueryGateway(engine),
+                read_gateway=authorization_read_gateway,
                 clock=clock,
                 id_generator=id_generator,
             )
-            authorization_read_gateway = SqlAlchemyAuthorizationReadGateway(engine)
             application.state.periodic_report_service = PeriodicReportService(
                 uow_factory=SqlAlchemyPeriodicReportUnitOfWorkFactory(engine),
                 queries=SqlAlchemyPeriodicReportQueryGateway(engine),

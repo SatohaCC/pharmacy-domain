@@ -14,8 +14,8 @@ export default function TenantFacilityStandardsPage() {
     <TenantRouteFrame
       title="施設基準管理"
       breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "施設基準" }]}
-      allowedTiers={["corporation_admin", "corporation_viewer"]}
-      deniedMessage="施設基準管理は法人管理者または法人一般者のみ利用できます。"
+      allowedTiers={["corporation_admin", "corporation_viewer", "store_admin"]}
+      deniedMessage="施設基準管理は法人管理者・法人一般者・店舗管理者のみ利用できます。"
     >
       <Suspense fallback={<Spinner size="lg" label="施設基準を読み込み中…" showLabel />}>
         <FacilityStandardsContainer />

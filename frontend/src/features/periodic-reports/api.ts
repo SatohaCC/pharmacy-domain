@@ -12,21 +12,33 @@ import {
 } from "./schemas";
 
 export type PeriodicReportsScope = "tenant" | "vendor";
+export type PeriodicReportsApiMode = "admin" | "store-admin";
 
 /** 定期行政報告の下書きを作成する。 */
-export function draftPeriodicReport(input: {
-  store_id: string;
-  kind: string;
-  target_period_start: string;
-  target_period_end: string;
-  submission_deadline: string;
-  recipient: string;
-  submission_copy_refs: string[];
-}): Promise<PeriodicReport> {
+export function draftPeriodicReport(
+  input: {
+    store_id: string;
+    kind: string;
+    target_period_start: string;
+    target_period_end: string;
+    submission_deadline: string;
+    recipient: string;
+    submission_copy_refs: string[];
+  },
+  apiMode: PeriodicReportsApiMode = "admin",
+): Promise<PeriodicReport> {
+  const parse = (data: unknown) => parseZodResponse(periodicReportSchema, data);
+  if (apiMode === "store-admin") {
+    return authApiRequest("/api/tenant/periodic-reports/store-admin/reports/drafts", {
+      method: "post",
+      body: input,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/periodic-reports/reports/drafts", {
     method: "post",
     body: input,
-    parse: (data: unknown) => parseZodResponse(periodicReportSchema, data),
+    parse,
   });
 }
 
@@ -35,8 +47,32 @@ export function transitionPeriodicReport(
   reportId: string,
   action: "submit" | "accept" | "return",
   body?: { submission_copy_refs?: string[]; return_reason?: string },
+  apiMode: PeriodicReportsApiMode = "admin",
 ): Promise<PeriodicReport> {
   const parse = (data: unknown) => parseZodResponse(periodicReportSchema, data);
+  if (apiMode === "store-admin") {
+    if (action === "submit") {
+      return authApiRequest("/api/tenant/periodic-reports/store-admin/reports/{report_id}/submit", {
+        method: "post",
+        params: { report_id: reportId },
+        body: { submission_copy_refs: body?.submission_copy_refs },
+        parse,
+      });
+    }
+    if (action === "accept") {
+      return authApiRequest("/api/tenant/periodic-reports/store-admin/reports/{report_id}/accept", {
+        method: "post",
+        params: { report_id: reportId },
+        parse,
+      });
+    }
+    return authApiRequest("/api/tenant/periodic-reports/store-admin/reports/{report_id}/return", {
+      method: "post",
+      params: { report_id: reportId },
+      body: { return_reason: body?.return_reason ?? "" },
+      parse,
+    });
+  }
   if (action === "submit") {
     return authApiRequest("/api/tenant/periodic-reports/reports/{report_id}/submit", {
       method: "post",
@@ -112,19 +148,30 @@ export function fetchPeriodicReport(
 }
 
 /** 医療安全点検結果を記録する。 */
-export function recordInspection(input: {
-  store_id: string;
-  target_period_start: string;
-  target_period_end: string;
-  guideline_ref: string;
-  items: Array<{ item_code: string; item_name: string; result: string; note?: string }>;
-  procedure_refs: string[];
-  findings: string[];
-}): Promise<MedicalSafetyInspection> {
+export function recordInspection(
+  input: {
+    store_id: string;
+    target_period_start: string;
+    target_period_end: string;
+    guideline_ref: string;
+    items: Array<{ item_code: string; item_name: string; result: string; note?: string }>;
+    procedure_refs: string[];
+    findings: string[];
+  },
+  apiMode: PeriodicReportsApiMode = "admin",
+): Promise<MedicalSafetyInspection> {
+  const parse = (data: unknown) => parseZodResponse(medicalSafetyInspectionSchema, data);
+  if (apiMode === "store-admin") {
+    return authApiRequest("/api/tenant/periodic-reports/store-admin/inspections", {
+      method: "post",
+      body: input,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/periodic-reports/inspections", {
     method: "post",
     body: input,
-    parse: (data: unknown) => parseZodResponse(medicalSafetyInspectionSchema, data),
+    parse,
   });
 }
 

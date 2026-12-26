@@ -177,8 +177,10 @@ test("薬剤師異動届出を複数提出先に登録し提出・受理を独�
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant/pharmacist-notices", { timeout: 30_000 });
 
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeId);
-    await page.getByRole("textbox", { name: "スタッフID" }).fill(staffId);
+    await page.getByRole("combobox", { name: "対象店舗" }).click();
+    await page.getByRole("option", { name: new RegExp(`異動届出検証店舗-${tag}`) }).click();
+    await page.getByRole("combobox", { name: "対象スタッフ" }).click();
+    await page.getByRole("option", { name: new RegExp(`pharm-${tag}`) }).click();
     await expect(page.getByText(/提出先: 地方厚生局/).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/提出先: 保健所/).first()).toBeVisible();
     await expect(page.getByText(/bureau-copy-fixed-/).first()).toBeVisible();

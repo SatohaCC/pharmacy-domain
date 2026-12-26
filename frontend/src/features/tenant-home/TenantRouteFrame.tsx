@@ -21,7 +21,8 @@ const DEFAULT_DENIED_MESSAGE = "この画面を利用する権限がありませ
 
 /**
  * 孤立ルート群へ共通フレームとロール別アクセス制御を適用するラッパー。
- * 永続レイアウト（TenantConsoleShell）配下で使用する前提とし、allowedTiers に一致しない場合は children をマウントせず保護 API の取得を抑止する。
+ * allowedTiers 指定時は TenantConsoleShell 外（tenantConsole === null）も含め fail-closed で拒否し、
+ * children をマウントせず保護 API の取得を抑止する。
  */
 export function TenantRouteFrame({
   title,
@@ -32,7 +33,7 @@ export function TenantRouteFrame({
 }: TenantRouteFrameProps) {
   const tenantConsole = useTenantConsoleContext();
 
-  if (allowedTiers && tenantConsole && !allowedTiers.includes(tenantConsole.adminTier)) {
+  if (allowedTiers && (!tenantConsole || !allowedTiers.includes(tenantConsole.adminTier))) {
     return (
       <TenantPageFrame title={title} breadcrumbs={breadcrumbs}>
         <Alert tone="error" role="alert" title="閲覧・操作権限がありません">

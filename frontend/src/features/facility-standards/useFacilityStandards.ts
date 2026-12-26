@@ -5,6 +5,7 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   assessCompliance,
   draftNotification,
+  type FacilityStandardsApiMode,
   type FacilityStandardsScope,
   fetchAssessments,
   fetchExternalSummaries,
@@ -36,9 +37,10 @@ export function useExternalSummaries(storeId: string, enabled: boolean) {
 }
 
 /** 外部実績サマリーを登録する。 */
-export function useRegisterExternalSummary() {
+export function useRegisterExternalSummary(apiMode: FacilityStandardsApiMode = "admin") {
   return useAppMutation({
-    mutationFn: registerExternalSummary,
+    mutationFn: (input: Parameters<typeof registerExternalSummary>[0]) =>
+      registerExternalSummary(input, apiMode),
     invalidateKeys: [facilityStandardKeys.all],
   });
 }
@@ -55,9 +57,9 @@ export function useAssessments(scope: FacilityStandardsScope, storeId: string, e
 }
 
 /** 適合性評価を実行する。 */
-export function useAssessCompliance() {
+export function useAssessCompliance(apiMode: FacilityStandardsApiMode = "admin") {
   return useAppMutation({
-    mutationFn: assessCompliance,
+    mutationFn: (input: Parameters<typeof assessCompliance>[0]) => assessCompliance(input, apiMode),
     invalidateKeys: [facilityStandardKeys.all],
   });
 }
@@ -88,21 +90,22 @@ export function useNotification(
 }
 
 /** 行政届出の下書きを作成する。 */
-export function useDraftNotification() {
+export function useDraftNotification(apiMode: FacilityStandardsApiMode = "admin") {
   return useAppMutation({
-    mutationFn: draftNotification,
+    mutationFn: (input: Parameters<typeof draftNotification>[0]) =>
+      draftNotification(input, apiMode),
     invalidateKeys: [facilityStandardKeys.all],
   });
 }
 
 /** 届出の状態遷移を実行する。 */
-export function useTransitionNotification() {
+export function useTransitionNotification(apiMode: FacilityStandardsApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: {
       notificationId: string;
       action: "submit" | "confirm" | "correct" | "withdraw";
       body?: { evidence_refs?: string[]; assessment_id?: string };
-    }) => transitionNotification(input.notificationId, input.action, input.body),
+    }) => transitionNotification(input.notificationId, input.action, input.body, apiMode),
     invalidateKeys: [facilityStandardKeys.all],
   });
 }

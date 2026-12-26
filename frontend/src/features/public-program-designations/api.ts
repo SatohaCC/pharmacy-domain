@@ -42,6 +42,19 @@ export function registerPublicProgramDesignation(
   });
 }
 
+/** 担当店舗の店舗管理者が店舗の公費指定を制度別に登録する。 */
+export function registerPublicProgramDesignationAsStoreAdmin(
+  storeId: string,
+  input: RegisterPublicProgramDesignationInput,
+): Promise<PublicProgramDesignation> {
+  return authApiRequest("/api/tenant/stores/{store_id}/public-program-designations/store-admin", {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    parse: parseDesignation,
+  });
+}
+
 /** 店舗の公費指定を改訂として追記する。 */
 export function updatePublicProgramDesignation(
   storeId: string,
@@ -50,6 +63,23 @@ export function updatePublicProgramDesignation(
 ): Promise<PublicProgramDesignation> {
   return authApiRequest(
     "/api/tenant/stores/{store_id}/public-program-designations/{designation_id}",
+    {
+      method: "patch",
+      params: { store_id: storeId, designation_id: designationId },
+      body: input,
+      parse: parseDesignation,
+    },
+  );
+}
+
+/** 担当店舗の店舗管理者が店舗の公費指定を改訂する。 */
+export function updatePublicProgramDesignationAsStoreAdmin(
+  storeId: string,
+  designationId: string,
+  input: UpdatePublicProgramDesignationInput,
+): Promise<PublicProgramDesignation> {
+  return authApiRequest(
+    "/api/tenant/stores/{store_id}/public-program-designations/store-admin/{designation_id}",
     {
       method: "patch",
       params: { store_id: storeId, designation_id: designationId },

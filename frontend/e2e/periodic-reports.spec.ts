@@ -147,7 +147,8 @@ test("定期行政報告を提出・差戻し・受理し医療安全点検を�
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant/periodic-reports", { timeout: 30_000 });
 
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeId);
+    await page.getByRole("combobox", { name: "対象店舗" }).click();
+    await page.getByRole("option", { name: new RegExp(`定期報告検証店舗-${tag}`) }).click();
     await expect(page.getByText(/gmis-copy-fixed-/).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/状態: accepted/).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/医療安全管理指針-/).first()).toBeVisible({ timeout: 15_000 });

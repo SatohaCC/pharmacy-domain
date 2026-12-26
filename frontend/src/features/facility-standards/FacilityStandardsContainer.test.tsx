@@ -23,18 +23,57 @@ const tenantAuthUser = {
   updated_at: "2026-12-01T00:00:00Z",
 };
 
-describe("FacilityStandardsContainer（アンマウント防止・一覧エラー表示）", () => {
+const store1 = {
+  id: "store-1",
+  name: "店舗1",
+  pharmacy_name: "さくら薬局 本店",
+  business_status: "open" as const,
+  closed_store_view_enabled: false,
+  access_mode: "full" as const,
+  is_store_admin: true,
+  permissions: [],
+};
+
+const store2 = {
+  id: "store-2",
+  name: "店舗2",
+  pharmacy_name: "さくら薬局 支店",
+  business_status: "open" as const,
+  closed_store_view_enabled: false,
+  access_mode: "full" as const,
+  is_store_admin: false,
+  permissions: [],
+};
+
+function makeLanding(
+  adminTier: "corporation_admin" | "corporation_viewer" | "store_admin",
+  stores = [store1, store2],
+) {
+  return {
+    admin_tier: adminTier,
+    is_corporation_admin: adminTier === "corporation_admin",
+    is_corporation_viewer: adminTier === "corporation_viewer",
+    stores,
+    recommended_route: "/tenant",
+    empty_state_kind: "none" as const,
+  };
+}
+
+describe("FacilityStandardsContainer（アンマウント防止・選択UI・権限境界）", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it("一覧読み込み中（isLoading）でもアンマウントされず店舗ID入力値を維持する", async () => {
+  it("一覧読み込み中（isLoading）でもアンマウントされず対象店舗の選択値を維持する", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
         return Promise.resolve(Response.json(tenantAuthUser));
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Promise.resolve(Response.json(makeLanding("corporation_admin", [store1])));
       }
       return new Promise(() => {});
     });
@@ -45,9 +84,11 @@ describe("FacilityStandardsContainer（アンマウント防止・一覧エラ�
       </QueryProvider>,
     );
 
-    const storeInput = await screen.findByRole("textbox", { name: "店舗ID" });
-    await user.type(storeInput, "store-9");
-    expect(storeInput).toHaveValue("store-9");
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    expect(screen.queryByRole("textbox", { name: "店舗ID" })).not.toBeInTheDocument();
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 本店" }));
+    expect(storeSelect).toHaveTextContent("さくら薬局 本店");
     expect(screen.getByText("施設基準を読み込み中…")).toBeVisible();
   });
 
@@ -60,6 +101,9 @@ describe("FacilityStandardsContainer（アンマウント防止・一覧エラ�
       ).toUpperCase();
       if (url.endsWith("/api/auth/me")) {
         return Response.json(tenantAuthUser);
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(makeLanding("corporation_admin", [store1]));
       }
       if (method === "GET") {
         return Response.json(
@@ -77,13 +121,156 @@ describe("FacilityStandardsContainer（アンマウント防止・一覧エラ�
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
-    await user.type(screen.getByRole("textbox", { name: "店舗ID" }), "store-1");
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 本店" }));
     await user.click(screen.getByRole("button", { name: "サマリーを登録する" }));
 
     await waitFor(() => {
       const alert = screen.getByRole("alert");
       expect(alert).toHaveTextContent("HTTP 409");
       expect(alert).toHaveTextContent("HTTP 403");
+    });
+  });
+
+  it("法人一般者では外部実績サマリー・評価・届出・詳細を閲覧でき書込操作が表示されない", async () => {
+    const user = userEvent.setup();
+    const summary = {
+      id: "eps-1",
+      store_id: "store-1",
+      target_period_start: "2025-05-01",
+      target_period_end: "2026-04-30",
+      source_note: "譲受元月次実績",
+      confirmed_at: "2026-04-01T00:00:00Z",
+      summary_values: [],
+    };
+    const assessment = {
+      id: "assess-1",
+      store_id: "store-1",
+      requirement_version_id: "req-r8-001",
+      result: "indeterminate",
+      assessed_at: "2026-04-02T00:00:00Z",
+      assessed_by: "manager-1",
+      reasons: [],
+      evidence_refs: [],
+      external_summary_id: null,
+      group_assessment_id: null,
+      verified_evidence_ids: [],
+      effective_for_billing: false,
+    };
+    const notification = {
+      id: "notif-1",
+      kind: "new",
+      status: "submitted",
+      store_id: "store-1",
+      requirement_version_id: "req-r8-001",
+      assessment_id: "assess-1",
+      evidence_refs: [],
+      applicable_from: "2026-05-01",
+      applicable_to: null,
+      submitted_at: "2026-04-10T00:00:00Z",
+      confirmed_at: null,
+      withdrawn_at: null,
+      history: ["submitted"],
+      effective_for_billing: false,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...tenantAuthUser, roles: ["tenant_viewer"] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(makeLanding("corporation_viewer", [store1]));
+      }
+      if (url.includes("/external-summaries")) {
+        return Response.json([summary]);
+      }
+      if (url.includes("/notifications/notif-1")) {
+        return Response.json(notification);
+      }
+      if (url.includes("/notifications")) {
+        return Response.json({ items: [notification], total: 1 });
+      }
+      if (url.includes("/assessments")) {
+        return Response.json({ items: [assessment], total: 1 });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <FacilityStandardsContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("閲覧専用モード")).toBeVisible();
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 本店" }));
+    expect(await screen.findByText(/譲受元月次実績/)).toBeVisible();
+    expect(await screen.findByText(/判定: indeterminate（判定不能）/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "サマリーを登録する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "評価を実行する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "提出する" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "詳細を表示する" }));
+    expect(await screen.findByLabelText("行政届出の詳細")).toBeVisible();
+  });
+
+  it("店舗管理者は管理対象店舗のみ選択でき、書込時に store-admin 経路を使用する", async () => {
+    const user = userEvent.setup();
+    const postedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "POST") {
+        postedUrls.push(url);
+        return Response.json(
+          {
+            id: "eps-1",
+            store_id: "store-1",
+            target_period_start: "2025-05-01",
+            target_period_end: "2026-04-30",
+            source_note: "担当店舗実績",
+            confirmed_at: "2026-04-01T00:00:00Z",
+            summary_values: [],
+          },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...tenantAuthUser, roles: [] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(makeLanding("store_admin", [store1, store2]));
+      }
+      if (url.includes("/external-summaries")) {
+        return Response.json([]);
+      }
+      return Response.json({ items: [], total: 0 });
+    });
+
+    render(
+      <QueryProvider>
+        <FacilityStandardsContainer />
+      </QueryProvider>,
+    );
+
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    expect(await screen.findByRole("option", { name: "さくら薬局 本店" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "さくら薬局 支店" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "さくら薬局 本店" }));
+    await user.type(screen.getByRole("textbox", { name: "出典メモ" }), "担当店舗実績");
+    await user.click(screen.getByRole("button", { name: "サマリーを登録する" }));
+
+    await waitFor(() => {
+      expect(
+        postedUrls.some((url) =>
+          url.includes("/api/tenant/facility-standards/store-admin/external-summaries"),
+        ),
+      ).toBe(true);
     });
   });
 });

@@ -52,6 +52,8 @@ const notifications: FacilityNotification[] = [
   },
 ];
 
+const storeOptions = [{ value: "store-1", label: "さくら本店" }];
+
 describe("FacilityStandardsWorkspace", () => {
   it("根拠不足の判定不能と届出の受理確認を表示する", async () => {
     const user = userEvent.setup();
@@ -63,6 +65,7 @@ describe("FacilityStandardsWorkspace", () => {
     render(
       <FacilityStandardsWorkspace
         storeId="store-1"
+        storeOptions={storeOptions}
         summaries={summaries}
         assessments={assessments}
         notifications={notifications}
@@ -78,6 +81,7 @@ describe("FacilityStandardsWorkspace", () => {
 
     expect(screen.getByText(/判定: indeterminate（判定不能）/)).toBeInTheDocument();
     expect(screen.getByText(/届出の下書きを作成する/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "店舗ID" })).not.toBeInTheDocument();
 
     await user.clear(screen.getByRole("textbox", { name: "確認済み実績ID" }));
     await user.type(screen.getByRole("textbox", { name: "確認済み実績ID" }), "missing-evidence-1");
@@ -94,12 +98,13 @@ describe("FacilityStandardsWorkspace", () => {
     expect(onTransition).toHaveBeenCalledWith("notif-1", "confirm");
   });
 
-  it("外部実績サマリーの登録操作を渡す", async () => {
+  it("外部実績サマリーの登録操作を渡し、店舗未選択時は送信を抑止する", async () => {
     const user = userEvent.setup();
     const onRegisterSummary = vi.fn();
-    render(
+    const view = render(
       <FacilityStandardsWorkspace
-        storeId="store-1"
+        storeId=""
+        storeOptions={storeOptions}
         summaries={[]}
         assessments={[]}
         notifications={[]}
@@ -113,6 +118,26 @@ describe("FacilityStandardsWorkspace", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: "サマリーを登録する" }));
+    expect(onRegisterSummary).not.toHaveBeenCalled();
+    expect(screen.getByText("対象店舗を選択してください。")).toBeVisible();
+
+    view.rerender(
+      <FacilityStandardsWorkspace
+        storeId="store-1"
+        storeOptions={storeOptions}
+        summaries={[]}
+        assessments={[]}
+        notifications={[]}
+        actionError={null}
+        isWorking={false}
+        onStoreIdChange={vi.fn()}
+        onRegisterSummary={onRegisterSummary}
+        onAssess={vi.fn()}
+        onDraft={vi.fn()}
+        onTransition={vi.fn()}
+      />,
+    );
     await user.clear(screen.getByRole("textbox", { name: "出典メモ" }));
     await user.type(screen.getByRole("textbox", { name: "出典メモ" }), "譲受元薬局の月次実績報告");
     await user.click(screen.getByRole("button", { name: "サマリーを登録する" }));
@@ -154,5 +179,29 @@ describe("FacilityStandardsWorkspace", () => {
     expect(screen.getByLabelText("行政届出の詳細")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "詳細を表示する" }));
     expect(onSelectNotification).toHaveBeenCalledWith("notif-1");
+  });
+
+  it("法人一般者向け閲覧専用モードではサマリー一覧を表示し閲覧専用案内を出す", () => {
+    render(
+      <FacilityStandardsWorkspace
+        storeId="store-1"
+        storeOptions={storeOptions}
+        showExternalSummaries
+        viewerNotice="閲覧専用です。"
+        summaries={summaries}
+        assessments={assessments}
+        notifications={notifications}
+        actionError={null}
+        isWorking={false}
+        readOnly
+        onSelectNotification={vi.fn()}
+        onStoreIdChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("閲覧専用モード")).toBeVisible();
+    expect(screen.getByText("閲覧専用です。")).toBeVisible();
+    expect(screen.getByText(/譲受元薬局の月次実績報告/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "サマリーを登録する" })).not.toBeInTheDocument();
   });
 });

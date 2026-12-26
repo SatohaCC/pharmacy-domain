@@ -1,7 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TenantAccountAccess } from "@/features/staff/api";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { PharmacyRecognitionsContainer } from "./PharmacyRecognitionsContainer";
 
@@ -22,23 +21,30 @@ const baseTenantUser = {
   tenant_id: "corp-a",
   roles: ["tenant_admin"],
   status: "active" as const,
+  must_change_password: false,
   created_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
 };
 
-const baseAccess: TenantAccountAccess = {
-  user_id: "user-1",
-  staff_id: "staff-1",
-  login_id: "corp-user-01",
-  family_name: "法人",
-  given_name: "太郎",
-  active: true,
-  admin_tier: "corporation_admin",
-  is_corporation_admin: true,
-  managed_store_ids: [],
-  managed_stores: [],
-  job_title_id: null,
-  job_title_name: null,
+const store1 = {
+  id: "store-1",
+  name: "渋谷本店",
+  pharmacy_name: "さくら薬局 渋谷本店",
+  business_status: "open" as const,
+  closed_store_view_enabled: false,
+  access_mode: "full" as const,
+  is_store_admin: true,
+  permissions: [],
+};
+
+const store2 = {
+  id: "store-2",
+  name: "新宿支店",
+  pharmacy_name: "さくら薬局 新宿支店",
+  business_status: "open" as const,
+  closed_store_view_enabled: false,
+  access_mode: "full" as const,
+  is_store_admin: false,
   permissions: [],
 };
 
@@ -57,8 +63,24 @@ const sampleRecognition = {
   recorded_by: "user-1",
 };
 
+function makeLanding(
+  adminTier: "corporation_admin" | "corporation_viewer" | "store_admin",
+  stores = [store1, store2],
+) {
+  return {
+    admin_tier: adminTier,
+    is_corporation_admin: adminTier === "corporation_admin",
+    is_corporation_viewer: adminTier === "corporation_viewer",
+    stores,
+    recommended_route: "/tenant",
+    empty_state_kind: "none" as const,
+  };
+}
+
 function mockFetch(options: {
-  access?: TenantAccountAccess;
+  user?: typeof baseTenantUser;
+  adminTier?: "corporation_admin" | "corporation_viewer" | "store_admin";
+  listItems?: (typeof sampleRecognition)[];
   listStatus?: number;
   requestedUrls: string[];
 }) {
@@ -67,10 +89,10 @@ function mockFetch(options: {
     const method = (init?.method ?? "GET").toUpperCase();
     options.requestedUrls.push(`${method} ${url}`);
     if (url.endsWith("/api/auth/me")) {
-      return Response.json(baseTenantUser);
+      return Response.json(options.user ?? baseTenantUser);
     }
-    if (url.endsWith("/api/tenant/access/me")) {
-      return Response.json(options.access ?? baseAccess);
+    if (url.endsWith("/api/tenant/stores")) {
+      return Response.json(makeLanding(options.adminTier ?? "corporation_admin"));
     }
     if (url.includes("/api/tenant/stores/") && url.includes("/pharmacy-recognitions")) {
       if (method === "GET") {
@@ -78,7 +100,8 @@ function mockFetch(options: {
         if (status !== 200) {
           return Response.json({ detail: "一覧を取得できません" }, { status });
         }
-        return Response.json({ items: [], total: 0 });
+        const items = options.listItems ?? [];
+        return Response.json({ items, total: items.length });
       }
       return Response.json(sampleRecognition, { status: 201 });
     }
@@ -102,7 +125,9 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 渋谷本店" }));
     await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事");
     await user.click(screen.getByRole("button", { name: "薬局認定を登録する" }));
 
@@ -120,17 +145,12 @@ describe("PharmacyRecognitionsContainer", () => {
     ).toBe(false);
   });
 
-  it("店舗管理者は店舗管理者向け API 経路で登録する", async () => {
+  it("店舗管理者は管理対象店舗のみ選択でき店舗管理者向け API 経路で登録する", async () => {
     const requestedUrls: string[] = [];
     mockFetch({
       requestedUrls,
-      access: {
-        ...baseAccess,
-        admin_tier: "store_admin",
-        is_corporation_admin: false,
-        managed_store_ids: ["store-1"],
-        managed_stores: [{ id: "store-1", name: "渋谷本店" }],
-      },
+      user: { ...baseTenantUser, roles: [] },
+      adminTier: "store_admin",
     });
     const user = userEvent.setup();
     render(
@@ -139,7 +159,11 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    expect(await screen.findByRole("option", { name: "さくら薬局 渋谷本店" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "さくら薬局 新宿支店" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "さくら薬局 渋谷本店" }));
     await user.type(screen.getByRole("textbox", { name: "認定機関" }), "都道府県知事");
     await user.click(screen.getByRole("button", { name: "薬局認定を登録する" }));
 
@@ -154,6 +178,31 @@ describe("PharmacyRecognitionsContainer", () => {
     });
   });
 
+  it("法人一般者は閲覧専用で一覧を参照でき書込操作が表示されない", async () => {
+    const requestedUrls: string[] = [];
+    mockFetch({
+      requestedUrls,
+      user: { ...baseTenantUser, roles: ["tenant_viewer"] },
+      adminTier: "corporation_viewer",
+      listItems: [sampleRecognition],
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryProvider>
+        <PharmacyRecognitionsContainer />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("閲覧専用モード")).toBeVisible();
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 渋谷本店" }));
+    expect(await screen.findByText(/認定区分: 地域連携薬局/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "薬局認定を登録する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "この認定を改訂する" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "認定を確認する" })).not.toBeInTheDocument();
+  });
+
   it("一覧の取得失敗を画面に表示する", async () => {
     const requestedUrls: string[] = [];
     mockFetch({ requestedUrls, listStatus: 403 });
@@ -164,7 +213,9 @@ describe("PharmacyRecognitionsContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-1");
+    const storeSelect = await screen.findByRole("combobox", { name: "対象店舗" });
+    await user.click(storeSelect);
+    await user.click(await screen.findByRole("option", { name: "さくら薬局 渋谷本店" }));
 
     expect(await screen.findByRole("alert")).toBeVisible();
   });
