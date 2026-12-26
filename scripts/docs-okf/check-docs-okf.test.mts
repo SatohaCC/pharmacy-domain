@@ -909,18 +909,27 @@ test("03-patient-coverage は 02-reference を sources 参照でき、04 以降�
   }
 });
 
-test("05-pharmaceutical-care は患者を sources 参照でき、06〜08 は参照できない", (t) => {
+test("05-pharmaceutical-care は 01・03・04 を sources 参照でき、02・06〜08 は参照できない", (t) => {
   const root = makeFixture(t);
   const history = "docs/pharmacy/05-pharmaceutical-care/medication-history.md";
-  const upstream = "../03-patient-coverage/patient.md";
-  writeFixtureFile(root, history, conceptDoc("薬歴記載", "DomainModel", sourcesBlock([upstream])));
+  const upstream = [
+    "../01-organization/glossary.md",
+    "../03-patient-coverage/patient.md",
+    "../04-prescription-dispensing/glossary.md",
+  ];
+  writeFixtureFile(root, history, conceptDoc("薬歴記載", "DomainModel", sourcesBlock(upstream)));
   assert.deepEqual(validateSourceDirections(root), []);
 
-  for (const area of ["06-home-care", "07-reimbursement-billing", "08-inventory-retail"]) {
+  for (const area of [
+    "02-reference",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
     writeFixtureFile(
       root,
       history,
-      conceptDoc("薬歴記載", "DomainModel", sourcesBlock([upstream, `../${area}/glossary.md`])),
+      conceptDoc("薬歴記載", "DomainModel", sourcesBlock([...upstream, `../${area}/glossary.md`])),
     );
     const problems = validateSourceDirections(root);
     assert.equal(problems.length, 1);
