@@ -28,7 +28,7 @@
 
 - [法人の薬歴既定値とイベント種別を設定し、再読込後も維持する](../frontend/e2e/corporation-care-settings.spec.ts)（14 行）
 - [既存イベントは作成時の解決値を維持し、新規イベントは新しい既定値で解決される](../frontend/e2e/corporation-care-settings.spec.ts)（53 行）
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（19 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
 
 ## [manage-delegated-support-session](pharmacy/01-organization/use-cases/01-corporation/manage-delegated-support-session.md)
 
@@ -259,9 +259,33 @@
 - [パスワード再設定・利用終了日・利用停止がセッションとログインに効く](../frontend/e2e/staff-account-lifecycle.spec.ts)（10 行）
 - [法人管理者がスタッフを登録・編集・利用停止できる](../frontend/e2e/tenant-staff.spec.ts)（16 行）
 
+## [correct-after-confirmation](pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md)
+
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
+
+## [handover-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md)
+
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（241 行）
+
+## [import-demo-nsips-reception](pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md)
+
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
+
+## [link-patient-care-events](pharmacy/05-pharmaceutical-care/use-cases/link-patient-care-events.md)
+
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（241 行）
+
+## [reconfirm-nsips-difference](pharmacy/05-pharmaceutical-care/use-cases/reconfirm-nsips-difference.md)
+
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（241 行）
+
 ## [save-medication-history-draft](pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（19 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
+
+## [search-patient-medication-history](pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md)
+
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（241 行）
 
 ## E2E 未対応のユースケース
 
@@ -269,4 +293,8 @@
 - [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
+- [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
+- [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
+- [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)
 - [review-pending-medication-history](pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md)
+- [update-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md)
