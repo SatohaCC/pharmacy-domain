@@ -182,6 +182,7 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
     "docs/pharmacy/03-patient-coverage/index.md",
     "docs/pharmacy/04-prescription-dispensing/index.md",
     "docs/pharmacy/05-pharmaceutical-care/index.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/index.md",
     "docs/pharmacy/06-home-care/index.md",
     "docs/pharmacy/07-reimbursement-billing/index.md",
     "docs/pharmacy/08-inventory-retail/index.md",
