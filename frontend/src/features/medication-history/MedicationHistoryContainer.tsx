@@ -161,20 +161,19 @@ function StoreMedicationHistory({
   const canWrite = canLink && isRecordStore;
   const canConfirm =
     isFullAccess && isRecordStore && store.permissions.includes("medication_history_confirm");
-  const handoverStores =
-    isFullAccess && selected?.confirmed_at
-      ? availableStores
-          .filter(
-            (candidate) =>
-              candidate.id !== selected.store_id &&
-              candidate.access_mode === "full" &&
-              candidate.permissions.includes("medication_history_write"),
-          )
-          .map((candidate) => ({
-            value: candidate.id,
-            label: candidate.pharmacy_name ?? candidate.name,
-          }))
-      : [];
+  const handoverStores = selected?.confirmed_at
+    ? availableStores
+        .filter(
+          (candidate) =>
+            candidate.id !== selected.store_id &&
+            candidate.access_mode === "full" &&
+            candidate.permissions.includes("medication_history_write"),
+        )
+        .map((candidate) => ({
+          value: candidate.id,
+          label: candidate.pharmacy_name ?? candidate.name,
+        }))
+    : [];
 
   return (
     <div>
