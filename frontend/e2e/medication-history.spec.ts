@@ -165,6 +165,61 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     const events = ((await read.json()) as { events: { draft: Record<string, string> }[] }).events;
     expect(events[0]?.draft).toEqual({ SOAP: "腹痛あり" });
   });
+
+  await test.step("架空NSIPS受付を取り込み、下書きを再表示する", async () => {
+    await page.getByRole("textbox", { name: "架空のNSIPS受付データ" }).fill(
+      JSON.stringify({
+        format: "pharmacy-demo-nsips/v1",
+        receiptId: "demo-001",
+        patientId,
+        receivedAt: "2026-01-02T10:00:00+09:00",
+      }),
+    );
+    await page.getByRole("button", { name: "架空の受付を取り込む" }).click();
+    const reception = page.getByRole("button", { name: /処方箋受付.*2026-01-02/ });
+    await expect(reception).toHaveAttribute("aria-pressed", "true");
+    const note = page.getByRole("textbox", { name: "記載内容" });
+    await note.fill("架空の受付から作成した下書き");
+    const save = page.waitForResponse(
+      (response) => response.request().method() === "PUT" && response.url().endsWith("/draft"),
+    );
+    await page.getByRole("button", { name: "下書きを保存" }).click();
+    const saved = await save;
+    expect(saved.ok()).toBe(true);
+    const { id, version } = (await saved.json()) as { id: string; version: number };
+    const withOtherEntry = await request.put(saved.url(), {
+      headers: CSRF_HEADERS,
+      data: {
+        version,
+        entries: { SOAP: "架空の受付から作成した下書き", 残薬: "検証用の残薬記録" },
+      },
+    });
+    expect(withOtherEntry.ok()).toBe(true);
+    await expect(page.getByRole("button", { name: "下書きを保存" })).toBeEnabled();
+    await page.reload();
+    await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
+    await page.getByRole("button", { name: "薬歴を検索" }).click();
+    await reception.click();
+    await expect(note).toHaveValue("架空の受付から作成した下書き");
+    await note.fill("追記した下書き");
+    const edited = page.waitForResponse(
+      (response) => response.request().method() === "PUT" && response.url() === saved.url(),
+    );
+    await page.getByRole("button", { name: "下書きを保存" }).click();
+    expect((await edited).ok()).toBe(true);
+    const history = await request.post(
+      `/api/tenant/medication-history/stores/${storeId}/patient-history`,
+      { headers: CSRF_HEADERS, data: { patient_id: patientId } },
+    );
+    expect(history.ok()).toBe(true);
+    const result = (await history.json()) as {
+      events: { id: string; draft: Record<string, string> | null }[];
+    };
+    expect(result.events.find((event) => event.id === id)?.draft).toEqual({
+      SOAP: "追記した下書き",
+      残薬: "検証用の残薬記録",
+    });
+  });
 });
 
 /**

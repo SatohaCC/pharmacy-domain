@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/button/Button";
 import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
+import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import {
   useConfirmCareEvent,
@@ -17,6 +18,7 @@ import {
   useCreateRevision,
   useEventLinks,
   useHandoverFollowUp,
+  useImportReception,
   usePatientHistory,
   useReconfirmNsipsDifference,
   useRecordDraft,
@@ -104,6 +106,7 @@ function StoreMedicationHistory({
   const [patientId, setPatientId] = useState("");
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [receptionPayload, setReceptionPayload] = useState("");
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
@@ -121,6 +124,11 @@ function StoreMedicationHistory({
   const nsipsRecompleteMutation = useReconfirmNsipsDifference();
   const linkMutation = useRegisterEventLink();
   const handoverMutation = useHandoverFollowUp();
+  const importMutation = useImportReception((eventId, importedPatientId) => {
+    setSearchedPatientId(importedPatientId);
+    setSelectedEventId(eventId);
+    setReceptionPayload("");
+  });
   const events = historyQuery.error ? [] : (historyQuery.data?.events ?? []);
   const selected = events.find((event) => event.id === selectedEventId);
   const revisionsQuery = useRevisions(store.id, selected?.id ?? null);
@@ -135,6 +143,7 @@ function StoreMedicationHistory({
     nsipsRecompleteMutation,
     linkMutation,
     handoverMutation,
+    importMutation,
   ];
   const firstError =
     mutationEpoch === contextEpoch
@@ -193,6 +202,7 @@ function StoreMedicationHistory({
         <TextField
           label="患者ID"
           value={patientId}
+          disabled={isWorking}
           onValueChange={(value) => setPatientId(value)}
           required
         />
@@ -200,6 +210,38 @@ function StoreMedicationHistory({
           薬歴を検索
         </Button>
       </form>
+
+      {canLink && (
+        <form
+          aria-label="架空のNSIPS受付の取込"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (isWorking || !patientId.trim() || !receptionPayload.trim()) return;
+            startMutation();
+            importMutation.mutate({
+              storeId: store.id,
+              patientId: patientId.trim(),
+              payload: receptionPayload,
+            });
+          }}
+        >
+          <Textarea
+            label="架空のNSIPS受付データ"
+            description="検証用のJSONを貼り付けてください。上の患者IDと一致するデータを使用してください。"
+            value={receptionPayload}
+            onValueChange={setReceptionPayload}
+            maxLength={4096}
+            disabled={isWorking}
+            required
+          />
+          <Button
+            type="submit"
+            disabled={isWorking || !patientId.trim() || !receptionPayload.trim()}
+          >
+            架空の受付を取り込む
+          </Button>
+        </form>
+      )}
 
       {historyQuery.isLoading ? (
         <Spinner size="lg" label="薬歴を読み込み中…" showLabel />
@@ -231,7 +273,7 @@ function StoreMedicationHistory({
             draftMutation.mutate({
               storeId: store.id,
               eventId,
-              input: { version, entries: { SOAP: text } },
+              input: { version, entries: { ...selected?.draft, SOAP: text } },
             });
           }}
           onConfirm={(eventId, version) => {

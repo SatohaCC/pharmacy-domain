@@ -14,8 +14,61 @@ from app.infrastructure.config import Settings
 from app.infrastructure.persistence.database import create_app_engine
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.main import create_app
+from tests.integration.test_medication_history_api import CareScenario, _create, _import_demo
+from tests.integration.test_medication_history_api import care as care
+from tests.integration.test_tenant_store_access_api import store_access_db as store_access_db
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[3] / "alembic.ini"
+
+
+def test_migration_0056_retains_care_events_through_downgrade_and_upgrade(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    manual = _create(care.writer, care.store_a)
+    imported = _import_demo(care.writer, care.store_a)
+    assert manual.status_code == 201 and imported.status_code == 200
+    manual_id, imported_id = manual.json()["id"], imported.json()["id"]
+    draft = care.writer.put(
+        f"/api/tenant/medication-history/stores/{care.store_a}/events/{imported_id}/draft",
+        json={"version": 1, "entries": {"SOAP": "移行確認用の下書き"}},
+    )
+    assert draft.status_code == 200, draft.text
+
+    config = Config(str(_ALEMBIC_INI))
+    engine = create_app_engine(str(store_access_db))
+    try:
+        command.downgrade(config, "0055_group_assessment_evidence")
+        with engine.connect() as connection:
+            assert "source_receipt_id" not in {
+                column["name"] for column in sa.inspect(connection).get_columns("care_events")
+            }
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            events = connection.execute(
+                sa.text("SELECT id, source_receipt_id, version FROM care_events")
+            ).all()
+            indexes = sa.inspect(connection).get_indexes("care_events")
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        assert {(row.id, row.source_receipt_id, row.version) for row in events} == {
+            (manual_id, None, 1),
+            (imported_id, None, 2),
+        }
+        assert [
+            index["column_names"]
+            for index in indexes
+            if index["name"] == "uq_care_events_source_receipt" and index["unique"]
+        ] == [["tenant_id", "store_id", "source_receipt_id"]]
+        history = care.writer.post(
+            f"/api/tenant/medication-history/stores/{care.store_a}/patient-history",
+            json={"patient_id": "synthetic-patient"},
+        )
+        assert history.status_code == 200, history.text
+        assert {event["id"]: event["draft"] for event in history.json()["events"]} == {
+            manual_id: None,
+            imported_id: {"SOAP": "移行確認用の下書き"},
+        }
+    finally:
+        engine.dispose()
 
 
 def test_migration_0004_to_0005_preserves_vendor_users_and_sessions(

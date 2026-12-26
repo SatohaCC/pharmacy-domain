@@ -169,7 +169,24 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         return _event(row) if row is not None else None
 
-    def add_event(self, event: CareEvent) -> None:
+    def get_event_by_receipt(
+        self, tenant_id: TenantId, store_id: StoreId, receipt_id: str
+    ) -> CareEvent | None:
+        table = care_events_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.source_receipt_id == receipt_id,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _event(row) if row is not None else None
+
+    def add_event(self, event: CareEvent, *, source_receipt_id: str | None = None) -> None:
         self._connection.execute(
             insert(care_events_table).values(
                 id=event.id.value,
@@ -178,6 +195,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 store_id=event.store_id.value,
                 event_type_id=event.event_type_id,
                 event_type_name=event.event_type_name,
+                source_receipt_id=source_receipt_id,
                 occurred_at=event.occurred_at.value.isoformat(),
                 created_at=event.created_at.value.isoformat(),
                 created_by=event.created_by.value,

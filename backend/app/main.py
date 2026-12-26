@@ -65,6 +65,7 @@ from app.application.store.queries import StoreQueryService
 from app.application.tenant_access.service import TenantAccessService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
+from app.infrastructure.demo_nsips_parser import DemoNsipsParser
 from app.infrastructure.logging import (
     configure_logging,
     contains_database_error,
@@ -499,7 +500,10 @@ def create_app(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
             )
             application.state.medication_history_service = MedicationHistoryService(
-                lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine), clock, id_generator
+                lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine),
+                clock,
+                id_generator,
+                DemoNsipsParser(),
             )
             application.state.tenant_access_service = tenant_access_service
             application.state.statutory_post_service = StatutoryPostService(

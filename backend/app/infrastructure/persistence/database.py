@@ -1690,6 +1690,7 @@ care_events_table = Table(
     Column("confirmed_by", Text, ForeignKey("auth_users.id")),
     Column("confirmed_at", Text),
     Column("nsips_receipt_version", Integer, nullable=True),
+    Column("source_receipt_id", Text),
     Column(
         "reopen_pending",
         Boolean,
@@ -1713,6 +1714,9 @@ care_events_table = Table(
     CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
     CheckConstraint("confirmed_at IS NULL OR draft_entries IS NOT NULL"),
     Index("idx_care_events_patient", "tenant_id", "patient_id", "store_id"),
+    Index(
+        "uq_care_events_source_receipt", "tenant_id", "store_id", "source_receipt_id", unique=True
+    ),
 )
 
 medication_revision_records_table = Table(
