@@ -116,6 +116,13 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     );
   }
   writeFixtureFile(root, "docs/pharmacy/99-unregistered/README.md", "# 未登録領域\n");
+  for (const name of ["coverage", "patient"]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/03-patient-coverage/${name}.md`,
+      conceptDoc(name, "DomainModel"),
+    );
+  }
   writeFixtureFile(
     root,
     ".agents/config/okf.config.json",

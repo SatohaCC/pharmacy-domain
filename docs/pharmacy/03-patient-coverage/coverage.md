@@ -1,4 +1,11 @@
 ---
+type: DomainModel
+title: 保険・公費等
+description: 患者の医療保険・公費等の受給資格と資格確認の扱いを定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 患者・受給資格の用語集
 references:
   - hoken-chouzai-rikai-r8
   - hoken-chouzai-checklist-r7

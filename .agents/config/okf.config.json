@@ -79,6 +79,8 @@
     "docs/pharmacy/02-reference/external-parties.md",
     "docs/pharmacy/02-reference/medicine-catalog.md",
     "docs/pharmacy/03-patient-coverage/glossary.md",
+    "docs/pharmacy/03-patient-coverage/coverage.md",
+    "docs/pharmacy/03-patient-coverage/patient.md",
     "docs/pharmacy/04-prescription-dispensing/glossary.md",
     "docs/pharmacy/05-pharmaceutical-care/glossary.md",
     "docs/pharmacy/06-home-care/glossary.md",
@@ -104,7 +106,6 @@
     "docs/pharmacy/01-organization/doc-impl-gap-review.md"
   ],
   "nonMigratedDirs": [
-    "03-patient-coverage",
     "04-prescription-dispensing",
     "05-pharmaceutical-care",
     "06-home-care",
@@ -113,7 +114,8 @@
   ],
   "allowedContextDependencies": {
     "01-organization": [],
-    "02-reference": []
+    "02-reference": [],
+    "03-patient-coverage": ["02-reference"]
   },
   "directionScopePrefix": "docs/pharmacy/",
   "dirTitles": {
