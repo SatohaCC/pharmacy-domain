@@ -259,6 +259,10 @@
 - [パスワード再設定・利用終了日・利用停止がセッションとログインに効く](../frontend/e2e/staff-account-lifecycle.spec.ts)（10 行）
 - [法人管理者がスタッフを登録・編集・利用停止できる](../frontend/e2e/tenant-staff.spec.ts)（16 行）
 
+## [reconfirm-nsips-difference](pharmacy/05-pharmaceutical-care/use-cases/reconfirm-nsips-difference.md)
+
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（236 行）
+
 ## [save-medication-history-draft](pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md)
 
 - [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（19 行）
