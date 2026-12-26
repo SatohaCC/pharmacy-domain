@@ -1,4 +1,13 @@
 ---
+type: DomainModel
+title: 患者
+description: 患者の識別、基本情報、来局履歴および継続管理に用いる情報の扱いを定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 患者・受給資格の用語集
+  - resource: ../02-reference/medicine-catalog.md
+    title: 医薬品情報マスタ
 references:
   - hoken-chouzai-rikai-r8
   - chouzai-tensuuhyou-jikou-r8

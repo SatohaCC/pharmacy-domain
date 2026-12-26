@@ -190,6 +190,13 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     ".agents/config/okf.config.json",
     readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
   );
+  for (const name of ["coverage", "patient"]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/03-patient-coverage/${name}.md`,
+      conceptDoc(name, "DomainModel", sourcesBlock(["glossary.md"])),
+    );
+  }
   return root;
 }
 
@@ -287,14 +294,14 @@ test("TC-01（AC-01）移行対象外と予約ファイルは検査から除外�
   const root = makeFixture(t);
 
   // 予約ファイル（子索引）と移行対象外ファイルに不正な type 付きフロントマターを置いても問題にしない。
-  // 02-reference は移行済みのため、未移行の 03-patient-coverage を例にする。
+  // 未移行の 04-prescription-dispensing を例にする。
   writeFixtureFile(root, "docs/pharmacy/01-organization/index.md", conceptDoc("索引", "Bogus"));
   writeFixtureFile(root, "docs/pharmacy/README.md", conceptDoc("案内", "Bogus"));
   writeFixtureFile(root, "docs/pharmacy/discussion-log.md", conceptDoc("決定記録", "Bogus"));
   writeFixtureFile(
     root,
-    "docs/pharmacy/03-patient-coverage/spec.md",
-    conceptDoc("03 仕様", "DomainModel"),
+    "docs/pharmacy/04-prescription-dispensing/spec.md",
+    conceptDoc("04 仕様", "DomainModel"),
   );
   writeFixtureFile(
     root,
@@ -332,6 +339,15 @@ test("TC-01（AC-01）type を持つ未登録文書を検出し、ルート索�
     "移行済み 02-reference の未登録文書を検出する",
   );
   rmSync(path.join(root, "docs/pharmacy/02-reference/spec.md"));
+
+  const patientCoverageSpec = "docs/pharmacy/03-patient-coverage/spec.md";
+  writeFixtureFile(root, patientCoverageSpec, conceptDoc("03 追加仕様", "DomainModel"));
+  assert.ok(
+    checkDocsOkf({ root }).some((p) => p.includes(patientCoverageSpec) && p.includes("未登録")),
+    "移行済み 03-patient-coverage の未登録文書を検出する",
+  );
+  rmSync(path.join(root, patientCoverageSpec));
+
   writeFixtureFile(root, "docs/pharmacy/index.md", '---\nokf_version: "0.2"\n---\n\n# 古い索引\n');
   assert.ok(
     checkDocsOkf({ root }).some(
@@ -823,7 +839,6 @@ test("01-organization から他領域（02〜08）への sources 参照を禁止
 
 test("02-reference から他領域への sources 参照を禁止する", (t) => {
   const root = makeFixture(t);
-  writeFixtureFile(root, "docs/pharmacy/03-patient-coverage/patient.md", "# 患者\n");
   writeFixtureFile(
     root,
     "docs/pharmacy/02-reference/medicine-catalog.md",
@@ -842,6 +857,43 @@ test("02-reference から他領域への sources 参照を禁止する", (t) => 
     ),
     "02-reference から 03-patient-coverage への sources 参照を検出する",
   );
+});
+
+test("03-patient-coverage は 02-reference を sources 参照でき、04 以降は参照できない", (t) => {
+  const root = makeFixture(t);
+  const patient = "docs/pharmacy/03-patient-coverage/patient.md";
+  const upstream = "../02-reference/medicine-catalog.md";
+  writeFixtureFile(root, patient, conceptDoc("患者", "DomainModel", sourcesBlock([upstream])));
+
+  assert.deepEqual(validateSourceDirections(root), []);
+
+  for (const area of [
+    "04-prescription-dispensing",
+    "05-pharmaceutical-care",
+    "06-home-care",
+    "07-reimbursement-billing",
+    "08-inventory-retail",
+  ]) {
+    const downstream = `../${area}/glossary.md`;
+    writeFixtureFile(
+      root,
+      patient,
+      conceptDoc("患者", "DomainModel", sourcesBlock([upstream, downstream])),
+    );
+
+    const problems = validateSourceDirections(root);
+
+    assert.equal(problems.length, 1);
+    assert.ok(
+      problems.some(
+        (problem) =>
+          problem.includes(patient) &&
+          problem.includes(`docs/pharmacy/${area}/glossary.md`) &&
+          problem.includes("許可されていません"),
+      ),
+      `03-patient-coverage から ${area} への sources 参照を拒否する`,
+    );
+  }
 });
 
 test("02〜08 の領域用語集が共通用語集以外の内部文書を sources 参照した場合は拒否する", (t) => {
