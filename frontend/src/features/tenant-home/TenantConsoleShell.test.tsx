@@ -359,7 +359,7 @@ describe("TenantConsoleShell", () => {
     ).toBe(false);
   });
 
-  it("AC-04: 店舗管理者は管理画面で2項目のみ・/tenantでは業務シェル、店舗一般者は常に業務シェルで薬歴業務導線を持つ", async () => {
+  it("AC-04: 店舗管理者は管理画面で7項目のみ・/tenantでは業務シェル、店舗一般者は常に業務シェルで薬歴業務導線を持つ", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
@@ -380,9 +380,26 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
     const nav = await screen.findByRole("navigation", { name: "法人・店舗管理メニュー" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(2);
-    expect(within(nav).getByRole("link", { name: "店舗管理" })).toBeVisible();
-    expect(within(nav).getByRole("link", { name: "全社ユーザー管理" })).toBeVisible();
+    expect(within(nav).getAllByRole("link")).toHaveLength(7);
+    for (const label of [
+      "店舗管理",
+      "全社ユーザー管理",
+      "施設基準",
+      "定期報告",
+      "薬剤師異動届",
+      "薬局認定",
+      "公費指定",
+    ]) {
+      expect(within(nav).getByRole("link", { name: label })).toBeVisible();
+    }
+    for (const hiddenLabel of [
+      "端末証明書管理",
+      "同一グループ判定",
+      "データ承継",
+      "法定保存出力",
+    ]) {
+      expect(within(nav).queryByRole("link", { name: hiddenLabel })).toBeNull();
+    }
 
     currentPathname = "/tenant";
     storeAdminView.rerender(
@@ -723,6 +740,25 @@ describe("TenantConsoleShell", () => {
       expect(replaceMock).toHaveBeenCalledTimes(1);
       expect(replaceMock).toHaveBeenCalledWith("/login");
     });
+  });
+
+  it("TenantRouteFrame は TenantConsoleShell 外で allowedTiers 指定時に fail-closed で拒否し子をマウントしない", () => {
+    const childMountSpy = vi.fn();
+    render(
+      <QueryProvider>
+        <TenantRouteFrame
+          title="施設基準管理"
+          allowedTiers={["corporation_admin"]}
+          deniedMessage="権限がありません。"
+        >
+          <ProtectedChildSpy onMount={childMountSpy} />
+        </TenantRouteFrame>
+      </QueryProvider>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("権限がありません。");
+    expect(childMountSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("protected-child")).toBeNull();
   });
 
   it("tenantNav のセクション・モード判定で prefix 衝突を回避する", () => {

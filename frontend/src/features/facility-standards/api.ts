@@ -14,19 +14,31 @@ import {
 } from "./schemas";
 
 export type FacilityStandardsScope = "tenant" | "vendor";
+export type FacilityStandardsApiMode = "admin" | "store-admin";
 
 /** 外部実績サマリーを登録する。 */
-export function registerExternalSummary(input: {
-  store_id: string;
-  target_period_start: string;
-  target_period_end: string;
-  source_note: string;
-  summary_values: Array<[string, string]>;
-}): Promise<ExternalSummary> {
+export function registerExternalSummary(
+  input: {
+    store_id: string;
+    target_period_start: string;
+    target_period_end: string;
+    source_note: string;
+    summary_values: Array<[string, string]>;
+  },
+  apiMode: FacilityStandardsApiMode = "admin",
+): Promise<ExternalSummary> {
+  const parse = (data: unknown) => parseZodResponse(externalSummarySchema, data);
+  if (apiMode === "store-admin") {
+    return authApiRequest("/api/tenant/facility-standards/store-admin/external-summaries", {
+      method: "post",
+      body: input,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/facility-standards/external-summaries", {
     method: "post",
     body: input,
-    parse: (data: unknown) => parseZodResponse(externalSummarySchema, data),
+    parse,
   });
 }
 
@@ -47,21 +59,32 @@ export function fetchExternalSummaries(
 }
 
 /** 適合性評価を実行する。 */
-export function assessCompliance(input: {
-  store_id: string;
-  requirement_version_id: string;
-  standard_code?: string;
-  assessed_by?: string;
-  reasons: string[];
-  evidence_refs: string[];
-  external_summary_id?: string;
-  group_assessment_id?: string;
-  verified_evidence_ids: string[];
-}): Promise<ComplianceAssessment> {
+export function assessCompliance(
+  input: {
+    store_id: string;
+    requirement_version_id: string;
+    standard_code?: string;
+    assessed_by?: string;
+    reasons: string[];
+    evidence_refs: string[];
+    external_summary_id?: string;
+    group_assessment_id?: string;
+    verified_evidence_ids: string[];
+  },
+  apiMode: FacilityStandardsApiMode = "admin",
+): Promise<ComplianceAssessment> {
+  const parse = (data: unknown) => parseZodResponse(complianceAssessmentSchema, data);
+  if (apiMode === "store-admin") {
+    return authApiRequest("/api/tenant/facility-standards/store-admin/assessments", {
+      method: "post",
+      body: input,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/facility-standards/assessments", {
     method: "post",
     body: input,
-    parse: (data: unknown) => parseZodResponse(complianceAssessmentSchema, data),
+    parse,
   });
 }
 
@@ -93,19 +116,30 @@ export function fetchAssessments(
 }
 
 /** 行政届出の下書きを作成する。 */
-export function draftNotification(input: {
-  store_id: string;
-  requirement_version_id: string;
-  kind: string;
-  assessment_id?: string;
-  evidence_refs: string[];
-  applicable_from?: string;
-  applicable_to?: string;
-}): Promise<FacilityNotification> {
+export function draftNotification(
+  input: {
+    store_id: string;
+    requirement_version_id: string;
+    kind: string;
+    assessment_id?: string;
+    evidence_refs: string[];
+    applicable_from?: string;
+    applicable_to?: string;
+  },
+  apiMode: FacilityStandardsApiMode = "admin",
+): Promise<FacilityNotification> {
+  const parse = (data: unknown) => parseZodResponse(notificationSchema, data);
+  if (apiMode === "store-admin") {
+    return authApiRequest("/api/tenant/facility-standards/store-admin/notifications/drafts", {
+      method: "post",
+      body: input,
+      parse,
+    });
+  }
   return authApiRequest("/api/tenant/facility-standards/notifications/drafts", {
     method: "post",
     body: input,
-    parse: (data: unknown) => parseZodResponse(notificationSchema, data),
+    parse,
   });
 }
 
@@ -114,8 +148,38 @@ export function transitionNotification(
   notificationId: string,
   action: "submit" | "confirm" | "correct" | "withdraw",
   body?: { evidence_refs?: string[]; assessment_id?: string },
+  apiMode: FacilityStandardsApiMode = "admin",
 ): Promise<FacilityNotification> {
   const parse = (data: unknown) => parseZodResponse(notificationSchema, data);
+  if (apiMode === "store-admin") {
+    if (action === "submit") {
+      return authApiRequest(
+        "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/submit",
+        {
+          method: "post",
+          params: { notification_id: notificationId },
+          body: { evidence_refs: body?.evidence_refs, assessment_id: body?.assessment_id },
+          parse,
+        },
+      );
+    }
+    if (action === "confirm") {
+      return authApiRequest(
+        "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/confirm",
+        { method: "post", params: { notification_id: notificationId }, parse },
+      );
+    }
+    if (action === "correct") {
+      return authApiRequest(
+        "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/correct",
+        { method: "post", params: { notification_id: notificationId }, parse },
+      );
+    }
+    return authApiRequest(
+      "/api/tenant/facility-standards/store-admin/notifications/{notification_id}/withdraw",
+      { method: "post", params: { notification_id: notificationId }, parse },
+    );
+  }
   if (action === "submit") {
     return authApiRequest("/api/tenant/facility-standards/notifications/{notification_id}/submit", {
       method: "post",

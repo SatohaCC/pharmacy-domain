@@ -1,12 +1,30 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { facilityStandardsWorkspaceStyles as s } from "./FacilityStandardsWorkspace.styles";
 import type { ComplianceAssessment, ExternalSummary, FacilityNotification } from "./schemas";
+
+const ALL_STORES_VALUE = "__all__";
+
+const NOTIFICATION_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: "new", label: "新規" },
+  { value: "change", label: "変更" },
+  { value: "withdrawal", label: "辞退" },
+];
 
 export interface FacilityStandardsWorkspaceProps {
   storeId: string;
+  storeOptions?: readonly SelectOption[];
+  isLoadingStores?: boolean;
+  showExternalSummaries?: boolean;
+  viewerNotice?: string | null;
   summaries: ExternalSummary[];
   assessments: ComplianceAssessment[];
   notifications: FacilityNotification[];
@@ -49,23 +67,6 @@ export interface FacilityStandardsWorkspaceProps {
   ) => void;
 }
 
-const styles = stylex.create({
-  section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-  list: {
-    listStyle: "none",
-    padding: 0,
-    margin: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
-  badge: { fontWeight: "bold" },
-  row: { display: "flex", gap: 8, flexWrap: "wrap" },
-});
-
 function splitRefs(value: string): string[] {
   return value
     .split(",")
@@ -73,9 +74,25 @@ function splitRefs(value: string): string[] {
     .filter((part) => part.length > 0);
 }
 
+function assessmentBadgeTone(result: string): "success" | "danger" | "neutral" {
+  if (result === "satisfied") return "success";
+  if (result === "indeterminate" || result === "insufficient") return "danger";
+  return "neutral";
+}
+
+function notificationBadgeTone(status: string): "success" | "danger" | "neutral" {
+  if (status === "confirmed") return "success";
+  if (status === "withdrawn") return "danger";
+  return "neutral";
+}
+
 /** 施設基準の外部実績・適合性評価・届出手続の作業画面。readOnly 時は登録・実行・遷移操作を表示しない。 */
 export function FacilityStandardsWorkspace({
   storeId,
+  storeOptions,
+  isLoadingStores = false,
+  showExternalSummaries,
+  viewerNotice = null,
   summaries,
   assessments,
   notifications,
@@ -101,104 +118,162 @@ export function FacilityStandardsWorkspace({
   const [evidenceRefs, setEvidenceRefs] = useState("");
   const [verifiedIds, setVerifiedIds] = useState("");
   const [groupAssessmentId, setGroupAssessmentId] = useState("");
+  const [notificationKind, setNotificationKind] = useState("new");
   const [applicableFrom, setApplicableFrom] = useState("2026-05-01");
+  const [storeError, setStoreError] = useState<string | null>(null);
+
+  const isSelectMode = storeOptions !== undefined;
+  const shouldShowExternalSummaries = showExternalSummaries ?? !readOnly;
+  const filterStoreItems = useMemo<readonly SelectOption[]>(() => {
+    if (!storeOptions) return [];
+    return [{ value: ALL_STORES_VALUE, label: "すべての店舗" }, ...storeOptions];
+  }, [storeOptions]);
+
+  function ensureStoreSelected(): string | null {
+    const trimmed = storeId.trim();
+    if (isSelectMode && trimmed.length === 0) {
+      setStoreError("対象店舗を選択してください。");
+      return null;
+    }
+    setStoreError(null);
+    return trimmed;
+  }
 
   return (
-    <div>
-      {readOnly && actionError ? (
-        <p role="alert" {...stylex.props(styles.error)}>
-          {actionError}
-        </p>
+    <div {...stylex.props(s.root)}>
+      {viewerNotice ? (
+        <Alert tone="info" title="閲覧専用モード">
+          {viewerNotice}
+        </Alert>
       ) : null}
 
-      <section {...stylex.props(styles.section)} aria-label="対象店舗">
-        <h2>対象店舗</h2>
-        <label {...stylex.props(styles.field)}>
-          店舗ID
-          <input
-            aria-label="店舗ID"
-            value={storeId}
-            onChange={(event) => onStoreIdChange(event.target.value)}
-            placeholder="store-1"
+      {actionError ? <Alert tone="error">{actionError}</Alert> : null}
+
+      <section {...stylex.props(s.section)} aria-label="対象店舗">
+        <h2 {...stylex.props(s.sectionTitle)}>対象店舗</h2>
+        {isSelectMode ? (
+          <Select
+            label="対象店舗"
+            items={filterStoreItems}
+            value={storeId || ALL_STORES_VALUE}
+            disabled={isLoadingStores}
+            errorMessage={storeError ?? undefined}
+            description={
+              isLoadingStores
+                ? "店舗一覧を読み込み中…"
+                : "店舗を選ぶと外部実績サマリー・評価・届出を絞り込めます。"
+            }
+            onValueChange={(value) => {
+              const next = !value || value === ALL_STORES_VALUE ? "" : value;
+              setStoreError(null);
+              onStoreIdChange(next);
+            }}
+            style={s.fieldMedium}
           />
-        </label>
+        ) : (
+          <TextField
+            label="店舗ID"
+            value={storeId}
+            onValueChange={onStoreIdChange}
+            placeholder="store-1"
+            style={s.fieldMedium}
+          />
+        )}
         {isLoadingList ? <Spinner size="sm" label="施設基準を読み込み中…" showLabel /> : null}
       </section>
 
-      {!readOnly ? (
-        <section {...stylex.props(styles.section)} aria-label="外部実績サマリーの登録">
-          <h2>外部実績サマリーの登録</h2>
-          <form
-            aria-label="外部実績サマリーの登録"
-            onSubmit={(event) => {
-              event.preventDefault();
-              onRegisterSummary?.({
-                store_id: storeId.trim(),
-                target_period_start: periodStart,
-                target_period_end: periodEnd,
-                source_note: sourceNote.trim(),
-                summary_values: [],
-              });
-            }}
-          >
-            <label {...stylex.props(styles.field)}>
-              対象期間（開始）
-              <input
-                aria-label="対象期間（開始）"
-                type="date"
-                value={periodStart}
-                onChange={(event) => setPeriodStart(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              対象期間（終了）
-              <input
-                aria-label="対象期間（終了）"
-                type="date"
-                value={periodEnd}
-                onChange={(event) => setPeriodEnd(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              出典メモ
-              <input
-                aria-label="出典メモ"
+      {shouldShowExternalSummaries ? (
+        <section
+          {...stylex.props(s.section)}
+          aria-label={readOnly ? "外部実績サマリーの一覧" : "外部実績サマリーの登録"}
+        >
+          <h2 {...stylex.props(s.sectionTitle)}>
+            {readOnly ? "外部実績サマリーの一覧" : "外部実績サマリーの登録"}
+          </h2>
+          {!readOnly ? (
+            <form
+              {...stylex.props(s.form)}
+              aria-label="外部実績サマリーの登録"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const targetStoreId = ensureStoreSelected();
+                if (targetStoreId === null) return;
+                onRegisterSummary?.({
+                  store_id: targetStoreId,
+                  target_period_start: periodStart,
+                  target_period_end: periodEnd,
+                  source_note: sourceNote.trim(),
+                  summary_values: [],
+                });
+              }}
+            >
+              <div {...stylex.props(s.fieldGrid)}>
+                <TextField
+                  label="対象期間（開始）"
+                  type="date"
+                  value={periodStart}
+                  onValueChange={setPeriodStart}
+                  style={s.fieldCompact}
+                />
+                <TextField
+                  label="対象期間（終了）"
+                  type="date"
+                  value={periodEnd}
+                  onValueChange={setPeriodEnd}
+                  style={s.fieldCompact}
+                />
+              </div>
+              <TextField
+                label="出典メモ"
                 value={sourceNote}
-                onChange={(event) => setSourceNote(event.target.value)}
+                onValueChange={setSourceNote}
+                style={s.fieldWide}
               />
-            </label>
-            {actionError ? (
-              <p role="alert" {...stylex.props(styles.error)}>
-                {actionError}
-              </p>
-            ) : null}
-            <button type="submit" disabled={isWorking}>
-              サマリーを登録する
-            </button>
-          </form>
-          <ul {...stylex.props(styles.list)} aria-label="外部実績サマリーの一覧">
-            {summaries.map((summary) => (
-              <li key={summary.id} {...stylex.props(styles.card)}>
-                サマリー: {summary.source_note}（{summary.target_period_start}〜
-                {summary.target_period_end}）
-              </li>
-            ))}
-          </ul>
+              <div {...stylex.props(s.actions)}>
+                <Button type="submit" disabled={isWorking}>
+                  サマリーを登録する
+                </Button>
+              </div>
+            </form>
+          ) : null}
+          {summaries.length === 0 ? (
+            <p {...stylex.props(s.emptyText)}>
+              {isSelectMode && storeId.trim().length === 0
+                ? "対象店舗を選択すると外部実績サマリーが表示されます。"
+                : "外部実績サマリーはまだ登録されていません。"}
+            </p>
+          ) : (
+            <ul {...stylex.props(s.list)} aria-label="外部実績サマリーの一覧">
+              {summaries.map((summary) => (
+                <li key={summary.id} {...stylex.props(s.card)}>
+                  <span>
+                    サマリー: {summary.source_note}（{summary.target_period_start}〜
+                    {summary.target_period_end}）
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       ) : null}
 
       <section
-        {...stylex.props(styles.section)}
+        {...stylex.props(s.section)}
         aria-label={readOnly ? "適合性評価の履歴" : "適合性評価の実行"}
       >
-        <h2>{readOnly ? "適合性評価の履歴" : "適合性評価の実行"}</h2>
+        <h2 {...stylex.props(s.sectionTitle)}>
+          {readOnly ? "適合性評価の履歴" : "適合性評価の実行"}
+        </h2>
         {!readOnly ? (
           <form
+            {...stylex.props(s.form)}
             aria-label="適合性評価の実行"
             onSubmit={(event) => {
               event.preventDefault();
+              const targetStoreId = ensureStoreSelected();
+              if (targetStoreId === null) return;
               onAssess?.({
-                store_id: storeId.trim(),
+                store_id: targetStoreId,
                 requirement_version_id: requirementVersion.trim(),
                 standard_code: standardCode.trim() || undefined,
                 reasons: splitRefs(reasons),
@@ -208,72 +283,72 @@ export function FacilityStandardsWorkspace({
               });
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              要件版ID
-              <input
-                aria-label="要件版ID"
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="要件版ID"
                 value={requirementVersion}
-                onChange={(event) => setRequirementVersion(event.target.value)}
+                onValueChange={setRequirementVersion}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              基準コード
-              <input
-                aria-label="基準コード"
+              <TextField
+                label="基準コード"
                 value={standardCode}
-                onChange={(event) => setStandardCode(event.target.value)}
+                onValueChange={setStandardCode}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              不足理由（カンマ区切り、根拠不足時は判定不能）
-              <input
-                aria-label="不足理由"
-                value={reasons}
-                onChange={(event) => setReasons(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              根拠参照（カンマ区切り）
-              <input
-                aria-label="根拠参照"
-                value={evidenceRefs}
-                onChange={(event) => setEvidenceRefs(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              確認済み実績ID（カンマ区切り、VERIFIEDのみ有効）
-              <input
-                aria-label="確認済み実績ID"
-                value={verifiedIds}
-                onChange={(event) => setVerifiedIds(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              同一グループ判定ID（任意）
-              <input
-                aria-label="同一グループ判定ID"
-                value={groupAssessmentId}
-                onChange={(event) => setGroupAssessmentId(event.target.value)}
-              />
-            </label>
-            <button type="submit" disabled={isWorking}>
-              評価を実行する
-            </button>
+            </div>
+            <TextField
+              label="不足理由"
+              description="カンマ区切り（根拠不足時は判定不能として記録されます）"
+              value={reasons}
+              onValueChange={setReasons}
+              style={s.fieldWide}
+            />
+            <TextField
+              label="根拠参照"
+              description="カンマ区切り"
+              value={evidenceRefs}
+              onValueChange={setEvidenceRefs}
+              style={s.fieldWide}
+            />
+            <TextField
+              label="確認済み実績ID"
+              description="カンマ区切り（VERIFIED のみ有効）"
+              value={verifiedIds}
+              onValueChange={setVerifiedIds}
+              style={s.fieldWide}
+            />
+            <TextField
+              label="同一グループ判定ID"
+              description="任意"
+              value={groupAssessmentId}
+              onValueChange={setGroupAssessmentId}
+              style={s.fieldMedium}
+            />
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                評価を実行する
+              </Button>
+            </div>
           </form>
         ) : null}
         <ul
-          {...stylex.props(styles.list)}
+          {...stylex.props(s.list)}
           aria-label={readOnly ? "適合性評価の履歴一覧" : "適合性評価の履歴"}
         >
           {assessments.map((assessment) => (
-            <li key={assessment.id} {...stylex.props(styles.card)}>
-              <span {...stylex.props(styles.badge)}>
-                判定: {assessment.result}
-                {assessment.result === "indeterminate" ? "（判定不能）" : null}
-              </span>{" "}
-              算定有効: {assessment.effective_for_billing ? "有効" : "無効"}
+            <li key={assessment.id} {...stylex.props(s.card)}>
+              <div {...stylex.props(s.cardHeader)}>
+                <Badge tone={assessmentBadgeTone(assessment.result)}>
+                  判定: {assessment.result}
+                  {assessment.result === "indeterminate" ? "（判定不能）" : null}
+                </Badge>
+                <Badge tone={assessment.effective_for_billing ? "success" : "neutral"}>
+                  算定有効: {assessment.effective_for_billing ? "有効" : "無効"}
+                </Badge>
+              </div>
               {assessment.reasons.length > 0 ? (
-                <span> 理由: {assessment.reasons.join("、")}</span>
+                <p {...stylex.props(s.metaText)}>理由: {assessment.reasons.join("、")}</p>
               ) : null}
             </li>
           ))}
@@ -281,84 +356,112 @@ export function FacilityStandardsWorkspace({
       </section>
 
       <section
-        {...stylex.props(styles.section)}
+        {...stylex.props(s.section)}
         aria-label={readOnly ? "行政届出の履歴" : "行政届出の管理"}
       >
-        <h2>{readOnly ? "行政届出の履歴" : "行政届出の管理"}</h2>
+        <h2 {...stylex.props(s.sectionTitle)}>{readOnly ? "行政届出の履歴" : "行政届出の管理"}</h2>
         {!readOnly ? (
           <form
+            {...stylex.props(s.form)}
             aria-label="行政届出の下書き作成"
             onSubmit={(event) => {
               event.preventDefault();
+              const targetStoreId = ensureStoreSelected();
+              if (targetStoreId === null) return;
               onDraft?.({
-                store_id: storeId.trim(),
+                store_id: targetStoreId,
                 requirement_version_id: requirementVersion.trim(),
-                kind: "new",
+                kind: notificationKind,
                 evidence_refs: splitRefs(evidenceRefs),
                 applicable_from: applicableFrom || undefined,
               });
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              適用開始日
-              <input
-                aria-label="適用開始日"
+            <div {...stylex.props(s.fieldGrid)}>
+              <Select
+                label="届出種別"
+                items={NOTIFICATION_KIND_OPTIONS}
+                value={notificationKind}
+                onValueChange={(value) => {
+                  if (value) setNotificationKind(value);
+                }}
+                style={s.fieldCompact}
+              />
+              <TextField
+                label="適用開始日"
                 type="date"
                 value={applicableFrom}
-                onChange={(event) => setApplicableFrom(event.target.value)}
+                onValueChange={setApplicableFrom}
+                style={s.fieldCompact}
               />
-            </label>
-            <button type="submit" disabled={isWorking}>
-              届出の下書きを作成する
-            </button>
+            </div>
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                届出の下書きを作成する
+              </Button>
+            </div>
           </form>
         ) : null}
         <ul
-          {...stylex.props(styles.list)}
+          {...stylex.props(s.list)}
           aria-label={readOnly ? "行政届出の履歴一覧" : "行政届出の履歴"}
         >
           {notifications.map((notification) => (
-            <li key={notification.id} {...stylex.props(styles.card)}>
-              <span {...stylex.props(styles.badge)}>状態: {notification.status}</span> 算定有効:{" "}
-              {notification.effective_for_billing ? "有効" : "無効"} 履歴:{" "}
-              {notification.history.join("→") || "なし"}
+            <li key={notification.id} {...stylex.props(s.card)}>
+              <div {...stylex.props(s.cardHeader)}>
+                <Badge tone={notificationBadgeTone(notification.status)}>
+                  状態: {notification.status}
+                </Badge>
+                <Badge tone={notification.effective_for_billing ? "success" : "neutral"}>
+                  算定有効: {notification.effective_for_billing ? "有効" : "無効"}
+                </Badge>
+              </div>
+              <p {...stylex.props(s.metaText)}>履歴: {notification.history.join("→") || "なし"}</p>
               {!readOnly ? (
-                <div {...stylex.props(styles.row)}>
-                  <button
-                    type="button"
+                <div {...stylex.props(s.actions)}>
+                  <Button
+                    size="sm"
+                    variant="tonal"
                     disabled={isWorking}
                     onClick={() => onTransition?.(notification.id, "submit")}
                   >
                     提出する
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="filled"
                     disabled={isWorking}
                     onClick={() => onTransition?.(notification.id, "confirm")}
                   >
                     受理を確認する
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outlined"
                     disabled={isWorking}
                     onClick={() => onTransition?.(notification.id, "correct")}
                   >
                     補正する
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="text"
                     disabled={isWorking}
                     onClick={() => onTransition?.(notification.id, "withdraw")}
                   >
                     取り下げる
-                  </button>
+                  </Button>
                 </div>
               ) : null}
               {readOnly && onSelectNotification ? (
-                <div {...stylex.props(styles.row)}>
-                  <button type="button" onClick={() => onSelectNotification(notification.id)}>
+                <div {...stylex.props(s.actions)}>
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    onClick={() => onSelectNotification(notification.id)}
+                  >
                     詳細を表示する
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </li>
@@ -368,9 +471,9 @@ export function FacilityStandardsWorkspace({
           <Spinner size="sm" label="行政届出の詳細を読み込み中…" showLabel />
         ) : null}
         {selectedNotification ? (
-          <section aria-label="行政届出の詳細" {...stylex.props(styles.section)}>
-            <h3>行政届出の詳細</h3>
-            <ul {...stylex.props(styles.list)}>
+          <section aria-label="行政届出の詳細" {...stylex.props(s.detailPanel)}>
+            <h3 {...stylex.props(s.subTitle)}>行政届出の詳細</h3>
+            <ul {...stylex.props(s.detailList)}>
               <li>種別: {selectedNotification.kind}</li>
               <li>状態: {selectedNotification.status}</li>
               <li>店舗ID: {selectedNotification.store_id}</li>

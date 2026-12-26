@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
+import { fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import type { SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import type { PeriodicReportsScope } from "./api";
+import type { PeriodicReportsApiMode, PeriodicReportsScope } from "./api";
 import { PeriodicReportsWorkspace } from "./PeriodicReportsWorkspace";
 import {
   useDraftPeriodicReport,
@@ -14,13 +18,52 @@ import {
   useTransitionPeriodicReport,
 } from "./usePeriodicReports";
 
-/** 定期行政報告・医療安全点検管理画面のコンテナ。vendor スコープでは参照専用（GET のみ）で動作する。 */
+const VIEWER_NOTICE =
+  "法人一般者（閲覧専用）のため、定期行政報告・医療安全点検の参照のみ利用できます。登録・提出・受理・差戻し操作はできません。";
+
+/** 定期行政報告・医療安全点検管理画面のコンテナ。vendor スコープおよび法人一般者は参照専用で動作し、店舗管理者は担当店舗の範囲で店舗管理者向け API を利用する。 */
 export function PeriodicReportsContainer({ scope = "tenant" }: { scope?: PeriodicReportsScope }) {
   const auth = useScopeAuthGuard(scope);
-  const readOnly = scope === "vendor";
+  const tenantConsole = useTenantConsoleContext();
+  const isVendor = scope === "vendor";
+  const storesLandingQuery = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    enabled: !isVendor && auth.ready && Boolean(auth.user?.tenant_id),
+    retry: false,
+  });
+  const resolvedAdminTier =
+    tenantConsole?.adminTier ??
+    storesLandingQuery.data?.admin_tier ??
+    (auth.user?.roles.includes("tenant_admin")
+      ? "corporation_admin"
+      : auth.user?.roles.includes("tenant_viewer")
+        ? "corporation_viewer"
+        : null);
+  const isViewer = !isVendor && resolvedAdminTier === "corporation_viewer";
+  const isStoreAdmin = !isVendor && resolvedAdminTier === "store_admin";
+  const canWrite =
+    !isVendor && (resolvedAdminTier === "corporation_admin" || resolvedAdminTier === "store_admin");
+  const readOnly = !canWrite;
+  const apiMode: PeriodicReportsApiMode = isStoreAdmin ? "store-admin" : "admin";
+
   const [storeId, setStoreId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const trimmed = storeId.trim();
+
+  const storeOptions = useMemo<readonly SelectOption[] | undefined>(() => {
+    if (isVendor) {
+      return undefined;
+    }
+    const stores = storesLandingQuery.data?.stores ?? [];
+    return stores
+      .filter((store) => !isStoreAdmin || store.is_store_admin)
+      .map((store) => ({
+        value: store.id,
+        label: store.pharmacy_name ?? store.name,
+      }));
+  }, [isStoreAdmin, isVendor, storesLandingQuery.data?.stores]);
+
   const reportsQuery = usePeriodicReports(scope, trimmed, auth.ready);
   const inspectionsQuery = useInspections(scope, trimmed, auth.ready);
   const reportDetailQuery = usePeriodicReport(
@@ -28,9 +71,9 @@ export function PeriodicReportsContainer({ scope = "tenant" }: { scope?: Periodi
     selectedReportId ?? "",
     readOnly && selectedReportId !== null && auth.ready,
   );
-  const draftMutation = useDraftPeriodicReport();
-  const transitionMutation = useTransitionPeriodicReport();
-  const inspectionMutation = useRecordInspection();
+  const draftMutation = useDraftPeriodicReport(apiMode);
+  const transitionMutation = useTransitionPeriodicReport(apiMode);
+  const inspectionMutation = useRecordInspection(apiMode);
 
   const mutationError =
     draftMutation.error instanceof Error
@@ -41,13 +84,15 @@ export function PeriodicReportsContainer({ scope = "tenant" }: { scope?: Periodi
           ? inspectionMutation.error.message
           : null;
   const listError =
-    reportsQuery.error instanceof Error
-      ? reportsQuery.error.message
-      : inspectionsQuery.error instanceof Error
-        ? inspectionsQuery.error.message
-        : reportDetailQuery.error instanceof Error
-          ? reportDetailQuery.error.message
-          : null;
+    storesLandingQuery.error instanceof Error
+      ? storesLandingQuery.error.message
+      : reportsQuery.error instanceof Error
+        ? reportsQuery.error.message
+        : inspectionsQuery.error instanceof Error
+          ? inspectionsQuery.error.message
+          : reportDetailQuery.error instanceof Error
+            ? reportDetailQuery.error.message
+            : null;
   // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
   const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
@@ -66,6 +111,9 @@ export function PeriodicReportsContainer({ scope = "tenant" }: { scope?: Periodi
   return (
     <PeriodicReportsWorkspace
       storeId={storeId}
+      storeOptions={storeOptions}
+      isLoadingStores={storesLandingQuery.isLoading}
+      viewerNotice={isViewer ? VIEWER_NOTICE : null}
       reports={reportsQuery.data?.items ?? []}
       inspections={inspectionsQuery.data?.items ?? []}
       actionError={error}

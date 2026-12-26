@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
-import { fetchMyAccess } from "@/features/staff/api";
+import { fetchTenantStoresLanding } from "@/features/tenant-home/api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import type { SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { PharmacyRecognitionsWorkspace } from "./PharmacyRecognitionsWorkspace";
 import {
@@ -14,20 +16,46 @@ import {
   useUpdatePharmacyRecognition,
 } from "./usePharmacyRecognitions";
 
-/** 薬局認定画面のコンテナ。店舗管理者は店舗管理者向け API 経路で操作する。 */
+const VIEWER_NOTICE =
+  "法人一般者（閲覧専用）のため、薬局認定の参照のみ利用できます。登録・改訂・認定確認はできません。";
+
+/** 薬局認定画面のコンテナ。法人一般者は閲覧専用、店舗管理者は担当店舗の範囲で店舗管理者向け API 経路で操作する。 */
 export function PharmacyRecognitionsContainer() {
   const auth = useScopeAuthGuard("tenant");
+  const tenantConsole = useTenantConsoleContext();
   const [storeId, setStoreId] = useState("");
   const [asOf, setAsOf] = useState("");
   const user = auth.user;
-  const myAccess = useAppQuery({
-    queryKey: ["auth", "access", "me", user?.id ?? ""],
-    queryFn: ({ signal }) => fetchMyAccess(signal),
+  const storesLandingQuery = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
     enabled: Boolean(auth.ready && user?.tenant_id),
     retry: false,
   });
-  const apiMode: PharmacyRecognitionApiMode =
-    myAccess.data && !myAccess.data.is_corporation_admin ? "store-admin" : "admin";
+  const resolvedAdminTier =
+    tenantConsole?.adminTier ??
+    storesLandingQuery.data?.admin_tier ??
+    (user?.roles.includes("tenant_admin")
+      ? "corporation_admin"
+      : user?.roles.includes("tenant_viewer")
+        ? "corporation_viewer"
+        : null);
+  const isViewer = resolvedAdminTier === "corporation_viewer";
+  const isStoreAdmin = resolvedAdminTier === "store_admin";
+  const canWrite = resolvedAdminTier === "corporation_admin" || resolvedAdminTier === "store_admin";
+  const readOnly = !canWrite;
+  const apiMode: PharmacyRecognitionApiMode = isStoreAdmin ? "store-admin" : "admin";
+
+  const storeOptions = useMemo<readonly SelectOption[]>(() => {
+    const stores = storesLandingQuery.data?.stores ?? [];
+    return stores
+      .filter((store) => !isStoreAdmin || store.is_store_admin)
+      .map((store) => ({
+        value: store.id,
+        label: store.pharmacy_name ?? store.name,
+      }));
+  }, [isStoreAdmin, storesLandingQuery.data?.stores]);
+
   const recognitionsQuery = usePharmacyRecognitions(storeId.trim(), asOf.trim(), auth.ready);
   const registerMutation = useRegisterPharmacyRecognition(apiMode);
   const updateMutation = useUpdatePharmacyRecognition(apiMode);
@@ -42,7 +70,11 @@ export function PharmacyRecognitionsContainer() {
           ? confirmMutation.error.message
           : null;
   const listError =
-    recognitionsQuery.error instanceof Error ? recognitionsQuery.error.message : null;
+    storesLandingQuery.error instanceof Error
+      ? storesLandingQuery.error.message
+      : recognitionsQuery.error instanceof Error
+        ? recognitionsQuery.error.message
+        : null;
   // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
   const error = Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
   const isWorking =
@@ -61,25 +93,41 @@ export function PharmacyRecognitionsContainer() {
   return (
     <PharmacyRecognitionsWorkspace
       storeId={storeId}
+      storeOptions={storeOptions}
+      isLoadingStores={storesLandingQuery.isLoading}
       asOf={asOf}
       recognitions={recognitionsQuery.data?.items ?? []}
       actionError={error}
       isWorking={isWorking}
       isLoadingList={recognitionsQuery.isLoading}
+      readOnly={readOnly}
+      viewerNotice={isViewer ? VIEWER_NOTICE : null}
       onStoreIdChange={setStoreId}
       onAsOfChange={setAsOf}
-      onRegister={(input) => {
-        resetMutations();
-        registerMutation.mutate(input);
-      }}
-      onUpdate={(input) => {
-        resetMutations();
-        updateMutation.mutate(input);
-      }}
-      onConfirm={(input) => {
-        resetMutations();
-        confirmMutation.mutate(input);
-      }}
+      onRegister={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              registerMutation.mutate(input);
+            }
+      }
+      onUpdate={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              updateMutation.mutate(input);
+            }
+      }
+      onConfirm={
+        readOnly
+          ? undefined
+          : (input) => {
+              resetMutations();
+              confirmMutation.mutate(input);
+            }
+      }
     />
   );
 }

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC
 
+from app.application.auth.ports import AuthorizationReadGateway
 from app.application.facility_compliance.contracts import (
     AssessComplianceInput,
     ComplianceAssessmentItem,
@@ -136,6 +137,7 @@ class FacilityStandardService:
         queries: FacilityStandardQueryGateway,
         group_queries: GroupAssessmentQueryGateway,
         store_queries: FacilityStoreLookupPort,
+        read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -143,6 +145,7 @@ class FacilityStandardService:
         self._queries = queries
         self._group_queries = group_queries
         self._store_queries = store_queries
+        self._read_gateway = read_gateway
         self._clock = clock
         self._ids = id_generator
 
@@ -778,20 +781,109 @@ class FacilityStandardService:
             operation="withdraw",
         )
 
+    def _verify_read(
+        self,
+        actor_id: str,
+        scope_type: str,
+        tenant_id: str | None,
+        target_store_id: StoreId | None,
+    ) -> None:
+        """参照権限を読取専用接続で検証する。書込ロックは取得しない。
+
+        店舗未指定の場合は法人管理者・閲覧者・店舗管理者（権限がある店舗に
+        結果を絞る）に限り許可し、一般スタッフは拒否する。
+        """
+        try:
+            if scope_type == "vendor":
+                return
+            if scope_type != "tenant" or tenant_id is None:
+                raise ApplicationAuthorizationError("所属法人が必要です。")
+            parsed_tenant = TenantId.parse(tenant_id)
+            scope = AuthScope.tenant(parsed_tenant)
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            actor_id_value = UserId.parse(actor_id).value
+            tenant_actor = self._read_gateway.get_user(actor_id_value)
+            if (
+                tenant_actor is None
+                or not tenant_actor.is_active_at(now)
+                or tenant_actor.affiliation != scope
+            ):
+                raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
+            roles = {
+                role.role
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
+                if role.scope == scope
+            }
+            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+                return
+            if target_store_id is not None and (
+                self._read_gateway.get_active_store_admin(
+                    tenant_id, actor_id_value, target_store_id.value
+                )
+                is not None
+            ):
+                return
+            if target_store_id is None and self._read_gateway.list_active_store_admins_for_user(
+                tenant_id, actor_id_value
+            ):
+                return
+            raise ApplicationAuthorizationError("施設基準を操作する権限がありません。")
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def _allowed_read_store_ids(
+        self,
+        items: tuple[StoreId, ...],
+        *,
+        tenant_id: str,
+        actor_user_id: str | None,
+    ) -> set[str]:
+        """参照者の権限（法人管理者/閲覧者 vs 店舗管理者）に応じて参照可能な店舗 ID を絞る。"""
+        tenant_stores = self._tenant_store_ids(items, tenant_id)
+        if actor_user_id is None or not tenant_stores:
+            return tenant_stores
+        try:
+            now = AwareDatetime(self._clock.now().astimezone(UTC))
+            parsed_tenant = TenantId.parse(tenant_id)
+            scope = AuthScope.tenant(parsed_tenant)
+            actor_id_value = UserId.parse(actor_user_id).value
+            actor = self._read_gateway.get_user(actor_id_value)
+            if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
+                raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
+            roles = {
+                role.role
+                for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
+                if role.scope == scope
+            }
+            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+                return tenant_stores
+            return {
+                sid
+                for sid in tenant_stores
+                if self._read_gateway.get_active_store_admin(tenant_id, actor_id_value, sid)
+                is not None
+            }
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
     def list_external_summaries(
         self,
         store_id: str,
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[ExternalSummaryItem, ...]:
         """対象店舗の外部実績サマリーを参照する。"""
-        target = StoreId.parse(store_id)
-        if scope_type == "tenant":
-            if tenant_id is None:
-                raise ApplicationAuthorizationError("所属法人が必要です。")
-            self._require_tenant_store(target, tenant_id)
         try:
+            target = StoreId.parse(store_id)
+            if scope_type == "tenant":
+                if tenant_id is None:
+                    raise ApplicationAuthorizationError("所属法人が必要です。")
+                # 他法人の存在漏えいを防ぐため、所属検証（404）を権限検証（403）より先に行う。
+                self._require_tenant_store(target, tenant_id)
+                if actor_user_id is not None:
+                    self._verify_read(actor_user_id, scope_type, tenant_id, target)
             summaries = self._queries.list_summaries_for_store(target)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
@@ -800,7 +892,7 @@ class FacilityStandardService:
     def _tenant_store_ids(self, items: tuple[StoreId, ...], tenant_id: str) -> set[str]:
         """一覧結果から自法人店舗のみを残す。"""
         allowed: set[str] = set()
-        for store_id in items:
+        for store_id in set(items):
             store = self._store_queries.get_store(store_id.value)
             if store is not None and store.corporation_id == tenant_id:
                 allowed.add(store_id.value)
@@ -812,6 +904,7 @@ class FacilityStandardService:
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[ComplianceAssessmentItem, ...]:
         """適合性評価の履歴を参照する。"""
         try:
@@ -826,12 +919,21 @@ class FacilityStandardService:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 if store_id is not None:
                     self._require_tenant_store(store_id, tenant_id)
+                    if actor_user_id is not None:
+                        self._verify_read(actor_user_id, scope_type, tenant_id, store_id)
+                elif actor_user_id is not None:
+                    # 店舗未指定でも一般スタッフは拒否する（結果は下で担当権限に絞る）。
+                    self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_assessments(
                 store_id=store_id, requirement_version_id=version_id
             )
             if scope_type == "tenant" and store_id is None:
                 assert tenant_id is not None  # 直上で検証済み
-                allowed = self._tenant_store_ids(tuple(item.store_id for item in items), tenant_id)
+                allowed = self._allowed_read_store_ids(
+                    tuple(item.store_id for item in items),
+                    tenant_id=tenant_id,
+                    actor_user_id=actor_user_id,
+                )
                 items = tuple(item for item in items if item.store_id.value in allowed)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
@@ -843,6 +945,7 @@ class FacilityStandardService:
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[NotificationItem, ...]:
         """行政届出の履歴を参照する。"""
         try:
@@ -857,12 +960,21 @@ class FacilityStandardService:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 if store_id is not None:
                     self._require_tenant_store(store_id, tenant_id)
+                    if actor_user_id is not None:
+                        self._verify_read(actor_user_id, scope_type, tenant_id, store_id)
+                elif actor_user_id is not None:
+                    # 店舗未指定でも一般スタッフは拒否する（結果は下で担当権限に絞る）。
+                    self._verify_read(actor_user_id, scope_type, tenant_id, None)
             items = self._queries.list_notifications(
                 store_id=store_id, requirement_version_id=version_id
             )
             if scope_type == "tenant" and store_id is None:
                 assert tenant_id is not None  # 直上で検証済み
-                allowed = self._tenant_store_ids(tuple(item.store_id for item in items), tenant_id)
+                allowed = self._allowed_read_store_ids(
+                    tuple(item.store_id for item in items),
+                    tenant_id=tenant_id,
+                    actor_user_id=actor_user_id,
+                )
                 items = tuple(item for item in items if item.store_id.value in allowed)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
@@ -874,6 +986,7 @@ class FacilityStandardService:
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> NotificationItem:
         """行政届出1件の最新改訂を参照する。"""
         try:
@@ -884,7 +997,10 @@ class FacilityStandardService:
             if scope_type == "tenant":
                 if tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
+                # 他法人の存在漏えいを防ぐため、所属検証（404）を権限検証（403）より先に行う。
                 self._require_tenant_store(notification.store_id, tenant_id)
+                if actor_user_id is not None:
+                    self._verify_read(actor_user_id, scope_type, tenant_id, notification.store_id)
         except DomainError as exc:
             raise from_domain_error(exc) from exc
         return _to_notification_item(notification)

@@ -12,7 +12,6 @@ from app.application.facility_compliance.contracts import (
 from app.presentation.dependencies import (
     get_facility_standard_commands,
     get_facility_standard_queries,
-    require_any_role,
     require_role,
     require_tenant_user,
     require_vendor_user,
@@ -64,10 +63,6 @@ _Service = Annotated[FacilityStandardCommandPort, Depends(_service)]
 _Queries = Annotated[FacilityStandardQueryPort, Depends(_queries)]
 _Admin = Annotated[AuthPrincipal, Depends(require_role("tenant_admin", scope_type="tenant"))]
 _TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
-_AdminOrViewer = Annotated[
-    AuthPrincipal,
-    Depends(require_any_role("tenant_admin", "tenant_viewer", scope_type="tenant")),
-]
 _Vendor = Annotated[AuthPrincipal, Depends(require_vendor_user)]
 
 router = APIRouter(
@@ -342,58 +337,68 @@ def withdraw_notification_as_store_admin(
 
 @router.get("/external-summaries", response_model=list[ExternalSummaryResponse])
 def list_external_summaries(
-    store_id: str, actor: _AdminOrViewer, queries: _Queries
+    store_id: str, actor: _TenantUser, queries: _Queries
 ) -> list[ExternalSummaryResponse]:
-    """法人管理者・閲覧者が対象店舗の外部実績サマリーを参照する。"""
+    """法人管理者・店舗管理者・閲覧者が対象店舗の外部実績サマリーを参照する。"""
     return [
         to_summary_response(item)
         for item in queries.list_external_summaries(
-            store_id, scope_type="tenant", tenant_id=_tenant(actor)
+            store_id,
+            scope_type="tenant",
+            tenant_id=_tenant(actor),
+            actor_user_id=actor.user_id,
         )
     ]
 
 
 @router.get("/assessments", response_model=ComplianceAssessmentListResponse)
 def list_assessments(
-    actor: _AdminOrViewer,
+    actor: _TenantUser,
     queries: _Queries,
     store_id: str | None = None,
     requirement_version_id: str | None = None,
 ) -> ComplianceAssessmentListResponse:
-    """法人管理者・閲覧者が適合性評価の履歴を参照する。"""
+    """法人管理者・店舗管理者・閲覧者が適合性評価の履歴を参照する。"""
     return to_assessment_list_response(
         queries.list_assessments(
             to_list_query(store_id, requirement_version_id),
             scope_type="tenant",
             tenant_id=_tenant(actor),
+            actor_user_id=actor.user_id,
         )
     )
 
 
 @router.get("/notifications", response_model=NotificationListResponse)
 def list_notifications(
-    actor: _AdminOrViewer,
+    actor: _TenantUser,
     queries: _Queries,
     store_id: str | None = None,
     requirement_version_id: str | None = None,
 ) -> NotificationListResponse:
-    """法人管理者・閲覧者が行政届出の履歴を参照する。"""
+    """法人管理者・店舗管理者・閲覧者が行政届出の履歴を参照する。"""
     return to_notification_list_response(
         queries.list_notifications(
             to_list_query(store_id, requirement_version_id),
             scope_type="tenant",
             tenant_id=_tenant(actor),
+            actor_user_id=actor.user_id,
         )
     )
 
 
 @router.get("/notifications/{notification_id}", response_model=NotificationResponse)
 def get_notification(
-    notification_id: str, actor: _AdminOrViewer, queries: _Queries
+    notification_id: str, actor: _TenantUser, queries: _Queries
 ) -> NotificationResponse:
-    """法人管理者・閲覧者が行政届出1件の最新改訂を参照する。"""
+    """法人管理者・店舗管理者・閲覧者が行政届出1件の最新改訂を参照する。"""
     return to_notification_response(
-        queries.get_notification(notification_id, scope_type="tenant", tenant_id=_tenant(actor))
+        queries.get_notification(
+            notification_id,
+            scope_type="tenant",
+            tenant_id=_tenant(actor),
+            actor_user_id=actor.user_id,
+        )
     )
 
 

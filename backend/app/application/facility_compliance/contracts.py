@@ -267,6 +267,7 @@ class FacilityStandardQueryPort(Protocol):
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[ExternalSummaryItem, ...]: ...
 
     def list_assessments(
@@ -275,6 +276,7 @@ class FacilityStandardQueryPort(Protocol):
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[ComplianceAssessmentItem, ...]: ...
 
     def list_notifications(
@@ -283,6 +285,7 @@ class FacilityStandardQueryPort(Protocol):
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> tuple[NotificationItem, ...]: ...
 
     def get_notification(
@@ -291,6 +294,7 @@ class FacilityStandardQueryPort(Protocol):
         *,
         scope_type: str,
         tenant_id: str | None,
+        actor_user_id: str | None = None,
     ) -> NotificationItem: ...
 
 

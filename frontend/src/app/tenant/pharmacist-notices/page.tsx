@@ -14,8 +14,8 @@ export default function TenantPharmacistNoticesPage() {
     <TenantRouteFrame
       title="薬剤師異動届出追跡"
       breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "薬剤師異動届" }]}
-      allowedTiers={["corporation_admin", "corporation_viewer"]}
-      deniedMessage="薬剤師異動届出追跡は法人管理者または法人一般者のみ利用できます。"
+      allowedTiers={["corporation_admin", "corporation_viewer", "store_admin"]}
+      deniedMessage="薬剤師異動届出追跡は法人管理者・法人一般者・店舗管理者のみ利用できます。"
     >
       <Suspense fallback={<Spinner size="lg" label="薬剤師異動届出を読み込み中…" showLabel />}>
         <PharmacistNoticesContainer />

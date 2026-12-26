@@ -131,7 +131,7 @@ describe("TenantTerminalCertificatesContainer", () => {
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
   });
 
-  it("店舗管理者は永続シェル配下で法人管理メニューを表示せず店舗管理・全社ユーザー管理のみ表示する", async () => {
+  it("店舗管理者は永続シェル配下で法人管理メニューを表示せず担当可能な7項目のみ表示する", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
@@ -163,8 +163,19 @@ describe("TenantTerminalCertificatesContainer", () => {
     expect(within(nav).queryByRole("link", { name: "管理ホーム" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "自法人情報" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "監査・不審アクセス" })).toBeNull();
-    expect(within(nav).getByRole("link", { name: "店舗管理" })).toBeVisible();
-    expect(within(nav).getByRole("link", { name: "全社ユーザー管理" })).toBeVisible();
+    expect(within(nav).queryByRole("link", { name: "端末証明書管理" })).toBeNull();
+    expect(within(nav).getAllByRole("link")).toHaveLength(7);
+    for (const label of [
+      "店舗管理",
+      "全社ユーザー管理",
+      "施設基準",
+      "定期報告",
+      "薬剤師異動届",
+      "薬局認定",
+      "公費指定",
+    ]) {
+      expect(within(nav).getByRole("link", { name: label })).toBeVisible();
+    }
     expect(document.querySelectorAll("main")).toHaveLength(1);
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
   });

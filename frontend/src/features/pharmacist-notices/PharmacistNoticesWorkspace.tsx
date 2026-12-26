@@ -2,12 +2,41 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { pharmacistNoticesWorkspaceStyles as s } from "./PharmacistNoticesWorkspace.styles";
 import type { PharmacistNotice } from "./schemas";
+
+const ALL_STORES_VALUE = "__all__";
+const ALL_STAFF_VALUE = "__all__";
+
+const MOVEMENT_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: "hire", label: "入職" },
+  { value: "resignation", label: "退職" },
+  { value: "transfer", label: "異動" },
+  { value: "managing_pharmacist_change", label: "管理薬剤師変更" },
+];
+
+const RECIPIENT_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: "regional_bureau", label: "地方厚生局" },
+  { value: "health_center", label: "保健所" },
+  { value: "public_assistance", label: "生活保護指定機関" },
+  { value: "independence_support", label: "自立支援指定機関" },
+  { value: "other", label: "その他" },
+];
 
 export interface PharmacistNoticesWorkspaceProps {
   storeId: string;
   staffId: string;
+  storeOptions?: readonly SelectOption[];
+  staffOptions?: readonly SelectOption[];
+  staffLabels?: Readonly<Record<string, string>>;
+  isLoadingOptions?: boolean;
+  viewerNotice?: string | null;
   notices: PharmacistNotice[];
   actionError: string | null;
   isWorking: boolean;
@@ -35,23 +64,6 @@ export interface PharmacistNoticesWorkspaceProps {
   ) => void;
 }
 
-const styles = stylex.create({
-  section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-  list: {
-    listStyle: "none",
-    padding: 0,
-    margin: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
-  badge: { fontWeight: "bold" },
-  row: { display: "flex", gap: 8, flexWrap: "wrap" },
-});
-
 function splitRefs(value: string): string[] {
   return value
     .split(",")
@@ -59,9 +71,16 @@ function splitRefs(value: string): string[] {
     .filter((part) => part.length > 0);
 }
 
+function noticeBadgeTone(status: string): "success" | "danger" | "neutral" {
+  if (status === "accepted") return "success";
+  if (status === "returned") return "danger";
+  return "neutral";
+}
+
 /** 同一異動（対象者・種別・発生日）に属する届出をまとめる。 */
 export function groupNoticesByMovement(
   notices: PharmacistNotice[],
+  staffLabels?: Readonly<Record<string, string>>,
 ): Array<{ key: string; heading: string; notices: PharmacistNotice[] }> {
   const groups = new Map<string, PharmacistNotice[]>();
   for (const notice of notices) {
@@ -70,17 +89,26 @@ export function groupNoticesByMovement(
     existing.push(notice);
     groups.set(key, existing);
   }
-  return [...groups.entries()].map(([key, items]) => ({
-    key,
-    heading: `対象者: ${items[0]?.staff_id ?? ""} 異動: ${items[0]?.movement_kind ?? ""} 発生日: ${items[0]?.effective_date ?? ""}`,
-    notices: items,
-  }));
+  return [...groups.entries()].map(([key, items]) => {
+    const firstStaffId = items[0]?.staff_id ?? "";
+    const staffDisplay = staffLabels?.[firstStaffId] ?? firstStaffId;
+    return {
+      key,
+      heading: `対象者: ${staffDisplay} 異動: ${items[0]?.movement_kind ?? ""} 発生日: ${items[0]?.effective_date ?? ""}`,
+      notices: items,
+    };
+  });
 }
 
 /** 薬剤師異動届出の追跡画面。一つの異動に対する複数提出先を宛先ごとに管理する。readOnly 時は登録・遷移操作を表示しない。 */
 export function PharmacistNoticesWorkspace({
   storeId,
   staffId,
+  storeOptions,
+  staffOptions,
+  staffLabels,
+  isLoadingOptions = false,
+  viewerNotice = null,
   notices,
   actionError,
   isWorking,
@@ -101,55 +129,124 @@ export function PharmacistNoticesWorkspace({
   const [deadline, setDeadline] = useState("2026-04-30");
   const [copyRefs, setCopyRefs] = useState("");
   const [returnReason, setReturnReason] = useState("");
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [staffError, setStaffError] = useState<string | null>(null);
 
-  const groups = useMemo(() => groupNoticesByMovement(notices), [notices]);
+  const isStoreSelectMode = storeOptions !== undefined;
+  const isStaffSelectMode = staffOptions !== undefined;
+  const filterStoreItems = useMemo<readonly SelectOption[]>(() => {
+    if (!storeOptions) return [];
+    return [{ value: ALL_STORES_VALUE, label: "すべての店舗" }, ...storeOptions];
+  }, [storeOptions]);
+  const filterStaffItems = useMemo<readonly SelectOption[]>(() => {
+    if (!staffOptions) return [];
+    return [{ value: ALL_STAFF_VALUE, label: "すべてのスタッフ" }, ...staffOptions];
+  }, [staffOptions]);
+
+  const groups = useMemo(
+    () => groupNoticesByMovement(notices, staffLabels),
+    [notices, staffLabels],
+  );
 
   return (
-    <div>
-      {readOnly && actionError ? (
-        <p role="alert" {...stylex.props(styles.error)}>
-          {actionError}
-        </p>
+    <div {...stylex.props(s.root)}>
+      {viewerNotice ? (
+        <Alert tone="info" title="閲覧専用モード">
+          {viewerNotice}
+        </Alert>
       ) : null}
 
-      <section {...stylex.props(styles.section)} aria-label="対象店舗とスタッフ">
-        <h2>対象店舗とスタッフ</h2>
-        <label {...stylex.props(styles.field)}>
-          店舗ID
-          <input
-            aria-label="店舗ID"
-            value={storeId}
-            onChange={(event) => onStoreIdChange(event.target.value)}
-            placeholder="store-1"
-          />
-        </label>
-        <label {...stylex.props(styles.field)}>
-          スタッフID
-          <input
-            aria-label="スタッフID"
-            value={staffId}
-            onChange={(event) => onStaffIdChange(event.target.value)}
-            placeholder="staff-1"
-          />
-        </label>
+      {actionError ? <Alert tone="error">{actionError}</Alert> : null}
+
+      <section {...stylex.props(s.section)} aria-label="対象店舗とスタッフ">
+        <h2 {...stylex.props(s.sectionTitle)}>対象店舗とスタッフ</h2>
+        <div {...stylex.props(s.fieldGrid)}>
+          {isStoreSelectMode ? (
+            <Select
+              label="対象店舗"
+              items={filterStoreItems}
+              value={storeId || ALL_STORES_VALUE}
+              disabled={isLoadingOptions}
+              errorMessage={storeError ?? undefined}
+              description={isLoadingOptions ? "候補を読み込み中…" : undefined}
+              onValueChange={(value) => {
+                const next = !value || value === ALL_STORES_VALUE ? "" : value;
+                setStoreError(null);
+                onStoreIdChange(next);
+              }}
+              style={s.fieldMedium}
+            />
+          ) : (
+            <TextField
+              label="店舗ID"
+              value={storeId}
+              onValueChange={onStoreIdChange}
+              placeholder="store-1"
+              style={s.fieldMedium}
+            />
+          )}
+          {isStaffSelectMode ? (
+            <Select
+              label="対象スタッフ"
+              items={filterStaffItems}
+              value={staffId || ALL_STAFF_VALUE}
+              disabled={isLoadingOptions}
+              errorMessage={staffError ?? undefined}
+              description={isLoadingOptions ? "候補を読み込み中…" : undefined}
+              onValueChange={(value) => {
+                const next = !value || value === ALL_STAFF_VALUE ? "" : value;
+                setStaffError(null);
+                onStaffIdChange(next);
+              }}
+              style={s.fieldMedium}
+            />
+          ) : (
+            <TextField
+              label="スタッフID"
+              value={staffId}
+              onValueChange={onStaffIdChange}
+              placeholder="staff-1"
+              style={s.fieldMedium}
+            />
+          )}
+        </div>
         {isLoadingList ? <Spinner size="sm" label="薬剤師異動届出を読み込み中…" showLabel /> : null}
       </section>
 
       <section
-        {...stylex.props(styles.section)}
+        {...stylex.props(s.section)}
         aria-label={readOnly ? "薬剤師異動届出の履歴" : "薬剤師異動届出の管理"}
       >
-        <h2>{readOnly ? "薬剤師異動届出の履歴" : "薬剤師異動届出の管理"}</h2>
+        <h2 {...stylex.props(s.sectionTitle)}>
+          {readOnly ? "薬剤師異動届出の履歴" : "薬剤師異動届出の管理"}
+        </h2>
         {!readOnly ? (
           <form
+            {...stylex.props(s.form)}
             aria-label="薬剤師異動届出の下書き作成"
             onSubmit={(event) => {
               event.preventDefault();
+              const nextStoreId = storeId.trim();
+              const nextStaffId = staffId.trim();
+              let valid = true;
+              if (isStoreSelectMode && nextStoreId.length === 0) {
+                setStoreError("対象店舗を選択してください。");
+                valid = false;
+              } else {
+                setStoreError(null);
+              }
+              if (isStaffSelectMode && nextStaffId.length === 0) {
+                setStaffError("対象スタッフを選択してください。");
+                valid = false;
+              } else {
+                setStaffError(null);
+              }
+              if (!valid) return;
               onDraft?.({
-                staff_id: staffId.trim(),
-                store_id: storeId.trim(),
-                movement_kind: movementKind.trim(),
-                recipient_kind: recipientKind.trim(),
+                staff_id: nextStaffId,
+                store_id: nextStoreId,
+                movement_kind: movementKind,
+                recipient_kind: recipientKind,
                 recipient: recipient.trim(),
                 effective_date: effectiveDate,
                 submission_deadline: deadline,
@@ -157,94 +254,93 @@ export function PharmacistNoticesWorkspace({
               });
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              異動種別
-              <input
-                aria-label="異動種別"
+            <div {...stylex.props(s.fieldGrid)}>
+              <Select
+                label="異動種別"
+                items={MOVEMENT_KIND_OPTIONS}
                 value={movementKind}
-                onChange={(event) => setMovementKind(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setMovementKind(value);
+                }}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出先種別
-              <input
-                aria-label="提出先種別"
+              <Select
+                label="提出先種別"
+                items={RECIPIENT_KIND_OPTIONS}
                 value={recipientKind}
-                onChange={(event) => setRecipientKind(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setRecipientKind(value);
+                }}
+                style={s.fieldMedium}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出先
-              <input
-                aria-label="提出先"
-                value={recipient}
-                onChange={(event) => setRecipient(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              異動発生日
-              <input
-                aria-label="異動発生日"
+            </div>
+            <TextField
+              label="提出先"
+              value={recipient}
+              onValueChange={setRecipient}
+              style={s.fieldMedium}
+            />
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="異動発生日"
                 type="date"
                 value={effectiveDate}
-                onChange={(event) => setEffectiveDate(event.target.value)}
+                onValueChange={setEffectiveDate}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出期限
-              <input
-                aria-label="提出期限"
+              <TextField
+                label="提出期限"
                 type="date"
                 value={deadline}
-                onChange={(event) => setDeadline(event.target.value)}
+                onValueChange={setDeadline}
+                style={s.fieldCompact}
               />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              提出控え参照（カンマ区切り）
-              <input
-                aria-label="提出控え参照"
-                value={copyRefs}
-                onChange={(event) => setCopyRefs(event.target.value)}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              差戻し理由
-              <input
-                aria-label="差戻し理由"
-                value={returnReason}
-                onChange={(event) => setReturnReason(event.target.value)}
-              />
-            </label>
-            {actionError ? (
-              <p role="alert" {...stylex.props(styles.error)}>
-                {actionError}
-              </p>
-            ) : null}
-            <button type="submit" disabled={isWorking}>
-              届出の下書きを作成する
-            </button>
+            </div>
+            <TextField
+              label="提出控え参照"
+              description="カンマ区切り"
+              value={copyRefs}
+              onValueChange={setCopyRefs}
+              style={s.fieldWide}
+            />
+            <TextField
+              label="差戻し理由"
+              value={returnReason}
+              onValueChange={setReturnReason}
+              style={s.fieldWide}
+            />
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                届出の下書きを作成する
+              </Button>
+            </div>
           </form>
         ) : null}
 
         {groups.map((group) => (
-          <div key={group.key}>
-            <h3>{group.heading}</h3>
+          <div key={group.key} {...stylex.props(s.group)}>
+            <h3 {...stylex.props(s.subTitle)}>{group.heading}</h3>
             <ul
-              {...stylex.props(styles.list)}
+              {...stylex.props(s.list)}
               aria-label={readOnly ? "薬剤師異動届出の履歴一覧" : "薬剤師異動届出の履歴"}
             >
               {group.notices.map((notice) => (
-                <li key={notice.id} {...stylex.props(styles.card)}>
-                  <span {...stylex.props(styles.badge)}>
-                    提出先: {notice.recipient}（{notice.recipient_kind}） 状態: {notice.status}
-                  </span>{" "}
-                  提出控え: {notice.submission_copy_refs.join("、") || "なし"} 履歴:{" "}
-                  {notice.history.join("→") || "なし"}
-                  {notice.return_reason ? <span> 差戻し理由: {notice.return_reason}</span> : null}
+                <li key={notice.id} {...stylex.props(s.card)}>
+                  <div {...stylex.props(s.cardHeader)}>
+                    <Badge tone={noticeBadgeTone(notice.status)}>
+                      提出先: {notice.recipient}（{notice.recipient_kind}） 状態: {notice.status}
+                    </Badge>
+                  </div>
+                  <p {...stylex.props(s.metaText)}>
+                    提出控え: {notice.submission_copy_refs.join("、") || "なし"} 履歴:{" "}
+                    {notice.history.join("→") || "なし"}
+                    {notice.return_reason ? ` 差戻し理由: ${notice.return_reason}` : ""}
+                  </p>
                   {!readOnly ? (
-                    <div {...stylex.props(styles.row)}>
-                      <button
-                        type="button"
+                    <div {...stylex.props(s.actions)}>
+                      <Button
+                        size="sm"
+                        variant="tonal"
                         disabled={isWorking}
                         onClick={() => {
                           const refs = splitRefs(copyRefs);
@@ -254,16 +350,18 @@ export function PharmacistNoticesWorkspace({
                         }}
                       >
                         提出する
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="filled"
                         disabled={isWorking}
                         onClick={() => onTransition?.(notice.id, "accept")}
                       >
                         受理を確認する
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outlined"
                         disabled={isWorking}
                         onClick={() =>
                           onTransition?.(notice.id, "return", {
@@ -272,14 +370,18 @@ export function PharmacistNoticesWorkspace({
                         }
                       >
                         差戻す
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                   {readOnly && onSelectNotice ? (
-                    <div {...stylex.props(styles.row)}>
-                      <button type="button" onClick={() => onSelectNotice(notice.id)}>
+                    <div {...stylex.props(s.actions)}>
+                      <Button
+                        size="sm"
+                        variant="outlined"
+                        onClick={() => onSelectNotice(notice.id)}
+                      >
                         詳細を表示する
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                 </li>
@@ -292,9 +394,9 @@ export function PharmacistNoticesWorkspace({
           <Spinner size="sm" label="薬剤師異動届出の詳細を読み込み中…" showLabel />
         ) : null}
         {selectedNotice ? (
-          <section aria-label="薬剤師異動届出の詳細" {...stylex.props(styles.section)}>
-            <h3>薬剤師異動届出の詳細</h3>
-            <ul {...stylex.props(styles.list)}>
+          <section aria-label="薬剤師異動届出の詳細" {...stylex.props(s.detailPanel)}>
+            <h3 {...stylex.props(s.subTitle)}>薬剤師異動届出の詳細</h3>
+            <ul {...stylex.props(s.detailList)}>
               <li>異動種別: {selectedNotice.movement_kind}</li>
               <li>状態: {selectedNotice.status}</li>
               <li>スタッフID: {selectedNotice.staff_id}</li>

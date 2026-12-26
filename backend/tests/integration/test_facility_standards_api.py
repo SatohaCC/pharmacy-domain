@@ -567,3 +567,205 @@ def test_submit_keeps_draft_evidence_when_linked_assessment_has_none(
             assert recorded_by_values == [admin_user_id]
     finally:
         engine.dispose()
+
+
+def test_store_admin_read_boundaries_for_facility_standards(tmp_path: Path) -> None:
+    """AC-04: 施設基準参照 API が店舗管理者の担当範囲と各ロール境界に一致することを検証する。"""
+    app, client = _setup_app(tmp_path)
+    with client:
+        store_a = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗A", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_b = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗B", "corp-a", effective_from=date(2025, 1, 1))
+        ).id
+        store_c = app.state.store_commands.register_store(
+            RegisterStoreInput("店舗C", "corp-b", effective_from=date(2025, 1, 1))
+        ).id
+
+        _login(client, "corp-a", "admin")
+        _register_staff(client, "staff-1")
+        _register_staff(client, "viewer-1", admin_role="corporation_viewer")
+        _register_staff(client, "mgr-a", managed_store_ids=[store_a])
+
+        notif_ids: dict[str, str] = {}
+        for store_id, note in ((store_a, "店舗A実績"), (store_b, "店舗B実績")):
+            summary = client.post(
+                "/api/tenant/facility-standards/external-summaries",
+                json={
+                    "store_id": store_id,
+                    "target_period_start": "2025-05-01",
+                    "target_period_end": "2026-04-30",
+                    "source_note": note,
+                },
+                headers=_HEADERS,
+            )
+            assert summary.status_code == 201, summary.text
+            assessed = client.post(
+                "/api/tenant/facility-standards/assessments",
+                json={"store_id": store_id, "requirement_version_id": "req-r8-001"},
+                headers=_HEADERS,
+            )
+            assert assessed.status_code == 201, assessed.text
+            draft = client.post(
+                "/api/tenant/facility-standards/notifications/drafts",
+                json={
+                    "store_id": store_id,
+                    "requirement_version_id": "req-r8-001",
+                    "kind": "new",
+                },
+                headers=_HEADERS,
+            )
+            assert draft.status_code == 201, draft.text
+            notif_ids[store_id] = draft.json()["id"]
+
+        _login(client, "corp-b", "admin")
+        summary_c = client.post(
+            "/api/tenant/facility-standards/external-summaries",
+            json={
+                "store_id": store_c,
+                "target_period_start": "2025-05-01",
+                "target_period_end": "2026-04-30",
+                "source_note": "店舗C実績",
+            },
+            headers=_HEADERS,
+        )
+        assert summary_c.status_code == 201, summary_c.text
+        assessed_c = client.post(
+            "/api/tenant/facility-standards/assessments",
+            json={"store_id": store_c, "requirement_version_id": "req-r8-001"},
+            headers=_HEADERS,
+        )
+        assert assessed_c.status_code == 201, assessed_c.text
+        draft_c = client.post(
+            "/api/tenant/facility-standards/notifications/drafts",
+            json={
+                "store_id": store_c,
+                "requirement_version_id": "req-r8-001",
+                "kind": "new",
+            },
+            headers=_HEADERS,
+        )
+        assert draft_c.status_code == 201, draft_c.text
+        notif_c = draft_c.json()["id"]
+
+        # 店舗管理者は担当店舗のみ参照でき、他店舗は403、他法人は404となる。
+        _login(client, "corp-a", "mgr-a")
+        summaries_a = client.get(
+            "/api/tenant/facility-standards/external-summaries",
+            params={"store_id": store_a},
+        )
+        assert summaries_a.status_code == 200, summaries_a.text
+        assert [item["store_id"] for item in summaries_a.json()] == [store_a]
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/external-summaries",
+                params={"store_id": store_b},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/external-summaries",
+                params={"store_id": store_c},
+            ).status_code
+            == 404
+        )
+
+        assessments_a = client.get(
+            "/api/tenant/facility-standards/assessments",
+            params={"store_id": store_a},
+        )
+        assert assessments_a.status_code == 200, assessments_a.text
+        assert {item["store_id"] for item in assessments_a.json()["items"]} == {store_a}
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/assessments",
+                params={"store_id": store_b},
+            ).status_code
+            == 403
+        )
+        assessments_all = client.get("/api/tenant/facility-standards/assessments")
+        assert assessments_all.status_code == 200, assessments_all.text
+        assert {item["store_id"] for item in assessments_all.json()["items"]} == {store_a}
+
+        notifications_a = client.get(
+            "/api/tenant/facility-standards/notifications",
+            params={"store_id": store_a},
+        )
+        assert notifications_a.status_code == 200, notifications_a.text
+        assert {item["store_id"] for item in notifications_a.json()["items"]} == {store_a}
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/notifications",
+                params={"store_id": store_b},
+            ).status_code
+            == 403
+        )
+        notifications_all = client.get("/api/tenant/facility-standards/notifications")
+        assert notifications_all.status_code == 200, notifications_all.text
+        assert {item["store_id"] for item in notifications_all.json()["items"]} == {store_a}
+
+        assert (
+            client.get(
+                f"/api/tenant/facility-standards/notifications/{notif_ids[store_a]}"
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                f"/api/tenant/facility-standards/notifications/{notif_ids[store_b]}"
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get(f"/api/tenant/facility-standards/notifications/{notif_c}").status_code == 404
+        )
+
+        # 一般スタッフは店舗指定有無にかかわらず全参照 API で 403 となる。
+        _login(client, "corp-a", "staff-1")
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/external-summaries",
+                params={"store_id": store_a},
+            ).status_code
+            == 403
+        )
+        assert client.get("/api/tenant/facility-standards/assessments").status_code == 403
+        assert client.get("/api/tenant/facility-standards/notifications").status_code == 403
+        assert (
+            client.get(
+                f"/api/tenant/facility-standards/notifications/{notif_ids[store_a]}"
+            ).status_code
+            == 403
+        )
+
+        # 法人一般者は自法人全店舗を参照でき、書込は 403 となる。
+        _login(client, "corp-a", "viewer-1")
+        assert (
+            client.get(
+                "/api/tenant/facility-standards/external-summaries",
+                params={"store_id": store_a},
+            ).status_code
+            == 200
+        )
+        viewer_assessments = client.get("/api/tenant/facility-standards/assessments")
+        assert viewer_assessments.status_code == 200, viewer_assessments.text
+        assert {item["store_id"] for item in viewer_assessments.json()["items"]} == {
+            store_a,
+            store_b,
+        }
+        assert client.get("/api/tenant/facility-standards/notifications").status_code == 200
+        assert (
+            client.post(
+                "/api/tenant/facility-standards/store-admin/external-summaries",
+                json={
+                    "store_id": store_a,
+                    "target_period_start": "2025-05-01",
+                    "target_period_end": "2026-04-30",
+                    "source_note": "閲覧者拒否確認",
+                },
+                headers=_HEADERS,
+            ).status_code
+            == 403
+        )

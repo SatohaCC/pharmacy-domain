@@ -6,6 +6,7 @@ import {
   draftPharmacistNotice,
   fetchPharmacistNotice,
   fetchPharmacistNotices,
+  type PharmacistNoticesApiMode,
   type PharmacistNoticesScope,
   transitionPharmacistNotice,
 } from "./api";
@@ -56,21 +57,22 @@ export function usePharmacistNotice(
 }
 
 /** 薬剤師異動届出の下書きを作成する。 */
-export function useDraftPharmacistNotice() {
+export function useDraftPharmacistNotice(apiMode: PharmacistNoticesApiMode = "admin") {
   return useAppMutation({
-    mutationFn: draftPharmacistNotice,
+    mutationFn: (input: Parameters<typeof draftPharmacistNotice>[0]) =>
+      draftPharmacistNotice(input, apiMode),
     invalidateKeys: [pharmacistNoticeKeys.all],
   });
 }
 
 /** 届出の状態遷移を実行する。 */
-export function useTransitionPharmacistNotice() {
+export function useTransitionPharmacistNotice(apiMode: PharmacistNoticesApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: {
       noticeId: string;
       action: "submit" | "accept" | "return";
       body?: { submission_copy_refs?: string[]; return_reason?: string };
-    }) => transitionPharmacistNotice(input.noticeId, input.action, input.body),
+    }) => transitionPharmacistNotice(input.noticeId, input.action, input.body, apiMode),
     invalidateKeys: [pharmacistNoticeKeys.all],
   });
 }

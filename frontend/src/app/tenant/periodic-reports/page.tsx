@@ -14,8 +14,8 @@ export default function TenantPeriodicReportsPage() {
     <TenantRouteFrame
       title="定期行政報告管理"
       breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "定期報告" }]}
-      allowedTiers={["corporation_admin", "corporation_viewer"]}
-      deniedMessage="定期行政報告管理は法人管理者または法人一般者のみ利用できます。"
+      allowedTiers={["corporation_admin", "corporation_viewer", "store_admin"]}
+      deniedMessage="定期行政報告管理は法人管理者・法人一般者・店舗管理者のみ利用できます。"
     >
       <Suspense fallback={<Spinner size="lg" label="定期行政報告を読み込み中…" showLabel />}>
         <PeriodicReportsContainer />

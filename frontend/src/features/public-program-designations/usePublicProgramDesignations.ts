@@ -6,9 +6,14 @@ import {
   fetchPublicProgramDesignations,
   type RegisterPublicProgramDesignationInput,
   registerPublicProgramDesignation,
+  registerPublicProgramDesignationAsStoreAdmin,
   type UpdatePublicProgramDesignationInput,
   updatePublicProgramDesignation,
+  updatePublicProgramDesignationAsStoreAdmin,
 } from "./api";
+
+/** 公費指定の登録・改訂で使う API 経路。店舗管理者は店舗管理者向け経路を使う。 */
+export type PublicProgramDesignationApiMode = "admin" | "store-admin";
 
 const designationKeys = {
   all: ["public-program-designations"] as const,
@@ -32,22 +37,31 @@ export function usePublicProgramDesignations(storeId: string, asOf: string, enab
 }
 
 /** 店舗の公費指定を制度別に登録する。 */
-export function useRegisterPublicProgramDesignation() {
+export function useRegisterPublicProgramDesignation(
+  apiMode: PublicProgramDesignationApiMode = "admin",
+) {
   return useAppMutation({
     mutationFn: (input: { storeId: string; body: RegisterPublicProgramDesignationInput }) =>
-      registerPublicProgramDesignation(input.storeId, input.body),
+      apiMode === "store-admin"
+        ? registerPublicProgramDesignationAsStoreAdmin(input.storeId, input.body)
+        : registerPublicProgramDesignation(input.storeId, input.body),
     invalidateKeys: [designationKeys.all],
   });
 }
 
 /** 店舗の公費指定を改訂として追記する。 */
-export function useUpdatePublicProgramDesignation() {
+export function useUpdatePublicProgramDesignation(
+  apiMode: PublicProgramDesignationApiMode = "admin",
+) {
   return useAppMutation({
     mutationFn: (input: {
       storeId: string;
       designationId: string;
       body: UpdatePublicProgramDesignationInput;
-    }) => updatePublicProgramDesignation(input.storeId, input.designationId, input.body),
+    }) =>
+      apiMode === "store-admin"
+        ? updatePublicProgramDesignationAsStoreAdmin(input.storeId, input.designationId, input.body)
+        : updatePublicProgramDesignation(input.storeId, input.designationId, input.body),
     invalidateKeys: [designationKeys.all],
   });
 }

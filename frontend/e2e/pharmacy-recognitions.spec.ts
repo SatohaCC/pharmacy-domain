@@ -205,7 +205,8 @@ test("薬局認定を登録し更新申請を認定確認して新旧の認定�
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant/pharmacy-recognitions", { timeout: 30_000 });
 
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeId);
+    await page.getByRole("combobox", { name: "対象店舗" }).click();
+    await page.getByRole("option", { name: new RegExp(`薬局認定検証店舗-${tag}`) }).click();
     await expect(page.getByText(/認定区分: 地域連携薬局/).first()).toBeVisible({
       timeout: 15_000,
     });

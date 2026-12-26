@@ -7,6 +7,7 @@ import {
   fetchInspections,
   fetchPeriodicReport,
   fetchPeriodicReports,
+  type PeriodicReportsApiMode,
   type PeriodicReportsScope,
   recordInspection,
   transitionPeriodicReport,
@@ -44,21 +45,22 @@ export function usePeriodicReport(scope: PeriodicReportsScope, reportId: string,
 }
 
 /** 定期行政報告の下書きを作成する。 */
-export function useDraftPeriodicReport() {
+export function useDraftPeriodicReport(apiMode: PeriodicReportsApiMode = "admin") {
   return useAppMutation({
-    mutationFn: draftPeriodicReport,
+    mutationFn: (input: Parameters<typeof draftPeriodicReport>[0]) =>
+      draftPeriodicReport(input, apiMode),
     invalidateKeys: [periodicReportKeys.all],
   });
 }
 
 /** 報告の状態遷移を実行する。 */
-export function useTransitionPeriodicReport() {
+export function useTransitionPeriodicReport(apiMode: PeriodicReportsApiMode = "admin") {
   return useAppMutation({
     mutationFn: (input: {
       reportId: string;
       action: "submit" | "accept" | "return";
       body?: { submission_copy_refs?: string[]; return_reason?: string };
-    }) => transitionPeriodicReport(input.reportId, input.action, input.body),
+    }) => transitionPeriodicReport(input.reportId, input.action, input.body, apiMode),
     invalidateKeys: [periodicReportKeys.all],
   });
 }
@@ -75,9 +77,9 @@ export function useInspections(scope: PeriodicReportsScope, storeId: string, ena
 }
 
 /** 医療安全点検結果を記録する。 */
-export function useRecordInspection() {
+export function useRecordInspection(apiMode: PeriodicReportsApiMode = "admin") {
   return useAppMutation({
-    mutationFn: recordInspection,
+    mutationFn: (input: Parameters<typeof recordInspection>[0]) => recordInspection(input, apiMode),
     invalidateKeys: [periodicReportKeys.all],
   });
 }

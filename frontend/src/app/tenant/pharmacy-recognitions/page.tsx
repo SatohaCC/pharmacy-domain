@@ -15,8 +15,8 @@ export default function TenantPharmacyRecognitionsPage() {
     <TenantRouteFrame
       title="薬局認定登録"
       breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "薬局認定" }]}
-      allowedTiers={["corporation_admin", "corporation_viewer"]}
-      deniedMessage="薬局認定登録は法人管理者または法人一般者のみ利用できます。"
+      allowedTiers={["corporation_admin", "corporation_viewer", "store_admin"]}
+      deniedMessage="薬局認定登録は法人管理者・法人一般者・店舗管理者のみ利用できます。"
     >
       <Suspense fallback={<Spinner size="lg" label="薬局認定を読み込み中…" showLabel />}>
         <PharmacyRecognitionsContainer />

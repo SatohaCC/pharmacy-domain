@@ -2,11 +2,18 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useMemo, useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { TextField } from "@/shared/ui/text-field/TextField";
 import type {
   RegisterPublicProgramDesignationInput,
   UpdatePublicProgramDesignationInput,
 } from "./api";
+import { publicProgramDesignationsWorkspaceStyles as s } from "./PublicProgramDesignationsWorkspace.styles";
 import type { PublicProgramDesignation } from "./schemas";
 
 const PUBLIC_PROGRAM_KIND_LABELS: Record<string, string> = {
@@ -21,17 +28,25 @@ const PUBLIC_PROGRAM_KIND_LABELS: Record<string, string> = {
   other: "その他",
 };
 
+const KIND_OPTIONS: readonly SelectOption[] = Object.entries(PUBLIC_PROGRAM_KIND_LABELS).map(
+  ([value, label]) => ({ value, label }),
+);
+
 export interface PublicProgramDesignationsWorkspaceProps {
   storeId: string;
+  storeOptions: readonly SelectOption[];
+  isLoadingStores?: boolean;
   asOf: string;
   designations: PublicProgramDesignation[];
   actionError: string | null;
   isWorking: boolean;
   isLoadingList?: boolean;
+  readOnly?: boolean;
+  viewerNotice?: string | null;
   onStoreIdChange: (storeId: string) => void;
   onAsOfChange: (asOf: string) => void;
-  onRegister: (input: { storeId: string; body: RegisterPublicProgramDesignationInput }) => void;
-  onUpdate: (
+  onRegister?: (input: { storeId: string; body: RegisterPublicProgramDesignationInput }) => void;
+  onUpdate?: (
     input: {
       storeId: string;
       designationId: string;
@@ -40,22 +55,6 @@ export interface PublicProgramDesignationsWorkspaceProps {
     options?: { onSuccess?: () => void },
   ) => void;
 }
-
-const styles = stylex.create({
-  section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-  list: {
-    listStyle: "none",
-    padding: 0,
-    margin: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
-  badge: { fontWeight: "bold" },
-});
 
 /** 指定を制度種別ごとにまとめる。同一店舗に複数制度を登録できることを示す。 */
 export function groupDesignationsByKind(
@@ -74,14 +73,18 @@ export function groupDesignationsByKind(
   }));
 }
 
-/** 公費負担医療・労災・介護指定の登録・更新・基準日照会画面。 */
+/** 公費負担医療・労災・介護指定の登録・更新・基準日照会画面。readOnly 時は登録・改訂操作を表示しない。 */
 export function PublicProgramDesignationsWorkspace({
   storeId,
+  storeOptions,
+  isLoadingStores = false,
   asOf,
   designations,
   actionError,
   isWorking,
   isLoadingList = false,
+  readOnly = false,
+  viewerNotice = null,
   onStoreIdChange,
   onAsOfChange,
   onRegister,
@@ -95,6 +98,7 @@ export function PublicProgramDesignationsWorkspace({
   const [confirmed, setConfirmed] = useState(true);
   const [evidence, setEvidence] = useState("");
   const [editingTarget, setEditingTarget] = useState<PublicProgramDesignation | null>(null);
+  const [storeError, setStoreError] = useState<string | null>(null);
 
   const groups = useMemo(() => groupDesignationsByKind(designations), [designations]);
 
@@ -136,183 +140,202 @@ export function PublicProgramDesignationsWorkspace({
   };
 
   return (
-    <div>
-      <section {...stylex.props(styles.section)} aria-label="対象店舗と基準日">
-        <h2>対象店舗と基準日</h2>
-        <label {...stylex.props(styles.field)}>
-          店舗ID
-          <input
-            aria-label="店舗ID"
-            value={storeId}
-            disabled={editingTarget !== null}
-            onChange={(event) => onStoreIdChange(event.target.value)}
-            placeholder="store-1"
+    <div {...stylex.props(s.root)}>
+      {viewerNotice ? (
+        <Alert tone="info" title="閲覧専用モード">
+          {viewerNotice}
+        </Alert>
+      ) : null}
+
+      {actionError ? <Alert tone="error">{actionError}</Alert> : null}
+
+      <section {...stylex.props(s.section)} aria-label="対象店舗と基準日">
+        <h2 {...stylex.props(s.sectionTitle)}>対象店舗と基準日</h2>
+        <div {...stylex.props(s.fieldGrid)}>
+          <Select
+            label="対象店舗"
+            placeholder="店舗を選択してください"
+            items={storeOptions}
+            value={storeId || null}
+            disabled={editingTarget !== null || isLoadingStores}
+            errorMessage={storeError ?? undefined}
+            description={isLoadingStores ? "店舗一覧を読み込み中…" : undefined}
+            onValueChange={(value) => {
+              setStoreError(null);
+              onStoreIdChange(value ?? "");
+            }}
+            style={s.fieldMedium}
           />
-        </label>
-        <label {...stylex.props(styles.field)}>
-          基準日
-          <input
-            aria-label="基準日"
+          <TextField
+            label="基準日"
             type="date"
             value={asOf}
             disabled={editingTarget !== null}
-            onChange={(event) => onAsOfChange(event.target.value)}
+            onValueChange={onAsOfChange}
+            style={s.fieldCompact}
           />
-        </label>
+        </div>
       </section>
 
-      <section {...stylex.props(styles.section)} aria-label="公費指定の登録">
-        <h2>公費負担医療・労災・介護指定の登録</h2>
-        <form
-          aria-label="公費指定の登録フォーム"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (editingTarget) {
-              onUpdate(
-                {
-                  storeId: storeId.trim(),
-                  designationId: editingTarget.id,
-                  body: currentValues(),
-                },
-                {
-                  onSuccess: () => {
-                    cancelEditing();
+      <section
+        {...stylex.props(s.section)}
+        aria-label={readOnly ? "公費指定の一覧" : "公費指定の登録"}
+      >
+        <h2 {...stylex.props(s.sectionTitle)}>
+          {readOnly ? "公費負担医療・労災・介護指定の一覧" : "公費負担医療・労災・介護指定の登録"}
+        </h2>
+        {!readOnly ? (
+          <form
+            {...stylex.props(s.form)}
+            aria-label="公費指定の登録フォーム"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const targetStoreId = storeId.trim();
+              if (targetStoreId.length === 0) {
+                setStoreError("対象店舗を選択してください。");
+                return;
+              }
+              setStoreError(null);
+              if (editingTarget) {
+                onUpdate?.(
+                  {
+                    storeId: targetStoreId,
+                    designationId: editingTarget.id,
+                    body: currentValues(),
                   },
-                },
-              );
-              return;
-            }
-            onRegister({
-              storeId: storeId.trim(),
-              body: { kind, ...currentValues() },
-            });
-          }}
-        >
-          {editingTarget ? (
-            <p role="status">
-              改訂中: {PUBLIC_PROGRAM_KIND_LABELS[editingTarget.kind] ?? editingTarget.kind}（
-              {editingTarget.number}）
-            </p>
-          ) : null}
-          <label {...stylex.props(styles.field)}>
-            制度種別
-            <select
-              aria-label="制度種別"
+                  {
+                    onSuccess: () => {
+                      cancelEditing();
+                    },
+                  },
+                );
+                return;
+              }
+              onRegister?.({
+                storeId: targetStoreId,
+                body: { kind, ...currentValues() },
+              });
+            }}
+          >
+            {editingTarget ? (
+              <p role="status" {...stylex.props(s.metaText)}>
+                改訂中: {PUBLIC_PROGRAM_KIND_LABELS[editingTarget.kind] ?? editingTarget.kind}（
+                {editingTarget.number}）
+              </p>
+            ) : null}
+            <Select
+              label="制度種別"
+              items={KIND_OPTIONS}
               value={kind}
               disabled={editingTarget !== null || isWorking}
-              onChange={(event) => setKind(event.target.value)}
-            >
-              {Object.entries(PUBLIC_PROGRAM_KIND_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label {...stylex.props(styles.field)}>
-            指定番号
-            <input
-              aria-label="指定番号"
-              value={number}
-              disabled={isWorking}
-              onChange={(event) => setNumber(event.target.value)}
-              required
+              onValueChange={(value) => {
+                if (value) setKind(value);
+              }}
+              style={s.fieldMedium}
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠機関
-            <input
-              aria-label="根拠機関"
-              value={authority}
-              disabled={isWorking}
-              onChange={(event) => setAuthority(event.target.value)}
-              required
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            適用開始日
-            <input
-              aria-label="適用開始日"
-              type="date"
-              value={validFrom}
-              disabled={isWorking}
-              onChange={(event) => setValidFrom(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            適用終了日（この日を含まない）
-            <input
-              aria-label="適用終了日"
-              type="date"
-              value={validTo}
-              disabled={isWorking}
-              onChange={(event) => setValidTo(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠確認済み
-            <input
-              aria-label="根拠確認済み"
-              type="checkbox"
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="指定番号"
+                value={number}
+                disabled={isWorking}
+                onValueChange={setNumber}
+                required
+                style={s.fieldMedium}
+              />
+              <TextField
+                label="根拠機関"
+                value={authority}
+                disabled={isWorking}
+                onValueChange={setAuthority}
+                required
+                style={s.fieldMedium}
+              />
+            </div>
+            <div {...stylex.props(s.fieldGrid)}>
+              <TextField
+                label="適用開始日"
+                type="date"
+                value={validFrom}
+                disabled={isWorking}
+                onValueChange={setValidFrom}
+                style={s.fieldCompact}
+              />
+              <TextField
+                label="適用終了日"
+                description="この日を含まない"
+                type="date"
+                value={validTo}
+                disabled={isWorking}
+                onValueChange={setValidTo}
+                style={s.fieldCompact}
+              />
+            </div>
+            <Checkbox
+              label="根拠確認済み"
               checked={confirmed}
               disabled={isWorking}
-              onChange={(event) => setConfirmed(event.target.checked)}
+              onCheckedChange={(checked) => setConfirmed(checked === true)}
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠メモ
-            <input
-              aria-label="根拠メモ"
+            <TextField
+              label="根拠メモ"
               value={evidence}
               disabled={isWorking}
-              onChange={(event) => setEvidence(event.target.value)}
+              onValueChange={setEvidence}
+              style={s.fieldWide}
             />
-          </label>
-          {actionError ? (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {actionError}
-            </p>
-          ) : null}
-          <button type="submit" disabled={isWorking}>
-            {editingTarget ? "公費指定の改訂を確定する" : "公費指定を登録する"}
-          </button>
-          {editingTarget ? (
-            <>
-              {" "}
-              <button type="button" disabled={isWorking} onClick={cancelEditing}>
-                改訂をキャンセル
-              </button>
-            </>
-          ) : null}
-        </form>
+            <div {...stylex.props(s.actions)}>
+              <Button type="submit" disabled={isWorking}>
+                {editingTarget ? "公費指定の改訂を確定する" : "公費指定を登録する"}
+              </Button>
+              {editingTarget ? (
+                <Button variant="outlined" disabled={isWorking} onClick={cancelEditing}>
+                  改訂をキャンセル
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        ) : null}
 
-        {isLoadingList ? <Spinner size="sm" label="公費指定を読み込み中…" showLabel /> : null}
-
-        {groups.map((group) => (
-          <div key={group.key}>
-            <h3>{group.heading}</h3>
-            <ul {...stylex.props(styles.list)} aria-label="公費指定の履歴">
-              {group.designations.map((designation) => (
-                <li key={designation.id} {...stylex.props(styles.card)}>
-                  <span {...stylex.props(styles.badge)}>
-                    指定番号: {designation.number} 根拠機関: {designation.authority}
-                  </span>{" "}
-                  適用期間: {designation.valid_from} 〜 {designation.valid_to ?? "終了日なし"}{" "}
-                  確認状態: {designation.confirmed ? "確認済み" : "未確認"}
-                  <div>
-                    <button
-                      type="button"
-                      disabled={isWorking}
-                      onClick={() => startEditing(designation)}
-                    >
-                      この指定を改訂する
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        {isLoadingList ? (
+          <Spinner size="sm" label="公費指定を読み込み中…" showLabel />
+        ) : storeId.trim().length === 0 ? (
+          <p {...stylex.props(s.emptyText)}>対象店舗を選択すると公費指定の履歴が表示されます。</p>
+        ) : (
+          groups.map((group) => (
+            <div key={group.key} {...stylex.props(s.group)}>
+              <h3 {...stylex.props(s.subTitle)}>{group.heading}</h3>
+              <ul {...stylex.props(s.list)} aria-label="公費指定の履歴">
+                {group.designations.map((designation) => (
+                  <li key={designation.id} {...stylex.props(s.card)}>
+                    <div {...stylex.props(s.cardHeader)}>
+                      <span>
+                        指定番号: {designation.number} 根拠機関: {designation.authority}
+                      </span>
+                      <Badge tone={designation.confirmed ? "success" : "neutral"}>
+                        確認状態: {designation.confirmed ? "確認済み" : "未確認"}
+                      </Badge>
+                    </div>
+                    <p {...stylex.props(s.metaText)}>
+                      適用期間: {designation.valid_from} 〜 {designation.valid_to ?? "終了日なし"}
+                    </p>
+                    {!readOnly ? (
+                      <div {...stylex.props(s.actions)}>
+                        <Button
+                          size="sm"
+                          variant="outlined"
+                          disabled={isWorking}
+                          onClick={() => startEditing(designation)}
+                        >
+                          この指定を改訂する
+                        </Button>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
       </section>
     </div>
   );
