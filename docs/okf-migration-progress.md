@@ -12,18 +12,13 @@
 
 | 領域 | 状態 | 移行済み / 対象 |
 | --- | --- | ---: |
-| 02-reference | 移行途中 | 0 / 2 |
+| 02-reference | 移行済み | 2 / 2 |
 | 03-patient-coverage | 移行途中 | 0 / 2 |
 | 04-prescription-dispensing | 移行途中 | 0 / 4 |
 | 05-pharmaceutical-care | 移行途中 | 0 / 5 |
 | 06-home-care | 移行途中 | 0 / 1 |
 | 07-reimbursement-billing | 移行途中 | 0 / 3 |
 | 08-inventory-retail | 移行途中 | 0 / 2 |
-
-### 02-reference の未完了文書
-
-- `docs/pharmacy/02-reference/external-parties.md`: frontmatter がありません
-- `docs/pharmacy/02-reference/medicine-catalog.md`: frontmatter がありません
 
 ### 03-patient-coverage の未完了文書
 
@@ -60,4 +55,4 @@
 - `docs/pharmacy/08-inventory-retail/inventory.md`: frontmatter がありません
 - `docs/pharmacy/08-inventory-retail/retail.md`: frontmatter がありません
 
-合計: 0 / 19 文書が移行済みです。
+合計: 2 / 19 文書が移行済みです。

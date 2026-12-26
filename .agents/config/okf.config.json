@@ -76,6 +76,8 @@
     "docs/pharmacy/01-organization/use-cases/03-staff/update-and-end-store-assignment.md",
     "docs/pharmacy/01-organization/use-cases/03-staff/update-staff-profile.md",
     "docs/pharmacy/02-reference/glossary.md",
+    "docs/pharmacy/02-reference/external-parties.md",
+    "docs/pharmacy/02-reference/medicine-catalog.md",
     "docs/pharmacy/03-patient-coverage/glossary.md",
     "docs/pharmacy/04-prescription-dispensing/glossary.md",
     "docs/pharmacy/05-pharmaceutical-care/glossary.md",
@@ -102,7 +104,6 @@
     "docs/pharmacy/01-organization/doc-impl-gap-review.md"
   ],
   "nonMigratedDirs": [
-    "02-reference",
     "03-patient-coverage",
     "04-prescription-dispensing",
     "05-pharmaceutical-care",
@@ -111,9 +112,10 @@
     "08-inventory-retail"
   ],
   "allowedContextDependencies": {
-    "01-organization": []
+    "01-organization": [],
+    "02-reference": []
   },
-  "directionScopePrefix": "docs/pharmacy/01-organization/",
+  "directionScopePrefix": "docs/pharmacy/",
   "dirTitles": {
     "docs/pharmacy": "薬局ドメイン",
     "docs/pharmacy/01-organization": "組織・基盤",

@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 医薬品情報マスタ
+description: 医薬品および特定保険医療材料のマスタ情報と有効期間の管理方法を定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 医薬品・チェック基盤の用語集
+---
+
 # 医薬品情報マスタ (`medicine_catalog`)
 
 ## 責務と基本方針

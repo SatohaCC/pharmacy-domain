@@ -1,3 +1,13 @@
+---
+type: DomainModel
+title: 医療機関・外部関係者マスタ
+description: 処方箋の発行元や連携先となる外部機関・外部専門職の参照マスタを定義する。
+status: stable
+sources:
+  - resource: glossary.md
+    title: 医薬品・チェック基盤の用語集
+---
+
 # 医療機関・外部関係者マスタ (`external_parties`)
 
 ## 責務と基本方針
