@@ -118,6 +118,10 @@ test("法定保存データ出力を承認・出力・引渡し・受領・復�
     await page.getByLabel(`${exportId}の冪等キー`).fill(`retention-key-${tag}`);
     await page.getByLabel(`${exportId}の出力件数`).fill("medication_history:12, prescription:7");
     await page.getByRole("button", { name: "出力する" }).click();
+    await page
+      .getByRole("dialog", { name: "法定保存データを出力" })
+      .getByRole("button", { name: "確認して進む" })
+      .click();
     await expect(page.getByText("状態: exported").first()).toBeVisible({ timeout: 15_000 });
     await expect(
       page.getByText("出力件数: medication_history=12, prescription=7").first(),

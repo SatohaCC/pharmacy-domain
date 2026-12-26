@@ -2,15 +2,27 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { RequestErrorAlert } from "@/features/form-error/RequestErrorAlert";
+import {
+  ActionConfirmation,
+  type PendingAction,
+} from "@/shared/components/action-confirmation/ActionConfirmation";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { tokens } from "../../shared/styles/tokens.stylex";
 import type { InitiateSuccessionInput } from "./api";
 import type { SuccessionItem } from "./schemas";
 
 export interface DataSuccessionWorkspaceProps {
+  storeOptions?: readonly SelectOption[];
   successions: SuccessionItem[];
   isLoading: boolean;
-  operationError: string | null;
+  operationError: Error | string | null;
   retroactiveAllowed: boolean | null;
-  retroactiveError: string | null;
+  retroactiveError: Error | string | null;
   retroactiveSuccession: SuccessionItem | null;
   onInitiate: (input: InitiateSuccessionInput) => void;
   onApprove: (successionId: string) => void;
@@ -22,7 +34,7 @@ export interface DataSuccessionWorkspaceProps {
 
 const styles = stylex.create({
   section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
+  form: { display: "grid", gap: 12, maxWidth: 480 },
   list: {
     listStyle: "none",
     padding: 0,
@@ -31,12 +43,19 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: 8,
   },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
+  card: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    backgroundColor: tokens.surfaceContainerLow,
+    padding: 12,
+    borderRadius: 8,
+  },
 });
 
 /** データ承継の下書き・承認・実行・照合の作業画面。 */
 export function DataSuccessionWorkspace({
+  storeOptions,
   successions,
   isLoading,
   operationError,
@@ -57,6 +76,9 @@ export function DataSuccessionWorkspace({
   const [continuity, setContinuity] =
     useState<InitiateSuccessionInput["store_id_continuity"]>("continue_existing");
   const [storeIds, setStoreIds] = useState("");
+  const [selectedStores, setSelectedStores] = useState<string[]>([]);
+  const [includeUnlistedStores, setIncludeUnlistedStores] = useState(false);
+  const canEnterStoreIds = !storeOptions || includeUnlistedStores;
   const [consentPolicy, setConsentPolicy] =
     useState<InitiateSuccessionInput["consent_policy"]>("patient_consent");
   const [evidence, setEvidence] = useState("");
@@ -67,11 +89,15 @@ export function DataSuccessionWorkspace({
   const [retroactiveId, setRetroactiveId] = useState("");
   const [retroactiveDate, setRetroactiveDate] = useState("2026-03-31");
 
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+
   return (
     <div>
+      <ActionConfirmation action={pendingAction} onClose={() => setPendingAction(null)} />
       <section {...stylex.props(styles.section)} aria-label="データ承継の下書き">
         <h2>データ承継の下書き</h2>
         <form
+          {...stylex.props(styles.form)}
           aria-label="データ承継の下書き"
           onSubmit={(event) => {
             event.preventDefault();
@@ -81,104 +107,122 @@ export function DataSuccessionWorkspace({
               target_corporation_id: targetCorporationId.trim(),
               migration_date: migrationDate,
               store_id_continuity: continuity,
-              store_ids: storeIds
-                .split(",")
-                .map((value) => value.trim())
-                .filter((value) => value.length > 0),
+              store_ids: Array.from(
+                new Set([
+                  ...selectedStores,
+                  ...(canEnterStoreIds
+                    ? storeIds
+                        .split(",")
+                        .map((id) => id.trim())
+                        .filter(Boolean)
+                    : []),
+                ]),
+              ),
               record_types: ["dispensing", "billing"],
               consent_policy: consentPolicy,
               evidence: evidence.trim() || undefined,
             });
           }}
         >
-          <label {...stylex.props(styles.field)}>
-            承継種別
-            <select
-              aria-label="承継種別"
-              value={kind}
-              onChange={(e) => setKind(e.target.value as InitiateSuccessionInput["kind"])}
-            >
-              <option value="business_transfer">事業譲渡</option>
-              <option value="absorption_merger">吸収合併</option>
-              <option value="incorporation">法人成り</option>
-            </select>
-          </label>
-          <label {...stylex.props(styles.field)}>
-            承継元法人ID
-            <input
-              aria-label="承継元法人ID"
-              value={sourceCorporationId}
-              onChange={(event) => setSourceCorporationId(event.target.value)}
+          <Select
+            label="承継種別"
+            value={kind}
+            items={[
+              { value: "business_transfer", label: "事業譲渡" },
+              { value: "absorption_merger", label: "吸収合併" },
+              { value: "incorporation", label: "法人成り" },
+            ]}
+            onValueChange={(value) => {
+              if (value) setKind(value as InitiateSuccessionInput["kind"]);
+            }}
+          />
+          <TextField
+            label="承継元法人ID"
+            value={sourceCorporationId}
+            onValueChange={(value) => setSourceCorporationId(value)}
+          />
+          <TextField
+            label="承継先法人ID"
+            value={targetCorporationId}
+            onValueChange={(value) => setTargetCorporationId(value)}
+          />
+          <TextField
+            label="システム移行日"
+            type="date"
+            value={migrationDate}
+            onValueChange={(value) => setMigrationDate(value)}
+          />
+          <Select
+            label="店舗ID継続判断"
+            value={continuity}
+            items={[
+              { value: "continue_existing", label: "継続する" },
+              { value: "issue_new", label: "新規に発行する" },
+            ]}
+            onValueChange={(value) => {
+              if (value) setContinuity(value as InitiateSuccessionInput["store_id_continuity"]);
+            }}
+          />
+          {storeOptions && (
+            <fieldset>
+              <legend>対象店舗</legend>
+              {storeOptions.length === 0 && <p>選択できる店舗がありません。</p>}
+              {[
+                ...storeOptions,
+                ...selectedStores
+                  .filter((id) => !storeOptions.some((store) => store.value === id))
+                  .map((id) => ({ value: id, label: id })),
+              ].map((store) => (
+                <Checkbox
+                  key={store.value}
+                  label={store.label}
+                  checked={selectedStores.includes(store.value)}
+                  onCheckedChange={(checked) => {
+                    setSelectedStores((previous) =>
+                      checked === true
+                        ? [...previous, store.value]
+                        : previous.filter((id) => id !== store.value),
+                    );
+                  }}
+                />
+              ))}
+            </fieldset>
+          )}
+          {storeOptions && (
+            <Checkbox
+              label="一覧にない承継元店舗を追加する"
+              checked={includeUnlistedStores}
+              onCheckedChange={(checked) => setIncludeUnlistedStores(checked === true)}
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            承継先法人ID
-            <input
-              aria-label="承継先法人ID"
-              value={targetCorporationId}
-              onChange={(event) => setTargetCorporationId(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            システム移行日
-            <input
-              aria-label="システム移行日"
-              type="date"
-              value={migrationDate}
-              onChange={(event) => setMigrationDate(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            店舗ID継続判断
-            <select
-              aria-label="店舗ID継続判断"
-              value={continuity}
-              onChange={(e) =>
-                setContinuity(e.target.value as InitiateSuccessionInput["store_id_continuity"])
-              }
-            >
-              <option value="continue_existing">継続する</option>
-              <option value="issue_new">新規に発行する</option>
-            </select>
-          </label>
-          <label {...stylex.props(styles.field)}>
-            対象店舗ID（カンマ区切り）
-            <input
-              aria-label="対象店舗ID"
+          )}
+          {canEnterStoreIds && (
+            <TextField
+              label="対象店舗ID"
               value={storeIds}
-              onChange={(event) => setStoreIds(event.target.value)}
+              onValueChange={(value) => setStoreIds(value)}
               placeholder="store-1, store-2"
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            同意・共同利用方針
-            <select
-              aria-label="同意・共同利用方針"
-              value={consentPolicy}
-              onChange={(e) =>
-                setConsentPolicy(e.target.value as InitiateSuccessionInput["consent_policy"])
-              }
-            >
-              <option value="patient_consent">患者同意</option>
-              <option value="joint_use">共同利用</option>
-            </select>
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠
-            <input
-              aria-label="根拠"
-              value={evidence}
-              onChange={(event) => setEvidence(event.target.value)}
-            />
-          </label>
-          {operationError ? (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {operationError}
-            </p>
-          ) : null}
-          <button type="submit" disabled={isWorking}>
+          )}
+          <Select
+            label="同意・共同利用方針"
+            value={consentPolicy}
+            items={[
+              { value: "patient_consent", label: "患者同意" },
+              { value: "joint_use", label: "共同利用" },
+            ]}
+            onValueChange={(value) => {
+              if (value) setConsentPolicy(value as InitiateSuccessionInput["consent_policy"]);
+            }}
+          />
+          <TextField label="根拠" value={evidence} onValueChange={(value) => setEvidence(value)} />
+          <RequestErrorAlert
+            error={operationError}
+            title="承継を更新できませんでした"
+            backHref={storeOptions ? "/tenant" : "/vendor/corporations"}
+          />
+          <Button type="submit" disabled={isWorking}>
             下書きを作成する
-          </button>
+          </Button>
         </form>
       </section>
 
@@ -195,80 +239,125 @@ export function DataSuccessionWorkspace({
                 承継元: {item.source_corporation_id} → 承継先: {item.target_corporation_id}
               </p>
               <p>移行日: {item.migration_date}</p>
-              <p>状態: {item.status}</p>
+              <Badge>状態: {item.status}</Badge>
               <p>未コピー店舗: {(item.pending_store_ids ?? []).join(", ") || "なし"}</p>
               {item.status === "draft" ? (
-                <button type="button" disabled={isWorking} onClick={() => onApprove(item.id)}>
+                <Button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() =>
+                    setPendingAction({
+                      title: "承継を承認",
+                      description: `承継ID ${item.id} の承継を承認します。`,
+                      run: () => onApprove(item.id),
+                    })
+                  }
+                >
                   承認する
-                </button>
+                </Button>
               ) : null}
               {item.status === "approved" ? (
                 <form
+                  {...stylex.props(styles.form)}
                   aria-label={`${item.id}の実行`}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    onExecute(item.id, executeKeys[item.id]?.trim() || `succession-${item.id}`);
+                    setPendingAction({
+                      title: "承継を実行",
+                      description: `承継ID ${item.id} の承継を実行します。`,
+                      run: () =>
+                        onExecute(item.id, executeKeys[item.id]?.trim() || `succession-${item.id}`),
+                    });
                   }}
                 >
-                  <label>
-                    冪等キー
-                    <input
-                      aria-label={`${item.id}の冪等キー`}
-                      value={executeKeys[item.id] ?? ""}
-                      onChange={(event) =>
-                        setExecuteKeys((prev) => ({ ...prev, [item.id]: event.target.value }))
-                      }
-                    />
-                  </label>
-                  <button type="submit" disabled={isWorking}>
+                  <TextField
+                    label={`${item.id}の冪等キー`}
+                    value={executeKeys[item.id] ?? ""}
+                    onValueChange={(value) =>
+                      setExecuteKeys((prev) => ({ ...prev, [item.id]: value }))
+                    }
+                  />
+                  <Button type="submit" disabled={isWorking}>
                     実行する
-                  </button>
+                  </Button>
                 </form>
               ) : null}
               {item.status === "executed" ? (
                 <form
+                  {...stylex.props(styles.form)}
                   aria-label={`${item.id}のコピー記録`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     const entry = copyInputs[item.id] ?? { source: "", target: "" };
-                    onRecordCopy(item.id, entry.source.trim(), entry.target.trim());
+                    const target =
+                      storeOptions && item.store_id_continuity === "continue_existing"
+                        ? entry.source
+                        : entry.target;
+                    if (
+                      storeOptions &&
+                      (!item.pending_store_ids?.includes(entry.source) || !target.trim())
+                    ) {
+                      return;
+                    }
+                    setPendingAction({
+                      title: "店舗コピーを記録",
+                      description: `承継ID ${item.id} の店舗コピー（${entry.source.trim()} → ${target.trim()}）を記録します。`,
+                      run: () => onRecordCopy(item.id, entry.source.trim(), target.trim()),
+                    });
                   }}
                 >
-                  <label>
-                    コピー元店舗ID
-                    <input
-                      aria-label={`${item.id}のコピー元店舗ID`}
+                  {storeOptions ? (
+                    <Select
+                      label="コピー元店舗"
+                      items={(item.pending_store_ids ?? []).map((value) => ({
+                        value,
+                        label: storeOptions.find((store) => store.value === value)?.label ?? value,
+                      }))}
+                      value={copyInputs[item.id]?.source || null}
+                      onValueChange={(value) =>
+                        setCopyInputs((previous) => ({
+                          ...previous,
+                          [item.id]: {
+                            source: value ?? "",
+                            target: previous[item.id]?.target ?? "",
+                          },
+                        }))
+                      }
+                      required
+                    />
+                  ) : (
+                    <TextField
+                      label={`${item.id}のコピー元店舗ID`}
                       value={copyInputs[item.id]?.source ?? ""}
-                      onChange={(event) =>
+                      onValueChange={(value) =>
                         setCopyInputs((prev) => ({
                           ...prev,
                           [item.id]: {
-                            source: event.target.value,
+                            source: value,
                             target: prev[item.id]?.target ?? "",
                           },
                         }))
                       }
                     />
-                  </label>
-                  <label>
-                    コピー先店舗ID
-                    <input
-                      aria-label={`${item.id}のコピー先店舗ID`}
+                  )}
+                  {(!storeOptions || item.store_id_continuity === "issue_new") && (
+                    <TextField
+                      label={`${item.id}のコピー先店舗ID`}
                       value={copyInputs[item.id]?.target ?? ""}
-                      onChange={(event) =>
+                      onValueChange={(value) =>
                         setCopyInputs((prev) => ({
                           ...prev,
                           [item.id]: {
                             source: prev[item.id]?.source ?? "",
-                            target: event.target.value,
+                            target: value,
                           },
                         }))
                       }
                     />
-                  </label>
-                  <button type="submit" disabled={isWorking}>
+                  )}
+                  <Button type="submit" disabled={isWorking}>
                     コピーを記録する
-                  </button>
+                  </Button>
                 </form>
               ) : null}
             </li>
@@ -279,36 +368,31 @@ export function DataSuccessionWorkspace({
       <section {...stylex.props(styles.section)} aria-label="遡及修正の可否照会">
         <h2>遡及修正の可否照会</h2>
         <form
+          {...stylex.props(styles.form)}
           aria-label="遡及修正の可否照会"
           onSubmit={(event) => {
             event.preventDefault();
             onCheckRetroactive(retroactiveId.trim(), retroactiveDate, true);
           }}
         >
-          <label {...stylex.props(styles.field)}>
-            承継ID
-            <input
-              aria-label="照会対象の承継ID"
-              value={retroactiveId}
-              onChange={(event) => setRetroactiveId(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            記録日
-            <input
-              aria-label="記録日"
-              type="date"
-              value={retroactiveDate}
-              onChange={(event) => setRetroactiveDate(event.target.value)}
-            />
-          </label>
-          <button type="submit">遡及可否を照会する</button>
+          <TextField
+            label="照会対象の承継ID"
+            value={retroactiveId}
+            onValueChange={(value) => setRetroactiveId(value)}
+          />
+          <TextField
+            label="記録日"
+            type="date"
+            value={retroactiveDate}
+            onValueChange={(value) => setRetroactiveDate(value)}
+          />
+          <Button type="submit">遡及可否を照会する</Button>
         </form>
-        {retroactiveError ? (
-          <p role="alert" {...stylex.props(styles.error)}>
-            {retroactiveError}
-          </p>
-        ) : null}
+        <RequestErrorAlert
+          error={retroactiveError}
+          title="遡及可否を照会できませんでした"
+          backHref={storeOptions ? "/tenant" : "/vendor/corporations"}
+        />
         {retroactiveAllowed === true ? <p>遡及修正できます。</p> : null}
         {retroactiveSuccession ? (
           <div>

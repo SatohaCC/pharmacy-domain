@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { CreateRetentionExportInput } from "./api";
@@ -68,6 +68,16 @@ describe("RetentionExportWorkspace", () => {
     const [approveButton] = screen.getAllByRole("button", { name: "承認する" });
     if (!approveButton) throw new Error("承認するボタンがありません");
     await user.click(approveButton);
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    const onApproveDialog = await screen.findByRole("dialog", { name: "出力を承認" });
+    await user.click(within(onApproveDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    await user.click(approveButton);
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "出力を承認" })).getByRole("button", {
+        name: "確認して進む",
+      }),
+    );
     expect(handlers.onApprove).toHaveBeenCalledWith("retention-preparing");
 
     await user.type(screen.getByLabelText("retention-1の冪等キー"), "retention-key-1");
@@ -76,12 +86,34 @@ describe("RetentionExportWorkspace", () => {
       "medication_history:12, prescription:7",
     );
     await user.click(screen.getByRole("button", { name: "出力する" }));
+    expect(handlers.onExport).not.toHaveBeenCalled();
+    const onExportDialog = await screen.findByRole("dialog", { name: "法定保存データを出力" });
+    await user.click(within(onExportDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onExport).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "出力する" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "法定保存データを出力" })).getByRole(
+        "button",
+        { name: "確認して進む" },
+      ),
+    );
     expect(handlers.onExport).toHaveBeenCalledWith("retention-1", "retention-key-1", [
       ["medication_history", 12],
       ["prescription", 7],
     ]);
 
     await user.click(screen.getByRole("button", { name: "引き渡す" }));
+    expect(handlers.onHandOver).not.toHaveBeenCalled();
+    const onHandOverDialog = await screen.findByRole("dialog", { name: "出力データを引き渡す" });
+    await user.click(within(onHandOverDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onHandOver).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "引き渡す" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "出力データを引き渡す" })).getByRole(
+        "button",
+        { name: "確認して進む" },
+      ),
+    );
     expect(handlers.onHandOver).toHaveBeenCalledWith("retention-exported");
   });
 
@@ -126,6 +158,26 @@ describe("RetentionExportWorkspace", () => {
     );
   });
 
+  it("テナントでは表示中の店舗を選んで出力対象にできる", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      exports: [],
+      storeOptions: [
+        { value: "store-1", label: "さくら本店" },
+        { value: "store-2", label: "さくら支店" },
+      ],
+    });
+    await user.type(screen.getByLabelText("出力対象法人ID"), "corp-1");
+    await user.click(screen.getByRole("checkbox", { name: "さくら支店" }));
+    await user.type(screen.getByLabelText("保管担当者名"), "保管担当者");
+    await user.click(screen.getByLabelText("保管契約を確認済み"));
+    await user.click(screen.getByRole("button", { name: "作成する" }));
+
+    expect(handlers.onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ corporation_id: "corp-1", store_ids: ["store-2"] }),
+    );
+  });
+
   it("受領と復元確認の操作を呼び出す", async () => {
     const user = userEvent.setup();
     const handlers = renderWorkspace({
@@ -136,9 +188,32 @@ describe("RetentionExportWorkspace", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "受領する" }));
+    expect(handlers.onReceive).not.toHaveBeenCalled();
+    const onReceiveDialog = await screen.findByRole("dialog", { name: "出力データを受領" });
+    await user.click(within(onReceiveDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onReceive).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "受領する" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "出力データを受領" })).getByRole("button", {
+        name: "確認して進む",
+      }),
+    );
     expect(handlers.onReceive).toHaveBeenCalledWith("retention-handed-over");
 
     await user.click(screen.getByRole("button", { name: "復元確認する" }));
+    expect(handlers.onConfirmRestore).not.toHaveBeenCalled();
+    const onConfirmRestoreDialog = await screen.findByRole("dialog", {
+      name: "出力データの復元を確認",
+    });
+    await user.click(within(onConfirmRestoreDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onConfirmRestore).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "復元確認する" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "出力データの復元を確認" })).getByRole(
+        "button",
+        { name: "確認して進む" },
+      ),
+    );
     expect(handlers.onConfirmRestore).toHaveBeenCalledWith("retention-received");
   });
 });

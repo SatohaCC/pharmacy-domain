@@ -53,6 +53,10 @@ test("同一グループ判定を確定し、履歴と4点セットを確認す�
     await page.getByRole("textbox", { name: "対象法人ID" }).fill(`${parentId}, ${childId}`);
     await page.getByRole("textbox", { name: "根拠" }).fill("関係図を確認");
     await page.getByRole("button", { name: "確定する" }).click();
+    await page
+      .getByRole("dialog", { name: "同一グループ判定を確定" })
+      .getByRole("button", { name: "確認して進む" })
+      .click();
     const members = [parentId, childId].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(", ");
     await expect(page.getByText(`結果メンバー: ${members}`).first()).toBeVisible({
       timeout: 15_000,
@@ -62,6 +66,10 @@ test("同一グループ判定を確定し、履歴と4点セットを確認す�
   await test.step("訂正後に再評価を別履歴として残す", async () => {
     await page.getByRole("textbox", { name: "根拠" }).fill("関係図を再確認");
     await page.getByRole("button", { name: "確定する" }).click();
+    await page
+      .getByRole("dialog", { name: "同一グループ判定を確定" })
+      .getByRole("button", { name: "確認して進む" })
+      .click();
     await expect(page.getByText("制度版: 2026-04").nth(1)).toBeVisible({
       timeout: 15_000,
     });

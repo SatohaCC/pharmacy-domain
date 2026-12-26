@@ -34,7 +34,28 @@ describe("GroupAssessmentContainer（一覧エラー表示）", () => {
       if (url.endsWith("/api/auth/me")) {
         return Response.json(tenantAuthUser);
       }
-      return Response.json({ error: { code: "FORBIDDEN", message: "権限不足" } }, { status: 403 });
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "corporation_admin",
+          is_corporation_admin: true,
+          is_corporation_viewer: false,
+          stores: [],
+          recommended_route: "/tenant",
+          empty_state_kind: "corporation_admin_empty",
+        });
+      }
+      return Response.json(
+        {
+          code: "REQUEST_DENIED",
+          title: "手続きが拒否されました",
+          reassurance: "データは変更されていません。",
+          reason: "指定した条件では操作できません。",
+          how_to_fix: "法人と対象店舗を確認してください。",
+          way_out: "必要に応じて法人管理者に確認してください。",
+          actions: [{ action_type: "go_back", label: "ホームへ戻る" }],
+        },
+        { status: 403 },
+      );
     });
 
     render(
@@ -43,6 +64,10 @@ describe("GroupAssessmentContainer（一覧エラー表示）", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 403");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("手続きが拒否されました");
+    expect(alert).toHaveTextContent("指定した条件では操作できません。");
+    expect(alert).toHaveTextContent("法人と対象店舗を確認してください。");
+    expect(screen.getByRole("button", { name: "ホームへ戻る" })).toBeVisible();
   });
 });

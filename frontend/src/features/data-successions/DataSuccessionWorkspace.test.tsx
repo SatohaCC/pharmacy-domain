@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { InitiateSuccessionInput } from "./api";
@@ -71,11 +71,68 @@ describe("DataSuccessionWorkspace", () => {
     expect(screen.getAllByText("未コピー店舗: store-1")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "承認する" }));
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    const onApproveDialog = await screen.findByRole("dialog", { name: "承継を承認" });
+    await user.click(within(onApproveDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "承認する" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "承継を承認" })).getByRole("button", {
+        name: "確認して進む",
+      }),
+    );
     expect(handlers.onApprove).toHaveBeenCalledWith("succession-draft");
 
     await user.type(screen.getByLabelText("succession-1の冪等キー"), "succession-key-1");
     await user.click(screen.getByRole("button", { name: "実行する" }));
+    expect(handlers.onExecute).not.toHaveBeenCalled();
+    const onExecuteDialog = await screen.findByRole("dialog", { name: "承継を実行" });
+    await user.click(within(onExecuteDialog).getByRole("button", { name: "キャンセル" }));
+    expect(handlers.onExecute).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "実行する" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "承継を実行" })).getByRole("button", {
+        name: "確認して進む",
+      }),
+    );
     expect(handlers.onExecute).toHaveBeenCalledWith("succession-1", "succession-key-1");
+  });
+
+  it("利用可能店舗と一覧にない承継元店舗を両方下書きに含める", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      storeOptions: [{ value: "store-1", label: "さくら本店" }],
+    });
+    await user.type(screen.getByRole("textbox", { name: "承継元法人ID" }), "source-corp");
+    await user.type(screen.getByRole("textbox", { name: "承継先法人ID" }), "target-corp");
+    await user.click(screen.getByRole("checkbox", { name: "さくら本店" }));
+    await user.click(screen.getByRole("checkbox", { name: "一覧にない承継元店舗を追加する" }));
+    await user.type(screen.getByRole("textbox", { name: "対象店舗ID" }), "closed-store, store-1");
+    await user.click(screen.getByRole("button", { name: "下書きを作成する" }));
+
+    expect(handlers.onInitiate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ store_ids: ["store-1", "closed-store"] }),
+    );
+  });
+
+  it("店舗IDを継続する承継では未コピー店舗の選択をコピー先にも使う", async () => {
+    const user = userEvent.setup();
+    const handlers = renderWorkspace({
+      successions: [baseSuccession({ status: "executed" })],
+      storeOptions: [{ value: "store-1", label: "さくら本店" }],
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "コピー元店舗" }));
+    await user.click(await screen.findByRole("option", { name: "さくら本店" }));
+    await user.click(screen.getByRole("button", { name: "コピーを記録する" }));
+    const dialog = await screen.findByRole("dialog", { name: "店舗コピーを記録" });
+    await user.click(within(dialog).getByRole("button", { name: "確認して進む" }));
+
+    expect(handlers.onRecordCopy).toHaveBeenCalledExactlyOnceWith(
+      "succession-1",
+      "store-1",
+      "store-1",
+    );
   });
 
   it("遡及修正の拒否と参照範囲を表示する", async () => {

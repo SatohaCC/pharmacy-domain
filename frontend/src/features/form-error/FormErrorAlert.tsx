@@ -9,7 +9,7 @@ interface FormErrorAlertProps {
   message: string;
   fallbackTitle: string;
   error: ApiUserFacingError | null;
-  formId: string;
+  formId?: string;
   backHref: string;
   isPending?: boolean;
 }
@@ -26,6 +26,7 @@ export function FormErrorAlert({
   const support = useRef<HTMLParagraphElement>(null);
 
   function focusInput() {
+    if (!formId) return;
     const form = document.getElementById(formId);
     if (!(form instanceof HTMLFormElement)) return;
     const fieldName = error?.details?.field;
@@ -59,6 +60,7 @@ export function FormErrorAlert({
         focusInput();
         break;
       case "retry": {
+        if (!formId) break;
         const form = document.getElementById(formId);
         if (form instanceof HTMLFormElement) form.requestSubmit();
         break;
@@ -86,7 +88,11 @@ export function FormErrorAlert({
       title={error?.title ?? fallbackTitle}
       role="alert"
       action={error?.actions
-        .filter(({ action_type }) => action_type !== "save_draft")
+        .filter(
+          ({ action_type }) =>
+            action_type !== "save_draft" &&
+            (formId || (action_type !== "retry" && action_type !== "fix_input")),
+        )
         .map((action) => (
           <Button
             key={action.action_type}
