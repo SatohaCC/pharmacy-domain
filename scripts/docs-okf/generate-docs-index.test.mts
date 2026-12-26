@@ -108,6 +108,13 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
     );
   }
   writeFixtureFile(root, "docs/pharmacy/02-reference/README.md", "# 02 参照\n");
+  for (const name of ["external-parties", "medicine-catalog"]) {
+    writeFixtureFile(
+      root,
+      `docs/pharmacy/02-reference/${name}.md`,
+      conceptDoc(name, "DomainModel"),
+    );
+  }
   writeFixtureFile(root, "docs/pharmacy/99-unregistered/README.md", "# 未登録領域\n");
   writeFixtureFile(
     root,
