@@ -5,7 +5,6 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   confirmCareEvent,
   confirmRevision,
-  createCareEvent,
   createRevision,
   fetchEventLinks,
   fetchPatientHistory,
@@ -54,20 +53,6 @@ export function useEventLinks(storeId: string, eventId: string | null) {
     queryFn: ({ signal }) => fetchEventLinks(storeId, eventId ?? "", signal),
     enabled: eventId !== null && eventId.length > 0,
     retry: false,
-  });
-}
-
-/** イベントを作成する。 */
-export function useCreateCareEvent() {
-  return useAppMutation({
-    mutationFn: ({
-      storeId,
-      input,
-    }: {
-      storeId: string;
-      input: { patient_id: string; event_type_id: string; occurred_at: string };
-    }) => createCareEvent(storeId, input),
-    invalidateKeys: [historyKeys.all],
   });
 }
 

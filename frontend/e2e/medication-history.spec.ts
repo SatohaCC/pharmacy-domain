@@ -133,8 +133,10 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
-    await page.goto("/tenant/medication-history");
-    await page.getByRole("textbox", { name: "店舗ID" }).fill(storeId);
+    await page.goto(`/tenant/stores/${storeId}`);
+    await page.getByRole("link", { name: "薬歴業務を開く" }).click();
+    await expect(page).toHaveURL(`/tenant/medication-history?storeId=${storeId}`);
+    await expect(page.getByRole("combobox", { name: "店舗" })).toBeVisible();
     await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
     await page.getByRole("button", { name: "薬歴を検索" }).click();
     await expect(page.getByRole("button", { name: /処方箋受付/ }).first()).toBeVisible();
@@ -405,13 +407,41 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
     await login.getByRole("button", { name: "ログイン" }).click();
     await page.waitForURL("**/tenant", { timeout: 15_000 });
 
-    await page.goto("/tenant/medication-history");
-    const storeInput = page.getByRole("textbox", { name: "店舗ID" });
+    const medicationUrl = (store: string) => `/tenant/medication-history?storeId=${store}`;
+    const storeSelect = page.getByRole("combobox", { name: "店舗" });
+    const browserSearchRequests: string[] = [];
+    page.on("request", (outgoing) => {
+      if (outgoing.url().includes("/patient-history")) browserSearchRequests.push(outgoing.url());
+    });
+
+    await page.goto(medicationUrl("outside-store"));
+    await expect(page.getByText(/指定された店舗の薬歴を閲覧できません/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "薬歴を検索" })).toHaveCount(0);
+    expect(browserSearchRequests).toHaveLength(0);
+
+    await page.goto(medicationUrl(storeA));
+    await expect(storeSelect).toHaveText(/薬歴店舗A/);
+    await storeSelect.click();
+    await page.getByRole("option", { name: /薬歴店舗B/ }).click();
+    await expect(page).toHaveURL(medicationUrl(storeB));
+    await expect(storeSelect).toHaveText(/薬歴店舗B/);
+    await page.reload();
+    await expect(storeSelect).toHaveText(/薬歴店舗B/);
+    await page.goBack();
+    await expect(page).toHaveURL(medicationUrl(storeA));
+    await expect(storeSelect).toHaveText(/薬歴店舗A/);
+    await page.goForward();
+    await expect(storeSelect).toHaveText(/薬歴店舗B/);
+
+    await page.getByRole("link", { name: "薬歴業務", exact: true }).click();
+    await expect(page).toHaveURL("/tenant/medication-history");
+    await expect(page.getByRole("button", { name: "薬歴を検索" })).toHaveCount(0);
+    await storeSelect.click();
+    await page.getByRole("option", { name: /薬歴店舗A/ }).click();
+    await expect(page).toHaveURL(medicationUrl(storeA));
+
     const patientInput = page.getByRole("textbox", { name: "患者ID" });
-    await expect(storeInput).toBeVisible({ timeout: 15_000 });
-    await storeInput.fill(storeA);
     await patientInput.fill(patientId);
-    await expect(storeInput).toHaveValue(storeA);
     await expect(patientInput).toHaveValue(patientId);
     const historyLoaded = page.waitForResponse(
       (response) =>

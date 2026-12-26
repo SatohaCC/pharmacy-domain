@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { useInvalidateAppQueries } from "@/shared/lib/query/useAppQuery";
 import { MedicationHistoryContainer } from "./MedicationHistoryContainer";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
@@ -12,6 +13,7 @@ vi.mock("next/navigation", () => ({
     push: vi.fn(),
   }),
   usePathname: () => "/tenant/medication-history",
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 const tenantAuthUser = {
@@ -27,6 +29,41 @@ const tenantAuthUser = {
   created_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
 };
+
+function medicationStoreLanding({
+  accessMode = "full",
+  additionalStores = [],
+  permissions = [
+    "medication_history_read",
+    "medication_history_write",
+    "medication_history_confirm",
+  ],
+}: {
+  accessMode?: "full" | "read_only";
+  additionalStores?: Array<{
+    id: string;
+    name: string;
+    access_mode: "full" | "read_only";
+    permissions: string[];
+  }>;
+  permissions?: string[];
+} = {}) {
+  return Response.json({
+    admin_tier: "corporation_admin",
+    is_corporation_admin: true,
+    recommended_route: "/tenant",
+    empty_state_kind: "none",
+    stores: [
+      { id: "store-a", name: "さくら本店", access_mode: accessMode, permissions },
+      ...additionalStores,
+    ].map((store) => ({
+      ...store,
+      business_status: store.access_mode === "full" ? "open" : "suspended",
+      closed_store_view_enabled: store.access_mode === "read_only",
+      is_store_admin: false,
+    })),
+  });
+}
 
 function baseEvent(overrides: Partial<CareEvent> = {}): CareEvent {
   return {
@@ -106,6 +143,10 @@ function renderWorkspace(
   render(
     <MedicationHistoryWorkspace
       selectionContextKey="store-a:patient-1"
+      canWrite
+      canConfirm
+      canLink
+      handoverStores={[{ value: "store-b", label: "さくら支店" }]}
       events={[baseEvent(), baseEvent({ id: "event-2", confirmed_at: null })]}
       selectedEventId="event-1"
       revisions={[baseRevision()]}
@@ -121,6 +162,14 @@ function renderWorkspace(
 }
 
 describe("MedicationHistoryWorkspace", () => {
+  it("記載権限のみでは下書きと訂正を作成でき、確定は表示しない", () => {
+    renderWorkspace({ canWrite: true, canConfirm: false });
+    expect(screen.getByRole("button", { name: "下書きを保存" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "追記・訂正を作成" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "追記・訂正を確定" })).toBeNull();
+  });
+
   it("下書き保存と確定を版付きで呼び出す", async () => {
     const user = userEvent.setup();
     const handlers = renderWorkspace();
@@ -188,7 +237,8 @@ describe("MedicationHistoryWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "関連を登録" }));
     expect(handlers.onRegisterLink).toHaveBeenCalledWith("event-1", "event-3");
 
-    await user.type(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" }), "store-b");
+    await user.click(screen.getByRole("combobox", { name: "引継ぎ先店舗" }));
+    await user.click(await screen.findByRole("option", { name: "さくら支店" }));
     await user.click(screen.getByRole("button", { name: "引継ぐ" }));
     expect(handlers.onHandover).toHaveBeenCalledWith("event-1", "store-b");
   });
@@ -204,6 +254,10 @@ describe("MedicationHistoryWorkspace", () => {
     const events = [baseEvent(), baseEvent({ id: "event-2" })];
     const baseProps = {
       selectionContextKey: "store-a:patient-1",
+      canWrite: true,
+      canConfirm: true,
+      canLink: true,
+      handoverStores: [{ value: "store-b", label: "さくら支店" }],
       events,
       selectedEventId: "event-1",
       revisions: [baseRevision()],
@@ -224,28 +278,35 @@ describe("MedicationHistoryWorkspace", () => {
     const { rerender } = render(<MedicationHistoryWorkspace {...baseProps} />);
 
     await user.type(screen.getByRole("textbox", { name: "記載内容" }), "イベント1の下書き");
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "追記・訂正の種別" }),
-      "addendum",
-    );
+    await user.click(screen.getByRole("combobox", { name: "追記・訂正の種別" }));
+    await user.click(await screen.findByRole("option", { name: "追記" }));
     await user.type(screen.getByRole("textbox", { name: "追記・訂正の内容" }), "追記テスト");
     await user.type(screen.getByRole("textbox", { name: "追記・訂正の理由" }), "理由テスト");
     await user.type(screen.getByRole("textbox", { name: "確認するNSIPS受信版" }), "abc");
     await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
-    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText("確認するNSIPS受信版は1以上の整数で入力してください。")).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "関連先イベントID" }), "event-99");
-    await user.type(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" }), "store-z");
+    await user.click(screen.getByRole("combobox", { name: "引継ぎ先店舗" }));
+    await user.click(await screen.findByRole("option", { name: "さくら支店" }));
 
     // 別イベントへ切り替えると全入力欄・種別・バリデーションエラーが初期化される。
     rerender(<MedicationHistoryWorkspace {...baseProps} selectedEventId="event-2" />);
     expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveValue("");
-    expect(screen.getByRole("combobox", { name: "追記・訂正の種別" })).toHaveValue("correction");
+    expect(screen.getByRole("combobox", { name: "追記・訂正の種別" })).toHaveTextContent("訂正");
     expect(screen.getByRole("textbox", { name: "追記・訂正の内容" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "追記・訂正の理由" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "確認するNSIPS受信版" })).toHaveValue("");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "確認するNSIPS受信版" })).not.toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(
+      screen.getByRole("textbox", { name: "確認するNSIPS受信版" }),
+    ).not.toHaveAccessibleDescription("確認するNSIPS受信版は1以上の整数で入力してください。");
     expect(screen.getByRole("textbox", { name: "関連先イベントID" })).toHaveValue("");
-    expect(screen.getByRole("textbox", { name: "引継ぎ先店舗ID" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "引継ぎ先店舗" })).not.toHaveTextContent(
+      "さくら支店",
+    );
 
     // 別患者（selectionContextKey 変更）でも入力欄が初期化される。
     await user.type(screen.getByRole("textbox", { name: "記載内容" }), "患者1の下書き");
@@ -274,24 +335,335 @@ describe("MedicationHistoryWorkspace", () => {
       }
       await user.click(screen.getByRole("button", { name: "NSIPS変更を反映" }));
       await user.click(screen.getByRole("button", { name: "差分確認で再完了" }));
-      const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("確認するNSIPS受信版は1以上の整数で入力してください。");
       expect(versionInput).toHaveAttribute("aria-invalid", "true");
-      expect(versionInput).toHaveAttribute("aria-describedby", alert.id);
+      expect(versionInput).toHaveAccessibleDescription(
+        "確認するNSIPS受信版は1以上の整数で入力してください。",
+      );
     }
     expect(handlers.onRecordNsipsChange).not.toHaveBeenCalled();
     expect(handlers.onReconfirmNsips).not.toHaveBeenCalled();
   });
 });
 
+function RefreshHistory() {
+  const invalidate = useInvalidateAppQueries();
+  return (
+    <button type="button" onClick={() => invalidate(["medication-history"])}>
+      薬歴を再取得
+    </button>
+  );
+}
+
 describe("MedicationHistoryContainer", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    window.history.replaceState(null, "", window.location.pathname);
+  });
+
+  it.each(["outside-store", "store-without-read"])(
+    "権限外の店舗 %s をURLで指定すると保護された薬歴を検索できない",
+    async (storeId) => {
+      window.history.replaceState(null, "", `?storeId=${storeId}`);
+      let protectedRequests = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+        if (url.endsWith("/api/tenant/stores"))
+          return medicationStoreLanding({
+            additionalStores: [
+              {
+                id: "store-without-read",
+                name: "薬歴閲覧権限のない店舗",
+                access_mode: "full",
+                permissions: [],
+              },
+            ],
+          });
+        protectedRequests += 1;
+        return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
+      });
+      render(
+        <QueryProvider>
+          <MedicationHistoryContainer />
+        </QueryProvider>,
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "指定された店舗の薬歴を閲覧できません",
+      );
+      expect(screen.queryByRole("button", { name: "薬歴を検索" })).toBeNull();
+      expect(protectedRequests).toBe(0);
+    },
+  );
+
+  it("閲覧専用店舗では薬歴と訂正結果を閲覧でき、編集・確定操作を表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores"))
+        return medicationStoreLanding({ accessMode: "read_only" });
+      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/patient-history")) {
+        return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
+      }
+      if (url.includes("/revisions")) return Response.json([baseRevision()]);
+      return Response.json([]);
+    });
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+    expect(await screen.findByText("訂正後: 腹痛と吐き気あり")).toBeVisible();
+    expect(screen.getByText("腹痛あり", { exact: true })).toBeVisible();
+    for (const name of [
+      "下書きを保存",
+      "確定する",
+      "追記・訂正を作成",
+      "追記・訂正を確定",
+      "NSIPS変更を反映",
+      "差分確認で再完了",
+      "関連を登録",
+      "引継ぐ",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("休止店舗の確定済み薬歴を閲覧しながら書き込み可能な別店舗へ引き継ぐ", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    const handoverRequests: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return medicationStoreLanding({
+          accessMode: "read_only",
+          permissions: ["medication_history_read"],
+          additionalStores: [
+            {
+              id: "store-b",
+              name: "さくら支店",
+              access_mode: "full",
+              permissions: ["medication_history_write"],
+            },
+          ],
+        });
+      }
+      if (url.includes("/patient-history")) {
+        return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
+      }
+      if (url.endsWith("/stores/store-b/follow-up-handovers")) {
+        handoverRequests.push(JSON.parse(String(init?.body)));
+        return Response.json({ code: "DENIED", detail: "テスト用の状態拒否" }, { status: 422 });
+      }
+      return Response.json([]);
+    });
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+    expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
+
+    await user.click(screen.getByRole("combobox", { name: "引継ぎ先店舗" }));
+    await user.click(await screen.findByRole("option", { name: "さくら支店" }));
+    await user.click(screen.getByRole("button", { name: "引継ぐ" }));
+    await waitFor(() => expect(handoverRequests).toHaveLength(1));
+    expect(handoverRequests[0]).toMatchObject({ source_event_id: "event-1" });
+  });
+
+  it("他店の薬歴は編集せず、操作権限のある自店舗へ関連付けと引継ぎができる", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    const recorded: Array<{ url: string; body: unknown }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores"))
+        return medicationStoreLanding({
+          additionalStores: [
+            {
+              id: "store-other",
+              name: "記録元店舗",
+              access_mode: "full",
+              permissions: ["medication_history_read", "medication_history_write"],
+            },
+            {
+              id: "store-only-read",
+              name: "記載権限のない店舗",
+              access_mode: "full",
+              permissions: ["medication_history_read"],
+            },
+            {
+              id: "store-suspended",
+              name: "休止店舗",
+              access_mode: "read_only",
+              permissions: ["medication_history_read", "medication_history_write"],
+            },
+          ],
+        });
+      if (url.includes("/patient-history")) {
+        return Response.json({
+          events: [baseEvent({ store_id: "store-other", id: "outside-event" })],
+          allergies: [],
+          adverse_reactions: [],
+        });
+      }
+      if (init?.method?.toUpperCase() === "POST") {
+        recorded.push({ url, body: JSON.parse(String(init.body)) });
+        return Response.json({ code: "DENIED", detail: "テスト用の状態拒否" }, { status: 422 });
+      }
+      return Response.json([]);
+    });
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+    expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "関連先イベントID" }), "target-event");
+    await user.click(screen.getByRole("button", { name: "関連を登録" }));
+    await waitFor(() => expect(recorded[0]?.url).toContain("/stores/store-a/event-links"));
+    expect(recorded[0]?.body).toMatchObject({
+      source_event_id: "outside-event",
+      target_event_id: "target-event",
+    });
+    await screen.findByText("テスト用の状態拒否");
+
+    await user.click(screen.getByRole("combobox", { name: "引継ぎ先店舗" }));
+    for (const name of ["記録元店舗", "記載権限のない店舗", "休止店舗"]) {
+      expect(screen.queryByRole("option", { name })).toBeNull();
+    }
+    await user.click(await screen.findByRole("option", { name: "さくら本店" }));
+    await user.click(screen.getByRole("button", { name: "引継ぐ" }));
+    await waitFor(() => expect(recorded[1]?.url).toContain("/stores/store-a/follow-up-handovers"));
+    expect(recorded[1]?.body).toMatchObject({ source_event_id: "outside-event" });
+  });
+
+  it("再取得が403で拒否されるとキャッシュ済み薬歴を表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    let readCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/patient-history")) {
+        readCount += 1;
+        if (readCount >= 2) {
+          return Response.json(
+            { code: "FORBIDDEN", detail: "薬歴を閲覧できません。" },
+            { status: 403 },
+          );
+        }
+        return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
+      }
+      return Response.json([]);
+    });
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+        <RefreshHistory />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+    await user.click(screen.getByRole("button", { name: "薬歴を再取得" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("薬歴を閲覧できません。");
+    expect(screen.queryByRole("button", { name: /処方箋受付/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "記載内容" })).toBeNull();
+  });
+
+  it("店舗を切り替えた後に旧店舗の更新が失敗しても新店舗には表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    const deferred = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores"))
+        return medicationStoreLanding({
+          additionalStores: [
+            {
+              id: "store-b",
+              name: "さくら支店",
+              access_mode: "full",
+              permissions: ["medication_history_read"],
+            },
+          ],
+        });
+      if (url.includes("/patient-history")) {
+        const storeId = url.includes("/store-b/") ? "store-b" : "store-a";
+        return Response.json({
+          events: [baseEvent({ store_id: storeId, event_type_name: storeId })],
+          allergies: [],
+          adverse_reactions: [],
+        });
+      }
+      if (url.includes("/draft")) {
+        started.resolve();
+        return deferred.promise;
+      }
+      return Response.json([]);
+    });
+    const view = (
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>
+    );
+    const rendered = render(view);
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /store-a/ }));
+    await user.click(screen.getByRole("button", { name: "下書きを保存" }));
+    await started.promise;
+
+    window.history.replaceState(null, "", "?storeId=store-b");
+    rendered.rerender(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-2");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    expect(await screen.findByRole("button", { name: /store-b/ })).toBeVisible();
+    await act(async () => {
+      deferred.resolve(
+        Response.json({ code: "CONFLICT", detail: "旧店舗の更新エラー" }, { status: 409 }),
+      );
+      await deferred.promise;
+    });
+    expect(screen.queryByRole("button", { name: /store-a/ })).toBeNull();
+    expect(screen.queryByText("旧店舗の更新エラー")).toBeNull();
   });
 
   it("AC-02: mutation 失敗後に別 mutation を実行・成功させると古いエラー表示が消える", async () => {
     const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
     let confirmCompleted = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -301,6 +673,7 @@ describe("MedicationHistoryContainer", () => {
       if (url.endsWith("/api/auth/me")) {
         return Response.json(tenantAuthUser);
       }
+      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -333,8 +706,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-a");
-    await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
     await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
 
     const eventButton = await screen.findByRole("button", { name: /処方箋受付/ });
@@ -354,6 +726,7 @@ describe("MedicationHistoryContainer", () => {
 
   it("mutation 実行中は検索ボタンとイベント選択ボタンが無効化される", async () => {
     const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const method = (
@@ -362,6 +735,7 @@ describe("MedicationHistoryContainer", () => {
       if (url.endsWith("/api/auth/me")) {
         return Response.json(tenantAuthUser);
       }
+      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -381,8 +755,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "店舗ID" }), "store-a");
-    await user.type(screen.getByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
     await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
 
     const eventButtons = await screen.findAllByRole("button", { name: /処方箋受付/ });

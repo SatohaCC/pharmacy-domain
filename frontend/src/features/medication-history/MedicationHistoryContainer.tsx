@@ -1,14 +1,19 @@
 "use client";
 
-import * as stylex from "@stylexjs/stylex";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
+import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Button } from "@/shared/ui/button/Button";
+import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { TextField } from "@/shared/ui/text-field/TextField";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import {
   useConfirmCareEvent,
   useConfirmRevision,
-  useCreateCareEvent,
   useCreateRevision,
   useEventLinks,
   useHandoverFollowUp,
@@ -20,10 +25,6 @@ import {
   useRevisions,
 } from "./useMedicationHistory";
 
-const styles = stylex.create({
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-});
-
 function errorMessage(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
 }
@@ -31,20 +32,87 @@ function errorMessage(error: unknown): string | null {
 /** 薬歴業務画面のコンテナ。店舗と患者を指定して閲覧・記載・確定を行う。 */
 export function MedicationHistoryContainer() {
   const auth = useScopeAuthGuard("tenant");
-  const [storeId, setStoreId] = useState("");
+  const searchParams = useSearchParams();
+  const requestedStores = searchParams.getAll("storeId");
+  const landing = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    enabled: auth.ready && Boolean(auth.user?.id),
+    retry: false,
+  });
+
+  if (!auth.ready || landing.isLoading) {
+    return <Spinner size="lg" label="利用可能な店舗を確認中…" showLabel />;
+  }
+  if (landing.error || !landing.data) {
+    return (
+      <Alert tone="error" role="alert">
+        {landing.errorMessage ?? "店舗情報を取得できませんでした。"}
+      </Alert>
+    );
+  }
+
+  const stores = landing.data.stores;
+  const readableStores = stores.filter((candidate) =>
+    candidate.permissions.includes("medication_history_read"),
+  );
+  const store =
+    requestedStores.length === 1
+      ? readableStores.find((candidate) => candidate.id === requestedStores[0])
+      : undefined;
+
+  return (
+    <div>
+      <Select
+        label="店舗"
+        placeholder="利用可能な店舗を選択"
+        items={readableStores.map((candidate) => ({
+          value: candidate.id,
+          label: candidate.pharmacy_name ?? candidate.name,
+        }))}
+        value={store?.id ?? null}
+        disabled={readableStores.length === 0}
+        onValueChange={(value) => {
+          if (!value || value === store?.id) return;
+          const params = new URLSearchParams(window.location.search);
+          params.set("storeId", value);
+          window.history.pushState(null, "", `?${params.toString()}${window.location.hash}`);
+        }}
+      />
+      {requestedStores.length > 0 && !store ? (
+        <Alert tone="error" role="alert">
+          指定された店舗の薬歴を閲覧できません。利用可能な店舗を選択してください。
+        </Alert>
+      ) : readableStores.length === 0 ? (
+        <Alert tone="info">薬歴を閲覧できる店舗がありません。</Alert>
+      ) : null}
+      {store?.access_mode === "read_only" && (
+        <Alert tone="info">この店舗の薬歴は閲覧専用です。</Alert>
+      )}
+      {store && <StoreMedicationHistory key={store.id} store={store} availableStores={stores} />}
+    </div>
+  );
+}
+
+function StoreMedicationHistory({
+  store,
+  availableStores,
+}: {
+  store: AccessibleStore;
+  availableStores: readonly AccessibleStore[];
+}) {
   const [patientId, setPatientId] = useState("");
-  const [searched, setSearched] = useState<{ storeId: string; patientId: string } | null>(null);
+  const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
 
   const historyQuery = usePatientHistory(
-    searched?.storeId ?? "",
-    searched?.patientId ?? "",
-    auth.ready && searched !== null,
+    store.id,
+    searchedPatientId ?? "",
+    searchedPatientId !== null,
   );
-  const createMutation = useCreateCareEvent();
   const draftMutation = useRecordDraft();
   const confirmMutation = useConfirmCareEvent();
   const revisionMutation = useCreateRevision();
@@ -53,11 +121,12 @@ export function MedicationHistoryContainer() {
   const nsipsRecompleteMutation = useReconfirmNsipsDifference();
   const linkMutation = useRegisterEventLink();
   const handoverMutation = useHandoverFollowUp();
-  const revisionsQuery = useRevisions(searched?.storeId ?? "", auth.ready ? selectedEventId : null);
-  const linksQuery = useEventLinks(searched?.storeId ?? "", auth.ready ? selectedEventId : null);
+  const events = historyQuery.error ? [] : (historyQuery.data?.events ?? []);
+  const selected = events.find((event) => event.id === selectedEventId);
+  const revisionsQuery = useRevisions(store.id, selected?.id ?? null);
+  const linksQuery = useEventLinks(store.id, selected?.id ?? null);
 
   const mutations = [
-    createMutation,
     draftMutation,
     confirmMutation,
     revisionMutation,
@@ -86,9 +155,25 @@ export function MedicationHistoryContainer() {
     setMutationEpoch(contextEpoch);
   }
 
-  if (!auth.ready) {
-    return <Spinner size="lg" label="認証状態を確認中…" showLabel />;
-  }
+  const isFullAccess = store.access_mode === "full";
+  const isRecordStore = selected?.store_id === store.id;
+  const canLink = isFullAccess && store.permissions.includes("medication_history_write");
+  const canWrite = canLink && isRecordStore;
+  const canConfirm =
+    isFullAccess && isRecordStore && store.permissions.includes("medication_history_confirm");
+  const handoverStores = selected?.confirmed_at
+    ? availableStores
+        .filter(
+          (candidate) =>
+            candidate.id !== selected.store_id &&
+            candidate.access_mode === "full" &&
+            candidate.permissions.includes("medication_history_write"),
+        )
+        .map((candidate) => ({
+          value: candidate.id,
+          label: candidate.pharmacy_name ?? candidate.name,
+        }))
+    : [];
 
   return (
     <div>
@@ -102,39 +187,33 @@ export function MedicationHistoryContainer() {
           resetAllMutations();
           setContextEpoch((current) => current + 1);
           setSelectedEventId(null);
-          setSearched({ storeId: storeId.trim(), patientId: patientId.trim() });
+          setSearchedPatientId(patientId.trim());
         }}
       >
-        <label {...stylex.props(styles.field)}>
-          店舗ID
-          <input
-            aria-label="店舗ID"
-            value={storeId}
-            onChange={(event) => setStoreId(event.target.value)}
-          />
-        </label>
-        <label {...stylex.props(styles.field)}>
-          患者ID
-          <input
-            aria-label="患者ID"
-            value={patientId}
-            onChange={(event) => setPatientId(event.target.value)}
-          />
-        </label>
-        <button type="submit" disabled={isWorking}>
+        <TextField
+          label="患者ID"
+          value={patientId}
+          onValueChange={(value) => setPatientId(value)}
+          required
+        />
+        <Button type="submit" disabled={isWorking || !patientId.trim()}>
           薬歴を検索
-        </button>
+        </Button>
       </form>
 
       {historyQuery.isLoading ? (
         <Spinner size="lg" label="薬歴を読み込み中…" showLabel />
       ) : (
         <MedicationHistoryWorkspace
-          selectionContextKey={searched ? `${searched.storeId}:${searched.patientId}` : ""}
-          events={historyQuery.data?.events ?? []}
+          selectionContextKey={searchedPatientId ?? ""}
+          canWrite={canWrite}
+          canConfirm={canConfirm}
+          canLink={canLink}
+          handoverStores={handoverStores}
+          events={events}
           selectedEventId={selectedEventId}
-          revisions={revisionsQuery.data ?? []}
-          links={linksQuery.data ?? []}
+          revisions={revisionsQuery.error ? [] : (revisionsQuery.data ?? [])}
+          links={linksQuery.error ? [] : (linksQuery.data ?? [])}
           isLoading={false}
           operationError={operationError}
           isWorking={isWorking}
@@ -147,57 +226,64 @@ export function MedicationHistoryContainer() {
             setSelectedEventId(eventId);
           }}
           onRecordDraft={(eventId, version, text) => {
+            if (!canWrite || isWorking) return;
             startMutation();
             draftMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               input: { version, entries: { SOAP: text } },
             });
           }}
           onConfirm={(eventId, version) => {
+            if (!canConfirm || isWorking) return;
             startMutation();
             confirmMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               input: { version, acknowledge_missing: true },
             });
           }}
           onCreateRevision={(eventId, version, kind, text, reason) => {
+            if (!canWrite || isWorking) return;
             startMutation();
             revisionMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               input: { kind, entries: { SOAP: text }, reason, base_version: version },
             });
           }}
           onConfirmRevision={(eventId, revisionId) => {
+            if (!canConfirm || isWorking) return;
             startMutation();
             revisionConfirmMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               revisionId,
             });
           }}
           onRecordNsipsChange={(eventId, receiptVersion, baseVersion) => {
+            if (!canWrite || isWorking) return;
             startMutation();
             nsipsMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               input: { receipt_version: receiptVersion, base_version: baseVersion },
             });
           }}
           onReconfirmNsips={(eventId, receiptVersion, baseVersion) => {
+            if (!canWrite || isWorking) return;
             startMutation();
             nsipsRecompleteMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               eventId,
               input: { receipt_version: receiptVersion, base_version: baseVersion },
             });
           }}
           onRegisterLink={(sourceEventId, targetEventId) => {
+            if (!canLink || isWorking) return;
             startMutation();
             linkMutation.mutate({
-              storeId: searched?.storeId ?? "",
+              storeId: store.id,
               input: {
                 source_event_id: sourceEventId,
                 target_event_id: targetEventId,
@@ -206,6 +292,11 @@ export function MedicationHistoryContainer() {
             });
           }}
           onHandover={(sourceEventId, receivingStoreId) => {
+            if (
+              !handoverStores.some((candidate) => candidate.value === receivingStoreId) ||
+              isWorking
+            )
+              return;
             startMutation();
             const occurred = new Date().toISOString();
             handoverMutation.mutate({
