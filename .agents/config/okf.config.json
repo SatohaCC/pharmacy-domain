@@ -90,6 +90,7 @@
     "docs/pharmacy/05-pharmaceutical-care/quality.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md",
