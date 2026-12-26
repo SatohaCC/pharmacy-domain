@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
+import { RequestErrorAlert } from "@/features/form-error/RequestErrorAlert";
+import { useTenantStoreOptions } from "@/features/tenant-home/useTenantStoreOptions";
+import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import type { DataSuccessionScope } from "./api";
 import { DataSuccessionWorkspace } from "./DataSuccessionWorkspace";
@@ -18,6 +21,7 @@ import {
 /** データ承継画面のコンテナ。 */
 export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope }) {
   const auth = useScopeAuthGuard(scope);
+  const stores = useTenantStoreOptions(auth.user?.id, scope === "tenant" && auth.ready);
   const listQuery = useSuccessions(scope, {}, auth.ready);
   const initiateMutation = useInitiateSuccession(scope);
   const approveMutation = useApproveSuccession(scope);
@@ -49,12 +53,7 @@ export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope 
   }
 
   const mutations = [initiateMutation, approveMutation, executeMutation, copyMutation];
-  const firstError = mutations.find((mutation) => mutation.error instanceof Error);
-  const mutationError = firstError?.error instanceof Error ? firstError.error.message : null;
-  const listError = listQuery.error instanceof Error ? listQuery.error.message : null;
-  // mutation エラーと一覧取得エラーが同時に発生しても一覧エラーを隠さず、重複文言は除いて結合する。
-  const operationError =
-    Array.from(new Set([mutationError, listError].filter(Boolean))).join(" / ") || null;
+  const operationError = mutations.find((mutation) => mutation.error)?.error ?? null;
   const isWorking = mutations.some((mutation) => mutation.isPending);
 
   function resetMutations() {
@@ -64,37 +63,48 @@ export function DataSuccessionContainer({ scope }: { scope: DataSuccessionScope 
   }
 
   return (
-    <DataSuccessionWorkspace
-      successions={listQuery.data?.items ?? []}
-      isLoading={false}
-      operationError={operationError}
-      retroactiveAllowed={retroactiveQuery.data ? retroactiveQuery.data.allowed : null}
-      retroactiveError={
-        retroactiveQuery.error instanceof Error ? retroactiveQuery.error.message : null
-      }
-      retroactiveSuccession={retroactiveTargetQuery.data ?? null}
-      isWorking={isWorking}
-      onInitiate={(input) => {
-        resetMutations();
-        initiateMutation.mutate(input);
-      }}
-      onApprove={(successionId) => {
-        resetMutations();
-        approveMutation.mutate({ successionId });
-      }}
-      onExecute={(successionId, idempotencyKey) => {
-        resetMutations();
-        executeMutation.mutate({ successionId, idempotencyKey });
-      }}
-      onRecordCopy={(successionId, sourceStoreId, targetStoreId) => {
-        resetMutations();
-        copyMutation.mutate({ successionId, sourceStoreId, targetStoreId });
-      }}
-      onCheckRetroactive={(successionId, recordDate, confirmed) => {
-        if (confirmed) {
-          setRetroactiveKey({ successionId, recordDate });
-        }
-      }}
-    />
+    <>
+      {scope === "tenant" && stores.errorMessage && (
+        <Alert tone="error" role="alert">
+          店舗一覧を取得できませんでした。{stores.errorMessage}
+        </Alert>
+      )}
+      <RequestErrorAlert
+        error={listQuery.error}
+        title="承継履歴を取得できませんでした"
+        backHref={scope === "tenant" ? "/tenant" : "/vendor/corporations"}
+      />
+      <DataSuccessionWorkspace
+        storeOptions={scope === "tenant" ? stores.options : undefined}
+        successions={listQuery.data?.items ?? []}
+        isLoading={false}
+        operationError={operationError}
+        retroactiveAllowed={retroactiveQuery.data ? retroactiveQuery.data.allowed : null}
+        retroactiveError={retroactiveQuery.error ?? retroactiveTargetQuery.error}
+        retroactiveSuccession={retroactiveTargetQuery.data ?? null}
+        isWorking={isWorking}
+        onInitiate={(input) => {
+          resetMutations();
+          initiateMutation.mutate(input);
+        }}
+        onApprove={(successionId) => {
+          resetMutations();
+          approveMutation.mutate({ successionId });
+        }}
+        onExecute={(successionId, idempotencyKey) => {
+          resetMutations();
+          executeMutation.mutate({ successionId, idempotencyKey });
+        }}
+        onRecordCopy={(successionId, sourceStoreId, targetStoreId) => {
+          resetMutations();
+          copyMutation.mutate({ successionId, sourceStoreId, targetStoreId });
+        }}
+        onCheckRetroactive={(successionId, recordDate, confirmed) => {
+          if (confirmed) {
+            setRetroactiveKey({ successionId, recordDate });
+          }
+        }}
+      />
+    </>
   );
 }

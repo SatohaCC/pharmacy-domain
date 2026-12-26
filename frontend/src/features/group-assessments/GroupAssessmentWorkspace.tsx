@@ -2,14 +2,26 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { RequestErrorAlert } from "@/features/form-error/RequestErrorAlert";
+import {
+  ActionConfirmation,
+  type PendingAction,
+} from "@/shared/components/action-confirmation/ActionConfirmation";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { tokens } from "../../shared/styles/tokens.stylex";
 import type { FourPointSet, GroupAssessmentItem } from "./schemas";
 
 export interface GroupAssessmentWorkspaceProps {
+  storeOptions?: readonly SelectOption[];
   assessments: GroupAssessmentItem[];
   isLoading: boolean;
-  confirmError: string | null;
+  confirmError: Error | string | null;
   fourPoint: FourPointSet | null;
-  fourPointError: string | null;
+  fourPointError: Error | string | null;
   onConfirm: (input: {
     regime_version: string;
     basis_date: string;
@@ -22,7 +34,7 @@ export interface GroupAssessmentWorkspaceProps {
 
 const styles = stylex.create({
   section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
+  form: { display: "grid", gap: 12, maxWidth: 480 },
   list: {
     listStyle: "none",
     padding: 0,
@@ -31,12 +43,19 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: 8,
   },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
+  card: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    backgroundColor: tokens.surfaceContainerLow,
+    padding: 12,
+    borderRadius: 8,
+  },
 });
 
 /** 同一グループ判定の確定・履歴・4点セット確認の作業画面。 */
 export function GroupAssessmentWorkspace({
+  storeOptions,
   assessments,
   isLoading,
   confirmError,
@@ -51,17 +70,26 @@ export function GroupAssessmentWorkspace({
   const [targets, setTargets] = useState("");
   const [evidence, setEvidence] = useState("");
   const [storeId, setStoreId] = useState("");
+  const [useHistoricalStore, setUseHistoricalStore] = useState(false);
   const [asOf, setAsOf] = useState("2026-04-01");
+
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const selectStore = storeOptions !== undefined && !useHistoricalStore;
+  const canSearch = selectStore
+    ? storeOptions.some((store) => store.value === storeId)
+    : storeId.trim().length > 0;
 
   return (
     <div>
+      <ActionConfirmation action={pendingAction} onClose={() => setPendingAction(null)} />
       <section {...stylex.props(styles.section)} aria-label="同一グループ判定の確定">
         <h2>同一グループ判定の確定</h2>
         <form
+          {...stylex.props(styles.form)}
           aria-label="同一グループ判定の確定"
           onSubmit={(event) => {
             event.preventDefault();
-            onConfirm({
+            const input = {
               regime_version: regimeVersion.trim(),
               basis_date: basisDate,
               target_corporation_ids: targets
@@ -69,51 +97,40 @@ export function GroupAssessmentWorkspace({
                 .map((value) => value.trim())
                 .filter((value) => value.length > 0),
               evidence: evidence.trim(),
+            };
+            setPendingAction({
+              title: "同一グループ判定を確定",
+              description: `制度版 ${input.regime_version}、基準日 ${input.basis_date}、対象法人 ${input.target_corporation_ids.join("、")} の判定を確定します。`,
+              run: () => onConfirm(input),
             });
           }}
         >
-          <label {...stylex.props(styles.field)}>
-            制度版
-            <input
-              aria-label="制度版"
-              value={regimeVersion}
-              onChange={(event) => setRegimeVersion(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            基準日
-            <input
-              aria-label="基準日"
-              type="date"
-              value={basisDate}
-              onChange={(event) => setBasisDate(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            対象法人ID（カンマ区切り）
-            <input
-              aria-label="対象法人ID"
-              value={targets}
-              onChange={(event) => setTargets(event.target.value)}
-              placeholder="corp-a, corp-b"
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠
-            <input
-              aria-label="根拠"
-              value={evidence}
-              onChange={(event) => setEvidence(event.target.value)}
-            />
-          </label>
-          {confirmError ? (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {confirmError}
-            </p>
-          ) : null}
-          <button type="submit" disabled={isConfirming}>
+          <TextField
+            label="制度版"
+            value={regimeVersion}
+            onValueChange={(value) => setRegimeVersion(value)}
+          />
+          <TextField
+            label="基準日"
+            type="date"
+            value={basisDate}
+            onValueChange={(value) => setBasisDate(value)}
+          />
+          <TextField
+            label="対象法人ID"
+            value={targets}
+            onValueChange={(value) => setTargets(value)}
+            placeholder="corp-a, corp-b"
+          />
+          <TextField label="根拠" value={evidence} onValueChange={(value) => setEvidence(value)} />
+          <RequestErrorAlert
+            error={confirmError}
+            title="判定を確定できませんでした"
+            backHref={storeOptions ? "/tenant" : "/vendor/corporations"}
+          />
+          <Button type="submit" disabled={isConfirming}>
             確定する
-          </button>
+          </Button>
         </form>
       </section>
 
@@ -127,7 +144,7 @@ export function GroupAssessmentWorkspace({
               <p>制度版: {item.regime_version}</p>
               <p>基準日: {item.basis_date}</p>
               <p>結果メンバー: {item.member_corporation_ids.join(", ")}</p>
-              <p>状態: {item.status}</p>
+              <Badge>状態: {item.status}</Badge>
             </li>
           ))}
         </ul>
@@ -136,36 +153,55 @@ export function GroupAssessmentWorkspace({
       <section {...stylex.props(styles.section)} aria-label="4点セット確認">
         <h2>4点セット確認</h2>
         <form
+          {...stylex.props(styles.form)}
           aria-label="4点セット確認"
           onSubmit={(event) => {
             event.preventDefault();
-            onSearchFourPoint(storeId.trim(), asOf);
+            if (canSearch) {
+              onSearchFourPoint(storeId.trim(), asOf);
+            }
           }}
         >
-          <label {...stylex.props(styles.field)}>
-            店舗ID
-            <input
-              aria-label="店舗ID"
+          {storeOptions && (
+            <Checkbox
+              label="調剤実施日時点の店舗が一覧にない"
+              checked={useHistoricalStore}
+              onCheckedChange={(checked) => {
+                setUseHistoricalStore(checked === true);
+                setStoreId("");
+              }}
+            />
+          )}
+          {selectStore ? (
+            <Select
+              label="店舗"
+              items={storeOptions}
+              value={storeId || null}
+              onValueChange={(value) => setStoreId(value ?? "")}
+              required
+            />
+          ) : (
+            <TextField
+              label="店舗ID"
               value={storeId}
-              onChange={(event) => setStoreId(event.target.value)}
+              onValueChange={(value) => setStoreId(value)}
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            調剤実施日
-            <input
-              aria-label="調剤実施日"
-              type="date"
-              value={asOf}
-              onChange={(event) => setAsOf(event.target.value)}
-            />
-          </label>
-          <button type="submit">4点セットを表示する</button>
+          )}
+          <TextField
+            label="調剤実施日"
+            type="date"
+            value={asOf}
+            onValueChange={(value) => setAsOf(value)}
+          />
+          <Button type="submit" disabled={!canSearch}>
+            4点セットを表示する
+          </Button>
         </form>
-        {fourPointError ? (
-          <p role="alert" {...stylex.props(styles.error)}>
-            {fourPointError}
-          </p>
-        ) : null}
+        <RequestErrorAlert
+          error={fourPointError}
+          title="4点セットを照会できませんでした"
+          backHref={storeOptions ? "/tenant" : "/vendor/corporations"}
+        />
         {fourPoint ? (
           <div>
             <p>開設者: {fourPoint.opener_corporation_name}</p>

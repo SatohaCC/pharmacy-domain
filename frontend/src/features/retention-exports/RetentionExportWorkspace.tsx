@@ -2,13 +2,26 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { RequestErrorAlert } from "@/features/form-error/RequestErrorAlert";
+import {
+  ActionConfirmation,
+  type PendingAction,
+} from "@/shared/components/action-confirmation/ActionConfirmation";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
+import type { SelectOption } from "@/shared/ui/select/Select";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { tokens } from "../../shared/styles/tokens.stylex";
 import type { CreateRetentionExportInput } from "./api";
 import type { RetentionExportItem } from "./schemas";
 
 export interface RetentionExportWorkspaceProps {
+  storeOptions?: readonly SelectOption[];
   exports: RetentionExportItem[];
   isLoading: boolean;
-  operationError: string | null;
+  operationError: Error | string | null;
   onCreate: (input: CreateRetentionExportInput) => void;
   onApprove: (exportId: string) => void;
   onExport: (
@@ -24,8 +37,7 @@ export interface RetentionExportWorkspaceProps {
 
 const styles = stylex.create({
   section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
-  checkboxField: { display: "flex", gap: 8, alignItems: "center", marginBottom: 12 },
+  form: { display: "grid", gap: 12, maxWidth: 480 },
   list: {
     listStyle: "none",
     padding: 0,
@@ -34,8 +46,14 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: 8,
   },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
+  card: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    backgroundColor: tokens.surfaceContainerLow,
+    padding: 12,
+    borderRadius: 8,
+  },
 });
 
 function parseRecordCounts(raw: string): Array<[string, number]> {
@@ -71,6 +89,7 @@ function formatRecordCounts(item: RetentionExportItem): string {
 
 /** 法定保存データ出力・保管管理（承認→出力→引渡し→受領→復元確認）の作業画面。 */
 export function RetentionExportWorkspace({
+  storeOptions,
   exports,
   isLoading,
   operationError,
@@ -84,6 +103,8 @@ export function RetentionExportWorkspace({
 }: RetentionExportWorkspaceProps) {
   const [corporationId, setCorporationId] = useState("");
   const [storeIds, setStoreIds] = useState("");
+  const [selectedStores, setSelectedStores] = useState<string[]>([]);
+  const [includeUnlistedStores, setIncludeUnlistedStores] = useState(false);
   const [retentionUntil, setRetentionUntil] = useState("2031-03-31");
   const [custodianName, setCustodianName] = useState("");
   const [contractConfirmed, setContractConfirmed] = useState(false);
@@ -92,20 +113,31 @@ export function RetentionExportWorkspace({
   const [exportCounts, setExportCounts] = useState<Record<string, string>>({});
   const [countsError, setCountsError] = useState<string | null>(null);
 
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+
   return (
     <div>
+      <ActionConfirmation action={pendingAction} onClose={() => setPendingAction(null)} />
       <section {...stylex.props(styles.section)} aria-label="法定保存出力の作成">
         <h2>法定保存出力の作成</h2>
         <form
+          {...stylex.props(styles.form)}
           aria-label="法定保存出力の作成"
           onSubmit={(event) => {
             event.preventDefault();
             onCreate({
               corporation_id: corporationId.trim(),
-              store_ids: storeIds
-                .split(",")
-                .map((value) => value.trim())
-                .filter((value) => value.length > 0),
+              store_ids: Array.from(
+                new Set([
+                  ...selectedStores,
+                  ...(!storeOptions || includeUnlistedStores
+                    ? storeIds
+                        .split(",")
+                        .map((id) => id.trim())
+                        .filter(Boolean)
+                    : []),
+                ]),
+              ),
               record_types: ["medication_history", "prescription"],
               retention_until: retentionUntil,
               custodian_name: custodianName.trim(),
@@ -114,65 +146,76 @@ export function RetentionExportWorkspace({
             });
           }}
         >
-          <label {...stylex.props(styles.field)}>
-            出力対象法人ID
-            <input
-              aria-label="出力対象法人ID"
-              value={corporationId}
-              onChange={(event) => setCorporationId(event.target.value)}
+          <TextField
+            label="出力対象法人ID"
+            value={corporationId}
+            onValueChange={(value) => setCorporationId(value)}
+          />
+          {storeOptions && (
+            <fieldset>
+              <legend>対象店舗</legend>
+              {storeOptions.length === 0 && <p>選択できる店舗がありません。</p>}
+              {[
+                ...storeOptions,
+                ...selectedStores
+                  .filter((id) => !storeOptions.some((store) => store.value === id))
+                  .map((id) => ({ value: id, label: id })),
+              ].map((store) => (
+                <Checkbox
+                  key={store.value}
+                  label={store.label}
+                  checked={selectedStores.includes(store.value)}
+                  onCheckedChange={(checked) => {
+                    setSelectedStores((previous) =>
+                      checked === true
+                        ? [...previous, store.value]
+                        : previous.filter((id) => id !== store.value),
+                    );
+                  }}
+                />
+              ))}
+            </fieldset>
+          )}
+          {storeOptions && (
+            <Checkbox
+              label="一覧にない閉店・休止店舗を追加する"
+              checked={includeUnlistedStores}
+              onCheckedChange={(checked) => setIncludeUnlistedStores(checked === true)}
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            対象店舗ID（カンマ区切り）
-            <input
-              aria-label="対象店舗ID"
+          )}
+          {(!storeOptions || includeUnlistedStores) && (
+            <TextField
+              label="対象店舗ID"
               value={storeIds}
-              onChange={(event) => setStoreIds(event.target.value)}
+              onValueChange={(value) => setStoreIds(value)}
               placeholder="store-1, store-2"
             />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            保管期限
-            <input
-              aria-label="保管期限"
-              type="date"
-              value={retentionUntil}
-              onChange={(event) => setRetentionUntil(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.field)}>
-            保管担当者名
-            <input
-              aria-label="保管担当者名"
-              value={custodianName}
-              onChange={(event) => setCustodianName(event.target.value)}
-            />
-          </label>
-          <label {...stylex.props(styles.checkboxField)}>
-            <input
-              aria-label="保管契約を確認済み"
-              type="checkbox"
-              checked={contractConfirmed}
-              onChange={(event) => setContractConfirmed(event.target.checked)}
-            />
-            保管契約を確認済みにする
-          </label>
-          <label {...stylex.props(styles.field)}>
-            根拠
-            <input
-              aria-label="根拠"
-              value={evidence}
-              onChange={(event) => setEvidence(event.target.value)}
-            />
-          </label>
-          {operationError ? (
-            <p role="alert" {...stylex.props(styles.error)}>
-              {operationError}
-            </p>
-          ) : null}
-          <button type="submit" disabled={isWorking}>
+          )}
+          <TextField
+            label="保管期限"
+            type="date"
+            value={retentionUntil}
+            onValueChange={(value) => setRetentionUntil(value)}
+          />
+          <TextField
+            label="保管担当者名"
+            value={custodianName}
+            onValueChange={(value) => setCustodianName(value)}
+          />
+          <Checkbox
+            label="保管契約を確認済み"
+            checked={contractConfirmed}
+            onCheckedChange={(checked) => setContractConfirmed(checked === true)}
+          />
+          <TextField label="根拠" value={evidence} onValueChange={(value) => setEvidence(value)} />
+          <RequestErrorAlert
+            error={operationError}
+            title="出力を更新できませんでした"
+            backHref={storeOptions ? "/tenant" : "/vendor/corporations"}
+          />
+          <Button type="submit" disabled={isWorking}>
             作成する
-          </button>
+          </Button>
         </form>
       </section>
 
@@ -189,25 +232,41 @@ export function RetentionExportWorkspace({
               <p>保管期限: {item.retention_until}</p>
               <p>保管担当者: {item.custodian_name}</p>
               <p>出力件数: {formatRecordCounts(item)}</p>
-              <p>状態: {item.status}</p>
+              <Badge>状態: {item.status}</Badge>
               {item.status === "preparing" ? (
-                <button type="button" disabled={isWorking} onClick={() => onApprove(item.id)}>
+                <Button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() =>
+                    setPendingAction({
+                      title: "出力を承認",
+                      description: `出力ID ${item.id} の出力を承認します。`,
+                      run: () => onApprove(item.id),
+                    })
+                  }
+                >
                   承認する
-                </button>
+                </Button>
               ) : null}
               {item.status === "approved" ? (
                 <form
+                  {...stylex.props(styles.form)}
                   aria-label={`${item.id}の出力`}
                   onSubmit={(event) => {
                     event.preventDefault();
                     try {
                       const counts = parseRecordCounts(exportCounts[item.id] ?? "");
                       setCountsError(null);
-                      onExport(
-                        item.id,
-                        exportKeys[item.id]?.trim() || `retention-${item.id}`,
-                        counts,
-                      );
+                      setPendingAction({
+                        title: "法定保存データを出力",
+                        description: `出力ID ${item.id} の法定保存データを出力します。`,
+                        run: () =>
+                          onExport(
+                            item.id,
+                            exportKeys[item.id]?.trim() || `retention-${item.id}`,
+                            counts,
+                          ),
+                      });
                     } catch (error) {
                       setCountsError(
                         error instanceof Error ? error.message : "出力件数が不正です。",
@@ -215,58 +274,78 @@ export function RetentionExportWorkspace({
                     }
                   }}
                 >
-                  <label>
-                    冪等キー
-                    <input
-                      aria-label={`${item.id}の冪等キー`}
-                      value={exportKeys[item.id] ?? ""}
-                      onChange={(event) =>
-                        setExportKeys((prev) => ({ ...prev, [item.id]: event.target.value }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    出力件数（記録種別:件数のカンマ区切り）
-                    <input
-                      aria-label={`${item.id}の出力件数`}
-                      value={exportCounts[item.id] ?? ""}
-                      onChange={(event) =>
-                        setExportCounts((prev) => ({ ...prev, [item.id]: event.target.value }))
-                      }
-                      placeholder="medication_history:12, prescription:7"
-                    />
-                  </label>
-                  <button type="submit" disabled={isWorking}>
+                  <TextField
+                    label={`${item.id}の冪等キー`}
+                    value={exportKeys[item.id] ?? ""}
+                    onValueChange={(value) =>
+                      setExportKeys((prev) => ({ ...prev, [item.id]: value }))
+                    }
+                  />
+                  <TextField
+                    label={`${item.id}の出力件数`}
+                    value={exportCounts[item.id] ?? ""}
+                    onValueChange={(value) =>
+                      setExportCounts((prev) => ({ ...prev, [item.id]: value }))
+                    }
+                    placeholder="medication_history:12, prescription:7"
+                  />
+                  <Button type="submit" disabled={isWorking}>
                     出力する
-                  </button>
+                  </Button>
                 </form>
               ) : null}
               {item.status === "exported" ? (
-                <button type="button" disabled={isWorking} onClick={() => onHandOver(item.id)}>
-                  引き渡す
-                </button>
-              ) : null}
-              {item.status === "handed_over" ? (
-                <button type="button" disabled={isWorking} onClick={() => onReceive(item.id)}>
-                  受領する
-                </button>
-              ) : null}
-              {item.status === "received" ? (
-                <button
+                <Button
                   type="button"
                   disabled={isWorking}
-                  onClick={() => onConfirmRestore(item.id)}
+                  onClick={() =>
+                    setPendingAction({
+                      title: "出力データを引き渡す",
+                      description: `出力ID ${item.id} の出力データの引渡しを記録します。`,
+                      run: () => onHandOver(item.id),
+                    })
+                  }
+                >
+                  引き渡す
+                </Button>
+              ) : null}
+              {item.status === "handed_over" ? (
+                <Button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() =>
+                    setPendingAction({
+                      title: "出力データを受領",
+                      description: `出力ID ${item.id} の出力データの受領を記録します。`,
+                      run: () => onReceive(item.id),
+                    })
+                  }
+                >
+                  受領する
+                </Button>
+              ) : null}
+              {item.status === "received" ? (
+                <Button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() =>
+                    setPendingAction({
+                      title: "出力データの復元を確認",
+                      description: `出力ID ${item.id} の出力データの復元確認を記録します。`,
+                      run: () => onConfirmRestore(item.id),
+                    })
+                  }
                 >
                   復元確認する
-                </button>
+                </Button>
               ) : null}
             </li>
           ))}
         </ul>
         {countsError ? (
-          <p role="alert" {...stylex.props(styles.error)}>
+          <Alert tone="error" role="alert">
             {countsError}
-          </p>
+          </Alert>
         ) : null}
       </section>
     </div>
