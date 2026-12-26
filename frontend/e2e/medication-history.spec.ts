@@ -232,6 +232,7 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
  * - docs/pharmacy/01-organization/doc-impl-gap-review.md (A-14)
  * - docs/pharmacy/01-organization/tenant-access.md (店舗境界: NSIPS 差分確認と関連・引継ぎの店舗外遮断)
  * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/link-patient-care-events.md
  * - docs/pharmacy/05-pharmaceutical-care/use-cases/reconfirm-nsips-difference.md
  * - docs/pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md
  * このテストは NSIPS 差分確認と関連・引継ぎの店舗境界を検証する。1件目のテストが A-14 の原記載保持を検証する。
