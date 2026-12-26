@@ -269,3 +269,4 @@
 - [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
+- [review-pending-medication-history](pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md)
