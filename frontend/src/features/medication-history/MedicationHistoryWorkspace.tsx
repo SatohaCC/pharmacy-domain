@@ -1,11 +1,21 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useState } from "react";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Button } from "@/shared/ui/button/Button";
+import { Select, type SelectOption } from "@/shared/ui/select/Select";
+import { TextField } from "@/shared/ui/text-field/TextField";
+import { Textarea } from "@/shared/ui/textarea/Textarea";
+import { tokens } from "../../shared/styles/tokens.stylex";
 import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
 
 export interface MedicationHistoryWorkspaceProps {
   selectionContextKey: string;
+  canWrite: boolean;
+  canConfirm: boolean;
+  canLink: boolean;
+  handoverStores: readonly SelectOption[];
   events: CareEvent[];
   selectedEventId: string | null;
   revisions: MedicationRevision[];
@@ -32,7 +42,7 @@ export interface MedicationHistoryWorkspaceProps {
 
 const styles = stylex.create({
   section: { marginBottom: 24 },
-  field: { display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, maxWidth: 480 },
+  form: { display: "grid", gap: 12, maxWidth: 480 },
   list: {
     listStyle: "none",
     padding: 0,
@@ -41,8 +51,14 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: 8,
   },
-  card: { borderWidth: 1, borderStyle: "solid", padding: 12, borderRadius: 8 },
-  error: { color: "var(--destructive)" },
+  card: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    backgroundColor: tokens.surfaceContainerLow,
+    padding: 12,
+    borderRadius: 8,
+  },
   struck: { textDecoration: "line-through" },
 });
 
@@ -57,6 +73,10 @@ function parsePositiveReceiptVersion(raw: string): number | null {
 
 interface SelectedEventEditorProps {
   selected: CareEvent;
+  canWrite: boolean;
+  canConfirm: boolean;
+  canLink: boolean;
+  handoverStores: readonly SelectOption[];
   revisions: MedicationRevision[];
   links: CareEventLink[];
   isWorking: boolean;
@@ -79,6 +99,10 @@ interface SelectedEventEditorProps {
 /** 選択中イベントの編集領域。患者・イベント切替時に key で再マウントし入力状態を初期化する。 */
 function SelectedEventEditor({
   selected,
+  canWrite,
+  canConfirm,
+  canLink,
+  handoverStores,
   revisions,
   links,
   isWorking,
@@ -101,7 +125,6 @@ function SelectedEventEditor({
       : "",
   );
   const [receiptVersionError, setReceiptVersionError] = useState<string | null>(null);
-  const receiptVersionErrorId = useId();
   const [linkTarget, setLinkTarget] = useState("");
   const [handoverStore, setHandoverStore] = useState("");
 
@@ -127,30 +150,35 @@ function SelectedEventEditor({
         {selected.draft_on_behalf_of_user_id ? (
           <p>代行入力あり: {selected.draft_on_behalf_of_user_id}</p>
         ) : null}
-        <label {...stylex.props(styles.field)}>
-          記載内容
-          <textarea
-            aria-label="記載内容"
-            value={draftText}
-            placeholder={draftEntries}
-            onChange={(event) => setDraftText(event.target.value)}
-            rows={4}
-          />
-        </label>
-        <button
-          type="button"
-          disabled={isWorking}
-          onClick={() => onRecordDraft(selected.id, selected.version, draftText)}
-        >
-          下書きを保存
-        </button>{" "}
-        <button
-          type="button"
-          disabled={isWorking}
-          onClick={() => onConfirm(selected.id, selected.version)}
-        >
-          確定する
-        </button>
+        {canWrite ? (
+          <>
+            <Textarea
+              label="記載内容"
+              value={draftText}
+              placeholder={draftEntries}
+              onValueChange={(value) => setDraftText(value)}
+              rows={4}
+            />
+            <Button
+              type="button"
+              disabled={isWorking}
+              onClick={() => onRecordDraft(selected.id, selected.version, draftText)}
+            >
+              下書きを保存
+            </Button>
+          </>
+        ) : (
+          <p>{draftEntries || "記載内容はありません。"}</p>
+        )}
+        {canConfirm && (
+          <Button
+            type="button"
+            disabled={isWorking}
+            onClick={() => onConfirm(selected.id, selected.version)}
+          >
+            確定する
+          </Button>
+        )}
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="確定後の追記と訂正">
@@ -166,20 +194,21 @@ function SelectedEventEditor({
                 訂正前: {Object.values(revision.before_entries).join("\n")}
               </p>
               <p>訂正後: {Object.values(revision.entries).join("\n")}</p>
-              {!revision.confirmed_at ? (
-                <button
+              {canConfirm && !revision.confirmed_at ? (
+                <Button
                   type="button"
                   disabled={isWorking}
                   onClick={() => onConfirmRevision(selected.id, revision.id)}
                 >
                   追記・訂正を確定
-                </button>
+                </Button>
               ) : null}
             </li>
           ))}
         </ul>
-        {selected.confirmed_at ? (
+        {canWrite && selected.confirmed_at ? (
           <form
+            {...stylex.props(styles.form)}
             aria-label="追記・訂正の作成"
             onSubmit={(event) => {
               event.preventDefault();
@@ -192,39 +221,31 @@ function SelectedEventEditor({
               );
             }}
           >
-            <label {...stylex.props(styles.field)}>
-              追記・訂正の種別
-              <select
-                aria-label="追記・訂正の種別"
-                value={revisionKind}
-                onChange={(event) =>
-                  setRevisionKind(event.target.value as "addendum" | "correction")
-                }
-              >
-                <option value="correction">訂正</option>
-                <option value="addendum">追記</option>
-              </select>
-            </label>
-            <label {...stylex.props(styles.field)}>
-              追記・訂正の内容
-              <textarea
-                aria-label="追記・訂正の内容"
-                value={revisionText}
-                onChange={(event) => setRevisionText(event.target.value)}
-                rows={3}
-              />
-            </label>
-            <label {...stylex.props(styles.field)}>
-              追記・訂正の理由
-              <input
-                aria-label="追記・訂正の理由"
-                value={revisionReason}
-                onChange={(event) => setRevisionReason(event.target.value)}
-              />
-            </label>
-            <button type="submit" disabled={isWorking}>
+            <Select
+              label="追記・訂正の種別"
+              value={revisionKind}
+              items={[
+                { value: "correction", label: "訂正" },
+                { value: "addendum", label: "追記" },
+              ]}
+              onValueChange={(value) =>
+                setRevisionKind(value === "addendum" ? "addendum" : "correction")
+              }
+            />
+            <Textarea
+              label="追記・訂正の内容"
+              value={revisionText}
+              onValueChange={(value) => setRevisionText(value)}
+              rows={3}
+            />
+            <TextField
+              label="追記・訂正の理由"
+              value={revisionReason}
+              onValueChange={(value) => setRevisionReason(value)}
+            />
+            <Button type="submit" disabled={isWorking}>
               追記・訂正を作成
-            </button>
+            </Button>
           </form>
         ) : null}
       </section>
@@ -236,48 +257,42 @@ function SelectedEventEditor({
           {selected.reopen_pending ? "差分確認待ち" : "完了中"}
           {selected.nsips_change_visible ? "・変更表示あり" : ""}
         </p>
-        <form
-          aria-label="NSIPS差分確認と再完了"
-          onSubmit={(event) => {
-            event.preventDefault();
-          }}
-        >
-          <label {...stylex.props(styles.field)}>
-            確認するNSIPS受信版
-            <input
-              aria-label="確認するNSIPS受信版"
-              aria-invalid={Boolean(receiptVersionError)}
-              aria-describedby={receiptVersionError ? receiptVersionErrorId : undefined}
+        {canWrite && (
+          <form
+            {...stylex.props(styles.form)}
+            aria-label="NSIPS差分確認と再完了"
+            onSubmit={(event) => {
+              event.preventDefault();
+            }}
+          >
+            <TextField
+              label="確認するNSIPS受信版"
+              errorMessage={receiptVersionError ?? undefined}
               inputMode="numeric"
               value={receiptVersion}
-              onChange={(event) => {
-                setReceiptVersion(event.target.value);
+              onValueChange={(value) => {
+                setReceiptVersion(value);
                 if (receiptVersionError) {
                   setReceiptVersionError(null);
                 }
               }}
             />
-          </label>
-          {receiptVersionError ? (
-            <p id={receiptVersionErrorId} role="alert" {...stylex.props(styles.error)}>
-              {receiptVersionError}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            disabled={isWorking}
-            onClick={() => submitNsips(onRecordNsipsChange)}
-          >
-            NSIPS変更を反映
-          </button>{" "}
-          <button
-            type="button"
-            disabled={isWorking || !selected.reopen_pending}
-            onClick={() => submitNsips(onReconfirmNsips)}
-          >
-            差分確認で再完了
-          </button>
-        </form>
+            <Button
+              type="button"
+              disabled={isWorking}
+              onClick={() => submitNsips(onRecordNsipsChange)}
+            >
+              NSIPS変更を反映
+            </Button>{" "}
+            <Button
+              type="button"
+              disabled={isWorking || !selected.reopen_pending}
+              onClick={() => submitNsips(onReconfirmNsips)}
+            >
+              差分確認で再完了
+            </Button>
+          </form>
+        )}
       </section>
 
       <section {...stylex.props(styles.section)} aria-label="イベントの関連付け">
@@ -289,49 +304,56 @@ function SelectedEventEditor({
             </li>
           ))}
         </ul>
-        <form
-          aria-label="イベントの関連付け"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onRegisterLink(selected.id, linkTarget.trim());
-          }}
-        >
-          <label {...stylex.props(styles.field)}>
-            関連先イベントID
-            <input
-              aria-label="関連先イベントID"
+        {canLink && (
+          <form
+            {...stylex.props(styles.form)}
+            aria-label="イベントの関連付け"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onRegisterLink(selected.id, linkTarget.trim());
+            }}
+          >
+            <TextField
+              label="関連先イベントID"
               value={linkTarget}
-              onChange={(event) => setLinkTarget(event.target.value)}
+              onValueChange={(value) => setLinkTarget(value)}
             />
-          </label>
-          <button type="submit" disabled={isWorking}>
-            関連を登録
-          </button>
-        </form>
+            <Button type="submit" disabled={isWorking}>
+              関連を登録
+            </Button>
+          </form>
+        )}
       </section>
 
-      <section {...stylex.props(styles.section)} aria-label="店舗間引継ぎ">
-        <h2>店舗間引継ぎ</h2>
-        <form
-          aria-label="店舗間引継ぎ"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onHandover(selected.id, handoverStore.trim());
-          }}
-        >
-          <label {...stylex.props(styles.field)}>
-            引継ぎ先店舗ID
-            <input
-              aria-label="引継ぎ先店舗ID"
-              value={handoverStore}
-              onChange={(event) => setHandoverStore(event.target.value)}
+      {handoverStores.length > 0 && (
+        <section {...stylex.props(styles.section)} aria-label="店舗間引継ぎ">
+          <h2>店舗間引継ぎ</h2>
+          <form
+            {...stylex.props(styles.form)}
+            aria-label="店舗間引継ぎ"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (handoverStores.some((store) => store.value === handoverStore)) {
+                onHandover(selected.id, handoverStore);
+              }
+            }}
+          >
+            <Select
+              label="引継ぎ先店舗"
+              items={handoverStores}
+              value={handoverStore || null}
+              onValueChange={(value) => setHandoverStore(value ?? "")}
+              required
             />
-          </label>
-          <button type="submit" disabled={isWorking}>
-            引継ぐ
-          </button>
-        </form>
-      </section>
+            <Button
+              type="submit"
+              disabled={isWorking || !handoverStores.some((store) => store.value === handoverStore)}
+            >
+              引継ぐ
+            </Button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }
@@ -339,6 +361,10 @@ function SelectedEventEditor({
 /** 薬歴の閲覧・記載・確定・確定後追記訂正・NSIPS再完了・関連・引継ぎの作業画面。 */
 export function MedicationHistoryWorkspace({
   selectionContextKey,
+  canWrite,
+  canConfirm,
+  canLink,
+  handoverStores,
   events,
   selectedEventId,
   revisions,
@@ -366,7 +392,7 @@ export function MedicationHistoryWorkspace({
         <ul {...stylex.props(styles.list)}>
           {events.map((event) => (
             <li key={event.id} {...stylex.props(styles.card)}>
-              <button
+              <Button
                 type="button"
                 disabled={isWorking}
                 onClick={() => onSelectEvent(event.id)}
@@ -375,7 +401,7 @@ export function MedicationHistoryWorkspace({
                 {event.event_type_name}（{event.occurred_at}）
                 {event.confirmed_at ? "・確定済み" : "・下書き中"}
                 {event.reopen_pending ? "・差分確認待ち" : ""}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -386,6 +412,10 @@ export function MedicationHistoryWorkspace({
         <SelectedEventEditor
           key={`${selectionContextKey}:${selected.id}`}
           selected={selected}
+          canWrite={canWrite}
+          canConfirm={canConfirm}
+          canLink={canLink}
+          handoverStores={handoverStores}
           revisions={revisions}
           links={links}
           isWorking={isWorking}
@@ -401,9 +431,9 @@ export function MedicationHistoryWorkspace({
       ) : null}
 
       {operationError ? (
-        <p role="alert" {...stylex.props(styles.error)}>
+        <Alert role="alert" tone="error">
           {operationError}
-        </p>
+        </Alert>
       ) : null}
     </div>
   );

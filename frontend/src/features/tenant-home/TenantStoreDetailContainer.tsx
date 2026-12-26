@@ -180,9 +180,14 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
                       : "個別業務権限なし（店舗管理者管理対象）"}
               </p>
             </div>
-            <Link href="/tenant/medication-history" {...stylex.props(s.navLink)}>
-              薬歴業務を開く
-            </Link>
+            {detail.permissions.includes("medication_history_read") && (
+              <Link
+                href={`/tenant/medication-history?storeId=${encodeURIComponent(storeId)}`}
+                {...stylex.props(s.navLink)}
+              >
+                薬歴業務を開く
+              </Link>
+            )}
           </div>
         </section>
       ) : null}

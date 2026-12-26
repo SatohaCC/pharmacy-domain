@@ -296,7 +296,7 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
     await page.getByRole("link", { name: "薬歴業務を開く" }).click();
-    await page.waitForURL("**/tenant/medication-history");
+    await page.waitForURL(`**/tenant/medication-history?storeId=${storeId}`);
     await expect(page.getByRole("heading", { level: 1, name: "薬歴業務" })).toBeVisible();
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);

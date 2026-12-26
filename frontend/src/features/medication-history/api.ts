@@ -32,19 +32,6 @@ export function fetchPatientHistory(
   });
 }
 
-/** イベントを作成する。 */
-export function createCareEvent(
-  storeId: string,
-  input: { patient_id: string; event_type_id: string; occurred_at: string },
-): Promise<EventVersion> {
-  return authApiRequest(`${BASE}/stores/{store_id}/events`, {
-    method: "post",
-    params: { store_id: storeId },
-    body: input,
-    parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
-  });
-}
-
 /** 下書きを記録する。 */
 export function recordDraft(
   storeId: string,
