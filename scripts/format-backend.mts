@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveRuffExe, runCaptured, type CommandResult } from "./tool-runner.mts";
+import { type CommandResult, resolveRuffExe, runCaptured } from "./tool-runner.mts";
 
 export type FormatCommandResult = CommandResult;
 
@@ -21,11 +21,12 @@ function runRuff(args: readonly string[]): FormatCommandResult {
 }
 
 /** Ruff の lint 自動修正と整形を順に実行し、いずれかが失敗した場合は失敗扱いにする。 */
-export function runBackendFormatting(
-  run: RuffCommandRunner = runRuff,
-): { exitCode: number; output: string } {
-  const lint = run(["check", "--fix", "--output-format", "concise", "."]);
-  const formatting = run(["format", "."]);
+export function runBackendFormatting(run: RuffCommandRunner = runRuff): {
+  exitCode: number;
+  output: string;
+} {
+  const lint = run(["check", "--fix", "--output-format", "concise", ".", "../scripts"]);
+  const formatting = run(["format", ".", "../scripts"]);
 
   return {
     exitCode: lint.status === 0 && formatting.status === 0 ? 0 : 1,

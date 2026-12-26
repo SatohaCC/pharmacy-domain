@@ -4,6 +4,10 @@
     {
       "configPath": "frontend/biome.json",
       "packageDir": "frontend"
+    },
+    {
+      "configPath": "scripts/biome.json",
+      "packageDir": "frontend"
     }
   ]
 }

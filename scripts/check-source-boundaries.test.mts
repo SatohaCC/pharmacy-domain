@@ -5,10 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  checkSharedUiLayout,
-  checkSourceFile,
-} from "./check-source-boundaries.mts";
+import { checkSharedUiLayout, checkSourceFile } from "./check-source-boundaries.mts";
 
 const SCRIPT_PATH = fileURLToPath(new URL("./check-source-boundaries.mts", import.meta.url));
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -19,7 +16,7 @@ test("エイリアスと相対パスで同じ禁止レイヤーを検出する",
   const code = [
     'import type { TaskItem } from "@/features/tasks/tasksApi";',
     'export * from "../../../app/page";',
-    'export const load = () => import(`../../lib/api/apiClient`);',
+    "export const load = () => import(`../../lib/api/apiClient`);",
     'type Status = import("../../components/status-card/StatusCard").StatusCardProps;',
     'const direct = require("../../../features/tasks/tasksApi");',
     'export * from "@//features/tasks/tasksApi";',
@@ -29,7 +26,10 @@ test("エイリアスと相対パスで同じ禁止レイヤーを検出する",
 
   const issues = checkSourceFile(sourceRoot, file, code);
 
-  assert.deepEqual(issues.map(({ line }) => line), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(
+    issues.map(({ line }) => line),
+    [1, 2, 3, 4, 5, 6],
+  );
   assert.ok(issues.every(({ message }) => message.includes("依存方向")));
 });
 
@@ -41,7 +41,11 @@ test("共有コンポーネントと機能から内部 UI への参照を拒否�
   ];
 
   for (const [file, target] of cases) {
-    const issues = checkSourceFile(sourceRoot, path.join(sourceRoot, file), `export * from ${JSON.stringify(target)};`);
+    const issues = checkSourceFile(
+      sourceRoot,
+      path.join(sourceRoot, file),
+      `export * from ${JSON.stringify(target)};`,
+    );
     assert.equal(issues.length, 1, file);
     assert.match(issues[0]?.message ?? "", /依存方向/);
   }
@@ -53,15 +57,18 @@ test("直接・名前付きの StyleX 定義とトークンの非相対参照を
     'import * as css from "@stylexjs/stylex";',
     'import { create as defineStyles } from "@stylexjs/stylex";',
     'import { tokens } from "@/shared/styles/tokens.stylex";',
-    'const a = css.create({});',
+    "const a = css.create({});",
     'const b = css["create"]({});',
-    'const c = defineStyles({});',
-    'function local(css: { create(): void }) { css.create(); }',
+    "const c = defineStyles({});",
+    "function local(css: { create(): void }) { css.create(); }",
   ].join("\n");
 
   const issues = checkSourceFile(sourceRoot, file, code);
 
-  assert.deepEqual(issues.map(({ line }) => line), [3, 4, 5, 6]);
+  assert.deepEqual(
+    issues.map(({ line }) => line),
+    [3, 4, 5, 6],
+  );
   assert.match(issues[0]?.message ?? "", /相対パス/);
   assert.ok(issues.slice(1).every(({ message }) => message.includes("*.styles.ts")));
 });
@@ -70,7 +77,7 @@ test("正規のスタイルファイルと検証用スタイルを許可する",
   const code = [
     'import * as stylex from "@stylexjs/stylex";',
     'import { tokens } from "../../styles/tokens.stylex";',
-    'export const styles = stylex.create({ button: { color: tokens.text } });',
+    "export const styles = stylex.create({ button: { color: tokens.text } });",
   ].join("\n");
 
   for (const name of ["Button.styles.ts", "Button.test.tsx", "Button.stories.tsx"]) {

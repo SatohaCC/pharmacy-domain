@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  type Dirent,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,9 +12,11 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkLocalPaths } from "./check-local-paths.mts";
 import {
-  isBiomeFile,
+  isFrontendBiomeFile,
+  isRuffPythonFile,
+  isScriptsBiomeFile,
+  type LayerStep,
   planPreCommitSteps,
   resolvePythonExe,
   resolveRuffExe,
@@ -22,18 +25,21 @@ import {
   runPnpmScript,
   selectPrePushSteps,
   summarizeStepOutput,
-  type LayerStep,
 } from "./check-layers.mts";
-
+import { checkLocalPaths } from "./check-local-paths.mts";
 
 const root = path.resolve(import.meta.dirname, "..");
 
 function isMergeSubject(header: string): boolean {
   if (!/^Merge \S/.test(header)) return false;
 
-  const merge = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"], {
-    encoding: "utf8",
-  });
+  const merge = spawnSync(
+    "git",
+    ["-C", root, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"],
+    {
+      encoding: "utf8",
+    },
+  );
   if (merge.status === 0 && existsSync(merge.stdout.trim())) return true;
 
   // マージコミットを amend するときは、既存の件名をそのまま使える。
@@ -44,7 +50,10 @@ function isMergeSubject(header: string): boolean {
 }
 
 function normalizePaths(lines: readonly string[]): string[] {
-  return lines.map((line) => line.trim()).filter(Boolean).map((line) => line.replaceAll("\\", "/"));
+  return lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.replaceAll("\\", "/"));
 }
 
 function getStagedFiles(): string[] | null {
@@ -60,7 +69,9 @@ function getStagedFiles(): string[] | null {
 }
 
 function diffNameOnly(range: string): string[] | null {
-  const result = spawnSync("git", ["-C", root, "diff", "--name-only", "-z", range], { encoding: "utf8" });
+  const result = spawnSync("git", ["-C", root, "diff", "--name-only", "-z", range], {
+    encoding: "utf8",
+  });
   if (result.status !== 0) {
     return null;
   }
@@ -148,7 +159,12 @@ export function getPrePushChangedFiles(
   return null;
 }
 
-function printStepResult(layer: string, step: LayerStep, status: number | null, summary: string): void {
+function printStepResult(
+  layer: string,
+  step: LayerStep,
+  status: number | null,
+  summary: string,
+): void {
   const state = status === 0 ? "成功" : "失敗";
   console.error(`[${layer}] ${step.label}: ${state}${summary ? `（${summary}）` : ""}`);
 }
@@ -170,7 +186,7 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
         maxBuffer: 64 * 1024 * 1024,
       });
       if (shown.status !== 0 || !shown.stdout) {
-        throw new Error("ステージ済みファイルを読み取れませんでした: " + file);
+        throw new Error(`ステージ済みファイルを読み取れませんでした: ${file}`);
       }
       const destination = path.join(dir, file);
       mkdirSync(path.dirname(destination), { recursive: true });
@@ -183,8 +199,10 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       copyTreeSkipExisting(frontendConfigSource, path.join(dir, "frontend", "config"));
     }
     for (const rel of [
+      "ruff.toml",
       "backend/pyproject.toml",
       "frontend/biome.json",
+      "scripts/biome.json",
       "scripts/check-test-assertions.py",
       ".agents/config/assertions.config.json",
     ]) {
@@ -229,7 +247,7 @@ export function copyBackendPythonContext(
   const pending = [backendRoot];
   while (pending.length > 0) {
     const current = pending.pop()!;
-    let entries;
+    let entries: Dirent[];
     try {
       entries = readdirSync(current, { withFileTypes: true });
     } catch {
@@ -283,33 +301,80 @@ function executePreCommitStep(
   }
 
   if (step.id === "biome-check") {
-    const files = stagedFiles
-      .filter(isBiomeFile)
-      .map((file) => file.slice("frontend/".length));
-    const result = runBiome(
-      root,
-      ["check", "--no-errors-on-unmatched", ...files],
-      path.join(toolRoot, "frontend"),
-    );
-    if (!result) {
-      printStepResult("pre-commit", step, 1, "Biomeが見つかりません（依存をインストールしてください）");
-      return 1;
+    const frontendFiles = stagedFiles
+      .filter(isFrontendBiomeFile)
+      .map((file) => path.posix.relative("frontend", file.replaceAll("\\", "/")));
+    const scriptsFiles = stagedFiles
+      .filter(isScriptsBiomeFile)
+      .map((file) => path.posix.relative("scripts", file.replaceAll("\\", "/")));
+    const targets: Array<{ args: string[]; cwd: string }> = [];
+    if (frontendFiles.length > 0) {
+      targets.push({
+        args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
+        cwd: path.join(toolRoot, "frontend"),
+      });
     }
-    printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
-    return result.status ?? 1;
+    if (scriptsFiles.length > 0) {
+      targets.push({
+        args: [
+          "check",
+          "--no-errors-on-unmatched",
+          "--config-path",
+          path.join(toolRoot, "scripts", "biome.json"),
+          ...scriptsFiles,
+        ],
+        cwd: path.join(toolRoot, "scripts"),
+      });
+    }
+    let failed = false;
+    const outputs: string[] = [];
+    for (const target of targets) {
+      const result = runBiome(root, target.args, target.cwd);
+      if (!result) {
+        printStepResult(
+          "pre-commit",
+          step,
+          1,
+          "Biomeが見つかりません（依存をインストールしてください）",
+        );
+        return 1;
+      }
+      if (result.status !== 0) {
+        failed = true;
+        outputs.push(result.output);
+      }
+    }
+    const status = failed ? 1 : 0;
+    printStepResult(
+      "pre-commit",
+      step,
+      status,
+      status === 0 ? "問題なし" : summarizeResult(outputs.join("\n")),
+    );
+    return status;
   }
 
   if (step.id === "ruff-check") {
     const files = stagedFiles
-      .filter((file) => file.startsWith("backend/") && file.endsWith(".py"))
-      .map((file) => file.slice("backend/".length));
+      .filter(isRuffPythonFile)
+      .map((file) => path.posix.relative("backend", file.replaceAll("\\", "/")));
     const ruff = resolveRuffExe(root);
     if (!ruff) {
-      printStepResult("pre-commit", step, 1, "Ruffが見つかりません（依存をインストールしてください）");
+      printStepResult(
+        "pre-commit",
+        step,
+        1,
+        "Ruffが見つかりません（依存をインストールしてください）",
+      );
       return 1;
     }
     const result = runCaptured(ruff, ["check", ...files], path.join(toolRoot, "backend"));
-    printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
+    printStepResult(
+      "pre-commit",
+      step,
+      result.status,
+      result.status === 0 ? "問題なし" : summarizeResult(result.output),
+    );
     return result.status ?? 1;
   }
 
@@ -319,10 +384,17 @@ function executePreCommitStep(
     );
     const python = resolvePythonExe(root);
     if (!python) {
-      printStepResult("pre-commit", step, 1, "Pythonが見つかりません（依存をインストールしてください）");
+      printStepResult(
+        "pre-commit",
+        step,
+        1,
+        "Pythonが見つかりません（依存をインストールしてください）",
+      );
       return 1;
     }
-    const configArgs = existsSync(path.join(toolRoot, ".agents", "config", "assertions.config.json"))
+    const configArgs = existsSync(
+      path.join(toolRoot, ".agents", "config", "assertions.config.json"),
+    )
       ? ["--config", ".agents/config/assertions.config.json"]
       : [];
     const result = runCaptured(
@@ -338,13 +410,23 @@ function executePreCommitStep(
       ],
       toolRoot,
     );
-    printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
+    printStepResult(
+      "pre-commit",
+      step,
+      result.status,
+      result.status === 0 ? "問題なし" : summarizeResult(result.output),
+    );
     return result.status ?? 1;
   }
 
   if (step.id === "docs") {
     const result = runPnpmScript(root, "check:docs");
-    printStepResult("pre-commit", step, result.status, result.status === 0 ? "問題なし" : summarizeResult(result.output));
+    printStepResult(
+      "pre-commit",
+      step,
+      result.status,
+      result.status === 0 ? "問題なし" : summarizeResult(result.output),
+    );
     return result.status ?? 1;
   }
 
@@ -397,14 +479,49 @@ function executePrePush(stdinText: string): boolean {
 }
 
 function runPreviousHooks(event: string, args: readonly string[], inputText?: string): number {
-  const previous = spawnSync("git", ["-C", root, "config", "--local", "--get", "template.previousHooksPath"], { encoding: "utf8" });
-  if (previous.status !== 0 && previous.status !== 1) throw new Error("以前のGitフック設定を読み込めませんでした。");
+  const previous = spawnSync(
+    "git",
+    ["-C", root, "config", "--local", "--get", "template.previousHooksPath"],
+    { encoding: "utf8" },
+  );
+  if (previous.status !== 0 && previous.status !== 1)
+    throw new Error("以前のGitフック設定を読み込めませんでした。");
   const previousPath = previous.stdout.trim();
   if (previousPath && path.resolve(root, previousPath) !== path.join(root, ".githooks")) {
     const result =
       inputText === undefined
-        ? spawnSync("git", ["-C", root, "-c", `core.hooksPath=${previousPath}`, "hook", "run", "--ignore-missing", event, "--", ...args], { stdio: "inherit" })
-        : spawnSync("git", ["-C", root, "-c", `core.hooksPath=${previousPath}`, "hook", "run", "--ignore-missing", event, "--", ...args], { stdio: ["pipe", "inherit", "inherit"], input: inputText });
+        ? spawnSync(
+            "git",
+            [
+              "-C",
+              root,
+              "-c",
+              `core.hooksPath=${previousPath}`,
+              "hook",
+              "run",
+              "--ignore-missing",
+              event,
+              "--",
+              ...args,
+            ],
+            { stdio: "inherit" },
+          )
+        : spawnSync(
+            "git",
+            [
+              "-C",
+              root,
+              "-c",
+              `core.hooksPath=${previousPath}`,
+              "hook",
+              "run",
+              "--ignore-missing",
+              event,
+              "--",
+              ...args,
+            ],
+            { stdio: ["pipe", "inherit", "inherit"], input: inputText },
+          );
     return result.status ?? 1;
   }
   return 0;
@@ -429,11 +546,12 @@ function executeCommitMessage(args: readonly string[]): number {
   });
   if (result.status !== 0) throw new Error("コミットメッセージを読み取れませんでした。");
   const header = result.stdout.split("\n", 1)[0] ?? "";
-  const conventional =
-    /^(?:(?:fixup|squash|amend)! )?[a-z][a-z0-9-]*(?:\([^()\s][^()]*\))?!?: \S/;
+  const conventional = /^(?:(?:fixup|squash|amend)! )?[a-z][a-z0-9-]*(?:\([^()\s][^()]*\))?!?: \S/;
   const reverted = /^(?:Revert|Reapply) ".+"$/;
   if (!conventional.test(header) && !reverted.test(header) && !isMergeSubject(header)) {
-    console.error("コミットの件名を Conventional Commits 形式にしてください（例: fix(ui): ボタンの表示を修正）。");
+    console.error(
+      "コミットの件名を Conventional Commits 形式にしてください（例: fix(ui): ボタンの表示を修正）。",
+    );
     return 1;
   }
   return 0;

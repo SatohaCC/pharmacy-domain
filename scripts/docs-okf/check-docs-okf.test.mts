@@ -12,8 +12,8 @@ import {
   validateBodyLinks,
   validateSourceDirections,
   validateTargetDocs,
-  validateUseCaseDocument,
   validateUseCaseDocs,
+  validateUseCaseDocument,
 } from "./docs-okf.mts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -55,7 +55,11 @@ function sourcesBlock(resources: string[]): string {
 }
 
 function storeDoc(extra = ""): string {
-  return conceptDoc("店舗", "DomainModel", sourcesBlock(["organization-contracts.md"]) + (extra === "" ? "" : `\n${extra}`));
+  return conceptDoc(
+    "店舗",
+    "DomainModel",
+    sourcesBlock(["organization-contracts.md"]) + (extra === "" ? "" : `\n${extra}`),
+  );
 }
 
 interface UseCaseDocOptions {
@@ -69,7 +73,12 @@ interface UseCaseDocOptions {
 /** 必須セクションと箇条書きの期待結果を持つ有効な UseCase 文書を組み立てる。 */
 function useCaseDoc(options: UseCaseDocOptions = {}): string {
   const status = options.status ?? "stable";
-  const sections = options.sections ?? ["事前条件・認可境界", "基本フロー", "例外・拒否フロー", "受入条件"];
+  const sections = options.sections ?? [
+    "事前条件・認可境界",
+    "基本フロー",
+    "例外・拒否フロー",
+    "受入条件",
+  ];
   const acceptanceLines = options.acceptanceLines ?? [
     "- 条件1のとき、結果1である。",
     "- 条件2のとき、結果2である。",
@@ -106,14 +115,24 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
 
   writeFixtureFile(root, "docs/pharmacy/workflow.md", conceptDoc("全体業務フロー", "Workflow"));
   writeFixtureFile(root, "docs/pharmacy/glossary.md", conceptDoc("共通用語集", "Glossary"));
-  writeFixtureFile(root, "docs/pharmacy/01-organization/glossary.md", conceptDoc("組織用語集", "Glossary"));
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/glossary.md",
+    conceptDoc("組織用語集", "Glossary"),
+  );
   writeFixtureFile(
     root,
     "docs/pharmacy/01-organization/organization-contracts.md",
     conceptDoc("用語・履歴", "DomainContract"),
   );
   writeFixtureFile(root, STORE_REL, storeDoc());
-  for (const name of ["corporate", "staff", "vendor-auth", "tenant-access", "facility-compliance"]) {
+  for (const name of [
+    "corporate",
+    "staff",
+    "vendor-auth",
+    "tenant-access",
+    "facility-compliance",
+  ]) {
     writeFixtureFile(
       root,
       `docs/pharmacy/01-organization/${name}.md`,
@@ -216,7 +235,7 @@ test("TC-01（AC-01）フロントマター欠落・不正 YAML・未知 type・
   writeFixtureFile(
     root,
     STORE_REL,
-    "---\ntype: DomainModel\ntitle: \"\"\ndescription: 店舗の概要を定義する。\nstatus: stable\n---\n\n# 店舗\n",
+    '---\ntype: DomainModel\ntitle: ""\ndescription: 店舗の概要を定義する。\nstatus: stable\n---\n\n# 店舗\n',
   );
   assert.ok(
     validateTargetDocs(root).some((p) => p.includes("title は必須")),
@@ -236,7 +255,7 @@ test("TC-01（AC-01）フロントマター欠落・不正 YAML・未知 type・
   writeFixtureFile(
     root,
     STORE_REL,
-    "---\ntype: DomainModel\ntitle: 店舗\ndescription: 店舗の概要を定義する。\nstatus: \"\"\n---\n\n# 店舗\n",
+    '---\ntype: DomainModel\ntitle: 店舗\ndescription: 店舗の概要を定義する。\nstatus: ""\n---\n\n# 店舗\n',
   );
   assert.ok(
     validateTargetDocs(root).some((p) => p.includes("status は必須")),
@@ -261,8 +280,16 @@ test("TC-01（AC-01）移行対象外と予約ファイルは検査から除外�
   writeFixtureFile(root, "docs/pharmacy/01-organization/index.md", conceptDoc("索引", "Bogus"));
   writeFixtureFile(root, "docs/pharmacy/README.md", conceptDoc("案内", "Bogus"));
   writeFixtureFile(root, "docs/pharmacy/discussion-log.md", conceptDoc("決定記録", "Bogus"));
-  writeFixtureFile(root, "docs/pharmacy/02-reference/spec.md", conceptDoc("02 仕様", "DomainModel"));
-  writeFixtureFile(root, "docs/pharmacy/organization-notes.md", "# 未移行メモ\n\nフロントマターなし。\n");
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/02-reference/spec.md",
+    conceptDoc("02 仕様", "DomainModel"),
+  );
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/organization-notes.md",
+    "# 未移行メモ\n\nフロントマターなし。\n",
+  );
 
   const problems = checkDocsOkf({ root });
 
@@ -283,13 +310,11 @@ test("TC-01（AC-01）type を持つ未登録文書を検出し、ルート索�
   );
 
   rmSync(path.join(root, "docs/pharmacy/01-organization/extra.md"));
-  writeFixtureFile(
-    root,
-    "docs/pharmacy/index.md",
-    '---\nokf_version: "0.2"\n---\n\n# 古い索引\n',
-  );
+  writeFixtureFile(root, "docs/pharmacy/index.md", '---\nokf_version: "0.2"\n---\n\n# 古い索引\n');
   assert.ok(
-    checkDocsOkf({ root }).some((p) => p.includes("docs/pharmacy/index.md") && p.includes("okf_version")),
+    checkDocsOkf({ root }).some(
+      (p) => p.includes("docs/pharmacy/index.md") && p.includes("okf_version"),
+    ),
     "okf_version の不一致を検出する",
   );
 });
@@ -375,7 +400,7 @@ test("TC-03（AC-05）verified の単一／配列と時差付き日時を受け�
     root,
     [
       sourcesBlock(["organization-contracts.md"]),
-      "verified: { by: human:reviewer, at: \"2026-06-30T14:00:00+09:00\" }",
+      'verified: { by: human:reviewer, at: "2026-06-30T14:00:00+09:00" }',
     ].join("\n"),
   );
   assert.deepEqual(validateTargetDocs(root), [], "単一の verified を受け入れる");
@@ -386,21 +411,21 @@ test("TC-03（AC-05）verified の単一／配列と時差付き日時を受け�
       sourcesBlock(["organization-contracts.md"]),
       "verified:",
       "  - by: human:reviewer",
-      "    at: \"2026-06-30T14:00:00Z\"",
+      '    at: "2026-06-30T14:00:00Z"',
       "  - by: team:ci",
-      "    at: \"2026-07-01T00:00:00.123+09:00\"",
-      "generated: { by: human:author, at: \"2026-06-29T09:00:00+09:00\" }",
-      "stale_after: \"2027-06-30T00:00:00Z\"",
+      '    at: "2026-07-01T00:00:00.123+09:00"',
+      'generated: { by: human:author, at: "2026-06-29T09:00:00+09:00" }',
+      'stale_after: "2027-06-30T00:00:00Z"',
     ].join("\n"),
   );
   assert.deepEqual(validateTargetDocs(root), [], "配列の verified と各日時を受け入れる");
 
   const invalidExtras = [
-    "verified: { by: human:reviewer, at: \"2026-06-30\" }",
-    "verified: { by: human:reviewer, at: \"2026-06-30T14:00:00\" }",
-    "verified: { by: human:reviewer, at: \"2026-02-30T00:00:00Z\" }",
-    "generated: { by: human:author, at: \"2026-06-30\" }",
-    "stale_after: \"2026-06-30T00:00:00\"",
+    'verified: { by: human:reviewer, at: "2026-06-30" }',
+    'verified: { by: human:reviewer, at: "2026-06-30T14:00:00" }',
+    'verified: { by: human:reviewer, at: "2026-02-30T00:00:00Z" }',
+    'generated: { by: human:author, at: "2026-06-30" }',
+    'stale_after: "2026-06-30T00:00:00"',
   ];
   for (const extra of invalidExtras) {
     rewriteStore(root, [sourcesBlock(["organization-contracts.md"]), extra].join("\n"));
@@ -560,7 +585,6 @@ test("use-cases 配下の再帰スキャンで未登録文書を必須登録と�
   );
 });
 
-
 test("波線フェンス内の期待結果は受理しない", (t) => {
   const root = makeFixture(t);
   const exampleOnly = useCaseDoc({
@@ -569,7 +593,6 @@ test("波線フェンス内の期待結果は受理しない", (t) => {
   writeFixtureFile(root, USECASE_REL, exampleOnly);
   assert.ok(validateUseCaseDocs(root).some((problem) => problem.includes("期待結果")));
 });
-
 
 test("インデントしたコードブロック内の期待結果は受理しない", (t) => {
   const root = makeFixture(t);
@@ -598,7 +621,11 @@ test("sources の許可する依存方向は通る（TC-01）", (t) => {
     conceptDoc(
       "店舗",
       "DomainModel",
-      sourcesBlock(["organization-contracts.md", "/01-organization/vendor-auth.md", "https://example.com/law"]),
+      sourcesBlock([
+        "organization-contracts.md",
+        "/01-organization/vendor-auth.md",
+        "https://example.com/law",
+      ]),
     ),
   );
   // 本文からの用語集リンクは方向検査の対象外であり、相対パス表記のモデル参照も解決する。
@@ -622,7 +649,9 @@ test("sources の許可しない依存方向を検出する（TC-02）", (t) => 
     conceptDoc("共通用語集", "Glossary", sourcesBlock(["/01-organization/glossary.md"])),
   );
   assert.ok(
-    validateSourceDirections(root).some((p) => p.includes("docs/pharmacy/glossary.md") && p.includes("01-organization/glossary.md")),
+    validateSourceDirections(root).some(
+      (p) => p.includes("docs/pharmacy/glossary.md") && p.includes("01-organization/glossary.md"),
+    ),
     "共通用語集から領域用語集への参照を検出する",
   );
   writeFixtureFile(root, "docs/pharmacy/glossary.md", conceptDoc("共通用語集", "Glossary"));
@@ -631,10 +660,16 @@ test("sources の許可しない依存方向を検出する（TC-02）", (t) => 
   writeFixtureFile(
     root,
     orgGlossary,
-    conceptDoc("組織用語集", "Glossary", sourcesBlock(["/01-organization/organization-contracts.md"])),
+    conceptDoc(
+      "組織用語集",
+      "Glossary",
+      sourcesBlock(["/01-organization/organization-contracts.md"]),
+    ),
   );
   assert.ok(
-    validateSourceDirections(root).some((p) => p.includes(orgGlossary) && p.includes("organization-contracts.md")),
+    validateSourceDirections(root).some(
+      (p) => p.includes(orgGlossary) && p.includes("organization-contracts.md"),
+    ),
     "領域用語集から契約への参照を検出する",
   );
   writeFixtureFile(root, orgGlossary, conceptDoc("組織用語集", "Glossary"));
@@ -655,7 +690,11 @@ test("sources の許可しない依存方向を検出する（TC-02）", (t) => 
   writeFixtureFile(
     root,
     STORE_REL,
-    conceptDoc("店舗", "DomainModel", sourcesBlock(["/01-organization/use-cases/02-store/register-store.md"])),
+    conceptDoc(
+      "店舗",
+      "DomainModel",
+      sourcesBlock(["/01-organization/use-cases/02-store/register-store.md"]),
+    ),
   );
   assert.ok(
     validateSourceDirections(root).some((p) => p.includes(STORE_REL) && p.includes(USECASE_REL)),
@@ -666,7 +705,9 @@ test("sources の許可しない依存方向を検出する（TC-02）", (t) => 
   // UseCase → Glossary は許可しない。
   writeFixtureFile(root, USECASE_REL, useCaseDoc({ sources: ["/glossary.md"] }));
   assert.ok(
-    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("許可されていません")),
+    validateSourceDirections(root).some(
+      (p) => p.includes(USECASE_REL) && p.includes("許可されていません"),
+    ),
     "ユースケースから用語集への参照を検出する",
   );
 });
@@ -677,8 +718,16 @@ test("sources の循環と自己参照を検出する（TC-02）", (t) => {
   const vendorAuth = "docs/pharmacy/01-organization/vendor-auth.md";
 
   // 同層の相互参照は、相対パスと絶対パスの表記が混ざっても循環として検出する。
-  writeFixtureFile(root, tenantAccess, conceptDoc("テナント・アクセス", "DomainModel", sourcesBlock(["vendor-auth.md"])));
-  writeFixtureFile(root, vendorAuth, conceptDoc("ベンダー認証", "DomainModel", sourcesBlock(["/01-organization/tenant-access.md"])));
+  writeFixtureFile(
+    root,
+    tenantAccess,
+    conceptDoc("テナント・アクセス", "DomainModel", sourcesBlock(["vendor-auth.md"])),
+  );
+  writeFixtureFile(
+    root,
+    vendorAuth,
+    conceptDoc("ベンダー認証", "DomainModel", sourcesBlock(["/01-organization/tenant-access.md"])),
+  );
   const cycleProblems = validateSourceDirections(root).filter((p) => p.includes("循環しています"));
   assert.ok(
     cycleProblems.some((p) => p.includes(tenantAccess) && p.includes(vendorAuth)),
@@ -686,7 +735,11 @@ test("sources の循環と自己参照を検出する（TC-02）", (t) => {
   );
 
   // 自己参照は相対表記でも検出する。
-  writeFixtureFile(root, STORE_REL, conceptDoc("店舗", "DomainModel", sourcesBlock(["./store.md"])));
+  writeFixtureFile(
+    root,
+    STORE_REL,
+    conceptDoc("店舗", "DomainModel", sourcesBlock(["./store.md"])),
+  );
   assert.ok(
     validateSourceDirections(root).some((p) => p.includes(STORE_REL) && p.includes("自己参照")),
     "自己参照を検出する",
@@ -699,7 +752,9 @@ test("安定版 UseCase のモデル参照を必須とし、draft の不正参�
   // DomainModel への参照がない安定版は失敗する。
   writeFixtureFile(root, USECASE_REL, useCaseDoc({ sources: ["../../organization-contracts.md"] }));
   assert.ok(
-    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("DomainModel")),
+    validateSourceDirections(root).some(
+      (p) => p.includes(USECASE_REL) && p.includes("DomainModel"),
+    ),
     "モデル参照のない安定版ユースケースを検出する",
   );
 
@@ -714,7 +769,9 @@ test("安定版 UseCase のモデル参照を必須とし、draft の不正参�
   // 不正な内部参照を記載した draft は失敗する。
   writeFixtureFile(root, USECASE_REL, useCaseDoc({ status: "draft", sources: ["/glossary.md"] }));
   assert.ok(
-    validateSourceDirections(root).some((p) => p.includes(USECASE_REL) && p.includes("許可されていません")),
+    validateSourceDirections(root).some(
+      (p) => p.includes(USECASE_REL) && p.includes("許可されていません"),
+    ),
     "不正な参照を持つ draft を検出する",
   );
 });
@@ -725,11 +782,18 @@ test("01-organization から他領域（02〜08）への sources 参照を禁止
   writeFixtureFile(
     root,
     STORE_REL,
-    conceptDoc("店舗", "DomainModel", sourcesBlock(["../04-prescription-dispensing/dispensing.md"])),
+    conceptDoc(
+      "店舗",
+      "DomainModel",
+      sourcesBlock(["../04-prescription-dispensing/dispensing.md"]),
+    ),
   );
   assert.ok(
     validateSourceDirections(root).some(
-      (p) => p.includes(STORE_REL) && p.includes("領域 04-prescription-dispensing") && p.includes("許可されていません"),
+      (p) =>
+        p.includes(STORE_REL) &&
+        p.includes("領域 04-prescription-dispensing") &&
+        p.includes("許可されていません"),
     ),
     "01-organization から 04-prescription-dispensing への sources 参照を検出する",
   );
@@ -786,7 +850,10 @@ test("02〜08 の領域用語集が共通用語集以外の内部文書を sourc
   );
   assert.ok(
     validateSourceDirections(root).some(
-      (p) => p.includes(refGlossary) && p.includes("medicine-catalog.md") && p.includes("許可されていません"),
+      (p) =>
+        p.includes(refGlossary) &&
+        p.includes("medicine-catalog.md") &&
+        p.includes("許可されていません"),
     ),
     "未登録の同一領域仕様への参照を拒否する",
   );
@@ -826,7 +893,9 @@ test("UseCase 本文の DomainModel/DomainContract リンクが sources から�
   );
   const problems = validateBodyLinks(root);
   assert.ok(
-    problems.some((p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません")),
+    problems.some(
+      (p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません"),
+    ),
     "UseCase 本文の DomainContract 参照が sources に未記載であることを検出する",
   );
   assert.ok(
@@ -894,7 +963,9 @@ test("本文リンク検査は参照リンク・山括弧・タイトル・複�
 
   const problems = validateBodyLinks(root);
   assert.ok(
-    problems.some((p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません")),
+    problems.some(
+      (p) => p.includes("organization-contracts.md") && p.includes("sources に記載されていません"),
+    ),
     "参照リンク経由の DomainContract 参照漏れを検出する",
   );
   assert.ok(

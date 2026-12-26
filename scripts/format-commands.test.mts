@@ -14,14 +14,19 @@ test("単一ファイルは整形のみ、一括処理は両環境とも安全�
     readFileSync(new URL("../frontend/package.json", import.meta.url), "utf8"),
   );
 
-  assert.equal(root.scripts.format, "pnpm format:frontend && pnpm format:backend");
+  assert.equal(
+    root.scripts.format,
+    "pnpm format:frontend && pnpm format:backend && pnpm format:scripts",
+  );
   assert.equal(root.scripts["format:frontend"], "pnpm --filter frontend format");
   assert.equal(root.scripts["format:file:frontend"], "node scripts/format-file.mts frontend");
   assert.equal(root.scripts["format:file:backend"], "node scripts/format-file.mts backend");
   assert.equal(frontend.scripts["format:file"], "biome format --write");
   assert.match(frontend.scripts.format, /\bbiome check --write\b/);
   assert.equal(root.scripts["format:backend"], "node scripts/format-backend.mts");
+  assert.match(root.scripts["format:scripts"], /\bbiome check --write\b/);
   assert.doesNotMatch(frontend.scripts.format, /--unsafe/);
+  assert.doesNotMatch(root.scripts["format:scripts"], /--unsafe/);
 });
 
 test("Ruff formatter runs after a lint failure and the combined command still fails", () => {
@@ -34,8 +39,8 @@ test("Ruff formatter runs after a lint failure and the combined command still fa
   });
 
   assert.deepEqual(calls, [
-    ["check", "--fix", "--output-format", "concise", "."],
-    ["format", "."],
+    ["check", "--fix", "--output-format", "concise", ".", "../scripts"],
+    ["format", ".", "../scripts"],
   ]);
   assert.equal(result.exitCode, 1);
   assert.equal(result.output, "lint diagnostic\nformatted files\n");
@@ -52,19 +57,27 @@ test("root format:file commands format one root-relative file in each package", 
     writeFileSync(frontendFile, "export const formatProbe={value:1}\n", "utf8");
     writeFileSync(backendFile, "format_probe={'value':1}\n", "utf8");
 
-    const frontend = spawnSync(process.execPath, [formatFileScript, "frontend", "--", frontendRelative], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 30_000,
-    });
+    const frontend = spawnSync(
+      process.execPath,
+      [formatFileScript, "frontend", "--", frontendRelative],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        timeout: 30_000,
+      },
+    );
     assert.equal(frontend.status, 0, (frontend.stdout ?? "") + (frontend.stderr ?? ""));
     assert.match(readFileSync(frontendFile, "utf8"), /formatProbe = \{ value: 1 \}/);
 
-    const backend = spawnSync(process.execPath, [formatFileScript, "backend", "--", backendRelative], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 30_000,
-    });
+    const backend = spawnSync(
+      process.execPath,
+      [formatFileScript, "backend", "--", backendRelative],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        timeout: 30_000,
+      },
+    );
     assert.equal(backend.status, 0, (backend.stdout ?? "") + (backend.stderr ?? ""));
     assert.equal(readFileSync(backendFile, "utf8"), 'format_probe = {"value": 1}\n');
   } finally {

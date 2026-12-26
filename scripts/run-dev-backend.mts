@@ -27,10 +27,7 @@ print(json.dumps({"ok": current == heads, "current": current, "heads": heads}))
 `.trim();
 
 /** 起動引数と環境変数から起動前マイグレーション確認の要否を判定する。 */
-export function shouldCheckMigrations(
-  args: readonly string[],
-  env: NodeJS.ProcessEnv,
-): boolean {
+export function shouldCheckMigrations(args: readonly string[], env: NodeJS.ProcessEnv): boolean {
   return args.includes("uvicorn") && env.SKIP_MIGRATION_CHECK !== "1";
 }
 
@@ -52,9 +49,7 @@ export function checkDatabaseMigrationUpToDate(
     return {
       ok: false,
       reason:
-        check.stderr.trim() ||
-        check.stdout.trim() ||
-        "マイグレーション状態の確認に失敗しました。",
+        check.stderr.trim() || check.stdout.trim() || "マイグレーション状態の確認に失敗しました。",
     };
   }
   try {

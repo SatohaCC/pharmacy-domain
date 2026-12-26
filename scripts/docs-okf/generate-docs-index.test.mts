@@ -44,17 +44,31 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
 
   writeFixtureFile(root, "docs/pharmacy/workflow.md", conceptDoc("全体業務フロー", "Workflow"));
   writeFixtureFile(root, "docs/pharmacy/glossary.md", conceptDoc("共通用語集", "Glossary"));
-  writeFixtureFile(root, "docs/pharmacy/01-organization/glossary.md", conceptDoc("組織用語集", "Glossary"));
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/glossary.md",
+    conceptDoc("組織用語集", "Glossary"),
+  );
   writeFixtureFile(
     root,
     "docs/pharmacy/01-organization/organization-contracts.md",
     conceptDoc("用語・履歴", "DomainContract"),
   );
-  writeFixtureFile(root, "docs/pharmacy/01-organization/store.md", conceptDoc("店舗", "DomainModel"));
+  writeFixtureFile(
+    root,
+    "docs/pharmacy/01-organization/store.md",
+    conceptDoc("店舗", "DomainModel"),
+  );
   for (const rel of TARGET_DOCS.filter((target) => target.includes("/use-cases/"))) {
     writeFixtureFile(root, rel, conceptDoc(path.basename(rel, ".md"), "UseCase"));
   }
-  for (const name of ["corporate", "staff", "vendor-auth", "tenant-access", "facility-compliance"]) {
+  for (const name of [
+    "corporate",
+    "staff",
+    "vendor-auth",
+    "tenant-access",
+    "facility-compliance",
+  ]) {
     writeFixtureFile(
       root,
       `docs/pharmacy/01-organization/${name}.md`,
@@ -124,7 +138,11 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
 
   const firstRender = renderDocsIndexes(root);
   const secondRender = renderDocsIndexes(root);
-  assert.deepEqual([...secondRender.entries()], [...firstRender.entries()], "レンダリングが決定論的である");
+  assert.deepEqual(
+    [...secondRender.entries()],
+    [...firstRender.entries()],
+    "レンダリングが決定論的である",
+  );
 
   const written = generateDocsIndex({ root });
   assert.deepEqual(written, [
@@ -147,14 +165,22 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
     false,
     "対象外ディレクトリの索引を生成しない",
   );
-  assert.equal(readdirSync(path.join(root, "docs")).includes("index.md"), false, "バンドル外の索引を生成しない");
+  assert.equal(
+    readdirSync(path.join(root, "docs")).includes("index.md"),
+    false,
+    "バンドル外の索引を生成しない",
+  );
 
   const firstBytes = new Map(
     written.map((rel) => [rel, readFileSync(path.join(root, rel), "utf8")]),
   );
   generateDocsIndex({ root });
   for (const [rel, content] of firstBytes) {
-    assert.equal(readFileSync(path.join(root, rel), "utf8"), content, `${rel} の2回目生成が一致する`);
+    assert.equal(
+      readFileSync(path.join(root, rel), "utf8"),
+      content,
+      `${rel} の2回目生成が一致する`,
+    );
   }
 
   const bundleIndex = firstBytes.get("docs/pharmacy/index.md") ?? "";
@@ -179,10 +205,26 @@ test("TC-04（AC-04）2回生成した出力が一致し、子索引へのリン
   const referenceIndex = firstBytes.get("docs/pharmacy/02-reference/index.md") ?? "";
   assert.equal(referenceIndex.includes("README.md"), false, "README.md は索引に含めない");
   const organizationIndex = firstBytes.get("docs/pharmacy/01-organization/index.md") ?? "";
-  for (const name of ["corporate", "facility-compliance", "organization-contracts", "staff", "store", "tenant-access", "vendor-auth"]) {
-    assert.match(organizationIndex, new RegExp(`\\(${name}\\.md\\)`), `${name}.md へのリンクがある`);
+  for (const name of [
+    "corporate",
+    "facility-compliance",
+    "organization-contracts",
+    "staff",
+    "store",
+    "tenant-access",
+    "vendor-auth",
+  ]) {
+    assert.match(
+      organizationIndex,
+      new RegExp(`\\(${name}\\.md\\)`),
+      `${name}.md へのリンクがある`,
+    );
   }
-  assert.match(organizationIndex, /\(use-cases\/index\.md\)/, "組織・基盤のユースケースの子索引へ到達できる");
+  assert.match(
+    organizationIndex,
+    /\(use-cases\/index\.md\)/,
+    "組織・基盤のユースケースの子索引へ到達できる",
+  );
   const useCaseIndex = firstBytes.get("docs/pharmacy/01-organization/use-cases/index.md") ?? "";
   assert.deepEqual(
     [...useCaseIndex.matchAll(/\(([^/]+)\/index\.md\)/g)].map((match) => match[1]),
@@ -197,7 +239,11 @@ test("TC-14（AC-04）親索引から組織・基盤のユースケース索引�
   generateDocsIndex({ root });
 
   const bundleIndex = readFileSync(path.join(root, "docs/pharmacy/index.md"), "utf8");
-  assert.match(bundleIndex, /\(01-organization\/index\.md\)/, "ルート索引から組織の索引へ到達できる");
+  assert.match(
+    bundleIndex,
+    /\(01-organization\/index\.md\)/,
+    "ルート索引から組織の索引へ到達できる",
+  );
   const organizationIndex = readFileSync(
     path.join(root, "docs/pharmacy/01-organization/index.md"),
     "utf8",
@@ -211,16 +257,23 @@ test("TC-14（AC-04）親索引から組織・基盤のユースケース索引�
     path.join(root, "docs/pharmacy/01-organization/use-cases/index.md"),
     "utf8",
   );
-  assert.match(useCaseIndex, /組織・基盤のユースケース/, "組織・基盤のユースケース索引の見出しがある");
+  assert.match(
+    useCaseIndex,
+    /組織・基盤のユースケース/,
+    "組織・基盤のユースケース索引の見出しがある",
+  );
   const examples = {
     "01-corporation": "register-corporation.md",
     "02-store": "register-store.md",
     "03-staff": "register-staff.md",
   };
   for (const [section, document] of Object.entries(examples)) {
-    assert.ok(useCaseIndex.includes("(" + section + "/index.md)"));
-    const sectionIndex = readFileSync(path.join(root, "docs/pharmacy/01-organization/use-cases", section, "index.md"), "utf8");
-    assert.ok(sectionIndex.includes("(" + document + ")"), document + " へ到達できる");
+    assert.ok(useCaseIndex.includes(`(${section}/index.md)`));
+    const sectionIndex = readFileSync(
+      path.join(root, "docs/pharmacy/01-organization/use-cases", section, "index.md"),
+      "utf8",
+    );
+    assert.ok(sectionIndex.includes(`(${document})`), `${document} へ到達できる`);
   }
 });
 
@@ -230,7 +283,11 @@ test("TC-04（AC-04）ルート索引のフロントマターを保持し、手�
   generateDocsIndex({ root });
 
   const bundleIndex = readFileSync(path.join(root, "docs/pharmacy/index.md"), "utf8");
-  assert.match(bundleIndex, /^---\nokf_version: "0\.3"\ntitle: 試験用バンドル索引\nx-custom: keep-me\n---\n/, "既存フロントマターを保持する");
+  assert.match(
+    bundleIndex,
+    /^---\nokf_version: "0\.3"\ntitle: 試験用バンドル索引\nx-custom: keep-me\n---\n/,
+    "既存フロントマターを保持する",
+  );
   assert.equal(
     readFileSync(path.join(root, "docs/INDEX.md"), "utf8"),
     "# 手書きルーティング\n\n生成器が書き換えないこと。\n",
@@ -268,7 +325,10 @@ test("TC-04（AC-04）古い索引を --check が非ゼロ終了で検出し、�
 
   const tampered = `${readFileSync(organizationIndexPath, "utf8")}改ざん。\n`;
   writeFileSync(organizationIndexPath, tampered, "utf8");
-  assert.ok(findStaleIndexes(root).some((p) => p.includes("01-organization/index.md")), "古い索引を検出する");
+  assert.ok(
+    findStaleIndexes(root).some((p) => p.includes("01-organization/index.md")),
+    "古い索引を検出する",
+  );
 
   const stale = runGenerateCli(["--check", "--root", root]);
   assert.equal(stale.status, 1);
@@ -279,7 +339,6 @@ test("TC-04（AC-04）古い索引を --check が非ゼロ終了で検出し、�
   const after = runGenerateCli(["--check", "--root", root]);
   assert.equal(after.status, 0, after.output);
 });
-
 
 test("ルート索引の既存メタデータを保ち、壊れた YAML は上書きしない", (t) => {
   const root = makeFixture(t);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const spec = "frontend/e2e/example.spec.ts";
@@ -77,7 +77,8 @@ test("AC-03: テスト変更後に検査が失敗し、再生成後に通る", (
 
 test("動的タイトルのテストを一覧に残す", (t) => {
   const files = fixture(t);
-  for (const title of ["title", '"prefix " + name', '`名称 ${name}`']) {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: 動的タイトルのテンプレート文字列リテラルをテスト入力として渡す
+  for (const title of ["title", '"prefix " + name', "`名称 ${name}`"]) {
     files.write(spec, `/** 対応ユースケース: ${doc} */\ntest(${title}, () => {});\n`);
     assert.equal(files.run().status, 0);
     assert.match(files.read(), /タイトルを静的に取得できないテスト/);

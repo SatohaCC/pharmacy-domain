@@ -29,33 +29,29 @@ test("未適用マイグレーションの DB では uvicorn 起動を停止し�
   delete env.SKIP_MIGRATION_CHECK;
 
   try {
-    const blocked = spawnSync(
-      process.execPath,
-      [scriptPath, "-m", "uvicorn", "--version"],
-      { env, encoding: "utf8" },
-    );
+    const blocked = spawnSync(process.execPath, [scriptPath, "-m", "uvicorn", "--version"], {
+      env,
+      encoding: "utf8",
+    });
     assert.equal(blocked.status, 1);
     assert.match(blocked.stderr, /pnpm db:migrate/);
 
-    const nonUvicorn = spawnSync(
-      process.execPath,
-      [scriptPath, "-m", "alembic", "current"],
-      { env, encoding: "utf8" },
-    );
+    const nonUvicorn = spawnSync(process.execPath, [scriptPath, "-m", "alembic", "current"], {
+      env,
+      encoding: "utf8",
+    });
     assert.equal(nonUvicorn.status, 0, nonUvicorn.stderr);
 
-    const migrated = spawnSync(
-      process.execPath,
-      [scriptPath, "-m", "alembic", "upgrade", "head"],
-      { env, encoding: "utf8" },
-    );
+    const migrated = spawnSync(process.execPath, [scriptPath, "-m", "alembic", "upgrade", "head"], {
+      env,
+      encoding: "utf8",
+    });
     assert.equal(migrated.status, 0, migrated.stderr);
 
-    const allowed = spawnSync(
-      process.execPath,
-      [scriptPath, "-m", "uvicorn", "--version"],
-      { env, encoding: "utf8" },
-    );
+    const allowed = spawnSync(process.execPath, [scriptPath, "-m", "uvicorn", "--version"], {
+      env,
+      encoding: "utf8",
+    });
     assert.equal(allowed.status, 0, allowed.stderr);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });

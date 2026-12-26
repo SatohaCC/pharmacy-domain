@@ -4,7 +4,6 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   extractDiagnosticSnippet,
-  extractEditedFilePath,
   parseGitStatusPaths,
   planEditedFileChecks,
   planPreCommitSteps,
@@ -34,7 +33,14 @@ test("編集直後プランは整形とlint、弱いアサーションに限り�
     "biome-lint",
   ]);
   assert.deepEqual(planEditedFileChecks("docs/pharmacy/README.md"), []);
-  assert.deepEqual(planEditedFileChecks("scripts/check-layers.mts"), []);
+  assert.deepEqual(stepIds(planEditedFileChecks("scripts/check-layers.mts")), [
+    "biome-format",
+    "biome-lint",
+  ]);
+  assert.deepEqual(stepIds(planEditedFileChecks("scripts/check-glossary-sync.py")), [
+    "ruff-format",
+    "ruff-check",
+  ]);
 
   const allIds = stepIds(planEditedFileChecks("backend/tests/test_sample.py")).join(",");
   assert.doesNotMatch(allIds, /typecheck|mypy|tsc|pytest|vitest/);
@@ -59,6 +65,10 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
 
   assert.deepEqual(stepIds(planPreCommitSteps(["README.md"])), ["local-paths"]);
   assert.deepEqual(stepIds(planPreCommitSteps([])), ["local-paths"]);
+  assert.deepEqual(
+    stepIds(planPreCommitSteps(["scripts/check-glossary-sync.py", "scripts/check-layers.mts"])),
+    ["local-paths", "biome-check", "ruff-check"],
+  );
 });
 
 test("変更一式コマンドは既存Scriptへの委譲と変更領域に応じたテスト選択を行う", () => {
@@ -141,32 +151,6 @@ test("検査出力の要約は診断行に絞られ長大な生ログになら�
   assert.ok(summary.length <= 260, `summary too long: ${summary.length}`);
 });
 
-test("編集ペイロードから対象ファイルを取り出す", () => {
-  assert.equal(
-    extractEditedFilePath({ toolCall: { name: "edit_file", args: { Path: "frontend/a.ts" } } }),
-    "frontend/a.ts",
-  );
-  assert.equal(
-    extractEditedFilePath({ toolCall: { name: "write_file", args: { path: "backend/a.py" } } }),
-    "backend/a.py",
-  );
-  assert.equal(
-    extractEditedFilePath({ toolCall: { name: "edit_file", args: { TargetFile: "scripts/a.ts" } } }),
-    "scripts/a.ts",
-  );
-  assert.equal(
-    extractEditedFilePath({ toolCall: { name: "edit_file", args: { file_path: "frontend/b.ts" } } }),
-    "frontend/b.ts",
-  );
-  assert.equal(
-    extractEditedFilePath({ tool_input: { file_path: "backend/b.py" } }),
-    "backend/b.py",
-  );
-  assert.equal(extractEditedFilePath({ toolCall: { name: "run_command", args: {} } }), undefined);
-  assert.equal(extractEditedFilePath(null), undefined);
-  assert.equal(extractEditedFilePath("frontend/a.ts"), undefined);
-});
-
 test("CI・変更一式・編集直後hookが単一定義を参照する", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
@@ -177,11 +161,15 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
     scripts: Record<string, string>;
   };
   assert.match(packageJson.scripts.check ?? "", /pnpm lint:backend/);
-  assert.match(packageJson.scripts["lint:backend"] ?? "", /check-test-assertions\.py/);
+  assert.match(packageJson.scripts["lint:backend"] ?? "", /scripts\/lint-backend\.mts/);
+  assert.match(read("scripts/lint-backend.mts"), /check-test-assertions\.py/);
 
   // 変更一式コマンドはツール名を直接持たず、既存 Script へ委譲する単一の定義である。
   assert.match(packageJson.scripts["check:changed"] ?? "", /check-layers\.mts changed/);
-  assert.doesNotMatch(packageJson.scripts["check:changed"] ?? "", /\bbiome\b|\bruff\b|\btsc\b|\bmypy\b/);
+  assert.doesNotMatch(
+    packageJson.scripts["check:changed"] ?? "",
+    /\bbiome\b|\bruff\b|\btsc\b|\bmypy\b/,
+  );
 
   // 編集直後hookは check-edited-file のみを残し、廃止した lint-review-hook や PreToolUse を含まない。
   const hooksRaw = read(".agents/hooks.json");
@@ -193,7 +181,7 @@ test("CI・変更一式・編集直後hookが単一定義を参照する", () =>
   assert.deepEqual(Object.keys(hooks), ["edited-file-check"]);
   const hookGroup = hooks["edited-file-check"]!;
   assert.deepEqual(Object.keys(hookGroup), ["PostToolUse"]);
-  const postToolUse = hookGroup["PostToolUse"]!;
+  const postToolUse = hookGroup.PostToolUse!;
   assert.equal(postToolUse.length, 1);
   assert.equal(postToolUse[0]?.matcher.includes("edit_file"), true);
   assert.equal(postToolUse[0]?.hooks.length, 1);
@@ -232,10 +220,7 @@ test("extractDiagnosticSnippet は Ruff 接頭辞の誤マッチで TAP ヘッ�
   ].join("\n");
 
   const tapSnippet = extractDiagnosticSnippet(tapFailure, root);
-  assert.equal(
-    tapSnippet,
-    "not ok 1 - reports a failure | AssertionError: expected 1 to equal 2",
-  );
+  assert.equal(tapSnippet, "not ok 1 - reports a failure | AssertionError: expected 1 to equal 2");
 
   const ruffSnippet = extractDiagnosticSnippet(
     "F401 [*] `os` imported but unused\nTID251 Banned import",

@@ -4,13 +4,13 @@ import { listTargetSpecFiles, parseSpecTestRefs } from "./check-usecase-e2e-cove
 import {
   findUseCaseDocs,
   loadOkfConfig,
+  type OkfConfig,
   parseFrontmatter,
   parseOkfCliArgs,
-  type OkfConfig,
 } from "./docs-okf.mts";
 
 function link(label: string, target: string): string {
-  const safeLabel = label.replace(/[\\\[\]`*_<>]/g, "\\$&");
+  const safeLabel = label.replace(/[\\[\]`*_<>]/g, "\\$&");
   return `[${safeLabel}](${target.split("/").map(encodeURIComponent).join("/")})`;
 }
 
@@ -22,7 +22,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
   const docs = new Set(
     findUseCaseDocs(root, cfg).filter((file) => {
       const metadata = parseFrontmatter(readFileSync(path.join(root, file), "utf8"));
-      return metadata.ok && metadata.data["type"] === "UseCase";
+      return metadata.ok && metadata.data.type === "UseCase";
     }),
   );
   const entries = new Map<string, string[]>();
@@ -31,12 +31,16 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
     for (const test of tests) {
       for (const ref of new Set(test.refs)) {
         if (!docs.has(ref)) {
-          throw new Error(`${file}:${test.line}: 対応ユースケースの参照先が UseCase 文書ではありません: ${ref}`);
+          throw new Error(
+            `${file}:${test.line}: 対応ユースケースの参照先が UseCase 文書ではありません: ${ref}`,
+          );
         }
         if (!test.valid) continue;
         const lines = entries.get(ref) ?? [];
         const relSpec = path.posix.relative(catalogDir, file);
-        lines.push(`- ${link(test.title || "タイトルを静的に取得できないテスト", relSpec)}（${test.line} 行）`);
+        lines.push(
+          `- ${link(test.title || "タイトルを静的に取得できないテスト", relSpec)}（${test.line} 行）`,
+        );
         entries.set(ref, lines);
       }
     }
@@ -58,7 +62,9 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
   if (uncovered.length) {
     output.push("## E2E 未対応のユースケース", "");
     for (const ref of uncovered) {
-      output.push(`- ${link(path.posix.basename(ref, ".md"), path.posix.relative(catalogDir, ref))}`);
+      output.push(
+        `- ${link(path.posix.basename(ref, ".md"), path.posix.relative(catalogDir, ref))}`,
+      );
     }
     output.push("");
   }
@@ -89,7 +95,9 @@ if (import.meta.main) {
   const target = path.join(root, catalog);
   if (flags.has("--check")) {
     if (!existsSync(target) || readFileSync(target, "utf8").replaceAll("\r\n", "\n") !== output) {
-      console.error(`${catalog} が入力源と一致しません。pnpm gen:usecase-catalog を実行してください。`);
+      console.error(
+        `${catalog} が入力源と一致しません。pnpm gen:usecase-catalog を実行してください。`,
+      );
       process.exitCode = 1;
     }
   } else {

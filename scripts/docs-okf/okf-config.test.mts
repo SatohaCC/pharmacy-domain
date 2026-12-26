@@ -107,7 +107,7 @@ test("TC-01: 独自の bundleDir (docs/sample) で OKF 6 スクリプトすべ�
     writeText(
       root,
       "docs/sample/index.md",
-      ['---', 'okf_version: "0.3"', "title: サンプル索引", "---", "", "# サンプル", ""].join("\n"),
+      ["---", 'okf_version: "0.3"', "title: サンプル索引", "---", "", "# サンプル", ""].join("\n"),
     );
     writeText(
       root,
@@ -196,7 +196,10 @@ test("TC-01: 独自の bundleDir (docs/sample) で OKF 6 スクリプトすべ�
     assert.match(readFileSync(path.join(root, "docs/sample-catalog.md"), "utf8"), /sample-case/);
     assert.equal(runScript("generate-usecase-catalog.mts", [...commonArgs, "--check"]).status, 0);
 
-    const genProgress = runScript("generate-okf-migration-progress.mts", [...commonArgs, "--write"]);
+    const genProgress = runScript("generate-okf-migration-progress.mts", [
+      ...commonArgs,
+      "--write",
+    ]);
     assert.equal(genProgress.status, 0, genProgress.stderr);
     assert.match(readFileSync(path.join(root, "docs/sample-progress.md"), "utf8"), /合計: 2 \/ 2/);
     assert.equal(
@@ -236,7 +239,11 @@ test("TC-02: okf.config.json の欠落・不正JSON・パストラバーサル�
     const badConfigs = [
       { bundleDir: "../escape", rootIndexPath: "docs/index.md", targetDocs: [] },
       { bundleDir: "docs/sample", rootIndexPath: "../index.md", targetDocs: [] },
-      { bundleDir: "docs/sample", rootIndexPath: "docs/sample/index.md", targetDocs: ["../secret.md"] },
+      {
+        bundleDir: "docs/sample",
+        rootIndexPath: "docs/sample/index.md",
+        targetDocs: ["../secret.md"],
+      },
     ];
     for (const [idx, cfg] of badConfigs.entries()) {
       const rel = `.agents/config/bad-${idx}.json`;
@@ -392,7 +399,7 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
     writeText(
       root,
       "handbook/domain/index.md",
-      ['---', 'okf_version: "0.3"', "title: ハンドブック索引", "---", "", "# 索引", ""].join("\n"),
+      ["---", 'okf_version: "0.3"', "title: ハンドブック索引", "---", "", "# 索引", ""].join("\n"),
     );
     writeText(
       root,
@@ -427,7 +434,10 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
           {
             area: "01-core",
             status: "確定",
-            docs: ["handbook/domain/01-core/model.md", "handbook/domain/01-core/use-cases/example.md"],
+            docs: [
+              "handbook/domain/01-core/model.md",
+              "handbook/domain/01-core/use-cases/example.md",
+            ],
           },
         ],
       }),
@@ -484,7 +494,10 @@ test("TC-03: docs/ 以外の bundleDir (handbook/domain) で OKF 6 スクリプ�
     assert.doesNotMatch(catalog, /E2E 未対応のユースケース/);
     assert.equal(runScript("generate-usecase-catalog.mts", [...commonArgs, "--check"]).status, 0);
 
-    const genProgress = runScript("generate-okf-migration-progress.mts", [...commonArgs, "--write"]);
+    const genProgress = runScript("generate-okf-migration-progress.mts", [
+      ...commonArgs,
+      "--write",
+    ]);
     assert.equal(genProgress.status, 0, genProgress.stderr);
     assert.match(
       readFileSync(path.join(root, "handbook/okf-migration-progress.md"), "utf8"),
@@ -526,7 +539,12 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
 
     // ディレクトリ --config、非オブジェクト JSON、途中 ".."、不正 defaultRootFrontmatter / usecaseCatalogIntro を拒否
     mkdirSync(path.join(root, ".agents/config/dir-cfg"), { recursive: true });
-    const dirRes = runScript("check-docs-okf.mts", ["--root", root, "--config", ".agents/config/dir-cfg"]);
+    const dirRes = runScript("check-docs-okf.mts", [
+      "--root",
+      root,
+      "--config",
+      ".agents/config/dir-cfg",
+    ]);
     assert.equal(dirRes.status, 1);
     assert.ok(dirRes.stderr.length > 0);
 
@@ -557,7 +575,11 @@ test("TC-04: OKF CLI 6 スクリプトの厳格引数検証・厳格設定検証
     // referenceScanDir 分離（other/ は走査外）と配下の .git / node_modules 除外をそれぞれ独立に検証する
     writeText(root, "packages/app/docs/ref/manifest.yaml", "sources: []\n");
     writeText(root, "packages/app/other/README.md", "[bad](reference:nonexistent)\n");
-    writeText(root, "packages/app/docs/node_modules/pkg/README.md", "[bad](reference:nonexistent)\n");
+    writeText(
+      root,
+      "packages/app/docs/node_modules/pkg/README.md",
+      "[bad](reference:nonexistent)\n",
+    );
     writeText(root, "packages/app/docs/.git/README.md", "[bad](reference:nonexistent)\n");
     writeText(root, "packages/app/docs/ok.md", "# 問題なし\n");
     writeText(

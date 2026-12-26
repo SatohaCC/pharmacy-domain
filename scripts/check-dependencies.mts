@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -37,11 +37,7 @@ function validateRelativePath(
   if (value.includes("\\")) {
     throw new Error(`${fieldName} にバックスラッシュは使用できません: ${value}`);
   }
-  if (
-    path.posix.isAbsolute(value) ||
-    path.win32.isAbsolute(value) ||
-    DRIVE_LETTER_RE.test(value)
-  ) {
+  if (path.posix.isAbsolute(value) || path.win32.isAbsolute(value) || DRIVE_LETTER_RE.test(value)) {
     throw new Error(`${fieldName} に絶対パスは使用できません: ${value}`);
   }
   if (value.split("/").includes("..")) {
@@ -72,7 +68,7 @@ function resolveInsideRoot(rootReal: string, relPath: string, allowDot = false):
   let current = rootReal;
   for (const segment of segments) {
     current = path.join(current, segment);
-    let stat;
+    let stat: Stats;
     try {
       stat = lstatSync(current);
     } catch (error) {
@@ -111,10 +107,7 @@ function readRegularJson(rootReal: string, relPath: string): unknown {
 }
 
 /** 依存検査設定を読み込んで検証する。`configPath` 明示時は欠落をエラーにする。 */
-export function loadDependenciesConfig(
-  root: string,
-  configPath?: string,
-): DependenciesConfig {
+export function loadDependenciesConfig(root: string, configPath?: string): DependenciesConfig {
   const rootReal = realpathSync(path.resolve(root));
   const explicit = configPath !== undefined;
   const relPath = validateRelativePath(configPath ?? DEFAULT_CONFIG_PATH, "configPath");
@@ -155,11 +148,9 @@ export function loadDependenciesConfig(
         check.configPath,
         `biomeChecks[${idx}].configPath`,
       );
-      const packageDir = validateRelativePath(
-        check.packageDir,
-        `biomeChecks[${idx}].packageDir`,
-        { allowDot: true },
-      );
+      const packageDir = validateRelativePath(check.packageDir, `biomeChecks[${idx}].packageDir`, {
+        allowDot: true,
+      });
       resolveInsideRoot(rootReal, checkConfigPath);
       resolveInsideRoot(rootReal, packageDir, true);
       biomeChecks.push({ configPath: checkConfigPath, packageDir });
@@ -183,7 +174,9 @@ export function findMissingDependencies(
     const names = Object.keys({ ...config.dependencies, ...config.devDependencies }).sort();
     return names
       .filter((name) => !Object.hasOwn(config.optionalDependencies ?? {}, name))
-      .filter((name) => !existsSync(path.join(root, workspace, "node_modules", name, "package.json")))
+      .filter(
+        (name) => !existsSync(path.join(root, workspace, "node_modules", name, "package.json")),
+      )
       .map((name) => ({ manifest, name }));
   });
 }

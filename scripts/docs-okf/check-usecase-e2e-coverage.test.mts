@@ -5,10 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { checkUsecaseE2eCoverage, isTargetSpecFile } from "./check-usecase-e2e-coverage.mts";
 
-const DOC_A =
-  "docs/pharmacy/01-organization/use-cases/02-store/fixture-a.md";
-const DOC_B =
-  "docs/pharmacy/01-organization/use-cases/02-store/fixture-b.md";
+const DOC_A = "docs/pharmacy/01-organization/use-cases/02-store/fixture-a.md";
+const DOC_B = "docs/pharmacy/01-organization/use-cases/02-store/fixture-b.md";
 
 function writeFixture(root: string, rel: string, content: string): void {
   const absolute = path.join(root, rel);
@@ -98,7 +96,9 @@ test("TC-02: 存在しない参照先は参照元ケースとパスを示して�
       specWithRefs("壊れた参照ケース", ["docs/pharmacy/missing.md"]),
     );
     const errors = checkUsecaseE2eCoverage({ root });
-    assert.ok(errors.some((e) => e.includes("壊れた参照ケース") && e.includes("docs/pharmacy/missing.md")));
+    assert.ok(
+      errors.some((e) => e.includes("壊れた参照ケース") && e.includes("docs/pharmacy/missing.md")),
+    );
   });
 });
 
@@ -235,7 +235,7 @@ test("バッククォート付きの参照パスを数える", () => {
     const body = [
       `/**`,
       ` * 対応ユースケース:`,
-      " * - `" + DOC_A + "`",
+      ` * - \`${DOC_A}\``,
       ` */`,
       `test("検証ケースA", async () => {});`,
       "",

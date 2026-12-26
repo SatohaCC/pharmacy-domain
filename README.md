@@ -49,7 +49,7 @@ DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立し
 - `.agents/`: このリポジトリの規約（`project-context.md` / `verification.md` / `rules/` / `references/`）、検査設定（`config/*.json`）、Skill 本体（`skills/`）
 - `.github/workflows/ci.yml`: 静的検証、単体テスト、E2E、Storybook描画、本番ビルド
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
-- `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェックは `pnpm typecheck:scripts`
+- `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェック・lint は `pnpm typecheck:scripts` / `pnpm lint:scripts`
 
 ### 文書・コード間の依存関係
 

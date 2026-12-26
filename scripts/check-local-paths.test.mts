@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -23,7 +23,13 @@ test("Windows・Unixの個人パス、file URI、UNCパスを検出する", () =
 });
 
 test("相対パス、APIパス、通常のURL、ワークスペース変数は許可する", () => {
-  for (const sample of ["../backend", "/api/health", "https://example.com/docs", "${workspaceFolder}/backend"])
+  for (const sample of [
+    "../backend",
+    "/api/health",
+    "https://example.com/docs",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: ワークスペース変数のリテラル文字列を検証する
+    "${workspaceFolder}/backend",
+  ])
     assert.equal(containsLocalPath(sample), false);
   assert.equal(isAbsoluteLink("../environment"), false);
   assert.equal(isAbsoluteLink(["", "opt", "environment"].join("/")), true);

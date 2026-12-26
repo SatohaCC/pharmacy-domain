@@ -3,13 +3,13 @@ import { test } from "node:test";
 import { resolveSourceTarget } from "./docs-okf.mts";
 import {
   computeProgressFrom,
-  isProgressUpToDate,
-  renderProgress,
-  validateRegistry,
   type E2ECoverage,
   type FileSnapshot,
+  isProgressUpToDate,
   type MigrationRegistry,
+  renderProgress,
   type SourceResolver,
+  validateRegistry,
 } from "./generate-okf-migration-progress.mts";
 
 // 正準の解決規則をそのまま使う。fixtures は文書相対パスだけで、
@@ -18,12 +18,35 @@ const resolve: SourceResolver = (fromRel, resource) =>
   resolveSourceTarget("memory-test-root", fromRel, resource);
 
 const files = new Map<string, FileSnapshot>([
-  ["docs/pharmacy/02-reference/medicine-catalog.md", { exists: true, content: "---\ntype: DomainModel\nstatus: stable\nsources: []\n---\n" }],
+  [
+    "docs/pharmacy/02-reference/medicine-catalog.md",
+    { exists: true, content: "---\ntype: DomainModel\nstatus: stable\nsources: []\n---\n" },
+  ],
   ["docs/pharmacy/03-patient-coverage/patient.md", { exists: true, content: "本文のみ" }],
-  ["docs/pharmacy/04-prescription-dispensing/dispensing.md", { exists: true, content: "---\ntype: DomainModel\nstatus: draft\nsources:\n  - just-a-string\n  - resource: 外部資料名\n---\n" }],
-  ["docs/pharmacy/04-prescription-dispensing/prescription.md", { exists: true, content: "---\ntype: DomainModel\nstatus: stable\nsources: []\n---\n" }],
-  ["docs/pharmacy/05-pharmaceutical-care/care-event.md", { exists: true, content: "---\ntype: UseCase\nstatus: stable\nsources:\n  resource: ../04-prescription-dispensing/prescription.md\n---\n" }],
-  ["docs/pharmacy/07-reimbursement-billing/reimbursement.md", { exists: true, content: "---\ntype: UseCase\nstatus: stable\nsources: []\n---\n" }],
+  [
+    "docs/pharmacy/04-prescription-dispensing/dispensing.md",
+    {
+      exists: true,
+      content:
+        "---\ntype: DomainModel\nstatus: draft\nsources:\n  - just-a-string\n  - resource: 外部資料名\n---\n",
+    },
+  ],
+  [
+    "docs/pharmacy/04-prescription-dispensing/prescription.md",
+    { exists: true, content: "---\ntype: DomainModel\nstatus: stable\nsources: []\n---\n" },
+  ],
+  [
+    "docs/pharmacy/05-pharmaceutical-care/care-event.md",
+    {
+      exists: true,
+      content:
+        "---\ntype: UseCase\nstatus: stable\nsources:\n  resource: ../04-prescription-dispensing/prescription.md\n---\n",
+    },
+  ],
+  [
+    "docs/pharmacy/07-reimbursement-billing/reimbursement.md",
+    { exists: true, content: "---\ntype: UseCase\nstatus: stable\nsources: []\n---\n" },
+  ],
 ]);
 
 const e2e: E2ECoverage = {
@@ -34,12 +57,32 @@ const e2e: E2ECoverage = {
 function registry(): MigrationRegistry {
   return {
     areas: [
-      { area: "02-reference", status: "確定", docs: ["docs/pharmacy/02-reference/medicine-catalog.md"] },
-      { area: "03-patient-coverage", status: "未確定", docs: ["docs/pharmacy/03-patient-coverage/patient.md"] },
-      { area: "04-prescription-dispensing", status: "確定", docs: ["docs/pharmacy/04-prescription-dispensing/dispensing.md"] },
-      { area: "05-pharmaceutical-care", status: "確定", docs: ["docs/pharmacy/05-pharmaceutical-care/care-event.md"] },
+      {
+        area: "02-reference",
+        status: "確定",
+        docs: ["docs/pharmacy/02-reference/medicine-catalog.md"],
+      },
+      {
+        area: "03-patient-coverage",
+        status: "未確定",
+        docs: ["docs/pharmacy/03-patient-coverage/patient.md"],
+      },
+      {
+        area: "04-prescription-dispensing",
+        status: "確定",
+        docs: ["docs/pharmacy/04-prescription-dispensing/dispensing.md"],
+      },
+      {
+        area: "05-pharmaceutical-care",
+        status: "確定",
+        docs: ["docs/pharmacy/05-pharmaceutical-care/care-event.md"],
+      },
       { area: "06-home-care", status: "確定", docs: [] },
-      { area: "07-reimbursement-billing", status: "確定", docs: ["docs/pharmacy/07-reimbursement-billing/reimbursement.md"] },
+      {
+        area: "07-reimbursement-billing",
+        status: "確定",
+        docs: ["docs/pharmacy/07-reimbursement-billing/reimbursement.md"],
+      },
     ],
   };
 }
@@ -96,8 +139,16 @@ test("AC-03: 重複登録のフィクスチャを拒否する", () => {
     () =>
       validateRegistry({
         areas: [
-          { area: "02-reference", status: "確定", docs: ["docs/pharmacy/02-reference/medicine-catalog.md"] },
-          { area: "03-patient-coverage", status: "確定", docs: ["docs/pharmacy/02-reference/medicine-catalog.md"] },
+          {
+            area: "02-reference",
+            status: "確定",
+            docs: ["docs/pharmacy/02-reference/medicine-catalog.md"],
+          },
+          {
+            area: "03-patient-coverage",
+            status: "確定",
+            docs: ["docs/pharmacy/02-reference/medicine-catalog.md"],
+          },
         ],
       }),
     /重複/,

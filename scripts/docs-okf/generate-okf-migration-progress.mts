@@ -8,16 +8,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listTargetSpecFiles, parseSpecTestRefs } from "./check-usecase-e2e-coverage.mts";
 import {
   DEFAULT_ALLOWED_STATUSES,
   DEFAULT_ALLOWED_TYPES,
   loadOkfConfig,
+  type OkfConfig,
   parseFrontmatter,
   parseOkfCliArgs,
   resolveSourceTarget,
-  type OkfConfig,
 } from "./docs-okf.mts";
-import { listTargetSpecFiles, parseSpecTestRefs } from "./check-usecase-e2e-coverage.mts";
 
 export interface RegistryArea {
   area: string;
@@ -88,8 +88,8 @@ function targetType(files: Map<string, FileSnapshot>, target: string): string | 
   const snapshot = files.get(target);
   if (snapshot === undefined || !snapshot.exists) return undefined;
   const parsed = parseFrontmatter(snapshot.content);
-  if (!parsed.ok || typeof parsed.data["type"] !== "string") return undefined;
-  return parsed.data["type"];
+  if (!parsed.ok || typeof parsed.data.type !== "string") return undefined;
+  return parsed.data.type;
 }
 
 function judgeDoc(
@@ -108,8 +108,8 @@ function judgeDoc(
   if (!parsed.ok) {
     return ["frontmatter がありません"];
   }
-  const type = parsed.data["type"];
-  const status = parsed.data["status"];
+  const type = parsed.data.type;
+  const status = parsed.data.status;
   const reasons: string[] = [];
   if (typeof type !== "string" || !allowedTypes.includes(type)) {
     reasons.push(`type が不正です: ${String(type)}`);
@@ -120,7 +120,7 @@ function judgeDoc(
     reasons.push(`status が stable ではありません: ${status}`);
   }
   // sources は正準形式（OKF §11.2）のマッピングで、正準の解決規則に従う。
-  const sources = parsed.data["sources"];
+  const sources = parsed.data.sources;
   if (sources === undefined) {
     reasons.push("sources がありません");
   } else {
@@ -131,7 +131,7 @@ function judgeDoc(
         reasons.push(`sources[${index}] がマッピングではありません`);
         continue;
       }
-      const resource = (entry as Record<string, unknown>)["resource"];
+      const resource = (entry as Record<string, unknown>).resource;
       if (typeof resource !== "string" || resource.trim() === "") {
         reasons.push(`sources[${index}].resource が空または文字列ではありません`);
         continue;
@@ -259,12 +259,12 @@ function loadFileSnapshots(
   for (const doc of docs) {
     register(doc);
     const snapshot = files.get(doc);
-    if (snapshot !== undefined && snapshot.exists) {
+    if (snapshot?.exists) {
       const parsed = parseFrontmatter(snapshot.content);
-      if (parsed.ok && parsed.data["sources"] !== undefined) {
-        for (const entry of sourceEntries(parsed.data["sources"])) {
+      if (parsed.ok && parsed.data.sources !== undefined) {
+        for (const entry of sourceEntries(parsed.data.sources)) {
           if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-          const resource = (entry as Record<string, unknown>)["resource"];
+          const resource = (entry as Record<string, unknown>).resource;
           if (typeof resource !== "string") continue;
           const target = resolveSourceTarget(rootDir, doc, resource, config);
           if (target !== null) register(target);
@@ -315,7 +315,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let flags: Set<string>;
   try {
     let configPath: string;
-    ({ root: rootDir, configPath, flags } = parseOkfCliArgs(args, {
+    ({
+      root: rootDir,
+      configPath,
+      flags,
+    } = parseOkfCliArgs(args, {
       fallbackRoot,
       allowedFlags: ["--write", "--check"],
     }));

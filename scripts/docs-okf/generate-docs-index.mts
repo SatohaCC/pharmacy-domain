@@ -1,10 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  findStaleIndexes,
-  generateDocsIndex,
-  parseOkfCliArgs,
-} from "./docs-okf.mts";
+import { findStaleIndexes, generateDocsIndex, parseOkfCliArgs } from "./docs-okf.mts";
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);

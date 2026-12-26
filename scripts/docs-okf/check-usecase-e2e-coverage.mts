@@ -1,14 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { maskCode } from "../mask-code.mts";
 import {
   findUseCaseDocs,
   loadOkfConfig,
+  type OkfConfig,
   parseFrontmatter,
   parseOkfCliArgs,
-  type OkfConfig,
 } from "./docs-okf.mts";
-import { maskCode } from "../mask-code.mts";
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -20,10 +20,7 @@ function buildExcludedSpecRegex(excludedSpecs: readonly string[]): RegExp | null
   return new RegExp(`(?:^|[/\\\\])(${escaped.join("|")})$`);
 }
 
-export function isTargetSpecFile(
-  relPosix: string,
-  excludedSpecs: readonly string[] = [],
-): boolean {
+export function isTargetSpecFile(relPosix: string, excludedSpecs: readonly string[] = []): boolean {
   if (!relPosix.endsWith(".spec.ts")) return false;
   const excludedRe = buildExcludedSpecRegex(excludedSpecs);
   return excludedRe === null || !excludedRe.test(relPosix);
@@ -66,7 +63,9 @@ function findSkippedRangeEnd(masked: string, start: number): number {
 }
 
 function buildRefPattern(bundleDir = "docs"): RegExp {
-  const raw = path.posix.normalize(bundleDir.trim().replaceAll("\\", "/")).replace(/^\/+|\/+$/g, "");
+  const raw = path.posix
+    .normalize(bundleDir.trim().replaceAll("\\", "/"))
+    .replace(/^\/+|\/+$/g, "");
   const normalized = raw === "" || raw === "." ? "docs" : raw;
   const prefix = escapeRegExp(normalized);
   // バッククォート有無で後読みを分け、URL のクエリ・フラグメント・`/` 直後のバッククォート誤認を防ぐ。
@@ -120,7 +119,8 @@ export function parseSpecTestRefs(
   for (const match of masked.matchAll(declPattern)) {
     const rest = text.slice(match.index + match[0].length);
     const titleMatch = /^\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,/.exec(rest);
-    const interpolated = titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
+    const interpolated =
+      titleMatch?.[1] === "`" && /(?:^|[^\\])(?:\\\\)*\$\{/.test(titleMatch[2] ?? "");
     declarations.push({
       index: match.index,
       title: titleMatch && !interpolated ? (titleMatch[2] ?? "") : "",
@@ -202,7 +202,7 @@ export function checkUsecaseE2eCoverage({
   const stableDocs = findUseCaseDocs(root, cfg).filter((rel) => {
     const content = readFileSync(path.join(root, rel), "utf8");
     const parsed = parseFrontmatter(content);
-    return parsed.ok && parsed.data["type"] === "UseCase" && parsed.data["status"] === "stable";
+    return parsed.ok && parsed.data.type === "UseCase" && parsed.data.status === "stable";
   });
 
   const covered = new Set<string>();

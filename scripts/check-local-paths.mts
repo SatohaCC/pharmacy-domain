@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, type Stats } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +33,12 @@ export function checkLocalPaths({
   root: string;
   staged?: boolean;
 }): PathProblem[] {
-  const files = git(root, ["ls-files", "--cached", ...(!staged ? ["--others", "--exclude-standard"] : []), "-z"])
+  const files = git(root, [
+    "ls-files",
+    "--cached",
+    ...(!staged ? ["--others", "--exclude-standard"] : []),
+    "-z",
+  ])
     .toString("utf8")
     .split("\0")
     .filter(Boolean);
@@ -50,7 +55,7 @@ export function checkLocalPaths({
       }
     } else {
       const absolute = path.join(root, file);
-      let stat;
+      let stat: Stats;
       try {
         stat = lstatSync(absolute);
       } catch (error) {
@@ -80,6 +85,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const problem of problems) {
     console.error(`${problem.file}:${problem.line}: ローカルの絶対パスを検出しました。`);
   }
-  console.log(problems.length ? `${problems.length} 件の混入を検出しました。` : "ローカルの絶対パスは検出されませんでした。");
+  console.log(
+    problems.length
+      ? `${problems.length} 件の混入を検出しました。`
+      : "ローカルの絶対パスは検出されませんでした。",
+  );
   process.exitCode = problems.length ? 1 : 0;
 }
