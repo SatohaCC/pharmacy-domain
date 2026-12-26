@@ -115,7 +115,11 @@ function SelectedEventEditor({
   onRegisterLink,
   onHandover,
 }: SelectedEventEditorProps) {
-  const [draftText, setDraftText] = useState("");
+  const draftEntries = selected.draft ? Object.values(selected.draft).join("\n") : "";
+  const draftSoap = selected.draft?.SOAP ?? "";
+  const [draftText, setDraftText] = useState(
+    selected.confirmed_at ? "" : (selected.draft?.SOAP ?? ""),
+  );
   const [revisionKind, setRevisionKind] = useState<"addendum" | "correction">("correction");
   const [revisionText, setRevisionText] = useState("");
   const [revisionReason, setRevisionReason] = useState("");
@@ -127,8 +131,6 @@ function SelectedEventEditor({
   const [receiptVersionError, setReceiptVersionError] = useState<string | null>(null);
   const [linkTarget, setLinkTarget] = useState("");
   const [handoverStore, setHandoverStore] = useState("");
-
-  const draftEntries = selected.draft ? Object.values(selected.draft).join("\n") : "";
 
   function submitNsips(handler: (eventId: string, version: number, baseVersion: number) => void) {
     const parsedVersion = parsePositiveReceiptVersion(receiptVersion);
@@ -155,8 +157,9 @@ function SelectedEventEditor({
             <Textarea
               label="記載内容"
               value={draftText}
-              placeholder={draftEntries}
+              placeholder={draftSoap}
               onValueChange={(value) => setDraftText(value)}
+              disabled={isWorking}
               rows={4}
             />
             <Button

@@ -66,6 +66,10 @@ class EventRequest(BaseModel):
     occurred_at: AwareDatetime
 
 
+class ReceptionImportRequest(PatientHistoryRequest):
+    payload: str = Field(min_length=1, max_length=4096, repr=False)
+
+
 class DraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -181,6 +185,13 @@ def create_event(
         store_id,
         NewEventInput(body.patient_id, body.event_type_id, body.occurred_at),
     )
+
+
+@router.post("/stores/{store_id}/nsips-import", dependencies=_CSRF)
+def import_reception(
+    store_id: _StoreId, body: ReceptionImportRequest, actor: _Actor, service: _Service
+) -> EventVersion:
+    return service.import_reception(*_identity(actor), store_id, body.patient_id, body.payload)
 
 
 @router.put("/stores/{store_id}/events/{event_id}/draft", dependencies=_CSRF)

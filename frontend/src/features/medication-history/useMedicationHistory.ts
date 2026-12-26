@@ -10,6 +10,7 @@ import {
   fetchPatientHistory,
   fetchRevisions,
   handoverFollowUp,
+  importReception,
   reconfirmNsipsDifference,
   recordDraft,
   recordNsipsChange,
@@ -25,6 +26,22 @@ const historyKeys = {
   links: (storeId: string, eventId: string) =>
     ["medication-history", "links", storeId, eventId] as const,
 };
+
+export function useImportReception(onSuccess: (eventId: string, patientId: string) => void) {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientId,
+      payload,
+    }: {
+      storeId: string;
+      patientId: string;
+      payload: string;
+    }) => importReception(storeId, patientId, payload),
+    invalidateKeys: [historyKeys.all],
+    onSuccess: ({ id }, { patientId }) => onSuccess(id, patientId),
+  });
+}
 
 /** 患者の薬歴を取得する。 */
 export function usePatientHistory(storeId: string, patientId: string, enabled: boolean) {

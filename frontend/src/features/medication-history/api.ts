@@ -17,6 +17,19 @@ import {
 
 const BASE = "/api/tenant/medication-history";
 
+export function importReception(
+  storeId: string,
+  patientId: string,
+  payload: string,
+): Promise<EventVersion> {
+  return authApiRequest(`${BASE}/stores/{store_id}/nsips-import`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: { patient_id: patientId, payload },
+    parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
+  });
+}
+
 /** 患者の薬歴（頭書きとイベント一覧）を取得する。 */
 export function fetchPatientHistory(
   storeId: string,

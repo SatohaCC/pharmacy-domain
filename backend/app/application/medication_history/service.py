@@ -39,6 +39,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryFactory,
     MedicationHistoryUnitOfWork,
 )
+from app.application.medication_history.reception import ReceptionParser
 from app.application.tenant_access.service import (
     _ActorContext,
     _require_corp_admin,
@@ -318,10 +319,13 @@ def _audit(
 class MedicationHistoryService:
     """法人・店舗・患者の境界内で薬歴を扱う。"""
 
-    def __init__(self, uow: MedicationHistoryFactory, clock: Clock, ids: IdGenerator) -> None:
+    def __init__(
+        self, uow: MedicationHistoryFactory, clock: Clock, ids: IdGenerator, parser: ReceptionParser
+    ) -> None:
         self._uow = uow
         self._clock = clock
         self._ids = ids
+        self._parser = parser
 
     @contextmanager
     def _operation(
@@ -390,55 +394,118 @@ class MedicationHistoryService:
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
             patient = CarePatientId.parse(data.patient_id)
-            repo = uow.medication_history
-            if repo.get_profile(ctx.tenant_id, patient) is None:
-                raise ApplicationNotFoundError("対象の患者が見つかりません。")
-            event_type = next(
-                (
-                    item
-                    for item in _event_types(uow, ctx)
-                    if item.active and item.id == data.event_type_id
-                ),
-                None,
+            self._require_registered_patient(uow, ctx, patient)
+            event = self._create_event(uow, ctx, now, store, patient, data)
+            uow.commit()
+            return EventVersion(event.id.value, event.version)
+
+    def import_reception(
+        self, actor_id: str, tenant_id: str, store_id: str, patient_id: str, payload: str
+    ) -> EventVersion:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            received = self._parser.parse(payload)
+            patient = CarePatientId.parse(patient_id)
+            if received.patient_id != patient.value:
+                raise ApplicationValidationError("受付データの患者IDが選択中の患者と一致しません。")
+            if received.received_at > now.value:
+                raise ApplicationValidationError("未来の受付日時は指定できません。")
+            self._require_registered_patient(uow, ctx, patient)
+            # UoW は読み取り前に書き込みを直列化する。照合と登録を同じトランザクションで行う。
+            existing = uow.medication_history.get_event_by_receipt(
+                ctx.tenant_id, store, received.receipt_id
             )
-            if event_type is None:
-                raise ApplicationValidationError("利用可能なイベント種別を指定してください。")
-            settings = repo.get_settings(ctx.tenant_id, None).resolve(
-                repo.get_settings(ctx.tenant_id, store), event_type.id
-            )
-            event = CareEvent(
-                CareEventId(self._ids.new_id()),
-                ctx.tenant_id,
-                patient,
-                store,
-                event_type.id,
-                event_type.name,
-                AwareDatetime(data.occurred_at),
-                now,
-                ctx.user.id,
-                settings,
-            )
-            repo.add_event(event)
-            uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
-                    id=AuditLogId(self._ids.new_id()),
-                    tenant_id=ctx.tenant_id,
-                    actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.CREATE,
-                    resource_type="care_event",
-                    resource_id=event.id.value,
-                    store_id=store,
-                    patient_id=patient.value,
-                    outcome=AuditOutcome.SUCCESS,
-                    after_summary={"event_type_id": event.event_type_id, "version": event.version},
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
-                    occurred_at=now,
+            if existing is not None:
+                if (
+                    existing.patient_id != patient
+                    or existing.occurred_at.value != received.received_at
+                ):
+                    raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+                _audit(
+                    uow,
+                    ctx,
+                    self._ids,
+                    now,
+                    AuditOperationType.CREATE,
+                    "care_event_nsips_import",
+                    existing.id.value,
+                    store,
+                    patient.value,
+                    after={
+                        "event_type_id": existing.event_type_id,
+                        "version": existing.version,
+                    },
                 )
+                uow.commit()
+                return EventVersion(existing.id.value, existing.version)
+            if not any(
+                item.active and item.id == "prescription" for item in _event_types(uow, ctx)
+            ):
+                raise ApplicationValidationError(
+                    "受付取込用のイベント種別が利用できないため、取込できません。"
+                )
+            event = self._create_event(
+                uow,
+                ctx,
+                now,
+                store,
+                patient,
+                NewEventInput(patient.value, "prescription", received.received_at),
+                source_receipt_id=received.receipt_id,
             )
             uow.commit()
             return EventVersion(event.id.value, event.version)
+
+    @staticmethod
+    def _require_registered_patient(
+        uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, patient: CarePatientId
+    ) -> None:
+        if uow.medication_history.get_profile(ctx.tenant_id, patient) is None:
+            raise ApplicationNotFoundError("対象の患者が見つかりません。")
+
+    def _create_event(
+        self,
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext,
+        now: AwareDatetime,
+        store: StoreId,
+        patient: CarePatientId,
+        data: NewEventInput,
+        *,
+        source_receipt_id: str | None = None,
+    ) -> CareEvent:
+        repo = uow.medication_history
+        type_id, type_name = _resolve_event_type(uow, ctx, data.event_type_id)
+        settings = repo.get_settings(ctx.tenant_id, None).resolve(
+            repo.get_settings(ctx.tenant_id, store), type_id
+        )
+        event = CareEvent(
+            CareEventId(self._ids.new_id()),
+            ctx.tenant_id,
+            patient,
+            store,
+            type_id,
+            type_name,
+            AwareDatetime(data.occurred_at),
+            now,
+            ctx.user.id,
+            settings,
+        )
+        repo.add_event(event, source_receipt_id=source_receipt_id)
+        _audit(
+            uow,
+            ctx,
+            self._ids,
+            now,
+            AuditOperationType.CREATE,
+            "care_event" if source_receipt_id is None else "care_event_nsips_import",
+            event.id.value,
+            store,
+            patient.value,
+            after={"event_type_id": event.event_type_id, "version": event.version},
+        )
+        return event
 
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput

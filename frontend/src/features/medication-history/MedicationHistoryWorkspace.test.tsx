@@ -183,6 +183,29 @@ describe("MedicationHistoryWorkspace", () => {
     expect(handlers.onConfirm).toHaveBeenCalledWith("event-1", 3);
   });
 
+  it("SOAPが無い下書きではplaceholderに別項目を表示しない", () => {
+    renderWorkspace({
+      events: [baseEvent({ id: "event-1", confirmed_at: null, draft: { 残薬: "残り7日分" } })],
+    });
+    expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveAttribute("placeholder", "");
+  });
+
+  it("SOAPがある下書きではplaceholderにSOAPのみを表示する", () => {
+    renderWorkspace({
+      events: [
+        baseEvent({
+          id: "event-1",
+          confirmed_at: null,
+          draft: { SOAP: "腹痛あり", 残薬: "残り7日分" },
+        }),
+      ],
+    });
+    expect(screen.getByRole("textbox", { name: "記載内容" })).toHaveAttribute(
+      "placeholder",
+      "腹痛あり",
+    );
+  });
+
   it("確定後の追記・訂正を抹消相当の前後表示とともに確定できる", async () => {
     const user = userEvent.setup();
     const handlers = renderWorkspace({

@@ -178,6 +178,9 @@ class MedicationHistoryPort(Protocol):
     def create_event(
         self, actor_id: str, tenant_id: str, store_id: str, data: NewEventInput
     ) -> EventVersion: ...
+    def import_reception(
+        self, actor_id: str, tenant_id: str, store_id: str, patient_id: str, payload: str
+    ) -> EventVersion: ...
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
     ) -> EventVersion: ...
