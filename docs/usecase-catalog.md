@@ -296,4 +296,5 @@
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
 - [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)
+- [review-pending-medication-history](pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md)
 - [update-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md)
