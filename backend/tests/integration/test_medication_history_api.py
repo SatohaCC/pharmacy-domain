@@ -236,8 +236,7 @@ def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
     assert len(audits) == 3
     assert {audit.operation_type for audit in audits} == {"create"}
     assert {
-        (audit.tenant_id, audit.store_id, audit.patient_id, audit.outcome)
-        for audit in audits
+        (audit.tenant_id, audit.store_id, audit.patient_id, audit.outcome) for audit in audits
     } == {("corp-a", care.store_a, _PATIENT, "success")}
     created = next(
         audit
