@@ -13,6 +13,7 @@ import {
  * - docs/pharmacy/01-organization/tenant-access.md (店舗境界: 他店舗の記録・引継ぎの遮断)
  * 対応ユースケース:
  * - docs/pharmacy/01-organization/use-cases/01-corporation/manage-corporation-care-settings.md
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md
  * - docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md
  * - docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md
  * このテストは A-14 の原記載保持を検証する。2件目のテストが NSIPS 差分確認と店舗境界を検証する。

@@ -28,7 +28,7 @@
 
 - [法人の薬歴既定値とイベント種別を設定し、再読込後も維持する](../frontend/e2e/corporation-care-settings.spec.ts)（14 行）
 - [既存イベントは作成時の解決値を維持し、新規イベントは新しい既定値で解決される](../frontend/e2e/corporation-care-settings.spec.ts)（53 行）
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（20 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
 
 ## [manage-delegated-support-session](pharmacy/01-organization/use-cases/01-corporation/manage-delegated-support-session.md)
 
@@ -259,17 +259,21 @@
 - [パスワード再設定・利用終了日・利用停止がセッションとログインに効く](../frontend/e2e/staff-account-lifecycle.spec.ts)（10 行）
 - [法人管理者がスタッフを登録・編集・利用停止できる](../frontend/e2e/tenant-staff.spec.ts)（16 行）
 
+## [correct-after-confirmation](pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md)
+
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
+
 ## [import-demo-nsips-reception](pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（20 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
 
 ## [save-medication-history-draft](pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（20 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（21 行）
 
 ## [search-patient-medication-history](pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md)
 
-- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（237 行）
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（238 行）
 
 ## E2E 未対応のユースケース
 
