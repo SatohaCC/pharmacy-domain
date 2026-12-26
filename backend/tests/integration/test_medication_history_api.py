@@ -223,22 +223,34 @@ def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
             events = care_events_table
             stored = connection.execute(select(events).where(events.c.id == event_id)).one()
             logs = tenant_audit_logs_table
-            audit = connection.execute(
+            audits = connection.execute(
                 select(logs).where(
                     logs.c.resource_id == event_id,
                     logs.c.resource_type == "care_event_nsips_import",
                 )
-            ).one()
+            ).all()
     finally:
         engine.dispose()
     assert stored.source_receipt_id == "demo-001"
+    # 初回作成・並行再送・再送の3回分が記録される。
+    assert len(audits) == 3
+    assert {audit.operation_type for audit in audits} == {"create"}
+    assert {
+        (audit.tenant_id, audit.store_id, audit.patient_id, audit.outcome)
+        for audit in audits
+    } == {("corp-a", care.store_a, _PATIENT, "success")}
+    created = next(
+        audit
+        for audit in audits
+        if audit.after_summary == {"event_type_id": "prescription", "version": 1}
+    )
     assert (
-        audit.operation_type,
-        audit.tenant_id,
-        audit.store_id,
-        audit.patient_id,
-        audit.outcome,
-        audit.after_summary,
+        created.operation_type,
+        created.tenant_id,
+        created.store_id,
+        created.patient_id,
+        created.outcome,
+        created.after_summary,
     ) == (
         "create",
         "corp-a",
@@ -277,6 +289,22 @@ def test_demo_nsips_denies_ineligible_store_patient_and_time(
     assert history.status_code == 200, history.text
     assert history.json()["events"] == []
     assert _import_demo(care.writer, care.store_b, receivedAt=now.isoformat()).status_code == 200
+
+
+def test_demo_nsips_import_reports_unavailable_prescription_type(
+    care: CareScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.application.medication_history.service as service_module
+
+    original = service_module._event_types
+    monkeypatch.setattr(
+        service_module,
+        "_event_types",
+        lambda uow, ctx: tuple(item for item in original(uow, ctx) if item.id != "prescription"),
+    )
+    response = _import_demo(care.writer, care.store_a)
+    assert response.status_code == 422, response.text
+    assert "受付取込用" in response.text
 
 
 def _create(client: TestClient, store: str, kind: str = "prescription") -> Response:

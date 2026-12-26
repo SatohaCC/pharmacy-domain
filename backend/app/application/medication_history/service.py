@@ -422,7 +422,29 @@ class MedicationHistoryService:
                     or existing.occurred_at.value != received.received_at
                 ):
                     raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+                _audit(
+                    uow,
+                    ctx,
+                    self._ids,
+                    now,
+                    AuditOperationType.CREATE,
+                    "care_event_nsips_import",
+                    existing.id.value,
+                    store,
+                    patient.value,
+                    after={
+                        "event_type_id": existing.event_type_id,
+                        "version": existing.version,
+                    },
+                )
+                uow.commit()
                 return EventVersion(existing.id.value, existing.version)
+            if not any(
+                item.active and item.id == "prescription" for item in _event_types(uow, ctx)
+            ):
+                raise ApplicationValidationError(
+                    "受付取込用のイベント種別が利用できないため、取込できません。"
+                )
             event = self._create_event(
                 uow,
                 ctx,

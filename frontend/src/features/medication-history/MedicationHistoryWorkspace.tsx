@@ -116,6 +116,7 @@ function SelectedEventEditor({
   onHandover,
 }: SelectedEventEditorProps) {
   const draftEntries = selected.draft ? Object.values(selected.draft).join("\n") : "";
+  const draftSoap = selected.draft?.SOAP ?? "";
   const [draftText, setDraftText] = useState(
     selected.confirmed_at ? "" : (selected.draft?.SOAP ?? ""),
   );
@@ -156,7 +157,7 @@ function SelectedEventEditor({
             <Textarea
               label="記載内容"
               value={draftText}
-              placeholder={draftEntries}
+              placeholder={draftSoap}
               onValueChange={(value) => setDraftText(value)}
               disabled={isWorking}
               rows={4}
