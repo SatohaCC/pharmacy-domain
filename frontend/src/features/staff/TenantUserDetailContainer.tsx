@@ -4,8 +4,10 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
+import { TenantPageFrame } from "@/features/tenant-home/TenantPageFrame";
 import type { ManagementShellBreadcrumb } from "@/shared/components/management-shell/ManagementShell";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
@@ -36,24 +38,29 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   const storeName = searchParams.get("storeName");
 
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   const myAccess = useAppQuery({
     queryKey: ["auth", "access", "me", user?.id ?? ""],
     queryFn: ({ signal }) => fetchMyAccess(signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
@@ -141,7 +148,7 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
   });
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) return;
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) return;
     const nextPath = encodeURIComponent(`/tenant/staff/${userId}`);
     if (session.isAuthError || requiresTenantLogin) {
       if (session.isAuthError) clearAuthCache();
@@ -159,30 +166,40 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
     requiresTenantLogin,
     router,
     session.isAuthError,
+    tenantConsole,
     userId,
   ]);
 
+  const FallbackTag = tenantConsole ? "div" : "main";
+  const fallbackLandmarkProps = tenantConsole ? {} : { id: "main-content", tabIndex: -1 };
+
   if (requiresTenantLogin || !user || myAccess.isLoading) {
     return (
-      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <FallbackTag {...fallbackLandmarkProps} {...stylex.props(s.page)}>
         <Spinner size="lg" label="ユーザー詳細を読み込み中…" showLabel />
-      </main>
+      </FallbackTag>
     );
   }
 
   if (myAccess.errorMessage || !myAccess.data) {
     return (
-      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <FallbackTag {...fallbackLandmarkProps} {...stylex.props(s.page)}>
         <Alert tone="error">{myAccess.errorMessage ?? "権限情報を取得できませんでした。"}</Alert>
-      </main>
+      </FallbackTag>
     );
   }
 
   const adminTier = myAccess.data.admin_tier;
   if (adminTier === "store_user") {
+    const deniedContent = (
+      <Alert tone="info">ユーザー詳細の閲覧には法人管理者または店舗管理者権限が必要です。</Alert>
+    );
+    if (tenantConsole !== null) {
+      return <TenantPageFrame title="ユーザー詳細">{deniedContent}</TenantPageFrame>;
+    }
     return (
       <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
-        <Alert tone="info">ユーザー詳細の閲覧には法人管理者または店舗管理者権限が必要です。</Alert>
+        {deniedContent}
       </main>
     );
   }
@@ -218,10 +235,14 @@ export function TenantUserDetailContainer({ userId }: { userId: string }) {
       adminTier={adminTier}
       activeSection={from === "store" ? "stores" : "staff"}
       breadcrumbs={breadcrumbs}
-      isLoggingOut={logout.isPending}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={() => {
-        setIsLoggingOut(true);
-        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+        if (tenantConsole) {
+          tenantConsole.onLogout();
+          return;
+        }
+        setLocalIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
       }}
     >
       {adminTier === "corporation_viewer" && (

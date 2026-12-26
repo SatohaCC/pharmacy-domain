@@ -14,9 +14,9 @@ export default async function TenantUserDetailPage({
   return (
     <Suspense
       fallback={
-        <main id="main-content" tabIndex={-1}>
+        <div>
           <Spinner size="lg" label="ユーザー詳細を読み込み中…" showLabel />
-        </main>
+        </div>
       }
     >
       <TenantUserDetailContainer userId={userId} />

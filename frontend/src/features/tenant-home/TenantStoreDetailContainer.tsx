@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -24,29 +25,34 @@ import { TenantWorkShell } from "./TenantWorkShell";
 export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
 
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
   const detailQuery = useAppQuery({
     queryKey: ["tenant", "stores", "detail", storeId, user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoreDetail(storeId, signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) {
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) {
       return;
     }
     const nextPath = encodeURIComponent(`/tenant/stores/${storeId}`);
@@ -71,6 +77,7 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
     router,
     session.isAuthError,
     storeId,
+    tenantConsole,
   ]);
 
   const detail = detailQuery.data;
@@ -110,10 +117,14 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
       showStoreSwitch={Boolean(user && user.affiliation_type === "tenant")}
       managementHref={managementHref}
       showLogout={Boolean(user && user.affiliation_type === "tenant")}
-      isLoggingOut={logout.isPending}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={() => {
-        setIsLoggingOut(true);
-        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+        if (tenantConsole) {
+          tenantConsole.onLogout();
+          return;
+        }
+        setLocalIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
       }}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
@@ -169,6 +180,9 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
                       : "個別業務権限なし（店舗管理者管理対象）"}
               </p>
             </div>
+            <Link href="/tenant/medication-history" {...stylex.props(s.navLink)}>
+              薬歴業務を開く
+            </Link>
           </div>
         </section>
       ) : null}

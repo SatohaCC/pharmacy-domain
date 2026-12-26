@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { TenantWorkShell } from "@/features/tenant-home/TenantWorkShell";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -15,20 +16,23 @@ import { ProfessionalDevelopmentPanel } from "./user-detail/ProfessionalDevelopm
 export function MyProfessionalDevelopmentContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) {
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) {
       return;
     }
     if (session.isAuthError) {
@@ -51,11 +55,16 @@ export function MyProfessionalDevelopmentContainer() {
     requiresTenantLogin,
     router,
     session.isAuthError,
+    tenantConsole,
   ]);
 
   const handleLogout = () => {
-    setIsLoggingOut(true);
-    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+    if (tenantConsole) {
+      tenantConsole.onLogout();
+      return;
+    }
+    setLocalIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
   };
 
   return (
@@ -63,7 +72,7 @@ export function MyProfessionalDevelopmentContainer() {
       title="自分の資格更新・研修・地域活動実績"
       showStoreSwitch
       showLogout={Boolean(user && user.affiliation_type === "tenant")}
-      isLoggingOut={logout.isPending}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}

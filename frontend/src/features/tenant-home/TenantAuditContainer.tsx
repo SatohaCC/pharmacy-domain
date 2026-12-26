@@ -3,6 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
@@ -83,10 +84,12 @@ function formatJstDatetime(iso: string): string {
 export function TenantAuditContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
 
   const [proxyOnly, setProxyOnly] = useState(false);
   const [onlyAnomalies, setOnlyAnomalies] = useState(false);
@@ -114,25 +117,30 @@ export function TenantAuditContainer() {
   const [supportSuccess, setSupportSuccess] = useState<string | null>(null);
 
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
-  const canQueryAudit = Boolean(
-    user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-  );
+  const canQueryAudit =
+    !isLoggingOut &&
+    Boolean(
+      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+    );
 
   const reportQuery = useAppQuery({
     queryKey: ["tenant", "audit", "suspicious-access", user?.tenant_id ?? ""],
@@ -167,7 +175,7 @@ export function TenantAuditContainer() {
   });
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) {
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) {
       return;
     }
     if (requiresTenantLogin) {
@@ -183,11 +191,16 @@ export function TenantAuditContainer() {
     requiresPasswordChange,
     requiresTenantLogin,
     router,
+    tenantConsole,
   ]);
 
   function handleLogout() {
-    setIsLoggingOut(true);
-    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+    if (tenantConsole) {
+      tenantConsole.onLogout();
+      return;
+    }
+    setLocalIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
   }
 
   function toggleSupportOperation(operation: DelegatedSupportOperation) {
@@ -265,24 +278,26 @@ export function TenantAuditContainer() {
     }
   }
 
+  const FallbackTag = tenantConsole ? "div" : "main";
+
   if (
-    session.isLoading ||
+    (tenantConsole === null && session.isLoading) ||
     landingQuery.isLoading ||
     requiresTenantLogin ||
     requiresPasswordChange
   ) {
     return (
-      <main {...stylex.props(s.page)}>
+      <FallbackTag {...stylex.props(s.page)}>
         <Spinner label="認証状態を確認しています…" />
-      </main>
+      </FallbackTag>
     );
   }
 
   if (!user) {
     return (
-      <main {...stylex.props(s.page)}>
+      <FallbackTag {...stylex.props(s.page)}>
         <Alert tone="error">セッション情報の取得に失敗しました。</Alert>
-      </main>
+      </FallbackTag>
     );
   }
 
@@ -562,7 +577,7 @@ export function TenantAuditContainer() {
     return (
       <TenantWorkShell
         title="監査・不審アクセス"
-        isLoggingOut={isLoggingOut}
+        isLoggingOut={isLoggingOut || logout.isPending}
         onLogout={handleLogout}
       >
         {content}
@@ -577,7 +592,7 @@ export function TenantAuditContainer() {
       adminTier={adminTier}
       activeSection="audit"
       breadcrumbs={[{ label: "監査・不審アクセス" }]}
-      isLoggingOut={isLoggingOut}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={handleLogout}
     >
       {content}

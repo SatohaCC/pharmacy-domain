@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DataSuccessionContainer } from "@/features/data-successions/DataSuccessionContainer";
+import { TenantRouteFrame } from "@/features/tenant-home/TenantRouteFrame";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 
 export const metadata: Metadata = {
@@ -10,10 +11,15 @@ export const metadata: Metadata = {
 
 export default function TenantDataSuccessionsPage() {
   return (
-    <main id="main-content" tabIndex={-1}>
+    <TenantRouteFrame
+      title="データ承継"
+      breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "データ承継" }]}
+      allowedTiers={["corporation_admin"]}
+      deniedMessage="データ承継は法人管理者のみ利用できます。"
+    >
       <Suspense fallback={<Spinner size="lg" label="データ承継を読み込み中…" showLabel />}>
         <DataSuccessionContainer scope="tenant" />
       </Suspense>
-    </main>
+    </TenantRouteFrame>
   );
 }
