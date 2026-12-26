@@ -88,6 +88,7 @@
     "docs/pharmacy/05-pharmaceutical-care/medication-counseling.md",
     "docs/pharmacy/05-pharmaceutical-care/medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/quality.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md",
     "docs/pharmacy/06-home-care/glossary.md",
     "docs/pharmacy/07-reimbursement-billing/glossary.md",
     "docs/pharmacy/08-inventory-retail/glossary.md"
@@ -134,6 +135,7 @@
     "docs/pharmacy/03-patient-coverage": "患者・受給資格",
     "docs/pharmacy/04-prescription-dispensing": "処方・調剤",
     "docs/pharmacy/05-pharmaceutical-care": "服薬指導・薬歴・継続ケア",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases": "服薬ケアのユースケース",
     "docs/pharmacy/06-home-care": "在宅医療・訪問契約",
     "docs/pharmacy/07-reimbursement-billing": "算定・会計・請求",
     "docs/pharmacy/08-inventory-retail": "在庫・物販"
