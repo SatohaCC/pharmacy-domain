@@ -93,6 +93,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/reconfirm-nsips-difference.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md",
     "docs/pharmacy/06-home-care/glossary.md",
