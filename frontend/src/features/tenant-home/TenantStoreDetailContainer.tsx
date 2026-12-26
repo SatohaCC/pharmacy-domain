@@ -6,9 +6,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { fetchMyAccess } from "@/features/staff/api";
+import { formatBusinessDateInTokyo } from "@/shared/lib/date/businessDate";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
+import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import {
   fetchTenantStoreDetail,
@@ -20,6 +23,13 @@ import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantWorkShell } from "./TenantWorkShell";
+
+function revealSettings(sectionId: string) {
+  const panel = document.getElementById(sectionId)?.querySelector("details");
+  if (!panel) return;
+  panel.open = true;
+  panel.querySelector("summary")?.focus();
+}
 
 /** 店舗詳細画面コンテナ（業務シェル）。サーバー側アクセス判定が拒否の場合は保護データを表示しない。 */
 export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
@@ -80,7 +90,36 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
     tenantConsole,
   ]);
 
-  const detail = detailQuery.data;
+  const detail = detailQuery.error ? null : detailQuery.data;
+  const isFullAccess = detail?.access_mode === "full" && !detail.is_corporation_viewer;
+  const myAccess = useAppQuery({
+    queryKey: ["auth", "access", "me", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchMyAccess(signal),
+    enabled: isFullAccess && !isLoggingOut && !requiresTenantLogin && !requiresPasswordChange,
+    retry: false,
+  });
+
+  const businessDate = formatBusinessDateInTokyo();
+  const canChangePersonalSettings =
+    isFullAccess &&
+    !myAccess.error &&
+    myAccess.data?.permissions.some(
+      (permission) =>
+        permission.operation === "personal_settings_manage" &&
+        permission.target_scope === "self" &&
+        (!permission.valid_from || permission.valid_from <= businessDate) &&
+        (!permission.valid_to || permission.valid_to >= businessDate),
+    );
+  const canOpenTraining = isFullAccess && !myAccess.error && Boolean(myAccess.data?.staff_id);
+  const canChangeStoreSettings =
+    isFullAccess &&
+    (detail.is_corporation_admin ||
+      (detail.is_store_admin && detail.permissions.includes("store_settings_manage")));
+  const canOpenStoreManagement =
+    detail !== null &&
+    detail.business_status !== "closed" &&
+    detail.business_status !== "suspended" &&
+    (detail.is_corporation_admin || detail.is_corporation_viewer || detail.is_store_admin);
   const visitedStoreId =
     user &&
     !requiresTenantLogin &&
@@ -180,27 +219,80 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
                       : "個別業務権限なし（店舗管理者管理対象）"}
               </p>
             </div>
-            {detail.permissions.includes("medication_history_read") && (
-              <Link
-                href={`/tenant/medication-history?storeId=${encodeURIComponent(storeId)}`}
-                {...stylex.props(s.navLink)}
-              >
-                薬歴業務を開く
-              </Link>
-            )}
           </div>
         </section>
       ) : null}
-      {!requiresTenantLogin &&
-        !isLoggingOut &&
-        !detailQuery.error &&
-        detail?.access_mode === "full" &&
-        (detail.is_corporation_admin ||
-          (detail.is_store_admin && detail.permissions.includes("store_settings_manage"))) && (
+      {!requiresTenantLogin && !requiresPasswordChange && !isLoggingOut && detail && (
+        <section aria-labelledby="store-actions-heading" {...stylex.props(s.section)}>
+          <h2 id="store-actions-heading">店舗業務</h2>
+          <ul {...stylex.props(s.actionGrid)}>
+            {detail.permissions.includes("medication_history_read") && (
+              <li {...stylex.props(s.actionCard)}>
+                <h3>薬歴業務</h3>
+                <Link
+                  href={`/tenant/medication-history?storeId=${encodeURIComponent(storeId)}`}
+                  {...stylex.props(s.primaryLink)}
+                >
+                  薬歴業務を開く
+                </Link>
+              </li>
+            )}
+            {canOpenTraining && (
+              <li {...stylex.props(s.actionCard)}>
+                <h3>研修・資格実績</h3>
+                <Link href="/tenant/professional-development" {...stylex.props(s.navLink)}>
+                  研修・資格実績を開く
+                </Link>
+              </li>
+            )}
+            {canOpenStoreManagement && (
+              <li {...stylex.props(s.actionCard)}>
+                <h3>店舗管理</h3>
+                <Link
+                  href={`/tenant/manage/stores/${encodeURIComponent(storeId)}`}
+                  {...stylex.props(s.navLink)}
+                >
+                  店舗管理を開く
+                </Link>
+              </li>
+            )}
+            {(canChangeStoreSettings || canChangePersonalSettings) && (
+              <li {...stylex.props(s.actionCard)}>
+                <h3>設定</h3>
+                {canChangeStoreSettings && (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    aria-controls="store-care-settings"
+                    onClick={() => revealSettings("store-care-settings")}
+                  >
+                    店舗の薬歴設定を開く
+                  </Button>
+                )}
+                {canChangePersonalSettings && (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    aria-controls="personal-care-settings"
+                    onClick={() => revealSettings("personal-care-settings")}
+                  >
+                    薬歴の個人設定を開く
+                  </Button>
+                )}
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+      {!isLoggingOut && canChangeStoreSettings && (
+        <div id="store-care-settings" tabIndex={-1}>
           <CareSettingsPanel key={storeId} storeId={storeId} />
-        )}
-      {!requiresTenantLogin && !isLoggingOut && user?.affiliation_type === "tenant" && (
-        <CarePersonalSettingsPanel />
+        </div>
+      )}
+      {!isLoggingOut && canChangePersonalSettings && (
+        <div id="personal-care-settings" tabIndex={-1}>
+          <CarePersonalSettingsPanel />
+        </div>
       )}
     </TenantWorkShell>
   );
