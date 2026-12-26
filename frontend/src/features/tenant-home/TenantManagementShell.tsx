@@ -5,17 +5,22 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AuthUser } from "@/features/auth/schemas";
 import {
+  type TenantAdminTier,
+  useTenantConsoleContext,
+} from "@/features/auth/TenantConsoleContext";
+import {
   ManagementShell,
   type ManagementShellBadge,
   type ManagementShellBreadcrumb,
-  type ManagementShellNavItem,
 } from "@/shared/components/management-shell/ManagementShell";
 import { Button } from "@/shared/ui/button/Button";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantPageFrame } from "./TenantPageFrame";
+import { TenantWorkShell } from "./TenantWorkShell";
+import { buildTenantManagementNavItems, type TenantManagementSection } from "./tenantNav";
 
-export type TenantManagementSection = "home" | "corporation" | "stores" | "staff" | "audit";
-export type TenantAdminTier =
-  "corporation_admin" | "corporation_viewer" | "store_admin" | "store_user";
+export type { TenantAdminTier } from "@/features/auth/TenantConsoleContext";
+export type { TenantManagementSection } from "./tenantNav";
 
 export interface TenantManagementShellProps {
   title: string;
@@ -43,44 +48,28 @@ export function TenantManagementShell({
   onLogout,
   children,
 }: TenantManagementShellProps) {
-  const isCorpScope = adminTier === "corporation_admin" || adminTier === "corporation_viewer";
-  const navItems: ManagementShellNavItem[] = [];
-  if (isCorpScope) {
-    navItems.push(
-      {
-        id: "home",
-        label: "管理ホーム",
-        href: "/tenant",
-        active: activeSection === "home",
-      },
-      {
-        id: "corporation",
-        label: "自法人情報",
-        href: "/tenant/corporation",
-        active: activeSection === "corporation",
-      },
-      {
-        id: "audit",
-        label: "監査・不審アクセス",
-        href: "/tenant/audit",
-        active: activeSection === "audit",
-      },
+  const tenantConsole = useTenantConsoleContext();
+
+  // 永続テナントレイアウト配下ではヘッダー・左サイドバー・main を上位シェルに委譲し、
+  // このラッパーではパンくずリスト・h1 見出し・本体のみを描画する。
+  if (tenantConsole !== null) {
+    return (
+      <TenantPageFrame title={title} breadcrumbs={breadcrumbs}>
+        {children}
+      </TenantPageFrame>
     );
   }
-  navItems.push(
-    {
-      id: "stores",
-      label: "店舗管理",
-      href: "/tenant/manage/stores",
-      active: activeSection === "stores",
-    },
-    {
-      id: "staff",
-      label: "全社ユーザー管理",
-      href: "/tenant/staff",
-      active: activeSection === "staff",
-    },
-  );
+
+  const isCorpScope = adminTier === "corporation_admin" || adminTier === "corporation_viewer";
+  if (adminTier === "store_user") {
+    // 店舗一般者には管理サイドバー（および空の nav）を描画せず、業務シェルへフォールバックする。
+    return (
+      <TenantWorkShell title={title} isLoggingOut={isLoggingOut} onLogout={onLogout}>
+        {children}
+      </TenantWorkShell>
+    );
+  }
+  const navItems = buildTenantManagementNavItems(adminTier, activeSection);
 
   const roleBadges: ManagementShellBadge[] =
     adminTier === "corporation_admin"
@@ -92,35 +81,37 @@ export function TenantManagementShell({
           : [];
 
   return (
-    <ManagementShell
-      title={title}
-      scopeLabel={isCorpScope ? "法人管理" : "店舗管理"}
-      userDisplayName={user.display_name}
-      userSubLabel={user.login_id ?? user.email ?? user.id}
-      roleBadges={roleBadges}
-      navLabel="法人・店舗管理メニュー"
-      navItems={navItems}
-      breadcrumbs={breadcrumbs}
-      asMain
-      renderLink={({ href, className, "aria-current": ariaCurrent, children: linkChildren }) => (
-        <Link href={href} className={className} aria-current={ariaCurrent}>
-          {linkChildren}
-        </Link>
-      )}
-      headerActions={
-        <>
-          {showWorkSwitch && (
-            <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
-              業務画面へ切替
-            </Link>
-          )}
-          <Button type="button" variant="outlined" disabled={isLoggingOut} onClick={onLogout}>
-            {isLoggingOut ? "ログアウト中…" : "ログアウト"}
-          </Button>
-        </>
-      }
-    >
-      {children}
-    </ManagementShell>
+    <div data-tenant-console="">
+      <ManagementShell
+        title={title}
+        scopeLabel={isCorpScope ? "法人管理" : "店舗管理"}
+        userDisplayName={user.display_name}
+        userSubLabel={user.login_id ?? user.email ?? user.id}
+        roleBadges={roleBadges}
+        navLabel="法人・店舗管理メニュー"
+        navItems={navItems}
+        breadcrumbs={breadcrumbs}
+        asMain
+        renderLink={({ href, className, "aria-current": ariaCurrent, children: linkChildren }) => (
+          <Link href={href} className={className} aria-current={ariaCurrent}>
+            {linkChildren}
+          </Link>
+        )}
+        headerActions={
+          <>
+            {showWorkSwitch && (
+              <Link href="/tenant/stores" {...stylex.props(s.navLink)}>
+                業務画面へ切替
+              </Link>
+            )}
+            <Button type="button" variant="outlined" disabled={isLoggingOut} onClick={onLogout}>
+              {isLoggingOut ? "ログアウト中…" : "ログアウト"}
+            </Button>
+          </>
+        }
+      >
+        {children}
+      </ManagementShell>
+    </div>
   );
 }

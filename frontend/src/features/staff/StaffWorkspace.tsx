@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { SecurePasswordField } from "@/features/auth/SecurePasswordField";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { TenantManagementShell } from "@/features/tenant-home/TenantManagementShell";
+import { TenantPageFrame } from "@/features/tenant-home/TenantPageFrame";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { formFieldWidths } from "@/shared/styles/formFieldWidths.styles";
@@ -581,29 +583,34 @@ function TenantStaff({
 export function StaffWorkspace() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   const myAccess = useAppQuery({
     queryKey: ["auth", "access", "me", user?.id ?? ""],
     queryFn: ({ signal }) => fetchMyAccess(signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) {
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) {
       return;
     }
     if (session.isAuthError) {
@@ -626,11 +633,16 @@ export function StaffWorkspace() {
     requiresTenantLogin,
     router,
     session.isAuthError,
+    tenantConsole,
   ]);
 
   const handleLogout = () => {
-    setIsLoggingOut(true);
-    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+    if (tenantConsole) {
+      tenantConsole.onLogout();
+      return;
+    }
+    setLocalIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
   };
 
   if (
@@ -653,7 +665,7 @@ export function StaffWorkspace() {
         adminTier={adminTier}
         activeSection="staff"
         breadcrumbs={breadcrumbs}
-        isLoggingOut={logout.isPending}
+        isLoggingOut={isLoggingOut || logout.isPending}
         onLogout={handleLogout}
       >
         {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
@@ -671,24 +683,8 @@ export function StaffWorkspace() {
     );
   }
 
-  return (
-    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
-      <header {...stylex.props(s.header)}>
-        <h1>スタッフ・権限管理</h1>
-        {user && user.affiliation_type === "tenant" && (
-          <div {...stylex.props(s.actions)}>
-            <Link href="/tenant">法人ホームへ</Link>
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={logout.isPending}
-              onClick={handleLogout}
-            >
-              ログアウト
-            </Button>
-          </div>
-        )}
-      </header>
+  const statusContent = (
+    <>
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
       {requiresTenantLogin ? (
         <p role="status">ログイン画面に移動中…</p>
@@ -711,6 +707,32 @@ export function StaffWorkspace() {
       ) : (
         <p role="status">認証情報を確認中…</p>
       )}
+    </>
+  );
+
+  if (tenantConsole !== null) {
+    return <TenantPageFrame title="スタッフ・権限管理">{statusContent}</TenantPageFrame>;
+  }
+
+  return (
+    <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.header)}>
+        <h1>スタッフ・権限管理</h1>
+        {user && user.affiliation_type === "tenant" && (
+          <div {...stylex.props(s.actions)}>
+            <Link href="/tenant">法人ホームへ</Link>
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={logout.isPending}
+              onClick={handleLogout}
+            >
+              ログアウト
+            </Button>
+          </div>
+        )}
+      </header>
+      {statusContent}
     </main>
   );
 }

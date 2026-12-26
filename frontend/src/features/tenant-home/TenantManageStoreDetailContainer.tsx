@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { fetchAccountsAccess } from "@/features/staff/api";
 import { StoreAttendanceAndFtePanel } from "@/features/staff/StoreAttendanceAndFtePanel";
@@ -16,29 +17,35 @@ import { fetchTenantStoreDetail, STORE_STATUS_LABELS } from "./api";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { type TenantAdminTier, TenantManagementShell } from "./TenantManagementShell";
+import { TenantPageFrame } from "./TenantPageFrame";
 
 /** 法人・店舗管理コンソールの「店舗管理詳細」（店舗設定 / この店舗のユーザー）コンテナ。 */
 export function TenantManageStoreDetailContainer({ storeId }: { storeId: string }) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   const detailQuery = useAppQuery({
     queryKey: ["tenant", "stores", "manage-detail", storeId, user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoreDetail(storeId, signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
@@ -56,7 +63,7 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
   });
 
   useEffect(() => {
-    if (logout.isPending || isLoggingOut) return;
+    if (tenantConsole !== null || logout.isPending || isLoggingOut) return;
     const nextPath = encodeURIComponent(`/tenant/manage/stores/${storeId}`);
     if (session.isAuthError || requiresTenantLogin) {
       if (session.isAuthError) clearAuthCache();
@@ -75,26 +82,30 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
     router,
     session.isAuthError,
     storeId,
+    tenantConsole,
   ]);
+
+  const FallbackTag = tenantConsole ? "div" : "main";
+  const fallbackLandmarkProps = tenantConsole ? {} : { id: "main-content", tabIndex: -1 };
 
   if (requiresTenantLogin || !user || detailQuery.isLoading) {
     return (
-      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <FallbackTag {...fallbackLandmarkProps} {...stylex.props(s.page)}>
         <Spinner size="lg" label="店舗管理詳細を読み込み中…" showLabel />
-      </main>
+      </FallbackTag>
     );
   }
 
   if (detailQuery.errorMessage || !detail) {
     return (
-      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+      <FallbackTag {...fallbackLandmarkProps} {...stylex.props(s.page)}>
         <Alert tone="error">
           {detailQuery.errorMessage ?? "店舗管理情報を取得できませんでした。"}
         </Alert>
         <Link href="/tenant/manage/stores" {...stylex.props(s.navLink)}>
           店舗管理へ戻る
         </Link>
-      </main>
+      </FallbackTag>
     );
   }
 
@@ -107,12 +118,20 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
         : "store_user";
 
   if (adminTier === "store_user") {
-    return (
-      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+    const deniedContent = (
+      <>
         <Alert tone="info">この店舗の店舗管理権限はありません。</Alert>
         <Link href={`/tenant/stores/${encodeURIComponent(storeId)}`} {...stylex.props(s.navLink)}>
           店舗業務画面へ戻る
         </Link>
+      </>
+    );
+    if (tenantConsole !== null) {
+      return <TenantPageFrame title="店舗管理詳細">{deniedContent}</TenantPageFrame>;
+    }
+    return (
+      <main id="main-content" tabIndex={-1} {...stylex.props(s.page)}>
+        {deniedContent}
       </main>
     );
   }
@@ -161,10 +180,14 @@ export function TenantManageStoreDetailContainer({ storeId }: { storeId: string 
       adminTier={adminTier}
       activeSection="stores"
       breadcrumbs={breadcrumbs}
-      isLoggingOut={logout.isPending}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={() => {
-        setIsLoggingOut(true);
-        logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+        if (tenantConsole) {
+          tenantConsole.onLogout();
+          return;
+        }
+        setLocalIsLoggingOut(true);
+        logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
       }}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}

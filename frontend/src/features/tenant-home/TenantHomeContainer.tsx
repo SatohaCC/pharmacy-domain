@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
@@ -21,24 +22,29 @@ import { TenantWorkShell } from "./TenantWorkShell";
 export function TenantHomeContainer() {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const session = useCurrentAuthUser();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const tenantConsole = useTenantConsoleContext();
+  const session = useCurrentAuthUser({ enabled: tenantConsole === null });
+  const [localIsLoggingOut, setLocalIsLoggingOut] = useState(false);
   const logout = useAuthLogout(() => router.replace("/login"));
-  const user = session.data;
+  const user = tenantConsole ? tenantConsole.currentUser : session.data;
+  const isLoggingOut = tenantConsole ? tenantConsole.isLoggingOut : localIsLoggingOut;
   const requiresTenantLogin =
-    session.isAuthError ||
-    Boolean(user && user.affiliation_type !== "tenant") ||
-    (!session.isLoading && !session.error && !user);
+    tenantConsole === null &&
+    (session.isAuthError ||
+      Boolean(user && user.affiliation_type !== "tenant") ||
+      (!session.isLoading && !session.error && !user));
 
-  const requiresPasswordChange = Boolean(
-    user && user.affiliation_type === "tenant" && user.must_change_password,
-  );
+  const requiresPasswordChange =
+    tenantConsole === null &&
+    Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
-    enabled: Boolean(
-      user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
-    ),
+    enabled:
+      !isLoggingOut &&
+      Boolean(
+        user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
+      ),
     retry: false,
   });
 
@@ -56,18 +62,20 @@ export function TenantHomeContainer() {
     if (logout.isPending || isLoggingOut) {
       return;
     }
-    if (session.isAuthError) {
-      clearAuthCache();
-      router.replace("/login?next=%2Ftenant");
-      return;
-    }
-    if (requiresTenantLogin) {
-      router.replace("/login?next=%2Ftenant");
-      return;
-    }
-    if (requiresPasswordChange) {
-      router.replace("/change-password?next=%2Ftenant");
-      return;
+    if (tenantConsole === null) {
+      if (session.isAuthError) {
+        clearAuthCache();
+        router.replace("/login?next=%2Ftenant");
+        return;
+      }
+      if (requiresTenantLogin) {
+        router.replace("/login?next=%2Ftenant");
+        return;
+      }
+      if (requiresPasswordChange) {
+        router.replace("/change-password?next=%2Ftenant");
+        return;
+      }
     }
     if (storeRoute) {
       router.replace(storeRoute);
@@ -81,11 +89,16 @@ export function TenantHomeContainer() {
     router,
     session.isAuthError,
     storeRoute,
+    tenantConsole,
   ]);
 
   const handleLogout = () => {
-    setIsLoggingOut(true);
-    logout.mutate(undefined, { onError: () => setIsLoggingOut(false) });
+    if (tenantConsole) {
+      tenantConsole.onLogout();
+      return;
+    }
+    setLocalIsLoggingOut(true);
+    logout.mutate(undefined, { onError: () => setLocalIsLoggingOut(false) });
   };
 
   if (landing && isCorpScope && user) {
@@ -97,7 +110,7 @@ export function TenantHomeContainer() {
         activeSection="home"
         breadcrumbs={[{ label: "管理ホーム" }]}
         showWorkSwitch={landing.stores.length > 0}
-        isLoggingOut={logout.isPending}
+        isLoggingOut={isLoggingOut || logout.isPending}
         onLogout={handleLogout}
       >
         {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
@@ -116,9 +129,14 @@ export function TenantHomeContainer() {
             <Link href="/tenant/staff" {...stylex.props(s.primaryLink)}>
               スタッフ・権限管理を開く
             </Link>
-            <Link href="/tenant/corporation/terminal-certificates" {...stylex.props(s.primaryLink)}>
-              端末証明書を管理
-            </Link>
+            {!isCorpViewer && (
+              <Link
+                href="/tenant/corporation/terminal-certificates"
+                {...stylex.props(s.primaryLink)}
+              >
+                端末証明書を管理
+              </Link>
+            )}
           </div>
         </section>
         {!isLoggingOut && isCorpScope && (
@@ -145,7 +163,7 @@ export function TenantHomeContainer() {
       title="店舗選択"
       managementHref={landing?.admin_tier === "store_admin" ? "/tenant/manage/stores" : null}
       showLogout={Boolean(user && user.affiliation_type === "tenant")}
-      isLoggingOut={logout.isPending}
+      isLoggingOut={isLoggingOut || logout.isPending}
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
@@ -174,10 +192,10 @@ export function TenantHomeContainer() {
               <Button
                 type="button"
                 variant="outlined"
-                disabled={logout.isPending}
+                disabled={isLoggingOut || logout.isPending}
                 onClick={handleLogout}
               >
-                ログアウト
+                {isLoggingOut || logout.isPending ? "ログアウト中…" : "ログアウト"}
               </Button>
             </div>
           </section>

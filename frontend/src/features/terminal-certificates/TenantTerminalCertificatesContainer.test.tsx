@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TenantConsoleShell } from "@/features/tenant-home/TenantConsoleShell";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { TenantTerminalCertificatesContainer } from "./TenantTerminalCertificatesContainer";
 
@@ -11,6 +12,7 @@ vi.mock("next/navigation", () => ({
     replace: replaceMock,
     push: pushMock,
   }),
+  usePathname: () => "/tenant/corporation/terminal-certificates",
 }));
 
 const baseTenantUser = {
@@ -108,7 +110,7 @@ describe("TenantTerminalCertificatesContainer", () => {
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
   });
 
-  it("店舗管理者・一般スタッフには法人管理メニューを表示せず、main#main-content が 1 つだけになる", async () => {
+  it("一般スタッフには管理メニューを表示せず、閲覧制限メッセージと単一 main#main-content を表示する", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
@@ -124,11 +126,45 @@ describe("TenantTerminalCertificatesContainer", () => {
     );
 
     expect(await screen.findByText("法人管理者のみ操作できます")).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
+    expect(document.querySelectorAll("main")).toHaveLength(1);
+    expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
+  });
+
+  it("店舗管理者は永続シェル配下で法人管理メニューを表示せず店舗管理・全社ユーザー管理のみ表示する", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        return Response.json({ ...baseTenantUser, roles: [] });
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json({
+          admin_tier: "store_admin",
+          is_corporation_admin: false,
+          is_corporation_viewer: false,
+          stores: [],
+          recommended_route: "/tenant/manage/stores",
+          empty_state_kind: "none",
+        });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <TenantTerminalCertificatesContainer />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("法人管理者のみ操作できます")).toBeVisible();
     const nav = screen.getByRole("navigation", { name: "法人・店舗管理メニュー" });
     expect(within(nav).queryByRole("link", { name: "管理ホーム" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "自法人情報" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "監査・不審アクセス" })).toBeNull();
     expect(within(nav).getByRole("link", { name: "店舗管理" })).toBeVisible();
+    expect(within(nav).getByRole("link", { name: "全社ユーザー管理" })).toBeVisible();
     expect(document.querySelectorAll("main")).toHaveLength(1);
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
   });

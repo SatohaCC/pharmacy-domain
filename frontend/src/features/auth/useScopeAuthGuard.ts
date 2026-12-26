@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { useTenantConsoleContext } from "./TenantConsoleContext";
 import { useClearAuthCache, useCurrentAuthUser } from "./useAuth";
 import { useVendorConsoleContext } from "./VendorConsoleContext";
 
@@ -17,8 +18,11 @@ export function useScopeAuthGuard(scope: RequiredAuthScope) {
   const pathname = usePathname();
   const clearAuthCache = useClearAuthCache();
   const vendorConsole = useVendorConsoleContext();
-  const usePersistentVendorSession = scope === "vendor" && vendorConsole !== null;
-  const session = useCurrentAuthUser({ enabled: !usePersistentVendorSession });
+  const tenantConsole = useTenantConsoleContext();
+  const usePersistentSession =
+    (scope === "vendor" && vendorConsole !== null) ||
+    (scope === "tenant" && tenantConsole !== null);
+  const session = useCurrentAuthUser({ enabled: !usePersistentSession });
   const user = session.data;
   const hasAuthError = session.isAuthError;
   const wrongScope = Boolean(user && user.affiliation_type !== scope);
@@ -33,7 +37,7 @@ export function useScopeAuthGuard(scope: RequiredAuthScope) {
     : "/change-password";
 
   useEffect(() => {
-    if (usePersistentVendorSession) {
+    if (usePersistentSession) {
       return;
     }
     if (hasAuthError) {
@@ -56,12 +60,15 @@ export function useScopeAuthGuard(scope: RequiredAuthScope) {
     requiresPasswordChange,
     router,
     unauthenticated,
-    usePersistentVendorSession,
+    usePersistentSession,
     wrongScope,
   ]);
 
-  if (usePersistentVendorSession) {
+  if (scope === "vendor" && vendorConsole !== null) {
     return { ready: true, user: vendorConsole.currentUser, isLoading: false };
+  }
+  if (scope === "tenant" && tenantConsole !== null) {
+    return { ready: true, user: tenantConsole.currentUser, isLoading: false };
   }
 
   const ready = Boolean(

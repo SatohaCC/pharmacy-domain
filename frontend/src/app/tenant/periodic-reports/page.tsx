@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PeriodicReportsContainer } from "@/features/periodic-reports/PeriodicReportsContainer";
+import { TenantRouteFrame } from "@/features/tenant-home/TenantRouteFrame";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 
 export const metadata: Metadata = {
@@ -10,10 +11,15 @@ export const metadata: Metadata = {
 
 export default function TenantPeriodicReportsPage() {
   return (
-    <main id="main-content" tabIndex={-1}>
+    <TenantRouteFrame
+      title="定期行政報告管理"
+      breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "定期報告" }]}
+      allowedTiers={["corporation_admin", "corporation_viewer"]}
+      deniedMessage="定期行政報告管理は法人管理者または法人一般者のみ利用できます。"
+    >
       <Suspense fallback={<Spinner size="lg" label="定期行政報告を読み込み中…" showLabel />}>
         <PeriodicReportsContainer />
       </Suspense>
-    </main>
+    </TenantRouteFrame>
   );
 }

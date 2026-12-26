@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PharmacyRecognitionsContainer } from "@/features/pharmacy-recognitions/PharmacyRecognitionsContainer";
+import { TenantRouteFrame } from "@/features/tenant-home/TenantRouteFrame";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 
 export const metadata: Metadata = {
@@ -11,10 +12,15 @@ export const metadata: Metadata = {
 
 export default function TenantPharmacyRecognitionsPage() {
   return (
-    <main id="main-content" tabIndex={-1}>
+    <TenantRouteFrame
+      title="薬局認定登録"
+      breadcrumbs={[{ label: "管理ホーム", href: "/tenant" }, { label: "薬局認定" }]}
+      allowedTiers={["corporation_admin", "corporation_viewer"]}
+      deniedMessage="薬局認定登録は法人管理者または法人一般者のみ利用できます。"
+    >
       <Suspense fallback={<Spinner size="lg" label="薬局認定を読み込み中…" showLabel />}>
         <PharmacyRecognitionsContainer />
       </Suspense>
-    </main>
+    </TenantRouteFrame>
   );
 }
