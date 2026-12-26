@@ -438,6 +438,55 @@ describe("MedicationHistoryContainer", () => {
     }
   });
 
+  it("休止店舗の確定済み薬歴を閲覧しながら書き込み可能な別店舗へ引き継ぐ", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    const handoverRequests: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return medicationStoreLanding({
+          accessMode: "read_only",
+          permissions: ["medication_history_read"],
+          additionalStores: [
+            {
+              id: "store-b",
+              name: "さくら支店",
+              access_mode: "full",
+              permissions: ["medication_history_write"],
+            },
+          ],
+        });
+      }
+      if (url.includes("/patient-history")) {
+        return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
+      }
+      if (url.endsWith("/stores/store-b/follow-up-handovers")) {
+        handoverRequests.push(JSON.parse(String(init?.body)));
+        return Response.json({ code: "DENIED", detail: "テスト用の状態拒否" }, { status: 422 });
+      }
+      return Response.json([]);
+    });
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+
+    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
+    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+    expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
+
+    await user.click(screen.getByRole("combobox", { name: "引継ぎ先店舗" }));
+    await user.click(await screen.findByRole("option", { name: "さくら支店" }));
+    await user.click(screen.getByRole("button", { name: "引継ぐ" }));
+    await waitFor(() => expect(handoverRequests).toHaveLength(1));
+    expect(handoverRequests[0]).toMatchObject({ source_event_id: "event-1" });
+  });
+
   it("他店の薬歴は編集せず、操作権限のある自店舗へ関連付けと引継ぎができる", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", "?storeId=store-a");
