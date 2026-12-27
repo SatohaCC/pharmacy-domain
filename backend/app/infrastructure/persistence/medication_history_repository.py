@@ -1,10 +1,10 @@
 """薬歴と設定の SQLAlchemy 永続化。"""
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from types import MappingProxyType
 
-from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy import Connection, RowMapping, func, insert, select, update
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
@@ -21,6 +21,7 @@ from app.domain.medication_history.model import (
     CheckItem,
     ClinicalProfile,
     CustomEventType,
+    DailyProgressStatus,
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
@@ -49,6 +50,11 @@ from app.infrastructure.persistence.database import (
     medication_revision_records_table,
     nsips_difference_confirmations_table,
 )
+
+
+def _canonical_utc(dt: datetime) -> str:
+    """ISO 8601 の比較・索引検索に用いる固定幅 UTC 文字列へ変換する。"""
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _profile(row: RowMapping) -> ClinicalProfile:
@@ -107,6 +113,7 @@ def _event(row: RowMapping) -> CareEvent:
         scheduled_at=AwareDatetime(datetime.fromisoformat(row.scheduled_at))
         if row.scheduled_at is not None
         else None,
+        is_scheduled_only=bool(row.is_scheduled_only),
     )
 
 
@@ -179,15 +186,61 @@ class SqlAlchemyMedicationHistoryRepository:
         ).mappings()
         return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
 
-    def list_store_events(self, tenant_id: TenantId, store_id: StoreId) -> tuple[CareEvent, ...]:
+    def list_daily_events_page(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        *,
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+        scheduled_only: bool,
+        progress: DailyProgressStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[CareEvent, ...], int]:
+        """対象日の半開区間・進捗・ページ範囲を SQL 側で絞ってイベントと総件数を返す。"""
         table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.store_id == store_id.value,
+            table.c.reference_at_utc >= _canonical_utc(start_utc.value),
+            table.c.reference_at_utc < _canonical_utc(end_utc.value),
+        ]
+        if scheduled_only:
+            conditions.append(table.c.is_scheduled_only.is_(True))
+        if progress == DailyProgressStatus.UNSTARTED:
+            conditions.append(table.c.confirmed_at.is_(None))
+            conditions.append(table.c.draft_entries.is_(None))
+        elif progress == DailyProgressStatus.DRAFT:
+            conditions.append(table.c.confirmed_at.is_(None))
+            conditions.append(table.c.draft_entries.is_not(None))
+        elif progress == DailyProgressStatus.CONFIRMED:
+            conditions.append(table.c.confirmed_at.is_not(None))
+            conditions.append(table.c.reopen_pending.is_(False))
+        elif progress == DailyProgressStatus.REOPEN_PENDING:
+            conditions.append(table.c.confirmed_at.is_not(None))
+            conditions.append(table.c.reopen_pending.is_(True))
+
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(table).where(*conditions)
+            ).scalar_one()
+        )
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
         rows = self._connection.execute(
-            select(table).where(
-                table.c.tenant_id == tenant_id.value,
-                table.c.store_id == store_id.value,
+            select(table)
+            .where(*conditions)
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
             )
+            .limit(page_size)
+            .offset(offset)
         ).mappings()
-        return tuple(_event(row) for row in rows)
+        return tuple(_event(row) for row in rows), total_count
 
     def list_events_for_patients(
         self,
@@ -277,6 +330,9 @@ class SqlAlchemyMedicationHistoryRepository:
                 scheduled_at=event.scheduled_at.value.isoformat()
                 if event.scheduled_at is not None
                 else None,
+                is_scheduled_only=event.is_scheduled_only,
+                reference_at_utc=_canonical_utc(event.reference_at.value),
+                created_at_utc=_canonical_utc(event.created_at.value),
             )
         )
 
@@ -294,6 +350,9 @@ class SqlAlchemyMedicationHistoryRepository:
             )
             .values(
                 version=event.version,
+                occurred_at=event.occurred_at.value.isoformat(),
+                is_scheduled_only=event.is_scheduled_only,
+                reference_at_utc=_canonical_utc(event.reference_at.value),
                 draft_entries={item.value: value for item, value in draft.entries.items()}
                 if draft
                 else None,

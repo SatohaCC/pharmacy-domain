@@ -106,7 +106,7 @@ function StoreMedicationHistory({
   store: AccessibleStore;
   availableStores: readonly AccessibleStore[];
 }) {
-  const [todayJst] = useState(() => getTodayJstDateString());
+  const todayJst = getTodayJstDateString();
   const [targetDate, setTargetDate] = useState(todayJst);
   const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
   const [dailyPage, setDailyPage] = useState(1);

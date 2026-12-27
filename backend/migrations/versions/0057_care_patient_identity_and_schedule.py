@@ -1,4 +1,6 @@
-"""患者識別情報（氏名・生年月日・性別・継続的留意点）とイベント予定時刻を追加する。"""
+"""患者識別情報（氏名・生年月日・性別・継続的留意点）と予定・UTC検索列を追加する。"""
+
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
@@ -10,12 +12,16 @@ depends_on = None
 
 _SEX_CHECK_NAME = "ck_care_patient_profiles_sex"
 _SEX_CHECK_SQL = "sex IN ('male', 'female', 'unknown')"
-_IDX_OCCURRED = "idx_care_events_store_occurred"
-_IDX_SCHEDULED = "idx_care_events_store_scheduled"
+_IDX_REFERENCE_UTC = "idx_care_events_store_reference_utc"
+
+
+def _canonical_utc(iso_text: str) -> str:
+    """ISO 8601 日時文字列を比較可能な固定幅 UTC 形式へ正規化する。"""
+    return datetime.fromisoformat(iso_text).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def upgrade() -> None:
-    """患者識別6列・性別CHECK制約と scheduled_at・索引を追加する。"""
+    """患者識別6列・性別CHECK制約と scheduled_at・UTC検索列・索引を追加する。"""
     op.add_column(
         "care_patient_profiles",
         sa.Column("full_name", sa.Text(), nullable=False, server_default=""),
@@ -58,14 +64,53 @@ def upgrade() -> None:
         op.create_check_constraint(_SEX_CHECK_NAME, "care_patient_profiles", _SEX_CHECK_SQL)
 
     op.add_column("care_events", sa.Column("scheduled_at", sa.Text(), nullable=True))
-    op.create_index(_IDX_OCCURRED, "care_events", ["tenant_id", "store_id", "occurred_at"])
-    op.create_index(_IDX_SCHEDULED, "care_events", ["tenant_id", "store_id", "scheduled_at"])
+    op.add_column(
+        "care_events",
+        sa.Column("is_scheduled_only", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    op.add_column(
+        "care_events",
+        sa.Column("reference_at_utc", sa.Text(), nullable=False, server_default=""),
+    )
+    op.add_column(
+        "care_events",
+        sa.Column("created_at_utc", sa.Text(), nullable=False, server_default=""),
+    )
+
+    care_events = sa.table(
+        "care_events",
+        sa.column("id", sa.Text()),
+        sa.column("occurred_at", sa.Text()),
+        sa.column("created_at", sa.Text()),
+        sa.column("reference_at_utc", sa.Text()),
+        sa.column("created_at_utc", sa.Text()),
+    )
+    rows = bind.execute(
+        sa.select(care_events.c.id, care_events.c.occurred_at, care_events.c.created_at)
+    ).all()
+    for row in rows:
+        bind.execute(
+            care_events.update()
+            .where(care_events.c.id == row.id)
+            .values(
+                reference_at_utc=_canonical_utc(str(row.occurred_at)),
+                created_at_utc=_canonical_utc(str(row.created_at)),
+            )
+        )
+
+    op.create_index(
+        _IDX_REFERENCE_UTC,
+        "care_events",
+        ["tenant_id", "store_id", "reference_at_utc", "created_at_utc", "id"],
+    )
 
 
 def downgrade() -> None:
-    """scheduled_at・索引と care_patient_profiles の追加6列・CHECK制約を削除する。"""
-    op.drop_index(_IDX_SCHEDULED, table_name="care_events")
-    op.drop_index(_IDX_OCCURRED, table_name="care_events")
+    """UTC検索索引・追加4列と care_patient_profiles の追加6列・CHECK制約を削除する。"""
+    op.drop_index(_IDX_REFERENCE_UTC, table_name="care_events")
+    op.drop_column("care_events", "created_at_utc")
+    op.drop_column("care_events", "reference_at_utc")
+    op.drop_column("care_events", "is_scheduled_only")
     op.drop_column("care_events", "scheduled_at")
 
     bind = op.get_bind()

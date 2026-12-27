@@ -121,7 +121,7 @@ function formatTimeJst(iso: string): string {
     timeZone: "Asia/Tokyo",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
 }
 
@@ -193,7 +193,7 @@ export function TodaysPatientsPanel({
             variant="outlined"
             size="sm"
             disabled={disabled}
-            onClick={() => onTargetDateChange(todayJst)}
+            onClick={() => onTargetDateChange(getTodayJstDateString())}
           >
             本日へ戻す
           </Button>

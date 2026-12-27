@@ -14,6 +14,7 @@ from app.domain.medication_history.model import (
     CareSettings,
     ClinicalProfile,
     CustomEventType,
+    DailyProgressStatus,
     HistoryOrder,
 )
 from app.domain.medication_history.revisions import (
@@ -34,9 +35,18 @@ class MedicationHistoryRepository(Protocol):
         self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
     ) -> dict[CarePatientId, ClinicalProfile]: ...
 
-    def list_store_events(
-        self, tenant_id: TenantId, store_id: StoreId
-    ) -> tuple[CareEvent, ...]: ...
+    def list_daily_events_page(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        *,
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+        scheduled_only: bool,
+        progress: DailyProgressStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[CareEvent, ...], int]: ...
 
     def list_events_for_patients(
         self,

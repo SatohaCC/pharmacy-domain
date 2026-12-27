@@ -1699,6 +1699,9 @@ care_events_table = Table(
     Column("nsips_receipt_version", Integer, nullable=True),
     Column("source_receipt_id", Text),
     Column("scheduled_at", Text, nullable=True),
+    Column("is_scheduled_only", Boolean, nullable=False, server_default=sa.false()),
+    Column("reference_at_utc", Text, nullable=False, server_default=""),
+    Column("created_at_utc", Text, nullable=False, server_default=""),
     Column(
         "reopen_pending",
         Boolean,
@@ -1722,8 +1725,14 @@ care_events_table = Table(
     CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
     CheckConstraint("confirmed_at IS NULL OR draft_entries IS NOT NULL"),
     Index("idx_care_events_patient", "tenant_id", "patient_id", "store_id"),
-    Index("idx_care_events_store_occurred", "tenant_id", "store_id", "occurred_at"),
-    Index("idx_care_events_store_scheduled", "tenant_id", "store_id", "scheduled_at"),
+    Index(
+        "idx_care_events_store_reference_utc",
+        "tenant_id",
+        "store_id",
+        "reference_at_utc",
+        "created_at_utc",
+        "id",
+    ),
     Index(
         "uq_care_events_source_receipt", "tenant_id", "store_id", "source_receipt_id", unique=True
     ),

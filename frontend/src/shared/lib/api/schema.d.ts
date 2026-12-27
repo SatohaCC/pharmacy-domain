@@ -14106,6 +14106,7 @@ export interface components {
       entries: {
         [key: string]: string;
       };
+      occurred_at?: string | null;
       on_behalf_of_user_id?: string | null;
       version: number;
     };

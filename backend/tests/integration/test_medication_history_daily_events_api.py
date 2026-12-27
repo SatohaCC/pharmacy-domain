@@ -90,6 +90,10 @@ def _insert_profile(
         engine.dispose()
 
 
+def _canonical_utc(iso_text: str) -> str:
+    return datetime.fromisoformat(iso_text).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 def _insert_event(
     db_path: str,
     *,
@@ -103,11 +107,13 @@ def _insert_event(
     occurred_at: str,
     created_at: str,
     scheduled_at: str | None = None,
+    is_scheduled_only: bool = False,
     draft_entries: dict[str, str] | None = None,
     confirmed_at: str | None = None,
     confirmed_by: str | None = None,
     reopen_pending: bool = False,
 ) -> None:
+    reference_iso = scheduled_at if is_scheduled_only and scheduled_at is not None else occurred_at
     engine = create_app_engine(db_path)
     try:
         with engine.begin() as conn:
@@ -131,6 +137,9 @@ def _insert_event(
                     confirmed_at=confirmed_at,
                     reopen_pending=reopen_pending,
                     scheduled_at=scheduled_at,
+                    is_scheduled_only=is_scheduled_only,
+                    reference_at_utc=_canonical_utc(reference_iso),
+                    created_at_utc=_canonical_utc(created_at),
                 )
             )
     finally:
@@ -281,6 +290,7 @@ def test_daily_events_jst_boundaries_grouping_ordering_and_audit(
         occurred_at="2027-01-15T00:00:00+00:00",
         created_at="2027-01-15T00:20:00+00:00",
         scheduled_at="2027-01-15T10:00:00+09:00",
+        is_scheduled_only=True,
     )
     _insert_event(
         s.db_path,
@@ -308,6 +318,7 @@ def test_daily_events_jst_boundaries_grouping_ordering_and_audit(
         occurred_at="2027-01-16T10:00:00+09:00",
         created_at="2027-01-15T02:00:00+00:00",
         scheduled_at="2027-01-16T10:00:00+09:00",
+        is_scheduled_only=True,
     )
 
     response = _daily(s.reader, s.store_a)
@@ -604,6 +615,7 @@ def test_daily_events_pagination_enforces_max_50(daily_scenario: DailyScenario) 
         )
 
     assert _daily(s.reader, s.store_a, page_size=51).status_code == 422
+    assert _daily(s.reader, s.store_a, page=0).status_code == 422
     page1 = _daily(s.reader, s.store_a, page=1, page_size=50)
     assert page1.status_code == 200
     assert page1.json()["total_count"] == 51
@@ -615,3 +627,253 @@ def test_daily_events_pagination_enforces_max_50(daily_scenario: DailyScenario) 
     assert page2.status_code == 200
     assert [item["event_id"] for item in page2.json()["items"]] == ["ev-bulk-00"]
     assert page2.json()["has_next"] is False
+
+
+def test_scheduled_follow_up_execution_and_both_timestamps_rules(
+    daily_scenario: DailyScenario,
+) -> None:
+    """両方指定時の分類・非 follow_up 予定拒否・予定実施時の実施日時更新を検証する。"""
+    s = daily_scenario
+    _insert_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-sched",
+        full_name="予定 実施",
+        full_name_kana="ヨテイ ジッシ",
+        birth_date="1992-03-10",
+        sex="female",
+    )
+
+    # 非 follow_up では occurred_at と scheduled_at 両方指定しても 422
+    bad_rx = s.reader.post(
+        f"{_API}/stores/{s.store_a}/events",
+        json={
+            "patient_id": "p-sched",
+            "event_type_id": "prescription",
+            "occurred_at": "2027-01-15T09:00:00+09:00",
+            "scheduled_at": "2027-01-16T10:00:00+09:00",
+        },
+    )
+    assert bad_rx.status_code == 422
+
+    # follow_up で過去 occurred_at と未来 scheduled_at 両方指定時は実績扱い
+    both_fu = s.reader.post(
+        f"{_API}/stores/{s.store_a}/events",
+        json={
+            "patient_id": "p-sched",
+            "event_type_id": "follow_up",
+            "occurred_at": "2027-01-15T09:00:00+09:00",
+            "scheduled_at": "2027-01-16T10:00:00+09:00",
+        },
+    )
+    assert both_fu.status_code == 201, both_fu.text
+    both_fu_id = both_fu.json()["id"]
+    today_items = _daily(s.reader, s.store_a, target_date=_TODAY_JST).json()["items"]
+    assert [item["event_id"] for item in today_items] == [both_fu_id]
+    assert today_items[0]["reference_time_kind"] == "occurred"
+    assert _daily(s.reader, s.store_a, target_date=_TOMORROW_JST).json()["items"] == []
+
+    # 既に実績イベントへの下書き保存で occurred_at は変更できない
+    reject_move = s.reader.put(
+        f"{_API}/stores/{s.store_a}/events/{both_fu_id}/draft",
+        json={
+            "version": 1,
+            "entries": {"SOAP": "更新"},
+            "occurred_at": "2027-01-15T10:00:00+09:00",
+        },
+    )
+    assert reject_move.status_code == 422
+
+    # 前日予定の follow_up を当日実施（明示 occurred_at）すると、
+    # scheduled_at を保持したまま当日一覧へ移り最終来局日も更新される
+    plan_yday = s.reader.post(
+        f"{_API}/stores/{s.store_a}/events",
+        json={
+            "patient_id": "p-sched",
+            "event_type_id": "follow_up",
+            "scheduled_at": "2027-01-14T15:00:00+09:00",
+        },
+    )
+    assert plan_yday.status_code == 201, plan_yday.text
+    plan_id = plan_yday.json()["id"]
+    assert [
+        item["event_id"]
+        for item in _daily(s.reader, s.store_a, target_date=_YESTERDAY_JST).json()["items"]
+    ] == [plan_id]
+
+    # 予定単独イベントへの未来実施日時は HTTP でも 422 拒否される
+    reject_future_exec = s.reader.put(
+        f"{_API}/stores/{s.store_a}/events/{plan_id}/draft",
+        json={
+            "version": 1,
+            "entries": {"SOAP": "未来実施"},
+            "occurred_at": "2027-01-16T10:00:00+09:00",
+        },
+    )
+    assert reject_future_exec.status_code == 422
+    assert reject_future_exec.json()["code"] == "FUTURE_DATETIME_NOT_ALLOWED"
+
+    actual_at = "2027-01-15T11:30:00+09:00"
+    executed = s.reader.put(
+        f"{_API}/stores/{s.store_a}/events/{plan_id}/draft",
+        json={
+            "version": 1,
+            "entries": {"SOAP": "翌日に電話で実施"},
+            "occurred_at": actual_at,
+        },
+    )
+    assert executed.status_code == 200, executed.text
+    assert _daily(s.reader, s.store_a, target_date=_YESTERDAY_JST).json()["items"] == []
+    today_after = _daily(s.reader, s.store_a, target_date=_TODAY_JST).json()["items"]
+    assert today_after[0]["event_id"] == plan_id
+    assert today_after[0]["reference_time_kind"] == "occurred"
+    assert today_after[0]["patient"]["last_visit_date"] == _TODAY_JST
+    history = s.reader.post(
+        f"{_API}/stores/{s.store_a}/patient-history", json={"patient_id": "p-sched"}
+    ).json()
+    ev_detail = next(ev for ev in history["events"] if ev["id"] == plan_id)
+    assert datetime.fromisoformat(ev_detail["scheduled_at"]) == datetime.fromisoformat(
+        "2027-01-14T15:00:00+09:00"
+    )
+    assert datetime.fromisoformat(ev_detail["occurred_at"]) == datetime.fromisoformat(actual_at)
+
+    # 予定単独イベントの省略時実施は now を採用
+    plan_omit = s.reader.post(
+        f"{_API}/stores/{s.store_a}/events",
+        json={
+            "patient_id": "p-sched",
+            "event_type_id": "follow_up",
+            "scheduled_at": "2027-01-14T16:00:00+09:00",
+        },
+    )
+    assert plan_omit.status_code == 201
+    omit_id = plan_omit.json()["id"]
+    exec_omit = s.reader.put(
+        f"{_API}/stores/{s.store_a}/events/{omit_id}/draft",
+        json={"version": 1, "entries": {"SOAP": "実施日時省略"}},
+    )
+    assert exec_omit.status_code == 200
+    assert _daily(s.reader, s.store_a, target_date=_YESTERDAY_JST).json()["items"] == []
+    today_after_omit = _daily(s.reader, s.store_a, target_date=_TODAY_JST).json()["items"]
+    assert today_after_omit[0]["event_id"] == omit_id
+
+    # HTTP confirm でも未来日時のイベントは 422 拒否される
+    _insert_event(
+        s.db_path,
+        event_id="ev-future-draft",
+        tenant_id="corp-a",
+        patient_id="p-sched",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-16T12:00:00+09:00",
+        created_at="2027-01-15T01:00:00+00:00",
+        draft_entries={"SOAP": "不正未来下書き"},
+    )
+    bad_confirm = s.reader.post(
+        f"{_API}/stores/{s.store_a}/events/ev-future-draft/confirm",
+        json={"version": 2},
+    )
+    assert bad_confirm.status_code == 422
+    assert bad_confirm.json()["code"] == "FUTURE_DATETIME_NOT_ALLOWED"
+
+
+def test_daily_events_sql_progress_filters_and_id_tiebreak(
+    daily_scenario: DailyScenario,
+) -> None:
+    s = daily_scenario
+    _insert_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        full_name="絞込 テスト",
+        full_name_kana="シボリコミ テスト",
+        birth_date="1992-05-01",
+        sex="unknown",
+    )
+    _insert_event(
+        s.db_path,
+        event_id="ev-unstarted",
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-15T09:00:00+09:00",
+        created_at="2027-01-15T00:00:00+00:00",
+    )
+    _insert_event(
+        s.db_path,
+        event_id="ev-draft",
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-15T09:30:00+09:00",
+        created_at="2027-01-15T00:30:00+00:00",
+        draft_entries={"SOAP": "下書き"},
+    )
+    _insert_event(
+        s.db_path,
+        event_id="ev-confirmed",
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        created_at="2027-01-15T01:00:00+00:00",
+        draft_entries={"SOAP": "確定済み"},
+        confirmed_at="2027-01-15T01:10:00+00:00",
+        confirmed_by=s.reader_id,
+        reopen_pending=False,
+    )
+    _insert_event(
+        s.db_path,
+        event_id="ev-reopen-a",
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-15T10:30:00+09:00",
+        created_at="2027-01-15T01:30:00+00:00",
+        draft_entries={"SOAP": "差分確認待ちA"},
+        confirmed_at="2027-01-15T01:40:00+00:00",
+        confirmed_by=s.reader_id,
+        reopen_pending=True,
+    )
+    _insert_event(
+        s.db_path,
+        event_id="ev-reopen-b",
+        tenant_id="corp-a",
+        patient_id="p-filter",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        occurred_at="2027-01-15T10:30:00+09:00",
+        created_at="2027-01-15T01:30:00+00:00",
+        draft_entries={"SOAP": "差分確認待ちB"},
+        confirmed_at="2027-01-15T01:40:00+00:00",
+        confirmed_by=s.reader_id,
+        reopen_pending=True,
+    )
+
+    all_res = _daily(s.reader, s.store_a)
+    assert all_res.status_code == 200
+    assert all_res.json()["total_count"] == 5
+    assert [item["event_id"] for item in all_res.json()["items"]] == [
+        "ev-reopen-b",
+        "ev-reopen-a",
+        "ev-confirmed",
+        "ev-draft",
+        "ev-unstarted",
+    ]
+
+    for progress, expected_ids in (
+        ("unstarted", ["ev-unstarted"]),
+        ("draft", ["ev-draft"]),
+        ("confirmed", ["ev-confirmed"]),
+        ("reopen_pending", ["ev-reopen-b", "ev-reopen-a"]),
+    ):
+        res = _daily(s.reader, s.store_a, progress=progress)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["total_count"] == len(expected_ids)
+        assert [item["event_id"] for item in body["items"]] == expected_ids
+        assert all(item["progress_status"] == progress for item in body["items"])

@@ -55,6 +55,7 @@ class DraftInput:
     version: int
     entries: dict[str, str] = field(repr=False)
     on_behalf_of_user_id: str | None = None
+    occurred_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

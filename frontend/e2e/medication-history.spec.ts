@@ -638,6 +638,11 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
     });
     expect(changed.status(), await changed.text()).toBe(200);
 
+    const nowMs = Date.now();
+    const jstDayStartMs = Date.parse(`${todayJst}T00:00:00+09:00`);
+    const safeOffsetIso = (secondsAgo: number) =>
+      new Date(Math.max(jstDayStartMs, nowMs - secondsAgo * 1000)).toISOString();
+
     const prescription = await request.post(
       `/api/tenant/medication-history/stores/${storeId}/events`,
       {
@@ -645,7 +650,7 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
         data: {
           patient_id: patientId,
           event_type_id: "prescription",
-          occurred_at: `${todayJst}T00:05:00+09:00`,
+          occurred_at: safeOffsetIso(5),
         },
       },
     );
@@ -664,7 +669,7 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
         data: {
           patient_id: patientId,
           event_type_id: "in_person",
-          occurred_at: `${todayJst}T00:02:00+09:00`,
+          occurred_at: safeOffsetIso(120),
         },
       },
     );
@@ -707,7 +712,10 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
     await expect(panel.getByText("未記載")).toBeVisible();
     expect(await panel.innerHTML()).not.toContain(patientId);
 
-    await panel.getByRole("button", { name: "薬歴を開く" }).first().click();
+    await panel
+      .locator("tr", { hasText: "下書き中" })
+      .getByRole("button", { name: "薬歴を開く" })
+      .click();
     const identity = page.getByRole("region", { name: "患者識別情報" });
     await expect(identity).toBeVisible();
     await expect(page.getByRole("textbox", { name: "記載内容" })).toHaveValue("本日下書き");

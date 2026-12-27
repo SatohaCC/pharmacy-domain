@@ -74,7 +74,7 @@ def test_migration_0057_care_patient_identity_and_schedule_roundtrip(
                     "(id, tenant_id, patient_id, store_id, event_type_id, event_type_name, "
                     "occurred_at, created_at, created_by, checklist, nsips_change_policy, version) "
                     "VALUES ('ev1', 'corp-1', 'p1', 'store-1', 'prescription', '処方箋受付', "
-                    "'2026-12-27T01:00:00+00:00', '2026-12-27T01:00:00+00:00', 'u1', "
+                    "'2026-12-27T10:00:00+09:00', '2026-12-27T10:05:00+09:00', 'u1', "
                     "'[]', 'reopen', 1)"
                 )
             )
@@ -104,11 +104,19 @@ def test_migration_0057_care_patient_identity_and_schedule_roundtrip(
             assert bool(profile["has_ongoing_precaution"]) is False
             assert profile["updated_at"] is None
             event_row = (
-                conn.execute(sa.text("SELECT id, scheduled_at FROM care_events WHERE id = 'ev1'"))
+                conn.execute(
+                    sa.text(
+                        "SELECT id, scheduled_at, is_scheduled_only, "
+                        "reference_at_utc, created_at_utc FROM care_events WHERE id = 'ev1'"
+                    )
+                )
                 .mappings()
                 .one()
             )
             assert event_row["scheduled_at"] is None
+            assert bool(event_row["is_scheduled_only"]) is False
+            assert event_row["reference_at_utc"] == "2026-12-27T01:00:00.000000Z"
+            assert event_row["created_at_utc"] == "2026-12-27T01:05:00.000000Z"
             with pytest.raises(IntegrityError):
                 conn.execute(
                     sa.text(
@@ -132,6 +140,9 @@ def test_migration_0057_care_patient_identity_and_schedule_roundtrip(
             assert "full_name" not in profile_cols
             assert "sex" not in profile_cols
             assert "scheduled_at" not in event_cols
+            assert "is_scheduled_only" not in event_cols
+            assert "reference_at_utc" not in event_cols
+            assert "created_at_utc" not in event_cols
     finally:
         engine_down.dispose()
 
@@ -140,8 +151,7 @@ def test_migration_0057_care_patient_identity_and_schedule_roundtrip(
     try:
         with engine_after.connect() as conn:
             event_indexes = {idx["name"] for idx in sa.inspect(conn).get_indexes("care_events")}
-            assert "idx_care_events_store_occurred" in event_indexes
-            assert "idx_care_events_store_scheduled" in event_indexes
+            assert "idx_care_events_store_reference_utc" in event_indexes
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     finally:
         engine_after.dispose()

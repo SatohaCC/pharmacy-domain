@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, date
+from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
 
 from app.application.foundation.error_mappers import from_domain_error
@@ -70,6 +70,7 @@ from app.domain.medication_history.model import (
     CheckItem,
     ClinicalProfile,
     CustomEventType,
+    DailyProgressStatus,
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
@@ -180,6 +181,7 @@ def _has_previous_precaution(
     profile: ClinicalProfile,
     patient_events: Sequence[CareEvent],
 ) -> bool:
+    """患者安全のため、確定済みだけでなく閲覧可能店舗の未確定下書きの継続的留意点も注意喚起対象にする。"""
     if profile.has_ongoing_precaution:
         return True
     target_ref = event.reference_at.value.astimezone(UTC)
@@ -426,27 +428,25 @@ class MedicationHistoryService:
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             resolved_date = target_date or today_jst
             is_future_date = resolved_date > today_jst
-            repo = uow.medication_history
-            all_store_events = repo.list_store_events(ctx.tenant_id, store)
-            matched = [
-                event
-                for event in all_store_events
-                if event.reference_at.value.astimezone(JAPAN_TIME).date() == resolved_date
-                and (not is_future_date or event.is_unexecuted_schedule)
-                and (progress == "all" or event.progress_status.value == progress)
-            ]
-            matched.sort(
-                key=lambda event: (
-                    event.reference_at.value.astimezone(UTC),
-                    event.created_at.value.astimezone(UTC),
-                    event.id.value,
-                ),
-                reverse=True,
+            start_utc = AwareDatetime(
+                datetime(
+                    resolved_date.year, resolved_date.month, resolved_date.day, tzinfo=JAPAN_TIME
+                ).astimezone(UTC)
             )
-            total_count = len(matched)
-            start = (page - 1) * page_size
-            page_events = matched[start : start + page_size]
-            has_next = start + len(page_events) < total_count
+            end_utc = AwareDatetime(start_utc.value + timedelta(days=1))
+            progress_status = None if progress == "all" else DailyProgressStatus(progress)
+            repo = uow.medication_history
+            page_events, total_count = repo.list_daily_events_page(
+                ctx.tenant_id,
+                store,
+                start_utc=start_utc,
+                end_utc=end_utc,
+                scheduled_only=is_future_date,
+                progress=progress_status,
+                page=page,
+                page_size=page_size,
+            )
+            has_next = ((page - 1) * page_size + len(page_events)) < total_count
 
             tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
             store_names = {
@@ -682,14 +682,13 @@ class MedicationHistoryService:
         type_id, type_name = _resolve_event_type(uow, ctx, data.event_type_id)
         if data.occurred_at is None and data.scheduled_at is None:
             raise ApplicationValidationError("発生日時または予定日時のいずれかを指定してください。")
+        if data.scheduled_at is not None and type_id != "follow_up":
+            raise ApplicationValidationError("予定日時はフォローアップイベントでのみ指定できます。")
         scheduled: AwareDatetime | None
         if data.occurred_at is None and data.scheduled_at is not None:
-            if type_id != "follow_up":
-                raise ApplicationValidationError(
-                    "予定日時のみの登録はフォローアップイベントでのみ行えます。"
-                )
             scheduled = AwareDatetime(data.scheduled_at)
             occurred = scheduled
+            is_scheduled_only = True
         else:
             assert data.occurred_at is not None
             occurred = AwareDatetime(data.occurred_at)
@@ -699,6 +698,7 @@ class MedicationHistoryService:
                     code="FUTURE_DATETIME_NOT_ALLOWED",
                 )
             scheduled = AwareDatetime(data.scheduled_at) if data.scheduled_at is not None else None
+            is_scheduled_only = False
         settings = repo.get_settings(ctx.tenant_id, None).resolve(
             repo.get_settings(ctx.tenant_id, store), type_id
         )
@@ -714,6 +714,7 @@ class MedicationHistoryService:
             ctx.user.id,
             settings,
             scheduled_at=scheduled,
+            is_scheduled_only=is_scheduled_only,
         )
         repo.add_event(event, source_receipt_id=source_receipt_id)
         _audit(
@@ -766,6 +767,9 @@ class MedicationHistoryService:
                 ),
                 data.version,
                 now=now,
+                occurred_at=(
+                    AwareDatetime(data.occurred_at) if data.occurred_at is not None else None
+                ),
             )
             uow.medication_history.update_event(event)
             uow.tenant_access.add_comprehensive_audit_log(

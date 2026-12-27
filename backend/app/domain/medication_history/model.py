@@ -208,16 +208,23 @@ class CareEvent:
     reopen_pending: bool = False
     nsips_change_visible: bool = False
     scheduled_at: AwareDatetime | None = None
+    is_scheduled_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.is_scheduled_only and self.scheduled_at is None:
+            raise DomainValidationError("未実施予定イベントには予定日時が必須です。")
+        if self.is_scheduled_only and (self.draft is not None or self.confirmed_at is not None):
+            raise DomainValidationError("未実施予定イベントは下書き・確定状態を持てません。")
 
     @property
     def is_unexecuted_schedule(self) -> bool:
-        """未実施の予定イベントかどうかを返す。"""
-        return self.scheduled_at is not None and self.draft is None and self.confirmed_at is None
+        """予定単独で登録された未実施の予定イベントかどうかを返す。"""
+        return self.is_scheduled_only
 
     @property
     def reference_at(self) -> AwareDatetime:
         """日別一覧における基準時刻（受付・相談は発生時刻、未実施予定は予定時刻）を返す。"""
-        if self.is_unexecuted_schedule and self.scheduled_at is not None:
+        if self.is_scheduled_only and self.scheduled_at is not None:
             return self.scheduled_at
         return self.occurred_at
 
@@ -237,7 +244,7 @@ class CareEvent:
     def is_future_scheduled(self, now: AwareDatetime) -> bool:
         """現在時点より未来の未実施予定イベントかどうかを返す。"""
         return (
-            self.is_unexecuted_schedule
+            self.is_scheduled_only
             and self.scheduled_at is not None
             and self.scheduled_at.value > now.value
         )
@@ -259,11 +266,37 @@ class CareEvent:
         return self.confirmed_at is not None and not self.reopen_pending
 
     def record_draft(
-        self, draft: MedicationDraft, version: int, *, now: AwareDatetime | None = None
+        self,
+        draft: MedicationDraft,
+        version: int,
+        *,
+        now: AwareDatetime | None = None,
+        occurred_at: AwareDatetime | None = None,
     ) -> CareEvent:
         self._require_pending_version(version)
         if now is not None:
             self._reject_if_future(now, "下書き登録")
+        if self.is_scheduled_only:
+            # 予定単独イベントの実施時は scheduled_at を保持し occurred_at に実施日時を保存する。
+            actual_at = (
+                occurred_at
+                if occurred_at is not None
+                else (now if now is not None else self.occurred_at)
+            )
+            if now is not None and actual_at.value > now.value:
+                raise DomainValidationError(
+                    "未来日時の実施日時は指定できません。",
+                    code="FUTURE_DATETIME_NOT_ALLOWED",
+                )
+            return replace(
+                self,
+                draft=draft,
+                occurred_at=actual_at,
+                is_scheduled_only=False,
+                version=self.version + 1,
+            )
+        if occurred_at is not None:
+            raise DomainValidationError("実績イベントの発生日時は下書き保存で変更できません。")
         return replace(self, draft=draft, version=self.version + 1)
 
     def confirm(

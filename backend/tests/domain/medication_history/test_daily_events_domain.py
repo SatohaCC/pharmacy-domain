@@ -35,6 +35,7 @@ def _event(
     *,
     occurred_at: AwareDatetime = _NOW,
     scheduled_at: AwareDatetime | None = None,
+    is_scheduled_only: bool = False,
     draft: MedicationDraft | None = None,
     confirmed_at: AwareDatetime | None = None,
     confirmed_by: UserId | None = None,
@@ -57,6 +58,7 @@ def _event(
         confirmed_by=confirmed_by,
         reopen_pending=reopen_pending,
         scheduled_at=scheduled_at,
+        is_scheduled_only=is_scheduled_only,
     )
 
 
@@ -93,7 +95,8 @@ def test_clinical_profile_age_on_handles_boundaries(
 
 def test_care_event_reference_time_and_progress_status() -> None:
     draft = MedicationDraft(_USER, MappingProxyType({CheckItem("SOAP"): "確認中"}))
-    scheduled = _event(occurred_at=_NOW, scheduled_at=_FUTURE)
+    scheduled = _event(occurred_at=_NOW, scheduled_at=_FUTURE, is_scheduled_only=True)
+    both_specified = _event(occurred_at=_PAST, scheduled_at=_FUTURE, is_scheduled_only=False)
     executed = _event(occurred_at=_PAST, scheduled_at=_FUTURE, draft=draft)
     confirmed = _event(occurred_at=_PAST, draft=draft, confirmed_at=_NOW, confirmed_by=_USER)
     reopened = _event(
@@ -109,6 +112,11 @@ def test_care_event_reference_time_and_progress_status() -> None:
     assert scheduled.is_future_scheduled(_NOW) is True
     assert scheduled.progress_status == DailyProgressStatus.UNSTARTED
 
+    # occurred_at と scheduled_at の両方を指定した実績イベントは未実施予定扱いにならない
+    assert both_specified.is_unexecuted_schedule is False
+    assert both_specified.reference_at == _PAST
+    assert both_specified.is_future_scheduled(_NOW) is False
+
     assert executed.is_unexecuted_schedule is False
     assert executed.reference_at == _PAST
     assert executed.is_future_scheduled(_NOW) is False
@@ -118,9 +126,43 @@ def test_care_event_reference_time_and_progress_status() -> None:
     assert reopened.progress_status == DailyProgressStatus.REOPEN_PENDING
 
 
+def test_care_event_scheduled_only_invariants_and_actual_execution_time() -> None:
+    draft = MedicationDraft(_USER, MappingProxyType({CheckItem("SOAP"): "連絡完了"}))
+    with pytest.raises(DomainValidationError):
+        _event(is_scheduled_only=True, scheduled_at=None)
+    with pytest.raises(DomainValidationError):
+        _event(is_scheduled_only=True, scheduled_at=_PAST, draft=draft)
+
+    # 前日予定のフォローを当日実施（明示実施日時あり / 省略時は now）
+    planned = _event(occurred_at=_PAST, scheduled_at=_PAST, is_scheduled_only=True)
+    explicit_actual = AwareDatetime(datetime(2026, 12, 27, 2, 0, tzinfo=UTC))
+    executed_explicit = planned.record_draft(
+        draft, version=1, now=_NOW, occurred_at=explicit_actual
+    )
+    assert executed_explicit.is_scheduled_only is False
+    assert executed_explicit.scheduled_at == _PAST
+    assert executed_explicit.occurred_at == explicit_actual
+    assert executed_explicit.reference_at == explicit_actual
+
+    executed_default = planned.record_draft(draft, version=1, now=_NOW)
+    assert executed_default.is_scheduled_only is False
+    assert executed_default.scheduled_at == _PAST
+    assert executed_default.occurred_at == _NOW
+
+    # 未来の実施日時指定は拒否される
+    with pytest.raises(DomainValidationError) as future_exc:
+        planned.record_draft(draft, version=1, now=_NOW, occurred_at=_FUTURE)
+    assert future_exc.value.code == "FUTURE_DATETIME_NOT_ALLOWED"
+
+    # 実績イベントの下書き更新では occurred_at を変更できない
+    actual_event = _event(occurred_at=_PAST, is_scheduled_only=False)
+    with pytest.raises(DomainValidationError):
+        actual_event.record_draft(draft, version=1, now=_NOW, occurred_at=_NOW)
+
+
 def test_care_event_rejects_draft_and_confirm_on_future_event() -> None:
     draft = MedicationDraft(_USER, MappingProxyType({CheckItem("SOAP"): "未来入力"}))
-    future_scheduled = _event(occurred_at=_FUTURE, scheduled_at=_FUTURE)
+    future_scheduled = _event(occurred_at=_FUTURE, scheduled_at=_FUTURE, is_scheduled_only=True)
     with pytest.raises(DomainValidationError) as draft_exc:
         future_scheduled.record_draft(draft, version=1, now=_NOW)
     assert draft_exc.value.code == "FUTURE_DATETIME_NOT_ALLOWED"
