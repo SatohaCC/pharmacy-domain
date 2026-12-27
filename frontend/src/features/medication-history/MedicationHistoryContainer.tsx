@@ -11,6 +11,7 @@ import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
+import { DrugSearchPanel } from "./DrugSearchPanel";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import { normalizePatientNameQuery, PatientSearchPanel } from "./PatientSearchPanel";
 import type { DailyProgressFilter, PatientIdentity, PatientSearchSexFilter } from "./schemas";
@@ -20,6 +21,7 @@ import {
   useConfirmRevision,
   useCreateRevision,
   useDailyCareEvents,
+  useDrugSearch,
   useEventLinks,
   useHandoverFollowUp,
   useImportReception,
@@ -31,6 +33,18 @@ import {
   useRegisterEventLink,
   useRevisions,
 } from "./useMedicationHistory";
+
+function oneYearAgoDateString(jstDate: string): string {
+  const [yStr, mStr, dStr] = jstDate.split("-");
+  const year = Number(yStr) - 1;
+  const month = Number(mStr);
+  const day = Number(dStr);
+  const candidate = new Date(Date.UTC(year, month - 1, day));
+  if (candidate.getUTCMonth() !== month - 1) {
+    return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-28`;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 
 function errorMessage(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
@@ -109,7 +123,7 @@ function StoreMedicationHistory({
   availableStores: readonly AccessibleStore[];
 }) {
   const todayJst = getTodayJstDateString();
-  const [activeTab, setActiveTab] = useState<"today" | "patient-search">("today");
+  const [activeTab, setActiveTab] = useState<"today" | "patient-search" | "drug-search">("today");
   const [targetDate, setTargetDate] = useState(todayJst);
   const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
   const [dailyPage, setDailyPage] = useState(1);
@@ -124,6 +138,20 @@ function StoreMedicationHistory({
     birthDate: string;
     sex: PatientSearchSexFilter;
     scopeStoreId: string;
+    submitSeq: number;
+  } | null>(null);
+  const [drugQueryText, setDrugQueryText] = useState("");
+  const [drugStartDate, setDrugStartDate] = useState(() => oneYearAgoDateString(todayJst));
+  const [drugEndDate, setDrugEndDate] = useState(todayJst);
+  const [drugScopeStoreId, setDrugScopeStoreId] = useState("all");
+  const [drugPage, setDrugPage] = useState(1);
+  const [drugValidationError, setDrugValidationError] = useState<string | null>(null);
+  const [drugCriteria, setDrugCriteria] = useState<{
+    query: string;
+    startDate: string;
+    endDate: string;
+    scopeStoreId: string;
+    page: number;
     submitSeq: number;
   } | null>(null);
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
@@ -142,6 +170,7 @@ function StoreMedicationHistory({
     /^\d{4}-\d{2}-\d{2}$/.test(targetDate),
   );
   const searchQuery = usePatientSearch(store.id, searchCriteria);
+  const drugQuery = useDrugSearch(store.id, drugCriteria);
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -241,7 +270,11 @@ function StoreMedicationHistory({
         aria-label="薬歴業務メニュー"
         value={activeTab}
         onValueChange={(nextValue) => {
-          if (nextValue === "today" || nextValue === "patient-search") {
+          if (
+            nextValue === "today" ||
+            nextValue === "patient-search" ||
+            nextValue === "drug-search"
+          ) {
             setActiveTab(nextValue);
           }
         }}
@@ -333,6 +366,93 @@ function StoreMedicationHistory({
               />
             ),
           },
+          {
+            value: "drug-search",
+            label: "薬品名検索",
+            content: (
+              <DrugSearchPanel
+                stores={searchableStores}
+                query={drugQueryText}
+                startDate={drugStartDate}
+                endDate={drugEndDate}
+                scopeStoreId={drugScopeStoreId}
+                page={drugPage}
+                validationError={drugValidationError}
+                data={drugQuery.error ? undefined : (drugQuery.data ?? undefined)}
+                hasSearched={drugCriteria !== null}
+                isLoading={drugQuery.isLoading}
+                errorMessage={errorMessage(drugQuery.error)}
+                selectedEventId={selectedEventId}
+                selectedPatientId={searchedPatientId}
+                disabled={isWorking}
+                onQueryChange={(value) => {
+                  setDrugQueryText(value);
+                  if (
+                    drugValidationError &&
+                    normalizePatientNameQuery(value).length >= 2 &&
+                    (!drugStartDate || !drugEndDate || drugStartDate <= drugEndDate)
+                  ) {
+                    setDrugValidationError(null);
+                  }
+                }}
+                onStartDateChange={(value) => {
+                  setDrugStartDate(value);
+                  if (
+                    drugValidationError &&
+                    normalizePatientNameQuery(drugQueryText).length >= 2 &&
+                    (!value || !drugEndDate || value <= drugEndDate)
+                  ) {
+                    setDrugValidationError(null);
+                  }
+                }}
+                onEndDateChange={(value) => {
+                  setDrugEndDate(value);
+                  if (
+                    drugValidationError &&
+                    normalizePatientNameQuery(drugQueryText).length >= 2 &&
+                    (!drugStartDate || !value || drugStartDate <= value)
+                  ) {
+                    setDrugValidationError(null);
+                  }
+                }}
+                onScopeStoreIdChange={setDrugScopeStoreId}
+                onPageChange={(nextPage) => {
+                  if (isWorking || !drugCriteria) return;
+                  setDrugPage(nextPage);
+                  setDrugCriteria((current) => (current ? { ...current, page: nextPage } : null));
+                }}
+                onSubmitSearch={() => {
+                  if (isWorking) return;
+                  if (normalizePatientNameQuery(drugQueryText).length < 2) {
+                    setDrugValidationError("薬品名は空白を除いて2文字以上で入力してください。");
+                    return;
+                  }
+                  if (drugStartDate && drugEndDate && drugStartDate > drugEndDate) {
+                    setDrugValidationError("開始日は終了日以前の日付を指定してください。");
+                    return;
+                  }
+                  setDrugValidationError(null);
+                  setDrugPage(1);
+                  setDrugCriteria((current) => ({
+                    query: drugQueryText,
+                    startDate: drugStartDate,
+                    endDate: drugEndDate,
+                    scopeStoreId: drugScopeStoreId,
+                    page: 1,
+                    submitSeq: (current?.submitSeq ?? 0) + 1,
+                  }));
+                }}
+                onSelectItem={(item) => {
+                  if (isWorking) return;
+                  resetAllMutations();
+                  setContextEpoch((current) => current + 1);
+                  setSearchedPatientId(item.patient_id);
+                  setSelectedPatientIdentity(item.patient);
+                  setSelectedEventId(item.event_id);
+                }}
+              />
+            ),
+          },
         ]}
       />
 
@@ -353,7 +473,7 @@ function StoreMedicationHistory({
           <p>
             {searchedPatientId
               ? `取込対象患者: ${activePatientLabel}`
-              : "「本日の患者一覧」または「患者氏名検索」から対象患者を選択してください。"}
+              : "一覧・検索タブから対象患者を選択してください。"}
           </p>
           <Textarea
             label="架空のNSIPS受付データ"

@@ -18,6 +18,10 @@ from app.application.medication_history.contracts import (
     DailyCareEventsView,
     DailyProgressFilter,
     DraftInput,
+    DrugMatchCategoryLiteral,
+    DrugSearchInput,
+    DrugSearchItemView,
+    DrugSearchResultView,
     EventLinkInput,
     EventLinkView,
     EventTypeView,
@@ -25,6 +29,7 @@ from app.application.medication_history.contracts import (
     EventView,
     FollowUpHandoverInput,
     FollowUpHandoverView,
+    MedicationEntryView,
     NewEventInput,
     NsipsChangeInput,
     NsipsRecompleteInput,
@@ -74,12 +79,16 @@ from app.domain.medication_history.model import (
     ClinicalProfile,
     CustomEventType,
     DailyProgressStatus,
+    DrugMatchCategory,
+    DrugNameQuery,
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
+    MedicationEntry,
     NsipsChangePolicy,
     PatientNameQuery,
     PatientSex,
+    is_concomitant_note_key,
     normalize_patient_name_for_search,
 )
 from app.domain.medication_history.revisions import (
@@ -91,6 +100,7 @@ from app.domain.medication_history.revisions import (
     NsipsReceiptVersion,
     RevisionKind,
     RevisionReason,
+    resolve_effective_entries,
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
@@ -203,6 +213,22 @@ def _has_previous_precaution(
     return False
 
 
+def _one_year_ago(target: date) -> date:
+    """閏年 2/29 を考慮した前年同月日を返す。"""
+    try:
+        return target.replace(year=target.year - 1)
+    except ValueError:
+        return target.replace(year=target.year - 1, day=28)
+
+
+def _medication_entry_view(entry: MedicationEntry) -> MedicationEntryView:
+    return MedicationEntryView(
+        brand_name=entry.brand_name,
+        generic_name=entry.generic_name,
+        ingredient_name=entry.ingredient_name,
+    )
+
+
 def _event_view(
     event: CareEvent,
     *,
@@ -240,6 +266,9 @@ def _event_view(
         scheduled_at=event.scheduled_at.value if event.scheduled_at is not None else None,
         progress_status=event.progress_status.value,
         is_future_scheduled=event.is_future_scheduled(now),
+        dispensed_medications=tuple(
+            _medication_entry_view(entry) for entry in event.dispensed_medications
+        ),
     )
 
 
@@ -645,6 +674,248 @@ class MedicationHistoryService:
                 items=top_items,
             )
 
+    def search_by_drug(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: DrugSearchInput,
+    ) -> DrugSearchResultView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            scope_store: StoreId | None = None
+            if data.scope_store_id is not None:
+                scope_store = StoreId.parse(data.scope_store_id)
+                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            if data.page < 1 or not (1 <= data.page_size <= 50):
+                raise ApplicationValidationError(
+                    "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
+                )
+            query = DrugNameQuery.parse(data.query)
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            end_date = data.end_date or today_jst
+            if data.start_date is None and end_date.year <= 1:
+                raise ApplicationValidationError(
+                    "指定された期間では直近1年を算出できません。",
+                    code="INVALID_DATE_RANGE",
+                )
+            start_date = data.start_date or _one_year_ago(end_date)
+            if start_date > end_date:
+                raise ApplicationValidationError(
+                    "開始日は終了日以前の日付を指定してください。",
+                    code="INVALID_DATE_RANGE",
+                )
+            if start_date == date.min or end_date == date.max:
+                raise ApplicationValidationError(
+                    "指定された日付は検索範囲外です。",
+                    code="INVALID_DATE_RANGE",
+                )
+            start_utc = AwareDatetime(
+                datetime(
+                    start_date.year, start_date.month, start_date.day, tzinfo=JAPAN_TIME
+                ).astimezone(UTC)
+            )
+            end_plus = end_date + timedelta(days=1)
+            end_utc = AwareDatetime(
+                datetime(end_plus.year, end_plus.month, end_plus.day, tzinfo=JAPAN_TIME).astimezone(
+                    UTC
+                )
+            )
+
+            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+            store_names = {
+                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
+                for row in tenant_stores
+            }
+            visible_stores = tuple(
+                row.store_id
+                for row in tenant_stores
+                if _store_access_mode(row) != StoreAccessMode.DENIED
+            )
+            target_stores = (scope_store,) if scope_store is not None else visible_stores
+            repo = uow.medication_history
+
+            period_events = repo.list_events_in_period(
+                ctx.tenant_id,
+                store_ids=target_stores,
+                start_utc=start_utc,
+                end_utc=end_utc,
+            )
+            revisions_by_event = repo.list_confirmed_revisions_for_events(
+                ctx.tenant_id, [event.id for event in period_events]
+            )
+            raw_matches: list[
+                tuple[
+                    CarePatientId,
+                    str | None,
+                    str | None,
+                    DrugMatchCategoryLiteral,
+                    str,
+                    date | None,
+                    datetime | None,
+                ]
+            ] = []
+            for event in period_events:
+                dispensed_hit = next(
+                    (entry for entry in event.dispensed_medications if query.matches_entry(entry)),
+                    None,
+                )
+                if dispensed_hit is not None:
+                    raw_matches.append(
+                        (
+                            event.patient_id,
+                            event.id.value,
+                            event.store_id.value,
+                            DrugMatchCategory.DISPENSED.value,
+                            dispensed_hit.display_name,
+                            event.occurred_at.value.astimezone(JAPAN_TIME).date(),
+                            event.occurred_at.value,
+                        )
+                    )
+                effective_entries = resolve_effective_entries(
+                    event, revisions_by_event.get(event.id, ())
+                )
+                for key, text in effective_entries.items():
+                    if is_concomitant_note_key(key) and query.matches_text(text):
+                        raw_matches.append(
+                            (
+                                event.patient_id,
+                                event.id.value,
+                                event.store_id.value,
+                                DrugMatchCategory.NOTE_CONCOMITANT_OTC.value,
+                                text.strip()[:80],
+                                event.occurred_at.value.astimezone(JAPAN_TIME).date(),
+                                event.occurred_at.value,
+                            )
+                        )
+                        break
+
+            # 頭書き併用薬は現在継続中のため期間フィルタ外でも対象とし、認可範囲は検索と統一する。
+            authorized_profiles = repo.list_profiles_for_search(
+                ctx.tenant_id,
+                visible_stores=visible_stores,
+                scope_store_id=scope_store,
+                birth_date=None,
+                sex=None,
+            )
+            for patient_id, profile in authorized_profiles.items():
+                prof_hit = next(
+                    (
+                        entry
+                        for entry in profile.concomitant_medications
+                        if query.matches_entry(entry)
+                    ),
+                    None,
+                )
+                if prof_hit is not None:
+                    updated_at = profile.updated_at.value if profile.updated_at else None
+                    updated_date = updated_at.astimezone(JAPAN_TIME).date() if updated_at else None
+                    raw_matches.append(
+                        (
+                            patient_id,
+                            None,
+                            None,
+                            DrugMatchCategory.PROFILE_CONCOMITANT.value,
+                            prof_hit.display_name,
+                            updated_date,
+                            updated_at,
+                        )
+                    )
+
+            matched_patient_ids = tuple({item[0] for item in raw_matches})
+            profiles = repo.get_profiles(ctx.tenant_id, matched_patient_ids)
+            latest_map = repo.list_latest_actual_events_for_patients(
+                ctx.tenant_id, matched_patient_ids, visible_stores, now
+            )
+            default_profile = ClinicalProfile(allergies=(), adverse_reactions=())
+            category_rank = {
+                DrugMatchCategory.DISPENSED.value: 0,
+                DrugMatchCategory.NOTE_CONCOMITANT_OTC.value: 1,
+                DrugMatchCategory.PROFILE_CONCOMITANT.value: 2,
+            }
+            ranked: list[tuple[tuple[int, float, str, int, str, str], DrugSearchItemView]] = []
+            for (
+                patient_id,
+                event_id,
+                ev_store_id,
+                category,
+                matched_name,
+                recorded_date,
+                recorded_at,
+            ) in raw_matches:
+                profile = profiles.get(patient_id, default_profile)
+                latest = latest_map.get(patient_id)
+                last_visit = (
+                    latest[1].value.astimezone(JAPAN_TIME).date() if latest is not None else None
+                )
+                sort_key = (
+                    0 if recorded_at is not None else 1,
+                    -recorded_at.astimezone(UTC).timestamp() if recorded_at is not None else 0.0,
+                    normalize_patient_name_for_search(profile.full_name_kana),
+                    category_rank[category],
+                    event_id or "",
+                    patient_id.value,
+                )
+                ranked.append(
+                    (
+                        sort_key,
+                        DrugSearchItemView(
+                            patient_id=patient_id.value,
+                            event_id=event_id,
+                            store_id=ev_store_id,
+                            store_name=store_names.get(ev_store_id, "") if ev_store_id else "",
+                            match_category=category,
+                            matched_medication_name=matched_name,
+                            recorded_date=recorded_date,
+                            recorded_at=recorded_at,
+                            patient=_patient_identity_view(profile, today_jst, last_visit),
+                        ),
+                    )
+                )
+            ranked.sort(key=lambda pair: pair[0])
+            total_count = len(ranked)
+            offset = (data.page - 1) * data.page_size
+            page_items = tuple(item for _, item in ranked[offset : offset + data.page_size])
+            has_next = offset + len(page_items) < total_count
+
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.SEARCH,
+                    resource_type="drug_search",
+                    resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
+                    store_id=store,
+                    patient_id=None,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={
+                        "scope_store_id": scope_store.value if scope_store else None,
+                        "start_date": start_date.isoformat(),
+                        "end_date": end_date.isoformat(),
+                        "page": data.page,
+                        "page_size": data.page_size,
+                        "returned_count": len(page_items),
+                        "total_count": total_count,
+                    },
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
+            uow.commit()
+            return DrugSearchResultView(
+                start_date=start_date,
+                end_date=end_date,
+                total_count=total_count,
+                page=data.page,
+                page_size=data.page_size,
+                has_next=has_next,
+                items=page_items,
+            )
+
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView:
@@ -700,6 +971,9 @@ class MedicationHistoryService:
                 profile.adverse_reactions,
                 tuple(_event_view(event, store_names=store_names, now=now) for event in events),
                 patient=identity,
+                concomitant_medications=tuple(
+                    _medication_entry_view(entry) for entry in profile.concomitant_medications
+                ),
             )
 
     def create_event(
@@ -814,6 +1088,14 @@ class MedicationHistoryService:
         settings = repo.get_settings(ctx.tenant_id, None).resolve(
             repo.get_settings(ctx.tenant_id, store), type_id
         )
+        dispensed = tuple(
+            MedicationEntry(
+                brand_name=item.brand_name,
+                generic_name=item.generic_name,
+                ingredient_name=item.ingredient_name,
+            )
+            for item in data.dispensed_medications
+        )
         event = CareEvent(
             CareEventId(self._ids.new_id()),
             ctx.tenant_id,
@@ -827,6 +1109,7 @@ class MedicationHistoryService:
             settings,
             scheduled_at=scheduled,
             is_scheduled_only=is_scheduled_only,
+            dispensed_medications=dispensed,
         )
         repo.add_event(event, source_receipt_id=source_receipt_id)
         _audit(

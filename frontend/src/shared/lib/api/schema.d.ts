@@ -5761,6 +5761,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/search/by-drug": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DrugSearchRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DrugSearchResultView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/periodic-reports/inspections": {
     get: {
       parameters: {
@@ -14156,6 +14202,35 @@ export interface components {
       on_behalf_of_user_id?: string | null;
       version: number;
     };
+    DrugMatchCategoryLiteral: "dispensed" | "note_concomitant_otc" | "profile_concomitant";
+    DrugSearchItemView: {
+      event_id: string | null;
+      match_category: components["schemas"]["DrugMatchCategoryLiteral"];
+      matched_medication_name: string;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+      recorded_at: string | null;
+      recorded_date: string | null;
+      store_id: string | null;
+      store_name: string;
+    };
+    DrugSearchRequest: {
+      end_date?: string | null;
+      page?: number;
+      page_size?: number;
+      query: string;
+      scope_store_id?: string | null;
+      start_date?: string | null;
+    };
+    DrugSearchResultView: {
+      end_date: string;
+      has_next: boolean;
+      items: Array<components["schemas"]["DrugSearchItemView"]>;
+      page: number;
+      page_size: number;
+      start_date: string;
+      total_count: number;
+    };
     EndStoreBrand: {
       data: components["schemas"]["StoreBrandEndRequest"];
       kind: "brand_end";
@@ -14195,6 +14270,7 @@ export interface components {
       target_event_id: string;
     };
     EventRequest: {
+      dispensed_medications?: Array<components["schemas"]["MedicationEntryRequest"]>;
       event_type_id: string;
       occurred_at?: string | null;
       patient_id: string;
@@ -14217,6 +14293,7 @@ export interface components {
       author_id: string | null;
       confirmed_at: string | null;
       confirmed_by: string | null;
+      dispensed_medications?: Array<components["schemas"]["MedicationEntryView"]>;
       draft: {
         [key: string]: string;
       } | null;
@@ -14469,6 +14546,16 @@ export interface components {
       target_period_end: string;
       target_period_start: string;
     };
+    MedicationEntryRequest: {
+      brand_name?: string;
+      generic_name?: string;
+      ingredient_name?: string;
+    };
+    MedicationEntryView: {
+      brand_name: string;
+      generic_name: string;
+      ingredient_name: string;
+    };
     MissingFamilyPharmacistPersonRequirementLiteral: "weekly_hours" | "store_tenure" | "pharmacy_experience" | "certified_pharmacist" | "community_activity";
     MissingFamilyPharmacistStoreRequirementLiteral: "full_time_average_tenure" | "managing_pharmacist_tenure";
     NarcoticsRetailLicenseCheck: {
@@ -14536,6 +14623,7 @@ export interface components {
     PatientHistoryView: {
       adverse_reactions: Array<string>;
       allergies: Array<string>;
+      concomitant_medications?: Array<components["schemas"]["MedicationEntryView"]>;
       events: Array<components["schemas"]["EventView"]>;
       patient?: components["schemas"]["PatientIdentityView"] | null;
     };

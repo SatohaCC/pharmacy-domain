@@ -7,8 +7,9 @@
 本モジュールは判定済みの事実（店舗一致、保険薬剤師であること）を受け取る。
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -24,7 +25,7 @@ from app.domain.medication_history.identifiers import (
     FollowUpRecordId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import CareEventId, CarePatientId, CheckItem
+from app.domain.medication_history.model import CareEvent, CareEventId, CarePatientId, CheckItem
 from app.domain.store.identifiers import StoreId
 
 # MedicationDraft（model.py）と同じ上限を追記・訂正内容にも適用する。
@@ -275,3 +276,27 @@ class FollowUpHandover:
     def grants_source_revision_rights(self) -> bool:
         """引継ぎが元薬歴への追記・訂正権限を与えるかどうか（常に偽）。"""
         return False
+
+
+def resolve_effective_entries(
+    event: CareEvent, revisions: Sequence[MedicationRevision]
+) -> Mapping[str, str]:
+    """原記載へ確定済みの追記・訂正を時系列適用し、有効本文（訂正前旧値除外）を返す。"""
+    entries: dict[str, str] = (
+        {item.value: value for item, value in event.draft.entries.items()}
+        if event.draft is not None
+        else {}
+    )
+    confirmed = sorted(
+        (rev for rev in revisions if rev.confirmed_at is not None),
+        key=lambda rev: (rev.recorded_at.value.astimezone(UTC), rev.id.value),
+    )
+    for rev in confirmed:
+        if rev.kind == RevisionKind.CORRECTION:
+            for item, value in rev.entries.items():
+                entries[item.value] = value
+        else:
+            for item, value in rev.entries.items():
+                prev = entries.get(item.value, "")
+                entries[item.value] = f"{prev}\n{value}" if prev else value
+    return entries

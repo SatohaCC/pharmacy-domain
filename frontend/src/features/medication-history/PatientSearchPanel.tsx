@@ -86,7 +86,7 @@ export function normalizePatientNameQuery(raw: string): string {
   return raw.normalize("NFKC").replace(/\s+/gu, "");
 }
 
-function formatDateTimeJst(iso: string): string {
+export function formatDateTimeJst(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("ja-JP", {

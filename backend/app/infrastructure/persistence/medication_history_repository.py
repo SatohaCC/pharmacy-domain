@@ -25,6 +25,7 @@ from app.domain.medication_history.model import (
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
+    MedicationEntry,
     NsipsChangePolicy,
     PatientSex,
     ResolvedCareSettings,
@@ -57,6 +58,35 @@ def _canonical_utc(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _medication_entries(raw: object) -> tuple[MedicationEntry, ...]:
+    """JSON 配列から MedicationEntry のタプルを復元する。"""
+    if not isinstance(raw, list):
+        return ()
+    entries: list[MedicationEntry] = []
+    for item in raw:
+        if isinstance(item, dict):
+            entries.append(
+                MedicationEntry(
+                    brand_name=str(item.get("brand_name") or ""),
+                    generic_name=str(item.get("generic_name") or ""),
+                    ingredient_name=str(item.get("ingredient_name") or ""),
+                )
+            )
+    return tuple(entries)
+
+
+def _serialize_medications(entries: Sequence[MedicationEntry]) -> list[dict[str, str]]:
+    """MedicationEntry の列を JSON 配列へ直列化する。"""
+    return [
+        {
+            "brand_name": entry.brand_name,
+            "generic_name": entry.generic_name,
+            "ingredient_name": entry.ingredient_name,
+        }
+        for entry in entries
+    ]
+
+
 def _profile(row: RowMapping) -> ClinicalProfile:
     birth_raw = row["birth_date"]
     updated_raw = row["updated_at"]
@@ -73,6 +103,7 @@ def _profile(row: RowMapping) -> ClinicalProfile:
             if updated_raw is not None
             else None
         ),
+        concomitant_medications=_medication_entries(row["concomitant_medications"]),
     )
 
 
@@ -114,6 +145,7 @@ def _event(row: RowMapping) -> CareEvent:
         if row.scheduled_at is not None
         else None,
         is_scheduled_only=bool(row.is_scheduled_only),
+        dispensed_medications=_medication_entries(row["dispensed_medications"]),
     )
 
 
@@ -278,6 +310,59 @@ class SqlAlchemyMedicationHistoryRepository:
             )
         return latest
 
+    def list_events_in_period(
+        self,
+        tenant_id: TenantId,
+        *,
+        store_ids: tuple[StoreId, ...],
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+    ) -> tuple[CareEvent, ...]:
+        """対象期間（半開区間）・対象店舗の実績イベントを SQL 絞込で返す。"""
+        if not store_ids:
+            return ()
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.store_id.in_([store.value for store in store_ids]),
+                table.c.is_scheduled_only.is_(False),
+                table.c.reference_at_utc >= _canonical_utc(start_utc.value),
+                table.c.reference_at_utc < _canonical_utc(end_utc.value),
+            )
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
+
+    def list_confirmed_revisions_for_events(
+        self,
+        tenant_id: TenantId,
+        event_ids: Sequence[CareEventId],
+    ) -> dict[CareEventId, tuple[MedicationRevision, ...]]:
+        """対象イベント群の確定済み追記・訂正履歴を一括取得する。"""
+        if not event_ids:
+            return {}
+        table = medication_revision_records_table
+        rows = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.event_id.in_([event_id.value for event_id in event_ids]),
+                table.c.confirmed_at.is_not(None),
+            )
+            .order_by(table.c.recorded_at, table.c.id)
+        ).mappings()
+        grouped: dict[CareEventId, list[MedicationRevision]] = {}
+        for row in rows:
+            rev = _revision(row)
+            grouped.setdefault(rev.event_id, []).append(rev)
+        return {event_id: tuple(items) for event_id, items in grouped.items()}
+
     def list_daily_events_page(
         self,
         tenant_id: TenantId,
@@ -423,6 +508,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 if event.scheduled_at is not None
                 else None,
                 is_scheduled_only=event.is_scheduled_only,
+                dispensed_medications=_serialize_medications(event.dispensed_medications),
                 reference_at_utc=_canonical_utc(event.reference_at.value),
                 created_at_utc=_canonical_utc(event.created_at.value),
             )
@@ -444,6 +530,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 version=event.version,
                 occurred_at=event.occurred_at.value.isoformat(),
                 is_scheduled_only=event.is_scheduled_only,
+                dispensed_medications=_serialize_medications(event.dispensed_medications),
                 reference_at_utc=_canonical_utc(event.reference_at.value),
                 draft_entries={item.value: value for item, value in draft.entries.items()}
                 if draft

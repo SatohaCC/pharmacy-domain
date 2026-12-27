@@ -276,6 +276,11 @@ export function seedCarePatientProfile(
     birthDate?: string | null;
     sex?: "male" | "female" | "unknown";
     hasOngoingPrecaution?: boolean;
+    concomitantMedications?: Array<{
+      brand_name?: string;
+      generic_name?: string;
+      ingredient_name?: string;
+    }>;
   },
 ): void {
   execFileSync(
@@ -301,6 +306,7 @@ export function seedCarePatientProfile(
         "            birth_date=spec.get('birthDate', None),",
         "            sex=spec.get('sex', 'unknown'),",
         "            has_ongoing_precaution=bool(spec.get('hasOngoingPrecaution', False)),",
+        "            concomitant_medications=spec.get('concomitantMedications', []),",
         "        ))",
         "finally:",
         "    engine.dispose()",

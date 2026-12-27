@@ -10,6 +10,25 @@ type PatientSexLiteral = Literal["male", "female", "unknown"]
 type DailyProgressLiteral = Literal["unstarted", "draft", "confirmed", "reopen_pending"]
 type DailyProgressFilter = Literal["all", "unstarted", "draft", "confirmed", "reopen_pending"]
 type ReferenceTimeKind = Literal["occurred", "scheduled"]
+type DrugMatchCategoryLiteral = Literal[
+    "dispensed",
+    "note_concomitant_otc",
+    "profile_concomitant",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class MedicationEntryInput:
+    brand_name: str = ""
+    generic_name: str = ""
+    ingredient_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class MedicationEntryView:
+    brand_name: str
+    generic_name: str
+    ingredient_name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +67,7 @@ class NewEventInput:
     event_type_id: str
     occurred_at: datetime | None = None
     scheduled_at: datetime | None = None
+    dispensed_medications: tuple[MedicationEntryInput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +117,7 @@ class EventView:
     scheduled_at: datetime | None = None
     progress_status: DailyProgressLiteral = "unstarted"
     is_future_scheduled: bool = False
+    dispensed_medications: tuple[MedicationEntryView, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +126,7 @@ class PatientHistoryView:
     adverse_reactions: tuple[str, ...] = field(repr=False)
     events: tuple[EventView, ...] = field(repr=False)
     patient: PatientIdentityView | None = field(default=None, repr=False)
+    concomitant_medications: tuple[MedicationEntryView, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +188,46 @@ class PatientSearchResultView:
     total_count: int
     has_more: bool
     items: tuple[PatientSearchItemView, ...] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DrugSearchInput:
+    """薬品名横断検索の入力条件。"""
+
+    query: str = field(repr=False)
+    start_date: date | None = None
+    end_date: date | None = None
+    scope_store_id: str | None = None
+    page: int = 1
+    page_size: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class DrugSearchItemView:
+    """薬品名横断検索結果の 1 行。patient_id は内部 API 呼び出し専用とし UI には表示しない。"""
+
+    patient_id: str = field(repr=False)
+    event_id: str | None
+    store_id: str | None
+    store_name: str
+    match_category: DrugMatchCategoryLiteral
+    matched_medication_name: str
+    recorded_date: date | None
+    recorded_at: datetime | None
+    patient: PatientIdentityView = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DrugSearchResultView:
+    """薬品名横断検索のページング応答。"""
+
+    start_date: date
+    end_date: date
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    items: tuple[DrugSearchItemView, ...] = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +336,13 @@ class MedicationHistoryPort(Protocol):
         store_id: str,
         data: PatientSearchInput,
     ) -> PatientSearchResultView: ...
+    def search_by_drug(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: DrugSearchInput,
+    ) -> DrugSearchResultView: ...
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView: ...

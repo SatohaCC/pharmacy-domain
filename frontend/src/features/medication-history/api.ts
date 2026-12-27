@@ -4,7 +4,9 @@ import {
   type CareEventLink,
   type DailyCareEvents,
   type DailyProgressFilter,
+  type DrugSearchResult,
   dailyCareEventsSchema,
+  drugSearchResultSchema,
   type EventVersion,
   eventLinkSchema,
   eventVersionSchema,
@@ -73,6 +75,28 @@ export function searchPatients(
     body: input,
     signal,
     parse: (data: unknown) => parseZodResponse(patientSearchResultSchema, data),
+  });
+}
+
+/** 薬品名（販売名・一般名・成分名）で処方・調剤／頭書き併用薬／薬歴内併用薬・OTC を横断検索する。 */
+export function searchMedicationHistoryByDrug(
+  storeId: string,
+  input: {
+    query: string;
+    start_date?: string | null;
+    end_date?: string | null;
+    scope_store_id?: string | null;
+    page?: number;
+    page_size?: number;
+  },
+  signal?: AbortSignal,
+): Promise<DrugSearchResult> {
+  return authApiRequest(`${BASE}/stores/{store_id}/search/by-drug`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    signal,
+    parse: (data: unknown) => parseZodResponse(drugSearchResultSchema, data),
   });
 }
 

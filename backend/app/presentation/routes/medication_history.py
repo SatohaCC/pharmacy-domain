@@ -12,12 +12,15 @@ from app.application.medication_history.contracts import (
     DailyCareEventsView,
     DailyProgressFilter,
     DraftInput,
+    DrugSearchInput,
+    DrugSearchResultView,
     EventLinkInput,
     EventLinkView,
     EventTypeView,
     EventVersion,
     FollowUpHandoverInput,
     FollowUpHandoverView,
+    MedicationEntryInput,
     MedicationHistoryPort,
     NewEventInput,
     NsipsChangeInput,
@@ -75,6 +78,16 @@ class PatientSearchRequest(BaseModel):
     scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class MedicationEntryRequest(BaseModel):
+    """処方・調剤薬エントリの入力 DTO。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand_name: str = Field(default="", max_length=120)
+    generic_name: str = Field(default="", max_length=120)
+    ingredient_name: str = Field(default="", max_length=120)
+
+
 class EventRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -82,6 +95,22 @@ class EventRequest(BaseModel):
     event_type_id: str = Field(min_length=1, max_length=128)
     occurred_at: AwareDatetime | None = None
     scheduled_at: AwareDatetime | None = None
+    dispensed_medications: list[MedicationEntryRequest] = Field(
+        default_factory=list, max_length=100
+    )
+
+
+class DrugSearchRequest(BaseModel):
+    """薬品名横断検索の要求 DTO。2文字未満の拒否はドメイン層で統一コードへ変換する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(max_length=200, repr=False)
+    start_date: date | None = None
+    end_date: date | None = None
+    scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
+    page: int = Field(default=1, ge=1, strict=True)
+    page_size: int = Field(default=50, ge=1, le=50, strict=True)
 
 
 class ReceptionImportRequest(PatientHistoryRequest):
@@ -226,6 +255,29 @@ def search_patients(
     )
 
 
+@router.post("/stores/{store_id}/search/by-drug", dependencies=_CSRF)
+def search_by_drug(
+    store_id: _StoreId,
+    body: DrugSearchRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> DrugSearchResultView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.search_by_drug(
+        *_identity(actor),
+        store_id,
+        DrugSearchInput(
+            query=body.query,
+            start_date=body.start_date,
+            end_date=body.end_date,
+            scope_store_id=body.scope_store_id,
+            page=body.page,
+            page_size=body.page_size,
+        ),
+    )
+
+
 @router.post("/stores/{store_id}/patient-history", dependencies=_CSRF)
 def read_patient(
     store_id: _StoreId,
@@ -250,6 +302,14 @@ def create_event(
             body.event_type_id,
             body.occurred_at,
             body.scheduled_at,
+            tuple(
+                MedicationEntryInput(
+                    brand_name=item.brand_name,
+                    generic_name=item.generic_name,
+                    ingredient_name=item.ingredient_name,
+                )
+                for item in body.dispensed_medications
+            ),
         ),
     )
 
