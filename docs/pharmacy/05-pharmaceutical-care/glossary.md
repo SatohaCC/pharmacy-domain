@@ -23,6 +23,7 @@ sources:
 | 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
 | 患者性別区分 | `PatientSex` | VO | `medication_history/model.py` | 患者の性別区分（male・female・unknown）。レセ電 RE レコード区分コード（1・2・なし）と対応する。 | 既存互換のため既定値は unknown |
 | 日別一覧記載進捗 | `DailyProgressStatus` | VO | `medication_history/model.py` | 本日の患者一覧における各イベントの記載進捗区分（未記載・下書き中・確定済・差分確認待ち）。 | イベント単位の進捗状態を表す |
+| 患者氏名検索クエリ | `PatientNameQuery` | VO | `medication_history/model.py` | 患者氏名検索用の正規化入力語（NFKC・空白除去・カナ統一・小文字化後 2〜100 文字）。 | 監査ログ等へ生値は出力しない |
 | 記載チェック項目 | `CheckItem` | Primitive | `medication_history/model.py` | イベント種別ごとの記載チェック項目名。 | — |
 | イベント種別名 | `EventTypeName` | Primitive | `medication_history/model.py` | 法人独自イベント種別の表示名。 | — |
 | 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |

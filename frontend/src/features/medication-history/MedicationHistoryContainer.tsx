@@ -9,10 +9,11 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { TextField } from "@/shared/ui/text-field/TextField";
+import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
-import type { DailyProgressFilter } from "./schemas";
+import { normalizePatientNameQuery, PatientSearchPanel } from "./PatientSearchPanel";
+import type { DailyProgressFilter, PatientIdentity, PatientSearchSexFilter } from "./schemas";
 import { getTodayJstDateString, TodaysPatientsPanel } from "./TodaysPatientsPanel";
 import {
   useConfirmCareEvent,
@@ -23,6 +24,7 @@ import {
   useHandoverFollowUp,
   useImportReception,
   usePatientHistory,
+  usePatientSearch,
   useReconfirmNsipsDifference,
   useRecordDraft,
   useRecordNsipsChange,
@@ -107,11 +109,27 @@ function StoreMedicationHistory({
   availableStores: readonly AccessibleStore[];
 }) {
   const todayJst = getTodayJstDateString();
+  const [activeTab, setActiveTab] = useState<"today" | "patient-search">("today");
   const [targetDate, setTargetDate] = useState(todayJst);
   const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
   const [dailyPage, setDailyPage] = useState(1);
-  const [patientId, setPatientId] = useState("");
+  // タブ切替時の再マウントで入力条件と検索結果が不整合にならないよう親で保持する。
+  const [searchQueryText, setSearchQueryText] = useState("");
+  const [searchBirthDate, setSearchBirthDate] = useState("");
+  const [searchSex, setSearchSex] = useState<PatientSearchSexFilter>("all");
+  const [searchScopeStoreId, setSearchScopeStoreId] = useState("all");
+  const [searchValidationError, setSearchValidationError] = useState<string | null>(null);
+  const [searchCriteria, setSearchCriteria] = useState<{
+    query: string;
+    birthDate: string;
+    sex: PatientSearchSexFilter;
+    scopeStoreId: string;
+    submitSeq: number;
+  } | null>(null);
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
+  const [selectedPatientIdentity, setSelectedPatientIdentity] = useState<PatientIdentity | null>(
+    null,
+  );
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [receptionPayload, setReceptionPayload] = useState("");
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
@@ -123,6 +141,7 @@ function StoreMedicationHistory({
     { targetDate, progress: progressFilter, page: dailyPage, pageSize: 50 },
     /^\d{4}-\d{2}-\d{2}$/.test(targetDate),
   );
+  const searchQuery = usePatientSearch(store.id, searchCriteria);
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -200,79 +219,145 @@ function StoreMedicationHistory({
         }))
     : [];
 
+  const searchableStores = availableStores
+    .filter((candidate) => candidate.permissions.includes("medication_history_read"))
+    .map((candidate) => ({
+      id: candidate.id,
+      label: candidate.pharmacy_name ?? candidate.name,
+    }));
+  const activePatientIdentity =
+    (historyQuery.error ? null : (historyQuery.data?.patient ?? null)) ?? selectedPatientIdentity;
+  const activePatientKana = activePatientIdentity?.full_name_kana
+    ? `（${activePatientIdentity.full_name_kana}）`
+    : "";
+  const activePatientBirth = activePatientIdentity?.birth_date
+    ? ` / ${activePatientIdentity.birth_date}`
+    : "";
+  const activePatientLabel = `${activePatientIdentity?.full_name || "氏名未登録"}${activePatientKana}${activePatientBirth}`;
+
   return (
     <div>
-      <TodaysPatientsPanel
-        todayJst={todayJst}
-        targetDate={targetDate}
-        progress={progressFilter}
-        page={dailyPage}
-        data={dailyQuery.error ? undefined : (dailyQuery.data ?? undefined)}
-        isLoading={dailyQuery.isLoading}
-        errorMessage={errorMessage(dailyQuery.error)}
-        selectedEventId={selectedEventId}
-        disabled={isWorking}
-        onTargetDateChange={(nextDate) => {
-          setTargetDate(nextDate);
-          setDailyPage(1);
-        }}
-        onProgressChange={(nextProgress) => {
-          setProgressFilter(nextProgress);
-          setDailyPage(1);
-        }}
-        onPageChange={(nextPage) => setDailyPage(nextPage)}
-        onSelectItem={(item) => {
-          if (isWorking) return;
-          resetAllMutations();
-          setContextEpoch((current) => current + 1);
-          // 内部患者IDは画面入力欄に露出せず、内部状態のみで詳細を取得する。
-          setSearchedPatientId(item.patient_id);
-          setSelectedEventId(item.event_id);
-        }}
-      />
-
-      <form
-        aria-label="薬歴の検索"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (isWorking) {
-            return;
+      <Tabs
+        aria-label="薬歴業務メニュー"
+        value={activeTab}
+        onValueChange={(nextValue) => {
+          if (nextValue === "today" || nextValue === "patient-search") {
+            setActiveTab(nextValue);
           }
-          resetAllMutations();
-          setContextEpoch((current) => current + 1);
-          setSelectedEventId(null);
-          setSearchedPatientId(patientId.trim());
         }}
-      >
-        <TextField
-          label="患者ID"
-          value={patientId}
-          disabled={isWorking}
-          onValueChange={(value) => setPatientId(value)}
-          required
-        />
-        <Button type="submit" disabled={isWorking || !patientId.trim()}>
-          薬歴を検索
-        </Button>
-      </form>
+        items={[
+          {
+            value: "today",
+            label: "本日の患者一覧",
+            content: (
+              <TodaysPatientsPanel
+                todayJst={todayJst}
+                targetDate={targetDate}
+                progress={progressFilter}
+                page={dailyPage}
+                data={dailyQuery.error ? undefined : (dailyQuery.data ?? undefined)}
+                isLoading={dailyQuery.isLoading}
+                errorMessage={errorMessage(dailyQuery.error)}
+                selectedEventId={selectedEventId}
+                disabled={isWorking}
+                onTargetDateChange={(nextDate) => {
+                  setTargetDate(nextDate);
+                  setDailyPage(1);
+                }}
+                onProgressChange={(nextProgress) => {
+                  setProgressFilter(nextProgress);
+                  setDailyPage(1);
+                }}
+                onPageChange={(nextPage) => setDailyPage(nextPage)}
+                onSelectItem={(item) => {
+                  if (isWorking) return;
+                  resetAllMutations();
+                  setContextEpoch((current) => current + 1);
+                  // 内部患者IDは画面入力欄に露出せず、内部状態のみで詳細を取得する。
+                  setSearchedPatientId(item.patient_id);
+                  setSelectedPatientIdentity(item.patient);
+                  setSelectedEventId(item.event_id);
+                }}
+              />
+            ),
+          },
+          {
+            value: "patient-search",
+            label: "患者氏名検索",
+            content: (
+              <PatientSearchPanel
+                stores={searchableStores}
+                query={searchQueryText}
+                birthDate={searchBirthDate}
+                sex={searchSex}
+                scopeStoreId={searchScopeStoreId}
+                validationError={searchValidationError}
+                data={searchQuery.error ? undefined : (searchQuery.data ?? undefined)}
+                hasSearched={searchCriteria !== null}
+                isLoading={searchQuery.isLoading}
+                errorMessage={errorMessage(searchQuery.error)}
+                selectedPatientId={searchedPatientId}
+                disabled={isWorking}
+                onQueryChange={(value) => {
+                  setSearchQueryText(value);
+                  if (searchValidationError && normalizePatientNameQuery(value).length >= 2) {
+                    setSearchValidationError(null);
+                  }
+                }}
+                onBirthDateChange={setSearchBirthDate}
+                onSexChange={setSearchSex}
+                onScopeStoreIdChange={setSearchScopeStoreId}
+                onSubmitSearch={() => {
+                  if (isWorking) return;
+                  if (normalizePatientNameQuery(searchQueryText).length < 2) {
+                    setSearchValidationError("患者氏名は空白を除いて2文字以上で入力してください。");
+                    return;
+                  }
+                  setSearchValidationError(null);
+                  setSearchCriteria((current) => ({
+                    query: searchQueryText,
+                    birthDate: searchBirthDate,
+                    sex: searchSex,
+                    scopeStoreId: searchScopeStoreId,
+                    submitSeq: (current?.submitSeq ?? 0) + 1,
+                  }));
+                }}
+                onSelectPatient={(item) => {
+                  if (isWorking) return;
+                  resetAllMutations();
+                  setContextEpoch((current) => current + 1);
+                  setSearchedPatientId(item.patient_id);
+                  setSelectedPatientIdentity(item.patient);
+                  setSelectedEventId(null);
+                }}
+              />
+            ),
+          },
+        ]}
+      />
 
       {canLink && (
         <form
           aria-label="架空のNSIPS受付の取込"
           onSubmit={(event) => {
             event.preventDefault();
-            if (isWorking || !patientId.trim() || !receptionPayload.trim()) return;
+            if (isWorking || !searchedPatientId || !receptionPayload.trim()) return;
             startMutation();
             importMutation.mutate({
               storeId: store.id,
-              patientId: patientId.trim(),
+              patientId: searchedPatientId,
               payload: receptionPayload,
             });
           }}
         >
+          <p>
+            {searchedPatientId
+              ? `取込対象患者: ${activePatientLabel}`
+              : "「本日の患者一覧」または「患者氏名検索」から対象患者を選択してください。"}
+          </p>
           <Textarea
             label="架空のNSIPS受付データ"
-            description="検証用のJSONを貼り付けてください。上の患者IDと一致するデータを使用してください。"
+            description="検証用のJSONを貼り付けてください。patientId は省略でき、選択中の患者へ取り込みます（指定した場合は一致が必要）。"
             value={receptionPayload}
             onValueChange={setReceptionPayload}
             maxLength={4096}
@@ -281,7 +366,7 @@ function StoreMedicationHistory({
           />
           <Button
             type="submit"
-            disabled={isWorking || !patientId.trim() || !receptionPayload.trim()}
+            disabled={isWorking || !searchedPatientId || !receptionPayload.trim()}
           >
             架空の受付を取り込む
           </Button>

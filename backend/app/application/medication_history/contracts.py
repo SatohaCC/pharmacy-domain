@@ -140,6 +140,35 @@ class DailyCareEventsView:
 
 
 @dataclass(frozen=True, slots=True)
+class PatientSearchInput:
+    """患者氏名検索の入力条件。"""
+
+    query: str = field(repr=False)
+    birth_date: date | None = None
+    sex: PatientSexLiteral | None = None
+    scope_store_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PatientSearchItemView:
+    """患者氏名検索結果の 1 候補。patient_id は内部 API 呼び出し専用とし UI には表示しない。"""
+
+    patient_id: str = field(repr=False)
+    patient: PatientIdentityView = field(repr=False)
+    latest_event_at: datetime | None = None
+    latest_store_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PatientSearchResultView:
+    """患者氏名検索の応答（先頭 50 件・超過フラグ付き）。"""
+
+    total_count: int
+    has_more: bool
+    items: tuple[PatientSearchItemView, ...] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalSettingsView:
     history_order: PersonalOrder
 
@@ -238,6 +267,13 @@ class MedicationHistoryPort(Protocol):
         page: int = 1,
         page_size: int = 50,
     ) -> DailyCareEventsView: ...
+    def search_patients(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: PatientSearchInput,
+    ) -> PatientSearchResultView: ...
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView: ...

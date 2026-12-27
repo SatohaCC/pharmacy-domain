@@ -2,7 +2,7 @@
 type: UseCase
 title: 患者氏名で検索して薬歴を参照する
 description: 薬歴の閲覧権限を持つ職員が、内部患者IDを使わずに患者氏名と補助条件から登録済み患者を検索し、受付と過去の薬歴および記録元店舗を参照する。
-status: draft
+status: stable
 sources:
   - resource: ../medication-history.md
     title: 薬歴記載
@@ -13,8 +13,6 @@ sources:
 ---
 
 # 患者氏名で検索して薬歴を参照する
-
-患者氏名による検索および受付ごとの記録元店舗名表示は未実装のため、この手順は検討中とする。
 
 ## 事前条件・認可境界
 

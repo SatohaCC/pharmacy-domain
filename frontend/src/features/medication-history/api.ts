@@ -14,7 +14,10 @@ import {
   type NsipsState,
   nsipsStateSchema,
   type PatientHistory,
+  type PatientSearchResult,
+  type PatientSex,
   patientHistorySchema,
+  patientSearchResultSchema,
   revisionSchema,
 } from "./schemas";
 
@@ -50,6 +53,26 @@ export function fetchDailyCareEvents(
     query: params,
     signal,
     parse: (data: unknown) => parseZodResponse(dailyCareEventsSchema, data),
+  });
+}
+
+/** 患者氏名（漢字・カナ）と補助条件で自法人の閲覧可能範囲の患者を検索する。 */
+export function searchPatients(
+  storeId: string,
+  input: {
+    query: string;
+    birth_date?: string | null;
+    sex?: PatientSex | null;
+    scope_store_id?: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<PatientSearchResult> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/search`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    signal,
+    parse: (data: unknown) => parseZodResponse(patientSearchResultSchema, data),
   });
 }
 

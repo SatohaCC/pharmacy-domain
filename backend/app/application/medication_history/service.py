@@ -31,6 +31,9 @@ from app.application.medication_history.contracts import (
     NsipsStateView,
     PatientHistoryView,
     PatientIdentityView,
+    PatientSearchInput,
+    PatientSearchItemView,
+    PatientSearchResultView,
     PersonalOrder,
     PersonalSettingsView,
     ReferenceTimeKind,
@@ -75,7 +78,9 @@ from app.domain.medication_history.model import (
     HistoryOrder,
     MedicationDraft,
     NsipsChangePolicy,
+    PatientNameQuery,
     PatientSex,
+    normalize_patient_name_for_search,
 )
 from app.domain.medication_history.revisions import (
     CareEventLink,
@@ -533,6 +538,113 @@ class MedicationHistoryService:
                 items=tuple(items),
             )
 
+    def search_patients(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: PatientSearchInput,
+    ) -> PatientSearchResultView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            scope_store: StoreId | None = None
+            if data.scope_store_id is not None:
+                scope_store = StoreId.parse(data.scope_store_id)
+                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            query = PatientNameQuery.parse(data.query)
+            sex_filter = PatientSex(data.sex) if data.sex is not None else None
+
+            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+            store_names = {
+                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
+                for row in tenant_stores
+            }
+            visible_stores = tuple(
+                row.store_id
+                for row in tenant_stores
+                if _store_access_mode(row) != StoreAccessMode.DENIED
+            )
+            repo = uow.medication_history
+            candidate_profiles = repo.list_profiles_for_search(
+                ctx.tenant_id,
+                visible_stores=visible_stores,
+                scope_store_id=scope_store,
+                birth_date=data.birth_date,
+                sex=sex_filter,
+            )
+            matched = {
+                patient_id: profile
+                for patient_id, profile in candidate_profiles.items()
+                if query.matches(profile)
+            }
+            latest_map = repo.list_latest_actual_events_for_patients(
+                ctx.tenant_id, tuple(matched.keys()), visible_stores, now
+            )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            ranked: list[tuple[tuple[int, int, str, str, str], PatientSearchItemView]] = []
+            for patient_id, profile in matched.items():
+                latest = latest_map.get(patient_id)
+                latest_store_name = store_names.get(latest[0].value, "") if latest else ""
+                latest_event_at = latest[1].value if latest else None
+                last_visit = (
+                    latest[1].value.astimezone(JAPAN_TIME).date() if latest is not None else None
+                )
+                sort_key = (
+                    0 if last_visit is not None else 1,
+                    -last_visit.toordinal() if last_visit is not None else 0,
+                    normalize_patient_name_for_search(profile.full_name_kana),
+                    normalize_patient_name_for_search(profile.full_name),
+                    patient_id.value,
+                )
+                ranked.append(
+                    (
+                        sort_key,
+                        PatientSearchItemView(
+                            patient_id=patient_id.value,
+                            patient=_patient_identity_view(profile, today_jst, last_visit),
+                            latest_event_at=latest_event_at,
+                            latest_store_name=latest_store_name,
+                        ),
+                    )
+                )
+            ranked.sort(key=lambda pair: pair[0])
+            total_count = len(ranked)
+            has_more = total_count > 50
+            top_items = tuple(item for _, item in ranked[:50])
+
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.SEARCH,
+                    resource_type="patient_search",
+                    resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
+                    store_id=store,
+                    patient_id=None,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={
+                        "scope_store_id": scope_store.value if scope_store else None,
+                        "has_birth_date": data.birth_date is not None,
+                        "sex": data.sex,
+                        "returned_count": len(top_items),
+                        "total_count": total_count,
+                        "has_more": has_more,
+                    },
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
+            uow.commit()
+            return PatientSearchResultView(
+                total_count=total_count,
+                has_more=has_more,
+                items=top_items,
+            )
+
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView:
@@ -610,7 +722,7 @@ class MedicationHistoryService:
             _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
             received = self._parser.parse(payload)
             patient = CarePatientId.parse(patient_id)
-            if received.patient_id != patient.value:
+            if received.patient_id is not None and received.patient_id != patient.value:
                 raise ApplicationValidationError("受付データの患者IDが選択中の患者と一致しません。")
             if received.received_at > now.value:
                 raise ApplicationValidationError("未来の受付日時は指定できません。")
