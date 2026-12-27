@@ -1,13 +1,13 @@
 # Stacked PR・依存 PR の運用手順
 
-未マージの先行 PR に依存する場合だけスタック化する。各層で Issue 起票・`ready` 判定・着手承認を済ませる。4 層以上は承認時に層数と理由を伝える。
+未マージの先行 PR に依存する場合だけスタック化する。各層で Issue 起票・`ready` 判定・着手承認を済ませる。4 層以上は承認時に層数と理由を伝える。下層へのレビュー指摘修正は全上層へのマージ同期と CI 再実行を連鎖させるため、各層は PR 提出前に独立レビュー（OKF 正本仕様文書を含む）を完了しておく。
 
 ## ネイティブスタック（`github/gh-stack`）
 
 1. `gh --version` で 2.90.0 以上、`git --version` で 2.36 以上、`gh extension list` で `github/gh-stack` を確認する。導入する場合は `gh extension install github/gh-stack` を使う。
-2. 承認済みの各ブランチを直下のブランチから作り、各 PR をそのブランチ向けに提出する。下から順に `gh stack link <下層PR番号> <上層PR番号> --remote origin` で登録する。確認には GitHub のスタック表示、またはローカル追跡済みなら `gh stack view --json` を使う。
+2. 承認済みの各ブランチを直下のブランチから作り、各 PR をそのブランチ向けに提出する。`gh stack link <PR1> <PR2> [<PR3> ...] --remote origin` のように**既存スタックの全 PR 番号を下から順にすべて列挙して**登録・更新する（3 層目以降の追加時に 2 PR のみ指定すると、下層 PR の削除扱いとなり exit 5 で失敗する）。確認には GitHub のスタック表示、またはローカル追跡済みなら `gh stack view --json` を使う。
 3. 先行層の変更は直下から順に `git merge --no-commit` で取り込み、振り返りと検証を済ませてコミットし、通常の push で同期する。公開済み履歴を force-push する同期は使わない。GitHub が線形履歴を求めてマージを拒否し、通常のマージで解消できない場合は、マージ済みの層がないうちにネイティブ登録を解除し、手作業スタックへ切り替える。既にマージ済みの層があって登録解除できない場合は、その時点で止める。
-4. `main` の保護ルールは全層に適用される。最下層の CI とレビュー、`mergeable: clean` を確認して `gh stack merge <最下層PR番号> --yes --merge` を実行する。次の層のベースが `main` に切り替わったこと、`mergeable: clean`・CI・レビュー・`Closes #番号` を確認して同じ手順を繰り返す。
+4. `main` の保護ルールは全層に適用される。最下層の CI とレビュー、`mergeable: clean` を確認して `gh stack merge <最下層PR番号> --yes --merge` を実行する。`gh stack merge` は下層マージ時に次層へ同期コミットを反映して CI を再実行する（直後は `UNKNOWN` / `UNSTABLE` になる）ため、sleep ポーリングはせず、次の層のベースが `main` に切り替わったことと新ヘッドの CI 全通過・`mergeable: clean`・レビュー・`Closes #番号` を確認して同じ手順を繰り返す。最終層で残り 1 PR となりスタックが自動解消されたために `gh stack merge` がスタック外エラーを返した場合のみ、`base=main`・`CLEAN`・CI 全通過を確認したうえで `gh pr merge <PR番号> --merge` を使ってよい。
 5. エージェントは引数なしの `view`、`submit`、`init`、`merge` や、`modify`、`switch` の対話 UI を起動しない。ネイティブスタックで `gh pr merge` は使わない。
 
 ## 手作業スタックへのフォールバック
