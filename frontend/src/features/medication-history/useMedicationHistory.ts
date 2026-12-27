@@ -16,13 +16,34 @@ import {
   recordDraft,
   recordNsipsChange,
   registerEventLink,
+  searchPatients,
 } from "./api";
-import type { DailyProgressFilter } from "./schemas";
+import type { DailyProgressFilter, PatientSearchSexFilter } from "./schemas";
 
 const historyKeys = {
   all: ["medication-history"] as const,
   dailyEvents: (storeId: string, targetDate: string, progress: DailyProgressFilter, page: number) =>
     ["medication-history", "daily-events", storeId, targetDate, progress, page] as const,
+  patientSearch: (
+    storeId: string,
+    params: {
+      query: string;
+      birthDate: string;
+      sex: PatientSearchSexFilter;
+      scopeStoreId: string;
+      submitSeq: number;
+    },
+  ) =>
+    [
+      "medication-history",
+      "patient-search",
+      storeId,
+      params.query,
+      params.birthDate,
+      params.sex,
+      params.scopeStoreId,
+      params.submitSeq,
+    ] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
   revisions: (storeId: string, eventId: string) =>
@@ -52,6 +73,41 @@ export function useDailyCareEvents(
         signal,
       ),
     enabled: enabled && storeId.trim().length > 0 && params.targetDate.trim().length > 0,
+    retry: false,
+  });
+}
+
+/** 患者氏名（漢字・カナ）と補助条件で患者候補を検索する。 */
+export function usePatientSearch(
+  storeId: string,
+  params: {
+    query: string;
+    birthDate: string;
+    sex: PatientSearchSexFilter;
+    scopeStoreId: string;
+    submitSeq: number;
+  } | null,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.patientSearch(
+      storeId,
+      params ?? { query: "", birthDate: "", sex: "all", scopeStoreId: "all", submitSeq: 0 },
+    ),
+    queryFn: ({ signal }) =>
+      searchPatients(
+        storeId,
+        {
+          query: params?.query ?? "",
+          birth_date: params?.birthDate ? params.birthDate : null,
+          sex: params && params.sex !== "all" ? params.sex : null,
+          scope_store_id:
+            params && params.scopeStoreId !== "all" && params.scopeStoreId
+              ? params.scopeStoreId
+              : null,
+        },
+        signal,
+      ),
+    enabled: params !== null && storeId.trim().length > 0,
     retry: false,
   });
 }

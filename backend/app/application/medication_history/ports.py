@@ -1,6 +1,7 @@
 """薬歴と設定の保存境界。"""
 
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Protocol, Self
 
 from app.application.staff.ports import StaffQualificationsUnitOfWork
@@ -16,6 +17,7 @@ from app.domain.medication_history.model import (
     CustomEventType,
     DailyProgressStatus,
     HistoryOrder,
+    PatientSex,
 )
 from app.domain.medication_history.revisions import (
     CareEventLink,
@@ -34,6 +36,24 @@ class MedicationHistoryRepository(Protocol):
     def get_profiles(
         self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
     ) -> dict[CarePatientId, ClinicalProfile]: ...
+
+    def list_profiles_for_search(
+        self,
+        tenant_id: TenantId,
+        *,
+        visible_stores: tuple[StoreId, ...],
+        scope_store_id: StoreId | None,
+        birth_date: date | None,
+        sex: PatientSex | None,
+    ) -> dict[CarePatientId, ClinicalProfile]: ...
+
+    def list_latest_actual_events_for_patients(
+        self,
+        tenant_id: TenantId,
+        patient_ids: Sequence[CarePatientId],
+        visible_stores: tuple[StoreId, ...],
+        now: AwareDatetime,
+    ) -> dict[CarePatientId, tuple[StoreId, AwareDatetime]]: ...
 
     def list_daily_events_page(
         self,

@@ -2,7 +2,7 @@
 type: UseCase
 title: 架空NSIPSから受付を取り込む
 description: 薬歴の閲覧権限と記載権限を持つ職員が、内部患者IDを使わずに選択した店舗と患者へ検証用の受付を追加する。
-status: draft
+status: stable
 sources:
   - resource: ../medication-history.md
     title: 薬歴記載
@@ -13,8 +13,6 @@ sources:
 ---
 
 # 架空NSIPSから受付を取り込む
-
-患者選択方式による架空NSIPS受付取込（内部患者ID非露出）は未実装（#781 でUI・E2Eおよび `care-event.md` の4項目必須記載を追随予定）のため、この手順は検討中とする。
 
 ## 事前条件・認可境界
 

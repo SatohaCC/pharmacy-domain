@@ -25,6 +25,9 @@ from app.application.medication_history.contracts import (
     NsipsRecompleteInput,
     NsipsStateView,
     PatientHistoryView,
+    PatientSearchInput,
+    PatientSearchResultView,
+    PatientSexLiteral,
     PersonalOrder,
     PersonalSettingsView,
     RelationTypeInput,
@@ -59,6 +62,17 @@ class PatientHistoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     patient_id: str = Field(min_length=1, max_length=128)
+
+
+class PatientSearchRequest(BaseModel):
+    """患者氏名検索の要求。2文字未満の拒否はドメイン層で統一コードへ変換する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(max_length=200, repr=False)
+    birth_date: date | None = None
+    sex: PatientSexLiteral | None = None
+    scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class EventRequest(BaseModel):
@@ -188,6 +202,27 @@ def list_daily_events(
         progress=progress,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.post("/stores/{store_id}/patients/search", dependencies=_CSRF)
+def search_patients(
+    store_id: _StoreId,
+    body: PatientSearchRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PatientSearchResultView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.search_patients(
+        *_identity(actor),
+        store_id,
+        PatientSearchInput(
+            query=body.query,
+            birth_date=body.birth_date,
+            sex=body.sex,
+            scope_store_id=body.scope_store_id,
+        ),
     )
 
 

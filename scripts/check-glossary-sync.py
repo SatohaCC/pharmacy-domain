@@ -117,6 +117,7 @@ CLASSIFICATIONS = {
     ("medication_history/model.py", "HistoryOrder"): "VO",
     ("medication_history/model.py", "PatientSex"): "VO",
     ("medication_history/model.py", "DailyProgressStatus"): "VO",
+    ("medication_history/model.py", "PatientNameQuery"): "VO",
     ("medication_history/model.py", "CheckItem"): "Primitive",
     ("medication_history/model.py", "EventTypeName"): "Primitive",
     ("medication_history/model.py", "CareSettings"): "VO",

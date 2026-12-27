@@ -24,7 +24,7 @@ class _DemoReception(BaseModel):
 
     format: Literal["pharmacy-demo-nsips/v1"]
     receiptId: _Identifier
-    patientId: _Identifier
+    patientId: _Identifier | None = None
     receivedAt: _Timestamp
 
 
@@ -38,9 +38,16 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
 class DemoNsipsParser:
     def parse(self, payload: str) -> ImportedReception:
         try:
-            document = _DemoReception.model_validate(
-                json.loads(payload, object_pairs_hook=_unique_fields)
-            )
+            raw = json.loads(payload, object_pairs_hook=_unique_fields)
+        except ValueError, OverflowError, RecursionError:
+            raise ApplicationValidationError(
+                "架空のNSIPS受付データの形式が正しくありません。"
+            ) from None
+        # patientId は省略可だが、明示的な null 指定は形式不正として拒否する。
+        if isinstance(raw, dict) and "patientId" in raw and raw["patientId"] is None:
+            raise ApplicationValidationError("架空のNSIPS受付データの形式が正しくありません。")
+        try:
+            document = _DemoReception.model_validate(raw)
             received_at = datetime.fromisoformat(document.receivedAt).astimezone(UTC)
         except ValueError, OverflowError, RecursionError:
             raise ApplicationValidationError(
@@ -48,7 +55,7 @@ class DemoNsipsParser:
             ) from None
         if any(
             ord(char) < 32 or 127 <= ord(char) <= 159 or 0xD800 <= ord(char) <= 0xDFFF
-            for char in document.receiptId + document.patientId
+            for char in document.receiptId + (document.patientId or "")
         ):
             raise ApplicationValidationError(
                 "架空のNSIPS受付の識別子に無効な文字が含まれています。"

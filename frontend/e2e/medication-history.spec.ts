@@ -5,6 +5,7 @@ import {
   CSRF_HEADERS,
   seedCarePatientProfile,
   seedIsolatedTenantAdmin,
+  seedIsolatedTenantAdmins,
 } from "./helpers/auth-e2e";
 
 /**
@@ -92,7 +93,12 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
       expect(grant.status(), await grant.text()).toBe(200);
     }
 
-    seedCarePatientProfile(tenant.tenantId, patientId);
+    seedCarePatientProfile(tenant.tenantId, patientId, {
+      fullName: "検証 太郎",
+      fullNameKana: "ケンショウ タロウ",
+      birthDate: "1990-01-15",
+      sex: "male",
+    });
     await apiLogin({
       scope_type: "tenant",
       tenant_id: tenant.tenantId,
@@ -141,8 +147,12 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     await page.getByRole("link", { name: "薬歴業務を開く" }).click();
     await expect(page).toHaveURL(`/tenant/medication-history?storeId=${storeId}`);
     await expect(page.getByRole("combobox", { name: "店舗" })).toBeVisible();
-    await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
-    await page.getByRole("button", { name: "薬歴を検索" }).click();
+    await expect(page.getByRole("textbox", { name: "患者ID" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "患者氏名検索" }).click();
+    const searchPanel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+    await searchPanel.getByRole("textbox", { name: /患者氏名/ }).fill("検証 太郎");
+    await searchPanel.getByRole("button", { name: "患者を検索" }).click();
+    await searchPanel.getByRole("button", { name: "選択" }).first().click();
     await expect(page.getByRole("button", { name: /処方箋受付/ }).first()).toBeVisible();
     await page
       .getByRole("button", { name: /処方箋受付/ })
@@ -175,7 +185,6 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
       JSON.stringify({
         format: "pharmacy-demo-nsips/v1",
         receiptId: "demo-001",
-        patientId,
         receivedAt: "2026-01-02T10:00:00+09:00",
       }),
     );
@@ -201,8 +210,11 @@ test("確定後に追記・訂正しても原記載が残り履歴として参�
     expect(withOtherEntry.ok()).toBe(true);
     await expect(page.getByRole("button", { name: "下書きを保存" })).toBeEnabled();
     await page.reload();
-    await page.getByRole("textbox", { name: "患者ID" }).fill(patientId);
-    await page.getByRole("button", { name: "薬歴を検索" }).click();
+    await page.getByRole("tab", { name: "患者氏名検索" }).click();
+    const reloadedSearchPanel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+    await reloadedSearchPanel.getByRole("textbox", { name: /患者氏名/ }).fill("けんしょう");
+    await reloadedSearchPanel.getByRole("button", { name: "患者を検索" }).click();
+    await reloadedSearchPanel.getByRole("button", { name: "選択" }).first().click();
     await reception.click();
     await expect(note).toHaveValue("架空の受付から作成した下書き");
     await note.fill("追記した下書き");
@@ -324,7 +336,12 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
       }
     }
 
-    seedCarePatientProfile(tenant.tenantId, patientId);
+    seedCarePatientProfile(tenant.tenantId, patientId, {
+      fullName: "関連 確認",
+      fullNameKana: "カンレン カクニン",
+      birthDate: "1988-03-20",
+      sex: "female",
+    });
     await apiLogin({
       scope_type: "tenant",
       tenant_id: tenant.tenantId,
@@ -480,7 +497,7 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
 
     await page.goto(medicationUrl("outside-store"));
     await expect(page.getByText(/指定された店舗の薬歴を閲覧できません/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "薬歴を検索" })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "患者氏名検索" })).toHaveCount(0);
     expect(browserSearchRequests).toHaveLength(0);
 
     await page.goto(medicationUrl(storeA));
@@ -499,14 +516,16 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
 
     await page.getByRole("link", { name: "薬歴業務", exact: true }).click();
     await expect(page).toHaveURL("/tenant/medication-history");
-    await expect(page.getByRole("button", { name: "薬歴を検索" })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "患者氏名検索" })).toHaveCount(0);
     await storeSelect.click();
     await page.getByRole("option", { name: /薬歴店舗A/ }).click();
     await expect(page).toHaveURL(medicationUrl(storeA));
 
-    const patientInput = page.getByRole("textbox", { name: "患者ID" });
-    await patientInput.fill(patientId);
-    await expect(patientInput).toHaveValue(patientId);
+    await expect(page.getByRole("textbox", { name: "患者ID" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "患者氏名検索" }).click();
+    const searchPanel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+    await searchPanel.getByRole("textbox", { name: /患者氏名/ }).fill("関連 確認");
+    await searchPanel.getByRole("button", { name: "患者を検索" }).click();
     const historyLoaded = page.waitForResponse(
       (response) =>
         response
@@ -514,7 +533,7 @@ test("NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う
           .includes(`/api/tenant/medication-history/stores/${storeA}/patient-history`) &&
         response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "薬歴を検索" }).click();
+    await searchPanel.getByRole("button", { name: "選択" }).first().click();
     await historyLoaded;
     const targetEventButton = page.getByRole("button", { name: /処方箋受付.*確定済み/ }).first();
     await expect(targetEventButton).toBeVisible({ timeout: 15_000 });
@@ -701,6 +720,7 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
 
     await page.goto(`/tenant/medication-history?storeId=${storeId}`);
     const panel = page.getByRole("region", { name: "本日の患者一覧" });
+    await expect(page.getByRole("textbox", { name: "患者ID" })).toHaveCount(0);
     await expect(panel.getByRole("heading", { name: "本日の患者一覧" })).toBeVisible();
     await expect(panel.getByText("2件")).toBeVisible();
     await expect(panel.getByRole("button", { name: "薬歴を開く" })).toHaveCount(2);
@@ -729,5 +749,188 @@ test("本日の患者一覧が初期表示され1行1イベントと内部患者
     await expect(page.getByText(/未来予定のイベント/)).toBeVisible();
     await expect(page.getByRole("button", { name: "下書きを保存" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "確定する" })).toHaveCount(0);
+  });
+});
+
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md
+ * 患者氏名検索（漢字/カナ/空白揺れ/補助条件/2文字未満抑止/他法人除外/ID非露出）と
+ * 患者選択方式の架空NSIPS取込（patientId省略成功・不一致拒否）を検証する。
+ */
+test("患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const [tenantA, tenantB] = seedIsolatedTenantAdmins(["med-search-a", "med-search-b"]);
+  const targetPatientId = `med-search-secret-${tenantA.corporationKey}`;
+  const foreignPatientId = `med-search-foreign-${tenantB.corporationKey}`;
+  const writerLoginId = `med-search-writer-${tenantA.corporationKey}`;
+  const writerPassword = `${tenantA.password}Changed1`;
+  const request = page.request;
+
+  const apiLogin = async (data: Record<string, string>) => {
+    const response = await request.post("/api/auth/login", { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  let storeA = "";
+  let storeB = "";
+  await test.step("自法人2店舗と他法人患者・過去薬歴を用意する", async () => {
+    await apiLogin({ scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    const brand = await request.post(`/api/corporations/${tenantA.tenantId}/store-brands`, {
+      headers: CSRF_HEADERS,
+      data: { name: `検索薬局-${tenantA.corporationKey}` },
+    });
+    expect(brand.status(), await brand.text()).toBe(201);
+    const brandId = ((await brand.json()) as { id: string }).id;
+    for (const suffix of ["本店", "支店"]) {
+      const store = await request.post("/api/stores", {
+        headers: CSRF_HEADERS,
+        data: {
+          name: `${suffix}-${tenantA.corporationKey}`,
+          corporation_id: tenantA.tenantId,
+          brand_id: brandId,
+          business_status: "open",
+          effective_from: "2025-01-01",
+        },
+      });
+      expect(store.status(), await store.text()).toBe(201);
+      if (suffix === "本店") storeA = ((await store.json()) as { id: string }).id;
+      else storeB = ((await store.json()) as { id: string }).id;
+    }
+
+    await apiLogin({
+      scope_type: "tenant",
+      tenant_id: tenantA.tenantId,
+      login_id: tenantA.loginId,
+      password: tenantA.password,
+    });
+    const staff = await request.post("/api/tenant/staff", {
+      headers: CSRF_HEADERS,
+      data: {
+        family_name: "検索",
+        given_name: "担当",
+        login_id: writerLoginId,
+        password: tenantA.password,
+      },
+    });
+    expect(staff.status(), await staff.text()).toBe(201);
+    const writer = (await staff.json()) as { user_id: string; id: string };
+    for (const store of [storeA, storeB]) {
+      for (const operation of ["medication_history_read", "medication_history_write"]) {
+        const grant = await request.post(
+          `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+          { headers: CSRF_HEADERS, data: { operation, target_scope: "store", store_id: store } },
+        );
+        expect(grant.status(), await grant.text()).toBe(200);
+      }
+    }
+
+    seedCarePatientProfile(tenantA.tenantId, targetPatientId, {
+      fullName: "佐藤　花子",
+      fullNameKana: "サトウ ハナコ",
+      birthDate: "1985-08-20",
+      sex: "female",
+    });
+    seedCarePatientProfile(tenantB.tenantId, foreignPatientId, {
+      fullName: "佐藤 別法人",
+      fullNameKana: "サトウ ベツホウジン",
+      birthDate: "1985-08-20",
+      sex: "female",
+    });
+
+    await apiLogin({
+      scope_type: "tenant",
+      tenant_id: tenantA.tenantId,
+      login_id: writerLoginId,
+      password: tenantA.password,
+    });
+    const changed = await request.post("/api/auth/change-password", {
+      headers: CSRF_HEADERS,
+      data: { current_password: tenantA.password, new_password: writerPassword },
+    });
+    expect(changed.status(), await changed.text()).toBe(200);
+
+    const pastEvent = await request.post(`/api/tenant/medication-history/stores/${storeB}/events`, {
+      headers: CSRF_HEADERS,
+      data: {
+        patient_id: targetPatientId,
+        event_type_id: "prescription",
+        occurred_at: "2026-06-10T10:00:00+09:00",
+      },
+    });
+    expect(pastEvent.status(), await pastEvent.text()).toBe(201);
+    await request.post("/api/auth/logout", { headers: CSRF_HEADERS });
+  });
+
+  await test.step("検索条件・ID非露出・記録元店舗名・NSIPS省略取込と不一致拒否を確認する", async () => {
+    await page.goto("/login");
+    const login = page.getByRole("form", { name: "法人ログイン" });
+    await login.getByRole("textbox", { name: /法人Key/ }).fill(tenantA.corporationKey);
+    await login.getByLabel("ユーザーID").fill(writerLoginId);
+    await login.locator('input[name="password"]').fill(writerPassword);
+    await login.getByRole("button", { name: "ログイン" }).click();
+    await page.waitForURL("**/tenant", { timeout: 15_000 });
+
+    await page.goto(`/tenant/medication-history?storeId=${storeA}`);
+    await expect(page.getByRole("textbox", { name: "患者ID" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "患者氏名検索" }).click();
+    const searchPanel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+    const nameInput = searchPanel.getByRole("textbox", { name: /患者氏名/ });
+
+    // 2文字未満拒否
+    await nameInput.fill("　佐　");
+    await searchPanel.getByRole("button", { name: "患者を検索" }).click();
+    await expect(searchPanel.getByRole("alert")).toContainText("2文字以上");
+
+    // ひらがな・空白揺れで自法人候補のみ表示（他法人除外・内部ID非露出）
+    await nameInput.fill("さとうはなこ");
+    await searchPanel.getByRole("button", { name: "患者を検索" }).click();
+    await expect(searchPanel.getByText("佐藤　花子")).toBeVisible();
+    await expect(searchPanel.getByText("サトウ ハナコ")).toBeVisible();
+    await expect(searchPanel.getByText("1985-08-20")).toBeVisible();
+    await expect(searchPanel.getByText("女性")).toBeVisible();
+    await expect(searchPanel.getByText(/支店/)).toBeVisible();
+    await expect(searchPanel.getByText("佐藤 別法人")).toHaveCount(0);
+    expect(await searchPanel.innerHTML()).not.toContain(targetPatientId);
+    expect(await searchPanel.innerHTML()).not.toContain(foreignPatientId);
+
+    // 患者選択後に他店舗の記録元店舗名付き過去イベントが見える
+    await searchPanel.getByRole("button", { name: "選択" }).first().click();
+    await expect(
+      page.getByRole("button", { name: new RegExp(`処方箋受付.*支店-${tenantA.corporationKey}`) }),
+    ).toBeVisible();
+    expect(await page.locator("main").innerHTML()).not.toContain(targetPatientId);
+
+    // 選択患者へ patientId 省略の架空 NSIPS を取り込める
+    const nsipsField = page.getByRole("textbox", { name: "架空のNSIPS受付データ" });
+    await nsipsField.fill(
+      JSON.stringify({
+        format: "pharmacy-demo-nsips/v1",
+        receiptId: "demo-omit-e2e-01",
+        receivedAt: "2026-06-11T10:00:00+09:00",
+      }),
+    );
+    await page.getByRole("button", { name: "架空の受付を取り込む" }).click();
+    await expect(page.getByRole("button", { name: /処方箋受付.*2026-06-11/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // 不一致 patientId の架空 NSIPS は拒否される
+    await nsipsField.fill(
+      JSON.stringify({
+        format: "pharmacy-demo-nsips/v1",
+        receiptId: "demo-mismatch-e2e-01",
+        patientId: "wrong-patient-id",
+        receivedAt: "2026-06-12T10:00:00+09:00",
+      }),
+    );
+    const mismatchRes = page.waitForResponse((res) => res.url().includes("/nsips-import"));
+    await page.getByRole("button", { name: "架空の受付を取り込む" }).click();
+    expect((await mismatchRes).status()).toBe(422);
+    await expect(page.getByRole("button", { name: /処方箋受付.*2026-06-12/ })).toHaveCount(0);
   });
 });

@@ -101,6 +101,26 @@ export const dailyCareEventsSchema = defineOpenApiSchema<"DailyCareEventsView">(
 );
 export type DailyCareEvents = z.infer<typeof dailyCareEventsSchema>;
 
+export const patientSearchItemSchema = defineOpenApiSchema<"PatientSearchItemView">()(
+  z.object({
+    patient_id: z.string().min(1),
+    patient: patientIdentitySchema,
+    latest_event_at: z.string().nullable().optional(),
+    latest_store_name: z.string().optional(),
+  }),
+);
+export type PatientSearchItem = z.infer<typeof patientSearchItemSchema>;
+
+export const patientSearchResultSchema = defineOpenApiSchema<"PatientSearchResultView">()(
+  z.object({
+    total_count: z.number().int().nonnegative(),
+    has_more: z.boolean(),
+    items: z.array(patientSearchItemSchema),
+  }),
+);
+export type PatientSearchResult = z.infer<typeof patientSearchResultSchema>;
+export type PatientSearchSexFilter = "all" | PatientSex;
+
 export const eventVersionSchema = defineOpenApiSchema<"EventVersion">()(
   z.object({
     id: z.string().min(1),

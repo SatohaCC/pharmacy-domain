@@ -65,6 +65,38 @@ function medicationStoreLanding({
   });
 }
 
+function patientSearchResponse(patientId = "patient-1") {
+  return Response.json({
+    total_count: 1,
+    has_more: false,
+    items: [
+      {
+        patient_id: patientId,
+        patient: {
+          full_name: "山田 太郎",
+          full_name_kana: "ヤマダ タロウ",
+          birth_date: "1990-01-15",
+          age: 37,
+          sex: "male",
+          last_visit_date: "2026-01-01",
+        },
+        latest_event_at: "2026-01-01T10:00:00+09:00",
+        latest_store_name: "さくら本店",
+      },
+    ],
+  });
+}
+
+async function selectPatientByName(user: ReturnType<typeof userEvent.setup>, query = "山田") {
+  await user.click(await screen.findByRole("tab", { name: "患者氏名検索" }));
+  const panel = screen.getByRole("tabpanel", { name: "患者氏名検索" });
+  const input = within(panel).getByRole("textbox", { name: /患者氏名/ });
+  await user.clear(input);
+  await user.type(input, query);
+  await user.click(within(panel).getByRole("button", { name: "患者を検索" }));
+  await user.click(await within(panel).findByRole("button", { name: "選択" }));
+}
+
 function baseEvent(overrides: Partial<CareEvent> = {}): CareEvent {
   return {
     id: "event-1",
@@ -428,7 +460,7 @@ describe("MedicationHistoryContainer", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "指定された店舗の薬歴を閲覧できません",
       );
-      expect(screen.queryByRole("button", { name: "薬歴を検索" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "患者氏名検索" })).toBeNull();
       expect(protectedRequests).toBe(0);
     },
   );
@@ -442,6 +474,7 @@ describe("MedicationHistoryContainer", () => {
       if (url.endsWith("/api/tenant/stores"))
         return medicationStoreLanding({ accessMode: "read_only" });
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
       }
@@ -454,8 +487,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
     expect(await screen.findByText("訂正後: 腹痛と吐き気あり")).toBeVisible();
     expect(screen.getByText("腹痛あり", { exact: true })).toBeVisible();
@@ -495,6 +527,7 @@ describe("MedicationHistoryContainer", () => {
         });
       }
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
       }
@@ -510,8 +543,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
     expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
     expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
@@ -554,6 +586,7 @@ describe("MedicationHistoryContainer", () => {
           ],
         });
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         return Response.json({
           events: [baseEvent({ store_id: "store-other", id: "outside-event" })],
@@ -573,8 +606,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
     expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
     expect(screen.queryByRole("button", { name: "確定する" })).toBeNull();
@@ -606,6 +638,7 @@ describe("MedicationHistoryContainer", () => {
       if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         readCount += 1;
         if (readCount >= 2) {
@@ -625,8 +658,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
     await user.click(screen.getByRole("button", { name: "薬歴を再取得" }));
 
@@ -655,6 +687,9 @@ describe("MedicationHistoryContainer", () => {
           ],
         });
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) {
+        return patientSearchResponse(url.includes("/store-b/") ? "patient-2" : "patient-1");
+      }
       if (url.includes("/patient-history")) {
         const storeId = url.includes("/store-b/") ? "store-b" : "store-a";
         return Response.json({
@@ -675,8 +710,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>
     );
     const rendered = render(view);
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     await user.click(await screen.findByRole("button", { name: /store-a/ }));
     await user.click(screen.getByRole("button", { name: "下書きを保存" }));
     await started.promise;
@@ -687,8 +721,7 @@ describe("MedicationHistoryContainer", () => {
         <MedicationHistoryContainer />
       </QueryProvider>,
     );
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-2");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
     expect(await screen.findByRole("button", { name: /store-b/ })).toBeVisible();
     await act(async () => {
       deferred.resolve(
@@ -714,6 +747,7 @@ describe("MedicationHistoryContainer", () => {
       }
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -746,8 +780,7 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
 
     const eventButton = await screen.findByRole("button", { name: /処方箋受付/ });
     await user.click(eventButton);
@@ -777,6 +810,7 @@ describe("MedicationHistoryContainer", () => {
       }
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -796,15 +830,14 @@ describe("MedicationHistoryContainer", () => {
       </QueryProvider>,
     );
 
-    await user.type(await screen.findByRole("textbox", { name: "患者ID" }), "patient-1");
-    await user.click(screen.getByRole("button", { name: "薬歴を検索" }));
+    await selectPatientByName(user);
 
     const eventButtons = await screen.findAllByRole("button", { name: /処方箋受付/ });
     await user.click(eventButtons[0] as HTMLElement);
     await user.click(screen.getByRole("button", { name: "下書きを保存" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "薬歴を検索" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "患者を検索" })).toBeDisabled();
       expect(eventButtons[1]).toBeDisabled();
     });
   });

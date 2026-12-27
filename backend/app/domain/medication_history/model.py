@@ -1,11 +1,12 @@
 """イベント、薬歴下書き、作成時に固定する設定。"""
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
@@ -167,6 +168,47 @@ class ClinicalProfile:
             self.birth_date.day,
         )
         return years - 1 if before_birthday else years
+
+
+def normalize_patient_name_for_search(text: str) -> str:
+    """患者氏名検索用の正規化文字列（NFKC・空白除去・カナ統一・小文字化）を返す。"""
+    nfkc = unicodedata.normalize("NFKC", text)
+    chars: list[str] = []
+    for ch in nfkc:
+        if ch.isspace():
+            continue
+        code = ord(ch)
+        if 0x3041 <= code <= 0x3096:
+            chars.append(chr(code + 0x60))
+        else:
+            chars.append(ch)
+    return "".join(chars).lower()
+
+
+@dataclass(frozen=True, slots=True)
+class PatientNameQuery:
+    """患者氏名検索の入力語（正規化後 2〜100 文字）。"""
+
+    raw: str = field(repr=False)
+    normalized: str = field(repr=False)
+
+    @classmethod
+    def parse(cls, value: str) -> Self:
+        normalized = normalize_patient_name_for_search(value)
+        if len(normalized) < 2:
+            raise DomainValidationError(
+                "患者氏名は空白を除いて2文字以上で入力してください。",
+                code="SEARCH_QUERY_TOO_SHORT",
+            )
+        if len(normalized) > 100:
+            raise DomainValidationError("患者氏名は100文字以内で入力してください。")
+        return cls(raw=value, normalized=normalized)
+
+    def matches(self, profile: ClinicalProfile) -> bool:
+        """漢字氏名またはカナ氏名の正規化文字列に部分一致するかを返す。"""
+        full_name = normalize_patient_name_for_search(profile.full_name)
+        full_name_kana = normalize_patient_name_for_search(profile.full_name_kana)
+        return self.normalized in full_name or self.normalized in full_name_kana
 
 
 @dataclass(frozen=True, slots=True)

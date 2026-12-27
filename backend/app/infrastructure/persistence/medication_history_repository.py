@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from types import MappingProxyType
 
-from sqlalchemy import Connection, RowMapping, func, insert, select, update
+from sqlalchemy import Connection, RowMapping, exists, func, insert, or_, select, update
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
@@ -185,6 +185,98 @@ class SqlAlchemyMedicationHistoryRepository:
             )
         ).mappings()
         return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
+
+    def list_profiles_for_search(
+        self,
+        tenant_id: TenantId,
+        *,
+        visible_stores: tuple[StoreId, ...],
+        scope_store_id: StoreId | None,
+        birth_date: date | None,
+        sex: PatientSex | None,
+    ) -> dict[CarePatientId, ClinicalProfile]:
+        """テナント・補助条件・閲覧可能店舗範囲で検索候補プロファイルを SQL 抽出する。"""
+        profiles = care_patient_profiles_table
+        events = care_events_table
+        conditions = [profiles.c.tenant_id == tenant_id.value]
+        if birth_date is not None:
+            conditions.append(profiles.c.birth_date == birth_date.isoformat())
+        if sex is not None:
+            conditions.append(profiles.c.sex == sex.value)
+        if scope_store_id is not None:
+            conditions.append(
+                exists(
+                    select(1).where(
+                        events.c.tenant_id == profiles.c.tenant_id,
+                        events.c.patient_id == profiles.c.patient_id,
+                        events.c.store_id == scope_store_id.value,
+                    )
+                )
+            )
+        else:
+            no_events = ~exists(
+                select(1).where(
+                    events.c.tenant_id == profiles.c.tenant_id,
+                    events.c.patient_id == profiles.c.patient_id,
+                )
+            )
+            if visible_stores:
+                in_visible = exists(
+                    select(1).where(
+                        events.c.tenant_id == profiles.c.tenant_id,
+                        events.c.patient_id == profiles.c.patient_id,
+                        events.c.store_id.in_([store.value for store in visible_stores]),
+                    )
+                )
+                conditions.append(or_(in_visible, no_events))
+            else:
+                conditions.append(no_events)
+        rows = self._connection.execute(select(profiles).where(*conditions)).mappings()
+        return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
+
+    def list_latest_actual_events_for_patients(
+        self,
+        tenant_id: TenantId,
+        patient_ids: Sequence[CarePatientId],
+        visible_stores: tuple[StoreId, ...],
+        now: AwareDatetime,
+    ) -> dict[CarePatientId, tuple[StoreId, AwareDatetime]]:
+        """各患者の現在以前・閲覧可能店舗内の最新実績イベント（店舗ID・発生日時）を返す。"""
+        if not patient_ids or not visible_stores:
+            return {}
+        table = care_events_table
+        rows = self._connection.execute(
+            select(
+                table.c.patient_id,
+                table.c.store_id,
+                table.c.occurred_at,
+                table.c.reference_at_utc,
+                table.c.created_at_utc,
+                table.c.id,
+            )
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+                table.c.store_id.in_([store.value for store in visible_stores]),
+                table.c.is_scheduled_only.is_(False),
+                table.c.reference_at_utc <= _canonical_utc(now.value),
+            )
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+        ).mappings()
+        latest: dict[CarePatientId, tuple[StoreId, AwareDatetime]] = {}
+        for row in rows:
+            pid = CarePatientId(str(row["patient_id"]))
+            if pid in latest:
+                continue
+            latest[pid] = (
+                StoreId(str(row["store_id"])),
+                AwareDatetime(datetime.fromisoformat(str(row["occurred_at"]))),
+            )
+        return latest
 
     def list_daily_events_page(
         self,

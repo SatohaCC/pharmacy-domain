@@ -5715,6 +5715,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/search": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PatientSearchRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PatientSearchResultView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/periodic-reports/inspections": {
     get: {
       parameters: {
@@ -14500,6 +14546,23 @@ export interface components {
       full_name_kana: string;
       last_visit_date: string | null;
       sex: components["schemas"]["PatientSexLiteral"];
+    };
+    PatientSearchItemView: {
+      latest_event_at?: string | null;
+      latest_store_name?: string;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+    };
+    PatientSearchRequest: {
+      birth_date?: string | null;
+      query: string;
+      scope_store_id?: string | null;
+      sex?: components["schemas"]["PatientSexLiteral"] | null;
+    };
+    PatientSearchResultView: {
+      has_more: boolean;
+      items: Array<components["schemas"]["PatientSearchItemView"]>;
+      total_count: number;
     };
     PatientSexLiteral: "male" | "female" | "unknown";
     PeriodicReportListResponse: {

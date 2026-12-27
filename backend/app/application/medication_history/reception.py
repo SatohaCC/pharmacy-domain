@@ -8,7 +8,7 @@ from typing import Protocol
 @dataclass(frozen=True)
 class ImportedReception:
     receipt_id: str
-    patient_id: str
+    patient_id: str | None
     received_at: datetime
 
 
