@@ -1,13 +1,16 @@
 """薬歴と設定の法人向け API。"""
 
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.medication_history.contracts import (
+    DailyCareEventsView,
+    DailyProgressFilter,
     DraftInput,
     EventLinkInput,
     EventLinkView,
@@ -63,7 +66,8 @@ class EventRequest(BaseModel):
 
     patient_id: str = Field(min_length=1, max_length=128)
     event_type_id: str = Field(min_length=1, max_length=128)
-    occurred_at: AwareDatetime
+    occurred_at: AwareDatetime | None = None
+    scheduled_at: AwareDatetime | None = None
 
 
 class ReceptionImportRequest(PatientHistoryRequest):
@@ -76,6 +80,7 @@ class DraftRequest(BaseModel):
     version: int = Field(ge=1, strict=True)
     entries: dict[str, str] = Field(max_length=80, repr=False)
     on_behalf_of_user_id: str | None = Field(default=None, min_length=1, max_length=128)
+    occurred_at: AwareDatetime | None = None
 
 
 class ConfirmRequest(BaseModel):
@@ -164,6 +169,28 @@ router = APIRouter(
 )
 
 
+@router.get("/stores/{store_id}/daily-events")
+def list_daily_events(
+    store_id: _StoreId,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    target_date: date | None = None,
+    progress: DailyProgressFilter = "all",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+) -> DailyCareEventsView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.list_daily_events(
+        *_identity(actor),
+        store_id,
+        target_date=target_date,
+        progress=progress,
+        page=page,
+        page_size=page_size,
+    )
+
+
 @router.post("/stores/{store_id}/patient-history", dependencies=_CSRF)
 def read_patient(
     store_id: _StoreId,
@@ -183,7 +210,12 @@ def create_event(
     return service.create_event(
         *_identity(actor),
         store_id,
-        NewEventInput(body.patient_id, body.event_type_id, body.occurred_at),
+        NewEventInput(
+            body.patient_id,
+            body.event_type_id,
+            body.occurred_at,
+            body.scheduled_at,
+        ),
     )
 
 
@@ -202,7 +234,12 @@ def record_draft(
         *_identity(actor),
         store_id,
         event_id,
-        DraftInput(body.version, body.entries, on_behalf_of_user_id=body.on_behalf_of_user_id),
+        DraftInput(
+            body.version,
+            body.entries,
+            on_behalf_of_user_id=body.on_behalf_of_user_id,
+            occurred_at=body.occurred_at,
+        ),
     )
 
 

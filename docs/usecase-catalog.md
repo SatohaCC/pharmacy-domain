@@ -287,6 +287,10 @@
 
 - [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（241 行）
 
+## [view-todays-patients](pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md)
+
+- [本日の患者一覧が初期表示され1行1イベントと内部患者ID非露出で業務開始できる](../frontend/e2e/medication-history.spec.ts)（533 行）
+
 ## E2E 未対応のユースケース
 
 - [configure-dispensing-equipment](pharmacy/01-organization/use-cases/02-store/configure-dispensing-equipment.md)
@@ -302,4 +306,3 @@
 - [search-medication-history-by-drug](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md)
 - [search-medication-history-by-text](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md)
 - [update-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md)
-- [view-todays-patients](pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md)

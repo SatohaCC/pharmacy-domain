@@ -267,7 +267,17 @@ export function seedIsolatedTenantAdmins<const T extends readonly string[]>(
  * 並列テストや再試行でも他テストと競合しない独立した法人と法人管理者アカウントを作成する。
  */
 /** 薬歴イベント作成APIの前提となる患者プロフィールをテスト用法人へ登録する。 */
-export function seedCarePatientProfile(tenantId: string, patientId: string): void {
+export function seedCarePatientProfile(
+  tenantId: string,
+  patientId: string,
+  options?: {
+    fullName?: string;
+    fullNameKana?: string;
+    birthDate?: string | null;
+    sex?: "male" | "female" | "unknown";
+    hasOngoingPrecaution?: boolean;
+  },
+): void {
   execFileSync(
     pythonPath,
     [
@@ -281,11 +291,21 @@ export function seedCarePatientProfile(tenantId: string, patientId: string): voi
         "engine = create_app_engine(load_settings().effective_database_target)",
         "try:",
         "    with engine.begin() as conn:",
-        "        conn.execute(care_patient_profiles_table.insert().values(tenant_id=spec['tenantId'], patient_id=spec['patientId'], allergies=['E2E検証用'], adverse_reactions=[]))",
+        "        conn.execute(care_patient_profiles_table.insert().values(",
+        "            tenant_id=spec['tenantId'],",
+        "            patient_id=spec['patientId'],",
+        "            allergies=['E2E検証用'],",
+        "            adverse_reactions=[],",
+        "            full_name=spec.get('fullName', ''),",
+        "            full_name_kana=spec.get('fullNameKana', ''),",
+        "            birth_date=spec.get('birthDate', None),",
+        "            sex=spec.get('sex', 'unknown'),",
+        "            has_ongoing_precaution=bool(spec.get('hasOngoingPrecaution', False)),",
+        "        ))",
         "finally:",
         "    engine.dispose()",
       ].join("\n"),
-      JSON.stringify({ tenantId, patientId }),
+      JSON.stringify({ tenantId, patientId, ...options }),
     ],
     {
       cwd: backendDir,

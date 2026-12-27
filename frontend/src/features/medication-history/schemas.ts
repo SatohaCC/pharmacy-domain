@@ -10,6 +10,30 @@ const resolvedSettingsSchema = z.object({
   nsips_change_policy: z.enum(["reopen", "keep_completed"]),
 });
 
+export const patientSexSchema = z.enum(["male", "female", "unknown"]);
+export type PatientSex = z.infer<typeof patientSexSchema>;
+
+export const dailyProgressStatusSchema = z.enum([
+  "unstarted",
+  "draft",
+  "confirmed",
+  "reopen_pending",
+]);
+export type DailyProgressStatus = z.infer<typeof dailyProgressStatusSchema>;
+export type DailyProgressFilter = "all" | DailyProgressStatus;
+
+export const patientIdentitySchema = defineOpenApiSchema<"PatientIdentityView">()(
+  z.object({
+    full_name: z.string(),
+    full_name_kana: z.string(),
+    birth_date: z.string().nullable(),
+    age: z.number().int().nullable(),
+    sex: patientSexSchema,
+    last_visit_date: z.string().nullable(),
+  }),
+);
+export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
+
 export const careEventSchema = defineOpenApiSchema<"EventView">()(
   z.object({
     id: z.string().min(1),
@@ -27,6 +51,10 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     nsips_receipt_version: z.number().int().nullable().optional(),
     reopen_pending: z.boolean().optional(),
     nsips_change_visible: z.boolean().optional(),
+    store_name: z.string().optional(),
+    scheduled_at: z.string().nullable().optional(),
+    progress_status: dailyProgressStatusSchema.optional(),
+    is_future_scheduled: z.boolean().optional(),
   }),
 );
 export type CareEvent = z.infer<typeof careEventSchema>;
@@ -36,9 +64,42 @@ export const patientHistorySchema = defineOpenApiSchema<"PatientHistoryView">()(
     allergies: z.array(z.string()),
     adverse_reactions: z.array(z.string()),
     events: z.array(careEventSchema),
+    patient: patientIdentitySchema.nullable().optional(),
   }),
 );
 export type PatientHistory = z.infer<typeof patientHistorySchema>;
+
+export const dailyCareEventItemSchema = defineOpenApiSchema<"DailyCareEventItemView">()(
+  z.object({
+    event_id: z.string().min(1),
+    patient_id: z.string().min(1),
+    store_id: z.string().min(1),
+    store_name: z.string(),
+    event_type_id: z.string().min(1),
+    event_type_name: z.string(),
+    reference_at: z.string(),
+    reference_time_kind: z.enum(["occurred", "scheduled"]),
+    created_at: z.string(),
+    progress_status: dailyProgressStatusSchema,
+    is_future_scheduled: z.boolean(),
+    has_previous_precaution: z.boolean(),
+    patient: patientIdentitySchema,
+  }),
+);
+export type DailyCareEventItem = z.infer<typeof dailyCareEventItemSchema>;
+
+export const dailyCareEventsSchema = defineOpenApiSchema<"DailyCareEventsView">()(
+  z.object({
+    target_date: z.string(),
+    is_future_date: z.boolean(),
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().positive(),
+    has_next: z.boolean(),
+    items: z.array(dailyCareEventItemSchema),
+  }),
+);
+export type DailyCareEvents = z.infer<typeof dailyCareEventsSchema>;
 
 export const eventVersionSchema = defineOpenApiSchema<"EventVersion">()(
   z.object({

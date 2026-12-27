@@ -21,12 +21,14 @@ sources:
 | 薬歴イベントID | `CareEventId` | Identifier | `medication_history/model.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
 | NSIPS変更方針 | `NsipsChangePolicy` | VO | `medication_history/model.py` | 完了後の NSIPS 変更時に未完了へ戻すか完了を維持するかの方針。 | — |
 | 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
+| 患者性別区分 | `PatientSex` | VO | `medication_history/model.py` | 患者の性別区分（male・female・unknown）。レセ電 RE レコード区分コード（1・2・なし）と対応する。 | 既存互換のため既定値は unknown |
+| 日別一覧記載進捗 | `DailyProgressStatus` | VO | `medication_history/model.py` | 本日の患者一覧における各イベントの記載進捗区分（未記載・下書き中・確定済・差分確認待ち）。 | イベント単位の進捗状態を表す |
 | 記載チェック項目 | `CheckItem` | Primitive | `medication_history/model.py` | イベント種別ごとの記載チェック項目名。 | — |
 | イベント種別名 | `EventTypeName` | Primitive | `medication_history/model.py` | 法人独自イベント種別の表示名。 | — |
 | 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |
 | 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
 | 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
-| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書き。アレルギーと副作用反応を保持する。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来はフリーテキスト枠のみへ移行するが、モデル更新までは現行の2項目（アレルギー・副作用反応）が正本 |
+| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（氏名漢字・カナ・生年月日・性別・継続的留意点有無・更新日時・アレルギー・副作用反応）。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来は頭書きをフリーテキスト枠のみへ移行予定 |
 | 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
 | 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |
 | 追記・訂正ID | `MedicationRevisionId` | Identifier | `medication_history/identifiers.py` | 確定済み薬歴への追記・訂正履歴を一意に識別する ID。 | — |

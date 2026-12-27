@@ -377,6 +377,18 @@ function RefreshHistory() {
   );
 }
 
+function emptyDailyEventsResponse() {
+  return Response.json({
+    target_date: "2026-12-27",
+    is_future_date: false,
+    total_count: 0,
+    page: 1,
+    page_size: 50,
+    has_next: false,
+    items: [],
+  });
+}
+
 describe("MedicationHistoryContainer", () => {
   afterEach(() => {
     cleanup();
@@ -429,7 +441,7 @@ describe("MedicationHistoryContainer", () => {
       if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
       if (url.endsWith("/api/tenant/stores"))
         return medicationStoreLanding({ accessMode: "read_only" });
-      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
       }
@@ -482,6 +494,7 @@ describe("MedicationHistoryContainer", () => {
           ],
         });
       }
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         return Response.json({ events: [baseEvent()], allergies: [], adverse_reactions: [] });
       }
@@ -540,6 +553,7 @@ describe("MedicationHistoryContainer", () => {
             },
           ],
         });
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         return Response.json({
           events: [baseEvent({ store_id: "store-other", id: "outside-event" })],
@@ -591,6 +605,7 @@ describe("MedicationHistoryContainer", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         readCount += 1;
         if (readCount >= 2) {
@@ -639,6 +654,7 @@ describe("MedicationHistoryContainer", () => {
             },
           ],
         });
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         const storeId = url.includes("/store-b/") ? "store-b" : "store-a";
         return Response.json({
@@ -697,6 +713,7 @@ describe("MedicationHistoryContainer", () => {
         return Response.json(tenantAuthUser);
       }
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],
@@ -759,6 +776,7 @@ describe("MedicationHistoryContainer", () => {
         return Response.json(tenantAuthUser);
       }
       if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patient-history")) {
         return Response.json({
           allergies: [],

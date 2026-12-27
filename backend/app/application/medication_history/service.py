@@ -1,8 +1,8 @@
 """店舗を起点とする薬歴の取得・変更と設定管理。"""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
 
 from app.application.foundation.error_mappers import from_domain_error
@@ -14,6 +14,9 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.medication_history.contracts import (
+    DailyCareEventItemView,
+    DailyCareEventsView,
+    DailyProgressFilter,
     DraftInput,
     EventLinkInput,
     EventLinkView,
@@ -27,8 +30,10 @@ from app.application.medication_history.contracts import (
     NsipsRecompleteInput,
     NsipsStateView,
     PatientHistoryView,
+    PatientIdentityView,
     PersonalOrder,
     PersonalSettingsView,
+    ReferenceTimeKind,
     ResolvedSettingsView,
     RevisionInput,
     RevisionView,
@@ -40,6 +45,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryUnitOfWork,
 )
 from app.application.medication_history.reception import ReceptionParser
+from app.application.store.contracts import format_pharmacy_name
 from app.application.tenant_access.service import (
     _ActorContext,
     _require_corp_admin,
@@ -62,11 +68,14 @@ from app.domain.medication_history.model import (
     CarePatientId,
     CareSettings,
     CheckItem,
+    ClinicalProfile,
     CustomEventType,
+    DailyProgressStatus,
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
     NsipsChangePolicy,
+    PatientSex,
 )
 from app.domain.medication_history.revisions import (
     CareEventLink,
@@ -141,7 +150,60 @@ def _require_insurance_pharmacist(
         raise _deny()
 
 
-def _event_view(event: CareEvent) -> EventView:
+_PRECAUTION_KEYS = frozenset({"継続的留意点", "前回継続的留意点"})
+
+
+def _last_visit_date(events: Sequence[CareEvent], now: AwareDatetime) -> date | None:
+    visit_dates = [
+        ev.occurred_at.value.astimezone(JAPAN_TIME).date()
+        for ev in events
+        if not ev.is_unexecuted_schedule and ev.occurred_at.value <= now.value
+    ]
+    return max(visit_dates) if visit_dates else None
+
+
+def _patient_identity_view(
+    profile: ClinicalProfile, today_jst: date, last_visit: date | None
+) -> PatientIdentityView:
+    sex_value: PatientSex = profile.sex
+    return PatientIdentityView(
+        full_name=profile.full_name,
+        full_name_kana=profile.full_name_kana,
+        birth_date=profile.birth_date,
+        age=profile.age_on(today_jst),
+        sex=sex_value.value,
+        last_visit_date=last_visit,
+    )
+
+
+def _has_previous_precaution(
+    event: CareEvent,
+    profile: ClinicalProfile,
+    patient_events: Sequence[CareEvent],
+) -> bool:
+    """患者安全のため、確定済みだけでなく閲覧可能店舗の未確定下書きの継続的留意点も注意喚起対象にする。"""
+    if profile.has_ongoing_precaution:
+        return True
+    target_ref = event.reference_at.value.astimezone(UTC)
+    for past in patient_events:
+        if past.id == event.id or past.is_unexecuted_schedule or past.draft is None:
+            continue
+        if past.occurred_at.value.astimezone(UTC) > target_ref:
+            continue
+        if any(
+            item.value in _PRECAUTION_KEYS and text.strip()
+            for item, text in past.draft.entries.items()
+        ):
+            return True
+    return False
+
+
+def _event_view(
+    event: CareEvent,
+    *,
+    store_names: Mapping[str, str],
+    now: AwareDatetime,
+) -> EventView:
     draft = event.draft
     settings = event.settings
     return EventView(
@@ -169,6 +231,10 @@ def _event_view(event: CareEvent) -> EventView:
         nsips_receipt_version=event.nsips_receipt_version,
         reopen_pending=event.reopen_pending,
         nsips_change_visible=event.nsips_change_visible,
+        store_name=store_names.get(event.store_id.value, ""),
+        scheduled_at=event.scheduled_at.value if event.scheduled_at is not None else None,
+        progress_status=event.progress_status.value,
+        is_future_scheduled=event.is_future_scheduled(now),
     )
 
 
@@ -340,6 +406,133 @@ class MedicationHistoryService:
         except DomainError as exc:
             raise from_domain_error(exc) from exc
 
+    def list_daily_events(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        *,
+        target_date: date | None = None,
+        progress: DailyProgressFilter = "all",
+        page: int = 1,
+        page_size: int = 50,
+    ) -> DailyCareEventsView:
+        """選択店舗の対象日（既定 JST 当日）のイベント一覧を 1 行 1 イベントで返す。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            if page < 1 or not (1 <= page_size <= 50):
+                raise ApplicationValidationError(
+                    "page は 1 以上、page_size は 1〜50 の範囲で指定してください。"
+                )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            resolved_date = target_date or today_jst
+            is_future_date = resolved_date > today_jst
+            start_utc = AwareDatetime(
+                datetime(
+                    resolved_date.year, resolved_date.month, resolved_date.day, tzinfo=JAPAN_TIME
+                ).astimezone(UTC)
+            )
+            end_utc = AwareDatetime(start_utc.value + timedelta(days=1))
+            progress_status = None if progress == "all" else DailyProgressStatus(progress)
+            repo = uow.medication_history
+            page_events, total_count = repo.list_daily_events_page(
+                ctx.tenant_id,
+                store,
+                start_utc=start_utc,
+                end_utc=end_utc,
+                scheduled_only=is_future_date,
+                progress=progress_status,
+                page=page,
+                page_size=page_size,
+            )
+            has_next = ((page - 1) * page_size + len(page_events)) < total_count
+
+            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+            store_names = {
+                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
+                for row in tenant_stores
+            }
+            visible_stores = tuple(
+                row.store_id
+                for row in tenant_stores
+                if _store_access_mode(row) != StoreAccessMode.DENIED
+            )
+            patient_ids = tuple({event.patient_id for event in page_events})
+            profiles = repo.get_profiles(ctx.tenant_id, patient_ids)
+            patient_history_events = repo.list_events_for_patients(
+                ctx.tenant_id, patient_ids, visible_stores
+            )
+            events_by_patient: dict[CarePatientId, list[CareEvent]] = {}
+            for hist_event in patient_history_events:
+                events_by_patient.setdefault(hist_event.patient_id, []).append(hist_event)
+
+            default_profile = ClinicalProfile(allergies=(), adverse_reactions=())
+            items: list[DailyCareEventItemView] = []
+            for event in page_events:
+                profile = profiles.get(event.patient_id, default_profile)
+                history_for_patient = events_by_patient.get(event.patient_id, [])
+                ref_kind: ReferenceTimeKind = (
+                    "scheduled" if event.is_unexecuted_schedule else "occurred"
+                )
+                items.append(
+                    DailyCareEventItemView(
+                        event_id=event.id.value,
+                        patient_id=event.patient_id.value,
+                        store_id=event.store_id.value,
+                        store_name=store_names.get(event.store_id.value, ""),
+                        event_type_id=event.event_type_id,
+                        event_type_name=event.event_type_name,
+                        reference_at=event.reference_at.value,
+                        reference_time_kind=ref_kind,
+                        created_at=event.created_at.value,
+                        progress_status=event.progress_status.value,
+                        is_future_scheduled=event.is_future_scheduled(now),
+                        has_previous_precaution=_has_previous_precaution(
+                            event, profile, history_for_patient
+                        ),
+                        patient=_patient_identity_view(
+                            profile, today_jst, _last_visit_date(history_for_patient, now)
+                        ),
+                    )
+                )
+
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.READ,
+                    resource_type="daily_care_events",
+                    resource_id=f"{store.value}:{resolved_date.isoformat()}",
+                    store_id=store,
+                    patient_id=None,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={
+                        "target_date": resolved_date.isoformat(),
+                        "progress": progress,
+                        "page": page,
+                        "page_size": page_size,
+                        "returned_count": len(items),
+                        "total_count": total_count,
+                    },
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
+            uow.commit()
+            return DailyCareEventsView(
+                target_date=resolved_date,
+                is_future_date=is_future_date,
+                total_count=total_count,
+                page=page,
+                page_size=page_size,
+                has_next=has_next,
+                items=tuple(items),
+            )
+
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView:
@@ -351,9 +544,14 @@ class MedicationHistoryService:
             profile = repo.get_profile(ctx.tenant_id, patient)
             if profile is None:
                 raise ApplicationNotFoundError("対象の患者が見つかりません。")
+            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+            store_names = {
+                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
+                for row in tenant_stores
+            }
             visible_stores = tuple(
                 row.store_id
-                for row in uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+                for row in tenant_stores
                 if _store_access_mode(row) != StoreAccessMode.DENIED
             )
             newest_first = (
@@ -364,6 +562,8 @@ class MedicationHistoryService:
                 key=lambda item: (item.occurred_at, item.id.value),
                 reverse=newest_first,
             )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            identity = _patient_identity_view(profile, today_jst, _last_visit_date(events, now))
             uow.tenant_access.add_comprehensive_audit_log(
                 AuditLog(
                     id=AuditLogId(self._ids.new_id()),
@@ -384,7 +584,10 @@ class MedicationHistoryService:
             )
             uow.commit()
             return PatientHistoryView(
-                profile.allergies, profile.adverse_reactions, tuple(map(_event_view, events))
+                profile.allergies,
+                profile.adverse_reactions,
+                tuple(_event_view(event, store_names=store_names, now=now) for event in events),
+                patient=identity,
             )
 
     def create_event(
@@ -477,6 +680,25 @@ class MedicationHistoryService:
     ) -> CareEvent:
         repo = uow.medication_history
         type_id, type_name = _resolve_event_type(uow, ctx, data.event_type_id)
+        if data.occurred_at is None and data.scheduled_at is None:
+            raise ApplicationValidationError("発生日時または予定日時のいずれかを指定してください。")
+        if data.scheduled_at is not None and type_id != "follow_up":
+            raise ApplicationValidationError("予定日時はフォローアップイベントでのみ指定できます。")
+        scheduled: AwareDatetime | None
+        if data.occurred_at is None and data.scheduled_at is not None:
+            scheduled = AwareDatetime(data.scheduled_at)
+            occurred = scheduled
+            is_scheduled_only = True
+        else:
+            assert data.occurred_at is not None
+            occurred = AwareDatetime(data.occurred_at)
+            if occurred.value > now.value:
+                raise ApplicationValidationError(
+                    "未来日時の実績イベントは作成できません。",
+                    code="FUTURE_DATETIME_NOT_ALLOWED",
+                )
+            scheduled = AwareDatetime(data.scheduled_at) if data.scheduled_at is not None else None
+            is_scheduled_only = False
         settings = repo.get_settings(ctx.tenant_id, None).resolve(
             repo.get_settings(ctx.tenant_id, store), type_id
         )
@@ -487,10 +709,12 @@ class MedicationHistoryService:
             store,
             type_id,
             type_name,
-            AwareDatetime(data.occurred_at),
+            occurred,
             now,
             ctx.user.id,
             settings,
+            scheduled_at=scheduled,
+            is_scheduled_only=is_scheduled_only,
         )
         repo.add_event(event, source_receipt_id=source_receipt_id)
         _audit(
@@ -542,6 +766,10 @@ class MedicationHistoryService:
                     on_behalf_of_user_id=on_behalf_of_uid,
                 ),
                 data.version,
+                now=now,
+                occurred_at=(
+                    AwareDatetime(data.occurred_at) if data.occurred_at is not None else None
+                ),
             )
             uow.medication_history.update_event(event)
             uow.tenant_access.add_comprehensive_audit_log(

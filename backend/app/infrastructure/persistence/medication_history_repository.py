@@ -1,9 +1,10 @@
 """薬歴と設定の SQLAlchemy 永続化。"""
 
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from types import MappingProxyType
 
-from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy import Connection, RowMapping, func, insert, select, update
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
@@ -20,10 +21,12 @@ from app.domain.medication_history.model import (
     CheckItem,
     ClinicalProfile,
     CustomEventType,
+    DailyProgressStatus,
     EventTypeName,
     HistoryOrder,
     MedicationDraft,
     NsipsChangePolicy,
+    PatientSex,
     ResolvedCareSettings,
 )
 from app.domain.medication_history.revisions import (
@@ -47,6 +50,30 @@ from app.infrastructure.persistence.database import (
     medication_revision_records_table,
     nsips_difference_confirmations_table,
 )
+
+
+def _canonical_utc(dt: datetime) -> str:
+    """ISO 8601 の比較・索引検索に用いる固定幅 UTC 文字列へ変換する。"""
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _profile(row: RowMapping) -> ClinicalProfile:
+    birth_raw = row["birth_date"]
+    updated_raw = row["updated_at"]
+    return ClinicalProfile(
+        allergies=tuple(row["allergies"]),
+        adverse_reactions=tuple(row["adverse_reactions"]),
+        full_name=str(row["full_name"] or ""),
+        full_name_kana=str(row["full_name_kana"] or ""),
+        birth_date=date.fromisoformat(str(birth_raw)) if birth_raw is not None else None,
+        sex=PatientSex(str(row["sex"])),
+        has_ongoing_precaution=bool(row["has_ongoing_precaution"]),
+        updated_at=(
+            AwareDatetime(datetime.fromisoformat(str(updated_raw)))
+            if updated_raw is not None
+            else None
+        ),
+    )
 
 
 def _event(row: RowMapping) -> CareEvent:
@@ -83,6 +110,10 @@ def _event(row: RowMapping) -> CareEvent:
         nsips_receipt_version=row.nsips_receipt_version,
         reopen_pending=bool(row.reopen_pending),
         nsips_change_visible=bool(row.nsips_change_visible),
+        scheduled_at=AwareDatetime(datetime.fromisoformat(row.scheduled_at))
+        if row.scheduled_at is not None
+        else None,
+        is_scheduled_only=bool(row.is_scheduled_only),
     )
 
 
@@ -130,18 +161,110 @@ class SqlAlchemyMedicationHistoryRepository:
 
     def get_profile(self, tenant_id: TenantId, patient_id: CarePatientId) -> ClinicalProfile | None:
         table = care_patient_profiles_table
-        row = self._connection.execute(
-            select(table.c.allergies, table.c.adverse_reactions).where(
-                table.c.tenant_id == tenant_id.value, table.c.patient_id == patient_id.value
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value, table.c.patient_id == patient_id.value
+                )
             )
-        ).one_or_none()
-        if row is None:
-            return None
-        return ClinicalProfile(tuple(row.allergies), tuple(row.adverse_reactions))
+            .mappings()
+            .one_or_none()
+        )
+        return _profile(row) if row is not None else None
+
+    def get_profiles(
+        self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
+    ) -> dict[CarePatientId, ClinicalProfile]:
+        if not patient_ids:
+            return {}
+        table = care_patient_profiles_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+            )
+        ).mappings()
+        return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
+
+    def list_daily_events_page(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        *,
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+        scheduled_only: bool,
+        progress: DailyProgressStatus | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[CareEvent, ...], int]:
+        """対象日の半開区間・進捗・ページ範囲を SQL 側で絞ってイベントと総件数を返す。"""
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.store_id == store_id.value,
+            table.c.reference_at_utc >= _canonical_utc(start_utc.value),
+            table.c.reference_at_utc < _canonical_utc(end_utc.value),
+        ]
+        if scheduled_only:
+            conditions.append(table.c.is_scheduled_only.is_(True))
+        if progress == DailyProgressStatus.UNSTARTED:
+            conditions.append(table.c.confirmed_at.is_(None))
+            conditions.append(table.c.draft_entries.is_(None))
+        elif progress == DailyProgressStatus.DRAFT:
+            conditions.append(table.c.confirmed_at.is_(None))
+            conditions.append(table.c.draft_entries.is_not(None))
+        elif progress == DailyProgressStatus.CONFIRMED:
+            conditions.append(table.c.confirmed_at.is_not(None))
+            conditions.append(table.c.reopen_pending.is_(False))
+        elif progress == DailyProgressStatus.REOPEN_PENDING:
+            conditions.append(table.c.confirmed_at.is_not(None))
+            conditions.append(table.c.reopen_pending.is_(True))
+
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(table).where(*conditions)
+            ).scalar_one()
+        )
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
+        rows = self._connection.execute(
+            select(table)
+            .where(*conditions)
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+            .limit(page_size)
+            .offset(offset)
+        ).mappings()
+        return tuple(_event(row) for row in rows), total_count
+
+    def list_events_for_patients(
+        self,
+        tenant_id: TenantId,
+        patient_ids: Sequence[CarePatientId],
+        visible_stores: tuple[StoreId, ...],
+    ) -> tuple[CareEvent, ...]:
+        if not patient_ids or not visible_stores:
+            return ()
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+                table.c.store_id.in_([store.value for store in visible_stores]),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
 
     def list_events(
         self, tenant_id: TenantId, patient_id: CarePatientId, visible_stores: tuple[StoreId, ...]
     ) -> tuple[CareEvent, ...]:
+        if not visible_stores:
+            return ()
         table = care_events_table
         rows = self._connection.execute(
             select(table).where(
@@ -204,6 +327,12 @@ class SqlAlchemyMedicationHistoryRepository:
                 checklist=[item.value for item in event.settings.checklist],
                 nsips_change_policy=event.settings.nsips_change_policy.value,
                 version=event.version,
+                scheduled_at=event.scheduled_at.value.isoformat()
+                if event.scheduled_at is not None
+                else None,
+                is_scheduled_only=event.is_scheduled_only,
+                reference_at_utc=_canonical_utc(event.reference_at.value),
+                created_at_utc=_canonical_utc(event.created_at.value),
             )
         )
 
@@ -221,6 +350,9 @@ class SqlAlchemyMedicationHistoryRepository:
             )
             .values(
                 version=event.version,
+                occurred_at=event.occurred_at.value.isoformat(),
+                is_scheduled_only=event.is_scheduled_only,
+                reference_at_utc=_canonical_utc(event.reference_at.value),
                 draft_entries={item.value: value for item, value in draft.entries.items()}
                 if draft
                 else None,

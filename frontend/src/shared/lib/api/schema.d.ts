@@ -5078,6 +5078,53 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/daily-events": {
+    get: {
+      parameters: {
+        query: {
+          page?: number;
+          page_size?: number;
+          progress?: "all" | "unstarted" | "draft" | "confirmed" | "reopen_pending";
+          target_date?: string | null;
+        };
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DailyCareEventsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/event-links": {
     post: {
       parameters: {
@@ -13941,6 +13988,31 @@ export interface components {
       roles?: Array<"vendor_admin" | "vendor_member">;
       valid_until?: string | null;
     };
+    DailyCareEventItemView: {
+      created_at: string;
+      event_id: string;
+      event_type_id: string;
+      event_type_name: string;
+      has_previous_precaution: boolean;
+      is_future_scheduled: boolean;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+      progress_status: components["schemas"]["DailyProgressLiteral"];
+      reference_at: string;
+      reference_time_kind: components["schemas"]["ReferenceTimeKind"];
+      store_id: string;
+      store_name: string;
+    };
+    DailyCareEventsView: {
+      has_next: boolean;
+      is_future_date: boolean;
+      items: Array<components["schemas"]["DailyCareEventItemView"]>;
+      page: number;
+      page_size: number;
+      target_date: string;
+      total_count: number;
+    };
+    DailyProgressLiteral: "unstarted" | "draft" | "confirmed" | "reopen_pending";
     DayExceptionKindValue: "special_opening" | "temporary_closure" | "holiday";
     DelegatedSupportAuthorizationView: {
       allowed: boolean;
@@ -14034,6 +14106,7 @@ export interface components {
       entries: {
         [key: string]: string;
       };
+      occurred_at?: string | null;
       on_behalf_of_user_id?: string | null;
       version: number;
     };
@@ -14077,8 +14150,9 @@ export interface components {
     };
     EventRequest: {
       event_type_id: string;
-      occurred_at: string;
+      occurred_at?: string | null;
       patient_id: string;
+      scheduled_at?: string | null;
     };
     EventTypeRequest: {
       name: string;
@@ -14104,12 +14178,16 @@ export interface components {
       event_type_id: string;
       event_type_name: string;
       id: string;
+      is_future_scheduled?: boolean;
       nsips_change_visible?: boolean;
       nsips_receipt_version?: number | null;
       occurred_at: string;
+      progress_status?: components["schemas"]["DailyProgressLiteral"];
       reopen_pending?: boolean;
+      scheduled_at?: string | null;
       settings: components["schemas"]["ResolvedSettingsView"];
       store_id: string;
+      store_name?: string;
       version: number;
     };
     ExternalSummaryResponse: {
@@ -14413,7 +14491,17 @@ export interface components {
       adverse_reactions: Array<string>;
       allergies: Array<string>;
       events: Array<components["schemas"]["EventView"]>;
+      patient?: components["schemas"]["PatientIdentityView"] | null;
     };
+    PatientIdentityView: {
+      age: number | null;
+      birth_date: string | null;
+      full_name: string;
+      full_name_kana: string;
+      last_visit_date: string | null;
+      sex: components["schemas"]["PatientSexLiteral"];
+    };
+    PatientSexLiteral: "male" | "female" | "unknown";
     PeriodicReportListResponse: {
       items: Array<components["schemas"]["PeriodicReportResponse"]>;
       total: number;
@@ -14614,6 +14702,7 @@ export interface components {
       data: components["schemas"]["StoreLocationCreateRequest"];
       kind: "location_record";
     };
+    ReferenceTimeKind: "occurred" | "scheduled";
     RegisterExternalSummaryRequest: {
       source_note: string;
       store_id: string;
