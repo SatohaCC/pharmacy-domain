@@ -1631,6 +1631,13 @@ care_patient_profiles_table = Table(
     Column("patient_id", Text, primary_key=True),
     Column("allergies", sa.JSON, nullable=False),
     Column("adverse_reactions", sa.JSON, nullable=False),
+    Column("full_name", Text, nullable=False, server_default=""),
+    Column("full_name_kana", Text, nullable=False, server_default=""),
+    Column("birth_date", Text, nullable=True),
+    Column("sex", Text, nullable=False, server_default="unknown"),
+    Column("has_ongoing_precaution", Boolean, nullable=False, server_default=sa.false()),
+    Column("updated_at", Text, nullable=True),
+    CheckConstraint("sex IN ('male', 'female', 'unknown')", name="ck_care_patient_profiles_sex"),
 )
 
 care_settings_revisions_table = Table(
@@ -1691,6 +1698,7 @@ care_events_table = Table(
     Column("confirmed_at", Text),
     Column("nsips_receipt_version", Integer, nullable=True),
     Column("source_receipt_id", Text),
+    Column("scheduled_at", Text, nullable=True),
     Column(
         "reopen_pending",
         Boolean,
@@ -1714,6 +1722,8 @@ care_events_table = Table(
     CheckConstraint("(confirmed_at IS NULL) = (confirmed_by IS NULL)"),
     CheckConstraint("confirmed_at IS NULL OR draft_entries IS NOT NULL"),
     Index("idx_care_events_patient", "tenant_id", "patient_id", "store_id"),
+    Index("idx_care_events_store_occurred", "tenant_id", "store_id", "occurred_at"),
+    Index("idx_care_events_store_scheduled", "tenant_id", "store_id", "scheduled_at"),
     Index(
         "uq_care_events_source_receipt", "tenant_id", "store_id", "source_receipt_id", unique=True
     ),

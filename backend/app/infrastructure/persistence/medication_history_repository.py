@@ -1,6 +1,7 @@
 """薬歴と設定の SQLAlchemy 永続化。"""
 
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import date, datetime
 from types import MappingProxyType
 
 from sqlalchemy import Connection, RowMapping, insert, select, update
@@ -24,6 +25,7 @@ from app.domain.medication_history.model import (
     HistoryOrder,
     MedicationDraft,
     NsipsChangePolicy,
+    PatientSex,
     ResolvedCareSettings,
 )
 from app.domain.medication_history.revisions import (
@@ -47,6 +49,25 @@ from app.infrastructure.persistence.database import (
     medication_revision_records_table,
     nsips_difference_confirmations_table,
 )
+
+
+def _profile(row: RowMapping) -> ClinicalProfile:
+    birth_raw = row["birth_date"]
+    updated_raw = row["updated_at"]
+    return ClinicalProfile(
+        allergies=tuple(row["allergies"]),
+        adverse_reactions=tuple(row["adverse_reactions"]),
+        full_name=str(row["full_name"] or ""),
+        full_name_kana=str(row["full_name_kana"] or ""),
+        birth_date=date.fromisoformat(str(birth_raw)) if birth_raw is not None else None,
+        sex=PatientSex(str(row["sex"])),
+        has_ongoing_precaution=bool(row["has_ongoing_precaution"]),
+        updated_at=(
+            AwareDatetime(datetime.fromisoformat(str(updated_raw)))
+            if updated_raw is not None
+            else None
+        ),
+    )
 
 
 def _event(row: RowMapping) -> CareEvent:
@@ -83,6 +104,9 @@ def _event(row: RowMapping) -> CareEvent:
         nsips_receipt_version=row.nsips_receipt_version,
         reopen_pending=bool(row.reopen_pending),
         nsips_change_visible=bool(row.nsips_change_visible),
+        scheduled_at=AwareDatetime(datetime.fromisoformat(row.scheduled_at))
+        if row.scheduled_at is not None
+        else None,
     )
 
 
@@ -130,18 +154,64 @@ class SqlAlchemyMedicationHistoryRepository:
 
     def get_profile(self, tenant_id: TenantId, patient_id: CarePatientId) -> ClinicalProfile | None:
         table = care_patient_profiles_table
-        row = self._connection.execute(
-            select(table.c.allergies, table.c.adverse_reactions).where(
-                table.c.tenant_id == tenant_id.value, table.c.patient_id == patient_id.value
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value, table.c.patient_id == patient_id.value
+                )
             )
-        ).one_or_none()
-        if row is None:
-            return None
-        return ClinicalProfile(tuple(row.allergies), tuple(row.adverse_reactions))
+            .mappings()
+            .one_or_none()
+        )
+        return _profile(row) if row is not None else None
+
+    def get_profiles(
+        self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
+    ) -> dict[CarePatientId, ClinicalProfile]:
+        if not patient_ids:
+            return {}
+        table = care_patient_profiles_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+            )
+        ).mappings()
+        return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
+
+    def list_store_events(self, tenant_id: TenantId, store_id: StoreId) -> tuple[CareEvent, ...]:
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.store_id == store_id.value,
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
+
+    def list_events_for_patients(
+        self,
+        tenant_id: TenantId,
+        patient_ids: Sequence[CarePatientId],
+        visible_stores: tuple[StoreId, ...],
+    ) -> tuple[CareEvent, ...]:
+        if not patient_ids or not visible_stores:
+            return ()
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table).where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+                table.c.store_id.in_([store.value for store in visible_stores]),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
 
     def list_events(
         self, tenant_id: TenantId, patient_id: CarePatientId, visible_stores: tuple[StoreId, ...]
     ) -> tuple[CareEvent, ...]:
+        if not visible_stores:
+            return ()
         table = care_events_table
         rows = self._connection.execute(
             select(table).where(
@@ -204,6 +274,9 @@ class SqlAlchemyMedicationHistoryRepository:
                 checklist=[item.value for item in event.settings.checklist],
                 nsips_change_policy=event.settings.nsips_change_policy.value,
                 version=event.version,
+                scheduled_at=event.scheduled_at.value.isoformat()
+                if event.scheduled_at is not None
+                else None,
             )
         )
 

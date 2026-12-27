@@ -6,6 +6,7 @@ import {
   confirmCareEvent,
   confirmRevision,
   createRevision,
+  fetchDailyCareEvents,
   fetchEventLinks,
   fetchPatientHistory,
   fetchRevisions,
@@ -16,9 +17,12 @@ import {
   recordNsipsChange,
   registerEventLink,
 } from "./api";
+import type { DailyProgressFilter } from "./schemas";
 
 const historyKeys = {
   all: ["medication-history"] as const,
+  dailyEvents: (storeId: string, targetDate: string, progress: DailyProgressFilter, page: number) =>
+    ["medication-history", "daily-events", storeId, targetDate, progress, page] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
   revisions: (storeId: string, eventId: string) =>
@@ -26,6 +30,31 @@ const historyKeys = {
   links: (storeId: string, eventId: string) =>
     ["medication-history", "links", storeId, eventId] as const,
 };
+
+/** 選択店舗の対象日（既定 JST 当日）のイベント一覧を取得する。 */
+export function useDailyCareEvents(
+  storeId: string,
+  params: { targetDate: string; progress: DailyProgressFilter; page: number; pageSize?: number },
+  enabled: boolean,
+) {
+  const pageSize = params.pageSize ?? 50;
+  return useAppQuery({
+    queryKey: historyKeys.dailyEvents(storeId, params.targetDate, params.progress, params.page),
+    queryFn: ({ signal }) =>
+      fetchDailyCareEvents(
+        storeId,
+        {
+          target_date: params.targetDate,
+          progress: params.progress,
+          page: params.page,
+          page_size: pageSize,
+        },
+        signal,
+      ),
+    enabled: enabled && storeId.trim().length > 0 && params.targetDate.trim().length > 0,
+    retry: false,
+  });
+}
 
 export function useImportReception(onSuccess: (eventId: string, patientId: string) => void) {
   return useAppMutation({

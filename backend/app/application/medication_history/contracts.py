@@ -1,11 +1,15 @@
 """薬歴と設定の公開入出力。"""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 type NsipsPolicy = Literal["reopen", "keep_completed"]
 type PersonalOrder = Literal["newest_first", "oldest_first"]
+type PatientSexLiteral = Literal["male", "female", "unknown"]
+type DailyProgressLiteral = Literal["unstarted", "draft", "confirmed", "reopen_pending"]
+type DailyProgressFilter = Literal["all", "unstarted", "draft", "confirmed", "reopen_pending"]
+type ReferenceTimeKind = Literal["occurred", "scheduled"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +46,8 @@ class ResolvedSettingsView:
 class NewEventInput:
     patient_id: str
     event_type_id: str
-    occurred_at: datetime
+    occurred_at: datetime | None = None
+    scheduled_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +61,18 @@ class DraftInput:
 class EventVersion:
     id: str
     version: int
+
+
+@dataclass(frozen=True, slots=True)
+class PatientIdentityView:
+    """内部患者IDおよびレセコン患者番号を含まない共通患者識別情報。"""
+
+    full_name: str
+    full_name_kana: str
+    birth_date: date | None
+    age: int | None
+    sex: PatientSexLiteral
+    last_visit_date: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +92,10 @@ class EventView:
     nsips_receipt_version: int | None = None
     reopen_pending: bool = False
     nsips_change_visible: bool = False
+    store_name: str = ""
+    scheduled_at: datetime | None = None
+    progress_status: DailyProgressLiteral = "unstarted"
+    is_future_scheduled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +103,39 @@ class PatientHistoryView:
     allergies: tuple[str, ...] = field(repr=False)
     adverse_reactions: tuple[str, ...] = field(repr=False)
     events: tuple[EventView, ...] = field(repr=False)
+    patient: PatientIdentityView | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DailyCareEventItemView:
+    """日別患者一覧の 1 行（1 イベント）を表す公開ビュー。"""
+
+    event_id: str
+    patient_id: str
+    store_id: str
+    store_name: str
+    event_type_id: str
+    event_type_name: str
+    reference_at: datetime
+    reference_time_kind: ReferenceTimeKind
+    created_at: datetime
+    progress_status: DailyProgressLiteral
+    is_future_scheduled: bool
+    has_previous_precaution: bool
+    patient: PatientIdentityView = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DailyCareEventsView:
+    """日別患者一覧（ページング付き）の公開ビュー。"""
+
+    target_date: date
+    is_future_date: bool
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    items: tuple[DailyCareEventItemView, ...] = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +226,17 @@ class FollowUpHandoverView:
 
 
 class MedicationHistoryPort(Protocol):
+    def list_daily_events(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        *,
+        target_date: date | None = None,
+        progress: DailyProgressFilter = "all",
+        page: int = 1,
+        page_size: int = 50,
+    ) -> DailyCareEventsView: ...
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView: ...

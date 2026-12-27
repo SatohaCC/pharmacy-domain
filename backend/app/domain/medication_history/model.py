@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -38,6 +39,32 @@ class HistoryOrder(StrEnum):
 
     NEWEST_FIRST = "newest_first"
     OLDEST_FIRST = "oldest_first"
+
+
+class PatientSex(StrEnum):
+    """患者の性別区分（レセ電コードとの対応を保持する）。"""
+
+    MALE = "male"
+    FEMALE = "female"
+    UNKNOWN = "unknown"
+
+    @property
+    def re_code(self) -> str | None:
+        """レセ電 RE レコードの性別区分コードを返す。"""
+        if self == PatientSex.MALE:
+            return "1"
+        if self == PatientSex.FEMALE:
+            return "2"
+        return None
+
+
+class DailyProgressStatus(StrEnum):
+    """日別患者一覧における各イベントの記載進捗区分。"""
+
+    UNSTARTED = "unstarted"
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+    REOPEN_PENDING = "reopen_pending"
 
 
 COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
@@ -119,10 +146,27 @@ class CustomEventType:
 
 @dataclass(frozen=True, slots=True)
 class ClinicalProfile:
-    """テナント共通の患者頭書き。"""
+    """テナント共通の患者頭書きおよび基本識別属性。"""
 
     allergies: tuple[str, ...] = field(repr=False)
     adverse_reactions: tuple[str, ...] = field(repr=False)
+    full_name: str = ""
+    full_name_kana: str = ""
+    birth_date: date | None = None
+    sex: PatientSex = PatientSex.UNKNOWN
+    has_ongoing_precaution: bool = False
+    updated_at: AwareDatetime | None = None
+
+    def age_on(self, target_date: date) -> int | None:
+        """基準日における満年齢を返す。未設定または基準日より後の生年月日は None。"""
+        if self.birth_date is None or self.birth_date > target_date:
+            return None
+        years = target_date.year - self.birth_date.year
+        before_birthday = (target_date.month, target_date.day) < (
+            self.birth_date.month,
+            self.birth_date.day,
+        )
+        return years - 1 if before_birthday else years
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +207,47 @@ class CareEvent:
     nsips_receipt_version: int | None = None
     reopen_pending: bool = False
     nsips_change_visible: bool = False
+    scheduled_at: AwareDatetime | None = None
+
+    @property
+    def is_unexecuted_schedule(self) -> bool:
+        """未実施の予定イベントかどうかを返す。"""
+        return self.scheduled_at is not None and self.draft is None and self.confirmed_at is None
+
+    @property
+    def reference_at(self) -> AwareDatetime:
+        """日別一覧における基準時刻（受付・相談は発生時刻、未実施予定は予定時刻）を返す。"""
+        if self.is_unexecuted_schedule and self.scheduled_at is not None:
+            return self.scheduled_at
+        return self.occurred_at
+
+    @property
+    def progress_status(self) -> DailyProgressStatus:
+        """日別一覧で表示する記載進捗を返す。"""
+        if self.confirmed_at is not None:
+            return (
+                DailyProgressStatus.REOPEN_PENDING
+                if self.reopen_pending
+                else DailyProgressStatus.CONFIRMED
+            )
+        if self.draft is not None:
+            return DailyProgressStatus.DRAFT
+        return DailyProgressStatus.UNSTARTED
+
+    def is_future_scheduled(self, now: AwareDatetime) -> bool:
+        """現在時点より未来の未実施予定イベントかどうかを返す。"""
+        return (
+            self.is_unexecuted_schedule
+            and self.scheduled_at is not None
+            and self.scheduled_at.value > now.value
+        )
+
+    def _reject_if_future(self, now: AwareDatetime, action: str) -> None:
+        if self.is_future_scheduled(now) or self.occurred_at.value > now.value:
+            raise DomainValidationError(
+                f"未来日時の予定・実績イベントは{action}できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
 
     def _require_pending_version(self, version: int) -> None:
         if self.version != version or self.confirmed_at is not None:
@@ -173,14 +258,19 @@ class CareEvent:
         """完了として扱うかどうかを返す。差分確認待ちの再オープンは未完了扱いとする。"""
         return self.confirmed_at is not None and not self.reopen_pending
 
-    def record_draft(self, draft: MedicationDraft, version: int) -> CareEvent:
+    def record_draft(
+        self, draft: MedicationDraft, version: int, *, now: AwareDatetime | None = None
+    ) -> CareEvent:
         self._require_pending_version(version)
+        if now is not None:
+            self._reject_if_future(now, "下書き登録")
         return replace(self, draft=draft, version=self.version + 1)
 
     def confirm(
         self, actor_id: UserId, at: AwareDatetime, version: int, acknowledge_missing: bool
     ) -> CareEvent:
         self._require_pending_version(version)
+        self._reject_if_future(at, "確定")
         if self.draft is None:
             raise DomainConflictError("下書きが作成されていません。")
         if not acknowledge_missing and any(

@@ -22,7 +22,7 @@ sources:
 | 外部患者番号対応 | `ExternalPatientMapping` | Planned | `-` | レセコン共通患者番号と内部患者IDの対応。店舗を番号の識別範囲に含めない。 | 将来Entity。内部患者ID（`PatientId`＝`CarePatientId`）とレセコン共通患者番号を区別する。根拠: patient.md |
 | 患者氏名 | `PatientName` | Planned | `-` | 漢字・カナの対。処方箋・資格確認書等と一致させ、JAHIS／レセ電の文字制約を考慮する。 | 将来VO。型名は推測。根拠: patient.md、JAHIS 26-101 |
 | 生年月日 | `BirthDate` | Planned | `-` | 患者の生年月日。西暦で保持し和暦変換できる。 | 将来Primitive。型名は推測。一覧検索キー |
-| 性別 | `PatientSex` | Planned | `-` | 患者の性別。区分値はREレコード区分に合わせ、画面表示用の別区分は持たない。 | 将来VO。REレコードおよび薬学管理料通則の必須項目（決定5）。型名は推測 |
+| 性別 | `-` | Concept | `-` | 患者の性別。区分値はREレコード区分に合わせ、画面表示用の別区分は持たない。 | 現行実装は [薬歴・服薬ケアの用語集](../05-pharmaceutical-care/glossary.md) の `PatientSex`（`medication_history/model.py`、REレコード区分 `1`/`2`/未設定と対応）。患者コンテキスト移管時に再整理（決定5） |
 | 患者利用状態 | `PatientUsageStatus` | Planned | `-` | 利用中・転出・死亡等の患者の利用状態。 | 将来VO。型名は推測 |
 | 緊急連絡先 | `EmergencyContact` | Planned | `-` | 緊急連絡先の氏名・続柄・電話番号。 | 将来VO。型名は推測 |
 | 最終来局日 | `-` | Concept | `-` | 患者が最後に来局した日。全イベントを対象とする一覧表示用の導出値。 | 指導イベントには相談イベントも含む（決定6） |

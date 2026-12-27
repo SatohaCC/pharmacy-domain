@@ -2,6 +2,9 @@ import { authApiRequest } from "@/features/auth/api";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
   type CareEventLink,
+  type DailyCareEvents,
+  type DailyProgressFilter,
+  dailyCareEventsSchema,
   type EventVersion,
   eventLinkSchema,
   eventVersionSchema,
@@ -27,6 +30,26 @@ export function importReception(
     params: { store_id: storeId },
     body: { patient_id: patientId, payload },
     parse: (data: unknown) => parseZodResponse(eventVersionSchema, data),
+  });
+}
+
+/** 選択店舗の対象日（既定 JST 当日）のイベント一覧を 1 行 1 イベントで取得する。 */
+export function fetchDailyCareEvents(
+  storeId: string,
+  params: {
+    target_date?: string;
+    progress?: DailyProgressFilter;
+    page?: number;
+    page_size?: number;
+  },
+  signal?: AbortSignal,
+): Promise<DailyCareEvents> {
+  return authApiRequest(`${BASE}/stores/{store_id}/daily-events`, {
+    method: "get",
+    params: { store_id: storeId },
+    query: params,
+    signal,
+    parse: (data: unknown) => parseZodResponse(dailyCareEventsSchema, data),
   });
 }
 

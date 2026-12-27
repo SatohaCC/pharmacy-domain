@@ -12,10 +12,13 @@ import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
+import type { DailyProgressFilter } from "./schemas";
+import { getTodayJstDateString, TodaysPatientsPanel } from "./TodaysPatientsPanel";
 import {
   useConfirmCareEvent,
   useConfirmRevision,
   useCreateRevision,
+  useDailyCareEvents,
   useEventLinks,
   useHandoverFollowUp,
   useImportReception,
@@ -103,6 +106,10 @@ function StoreMedicationHistory({
   store: AccessibleStore;
   availableStores: readonly AccessibleStore[];
 }) {
+  const [todayJst] = useState(() => getTodayJstDateString());
+  const [targetDate, setTargetDate] = useState(todayJst);
+  const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
+  const [dailyPage, setDailyPage] = useState(1);
   const [patientId, setPatientId] = useState("");
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -111,6 +118,11 @@ function StoreMedicationHistory({
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
 
+  const dailyQuery = useDailyCareEvents(
+    store.id,
+    { targetDate, progress: progressFilter, page: dailyPage, pageSize: 50 },
+    /^\d{4}-\d{2}-\d{2}$/.test(targetDate),
+  );
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -166,10 +178,14 @@ function StoreMedicationHistory({
 
   const isFullAccess = store.access_mode === "full";
   const isRecordStore = selected?.store_id === store.id;
+  const isFutureScheduled = Boolean(selected?.is_future_scheduled);
   const canLink = isFullAccess && store.permissions.includes("medication_history_write");
-  const canWrite = canLink && isRecordStore;
+  const canWrite = canLink && isRecordStore && !isFutureScheduled;
   const canConfirm =
-    isFullAccess && isRecordStore && store.permissions.includes("medication_history_confirm");
+    isFullAccess &&
+    isRecordStore &&
+    !isFutureScheduled &&
+    store.permissions.includes("medication_history_confirm");
   const handoverStores = selected?.confirmed_at
     ? availableStores
         .filter(
@@ -186,6 +202,35 @@ function StoreMedicationHistory({
 
   return (
     <div>
+      <TodaysPatientsPanel
+        todayJst={todayJst}
+        targetDate={targetDate}
+        progress={progressFilter}
+        page={dailyPage}
+        data={dailyQuery.error ? undefined : (dailyQuery.data ?? undefined)}
+        isLoading={dailyQuery.isLoading}
+        errorMessage={errorMessage(dailyQuery.error)}
+        selectedEventId={selectedEventId}
+        disabled={isWorking}
+        onTargetDateChange={(nextDate) => {
+          setTargetDate(nextDate);
+          setDailyPage(1);
+        }}
+        onProgressChange={(nextProgress) => {
+          setProgressFilter(nextProgress);
+          setDailyPage(1);
+        }}
+        onPageChange={(nextPage) => setDailyPage(nextPage)}
+        onSelectItem={(item) => {
+          if (isWorking) return;
+          resetAllMutations();
+          setContextEpoch((current) => current + 1);
+          // 内部患者IDは画面入力欄に露出せず、内部状態のみで詳細を取得する。
+          setSearchedPatientId(item.patient_id);
+          setSelectedEventId(item.event_id);
+        }}
+      />
+
       <form
         aria-label="薬歴の検索"
         onSubmit={(event) => {
@@ -248,6 +293,8 @@ function StoreMedicationHistory({
       ) : (
         <MedicationHistoryWorkspace
           selectionContextKey={searchedPatientId ?? ""}
+          patient={historyQuery.error ? null : (historyQuery.data?.patient ?? null)}
+          isFutureScheduled={isFutureScheduled}
           canWrite={canWrite}
           canConfirm={canConfirm}
           canLink={canLink}

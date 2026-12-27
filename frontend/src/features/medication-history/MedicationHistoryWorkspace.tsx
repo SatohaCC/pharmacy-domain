@@ -8,10 +8,13 @@ import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { tokens } from "../../shared/styles/tokens.stylex";
-import type { CareEvent, CareEventLink, MedicationRevision } from "./schemas";
+import type { CareEvent, CareEventLink, MedicationRevision, PatientIdentity } from "./schemas";
+import { formatPatientSex } from "./TodaysPatientsPanel";
 
 export interface MedicationHistoryWorkspaceProps {
   selectionContextKey: string;
+  patient?: PatientIdentity | null;
+  isFutureScheduled?: boolean;
   canWrite: boolean;
   canConfirm: boolean;
   canLink: boolean;
@@ -73,6 +76,7 @@ function parsePositiveReceiptVersion(raw: string): number | null {
 
 interface SelectedEventEditorProps {
   selected: CareEvent;
+  isFutureScheduled: boolean;
   canWrite: boolean;
   canConfirm: boolean;
   canLink: boolean;
@@ -99,6 +103,7 @@ interface SelectedEventEditorProps {
 /** 選択中イベントの編集領域。患者・イベント切替時に key で再マウントし入力状態を初期化する。 */
 function SelectedEventEditor({
   selected,
+  isFutureScheduled,
   canWrite,
   canConfirm,
   canLink,
@@ -148,7 +153,11 @@ function SelectedEventEditor({
         <h2>薬歴の記載と確定</h2>
         <p>
           選択中: {selected.event_type_name}（版{selected.version}）
+          {selected.store_name ? `・${selected.store_name}` : ""}
         </p>
+        {isFutureScheduled ? (
+          <Alert tone="info">未来予定のイベントです。未来日時の実績・確定登録はできません。</Alert>
+        ) : null}
         {selected.draft_on_behalf_of_user_id ? (
           <p>代行入力あり: {selected.draft_on_behalf_of_user_id}</p>
         ) : null}
@@ -364,6 +373,8 @@ function SelectedEventEditor({
 /** 薬歴の閲覧・記載・確定・確定後追記訂正・NSIPS再完了・関連・引継ぎの作業画面。 */
 export function MedicationHistoryWorkspace({
   selectionContextKey,
+  patient = null,
+  isFutureScheduled = false,
   canWrite,
   canConfirm,
   canLink,
@@ -389,6 +400,20 @@ export function MedicationHistoryWorkspace({
 
   return (
     <div>
+      {patient ? (
+        <section {...stylex.props(styles.section)} aria-label="患者識別情報">
+          <div {...stylex.props(styles.card)}>
+            <strong>{patient.full_name || "氏名未登録"}</strong>
+            {patient.full_name_kana ? `（${patient.full_name_kana}）` : ""}
+            <span>
+              {" "}
+              / 生年月日: {patient.birth_date ?? "—"} / 年齢:{" "}
+              {patient.age !== null ? `${patient.age}歳` : "—"} / 性別:{" "}
+              {formatPatientSex(patient.sex)} / 最終来局日: {patient.last_visit_date ?? "—"}
+            </span>
+          </div>
+        </section>
+      ) : null}
       <section {...stylex.props(styles.section)} aria-label="薬歴イベントの一覧">
         <h2>薬歴イベントの一覧</h2>
         {isLoading ? <p>薬歴を読み込み中です。</p> : null}
@@ -402,6 +427,7 @@ export function MedicationHistoryWorkspace({
                 aria-pressed={event.id === selectedEventId}
               >
                 {event.event_type_name}（{event.occurred_at}）
+                {event.store_name ? `・${event.store_name}` : ""}
                 {event.confirmed_at ? "・確定済み" : "・下書き中"}
                 {event.reopen_pending ? "・差分確認待ち" : ""}
               </Button>
@@ -415,6 +441,7 @@ export function MedicationHistoryWorkspace({
         <SelectedEventEditor
           key={`${selectionContextKey}:${selected.id}`}
           selected={selected}
+          isFutureScheduled={isFutureScheduled}
           canWrite={canWrite}
           canConfirm={canConfirm}
           canLink={canLink}
