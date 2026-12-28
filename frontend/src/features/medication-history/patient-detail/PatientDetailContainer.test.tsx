@@ -149,6 +149,7 @@ function patientDetailResponse({
   profilePublicRef = PATIENT_REF,
   fullName = "山田 太郎",
   fullNameKana = "ヤマダ タロウ",
+  hasNext = false,
 }: {
   selectedEvent?: ReturnType<typeof makeEvent> | null;
   latestEventRef?: string | null;
@@ -157,6 +158,7 @@ function patientDetailResponse({
   profilePublicRef?: string;
   fullName?: string;
   fullNameKana?: string;
+  hasNext?: boolean;
 } = {}) {
   const isViewingPast =
     selectedEvent !== null &&
@@ -198,7 +200,7 @@ function patientDetailResponse({
     total_count: events.length,
     page: 1,
     page_size: 50,
-    has_next: false,
+    has_next: hasNext,
     history_order: "newest_first",
   });
 }
@@ -1176,5 +1178,73 @@ describe("患者詳細（PatientDetailContainer）", () => {
       expect(confirmPayloads).toHaveLength(1);
     });
     expect(confirmPayloads[0]).toEqual({ version: 2, acknowledge_missing: true });
+  });
+
+  it("PRレビュー対応: 患者切替時に履歴ページ番号を1ページ目へリセットする", async () => {
+    const user = userEvent.setup();
+    const OTHER_PATIENT_REF = "pat_000000000099";
+    const OTHER_EVENT = makeEvent({
+      id: "event-other-page1",
+      publicRef: "cev_000000000099",
+      occurredAt: "2027-01-16T09:00:00+09:00",
+      draftText: "切替先の1ページ目メモ",
+      version: 1,
+    });
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const requestedPages: Array<{ ref: string; page: string | null }> = [];
+    setupDetailFetch({
+      detailHandler: (url, init) => {
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "GET" && url.includes("/patients/")) {
+          const parsed = new URL(url, "http://localhost");
+          const matchedRef = url.includes(OTHER_PATIENT_REF) ? OTHER_PATIENT_REF : PATIENT_REF;
+          requestedPages.push({ ref: matchedRef, page: parsed.searchParams.get("page") });
+          if (matchedRef === OTHER_PATIENT_REF) {
+            return patientDetailResponse({
+              profilePublicRef: OTHER_PATIENT_REF,
+              fullName: "切替 患者",
+              fullNameKana: "キリカエ カンジャ",
+              selectedEvent: OTHER_EVENT,
+              latestEventRef: OTHER_EVENT.public_ref,
+              events: [OTHER_EVENT],
+              hasNext: false,
+            });
+          }
+          return patientDetailResponse({ hasNext: true });
+        }
+        return undefined;
+      },
+    });
+
+    const { rerender } = render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const nextPageButton = await screen.findByRole("button", { name: "次のページへ" });
+    await user.click(nextPageButton);
+    await waitFor(() => {
+      expect(requestedPages.some((item) => item.ref === PATIENT_REF && item.page === "2")).toBe(
+        true,
+      );
+    });
+
+    window.history.replaceState(null, "", `/tenant/patients/${OTHER_PATIENT_REF}?storeId=store-a`);
+    rerender(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={OTHER_PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    expect(await screen.findByText("切替 患者")).toBeVisible();
+    await waitFor(() => {
+      expect(
+        requestedPages.some((item) => item.ref === OTHER_PATIENT_REF && item.page === "1"),
+      ).toBe(true);
+    });
+    expect(requestedPages.some((item) => item.ref === OTHER_PATIENT_REF && item.page === "2")).toBe(
+      false,
+    );
   });
 });

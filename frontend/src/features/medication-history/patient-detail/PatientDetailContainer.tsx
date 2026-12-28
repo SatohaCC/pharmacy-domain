@@ -66,14 +66,24 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   // URL を単一の真実とし、リンク遷移で検索文字列が変わったら描画前に状態へ反映する。
   // receptionId 省略遷移では最新受付への再同期を解除する。
   const [prevSearchString, setPrevSearchString] = useState(searchString);
+  let effectiveStoreId = requestedStoreId;
   if (prevSearchString !== searchString) {
     setPrevSearchString(searchString);
     const params = new URLSearchParams(searchString);
     const nextStoreId = params.get("storeId");
     const nextReceptionId = params.get("receptionId");
+    effectiveStoreId = nextStoreId;
     if (nextStoreId !== requestedStoreId) setRequestedStoreId(nextStoreId);
     if (nextReceptionId !== receptionId) setReceptionId(nextReceptionId);
     if (!nextReceptionId) latestSyncedRef.current = false;
+  }
+
+  // 対象患者・店舗が切り替わったら履歴ページ番号を1ページ目へリセットする。
+  const contextKey = `${patientRef}:${effectiveStoreId ?? ""}`;
+  const [prevContextKey, setPrevContextKey] = useState(contextKey);
+  if (prevContextKey !== contextKey) {
+    setPrevContextKey(contextKey);
+    if (page !== 1) setPage(1);
   }
 
   // ブラウザー履歴移動（戻る・進む）でも対象受付と店舗を画面へ反映する。
@@ -335,7 +345,9 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 { storeId: store.id, patientRef, input },
                 {
                   onSuccess: (created) => {
-                    if (created.public_ref) selectReception(created.public_ref);
+                    if (created.public_ref && !created.is_future_scheduled) {
+                      selectReception(created.public_ref);
+                    }
                     onSuccess?.();
                   },
                 },
