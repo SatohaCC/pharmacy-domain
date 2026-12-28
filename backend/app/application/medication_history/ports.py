@@ -64,6 +64,16 @@ class MedicationHistoryRepository(Protocol):
         end_utc: AwareDatetime,
     ) -> tuple[CareEvent, ...]: ...
 
+    def list_events_for_text_search(
+        self,
+        tenant_id: TenantId,
+        *,
+        store_ids: tuple[StoreId, ...],
+        start_utc: AwareDatetime | None,
+        end_utc: AwareDatetime | None,
+        event_type_id: str | None,
+    ) -> tuple[CareEvent, ...]: ...
+
     def list_confirmed_revisions_for_events(
         self,
         tenant_id: TenantId,

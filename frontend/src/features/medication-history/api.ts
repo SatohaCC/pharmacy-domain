@@ -1,4 +1,5 @@
 import { authApiRequest } from "@/features/auth/api";
+import type { components } from "@/shared/lib/api/schema";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
   type CareEventLink,
@@ -7,8 +8,10 @@ import {
   type DrugSearchResult,
   dailyCareEventsSchema,
   drugSearchResultSchema,
+  type EventType,
   type EventVersion,
   eventLinkSchema,
+  eventTypeSchema,
   eventVersionSchema,
   type FollowUpHandover,
   handoverSchema,
@@ -21,6 +24,8 @@ import {
   patientHistorySchema,
   patientSearchResultSchema,
   revisionSchema,
+  type TextSearchResult,
+  textSearchResultSchema,
 } from "./schemas";
 
 const BASE = "/api/tenant/medication-history";
@@ -97,6 +102,21 @@ export function searchMedicationHistoryByDrug(
     body: input,
     signal,
     parse: (data: unknown) => parseZodResponse(drugSearchResultSchema, data),
+  });
+}
+
+/** 閲覧可能な薬歴の有効本文をキーワードで検索する。 */
+export function searchMedicationHistoryByText(
+  storeId: string,
+  input: components["schemas"]["TextSearchRequest"],
+  signal?: AbortSignal,
+): Promise<TextSearchResult> {
+  return authApiRequest(`${BASE}/stores/{store_id}/search/by-text`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    signal,
+    parse: (data: unknown) => parseZodResponse(textSearchResultSchema, data),
   });
 }
 
@@ -248,6 +268,16 @@ export function fetchEventLinks(
     params: { store_id: storeId, event_id: eventId },
     signal,
     parse: (data: unknown) => parseZodResponse(eventLinkSchema.array(), data),
+  });
+}
+
+/** 選択店舗で参照可能な共通・法人独自イベント種別（停止済み含む）を取得する。 */
+export function fetchStoreEventTypes(storeId: string, signal?: AbortSignal): Promise<EventType[]> {
+  return authApiRequest(`${BASE}/stores/{store_id}/event-types`, {
+    method: "get",
+    params: { store_id: storeId },
+    signal,
+    parse: (data: unknown) => parseZodResponse(eventTypeSchema.array(), data),
   });
 }
 

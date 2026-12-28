@@ -3,7 +3,9 @@
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
+from itertools import batched
 from types import MappingProxyType
+from typing import Literal
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -47,9 +49,13 @@ from app.application.medication_history.contracts import (
     RevisionView,
     SettingsInput,
     SettingsView,
+    TextSearchInput,
+    TextSearchItemView,
+    TextSearchResultView,
 )
 from app.application.medication_history.ports import (
     MedicationHistoryFactory,
+    MedicationHistoryRepository,
     MedicationHistoryUnitOfWork,
 )
 from app.application.medication_history.reception import ReceptionParser
@@ -102,6 +108,7 @@ from app.domain.medication_history.revisions import (
     RevisionReason,
     resolve_effective_entries,
 )
+from app.domain.medication_history.text_search import TextSearchQuery
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
@@ -113,6 +120,51 @@ from app.domain.tenant_access.value_objects import (
     StoreAccessMode,
     TenantOperation,
 )
+
+
+def _text_search_period(data: TextSearchInput) -> tuple[AwareDatetime | None, AwareDatetime | None]:
+    start, end = data.start_date, data.end_date
+    if (
+        start == date.min
+        or end == date.max
+        or (start is not None and end is not None and start > end)
+    ):
+        raise ApplicationValidationError(
+            "検索できる期間内で、開始日は終了日以前の日付を指定してください。",
+            code="INVALID_DATE_RANGE",
+        )
+    return (
+        _jst_midnight_utc(start) if start is not None else None,
+        _jst_midnight_utc(end + timedelta(days=1)) if end is not None else None,
+    )
+
+
+def _jst_midnight_utc(day: date) -> AwareDatetime:
+    return AwareDatetime(datetime(day.year, day.month, day.day, tzinfo=JAPAN_TIME).astimezone(UTC))
+
+
+def _matching_text_events(
+    repo: MedicationHistoryRepository,
+    tenant_id: TenantId,
+    events: Sequence[CareEvent],
+    query: TextSearchQuery,
+    data: TextSearchInput,
+) -> Iterator[tuple[CareEvent, Mapping[str, str]]]:
+    # 全期間検索でも追記・訂正の取得に使う SQL パラメータ数を抑える。
+    for batch in batched(events, 500, strict=False):
+        revisions_by_event = repo.list_confirmed_revisions_for_events(
+            tenant_id, [event.id for event in batch]
+        )
+        for event in batch:
+            revisions = revisions_by_event.get(event.id, ())
+            if data.author_id is not None and not (
+                (event.draft is not None and event.draft.author_id.value == data.author_id)
+                or any(revision.author_id.value == data.author_id for revision in revisions)
+            ):
+                continue
+            entries = resolve_effective_entries(event, revisions)
+            if query.matches(entries):
+                yield event, entries
 
 
 def _deny() -> ApplicationAuthorizationError:
@@ -916,6 +968,125 @@ class MedicationHistoryService:
                 items=page_items,
             )
 
+    def search_by_text(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: TextSearchInput,
+    ) -> TextSearchResultView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            scope_store = (
+                StoreId.parse(data.scope_store_id) if data.scope_store_id is not None else None
+            )
+            if scope_store is not None:
+                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            if data.page < 1 or not (1 <= data.page_size <= 50):
+                raise ApplicationValidationError(
+                    "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
+                )
+            query = TextSearchQuery.parse(data.query)
+            start_utc, end_utc = _text_search_period(data)
+            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+            store_names = {
+                row.store_id: format_pharmacy_name(row.brand_name, row.name)
+                for row in tenant_stores
+                if _store_access_mode(row) != StoreAccessMode.DENIED
+            }
+            visible_stores = tuple(store_names)
+            repo = uow.medication_history
+            events = repo.list_events_for_text_search(
+                ctx.tenant_id,
+                store_ids=(scope_store,) if scope_store is not None else visible_stores,
+                start_utc=start_utc,
+                end_utc=end_utc,
+                event_type_id=data.event_type_id,
+            )
+            offset = (data.page - 1) * data.page_size
+            total_count = 0
+            page_events: list[tuple[CareEvent, Mapping[str, str]]] = []
+            for event, entries in _matching_text_events(repo, ctx.tenant_id, events, query, data):
+                if offset <= total_count < offset + data.page_size:
+                    page_events.append((event, entries))
+                total_count += 1
+
+            patient_ids = tuple({event.patient_id for event, _ in page_events})
+            profiles = repo.get_profiles(ctx.tenant_id, patient_ids)
+            latest = repo.list_latest_actual_events_for_patients(
+                ctx.tenant_id, patient_ids, visible_stores, now
+            )
+            default_profile = ClinicalProfile(allergies=(), adverse_reactions=())
+            today = now.value.astimezone(JAPAN_TIME).date()
+            items: list[TextSearchItemView] = []
+            for event, entries in page_events:
+                item, excerpt = query.find_excerpt(entries)
+                recent_visit = latest.get(event.patient_id)
+                last_visit = (
+                    recent_visit[1].value.astimezone(JAPAN_TIME).date() if recent_visit else None
+                )
+                progress = event.progress_status
+                record_status: Literal["draft", "confirmed", "reopen_pending"] = "draft"
+                if progress == DailyProgressStatus.REOPEN_PENDING:
+                    record_status = "reopen_pending"
+                elif progress == DailyProgressStatus.CONFIRMED:
+                    record_status = "confirmed"
+                items.append(
+                    TextSearchItemView(
+                        patient_id=event.patient_id.value,
+                        event_id=event.id.value,
+                        store_id=event.store_id.value,
+                        store_name=store_names[event.store_id],
+                        event_type_id=event.event_type_id,
+                        event_type_name=event.event_type_name,
+                        record_status=record_status,
+                        recorded_at=event.occurred_at.value,
+                        recorded_date=event.occurred_at.value.astimezone(JAPAN_TIME).date(),
+                        matched_item=item,
+                        excerpt=excerpt,
+                        patient=_patient_identity_view(
+                            profiles.get(event.patient_id, default_profile), today, last_visit
+                        ),
+                    )
+                )
+
+            uow.tenant_access.add_comprehensive_audit_log(
+                AuditLog(
+                    id=AuditLogId(self._ids.new_id()),
+                    tenant_id=ctx.tenant_id,
+                    actor_user_id=ctx.user.id,
+                    operation_type=AuditOperationType.SEARCH,
+                    resource_type="text_search",
+                    resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
+                    store_id=store,
+                    patient_id=None,
+                    outcome=AuditOutcome.SUCCESS,
+                    after_summary={
+                        "scope_store_id": scope_store.value if scope_store else None,
+                        "has_date_range": start_utc is not None or end_utc is not None,
+                        "has_author_filter": data.author_id is not None,
+                        "event_type_id": data.event_type_id,
+                        "page": data.page,
+                        "page_size": data.page_size,
+                        "returned_count": len(items),
+                        "total_count": total_count,
+                    },
+                    anomaly_flags=(
+                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                    ),
+                    occurred_at=now,
+                )
+            )
+            uow.commit()
+            return TextSearchResultView(
+                total_count=total_count,
+                page=data.page,
+                page_size=data.page_size,
+                has_next=offset + len(items) < total_count,
+                items=tuple(items),
+            )
+
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView:
@@ -1671,6 +1842,15 @@ class MedicationHistoryService:
             if item.active:
                 uow.medication_history.stop_custom_event_type(ctx.tenant_id, item.id)
                 uow.commit()
+
+    def list_store_event_types(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> tuple[EventTypeView, ...]:
+        """閲覧権限を持つ店舗から、共通種別と停止済みを含む法人独自種別を返す。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            return _event_types(uow, ctx)
 
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):

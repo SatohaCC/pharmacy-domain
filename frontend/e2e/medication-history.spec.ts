@@ -1131,3 +1131,182 @@ test("薬品名横断検索で3区分を横断取得し期間境界・ID非露�
     expect(await page.locator("main").innerHTML()).not.toContain(dispPatientId);
   });
 });
+
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md
+ */
+test("本文検索で有効な薬歴を見つけて詳細を確認できる", async ({ page }) => {
+  test.setTimeout(120_000);
+  const [tenantA, tenantB] = seedIsolatedTenantAdmins(["med-text-a", "med-text-b"]);
+  const request = page.request;
+  const post = async (url: string, data: object, status: number) => {
+    const response = await request.post(url, { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(status);
+    return response.json() as Promise<{ id: string; user_id: string; version: number }>;
+  };
+  const records =
+    await test.step("両法人に一致する本文を保存し、自法人の旧記載を確定訂正する", async () => {
+      const seeded: {
+        storeId: string;
+        patientId: string;
+        eventId: string;
+        login: string;
+        password: string;
+      }[] = [];
+      for (const tenant of [tenantA, tenantB]) {
+        const own = tenant === tenantA;
+        await post(
+          "/api/auth/login",
+          { scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+          200,
+        );
+        const brand = await post(
+          `/api/corporations/${tenant.tenantId}/store-brands`,
+          { name: "本文検索薬局" },
+          201,
+        );
+        const store = await post(
+          "/api/stores",
+          {
+            name: "本店",
+            corporation_id: tenant.tenantId,
+            brand_id: brand.id,
+            business_status: "open",
+            effective_from: "2025-01-01",
+          },
+          201,
+        );
+        await post(
+          "/api/auth/login",
+          {
+            scope_type: "tenant",
+            tenant_id: tenant.tenantId,
+            login_id: tenant.loginId,
+            password: tenant.password,
+          },
+          200,
+        );
+        const login = `writer-${tenant.corporationKey}`;
+        const password = `${tenant.password}Changed1`;
+        const writer = await post(
+          "/api/tenant/staff",
+          {
+            family_name: "本文",
+            given_name: "記録者",
+            login_id: login,
+            password: tenant.password,
+          },
+          201,
+        );
+        await post(
+          `/api/tenant/staff/${writer.id}/qualifications`,
+          {
+            kind: "保険薬剤師",
+            identifier: "本文検索検証",
+            experience_years: "1",
+            valid_from: "2025-01-01",
+          },
+          201,
+        );
+        for (const operation of [
+          "medication_history_write",
+          "medication_history_read",
+          "medication_history_confirm",
+        ]) {
+          await post(
+            `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+            { operation, target_scope: "store", store_id: store.id },
+            200,
+          );
+        }
+        const patientId = `patient-text-private-${tenant.corporationKey}`;
+        seedCarePatientProfile(tenant.tenantId, patientId, {
+          fullName: own ? "本文 花子" : "他法人 太郎",
+          fullNameKana: own ? "ホンブン ハナコ" : "タホウジン タロウ",
+          birthDate: "1990-01-15",
+          sex: "female",
+        });
+        await post(
+          "/api/auth/login",
+          {
+            scope_type: "tenant",
+            tenant_id: tenant.tenantId,
+            login_id: login,
+            password: tenant.password,
+          },
+          200,
+        );
+        await post(
+          "/api/auth/change-password",
+          { current_password: tenant.password, new_password: password },
+          200,
+        );
+        const prefix = `/api/tenant/medication-history/stores/${store.id}/events`;
+        const event = await post(
+          prefix,
+          {
+            patient_id: patientId,
+            event_type_id: "prescription",
+            occurred_at: "2026-01-10T10:00:00+09:00",
+          },
+          201,
+        );
+        const draft = await request.put(`${prefix}/${event.id}/draft`, {
+          headers: CSRF_HEADERS,
+          data: {
+            version: event.version,
+            entries: { SOAP: own ? "訂正前限定" : "食後 むかつきあり", 残薬: "残薬確認" },
+          },
+        });
+        expect(draft.status(), await draft.text()).toBe(200);
+        if (own) {
+          const confirmed = await post(`${prefix}/${event.id}/confirm`, { version: 2 }, 200);
+          const revision = await post(
+            `${prefix}/${event.id}/revisions`,
+            {
+              kind: "correction",
+              entries: { SOAP: "食後 むかつきあり" },
+              reason: "聞き取りの訂正",
+              base_version: confirmed.version,
+            },
+            201,
+          );
+          await post(`${prefix}/${event.id}/revisions/${revision.id}/confirm`, {}, 200);
+        }
+        seeded.push({ storeId: store.id, patientId, eventId: event.id, login, password });
+      }
+      await request.post("/api/auth/logout", { headers: CSRF_HEADERS });
+      return seeded;
+    });
+
+  const [own, foreign] = records;
+  if (!own || !foreign) throw new Error("本文検索に使う両法人の記録が必要です。");
+  await test.step("AND とフレーズで照合し、訂正前と他法人の記載を除外する", async () => {
+    await page.goto("/login");
+    const login = page.getByRole("form", { name: "法人ログイン" });
+    await login.getByRole("textbox", { name: /法人Key/ }).fill(tenantA.corporationKey);
+    await login.getByLabel("ユーザーID").fill(own.login);
+    await login.locator('input[name="password"]').fill(own.password);
+    await login.getByRole("button", { name: "ログイン" }).click();
+    await page.waitForURL("**/tenant");
+    await page.goto(`/tenant/medication-history?storeId=${own.storeId}`);
+    await page.getByRole("tab", { name: "本文キーワード検索" }).click();
+    const panel = page.getByRole("tabpanel", { name: "本文キーワード検索" });
+    const query = panel.getByRole("textbox", { name: "本文キーワード" });
+    const submit = panel.getByRole("button", { name: "本文で検索" });
+    await query.fill("訂正前限定");
+    await submit.click();
+    await expect(panel.getByText("該当する薬歴が見つかりませんでした。")).toBeVisible();
+    await query.fill('"食後 むかつき" AND 残薬確認');
+    await submit.click();
+    await expect(panel.getByText("食後 むかつきあり", { exact: true })).toBeVisible();
+    await expect(panel.getByText("1件", { exact: true })).toBeVisible();
+    await expect(panel.getByText("他法人 太郎")).toHaveCount(0);
+    for (const secret of [own.patientId, own.eventId, foreign.patientId, foreign.eventId]) {
+      expect(await panel.innerHTML()).not.toContain(secret);
+    }
+    await panel.getByRole("button", { name: /本文 花子.*処方箋受付.*薬歴を開く/ }).click();
+    await expect(page.getByText("訂正後: 食後 むかつきあり").first()).toBeVisible();
+  });
+});

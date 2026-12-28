@@ -231,6 +231,49 @@ class DrugSearchResultView:
 
 
 @dataclass(frozen=True, slots=True)
+class TextSearchInput:
+    """薬歴本文の検索条件。"""
+
+    query: str = field(repr=False)
+    start_date: date | None = None
+    end_date: date | None = None
+    author_id: str | None = None
+    scope_store_id: str | None = None
+    event_type_id: str | None = None
+    page: int = 1
+    page_size: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class TextSearchItemView:
+    """薬歴本文の検索結果。患者 ID は詳細取得に使う。"""
+
+    patient_id: str = field(repr=False)
+    event_id: str
+    store_id: str
+    store_name: str
+    event_type_id: str
+    event_type_name: str
+    record_status: Literal["draft", "confirmed", "reopen_pending"]
+    recorded_at: datetime
+    recorded_date: date
+    matched_item: str
+    excerpt: str = field(repr=False)
+    patient: PatientIdentityView = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class TextSearchResultView:
+    """薬歴本文の検索結果とページ情報。"""
+
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    items: tuple[TextSearchItemView, ...] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalSettingsView:
     history_order: PersonalOrder
 
@@ -343,6 +386,14 @@ class MedicationHistoryPort(Protocol):
         store_id: str,
         data: DrugSearchInput,
     ) -> DrugSearchResultView: ...
+
+    def search_by_text(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: TextSearchInput,
+    ) -> TextSearchResultView: ...
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView: ...
@@ -371,6 +422,9 @@ class MedicationHistoryPort(Protocol):
     ) -> SettingsView: ...
     def add_event_type(self, actor_id: str, tenant_id: str, name: str) -> EventTypeView: ...
     def stop_event_type(self, actor_id: str, tenant_id: str, event_type_id: str) -> None: ...
+    def list_store_event_types(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> tuple[EventTypeView, ...]: ...
 
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView: ...
     def set_personal(

@@ -5171,6 +5171,47 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/event-types": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["EventTypeView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/events": {
     post: {
       parameters: {
@@ -5777,6 +5818,52 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["DrugSearchResultView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/search/by-text": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TextSearchRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["TextSearchResultView"];
           };
         };
         401: {
@@ -15726,6 +15813,37 @@ export interface components {
       terminal_label: string;
       valid_from: string;
       valid_to: string;
+    };
+    TextSearchItemView: {
+      event_id: string;
+      event_type_id: string;
+      event_type_name: string;
+      excerpt: string;
+      matched_item: string;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+      record_status: "draft" | "confirmed" | "reopen_pending";
+      recorded_at: string;
+      recorded_date: string;
+      store_id: string;
+      store_name: string;
+    };
+    TextSearchRequest: {
+      author_id?: string | null;
+      end_date?: string | null;
+      event_type_id?: string | null;
+      page?: number;
+      page_size?: number;
+      query: string;
+      scope_store_id?: string | null;
+      start_date?: string | null;
+    };
+    TextSearchResultView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["TextSearchItemView"]>;
+      page: number;
+      page_size: number;
+      total_count: number;
     };
     UpdateJobTitleRequest: {
       default_operations?: Array<components["schemas"]["JobTitleDefaultOperationLiteral"]>;

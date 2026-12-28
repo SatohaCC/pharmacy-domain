@@ -166,6 +166,44 @@ export const drugSearchResultSchema = defineOpenApiSchema<"DrugSearchResultView"
 );
 export type DrugSearchResult = z.infer<typeof drugSearchResultSchema>;
 
+const textSearchItemSchema = defineOpenApiSchema<"TextSearchItemView">()(
+  z.object({
+    patient_id: z.string().min(1),
+    event_id: z.string().min(1),
+    store_id: z.string().min(1),
+    store_name: z.string(),
+    event_type_id: z.string().min(1),
+    event_type_name: z.string(),
+    record_status: z.enum(["draft", "confirmed", "reopen_pending"]),
+    recorded_at: z.string(),
+    recorded_date: z.string(),
+    matched_item: z.string(),
+    excerpt: z.string().refine((value) => Array.from(value).length <= 120),
+    patient: patientIdentitySchema,
+  }),
+);
+
+export const textSearchResultSchema = defineOpenApiSchema<"TextSearchResultView">()(
+  z.object({
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().min(1).max(50),
+    has_next: z.boolean(),
+    items: z.array(textSearchItemSchema),
+  }),
+);
+
+export type TextSearchItem = z.infer<typeof textSearchItemSchema>;
+export type TextSearchResult = z.infer<typeof textSearchResultSchema>;
+export type TextSearchFilters = {
+  query: string;
+  startDate: string;
+  endDate: string;
+  scopeStoreId: string;
+  eventTypeId: string;
+};
+export type TextSearchCriteria = TextSearchFilters & { page: number; submitSeq: number };
+
 export const eventVersionSchema = defineOpenApiSchema<"EventVersion">()(
   z.object({
     id: z.string().min(1),
@@ -224,3 +262,13 @@ export const handoverSchema = defineOpenApiSchema<"FollowUpHandoverView">()(
   }),
 );
 export type FollowUpHandover = z.infer<typeof handoverSchema>;
+
+export const eventTypeSchema = defineOpenApiSchema<"EventTypeView">()(
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    custom: z.boolean(),
+    active: z.boolean(),
+  }),
+);
+export type EventType = z.infer<typeof eventTypeSchema>;
