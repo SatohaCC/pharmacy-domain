@@ -1646,7 +1646,20 @@ care_patient_profiles_table = Table(
     Column("specific_management_valid_to", Text, nullable=True),
     Column("concomitant_medications", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
     Column("updated_at", Text, nullable=True),
+    Column("public_ref", Text, nullable=True),
+    Column("height_cm", Text, nullable=True),
+    Column("weight_kg", Text, nullable=True),
+    Column("address", Text, nullable=False, server_default=""),
+    Column("phone", Text, nullable=False, server_default=""),
+    Column("version", Integer, nullable=False, server_default="1"),
     CheckConstraint("sex IN ('male', 'female', 'unknown')", name="ck_care_patient_profiles_sex"),
+    CheckConstraint("version >= 1", name="ck_care_patient_profiles_version"),
+)
+
+Index(
+    "uq_care_patient_profiles_public_ref",
+    care_patient_profiles_table.c.public_ref,
+    unique=True,
 )
 
 care_settings_revisions_table = Table(

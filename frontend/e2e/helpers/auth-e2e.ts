@@ -274,6 +274,7 @@ export function seedCarePatientProfile(
     fullName?: string;
     fullNameKana?: string;
     birthDate?: string | null;
+    publicRef?: string;
     sex?: "male" | "female" | "unknown";
     hasOngoingPrecaution?: boolean;
     primaryPharmacistConsentStoreId?: string | null;
@@ -288,7 +289,8 @@ export function seedCarePatientProfile(
       ingredient_name?: string;
     }>;
   },
-): void {
+): string {
+  const publicRef = options?.publicRef ?? `pat_${crypto.randomBytes(6).toString("hex")}`;
   execFileSync(
     pythonPath,
     [
@@ -305,6 +307,7 @@ export function seedCarePatientProfile(
         "        conn.execute(care_patient_profiles_table.insert().values(",
         "            tenant_id=spec['tenantId'],",
         "            patient_id=spec['patientId'],",
+        "            public_ref=spec.get('publicRef'),",
         "            allergies=['E2E検証用'],",
         "            adverse_reactions=[],",
         "            full_name=spec.get('fullName', ''),",
@@ -323,7 +326,7 @@ export function seedCarePatientProfile(
         "finally:",
         "    engine.dispose()",
       ].join("\n"),
-      JSON.stringify({ tenantId, patientId, ...options }),
+      JSON.stringify({ tenantId, patientId, ...options, publicRef }),
     ],
     {
       cwd: backendDir,
@@ -331,6 +334,7 @@ export function seedCarePatientProfile(
       encoding: "utf8",
     },
   );
+  return publicRef;
 }
 
 export function seedIsolatedTenantAdmin(prefix: string): SeededTenantAdmin {

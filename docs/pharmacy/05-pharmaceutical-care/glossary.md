@@ -35,7 +35,7 @@ sources:
 | 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |
 | 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
 | 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
-| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（氏名漢字・カナ・生年月日・性別・継続的留意点有無・かかりつけ同意先と期間・特定管理指導対象と有効期間・更新日時・アレルギー・副作用反応）。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来は頭書きをフリーテキスト枠のみへ移行予定 |
+| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（公開参照キー `pat_` 形式・氏名漢字・カナ・生年月日・性別・身長・体重・住所・電話番号・楽観的排他用の版番号・継続的留意点有無・かかりつけ同意先と期間・特定管理指導対象と有効期間・更新日時・アレルギー・副作用反応・併用薬）。 | 閉店・休止店舗の薬歴除外でも参照可能。頭書き番号・保険記号番号・内部患者IDは画面・URL・監査ログに非露出 |
 | 指導当時の頭書きスナップショット | `ClinicalProfileSnapshot` | VO | `medication_history/model.py` | 確定時点のアレルギー・副作用・併用薬・継続的留意点の有無と取得日時。 | 現在頭書きが更新されても確定済み薬歴に保存した値を保持する。 |
 | 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
 | 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |

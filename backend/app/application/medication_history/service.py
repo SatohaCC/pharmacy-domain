@@ -7,6 +7,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from heapq import nlargest, nsmallest
 from itertools import batched
 from types import MappingProxyType
@@ -47,6 +48,9 @@ from app.application.medication_history.contracts import (
     NsipsCsvReceiptResult,
     NsipsRecompleteInput,
     NsipsStateView,
+    PatientDetailProfileView,
+    PatientDetailView,
+    PatientEventInput,
     PatientHistoryView,
     PatientIdentityView,
     PatientListInput,
@@ -67,6 +71,7 @@ from app.application.medication_history.contracts import (
     TextSearchInput,
     TextSearchItemView,
     TextSearchResultView,
+    UpdatePatientProfileInput,
 )
 from app.application.medication_history.ports import (
     MedicationHistoryFactory,
@@ -325,6 +330,38 @@ def _patient_identity_view(
         age=profile.age_on(today_jst),
         sex=sex_value.value,
         last_visit_date=last_visit,
+        public_ref=profile.public_ref,
+    )
+
+
+def _format_measure(value: Decimal | None) -> str | None:
+    """身長・体重を API 表示用の固定小数文字列へ変換する。"""
+    return format(value, "f") if value is not None else None
+
+
+def _detail_profile_view(
+    profile: ClinicalProfile, today_jst: date, last_visit: date | None
+) -> PatientDetailProfileView:
+    """患者詳細左カラム向けの頭書きビューを組み立てる。"""
+    return PatientDetailProfileView(
+        public_ref=profile.public_ref,
+        full_name=profile.full_name,
+        full_name_kana=profile.full_name_kana,
+        birth_date=profile.birth_date,
+        age=profile.age_on(today_jst),
+        sex=profile.sex.value,
+        last_visit_date=last_visit,
+        height_cm=_format_measure(profile.height_cm),
+        weight_kg=_format_measure(profile.weight_kg),
+        address=profile.address,
+        phone=profile.phone,
+        allergies=profile.allergies,
+        adverse_reactions=profile.adverse_reactions,
+        concomitant_medications=tuple(
+            _medication_entry_view(entry) for entry in profile.concomitant_medications
+        ),
+        has_ongoing_precaution=profile.has_ongoing_precaution,
+        version=profile.version,
     )
 
 
@@ -686,6 +723,38 @@ def _require_event(
     return event
 
 
+def _require_tenant_store(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId
+) -> None:
+    """他法人店舗・不存在店舗を存在しないものとして隠す（患者詳細用）。"""
+    record = uow.tenant_access.get_store_access_record(store)
+    if record is None or record.tenant_id != ctx.tenant_id:
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+
+
+def _resolve_detail_patient(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, patient_ref: str
+) -> tuple[CarePatientId, ClinicalProfile]:
+    """公開参照キーで患者を特定する。見つからなければ隠蔽404にする。"""
+    found = uow.medication_history.get_profile_by_public_ref(ctx.tenant_id, patient_ref)
+    if found is None:
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+    return found
+
+
+def _require_patient_visible(
+    repo: MedicationHistoryRepository,
+    tenant_id: TenantId,
+    patient_id: CarePatientId,
+    visible_stores: tuple[StoreId, ...],
+) -> None:
+    """閲覧可能店舗に記録が1件もなく総記録が1件以上ある患者を隠蔽404にする。"""
+    if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) == 0 and (
+        repo.count_all_events_for_patient(tenant_id, patient_id) >= 1
+    ):
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+
+
 def _require_visible_event(
     uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, event_id: str
 ) -> CareEvent:
@@ -986,6 +1055,11 @@ class MedicationHistoryService:
                 allergies=tuple(value.strip() for value in data.allergies if value.strip()),
                 adverse_reactions=(),
                 updated_at=now,
+                public_ref=self._new_patient_public_ref(uow, ctx.tenant_id),
+                height_cm=data.height_cm,
+                weight_kg=data.weight_kg,
+                address=data.address,
+                phone=data.phone,
             )
             uow.medication_history.add_profile(
                 ctx.tenant_id, CarePatientId(self._ids.new_id()), profile
@@ -1628,7 +1702,7 @@ class MedicationHistoryService:
                     actor_user_id=ctx.user.id,
                     operation_type=AuditOperationType.READ,
                     resource_type="patient_history",
-                    resource_id=patient.value,
+                    resource_id=profile.public_ref or patient.value,
                     store_id=store,
                     patient_id=patient.value,
                     outcome=AuditOutcome.SUCCESS,
@@ -1659,6 +1733,242 @@ class MedicationHistoryService:
                     _medication_entry_view(entry) for entry in profile.concomitant_medications
                 ),
             )
+
+    def get_patient_detail(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        reception_ref: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PatientDetailView:
+        """公開参照キーで患者詳細を取得する（他法人・権限外記録は隠蔽404）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            if page < 1 or not (1 <= page_size <= 50):
+                raise ApplicationValidationError(
+                    "page は 1 以上、page_size は 1〜50 の範囲で指定してください。"
+                )
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            page_events, total_count = repo.list_events_page(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                page=page,
+                page_size=page_size,
+            )
+            latest_event: CareEvent | None = None
+            if total_count > 0:
+                latest_tuple, _ = repo.list_events_page(
+                    ctx.tenant_id,
+                    patient_id,
+                    visible_stores,
+                    actual_until=now,
+                    page=1,
+                    page_size=1,
+                )
+                latest_event = latest_tuple[0] if latest_tuple else None
+            selected_event: CareEvent | None = None
+            if reception_ref is not None:
+                candidate = repo.get_event_by_public_ref(ctx.tenant_id, reception_ref)
+                if (
+                    candidate is None
+                    or candidate.patient_id != patient_id
+                    or candidate.store_id not in visible_stores
+                    or candidate.is_scheduled_only
+                    or candidate.reference_at.value > now.value
+                ):
+                    raise ApplicationNotFoundError("対象の受付が見つかりません。")
+                selected_event = candidate
+            elif latest_event is not None:
+                selected_event = latest_event
+            is_past = (
+                selected_event is not None
+                and latest_event is not None
+                and selected_event.id != latest_event.id
+            )
+            revision_event_ids = [event.id for event in page_events]
+            if selected_event is not None and selected_event.id not in revision_event_ids:
+                revision_event_ids.append(selected_event.id)
+            revisions_by_event = repo.list_confirmed_revisions_for_events(
+                ctx.tenant_id, revision_event_ids
+            )
+            store_names = {sid.value: name for sid, name in visible_names.items()}
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            last_visit = _last_visit_date((latest_event,) if latest_event else (), now)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.READ,
+                "patient_detail",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "page": page,
+                    "page_size": page_size,
+                    "total_count": total_count,
+                    "returned_count": len(page_events),
+                },
+            )
+            uow.commit()
+            return PatientDetailView(
+                profile=_detail_profile_view(profile, today_jst, last_visit),
+                latest_event_ref=latest_event.public_ref if latest_event else None,
+                selected_event=(
+                    _event_view(
+                        selected_event,
+                        store_names=store_names,
+                        now=now,
+                        confirmed_revisions=revisions_by_event.get(selected_event.id, ()),
+                    )
+                    if selected_event is not None
+                    else None
+                ),
+                is_viewing_past_reception=is_past,
+                events=tuple(
+                    _event_view(
+                        event,
+                        store_names=store_names,
+                        now=now,
+                        confirmed_revisions=revisions_by_event.get(event.id, ()),
+                    )
+                    for event in page_events
+                ),
+                total_count=total_count,
+                page=page,
+                page_size=page_size,
+                has_next=(page - 1) * page_size + len(page_events) < total_count,
+                history_order="newest_first",
+            )
+
+    def update_patient_profile(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: UpdatePatientProfileInput,
+    ) -> PatientDetailProfileView:
+        """患者頭書きを版番号付きで更新する（過去確定スナップショットは不変）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            if data.version != profile.version:
+                raise ApplicationConflictError(
+                    "患者頭書きが更新されています。再読み込みしてください。"
+                )
+            updated = ClinicalProfile(
+                allergies=tuple(value.strip() for value in data.allergies if value.strip()),
+                adverse_reactions=tuple(
+                    value.strip() for value in data.adverse_reactions if value.strip()
+                ),
+                full_name=profile.full_name,
+                full_name_kana=profile.full_name_kana,
+                birth_date=profile.birth_date,
+                sex=profile.sex,
+                has_ongoing_precaution=data.has_ongoing_precaution,
+                updated_at=now,
+                concomitant_medications=tuple(
+                    MedicationEntry(
+                        brand_name=item.brand_name,
+                        generic_name=item.generic_name,
+                        ingredient_name=item.ingredient_name,
+                    )
+                    for item in data.concomitant_medications
+                ),
+                primary_pharmacist_consent_store_id=profile.primary_pharmacist_consent_store_id,
+                primary_pharmacist_consent_from=profile.primary_pharmacist_consent_from,
+                primary_pharmacist_consent_to=profile.primary_pharmacist_consent_to,
+                specific_management_target=profile.specific_management_target,
+                specific_management_valid_from=profile.specific_management_valid_from,
+                specific_management_valid_to=profile.specific_management_valid_to,
+                public_ref=profile.public_ref,
+                height_cm=data.height_cm,
+                weight_kg=data.weight_kg,
+                address=data.address,
+                phone=data.phone,
+                version=profile.version,
+            )
+            repo.save_profile(ctx.tenant_id, patient_id, updated)
+            latest_tuple, _ = repo.list_events_page(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                page=1,
+                page_size=1,
+            )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            last_visit = _last_visit_date(latest_tuple, now)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.UPDATE,
+                "patient_profile",
+                profile.public_ref,
+                store,
+                None,
+                after={"version": profile.version + 1},
+            )
+            uow.commit()
+            return _detail_profile_view(
+                replace(updated, version=profile.version + 1), today_jst, last_visit
+            )
+
+    def create_patient_event(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: PatientEventInput,
+    ) -> EventView:
+        """公開参照キーの患者へ新規受付を記録し、作成したイベントを返す。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, _profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            event = self._create_event(
+                uow,
+                ctx,
+                now,
+                store,
+                patient_id,
+                NewEventInput(
+                    patient_id.value,
+                    data.event_type_id,
+                    data.occurred_at,
+                    data.scheduled_at,
+                    data.dispensed_medications,
+                ),
+                hide_patient_in_audit=True,
+            )
+            store_names = uow.tenant_access.list_tenant_store_names(ctx.tenant_id)
+            uow.commit()
+            return _event_view(event, store_names=store_names, now=now)
 
     def create_event(
         self, actor_id: str, tenant_id: str, store_id: str, data: NewEventInput
@@ -1747,6 +2057,7 @@ class MedicationHistoryService:
         data: NewEventInput,
         *,
         source_receipt_id: str | None = None,
+        hide_patient_in_audit: bool = False,
     ) -> CareEvent:
         repo = uow.medication_history
         type_id, type_name = _resolve_event_type(uow, ctx, data.event_type_id)
@@ -1806,7 +2117,7 @@ class MedicationHistoryService:
             "care_event" if source_receipt_id is None else "care_event_nsips_import",
             event.id.value,
             store,
-            patient.value,
+            None if hide_patient_in_audit else patient.value,
             after={"event_type_id": event.event_type_id, "version": event.version},
         )
         return event
@@ -1990,6 +2301,7 @@ class MedicationHistoryService:
                     birth_date=receipt.birth_date,
                     sex=PatientSex(receipt.sex),
                     updated_at=now,
+                    public_ref=self._new_patient_public_ref(uow, ctx.tenant_id),
                 ),
             )
             repo.link_external_id(
@@ -2051,6 +2363,14 @@ class MedicationHistoryService:
             if repo.get_event_by_public_ref(tenant_id, public_ref) is None:
                 return public_ref
 
+    def _new_patient_public_ref(self, uow: MedicationHistoryUnitOfWork, tenant_id: TenantId) -> str:
+        """患者公開参照キーを重複なく採番する。"""
+        repo = uow.medication_history
+        while True:
+            public_ref = f"pat_{secrets.token_hex(6)}"
+            if repo.get_profile_by_public_ref(tenant_id, public_ref) is None:
+                return public_ref
+
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
     ) -> EventVersion:
@@ -2102,7 +2422,7 @@ class MedicationHistoryService:
                     resource_type="care_event_draft",
                     resource_id=event.id.value,
                     store_id=store,
-                    patient_id=event.patient_id.value,
+                    patient_id=None,
                     outcome=AuditOutcome.SUCCESS,
                     before_summary=before_summary,
                     after_summary={
@@ -2155,7 +2475,7 @@ class MedicationHistoryService:
                     resource_type="care_event",
                     resource_id=event.id.value,
                     store_id=store,
-                    patient_id=event.patient_id.value,
+                    patient_id=None,
                     outcome=AuditOutcome.SUCCESS,
                     before_summary={"version": before_version, "confirmed": False},
                     after_summary={"version": event.version, "confirmed": True},

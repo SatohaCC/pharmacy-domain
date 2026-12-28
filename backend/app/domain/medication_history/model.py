@@ -1,9 +1,11 @@
 """イベント、薬歴下書き、作成時に固定する設定。"""
 
+import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
@@ -233,6 +235,60 @@ class CustomEventType:
     active: bool
 
 
+_PATIENT_PUBLIC_REF_RE = re.compile(r"^pat_[0-9a-f]{12}$")
+
+
+def _validate_measure(
+    value: Decimal | None, *, upper: Decimal, label: str, field_name: str, owner: object
+) -> None:
+    """身長・体重が有限値で範囲内かつ小数1桁までかを検証し、整数は Decimal へ揃える。"""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int)):
+        raise DomainValidationError(f"{label}は数値で指定してください。")
+    decimal_value = value if isinstance(value, Decimal) else Decimal(value)
+    if not isinstance(value, Decimal):
+        object.__setattr__(owner, field_name, decimal_value)
+    if not decimal_value.is_finite():
+        raise DomainValidationError(f"{label}は有限の数値で指定してください。")
+    if decimal_value <= 0 or decimal_value > upper:
+        raise DomainValidationError(f"{label}は0より大きく{upper}以下で指定してください。")
+    if decimal_value != decimal_value.quantize(Decimal("0.1")):
+        raise DomainValidationError(f"{label}は小数1桁までで指定してください。")
+
+
+def _validate_clinical_profile_detail(profile: ClinicalProfile) -> None:
+    """患者詳細で扱う公開参照キー・身長体重・住所電話・版番号の不変条件を検証する。"""
+    if not isinstance(profile.public_ref, str) or (
+        profile.public_ref != "" and _PATIENT_PUBLIC_REF_RE.match(profile.public_ref) is None
+    ):
+        raise DomainValidationError("患者公開参照キーの形式が不正です。")
+    _validate_measure(
+        profile.height_cm,
+        upper=Decimal("300.0"),
+        label="身長",
+        field_name="height_cm",
+        owner=profile,
+    )
+    _validate_measure(
+        profile.weight_kg,
+        upper=Decimal("500.0"),
+        label="体重",
+        field_name="weight_kg",
+        owner=profile,
+    )
+    if not isinstance(profile.address, str) or len(profile.address) > 200:
+        raise DomainValidationError("住所は200文字以内で指定してください。")
+    if not isinstance(profile.phone, str) or len(profile.phone) > 30:
+        raise DomainValidationError("電話番号は30文字以内で指定してください。")
+    if (
+        isinstance(profile.version, bool)
+        or not isinstance(profile.version, int)
+        or profile.version < 1
+    ):
+        raise DomainValidationError("版番号は1以上の整数で指定してください。")
+
+
 @dataclass(frozen=True, slots=True)
 class ClinicalProfile:
     """テナント共通の患者頭書きおよび基本識別属性。"""
@@ -253,9 +309,16 @@ class ClinicalProfile:
     specific_management_target: bool = False
     specific_management_valid_from: date | None = None
     specific_management_valid_to: date | None = None
+    public_ref: str = ""
+    height_cm: Decimal | None = None
+    weight_kg: Decimal | None = None
+    address: str = ""
+    phone: str = ""
+    version: int = 1
 
     def __post_init__(self) -> None:
         """頭書きに記録する期間の開始日と終了日の順序を検証する。"""
+        _validate_clinical_profile_detail(self)
         if (
             self.primary_pharmacist_consent_from is not None
             and self.primary_pharmacist_consent_to is not None

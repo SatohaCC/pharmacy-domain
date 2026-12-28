@@ -6,9 +6,11 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   confirmCareEvent,
   confirmRevision,
+  createPatientEvent,
   createRevision,
   fetchDailyCareEvents,
   fetchEventLinks,
+  fetchPatientDetail,
   fetchPatientHistory,
   fetchPatientList,
   fetchPersonalSettings,
@@ -25,15 +27,18 @@ import {
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
+  updatePatientProfile,
   updatePersonalSettings,
 } from "./api";
 import type {
   CareStatusFilterCriteria,
+  CreatePatientEventInput,
   DailyProgressFilter,
   PatientListInput,
   PatientSearchSexFilter,
   RegisterPatientInput,
   TextSearchCriteria,
+  UpdatePatientProfileInput,
 } from "./schemas";
 
 const historyKeys = {
@@ -90,6 +95,15 @@ const historyKeys = {
   eventTypes: (storeId: string) => ["medication-history", "event-types", storeId] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
+  patientDetail: (storeId: string, patientRef: string, receptionRef: string | null, page: number) =>
+    [
+      "medication-history",
+      "patient-detail",
+      storeId,
+      patientRef,
+      receptionRef ?? "",
+      page,
+    ] as const,
   revisions: (storeId: string, eventId: string) =>
     ["medication-history", "revisions", storeId, eventId] as const,
   links: (storeId: string, eventId: string) =>
@@ -248,6 +262,66 @@ export function useStoreEventTypes(storeId: string, enabled = true) {
     queryFn: ({ signal }) => fetchStoreEventTypes(storeId, signal),
     enabled: enabled && storeId.trim().length > 0,
     retry: false,
+  });
+}
+
+/** 患者詳細（公開参照キー・選択中受付・履歴ページ）を取得する。 */
+export function usePatientDetail(
+  storeId: string,
+  patientRef: string,
+  receptionRef: string | null,
+  page: number,
+  enabled: boolean,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.patientDetail(storeId, patientRef, receptionRef, page),
+    queryFn: ({ signal }) =>
+      fetchPatientDetail(
+        storeId,
+        patientRef,
+        {
+          reception_ref: receptionRef ?? undefined,
+          page,
+          page_size: 50,
+        },
+        signal,
+      ),
+    enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    // 前データ保持は同一患者・同一受付の再取得時のちらつき防止用。対象が違う前データは呼び出し側で表示しない。
+    retainPreviousData: true,
+    retry: false,
+  });
+}
+
+/** 患者詳細の頭書きを更新する。 */
+export function useUpdatePatientProfile() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      input: UpdatePatientProfileInput;
+    }) => updatePatientProfile(storeId, patientRef, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 患者詳細から新規受付を記録する。 */
+export function useCreatePatientEvent() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      input: CreatePatientEventInput;
+    }) => createPatientEvent(storeId, patientRef, input),
+    invalidateKeys: [historyKeys.all],
   });
 }
 

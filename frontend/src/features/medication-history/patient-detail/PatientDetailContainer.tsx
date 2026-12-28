@@ -1,0 +1,385 @@
+"use client";
+
+import * as stylex from "@stylexjs/stylex";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
+import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
+import { Alert } from "@/shared/ui/alert/Alert";
+import { Button } from "@/shared/ui/button/Button";
+import { Spinner } from "@/shared/ui/spinner/Spinner";
+import {
+  useConfirmCareEvent,
+  useCreatePatientEvent,
+  usePatientDetail,
+  useRecordDraft,
+  useStoreEventTypes,
+  useUpdatePatientProfile,
+} from "../useMedicationHistory";
+import { patientDetailStyles as styles } from "./PatientDetailContainer.styles";
+import {
+  checklistItems,
+  eventEntries,
+  type PatientDetailTab,
+  PatientHistoryPanel,
+} from "./PatientHistoryPanel";
+import { PatientProfilePanel } from "./PatientProfilePanel";
+import { PatientReceptionPanel } from "./PatientReceptionPanel";
+
+const TABS: { value: PatientDetailTab; label: string }[] = [
+  { value: "timeline", label: "タイムライン" },
+  { value: "summary", label: "サマリー" },
+  { value: "inquiry", label: "問診・薬歴入力" },
+];
+
+function canWriteStore(store: AccessibleStore): boolean {
+  return store.access_mode === "full" && store.permissions.includes("medication_history_write");
+}
+
+function buildDetailUrl(patientRef: string, storeId: string, receptionId: string | null): string {
+  const params = new URLSearchParams({ storeId });
+  if (receptionId) params.set("receptionId", receptionId);
+  return `/tenant/patients/${encodeURIComponent(patientRef)}?${params.toString()}`;
+}
+
+/** 患者詳細画面。URL の店舗・受付指定を単一の真実として3カラムを連動させる。 */
+export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
+  const tenantConsole = useTenantConsoleContext();
+  const searchParams = useSearchParams();
+  const searchString = searchParams.toString();
+  const [receptionId, setReceptionId] = useState<string | null>(() =>
+    searchParams.get("receptionId"),
+  );
+  const [requestedStoreId, setRequestedStoreId] = useState<string | null>(() =>
+    searchParams.get("storeId"),
+  );
+  const [activeTab, setActiveTab] = useState<PatientDetailTab>("timeline");
+  const [page, setPage] = useState(1);
+  const [draftState, setDraftState] = useState<{ key: string; entries: Record<string, string> }>({
+    key: "",
+    entries: {},
+  });
+  const latestSyncedRef = useRef(false);
+  const userId = tenantConsole?.currentUser.id ?? "";
+
+  // URL を単一の真実とし、リンク遷移で検索文字列が変わったら描画前に状態へ反映する。
+  // receptionId 省略遷移では最新受付への再同期を解除する。
+  const [prevSearchString, setPrevSearchString] = useState(searchString);
+  if (prevSearchString !== searchString) {
+    setPrevSearchString(searchString);
+    const params = new URLSearchParams(searchString);
+    const nextStoreId = params.get("storeId");
+    const nextReceptionId = params.get("receptionId");
+    if (nextStoreId !== requestedStoreId) setRequestedStoreId(nextStoreId);
+    if (nextReceptionId !== receptionId) setReceptionId(nextReceptionId);
+    if (!nextReceptionId) latestSyncedRef.current = false;
+  }
+
+  // ブラウザー履歴移動（戻る・進む）でも対象受付と店舗を画面へ反映する。
+  useEffect(() => {
+    function handlePopState() {
+      const params = new URLSearchParams(window.location.search);
+      setRequestedStoreId(params.get("storeId"));
+      setReceptionId(params.get("receptionId"));
+      if (!params.get("receptionId")) latestSyncedRef.current = false;
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const landing = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", userId],
+    queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    retry: false,
+  });
+  const stores = (landing.data?.stores ?? []).filter((candidate) =>
+    candidate.permissions.includes("medication_history_read"),
+  );
+  const recommended = stores.find(
+    (candidate) =>
+      landing.data?.recommended_route === `/tenant/stores/${encodeURIComponent(candidate.id)}`,
+  );
+  const invalidRequestedStore =
+    Boolean(requestedStoreId) && !stores.some((candidate) => candidate.id === requestedStoreId);
+  const store =
+    stores.find((candidate) => candidate.id === requestedStoreId) ?? recommended ?? stores[0];
+
+  const detail = usePatientDetail(store?.id ?? "", patientRef, receptionId, page, Boolean(store));
+  const eventTypes = useStoreEventTypes(store?.id ?? "", Boolean(store));
+  const recordDraft = useRecordDraft();
+  const confirmEvent = useConfirmCareEvent();
+  const createEvent = useCreatePatientEvent();
+  const updateProfile = useUpdatePatientProfile();
+
+  const selectedEvent = detail.data?.selected_event ?? null;
+  const latestEventRef = detail.data?.latest_event_ref ?? null;
+  const savedEntries = selectedEvent ? eventEntries(selectedEvent) : {};
+  // 選択中受付が変わったときだけ項目単位の記載欄を初期化する。
+  const selectedKey = selectedEvent ? `${selectedEvent.id}:${selectedEvent.version}` : "";
+  if (draftState.key !== selectedKey) {
+    const initialEntries: Record<string, string> = selectedEvent ? { ...savedEntries } : {};
+    if (selectedEvent) {
+      for (const itemKey of checklistItems(selectedEvent)) {
+        initialEntries[itemKey] ??= "";
+      }
+    }
+    setDraftState({ key: selectedKey, entries: initialEntries });
+  }
+  const draftEntries = draftState.entries;
+  function handleDraftEntryChange(itemKey: string, value: string) {
+    setDraftState({ key: selectedKey, entries: { ...draftEntries, [itemKey]: value } });
+  }
+  // 未保存変更の有無と、確定プレビューに使う保存済み本文（チェック項目順）を求める。
+  const hasUnsavedDraft = selectedEvent
+    ? Object.keys({ ...savedEntries, ...draftEntries }).some(
+        (itemKey) => (draftEntries[itemKey] ?? "") !== (savedEntries[itemKey] ?? ""),
+      )
+    : false;
+  const previewText = selectedEvent
+    ? [
+        ...checklistItems(selectedEvent).map((itemKey) => savedEntries[itemKey] ?? ""),
+        ...Object.keys(savedEntries)
+          .filter((itemKey) => !checklistItems(selectedEvent).includes(itemKey))
+          .map((itemKey) => savedEntries[itemKey] ?? ""),
+      ].join("\n")
+    : "";
+
+  // 対象患者・受付が切り替わった直後は前データ（保持された応答）を表示せず、URL同期もしない。
+  const detailData = detail.data;
+  const isStaleDetail =
+    detailData !== null &&
+    (detailData.profile.public_ref !== patientRef ||
+      (receptionId !== null && detailData.selected_event?.public_ref !== receptionId) ||
+      (receptionId === null &&
+        detailData.latest_event_ref !== null &&
+        detailData.selected_event?.public_ref !== detailData.latest_event_ref));
+
+  // receptionId 未指定時は最新の実績受付へ URL を同期する（実績0件なら付与しない）。
+  useEffect(() => {
+    if (
+      !store ||
+      receptionId !== null ||
+      !detailData ||
+      isStaleDetail ||
+      !latestEventRef ||
+      latestSyncedRef.current
+    ) {
+      return;
+    }
+    latestSyncedRef.current = true;
+    const url = buildDetailUrl(patientRef, store.id, latestEventRef);
+    window.history.replaceState(null, "", url);
+    setReceptionId(latestEventRef);
+  }, [detailData, isStaleDetail, latestEventRef, patientRef, receptionId, store]);
+
+  function selectReception(nextRef: string) {
+    if (!store) return;
+    latestSyncedRef.current = true;
+    window.history.pushState(null, "", buildDetailUrl(patientRef, store.id, nextRef));
+    setReceptionId(nextRef);
+  }
+
+  if (landing.isLoading) {
+    return <Spinner size="lg" label="利用可能な店舗を確認中…" showLabel />;
+  }
+  if (landing.error || !landing.data) {
+    return (
+      <Alert tone="error" role="alert">
+        {landing.errorMessage ?? "店舗情報を取得できませんでした。"}
+      </Alert>
+    );
+  }
+  if (invalidRequestedStore || !store) {
+    return (
+      <Alert tone="error" role="alert">
+        指定された店舗の患者情報を利用する権限がありません。
+      </Alert>
+    );
+  }
+  if (isStaleDetail) {
+    return <Spinner size="lg" label="患者詳細を読み込み中…" showLabel />;
+  }
+  if (detail.isLoading) {
+    return <Spinner size="lg" label="患者詳細を読み込み中…" showLabel />;
+  }
+  if (detail.error || !detail.data) {
+    return (
+      <Alert tone="error" role="alert">
+        {detail.errorMessage ?? "患者詳細を取得できませんでした。"}
+      </Alert>
+    );
+  }
+
+  const patientDetail = detail.data;
+  const canWrite = canWriteStore(store);
+  const isReadOnly = store.access_mode === "read_only";
+  // 記載・確定は表示対象店舗の利用モードと、対象受付の記録元店舗の権限・状態で判定する。
+  const recordStore = selectedEvent
+    ? landing.data.stores.find((candidate) => candidate.id === selectedEvent.store_id)
+    : undefined;
+  const isFutureScheduled = Boolean(selectedEvent?.is_future_scheduled);
+  const canWriteDraft = Boolean(
+    selectedEvent &&
+      store.access_mode === "full" &&
+      recordStore &&
+      recordStore.access_mode === "full" &&
+      recordStore.permissions.includes("medication_history_write") &&
+      selectedEvent.confirmed_at === null &&
+      !isFutureScheduled,
+  );
+  const canConfirm = Boolean(
+    selectedEvent &&
+      store.access_mode === "full" &&
+      recordStore &&
+      recordStore.access_mode === "full" &&
+      recordStore.permissions.includes("medication_history_confirm") &&
+      selectedEvent.confirmed_at === null &&
+      !isFutureScheduled,
+  );
+
+  return (
+    <div {...stylex.props(styles.root)}>
+      <div {...stylex.props(styles.columns)}>
+        <section {...stylex.props(styles.panel)} aria-label="患者プロフィール">
+          <PatientProfilePanel
+            profile={patientDetail.profile}
+            canWrite={canWrite}
+            isReadOnly={isReadOnly}
+            isSaving={updateProfile.isPending}
+            saveError={updateProfile.errorMessage}
+            onSave={(input, onSuccess) =>
+              updateProfile.mutate({ storeId: store.id, patientRef, input }, { onSuccess })
+            }
+            onEditStart={() => updateProfile.reset()}
+          />
+        </section>
+        <section {...stylex.props(styles.panel)} aria-label="履歴表示">
+          <div
+            role="tabpanel"
+            id="patient-detail-center-panel"
+            aria-labelledby={`patient-detail-tab-${activeTab}`}
+          >
+            <PatientHistoryPanel
+              detail={patientDetail}
+              tab={activeTab}
+              canWrite={canWriteDraft}
+              draftEntries={draftEntries}
+              onDraftEntryChange={handleDraftEntryChange}
+              onSelectReception={selectReception}
+              onSaveDraft={() => {
+                if (!selectedEvent || !canWriteDraft) return;
+                recordDraft.mutate({
+                  storeId: selectedEvent.store_id,
+                  eventId: selectedEvent.id,
+                  input: {
+                    version: selectedEvent.version,
+                    entries: { ...savedEntries, ...draftEntries },
+                  },
+                });
+              }}
+              isSavingDraft={recordDraft.isPending}
+              draftError={recordDraft.errorMessage}
+            />
+            {patientDetail.has_next && (
+              <div {...stylex.props(styles.actions)}>
+                <Button variant="text" onClick={() => setPage((current) => current + 1)}>
+                  次のページへ
+                </Button>
+              </div>
+            )}
+            {page > 1 && (
+              <div {...stylex.props(styles.actions)}>
+                <Button
+                  variant="text"
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  前のページへ
+                </Button>
+              </div>
+            )}
+          </div>
+        </section>
+        <section {...stylex.props(styles.panel)} aria-label="今回処方・薬歴確認">
+          <PatientReceptionPanel
+            detail={patientDetail}
+            canWrite={canWrite}
+            canConfirm={canConfirm}
+            previewText={previewText}
+            hasUnsavedDraft={hasUnsavedDraft}
+            eventTypes={eventTypes.data ?? []}
+            onBackToLatest={() => {
+              if (patientDetail.latest_event_ref) selectReception(patientDetail.latest_event_ref);
+            }}
+            onConfirm={() => {
+              if (!selectedEvent || !canConfirm || hasUnsavedDraft) return;
+              confirmEvent.mutate({
+                storeId: selectedEvent.store_id,
+                eventId: selectedEvent.id,
+                input: { version: selectedEvent.version },
+              });
+            }}
+            isConfirming={confirmEvent.isPending}
+            confirmError={confirmEvent.errorMessage}
+            onCreateEvent={(input, onSuccess) =>
+              createEvent.mutate(
+                { storeId: store.id, patientRef, input },
+                {
+                  onSuccess: (created) => {
+                    if (created.public_ref) selectReception(created.public_ref);
+                    onSuccess?.();
+                  },
+                },
+              )
+            }
+            isCreating={createEvent.isPending}
+            createError={createEvent.errorMessage}
+          />
+        </section>
+      </div>
+      <footer>
+        <div
+          {...stylex.props(styles.footerBar)}
+          role="tablist"
+          aria-label="患者詳細機能バー"
+          onKeyDown={(event) => {
+            if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+            const tabElements = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'),
+            );
+            if (tabElements.length === 0) return;
+            const focusedIndex = tabElements.indexOf(document.activeElement as HTMLElement);
+            const currentIndex =
+              focusedIndex !== -1 ? focusedIndex : TABS.findIndex((tab) => tab.value === activeTab);
+            let nextIndex = currentIndex;
+            if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabElements.length;
+            else if (event.key === "ArrowLeft")
+              nextIndex = (currentIndex - 1 + tabElements.length) % tabElements.length;
+            else if (event.key === "Home") nextIndex = 0;
+            else nextIndex = tabElements.length - 1;
+            const nextTab = TABS[nextIndex];
+            if (!nextTab) return;
+            event.preventDefault();
+            setActiveTab(nextTab.value);
+            tabElements[nextIndex]?.focus();
+          }}
+        >
+          {TABS.map((tab) => (
+            <Button
+              key={tab.value}
+              id={`patient-detail-tab-${tab.value}`}
+              role="tab"
+              aria-selected={activeTab === tab.value}
+              aria-controls="patient-detail-center-panel"
+              variant={activeTab === tab.value ? "filled" : "text"}
+              style={styles.tab}
+              onClick={() => setActiveTab(tab.value)}
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </div>
+      </footer>
+    </div>
+  );
+}

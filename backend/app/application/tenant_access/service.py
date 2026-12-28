@@ -2179,12 +2179,24 @@ class TenantAccessService:
                 unconfirmed_proxies = uow.tenant_access.list_unconfirmed_proxy_drafts(parsed_tenant)
                 reviews = uow.tenant_access.list_audit_review_records(parsed_tenant, limit=50)
 
+                legacy_patient_ids = tuple(
+                    log.patient_id
+                    for log in recent_logs
+                    if log.operation_type == AuditOperationType.READ
+                    and log.patient_id is not None
+                    and not (log.resource_id or "").startswith("pat_")
+                )
+                public_refs_by_patient_id = uow.tenant_access.get_patient_public_refs_by_ids(
+                    parsed_tenant, legacy_patient_ids
+                )
+
                 items = _detect_suspicious_access(
                     recent_logs=recent_logs,
                     unconfirmed_proxies=unconfirmed_proxies,
                     users_by_id=users_by_id,
                     user_names=user_names,
                     store_names=store_names,
+                    public_refs_by_patient_id=public_refs_by_patient_id,
                 )
                 summary = SuspiciousAccessSummaryView(
                     total_count=len(items),
@@ -2994,6 +3006,30 @@ _REPEATED_DENIED_THRESHOLD = 3
 _DETECTION_WINDOW = timedelta(hours=1)
 
 
+def _bulk_read_patient_key(
+    log: AuditLog, public_refs_by_patient_id: Mapping[str, str] | None = None
+) -> str | None:
+    """大量患者閲覧の集計キー。両経路・新旧ログとも公開参照キーを優先し二重計上を防ぐ。
+
+    患者詳細は内部IDを監査に残さない（patient_id=None）ため、患者詳細と既存
+    patient_history の双方で公開参照キーを同一の集計キーとして使う。
+    デプロイ前の旧 patient_history ログ（resource_id が内部ID）は、対応表があれば
+    公開参照キーへ変換して新旧ログの二重計上を防ぐ。
+    """
+    mapping = public_refs_by_patient_id or {}
+    if log.resource_type == "patient_detail" and log.resource_id:
+        return log.resource_id
+    if log.resource_type == "patient_history":
+        if log.resource_id and log.resource_id.startswith("pat_"):
+            return log.resource_id
+        if log.patient_id is not None:
+            return mapping.get(log.patient_id, log.resource_id or log.patient_id)
+        return log.resource_id or None
+    if log.patient_id is not None:
+        return mapping.get(log.patient_id, log.patient_id)
+    return None
+
+
 def _to_comprehensive_audit_log_view(
     item: AuditLog,
     user_names: Mapping[str, str],
@@ -3030,6 +3066,7 @@ def _detect_suspicious_access(
     users_by_id: Mapping[str, User],
     user_names: Mapping[str, str],
     store_names: Mapping[str, str],
+    public_refs_by_patient_id: Mapping[str, str] | None = None,
 ) -> tuple[SuspiciousAccessItemView, ...]:
     """直近の包括的監査ログと未確定代行下書きから不審アクセス項目を抽出する。"""
     detected: list[SuspiciousAccessItemView] = []
@@ -3114,7 +3151,10 @@ def _detect_suspicious_access(
                 )
             )
 
-        if log.operation_type == AuditOperationType.READ and log.patient_id is not None:
+        if (
+            log.operation_type == AuditOperationType.READ
+            and _bulk_read_patient_key(log, public_refs_by_patient_id) is not None
+        ):
             reads_by_actor.setdefault(actor_id, []).append(log)
         if log.outcome == AuditOutcome.DENIED:
             denied_by_actor.setdefault(actor_id, []).append(log)
@@ -3129,11 +3169,12 @@ def _detect_suspicious_access(
         patient_counts: dict[str, int] = {}
         left = 0
         for right, current in enumerate(sorted_reads):
-            if current.patient_id is not None:
-                patient_counts[current.patient_id] = patient_counts.get(current.patient_id, 0) + 1
+            current_key = _bulk_read_patient_key(current, public_refs_by_patient_id)
+            if current_key is not None:
+                patient_counts[current_key] = patient_counts.get(current_key, 0) + 1
             window_start = current.occurred_at.value - _DETECTION_WINDOW
             while left <= right and sorted_reads[left].occurred_at.value < window_start:
-                leaving_pid = sorted_reads[left].patient_id
+                leaving_pid = _bulk_read_patient_key(sorted_reads[left], public_refs_by_patient_id)
                 if leaving_pid is not None:
                     remaining = patient_counts[leaving_pid] - 1
                     if remaining <= 0:

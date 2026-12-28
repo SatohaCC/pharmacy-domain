@@ -89,7 +89,7 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
       );
     }
 
-    seedCarePatientProfile(tenant.tenantId, patientId, {
+    const patientRef = seedCarePatientProfile(tenant.tenantId, patientId, {
       fullName: "一覧 太郎",
       fullNameKana: "イチラン タロウ",
       birthDate: "1988-08-10",
@@ -132,10 +132,10 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
       data: { version: 1, entries: { SOAP: "一覧用の検証本文" } },
     });
     expect(draft.status(), await draft.text()).toBe(200);
-    return { storeA: own, storeB: other, restricted: denied };
+    return { storeA: own, storeB: other, restricted: denied, patientRef };
   });
 
-  const { storeA, storeB, restricted } = stores;
+  const { storeA, storeB, restricted, patientRef } = stores;
   const storeSelect = page.getByRole("combobox", { name: "店舗" });
   const patientRow = page.getByRole("row", { name: /一覧 太郎/ });
   const content = page.getByRole("main");
@@ -180,9 +180,11 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
     await expect(page.getByRole("row", { name: /受付 なし子/ })).toHaveCount(0);
     expect(await content.innerHTML()).not.toContain(patientId);
     await patientRow.getByRole("cell", { name: "イチラン タロウ" }).click();
-    await expect(page).toHaveURL(`/tenant/medication-history?storeId=${storeA}`);
-    await expect(page.getByRole("region", { name: "患者識別情報" })).toContainText("一覧 太郎");
-    await expect(page.getByRole("button", { name: /処方箋受付/ }).first()).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/tenant/patients/${patientRef}\\?storeId=${storeA}`));
+    await expect(page.getByRole("region", { name: "患者プロフィール" })).toContainText("一覧 太郎");
+    await expect(
+      page.getByRole("region", { name: "履歴表示" }).getByRole("button", { name: /処方箋受付/ }),
+    ).toBeVisible();
     expect(await content.innerHTML()).not.toContain(patientId);
   });
 

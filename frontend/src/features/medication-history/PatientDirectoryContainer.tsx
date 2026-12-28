@@ -151,7 +151,11 @@ function StorePatientList({ storeId, userId }: { storeId: string; userId: string
             return;
           }
           setSelectionError(null);
-          router.push(`/tenant/medication-history${storeQuery(storeId)}`);
+          router.push(
+            `/tenant/patients/${encodeURIComponent(
+              (item.patient as unknown as { public_ref?: string }).public_ref ?? "",
+            )}${storeQuery(storeId)}`,
+          );
         }}
       />
     </>

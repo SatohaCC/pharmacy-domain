@@ -31,6 +31,7 @@ export const patientIdentitySchema = defineOpenApiSchema<"PatientIdentityView">(
     age: z.number().int().nullable(),
     sex: patientSexSchema,
     last_visit_date: z.string().nullable(),
+    public_ref: z.string().optional(),
   }),
 );
 export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
@@ -112,6 +113,7 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     nsips_receipt_version: z.number().int().nullable().optional(),
     reopen_pending: z.boolean().optional(),
     nsips_change_visible: z.boolean().optional(),
+    public_ref: z.string().optional(),
     store_name: z.string().optional(),
     scheduled_at: z.string().nullable().optional(),
     progress_status: dailyProgressStatusSchema.optional(),
@@ -362,3 +364,44 @@ export const eventTypeSchema = defineOpenApiSchema<"EventTypeView">()(
   }),
 );
 export type EventType = z.infer<typeof eventTypeSchema>;
+
+export const patientDetailProfileSchema = defineOpenApiSchema<"PatientDetailProfileView">()(
+  z.object({
+    public_ref: z.string(),
+    full_name: z.string(),
+    full_name_kana: z.string(),
+    birth_date: z.string().nullable(),
+    age: z.number().int().nullable(),
+    sex: patientSexSchema,
+    last_visit_date: z.string().nullable(),
+    height_cm: z.string().nullable().optional(),
+    weight_kg: z.string().nullable().optional(),
+    address: z.string().optional(),
+    phone: z.string().optional(),
+    allergies: z.array(z.string()).optional(),
+    adverse_reactions: z.array(z.string()).optional(),
+    concomitant_medications: z.array(medicationEntrySchema).optional(),
+    has_ongoing_precaution: z.boolean().optional(),
+    version: z.number().int().positive().optional(),
+  }),
+);
+export type PatientDetailProfile = z.infer<typeof patientDetailProfileSchema>;
+
+export const patientDetailSchema = defineOpenApiSchema<"PatientDetailView">()(
+  z.object({
+    profile: patientDetailProfileSchema,
+    latest_event_ref: z.string().nullable(),
+    selected_event: careEventSchema.nullable(),
+    is_viewing_past_reception: z.boolean(),
+    events: z.array(careEventSchema),
+    total_count: z.number().int().nonnegative().optional(),
+    page: z.number().int().positive().optional(),
+    page_size: z.number().int().positive().optional(),
+    has_next: z.boolean().optional(),
+    history_order: historyOrderSchema.optional(),
+  }),
+);
+export type PatientDetail = z.infer<typeof patientDetailSchema>;
+
+export type UpdatePatientProfileInput = components["schemas"]["PatientProfileUpdateRequest"];
+export type CreatePatientEventInput = components["schemas"]["PatientEventRequest"];
