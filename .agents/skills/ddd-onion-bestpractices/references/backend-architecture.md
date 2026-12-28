@@ -38,3 +38,53 @@
 - `tests/integration/`: Composition Root（`create_app()`）経由の HTTP API フロー、並行制御、lifespan / DI、可観測性、層境界チェックなど複数層をまたぐ統合テスト
 
 `tests/` 配下の各サブディレクトリには `__init__.py` を配置し、`pytest` / `mypy` のモジュール名衝突を防ぐ。
+
+## 5. ドメイン層の標準ファイル構成（正本）
+
+`backend/app/domain/<context>/` 配下のファイル構成は、**本節を唯一の正本**とし、各 Skill は本節を参照する。
+
+### 標準 8 ファイル（＋ `__init__.py`）
+
+コンテキストに必要な役割のファイルのみを配置する（標準名を揃えるためだけの空ファイルは作成しない）。
+
+1. `identifiers.py` — 公開 ID（`Identifier`）。**他コンテキストから参照可能な公開 ID は必ずここに配置する。**
+2. `exceptions.py` — ドメイン例外。
+3. `primitives.py` — 単一値に制約を持つ Domain Primitive。
+4. `value_objects.py` — 複数の値・期間・列挙を束ねた不変 Value Object。
+5. `entities.py` — ID で識別され状態遷移する Entity / Aggregate Root。
+6. `history.py` — 履歴・改訂・スナップショットなど追記専用の履歴モデル。
+7. `repositories.py` — Repository 抽象（`Protocol`）。
+8. `services.py` — 単一集約に属さないドメインサービス。
+
+### 内部依存順
+
+`identifiers` / `exceptions` → `primitives` → `value_objects` → `entities` → `history` → `repositories` / `services`
+
+### 例外不許可ルール（2026-12-29 決定・#833）
+
+- **標準構成以外のファイルは認めない。** 話題名ファイルおよび集約単位サブパッケージの新規追加は認めない。
+- 機械強制は子②（#834）で全コンテキストへ拡大し、下記 19 件のみを明示免除として新規追加を落とす。
+
+### 既存標準外 19 件の扱い
+
+| コンテキスト | ファイル（`backend/app/domain/` 相対） | 扱い | 備考 |
+| --- | --- | --- | --- |
+| `corporate` | `corporate/reimbursement_master.py` | 免除 | 既存維持（#834 免除リスト対象） |
+| `corporate` | `corporate/retention_export.py` | 免除 | 既存維持（#834 免除リスト対象） |
+| `corporate` | `corporate/succession.py` | 免除 | 既存維持（#834 免除リスト対象） |
+| `facility_compliance` | `facility_compliance/periodic.py` | 免除 | 既存維持（#834 免除リスト対象） |
+| `facility_compliance` | `facility_compliance/standards.py` | 免除 | 既存維持（#834 免除リスト対象） |
+| `medication_history` | `medication_history/model.py` | 子 Issue 送り | 公開 ID 移設は #836、再配置方針は #837 |
+| `medication_history` | `medication_history/revisions.py` | 子 Issue 送り | #837 の方針決定後に再配置判断 |
+| `medication_history` | `medication_history/text_search.py` | 子 Issue 送り | #837 の方針決定後に再配置判断 |
+| `staff` | `staff/appointment_assessment.py` | 免除 | 方針なしの一律統合は行わない（#834 免除） |
+| `staff` | `staff/appointments.py` | 免除 | 同上 |
+| `staff` | `staff/attendance.py` | 免除 | 同上 |
+| `staff` | `staff/family_pharmacist_assessment.py` | 免除 | 同上 |
+| `staff` | `staff/leave.py` | 免除 | 同上 |
+| `staff` | `staff/professional_development.py` | 免除 | 同上 |
+| `staff` | `staff/qualifications.py` | 免除 | 同上 |
+| `staff` | `staff/regulatory_notices.py` | 免除 | 同上 |
+| `staff` | `staff/relations.py` | 免除 | 同上 |
+| `staff` | `staff/statutory_posts.py` | 免除 | 同上 |
+| `staff` | `staff/work_fte.py` | 免除 | 同上 |
