@@ -309,6 +309,86 @@ describe("TenantConsoleShell", () => {
     }
   });
 
+  async function renderShellWithStaffAccess(
+    pathname: string,
+    staffId: string | null,
+    accessError: boolean,
+  ) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(makeLanding("store_user"));
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        if (accessError) {
+          return new Response(JSON.stringify({ detail: "access error" }), { status: 500 });
+        }
+        return Response.json({
+          user_id: baseTenantUser.id,
+          staff_id: staffId,
+          login_id: baseTenantUser.login_id,
+          family_name: "法人",
+          given_name: "太郎",
+          active: true,
+          admin_tier: "store_user",
+          is_corporation_admin: false,
+          is_corporation_viewer: false,
+          managed_store_ids: [],
+          managed_stores: [],
+          job_title_id: null,
+          job_title_name: null,
+          permissions: [],
+        });
+      }
+      return Response.json({});
+    });
+
+    currentPathname = pathname;
+    render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <div>店舗画面</div>
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    // Arrange: シェルの描画が確定するまで待つ（Act は描画のみで利用者操作なし）。
+    expect(await screen.findByRole("link", { name: "薬歴業務" })).toHaveAttribute(
+      "href",
+      "/tenant/medication-history",
+    );
+  }
+
+  it.each(["/tenant/stores", "/tenant/stores/store-1"])(
+    "AC-02: 常駐ヘッダーの研修導線はスタッフ連携済みに表示する (%s)",
+    async (pathname) => {
+      await renderShellWithStaffAccess(pathname, "staff-1", false);
+
+      // Assert: 連携済みは研修導線を持つ。
+      expect(await screen.findByRole("link", { name: "研修・資格実績" })).toHaveAttribute(
+        "href",
+        "/tenant/professional-development",
+      );
+    },
+  );
+
+  it.each([
+    { pathname: "/tenant/stores", staffId: null, accessError: false },
+    { pathname: "/tenant/stores/store-1", staffId: null, accessError: false },
+    { pathname: "/tenant/stores", staffId: null, accessError: true },
+  ])(
+    "AC-01: 常駐ヘッダーの研修導線はスタッフ未連携・取得失敗で表示しない ($pathname)",
+    async ({ pathname, staffId, accessError }) => {
+      await renderShellWithStaffAccess(pathname, staffId, accessError);
+
+      // Assert: 未連携・取得失敗は研修導線を持たない。
+      await waitFor(() => {
+        expect(screen.queryByRole("link", { name: "研修・資格実績" })).toBeNull();
+      });
+    },
+  );
+
   it("AC-03: 法人一般者は10項目のみ表示し、tenant_admin専用ルートでは子画面と保護APIを抑止して権限不足アラートを表示する", async () => {
     const childMountSpy = vi.fn();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

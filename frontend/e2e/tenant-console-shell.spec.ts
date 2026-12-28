@@ -311,6 +311,17 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
+    await page
+      .locator("[data-tenant-console] header")
+      .getByRole("link", { name: "研修・資格実績" })
+      .click();
+    await page.waitForURL("**/tenant/professional-development");
+    await expect(
+      page.getByRole("heading", { name: "研修・地域活動・認定資格更新の記録" }),
+    ).toBeVisible();
+    await expect(page.locator("header")).toHaveCount(1);
+    await expect(page.locator("main#main-content")).toHaveCount(1);
+
     await page.getByRole("button", { name: "ログアウト" }).click();
     await page.waitForURL("**/login");
   });

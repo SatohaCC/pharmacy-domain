@@ -13,6 +13,7 @@ import type { TenantShellMode } from "./tenantNav";
 export interface TenantConsoleHeaderProps {
   mode: TenantShellMode;
   adminTier: TenantAdminTier;
+  canOpenTraining: boolean;
   hasAccessibleStores: boolean;
   userDisplayName: string;
   userSubLabel: string;
@@ -45,6 +46,7 @@ function renderRoleBadge(adminTier: TenantAdminTier) {
 export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
   mode,
   adminTier,
+  canOpenTraining,
   hasAccessibleStores,
   userDisplayName,
   userSubLabel,
@@ -115,9 +117,11 @@ export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
               <Link href="/tenant/medication-history" {...stylex.props(s.navLink)}>
                 薬歴業務
               </Link>
-              <Link href="/tenant/professional-development" {...stylex.props(s.navLink)}>
-                研修・資格実績
-              </Link>
+              {canOpenTraining ? (
+                <Link href="/tenant/professional-development" {...stylex.props(s.navLink)}>
+                  研修・資格実績
+                </Link>
+              ) : null}
               {canOpenManagement ? (
                 <Link href={managementHomeHref} {...stylex.props(s.navLink)}>
                   管理画面へ切替
