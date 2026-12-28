@@ -29,6 +29,7 @@
 
 ## Git・コミット
 
+- このリポジトリでは追加の Git worktree を作成・利用しない。作業はこの checkout 内で行い、作業ブランチは `main` から作成する（依存 PR がある場合のみ先行ブランチを使う）。`git worktree` コマンドや worktree を使う委譲・分離実行も選ばない。
 - 作業前に `git status`・`git diff` で既存のユーザー変更を確認し、依頼された作業範囲と区別する。`git checkout --` / `git reset --hard` / `git clean` 等で既存変更を消去したりエラーを隠蔽したりしない。
 - `git push` はユーザーから明示的に依頼・承認された場合、または個別に作業開始を依頼された Issue / サブ Issue の作業ブランチを PR 提出・更新する場合に実行する。push 前に `pnpm check` と対象ブランチを確認し、`git push <remote> <branch>` のように対象を明示する。
 - コミット実行前、またはコミットメッセージの作成・修正（案のみを含む）を行う前に、必ず `dev-workflow` 経由でコミット手順・レビュー手順を適用する。メッセージは **Conventional Commits 1.0.0 形式で、説明を日本語** にする。
