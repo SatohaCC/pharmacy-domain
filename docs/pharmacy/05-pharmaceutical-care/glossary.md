@@ -21,6 +21,7 @@ sources:
 | 薬歴イベントID | `CareEventId` | Identifier | `medication_history/model.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
 | NSIPS変更方針 | `NsipsChangePolicy` | VO | `medication_history/model.py` | 完了後の NSIPS 変更時に未完了へ戻すか完了を維持するかの方針。 | — |
 | 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
+| 患者一覧の並べ替え | `PatientListSortOrder` | VO | `medication_history/model.py` | 患者一覧の表示順（最新受付順・氏名あいうえお順・患者ID昇順）。 | 患者IDは表示順の決定にのみ使う。 |
 | 患者性別区分 | `PatientSex` | VO | `medication_history/model.py` | 患者の性別区分（male・female・unknown）。レセ電 RE レコード区分コード（1・2・なし）と対応する。 | 既存互換のため既定値は unknown |
 | 日別一覧記載進捗 | `DailyProgressStatus` | VO | `medication_history/model.py` | 本日の患者一覧における各イベントの記載進捗区分（未記載・下書き中・確定済・差分確認待ち）。 | イベント単位の進捗状態を表す |
 | 患者氏名検索クエリ | `PatientNameQuery` | VO | `medication_history/model.py` | 患者氏名検索用の正規化入力語（NFKC・空白除去・カナ統一・小文字化後 2〜100 文字）。 | 監査ログ等へ生値は出力しない |

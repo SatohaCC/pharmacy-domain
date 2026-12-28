@@ -4763,6 +4763,47 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/patients/list": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PatientListRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PatientListResultView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/settings/corporation": {
     get: {
       responses: {
@@ -5772,6 +5813,52 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["PatientHistoryView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/patients": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterPatientRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PatientIdentityView"];
           };
         };
         401: {
@@ -14871,6 +14958,37 @@ export interface components {
       last_visit_date: string | null;
       sex: components["schemas"]["PatientSexLiteral"];
     };
+    PatientListItemView: {
+      has_allergy_info: boolean;
+      has_ongoing_precaution: boolean;
+      has_remaining_medication_note: boolean;
+      has_unfinalized_entry: boolean;
+      last_event_at: string | null;
+      own_store_record_count: number;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+      previous_event_at: string | null;
+    };
+    PatientListRequest: {
+      drug_query?: string;
+      history_text_query?: string;
+      page?: number;
+      page_size?: number;
+      patient_query?: string;
+      sort?: components["schemas"]["PatientListSort"];
+      store_id?: string | null;
+      today_only?: boolean;
+      unfinalized_only?: boolean;
+    };
+    PatientListResultView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["PatientListItemView"]>;
+      max_limit_reached: boolean;
+      page: number;
+      page_size: number;
+      total_count: number;
+    };
+    PatientListSort: "recent_visit_desc" | "name_asc" | "patient_id_asc";
     PatientSearchItemView: {
       latest_event_at?: string | null;
       latest_store_name?: string;
@@ -15096,6 +15214,13 @@ export interface components {
       summary_values?: Array<[string, number | string]>;
       target_period_end: string;
       target_period_start: string;
+    };
+    RegisterPatientRequest: {
+      allergies?: Array<string>;
+      birth_date?: string | null;
+      full_name: string;
+      full_name_kana: string;
+      sex?: components["schemas"]["PatientSexLiteral"];
     };
     RegisterPharmacyRecognitionRequest: {
       authority: string;

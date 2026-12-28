@@ -115,6 +115,7 @@ CLASSIFICATIONS = {
     ("medication_history/model.py", "CareEventId"): "Identifier",
     ("medication_history/model.py", "NsipsChangePolicy"): "VO",
     ("medication_history/model.py", "HistoryOrder"): "VO",
+    ("medication_history/model.py", "PatientListSortOrder"): "VO",
     ("medication_history/model.py", "PatientSex"): "VO",
     ("medication_history/model.py", "DailyProgressStatus"): "VO",
     ("medication_history/model.py", "DrugMatchCategory"): "VO",

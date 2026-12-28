@@ -10,6 +10,7 @@ import {
   fetchDailyCareEvents,
   fetchEventLinks,
   fetchPatientHistory,
+  fetchPatientList,
   fetchPersonalSettings,
   fetchRevisions,
   fetchStoreEventTypes,
@@ -20,6 +21,7 @@ import {
   recordDraft,
   recordNsipsChange,
   registerEventLink,
+  registerPatient,
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
@@ -28,7 +30,9 @@ import {
 import type {
   CareStatusFilterCriteria,
   DailyProgressFilter,
+  PatientListInput,
   PatientSearchSexFilter,
+  RegisterPatientInput,
   TextSearchCriteria,
 } from "./schemas";
 
@@ -91,6 +95,30 @@ const historyKeys = {
   links: (storeId: string, eventId: string) =>
     ["medication-history", "links", storeId, eventId] as const,
 };
+
+export function usePatientList(input: PatientListInput, revision: number, enabled: boolean) {
+  const instanceId = useId();
+  return useAppQuery({
+    queryKey: [
+      "medication-history",
+      "patient-list",
+      instanceId,
+      input.store_id,
+      revision,
+      input.page,
+    ],
+    queryFn: ({ signal }) => fetchPatientList(input, signal),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useRegisterPatient(storeId: string) {
+  return useAppMutation({
+    mutationFn: (input: RegisterPatientInput) => registerPatient(storeId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
 
 /** 選択店舗の対象日（既定 JST 当日）のイベント一覧を取得する。 */
 export function useDailyCareEvents(

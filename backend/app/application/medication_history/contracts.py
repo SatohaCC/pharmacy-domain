@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 type NsipsPolicy = Literal["reopen", "keep_completed"]
 type PersonalOrder = Literal["newest_first", "oldest_first"]
 type PatientSexLiteral = Literal["male", "female", "unknown"]
+type PatientListSort = Literal["recent_visit_desc", "name_asc", "patient_id_asc"]
 type DailyProgressLiteral = Literal["unstarted", "draft", "confirmed", "reopen_pending"]
 type DailyProgressFilter = Literal["all", "unstarted", "draft", "confirmed", "reopen_pending"]
 type ReferenceTimeKind = Literal["occurred", "scheduled"]
@@ -227,6 +228,51 @@ class PatientSearchResultView:
     items: tuple[PatientSearchItemView, ...] = field(repr=False)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PatientListInput:
+    store_id: str | None = None
+    patient_query: str = field(default="", repr=False)
+    drug_query: str = field(default="", repr=False)
+    history_text_query: str = field(default="", repr=False)
+    today_only: bool = False
+    unfinalized_only: bool = False
+    sort: PatientListSort = "recent_visit_desc"
+    page: int = 1
+    page_size: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class PatientListItemView:
+    patient_id: str = field(repr=False)
+    patient: PatientIdentityView = field(repr=False)
+    last_event_at: datetime | None
+    previous_event_at: datetime | None
+    own_store_record_count: int
+    has_unfinalized_entry: bool
+    has_allergy_info: bool
+    has_remaining_medication_note: bool
+    has_ongoing_precaution: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PatientListResultView:
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    max_limit_reached: bool
+    items: tuple[PatientListItemView, ...] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RegisterPatientInput:
+    full_name: str = field(repr=False)
+    full_name_kana: str = field(repr=False)
+    birth_date: date | None = field(repr=False)
+    sex: PatientSexLiteral
+    allergies: tuple[str, ...] = field(repr=False)
+
+
 @dataclass(frozen=True, slots=True)
 class DrugSearchInput:
     """薬品名横断検索の入力条件。"""
@@ -440,6 +486,13 @@ class FollowUpHandoverView:
 
 
 class MedicationHistoryPort(Protocol):
+    def list_patients(
+        self, actor_id: str, tenant_id: str, data: PatientListInput
+    ) -> PatientListResultView: ...
+    def register_patient(
+        self, actor_id: str, tenant_id: str, store_id: str, data: RegisterPatientInput
+    ) -> PatientIdentityView: ...
+
     def list_daily_events(
         self,
         actor_id: str,

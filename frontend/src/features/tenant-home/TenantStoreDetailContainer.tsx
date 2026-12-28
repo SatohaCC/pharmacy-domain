@@ -227,15 +227,26 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
           <h2 id="store-actions-heading">店舗業務</h2>
           <ul {...stylex.props(s.actionGrid)}>
             {detail.permissions.includes("medication_history_read") && (
-              <li {...stylex.props(s.actionCard)}>
-                <h3>薬歴業務</h3>
-                <Link
-                  href={`/tenant/medication-history?storeId=${encodeURIComponent(storeId)}`}
-                  {...stylex.props(s.primaryLink)}
-                >
-                  薬歴業務を開く
-                </Link>
-              </li>
+              <>
+                <li {...stylex.props(s.actionCard)}>
+                  <h3>薬歴業務</h3>
+                  <Link
+                    href={`/tenant/medication-history?storeId=${encodeURIComponent(storeId)}`}
+                    {...stylex.props(s.primaryLink)}
+                  >
+                    薬歴業務を開く
+                  </Link>
+                </li>
+                <li {...stylex.props(s.actionCard)}>
+                  <h3>患者一覧</h3>
+                  <Link
+                    href={`/tenant/patients?storeId=${encodeURIComponent(storeId)}`}
+                    {...stylex.props(s.navLink)}
+                  >
+                    患者一覧を開く
+                  </Link>
+                </li>
+              </>
             )}
             {canOpenTraining && (
               <li {...stylex.props(s.actionCard)}>

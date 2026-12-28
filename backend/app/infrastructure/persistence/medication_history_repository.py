@@ -589,17 +589,23 @@ class SqlAlchemyMedicationHistoryRepository:
         tenant_id: TenantId,
         patient_ids: Sequence[CarePatientId],
         visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime | None = None,
     ) -> tuple[CareEvent, ...]:
         if not patient_ids or not visible_stores:
             return ()
         table = care_events_table
-        rows = self._connection.execute(
-            select(table).where(
-                table.c.tenant_id == tenant_id.value,
-                table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
-                table.c.store_id.in_([store.value for store in visible_stores]),
+        query = select(table).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id.in_([patient_id.value for patient_id in patient_ids]),
+            table.c.store_id.in_([store.value for store in visible_stores]),
+        )
+        if actual_until is not None:
+            query = query.where(
+                table.c.is_scheduled_only.is_(False),
+                table.c.reference_at_utc <= _canonical_utc(actual_until.value),
             )
-        ).mappings()
+        rows = self._connection.execute(query).mappings()
         return tuple(_event(row) for row in rows)
 
     def list_events(
