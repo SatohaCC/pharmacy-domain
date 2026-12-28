@@ -318,6 +318,7 @@
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
 - [export-medication-history-for-audit](pharmacy/05-pharmaceutical-care/use-cases/export-medication-history-for-audit.md)
 - [initialize-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md)
+- [manage-paper-history-retention](pharmacy/05-pharmaceutical-care/use-cases/manage-paper-history-retention.md)
 - [match-unregistered-nsips-patient](pharmacy/05-pharmaceutical-care/use-cases/match-unregistered-nsips-patient.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [record-fee-justifications](pharmacy/05-pharmaceutical-care/use-cases/record-fee-justifications.md)
