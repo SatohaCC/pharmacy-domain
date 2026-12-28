@@ -65,6 +65,7 @@ from app.application.store.queries import StoreQueryService
 from app.application.tenant_access.service import TenantAccessService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
+from app.infrastructure.demo_nsips_csv_parser import DemoNsipsCsvParser
 from app.infrastructure.demo_nsips_parser import DemoNsipsParser
 from app.infrastructure.logging import (
     configure_logging,
@@ -504,6 +505,7 @@ def create_app(
                 clock,
                 id_generator,
                 DemoNsipsParser(),
+                DemoNsipsCsvParser(),
             )
             application.state.tenant_access_service = tenant_access_service
             application.state.statutory_post_service = StatutoryPostService(

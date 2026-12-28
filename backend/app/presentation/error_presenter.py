@@ -342,6 +342,24 @@ def present_application_error(exc: ApplicationError) -> tuple[int, ErrorResponse
     status_code, default_title, default_fix, default_actions = (
         _resolve_application_category_defaults(exc)
     )
+    row_errors: list[ValidationErrorDetail] | None = None
+    candidates = getattr(exc, "row_errors", ())
+    if isinstance(candidates, tuple) and candidates:
+        mapped: list[ValidationErrorDetail] = []
+        for item in candidates:
+            row_no = getattr(item, "row", None)
+            column_name = getattr(item, "column", None)
+            reason_text = getattr(item, "reason", None)
+            if (
+                isinstance(row_no, int)
+                and isinstance(column_name, str)
+                and isinstance(reason_text, str)
+            ):
+                mapped.append(
+                    ValidationErrorDetail(loc=[row_no, column_name], msg=reason_text, type=exc.code)
+                )
+        if mapped:
+            row_errors = mapped
     safe_code = _sanitize_code(exc.code, exc.default_code)
     safe_message = _sanitize_text(exc.message)
     spec = _ERROR_SPECS.get(safe_code)
@@ -367,6 +385,7 @@ def present_application_error(exc: ApplicationError) -> tuple[int, ErrorResponse
             way_out=spec.way_out if spec is not None else _DEFAULT_WAY_OUT,
             actions=list(actions),
             details=_sanitize_details(exc.details),
+            errors=row_errors,
         ),
     )
 

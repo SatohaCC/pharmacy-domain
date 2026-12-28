@@ -93,6 +93,12 @@ class MedicationEntry:
     brand_name: str = ""
     generic_name: str = ""
     ingredient_name: str = ""
+    drug_code: str = ""
+    dosage: str = ""
+    dose_per_time: str = ""
+    frequency_per_day: str = ""
+    days: str = ""
+    dispensed_quantity: str = ""
 
     def __post_init__(self) -> None:
         values = (self.brand_name, self.generic_name, self.ingredient_name)
@@ -102,6 +108,16 @@ class MedicationEntry:
             )
         if any(len(value) > 120 for value in values):
             raise DomainValidationError("薬品名の各項目は120文字以内で指定してください。")
+        details = (
+            self.drug_code,
+            self.dosage,
+            self.dose_per_time,
+            self.frequency_per_day,
+            self.days,
+            self.dispensed_quantity,
+        )
+        if any(len(value) > 120 for value in details):
+            raise DomainValidationError("薬品の明細項目は120文字以内で指定してください。")
 
     @property
     def display_name(self) -> str:
@@ -415,6 +431,8 @@ class CareEvent:
     is_scheduled_only: bool = False
     dispensed_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
     clinical_profile_snapshot: ClinicalProfileSnapshot | None = field(default=None, repr=False)
+    public_ref: str = ""
+    source_content_hash: str | None = None
 
     def __post_init__(self) -> None:
         if self.is_scheduled_only and self.scheduled_at is None:
@@ -568,6 +586,27 @@ class CareEvent:
             self,
             nsips_receipt_version=receipt_version,
             reopen_pending=True,
+            version=self.version + 1,
+        )
+
+    def apply_csv_overwrite(
+        self,
+        *,
+        occurred_at: AwareDatetime,
+        dispensed_medications: tuple[MedicationEntry, ...],
+        source_content_hash: str,
+    ) -> CareEvent:
+        """CSV再送による上書きを反映した新しいイベントを返す。
+
+        未確定イベントでは内容を置き換える。確定済みイベントでは再完了フローに
+        従い差分確認待ち（未完了扱い）へ戻す。版の競合は永続化時の版ガードで拒否する。
+        """
+        return replace(
+            self,
+            occurred_at=occurred_at,
+            dispensed_medications=dispensed_medications,
+            source_content_hash=source_content_hash,
+            reopen_pending=True if self.confirmed_at is not None else self.reopen_pending,
             version=self.version + 1,
         )
 

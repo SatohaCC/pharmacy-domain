@@ -5664,6 +5664,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/nsips-csv-import": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CsvImportRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NsipsCsvImportView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/nsips-import": {
     post: {
       parameters: {
@@ -14241,6 +14287,9 @@ export interface components {
       roles?: Array<"vendor_admin" | "vendor_member">;
       valid_until?: string | null;
     };
+    CsvImportRequest: {
+      payload: string;
+    };
     DailyCareEventItemView: {
       created_at: string;
       event_id: string;
@@ -14472,6 +14521,7 @@ export interface components {
       nsips_receipt_version?: number | null;
       occurred_at: string;
       progress_status?: components["schemas"]["DailyProgressLiteral"];
+      public_ref?: string;
       reopen_pending?: boolean;
       scheduled_at?: string | null;
       settings: components["schemas"]["ResolvedSettingsView"];
@@ -14719,6 +14769,12 @@ export interface components {
     };
     MedicationEntryView: {
       brand_name: string;
+      days?: string;
+      dispensed_quantity?: string;
+      dosage?: string;
+      dose_per_time?: string;
+      drug_code?: string;
+      frequency_per_day?: string;
       generic_name: string;
       ingredient_name: string;
     };
@@ -14752,6 +14808,18 @@ export interface components {
     NsipsChangeRequest: {
       base_version: number;
       receipt_version: number;
+    };
+    NsipsCsvImportView: {
+      results: Array<components["schemas"]["NsipsCsvReceiptResult"]>;
+    };
+    NsipsCsvReceiptResult: {
+      applied: string;
+      created_patient: boolean;
+      event_id: string;
+      patient_id: string;
+      public_ref: string;
+      receipt_id: string;
+      version: number;
     };
     NsipsPolicy: "reopen" | "keep_completed";
     NsipsRecompleteRequest: {

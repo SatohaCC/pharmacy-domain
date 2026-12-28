@@ -45,6 +45,7 @@ from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
     care_event_links_table,
     care_events_table,
+    care_patient_external_ids_table,
     care_patient_profiles_table,
     care_personal_settings_table,
     care_settings_revisions_table,
@@ -71,6 +72,12 @@ def _medication_entries(raw: object) -> tuple[MedicationEntry, ...]:
                     brand_name=str(item.get("brand_name") or ""),
                     generic_name=str(item.get("generic_name") or ""),
                     ingredient_name=str(item.get("ingredient_name") or ""),
+                    drug_code=str(item.get("drug_code") or ""),
+                    dosage=str(item.get("dosage") or ""),
+                    dose_per_time=str(item.get("dose_per_time") or ""),
+                    frequency_per_day=str(item.get("frequency_per_day") or ""),
+                    days=str(item.get("days") or ""),
+                    dispensed_quantity=str(item.get("dispensed_quantity") or ""),
                 )
             )
     return tuple(entries)
@@ -83,6 +90,12 @@ def _serialize_medications(entries: Sequence[MedicationEntry]) -> list[dict[str,
             "brand_name": entry.brand_name,
             "generic_name": entry.generic_name,
             "ingredient_name": entry.ingredient_name,
+            "drug_code": entry.drug_code,
+            "dosage": entry.dosage,
+            "dose_per_time": entry.dose_per_time,
+            "frequency_per_day": entry.frequency_per_day,
+            "days": entry.days,
+            "dispensed_quantity": entry.dispensed_quantity,
         }
         for entry in entries
     ]
@@ -120,6 +133,49 @@ def _profile(row: RowMapping) -> ClinicalProfile:
         specific_management_valid_from=_optional_date(row["specific_management_valid_from"]),
         specific_management_valid_to=_optional_date(row["specific_management_valid_to"]),
     )
+
+
+def _profile_columns(profile: ClinicalProfile) -> dict[str, object]:
+    """ClinicalProfile を患者頭書き表の列辞書へ変換する。"""
+    return {
+        "allergies": list(profile.allergies),
+        "adverse_reactions": list(profile.adverse_reactions),
+        "full_name": profile.full_name,
+        "full_name_kana": profile.full_name_kana,
+        "birth_date": profile.birth_date.isoformat() if profile.birth_date is not None else None,
+        "sex": profile.sex.value,
+        "has_ongoing_precaution": profile.has_ongoing_precaution,
+        "primary_pharmacist_consent_store_id": (
+            profile.primary_pharmacist_consent_store_id.value
+            if profile.primary_pharmacist_consent_store_id is not None
+            else None
+        ),
+        "primary_pharmacist_consent_from": (
+            profile.primary_pharmacist_consent_from.isoformat()
+            if profile.primary_pharmacist_consent_from is not None
+            else None
+        ),
+        "primary_pharmacist_consent_to": (
+            profile.primary_pharmacist_consent_to.isoformat()
+            if profile.primary_pharmacist_consent_to is not None
+            else None
+        ),
+        "specific_management_target": profile.specific_management_target,
+        "specific_management_valid_from": (
+            profile.specific_management_valid_from.isoformat()
+            if profile.specific_management_valid_from is not None
+            else None
+        ),
+        "specific_management_valid_to": (
+            profile.specific_management_valid_to.isoformat()
+            if profile.specific_management_valid_to is not None
+            else None
+        ),
+        "concomitant_medications": _serialize_medications(profile.concomitant_medications),
+        "updated_at": profile.updated_at.value.isoformat()
+        if profile.updated_at is not None
+        else None,
+    }
 
 
 def _serialize_profile_snapshot(
@@ -171,6 +227,8 @@ def _event(row: RowMapping) -> CareEvent:
         nsips_receipt_version=row.nsips_receipt_version,
         reopen_pending=bool(row.reopen_pending),
         nsips_change_visible=bool(row.nsips_change_visible),
+        public_ref=row.public_ref or "",
+        source_content_hash=row.source_content_hash,
         scheduled_at=AwareDatetime(datetime.fromisoformat(row.scheduled_at))
         if row.scheduled_at is not None
         else None,
@@ -593,6 +651,109 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         return _event(row) if row is not None else None
 
+    def get_event_by_public_ref(self, tenant_id: TenantId, public_ref: str) -> CareEvent | None:
+        table = care_events_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.public_ref == public_ref,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _event(row) if row is not None else None
+
+    def update_event_csv_state(self, event: CareEvent, expected_version: int) -> None:
+        """CSV再送による上書きを版ガード付きで保存する（確定済みも対象）。"""
+        table = care_events_table
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.tenant_id == event.tenant_id.value,
+                table.c.id == event.id.value,
+                table.c.version == expected_version,
+            )
+            .values(
+                version=event.version,
+                occurred_at=event.occurred_at.value.isoformat(),
+                dispensed_medications=_serialize_medications(event.dispensed_medications),
+                reopen_pending=event.reopen_pending,
+                source_content_hash=event.source_content_hash,
+                reference_at_utc=_canonical_utc(event.reference_at.value),
+            )
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("薬歴が更新されています。")
+
+    def find_patient_by_external_id(
+        self, tenant_id: TenantId, store_id: StoreId, kind: str, ref_a: str, ref_b: str
+    ) -> CarePatientId | None:
+        table = care_patient_external_ids_table
+        row = (
+            self._connection.execute(
+                select(table.c.patient_id).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.kind == kind,
+                    table.c.ref_a == ref_a,
+                    table.c.ref_b == ref_b,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return CarePatientId(str(row["patient_id"])) if row is not None else None
+
+    def add_profile(
+        self, tenant_id: TenantId, patient_id: CarePatientId, profile: ClinicalProfile
+    ) -> None:
+        self._connection.execute(
+            insert(care_patient_profiles_table).values(
+                tenant_id=tenant_id.value,
+                patient_id=patient_id.value,
+                **_profile_columns(profile),
+            )
+        )
+
+    def save_profile(
+        self, tenant_id: TenantId, patient_id: CarePatientId, profile: ClinicalProfile
+    ) -> None:
+        table = care_patient_profiles_table
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+            )
+            .values(**_profile_columns(profile))
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("患者頭書きが更新されています。")
+
+    def link_external_id(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        kind: str,
+        ref_a: str,
+        ref_b: str,
+        patient_id: CarePatientId,
+        at: AwareDatetime,
+    ) -> None:
+        self._connection.execute(
+            insert(care_patient_external_ids_table).values(
+                tenant_id=tenant_id.value,
+                store_id=store_id.value,
+                kind=kind,
+                ref_a=ref_a,
+                ref_b=ref_b,
+                patient_id=patient_id.value,
+                created_at=at.value.isoformat(),
+            )
+        )
+
     def add_event(self, event: CareEvent, *, source_receipt_id: str | None = None) -> None:
         self._connection.execute(
             insert(care_events_table).values(
@@ -603,6 +764,8 @@ class SqlAlchemyMedicationHistoryRepository:
                 event_type_id=event.event_type_id,
                 event_type_name=event.event_type_name,
                 source_receipt_id=source_receipt_id,
+                public_ref=event.public_ref,
+                source_content_hash=event.source_content_hash,
                 occurred_at=event.occurred_at.value.isoformat(),
                 created_at=event.created_at.value.isoformat(),
                 created_by=event.created_by.value,

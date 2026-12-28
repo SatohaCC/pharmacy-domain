@@ -1,7 +1,10 @@
 """店舗を起点とする薬歴の取得・変更と設定管理。"""
 
+import hashlib
+import secrets
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import batched
 from types import MappingProxyType
@@ -38,6 +41,8 @@ from app.application.medication_history.contracts import (
     MedicationEntryView,
     NewEventInput,
     NsipsChangeInput,
+    NsipsCsvImportView,
+    NsipsCsvReceiptResult,
     NsipsRecompleteInput,
     NsipsStateView,
     PatientHistoryView,
@@ -62,7 +67,13 @@ from app.application.medication_history.ports import (
     MedicationHistoryRepository,
     MedicationHistoryUnitOfWork,
 )
-from app.application.medication_history.reception import ReceptionParser
+from app.application.medication_history.reception import (
+    CsvRowError,
+    NsipsCsvParser,
+    NsipsCsvReceipt,
+    NsipsCsvValidationError,
+    ReceptionParser,
+)
 from app.application.store.contracts import format_pharmacy_name
 from app.application.tenant_access.service import (
     _ActorContext,
@@ -338,11 +349,50 @@ def _one_year_ago(target: date) -> date:
         return target.replace(year=target.year - 1, day=28)
 
 
+def _receipt_content_hash(receipt: NsipsCsvReceipt) -> str:
+    """同一受付の再送判定に使う正規化内容ハッシュを返す。"""
+    parts = [
+        receipt.receipt_id,
+        receipt.received_at.isoformat(),
+        receipt.rececon_patient_id,
+        receipt.patient_name,
+        receipt.patient_name_kana,
+        receipt.birth_date.isoformat() if receipt.birth_date is not None else "",
+        receipt.sex,
+        receipt.insurance_symbol,
+        receipt.insurance_number,
+        receipt.address,
+        receipt.institution_name,
+        receipt.department_name,
+        receipt.prescriber_name,
+        receipt.prescription_date.isoformat() if receipt.prescription_date is not None else "",
+    ]
+    for drug in receipt.drugs:
+        parts.extend(
+            [
+                drug.drug_code,
+                drug.drug_name,
+                drug.dosage,
+                drug.dose_per_time,
+                drug.frequency_per_day,
+                drug.days,
+                drug.dispensed_quantity,
+            ]
+        )
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
 def _medication_entry_view(entry: MedicationEntry) -> MedicationEntryView:
     return MedicationEntryView(
         brand_name=entry.brand_name,
         generic_name=entry.generic_name,
         ingredient_name=entry.ingredient_name,
+        drug_code=entry.drug_code,
+        dosage=entry.dosage,
+        dose_per_time=entry.dose_per_time,
+        frequency_per_day=entry.frequency_per_day,
+        days=entry.days,
+        dispensed_quantity=entry.dispensed_quantity,
     )
 
 
@@ -387,6 +437,7 @@ def _event_view(
         nsips_receipt_version=event.nsips_receipt_version,
         reopen_pending=event.reopen_pending,
         nsips_change_visible=event.nsips_change_visible,
+        public_ref=event.public_ref,
         store_name=store_names.get(event.store_id.value, ""),
         scheduled_at=event.scheduled_at.value if event.scheduled_at is not None else None,
         progress_status=event.progress_status.value,
@@ -560,12 +611,18 @@ class MedicationHistoryService:
     """法人・店舗・患者の境界内で薬歴を扱う。"""
 
     def __init__(
-        self, uow: MedicationHistoryFactory, clock: Clock, ids: IdGenerator, parser: ReceptionParser
+        self,
+        uow: MedicationHistoryFactory,
+        clock: Clock,
+        ids: IdGenerator,
+        parser: ReceptionParser,
+        csv_parser: NsipsCsvParser,
     ) -> None:
         self._uow = uow
         self._clock = clock
         self._ids = ids
         self._parser = parser
+        self._csv_parser = csv_parser
 
     @contextmanager
     def _operation(
@@ -1516,6 +1573,7 @@ class MedicationHistoryService:
             scheduled_at=scheduled,
             is_scheduled_only=is_scheduled_only,
             dispensed_medications=dispensed,
+            public_ref=self._new_public_ref(uow, ctx.tenant_id),
         )
         repo.add_event(event, source_receipt_id=source_receipt_id)
         _audit(
@@ -1531,6 +1589,217 @@ class MedicationHistoryService:
             after={"event_type_id": event.event_type_id, "version": event.version},
         )
         return event
+
+    def import_csv_reception(
+        self, actor_id: str, tenant_id: str, store_id: str, payload: str
+    ) -> NsipsCsvImportView:
+        """NSIPSのCSV全文を検証し、受付単位で患者特定・薬歴作成/上書きを行う（一括確定）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            parsed = self._csv_parser.parse(payload)
+            future_errors = [
+                CsvRowError(
+                    row=receipt.first_row,
+                    column="received_at",
+                    reason="受付日時は未来日時を指定できません。",
+                )
+                for receipt in parsed.receipts
+                if receipt.received_at > now.value
+            ]
+            if future_errors:
+                raise NsipsCsvValidationError(
+                    "CSVの検証に失敗しました。", row_errors=tuple(future_errors)
+                )
+            results = [
+                self._import_csv_receipt(uow, ctx, now, store, receipt)
+                for receipt in parsed.receipts
+            ]
+            uow.commit()
+            return NsipsCsvImportView(results=tuple(results))
+
+    def _import_csv_receipt(
+        self,
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext,
+        now: AwareDatetime,
+        store: StoreId,
+        receipt: NsipsCsvReceipt,
+    ) -> NsipsCsvReceiptResult:
+        repo = uow.medication_history
+        patient_id, created_patient = self._resolve_csv_patient(uow, ctx, now, store, receipt)
+        content_hash = _receipt_content_hash(receipt)
+        dispensed = tuple(
+            MedicationEntry(
+                brand_name=drug.drug_name,
+                drug_code=drug.drug_code,
+                dosage=drug.dosage,
+                dose_per_time=drug.dose_per_time,
+                frequency_per_day=drug.frequency_per_day,
+                days=drug.days,
+                dispensed_quantity=drug.dispensed_quantity,
+            )
+            for drug in receipt.drugs
+        )
+        existing = repo.get_event_by_receipt(ctx.tenant_id, store, receipt.receipt_id)
+        if existing is None:
+            event = CareEvent(
+                CareEventId(self._ids.new_id()),
+                ctx.tenant_id,
+                patient_id,
+                store,
+                "prescription",
+                COMMON_EVENT_TYPES["prescription"],
+                AwareDatetime(receipt.received_at),
+                now,
+                ctx.user.id,
+                repo.get_settings(ctx.tenant_id, None).resolve(
+                    repo.get_settings(ctx.tenant_id, store), "prescription"
+                ),
+                public_ref=self._new_public_ref(uow, ctx.tenant_id),
+                source_content_hash=content_hash,
+                dispensed_medications=dispensed,
+            )
+            repo.add_event(event, source_receipt_id=receipt.receipt_id)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CREATE,
+                "care_event_nsips_csv_import",
+                event.id.value,
+                store,
+                patient_id.value,
+                after={"event_type_id": event.event_type_id, "version": event.version},
+            )
+            return NsipsCsvReceiptResult(
+                receipt.receipt_id,
+                event.id.value,
+                event.version,
+                event.public_ref,
+                patient_id.value,
+                created_patient,
+                "created",
+            )
+        if existing.patient_id != patient_id:
+            raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+        if existing.source_content_hash == content_hash:
+            return NsipsCsvReceiptResult(
+                receipt.receipt_id,
+                existing.id.value,
+                existing.version,
+                existing.public_ref,
+                patient_id.value,
+                created_patient,
+                "skipped",
+            )
+        overwritten = existing.apply_csv_overwrite(
+            occurred_at=AwareDatetime(receipt.received_at),
+            dispensed_medications=dispensed,
+            source_content_hash=content_hash,
+        )
+        repo.update_event_csv_state(overwritten, existing.version)
+        _audit(
+            uow,
+            ctx,
+            self._ids,
+            now,
+            AuditOperationType.UPDATE,
+            "care_event_nsips_csv_import",
+            overwritten.id.value,
+            store,
+            patient_id.value,
+            after={"event_type_id": overwritten.event_type_id, "version": overwritten.version},
+        )
+        return NsipsCsvReceiptResult(
+            receipt.receipt_id,
+            overwritten.id.value,
+            overwritten.version,
+            overwritten.public_ref,
+            patient_id.value,
+            created_patient,
+            "overwrote",
+        )
+
+    def _resolve_csv_patient(
+        self,
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext,
+        now: AwareDatetime,
+        store: StoreId,
+        receipt: NsipsCsvReceipt,
+    ) -> tuple[CarePatientId, bool]:
+        """保険証で患者を照合し、未登録ならNSIPS氏名で新規登録する。"""
+        repo = uow.medication_history
+        found = repo.find_patient_by_external_id(
+            ctx.tenant_id,
+            store,
+            "insurance",
+            receipt.insurance_symbol,
+            receipt.insurance_number,
+        )
+        if found is None:
+            patient_id = CarePatientId(self._ids.new_id())
+            repo.add_profile(
+                ctx.tenant_id,
+                patient_id,
+                ClinicalProfile(
+                    allergies=(),
+                    adverse_reactions=(),
+                    full_name=receipt.patient_name,
+                    full_name_kana=receipt.patient_name_kana,
+                    birth_date=receipt.birth_date,
+                    sex=PatientSex(receipt.sex),
+                    updated_at=now,
+                ),
+            )
+            repo.link_external_id(
+                ctx.tenant_id,
+                store,
+                "insurance",
+                receipt.insurance_symbol,
+                receipt.insurance_number,
+                patient_id,
+                now,
+            )
+            repo.link_external_id(
+                ctx.tenant_id,
+                store,
+                "rececon",
+                receipt.rececon_patient_id,
+                "",
+                patient_id,
+                now,
+            )
+            return patient_id, True
+        profile = repo.get_profile(ctx.tenant_id, found)
+        if profile is None:
+            raise ApplicationConflictError("患者頭書きが見つかりません。")
+        if profile.full_name != receipt.patient_name:
+            repo.save_profile(
+                ctx.tenant_id,
+                found,
+                replace(profile, full_name=receipt.patient_name, updated_at=now),
+            )
+        if (
+            repo.find_patient_by_external_id(
+                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, ""
+            )
+            is None
+        ):
+            repo.link_external_id(
+                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, "", found, now
+            )
+        return found, False
+
+    def _new_public_ref(self, uow: MedicationHistoryUnitOfWork, tenant_id: TenantId) -> str:
+        """公開参照キーを重複なく採番する。"""
+        repo = uow.medication_history
+        while True:
+            public_ref = f"cev_{secrets.token_hex(6)}"
+            if repo.get_event_by_public_ref(tenant_id, public_ref) is None:
+                return public_ref
 
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
@@ -1959,6 +2228,7 @@ class MedicationHistoryService:
                 now,
                 ctx.user.id,
                 settings,
+                public_ref=self._new_public_ref(uow, ctx.tenant_id),
             )
             uow.medication_history.add_event(receiving_event)
             handover = FollowUpHandover(
