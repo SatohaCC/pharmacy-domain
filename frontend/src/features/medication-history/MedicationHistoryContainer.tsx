@@ -212,7 +212,7 @@ function StoreMedicationHistory({
   const drugQuery = useDrugSearch(store.id, drugCriteria);
   const textQuery = useTextSearch(store.id, textCriteria);
   const statusQuery = useCareStatusFilter(store.id, statusFilterCriteria);
-  const eventTypesQuery = useStoreEventTypes(store.id);
+  const eventTypesQuery = useStoreEventTypes(store.id, activeTab === "text-search");
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
