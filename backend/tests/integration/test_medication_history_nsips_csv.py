@@ -55,6 +55,27 @@ _ROW_A_CHANGED = (
     "1234567,アムロジピン錠5mg,朝食後,1錠,1回,14日,14,2026-02-01"
 )
 
+_ROW_C_NEW_INSURANCE = (
+    "R001,山田 花子,ヤマダ ハナコ,1980-01-01,女,"
+    "999999,11111111,東京都新宿区1-2-3,RCPT-002,2026-03-01T10:00:00+09:00,"
+    "さくら総合病院,内科,田中 一郎,2026-03-01,"
+    "1234567,アムロジピン錠5mg,朝食後,1錠,1回,30日,30,2026-03-01"
+)
+
+_ROW_D_OTHER_PATIENT = (
+    "R002,佐藤 太郎,サトウ タロウ,1970-05-05,男,"
+    "777777,22222222,東京都新宿区4-5-6,RCPT-010,2026-03-01T10:00:00+09:00,"
+    "さくら総合病院,内科,田中 一郎,2026-03-01,"
+    "1234567,アムロジピン錠5mg,朝食後,1錠,1回,30日,30,2026-03-01"
+)
+
+_ROW_E_CONFLICT = (
+    "R002,山田 花子,ヤマダ ハナコ,1980-01-01,女,"
+    "123456,78901234,東京都新宿区1-2-3,RCPT-011,2026-03-02T10:00:00+09:00,"
+    "さくら総合病院,内科,田中 一郎,2026-03-02,"
+    "1234567,アムロジピン錠5mg,朝食後,1錠,1回,30日,30,2026-03-02"
+)
+
 
 def _csv(*rows: str) -> str:
     return "\n".join([_HEADER, *rows]) + "\n"
@@ -234,3 +255,84 @@ def test_csv_import_overwrite_confirmed_reopens(care) -> None:
     event = history.json()["events"][0]
     assert event["reopen_pending"] is True
     assert event["confirmed_at"] is not None
+
+
+def test_csv_import_recompleted_after_overwrite(care) -> None:
+    first = _import_csv(care.writer, care.store_a, _csv(_ROW_A))
+    assert first.status_code == 200, first.text
+    event_id = first.json()["results"][0]["event_id"]
+
+    confirmer_id, confirmer_staff_id = _staff(care.admin, "csv-recompleter")
+    assert (
+        care.admin.put(
+            f"/api/tenant/access/accounts/{confirmer_id}/store-admins/{care.store_a}"
+        ).status_code
+        == 200
+    )
+    today = datetime.now(JAPAN_TIME).date()
+    saved = care.admin.post(
+        f"/api/tenant/staff/{confirmer_staff_id}/qualifications",
+        json={
+            "kind": "保険薬剤師",
+            "identifier": "CSV再完了用資格番号",
+            "experience_years": "1",
+            "valid_from": (today - timedelta(days=2)).isoformat(),
+            "valid_to": None,
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    assert (
+        _grant(care.admin, confirmer_id, "medication_history_write", care.store_a).status_code
+        == 200
+    )
+    confirmer = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
+    _login(confirmer, "corp-a", "csv-recompleter")
+    draft = care.writer.put(
+        f"{_API}/stores/{care.store_a}/events/{event_id}/draft",
+        json={"version": 1, "entries": {"SOAP": "CSV取込の記載"}},
+    )
+    assert draft.status_code == 200, draft.text
+    assert (
+        _grant(care.admin, confirmer_id, "medication_history_confirm", care.store_a).status_code
+        == 200
+    )
+    confirmed = confirmer.post(
+        f"{_API}/stores/{care.store_a}/events/{event_id}/confirm",
+        json={"version": 2, "acknowledge_missing": True},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    second = _import_csv(care.writer, care.store_a, _csv(_ROW_A_CHANGED))
+    assert second.status_code == 200, second.text
+    assert second.json()["results"][0]["applied"] == "overwrote"
+    base_version = second.json()["results"][0]["version"]
+
+    recompleted = confirmer.post(
+        f"{_API}/stores/{care.store_a}/events/{event_id}/nsips-recomplete",
+        json={"receipt_version": 2, "base_version": base_version},
+    )
+    assert recompleted.status_code == 200, recompleted.text
+    assert recompleted.json()["reopen_pending"] is False
+
+
+def test_csv_import_insurance_change_keeps_patient(care) -> None:
+    first = _import_csv(care.writer, care.store_a, _csv(_ROW_A))
+    assert first.status_code == 200, first.text
+    patient_id = first.json()["results"][0]["patient_id"]
+
+    second = _import_csv(care.writer, care.store_a, _csv(_ROW_C_NEW_INSURANCE))
+    assert second.status_code == 200, second.text
+    result = second.json()["results"][0]
+    assert result["applied"] == "created"
+    assert result["patient_id"] == patient_id
+    assert result["created_patient"] is False
+
+
+def test_csv_import_conflicting_rececon_identity_rejected(care) -> None:
+    first = _import_csv(care.writer, care.store_a, _csv(_ROW_A))
+    assert first.status_code == 200, first.text
+    other = _import_csv(care.writer, care.store_a, _csv(_ROW_D_OTHER_PATIENT))
+    assert other.status_code == 200, other.text
+
+    conflicted = _import_csv(care.writer, care.store_a, _csv(_ROW_E_CONFLICT))
+    assert conflicted.status_code == 409, conflicted.text

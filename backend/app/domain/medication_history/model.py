@@ -595,17 +595,20 @@ class CareEvent:
         occurred_at: AwareDatetime,
         dispensed_medications: tuple[MedicationEntry, ...],
         source_content_hash: str,
+        nsips_receipt_version: int,
     ) -> CareEvent:
         """CSV再送による上書きを反映した新しいイベントを返す。
 
         未確定イベントでは内容を置き換える。確定済みイベントでは再完了フローに
-        従い差分確認待ち（未完了扱い）へ戻す。版の競合は永続化時の版ガードで拒否する。
+        従い差分確認待ち（未完了扱い）へ戻す。受信版を通番で進め、再完了の照合に使う。
+        版の競合は永続化時の版ガードで拒否する。
         """
         return replace(
             self,
             occurred_at=occurred_at,
             dispensed_medications=dispensed_medications,
             source_content_hash=source_content_hash,
+            nsips_receipt_version=nsips_receipt_version,
             reopen_pending=True if self.confirmed_at is not None else self.reopen_pending,
             version=self.version + 1,
         )

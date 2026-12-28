@@ -1658,6 +1658,7 @@ class MedicationHistoryService:
                 ),
                 public_ref=self._new_public_ref(uow, ctx.tenant_id),
                 source_content_hash=content_hash,
+                nsips_receipt_version=1,
                 dispensed_medications=dispensed,
             )
             repo.add_event(event, source_receipt_id=receipt.receipt_id)
@@ -1698,6 +1699,7 @@ class MedicationHistoryService:
             occurred_at=AwareDatetime(receipt.received_at),
             dispensed_medications=dispensed,
             source_content_hash=content_hash,
+            nsips_receipt_version=(existing.nsips_receipt_version or 0) + 1,
         )
         repo.update_event_csv_state(overwritten, existing.version)
         _audit(
@@ -1730,7 +1732,7 @@ class MedicationHistoryService:
         store: StoreId,
         receipt: NsipsCsvReceipt,
     ) -> tuple[CarePatientId, bool]:
-        """保険証で患者を照合し、未登録ならNSIPS氏名で新規登録する。"""
+        """保険証で患者を照合し、未登録ならレセコンID・NSIPS氏名で特定・登録する。"""
         repo = uow.medication_history
         found = repo.find_patient_by_external_id(
             ctx.tenant_id,
@@ -1740,6 +1742,21 @@ class MedicationHistoryService:
             receipt.insurance_number,
         )
         if found is None:
+            by_rececon = repo.find_patient_by_external_id(
+                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, ""
+            )
+            if by_rececon is not None:
+                repo.link_external_id(
+                    ctx.tenant_id,
+                    store,
+                    "insurance",
+                    receipt.insurance_symbol,
+                    receipt.insurance_number,
+                    by_rececon,
+                    now,
+                )
+                self._sync_csv_patient_name(uow, ctx, now, by_rececon, receipt)
+                return by_rececon, False
             patient_id = CarePatientId(self._ids.new_id())
             repo.add_profile(
                 ctx.tenant_id,
@@ -1773,25 +1790,37 @@ class MedicationHistoryService:
                 now,
             )
             return patient_id, True
-        profile = repo.get_profile(ctx.tenant_id, found)
+        mapped = repo.find_patient_by_external_id(
+            ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, ""
+        )
+        if mapped is not None and mapped != found:
+            raise ApplicationConflictError("同じレセコン患者番号が別の患者に紐付いています。")
+        self._sync_csv_patient_name(uow, ctx, now, found, receipt)
+        if mapped is None:
+            repo.link_external_id(
+                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, "", found, now
+            )
+        return found, False
+
+    def _sync_csv_patient_name(
+        self,
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext,
+        now: AwareDatetime,
+        patient_id: CarePatientId,
+        receipt: NsipsCsvReceipt,
+    ) -> None:
+        """NSIPS氏名が変わっていれば患者頭書きを上書きする。"""
+        repo = uow.medication_history
+        profile = repo.get_profile(ctx.tenant_id, patient_id)
         if profile is None:
             raise ApplicationConflictError("患者頭書きが見つかりません。")
         if profile.full_name != receipt.patient_name:
             repo.save_profile(
                 ctx.tenant_id,
-                found,
+                patient_id,
                 replace(profile, full_name=receipt.patient_name, updated_at=now),
             )
-        if (
-            repo.find_patient_by_external_id(
-                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, ""
-            )
-            is None
-        ):
-            repo.link_external_id(
-                ctx.tenant_id, store, "rececon", receipt.rececon_patient_id, "", found, now
-            )
-        return found, False
 
     def _new_public_ref(self, uow: MedicationHistoryUnitOfWork, tenant_id: TenantId) -> str:
         """公開参照キーを重複なく採番する。"""

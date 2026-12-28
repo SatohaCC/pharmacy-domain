@@ -681,6 +681,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 dispensed_medications=_serialize_medications(event.dispensed_medications),
                 reopen_pending=event.reopen_pending,
                 source_content_hash=event.source_content_hash,
+                nsips_receipt_version=event.nsips_receipt_version,
                 reference_at_utc=_canonical_utc(event.reference_at.value),
             )
         )
@@ -766,6 +767,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 source_receipt_id=source_receipt_id,
                 public_ref=event.public_ref,
                 source_content_hash=event.source_content_hash,
+                nsips_receipt_version=event.nsips_receipt_version,
                 occurred_at=event.occurred_at.value.isoformat(),
                 created_at=event.created_at.value.isoformat(),
                 created_by=event.created_by.value,
