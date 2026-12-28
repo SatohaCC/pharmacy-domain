@@ -113,6 +113,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/send-tracing-report.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/report-safety-incident.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md",

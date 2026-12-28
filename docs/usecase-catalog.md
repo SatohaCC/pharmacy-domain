@@ -330,6 +330,7 @@
 - [record-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/record-medication-follow-up.md)
 - [record-statutory-checks](pharmacy/05-pharmaceutical-care/use-cases/record-statutory-checks.md)
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
+- [report-safety-incident](pharmacy/05-pharmaceutical-care/use-cases/report-safety-incident.md)
 - [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)
 - [review-pending-medication-history](pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md)
 - [send-tracing-report](pharmacy/05-pharmaceutical-care/use-cases/send-tracing-report.md)
