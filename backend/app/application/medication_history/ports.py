@@ -55,6 +55,21 @@ class MedicationHistoryRepository(Protocol):
         now: AwareDatetime,
     ) -> dict[CarePatientId, tuple[StoreId, AwareDatetime]]: ...
 
+    def list_events_in_period(
+        self,
+        tenant_id: TenantId,
+        *,
+        store_ids: tuple[StoreId, ...],
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+    ) -> tuple[CareEvent, ...]: ...
+
+    def list_confirmed_revisions_for_events(
+        self,
+        tenant_id: TenantId,
+        event_ids: Sequence[CareEventId],
+    ) -> dict[CareEventId, tuple[MedicationRevision, ...]]: ...
+
     def list_daily_events_page(
         self,
         tenant_id: TenantId,

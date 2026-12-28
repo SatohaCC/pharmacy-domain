@@ -1636,6 +1636,7 @@ care_patient_profiles_table = Table(
     Column("birth_date", Text, nullable=True),
     Column("sex", Text, nullable=False, server_default="unknown"),
     Column("has_ongoing_precaution", Boolean, nullable=False, server_default=sa.false()),
+    Column("concomitant_medications", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
     Column("updated_at", Text, nullable=True),
     CheckConstraint("sex IN ('male', 'female', 'unknown')", name="ck_care_patient_profiles_sex"),
 )
@@ -1700,6 +1701,7 @@ care_events_table = Table(
     Column("source_receipt_id", Text),
     Column("scheduled_at", Text, nullable=True),
     Column("is_scheduled_only", Boolean, nullable=False, server_default=sa.false()),
+    Column("dispensed_medications", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
     Column("reference_at_utc", Text, nullable=False, server_default=""),
     Column("created_at_utc", Text, nullable=False, server_default=""),
     Column(

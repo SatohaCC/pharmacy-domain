@@ -284,6 +284,10 @@
 
 - [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
 
+## [search-medication-history-by-drug](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md)
+
+- [薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（944 行）
+
 ## [search-patient-medication-history](pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md)
 
 - [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
@@ -305,6 +309,5 @@
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
 - [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)
 - [review-pending-medication-history](pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md)
-- [search-medication-history-by-drug](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md)
 - [search-medication-history-by-text](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md)
 - [update-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md)

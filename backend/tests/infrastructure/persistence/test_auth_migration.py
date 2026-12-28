@@ -21,6 +21,115 @@ from tests.integration.test_tenant_store_access_api import store_access_db as st
 _ALEMBIC_INI = Path(__file__).resolve().parents[3] / "alembic.ini"
 
 
+def test_migration_0058_care_medications_search_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0057->0058 の concomitant_medications / dispensed_medications 追加と往復移行を検証する。"""
+    db_path = tmp_path / "migration_0058.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    cfg = Config(str(_ALEMBIC_INI))
+
+    command.upgrade(cfg, "0057_care_patient_identity_and_schedule")
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP58', 'corporation', '移行薬局', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u1', NULL, 'user1', '職員1', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stores "
+                    "(id, corporation_id, name, business_status, system_input_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('store-1', 'corp-1', '本店', 'open', 'enabled', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO care_patient_profiles "
+                    "(tenant_id, patient_id, allergies, adverse_reactions) "
+                    "VALUES ('corp-1', 'p1', '[]', '[]')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO care_events "
+                    "(id, tenant_id, patient_id, store_id, event_type_id, event_type_name, "
+                    "occurred_at, created_at, created_by, checklist, nsips_change_policy, version, "
+                    "reference_at_utc, created_at_utc) "
+                    "VALUES ('ev1', 'corp-1', 'p1', 'store-1', 'prescription', '処方箋受付', "
+                    "'2026-12-27T10:00:00+09:00', '2026-12-27T10:05:00+09:00', 'u1', "
+                    "'[]', 'reopen', 1, "
+                    "'2026-12-27T01:00:00.000000Z', '2026-12-27T01:05:00.000000Z')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "0058_care_medications_search")
+    engine_mid = create_app_engine(str(db_path))
+    try:
+        with engine_mid.connect() as conn:
+            profile_val = conn.execute(
+                sa.text(
+                    "SELECT concomitant_medications FROM care_patient_profiles "
+                    "WHERE tenant_id = 'corp-1' AND patient_id = 'p1'"
+                )
+            ).scalar_one()
+            event_val = conn.execute(
+                sa.text("SELECT dispensed_medications FROM care_events WHERE id = 'ev1'")
+            ).scalar_one()
+            assert profile_val == "[]"
+            assert event_val == "[]"
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        engine_mid.dispose()
+
+    command.downgrade(cfg, "0057_care_patient_identity_and_schedule")
+    engine_down = create_app_engine(str(db_path))
+    try:
+        with engine_down.connect() as conn:
+            assert "concomitant_medications" not in {
+                col["name"] for col in sa.inspect(conn).get_columns("care_patient_profiles")
+            }
+            assert "dispensed_medications" not in {
+                col["name"] for col in sa.inspect(conn).get_columns("care_events")
+            }
+    finally:
+        engine_down.dispose()
+
+    command.upgrade(cfg, "head")
+    engine_after = create_app_engine(str(db_path))
+    try:
+        with engine_after.connect() as conn:
+            assert "concomitant_medications" in {
+                col["name"] for col in sa.inspect(conn).get_columns("care_patient_profiles")
+            }
+            assert "dispensed_medications" in {
+                col["name"] for col in sa.inspect(conn).get_columns("care_events")
+            }
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        engine_after.dispose()
+
+
 def test_migration_0057_care_patient_identity_and_schedule_roundtrip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

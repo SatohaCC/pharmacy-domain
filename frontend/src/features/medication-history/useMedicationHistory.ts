@@ -16,6 +16,7 @@ import {
   recordDraft,
   recordNsipsChange,
   registerEventLink,
+  searchMedicationHistoryByDrug,
   searchPatients,
 } from "./api";
 import type { DailyProgressFilter, PatientSearchSexFilter } from "./schemas";
@@ -42,6 +43,28 @@ const historyKeys = {
       params.birthDate,
       params.sex,
       params.scopeStoreId,
+      params.submitSeq,
+    ] as const,
+  drugSearch: (
+    storeId: string,
+    params: {
+      query: string;
+      startDate: string;
+      endDate: string;
+      scopeStoreId: string;
+      page: number;
+      submitSeq: number;
+    },
+  ) =>
+    [
+      "medication-history",
+      "drug-search",
+      storeId,
+      params.query,
+      params.startDate,
+      params.endDate,
+      params.scopeStoreId,
+      params.page,
       params.submitSeq,
     ] as const,
   patient: (storeId: string, patientId: string) =>
@@ -104,6 +127,51 @@ export function usePatientSearch(
             params && params.scopeStoreId !== "all" && params.scopeStoreId
               ? params.scopeStoreId
               : null,
+        },
+        signal,
+      ),
+    enabled: params !== null && storeId.trim().length > 0,
+    retry: false,
+  });
+}
+
+/** 薬品名（販売名・一般名・成分名）で患者・薬歴を横断検索する。 */
+export function useDrugSearch(
+  storeId: string,
+  params: {
+    query: string;
+    startDate: string;
+    endDate: string;
+    scopeStoreId: string;
+    page: number;
+    submitSeq: number;
+  } | null,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.drugSearch(
+      storeId,
+      params ?? {
+        query: "",
+        startDate: "",
+        endDate: "",
+        scopeStoreId: "all",
+        page: 1,
+        submitSeq: 0,
+      },
+    ),
+    queryFn: ({ signal }) =>
+      searchMedicationHistoryByDrug(
+        storeId,
+        {
+          query: params?.query ?? "",
+          start_date: params?.startDate ? params.startDate : null,
+          end_date: params?.endDate ? params.endDate : null,
+          scope_store_id:
+            params && params.scopeStoreId !== "all" && params.scopeStoreId
+              ? params.scopeStoreId
+              : null,
+          page: params?.page ?? 1,
+          page_size: 50,
         },
         signal,
       ),

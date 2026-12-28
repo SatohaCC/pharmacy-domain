@@ -34,6 +34,21 @@ export const patientIdentitySchema = defineOpenApiSchema<"PatientIdentityView">(
 );
 export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
 
+const medicationEntrySchema = defineOpenApiSchema<"MedicationEntryView">()(
+  z.object({
+    brand_name: z.string(),
+    generic_name: z.string(),
+    ingredient_name: z.string(),
+  }),
+);
+
+export const drugMatchCategorySchema = z.enum([
+  "dispensed",
+  "note_concomitant_otc",
+  "profile_concomitant",
+]);
+export type DrugMatchCategory = z.infer<typeof drugMatchCategorySchema>;
+
 export const careEventSchema = defineOpenApiSchema<"EventView">()(
   z.object({
     id: z.string().min(1),
@@ -55,6 +70,7 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     scheduled_at: z.string().nullable().optional(),
     progress_status: dailyProgressStatusSchema.optional(),
     is_future_scheduled: z.boolean().optional(),
+    dispensed_medications: z.array(medicationEntrySchema).optional(),
   }),
 );
 export type CareEvent = z.infer<typeof careEventSchema>;
@@ -65,6 +81,7 @@ export const patientHistorySchema = defineOpenApiSchema<"PatientHistoryView">()(
     adverse_reactions: z.array(z.string()),
     events: z.array(careEventSchema),
     patient: patientIdentitySchema.nullable().optional(),
+    concomitant_medications: z.array(medicationEntrySchema).optional(),
   }),
 );
 export type PatientHistory = z.infer<typeof patientHistorySchema>;
@@ -120,6 +137,34 @@ export const patientSearchResultSchema = defineOpenApiSchema<"PatientSearchResul
 );
 export type PatientSearchResult = z.infer<typeof patientSearchResultSchema>;
 export type PatientSearchSexFilter = "all" | PatientSex;
+
+export const drugSearchItemSchema = defineOpenApiSchema<"DrugSearchItemView">()(
+  z.object({
+    patient_id: z.string().min(1),
+    event_id: z.string().nullable(),
+    store_id: z.string().nullable(),
+    store_name: z.string(),
+    match_category: drugMatchCategorySchema,
+    matched_medication_name: z.string(),
+    recorded_date: z.string().nullable(),
+    recorded_at: z.string().nullable(),
+    patient: patientIdentitySchema,
+  }),
+);
+export type DrugSearchItem = z.infer<typeof drugSearchItemSchema>;
+
+export const drugSearchResultSchema = defineOpenApiSchema<"DrugSearchResultView">()(
+  z.object({
+    start_date: z.string(),
+    end_date: z.string(),
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().positive(),
+    has_next: z.boolean(),
+    items: z.array(drugSearchItemSchema),
+  }),
+);
+export type DrugSearchResult = z.infer<typeof drugSearchResultSchema>;
 
 export const eventVersionSchema = defineOpenApiSchema<"EventVersion">()(
   z.object({

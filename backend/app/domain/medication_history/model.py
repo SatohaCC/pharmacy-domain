@@ -68,6 +68,55 @@ class DailyProgressStatus(StrEnum):
     REOPEN_PENDING = "reopen_pending"
 
 
+class DrugMatchCategory(StrEnum):
+    """薬品名横断検索の一致区分。"""
+
+    DISPENSED = "dispensed"
+    NOTE_CONCOMITANT_OTC = "note_concomitant_otc"
+    PROFILE_CONCOMITANT = "profile_concomitant"
+
+
+@dataclass(frozen=True, slots=True)
+class MedicationEntry:
+    """検索対象となる処方・調剤薬または併用薬の 3 属性（販売名・一般名・成分名）。"""
+
+    brand_name: str = ""
+    generic_name: str = ""
+    ingredient_name: str = ""
+
+    def __post_init__(self) -> None:
+        values = (self.brand_name, self.generic_name, self.ingredient_name)
+        if not any(value.strip() for value in values):
+            raise DomainValidationError(
+                "販売名・一般名・成分名のいずれかを1つ以上指定してください。"
+            )
+        if any(len(value) > 120 for value in values):
+            raise DomainValidationError("薬品名の各項目は120文字以内で指定してください。")
+
+    @property
+    def display_name(self) -> str:
+        """表示用の代表薬品名を返す。"""
+        for value in (self.brand_name, self.generic_name, self.ingredient_name):
+            stripped = value.strip()
+            if stripped:
+                return stripped
+        return ""
+
+    def matches_normalized(self, query_norm: str) -> bool:
+        """正規化済み検索語が販売名・一般名・成分名のいずれかに部分一致するかを返す。"""
+        return any(
+            query_norm in normalize_patient_name_for_search(value)
+            for value in (self.brand_name, self.generic_name, self.ingredient_name)
+            if value
+        )
+
+
+def is_concomitant_note_key(key: str) -> bool:
+    """薬歴記載項目のキーが併用薬・OTC・市販薬の記載区分かを判定する。"""
+    normalized = unicodedata.normalize("NFKC", key).lower()
+    return "併用薬" in normalized or "市販薬" in normalized or "otc" in normalized
+
+
 COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
     {
         "prescription": "処方箋受付",
@@ -157,6 +206,7 @@ class ClinicalProfile:
     sex: PatientSex = PatientSex.UNKNOWN
     has_ongoing_precaution: bool = False
     updated_at: AwareDatetime | None = None
+    concomitant_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
 
     def age_on(self, target_date: date) -> int | None:
         """基準日における満年齢を返す。未設定または基準日より後の生年月日は None。"""
@@ -212,6 +262,34 @@ class PatientNameQuery:
 
 
 @dataclass(frozen=True, slots=True)
+class DrugNameQuery:
+    """薬品名横断検索の入力語（正規化後 2〜100 文字）。"""
+
+    raw: str = field(repr=False)
+    normalized: str = field(repr=False)
+
+    @classmethod
+    def parse(cls, value: str) -> Self:
+        normalized = normalize_patient_name_for_search(value)
+        if len(normalized) < 2:
+            raise DomainValidationError(
+                "薬品名は空白を除いて2文字以上で入力してください。",
+                code="SEARCH_QUERY_TOO_SHORT",
+            )
+        if len(normalized) > 100:
+            raise DomainValidationError("薬品名は100文字以内で入力してください。")
+        return cls(raw=value, normalized=normalized)
+
+    def matches_entry(self, entry: MedicationEntry) -> bool:
+        """構造化薬品エントリのいずれかの属性に部分一致するかを返す。"""
+        return entry.matches_normalized(self.normalized)
+
+    def matches_text(self, text: str) -> bool:
+        """薬歴記載テキストの正規化文字列に部分一致するかを返す。"""
+        return self.normalized in normalize_patient_name_for_search(text)
+
+
+@dataclass(frozen=True, slots=True)
 class MedicationDraft:
     """イベントに一件だけ存在する薬歴記載。"""
 
@@ -251,6 +329,7 @@ class CareEvent:
     nsips_change_visible: bool = False
     scheduled_at: AwareDatetime | None = None
     is_scheduled_only: bool = False
+    dispensed_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
         if self.is_scheduled_only and self.scheduled_at is None:

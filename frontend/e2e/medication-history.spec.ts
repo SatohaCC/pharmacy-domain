@@ -934,3 +934,200 @@ test("患者氏名検索と患者選択方式の架空NSIPS取込で内部患者
     await expect(page.getByRole("button", { name: /処方箋受付.*2026-06-12/ })).toHaveCount(0);
   });
 });
+
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md
+ * 薬品名横断検索（処方・調剤／頭書き併用薬／薬歴内併用薬・OTC の3区分、期間逆転拒否、
+ * 他法人除外、内部患者ID非露出、結果選択から詳細・記録元店舗名確認）を検証する。
+ */
+test("薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const [tenantA, tenantB] = seedIsolatedTenantAdmins(["med-drug-a", "med-drug-b"]);
+  const dispPatientId = `med-drug-disp-${tenantA.corporationKey}`;
+  const profPatientId = `med-drug-prof-${tenantA.corporationKey}`;
+  const foreignPatientId = `med-drug-foreign-${tenantB.corporationKey}`;
+  const writerLoginId = `med-drug-writer-${tenantA.corporationKey}`;
+  const writerPassword = `${tenantA.password}Changed1`;
+  const request = page.request;
+
+  const apiLogin = async (data: Record<string, string>) => {
+    const response = await request.post("/api/auth/login", { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  let storeA = "";
+  let storeB = "";
+  const formatJstDate = (offsetDays = 0) => {
+    const base = new Date(Date.now() + offsetDays * 86_400_000);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Tokyo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(base);
+  };
+  const todayJst = formatJstDate(0);
+  const tenDaysAgo = formatJstDate(-10);
+
+  await test.step("3区分（処方・調剤／頭書き併用薬／薬歴内OTC）と他法人データを用意する", async () => {
+    await apiLogin({ scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    const brand = await request.post(`/api/corporations/${tenantA.tenantId}/store-brands`, {
+      headers: CSRF_HEADERS,
+      data: { name: `薬品検索薬局-${tenantA.corporationKey}` },
+    });
+    expect(brand.status(), await brand.text()).toBe(201);
+    const brandId = ((await brand.json()) as { id: string }).id;
+    for (const suffix of ["本店", "支店"]) {
+      const store = await request.post("/api/stores", {
+        headers: CSRF_HEADERS,
+        data: {
+          name: `${suffix}-${tenantA.corporationKey}`,
+          corporation_id: tenantA.tenantId,
+          brand_id: brandId,
+          business_status: "open",
+          effective_from: "2025-01-01",
+        },
+      });
+      expect(store.status(), await store.text()).toBe(201);
+      if (suffix === "本店") storeA = ((await store.json()) as { id: string }).id;
+      else storeB = ((await store.json()) as { id: string }).id;
+    }
+
+    await apiLogin({
+      scope_type: "tenant",
+      tenant_id: tenantA.tenantId,
+      login_id: tenantA.loginId,
+      password: tenantA.password,
+    });
+    const staff = await request.post("/api/tenant/staff", {
+      headers: CSRF_HEADERS,
+      data: {
+        family_name: "薬品",
+        given_name: "検索者",
+        login_id: writerLoginId,
+        password: tenantA.password,
+      },
+    });
+    expect(staff.status(), await staff.text()).toBe(201);
+    const writer = (await staff.json()) as { user_id: string; id: string };
+    for (const store of [storeA, storeB]) {
+      for (const operation of ["medication_history_read", "medication_history_write"]) {
+        const grant = await request.post(
+          `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+          { headers: CSRF_HEADERS, data: { operation, target_scope: "store", store_id: store } },
+        );
+        expect(grant.status(), await grant.text()).toBe(200);
+      }
+    }
+
+    seedCarePatientProfile(tenantA.tenantId, dispPatientId, {
+      fullName: "処方 太郎",
+      fullNameKana: "ショホウ タロウ",
+      birthDate: "1980-04-01",
+      sex: "male",
+    });
+    seedCarePatientProfile(tenantA.tenantId, profPatientId, {
+      fullName: "頭書 花子",
+      fullNameKana: "トウショ ハナコ",
+      birthDate: "1990-08-15",
+      sex: "female",
+      concomitantMedications: [
+        {
+          brand_name: "ロキソニンS",
+          generic_name: "ロキソプロフェン",
+          ingredient_name: "ロキソプロフェンナトリウム",
+        },
+      ],
+    });
+    seedCarePatientProfile(tenantB.tenantId, foreignPatientId, {
+      fullName: "他法人 患者",
+      fullNameKana: "タホウジン カンジャ",
+      birthDate: "1990-08-15",
+      sex: "male",
+      concomitantMedications: [{ brand_name: "ロキソニン錠60mg" }],
+    });
+
+    await apiLogin({
+      scope_type: "tenant",
+      tenant_id: tenantA.tenantId,
+      login_id: writerLoginId,
+      password: tenantA.password,
+    });
+    const changed = await request.post("/api/auth/change-password", {
+      headers: CSRF_HEADERS,
+      data: { current_password: tenantA.password, new_password: writerPassword },
+    });
+    expect(changed.status(), await changed.text()).toBe(200);
+
+    const eventRes = await request.post(`/api/tenant/medication-history/stores/${storeB}/events`, {
+      headers: CSRF_HEADERS,
+      data: {
+        patient_id: dispPatientId,
+        event_type_id: "prescription",
+        occurred_at: `${tenDaysAgo}T10:00:00+09:00`,
+        dispensed_medications: [
+          {
+            brand_name: "ロキソニン錠60mg",
+            generic_name: "ロキソプロフェンNa錠",
+            ingredient_name: "ロキソプロフェンナトリウム水和物",
+          },
+        ],
+      },
+    });
+    expect(eventRes.status(), await eventRes.text()).toBe(201);
+    const eventId = ((await eventRes.json()) as { id: string }).id;
+    const draftRes = await request.put(
+      `/api/tenant/medication-history/stores/${storeB}/events/${eventId}/draft`,
+      {
+        headers: CSRF_HEADERS,
+        data: { version: 1, entries: { OTC: "市販のロキソニンパップを併用" } },
+      },
+    );
+    expect(draftRes.status(), await draftRes.text()).toBe(200);
+    await request.post("/api/auth/logout", { headers: CSRF_HEADERS });
+  });
+
+  await test.step("薬品名検索タブで3区分一致・期間逆転抑止・ID非露出を確認する", async () => {
+    await page.goto("/login");
+    const login = page.getByRole("form", { name: "法人ログイン" });
+    await login.getByRole("textbox", { name: /法人Key/ }).fill(tenantA.corporationKey);
+    await login.getByLabel("ユーザーID").fill(writerLoginId);
+    await login.locator('input[name="password"]').fill(writerPassword);
+    await login.getByRole("button", { name: "ログイン" }).click();
+    await page.waitForURL("**/tenant", { timeout: 15_000 });
+
+    await page.goto(`/tenant/medication-history?storeId=${storeA}`);
+    await page.getByRole("tab", { name: "薬品名検索" }).click();
+    const panel = page.getByRole("tabpanel", { name: "薬品名検索" });
+    const drugInput = panel.getByRole("textbox", { name: /薬品名/ });
+    const startInput = panel.getByLabel("開始日");
+    const endInput = panel.getByLabel("終了日");
+
+    await drugInput.fill("ろきそにん");
+    await startInput.fill(todayJst);
+    await endInput.fill(tenDaysAgo);
+    await panel.getByRole("button", { name: "薬品名で検索" }).click();
+    await expect(panel.getByRole("alert")).toContainText("開始日");
+
+    await startInput.fill(tenDaysAgo);
+    await endInput.fill(todayJst);
+    await panel.getByRole("button", { name: "薬品名で検索" }).click();
+    await expect(panel.getByText("3件")).toBeVisible();
+    await expect(panel.getByText("処方・調剤")).toBeVisible();
+    await expect(panel.getByText("頭書き併用薬")).toBeVisible();
+    await expect(panel.getByText("薬歴内併用薬・OTC")).toBeVisible();
+    await expect(panel.getByText("他法人 患者")).toHaveCount(0);
+    expect(await panel.innerHTML()).not.toContain(dispPatientId);
+    expect(await panel.innerHTML()).not.toContain(profPatientId);
+    expect(await panel.innerHTML()).not.toContain(foreignPatientId);
+
+    await panel.getByRole("button", { name: /処方 太郎.*処方・調剤.*薬歴を開く/ }).click();
+    await expect(
+      page.getByRole("button", { name: new RegExp(`処方箋受付.*支店-${tenantA.corporationKey}`) }),
+    ).toBeVisible();
+    expect(await page.locator("main").innerHTML()).not.toContain(dispPatientId);
+  });
+});
