@@ -49,7 +49,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 2. **Issue 準備と分割**: [github-issue-workflow](../github-issue-workflow/SKILL.md) と `.agents/project-context.md` に従い、1 作業単位＝1 Issue（複数なら親＋サブ Issue 紐付け）を用意する。
 3. **ケース設計と承認**: [test-design](../test-design/SKILL.md) で AC ごとのケース案を整理し、入口ゲートに従い `ready` 判定を提示して着手承認を得る。
 4. **調査・精査・実装**:
-   - 1 作業ブランチ＝1 Issue。ワークツリー（`git worktree`）は使わず、メイン作業ディレクトリで `main`（依存 PR がある場合は先行ブランチ）から切る。
+   - 1 作業ブランチ＝1 Issue。追加の Git worktree は作成・利用せず、この checkout 内で `main`（依存 PR がある場合は先行ブランチ）から作業ブランチを切る。worktree を使う委譲・分離実行も選ばない。
    - 実装対象は `ready` 状態の Issue（[issue-refinement](../issue-refinement/SKILL.md) で未決ゼロ化）。下の Skill 選択表から該当するものだけ読む。
    - **モデル分担**: 上位モデルが事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）・精査（[issue-refinement](../issue-refinement/SKILL.md)）・Red（[test-design](../test-design/SKILL.md)）・最終レビュー（[code-review](../code-review/SKILL.md)）を担当し、下位モデルは Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)。既存テスト・Red 改変禁止）を担当する。
    - Red の変更・削除時は対応 Issue に記録する（規定は `.agents/project-context.md` の「Red の変更」節）。未決の重要論点を黙って先送りしない。
