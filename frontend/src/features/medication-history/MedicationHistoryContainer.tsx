@@ -14,7 +14,14 @@ import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { DrugSearchPanel } from "./DrugSearchPanel";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import { normalizePatientNameQuery, PatientSearchPanel } from "./PatientSearchPanel";
-import type { DailyProgressFilter, PatientIdentity, PatientSearchSexFilter } from "./schemas";
+import type {
+  DailyProgressFilter,
+  PatientIdentity,
+  PatientSearchSexFilter,
+  TextSearchCriteria,
+  TextSearchFilters,
+} from "./schemas";
+import { TextSearchPanel } from "./TextSearchPanel";
 import { getTodayJstDateString, TodaysPatientsPanel } from "./TodaysPatientsPanel";
 import {
   useConfirmCareEvent,
@@ -32,6 +39,7 @@ import {
   useRecordNsipsChange,
   useRegisterEventLink,
   useRevisions,
+  useTextSearch,
 } from "./useMedicationHistory";
 
 function oneYearAgoDateString(jstDate: string): string {
@@ -44,6 +52,15 @@ function oneYearAgoDateString(jstDate: string): string {
     return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-28`;
   }
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function validateTextSearch({ query, startDate, endDate }: TextSearchFilters): string | null {
+  if (!query.trim()) return "本文キーワードを入力してください。";
+  if (Array.from(query).length > 200) return "本文キーワードは200文字以内で入力してください。";
+  if (startDate && endDate && startDate > endDate) {
+    return "開始日は終了日以前の日付を指定してください。";
+  }
+  return null;
 }
 
 function errorMessage(error: unknown): string | null {
@@ -123,7 +140,9 @@ function StoreMedicationHistory({
   availableStores: readonly AccessibleStore[];
 }) {
   const todayJst = getTodayJstDateString();
-  const [activeTab, setActiveTab] = useState<"today" | "patient-search" | "drug-search">("today");
+  const [activeTab, setActiveTab] = useState<
+    "today" | "patient-search" | "drug-search" | "text-search"
+  >("today");
   const [targetDate, setTargetDate] = useState(todayJst);
   const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
   const [dailyPage, setDailyPage] = useState(1);
@@ -154,6 +173,15 @@ function StoreMedicationHistory({
     page: number;
     submitSeq: number;
   } | null>(null);
+  const [textFilters, setTextFilters] = useState<TextSearchFilters>({
+    query: "",
+    startDate: "",
+    endDate: "",
+    scopeStoreId: "",
+    eventTypeId: "",
+  });
+  const [textValidationError, setTextValidationError] = useState<string | null>(null);
+  const [textCriteria, setTextCriteria] = useState<TextSearchCriteria | null>(null);
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
   const [selectedPatientIdentity, setSelectedPatientIdentity] = useState<PatientIdentity | null>(
     null,
@@ -171,6 +199,7 @@ function StoreMedicationHistory({
   );
   const searchQuery = usePatientSearch(store.id, searchCriteria);
   const drugQuery = useDrugSearch(store.id, drugCriteria);
+  const textQuery = useTextSearch(store.id, textCriteria);
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -273,7 +302,8 @@ function StoreMedicationHistory({
           if (
             nextValue === "today" ||
             nextValue === "patient-search" ||
-            nextValue === "drug-search"
+            nextValue === "drug-search" ||
+            nextValue === "text-search"
           ) {
             setActiveTab(nextValue);
           }
@@ -438,6 +468,50 @@ function StoreMedicationHistory({
                     startDate: drugStartDate,
                     endDate: drugEndDate,
                     scopeStoreId: drugScopeStoreId,
+                    page: 1,
+                    submitSeq: (current?.submitSeq ?? 0) + 1,
+                  }));
+                }}
+                onSelectItem={(item) => {
+                  if (isWorking) return;
+                  resetAllMutations();
+                  setContextEpoch((current) => current + 1);
+                  setSearchedPatientId(item.patient_id);
+                  setSelectedPatientIdentity(item.patient);
+                  setSelectedEventId(item.event_id);
+                }}
+              />
+            ),
+          },
+          {
+            value: "text-search",
+            label: "本文キーワード検索",
+            content: (
+              <TextSearchPanel
+                stores={searchableStores}
+                filters={textFilters}
+                validationError={textValidationError}
+                data={textQuery.data}
+                isLoading={textQuery.isLoading}
+                errorMessage={textQuery.errorMessage}
+                selectedEventId={selectedEventId}
+                disabled={isWorking}
+                onFilterChange={(change) => {
+                  const next = { ...textFilters, ...change };
+                  setTextFilters(next);
+                  if (textValidationError) setTextValidationError(validateTextSearch(next));
+                }}
+                onPageChange={(page) => {
+                  if (isWorking) return;
+                  setTextCriteria((current) => (current ? { ...current, page } : null));
+                }}
+                onSubmitSearch={() => {
+                  if (isWorking) return;
+                  const validation = validateTextSearch(textFilters);
+                  setTextValidationError(validation);
+                  if (validation) return;
+                  setTextCriteria((current) => ({
+                    ...textFilters,
                     page: 1,
                     submitSeq: (current?.submitSeq ?? 0) + 1,
                   }));

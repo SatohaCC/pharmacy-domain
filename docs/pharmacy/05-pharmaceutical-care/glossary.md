@@ -24,6 +24,7 @@ sources:
 | 患者性別区分 | `PatientSex` | VO | `medication_history/model.py` | 患者の性別区分（male・female・unknown）。レセ電 RE レコード区分コード（1・2・なし）と対応する。 | 既存互換のため既定値は unknown |
 | 日別一覧記載進捗 | `DailyProgressStatus` | VO | `medication_history/model.py` | 本日の患者一覧における各イベントの記載進捗区分（未記載・下書き中・確定済・差分確認待ち）。 | イベント単位の進捗状態を表す |
 | 患者氏名検索クエリ | `PatientNameQuery` | VO | `medication_history/model.py` | 患者氏名検索用の正規化入力語（NFKC・空白除去・カナ統一・小文字化後 2〜100 文字）。 | 監査ログ等へ生値は出力しない |
+| 本文検索クエリ | `TextSearchQuery` | VO | `medication_history/text_search.py` | 薬歴本文を語句・フレーズと AND・OR で照合する条件。 | 監査ログ等へ生値は出力しない |
 | 薬品名検索クエリ | `DrugNameQuery` | VO | `medication_history/model.py` | 薬品名横断検索用の正規化入力語（正規化後 2〜100 文字）。 | 監査ログ等へ生値は出力しない |
 | 処方・調剤／併用薬エントリ | `MedicationEntry` | VO | `medication_history/model.py` | 検索対象の薬品 3 属性（販売名・一般名・成分名、いずれか 1 つ以上必須・各 120 文字以内）。 | — |
 | 薬品名検索一致区分 | `DrugMatchCategory` | VO | `medication_history/model.py` | 薬品名横断検索の一致区分（処方・調剤／薬歴内併用薬・OTC／頭書き併用薬）。 | — |

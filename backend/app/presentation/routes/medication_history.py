@@ -4,10 +4,13 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
-from app.application.foundation.errors import ApplicationAuthorizationError
+from app.application.foundation.errors import (
+    ApplicationAuthorizationError,
+    ApplicationValidationError,
+)
 from app.application.medication_history.contracts import (
     DailyCareEventsView,
     DailyProgressFilter,
@@ -39,6 +42,8 @@ from app.application.medication_history.contracts import (
     RevisionView,
     SettingsInput,
     SettingsView,
+    TextSearchInput,
+    TextSearchResultView,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
@@ -109,6 +114,33 @@ class DrugSearchRequest(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
+    page: int = Field(default=1, ge=1, strict=True)
+    page_size: int = Field(default=50, ge=1, le=50, strict=True)
+
+
+def _validate_text_search_length(value: object) -> object:
+    """文字数超過にも検索構文と同じ公開エラーコードを使う。"""
+    if isinstance(value, str) and len(value) > 200:
+        raise ApplicationValidationError(
+            "本文キーワードは200文字以内で入力してください。",
+            code="INVALID_SEARCH_QUERY",
+        )
+    return value
+
+
+class TextSearchRequest(BaseModel):
+    """薬歴本文の検索要求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: Annotated[str, BeforeValidator(_validate_text_search_length)] = Field(
+        max_length=200, repr=False
+    )
+    start_date: date | None = None
+    end_date: date | None = None
+    author_id: str | None = Field(default=None, min_length=1, max_length=128)
+    scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
+    event_type_id: str | None = Field(default=None, min_length=1, max_length=128)
     page: int = Field(default=1, ge=1, strict=True)
     page_size: int = Field(default=50, ge=1, le=50, strict=True)
 
@@ -272,6 +304,31 @@ def search_by_drug(
             start_date=body.start_date,
             end_date=body.end_date,
             scope_store_id=body.scope_store_id,
+            page=body.page,
+            page_size=body.page_size,
+        ),
+    )
+
+
+@router.post("/stores/{store_id}/search/by-text", dependencies=_CSRF)
+def search_by_text(
+    store_id: _StoreId,
+    body: TextSearchRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> TextSearchResultView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.search_by_text(
+        *_identity(actor),
+        store_id,
+        TextSearchInput(
+            query=body.query,
+            start_date=body.start_date,
+            end_date=body.end_date,
+            author_id=body.author_id,
+            scope_store_id=body.scope_store_id,
+            event_type_id=body.event_type_id,
             page=body.page,
             page_size=body.page_size,
         ),

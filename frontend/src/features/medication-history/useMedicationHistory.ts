@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
@@ -17,9 +18,10 @@ import {
   recordNsipsChange,
   registerEventLink,
   searchMedicationHistoryByDrug,
+  searchMedicationHistoryByText,
   searchPatients,
 } from "./api";
-import type { DailyProgressFilter, PatientSearchSexFilter } from "./schemas";
+import type { DailyProgressFilter, PatientSearchSexFilter, TextSearchCriteria } from "./schemas";
 
 const historyKeys = {
   all: ["medication-history"] as const,
@@ -67,6 +69,8 @@ const historyKeys = {
       params.page,
       params.submitSeq,
     ] as const,
+  textSearch: (storeId: string, instanceId: string, page: number, submitSeq: number) =>
+    ["medication-history", "text-search", storeId, instanceId, page, submitSeq] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
   revisions: (storeId: string, eventId: string) =>
@@ -356,5 +360,35 @@ export function useHandoverFollowUp() {
       input: { source_event_id: string; event_type_id: string; occurred_at: string };
     }) => handoverFollowUp(receivingStoreId, input),
     invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 薬歴の有効本文をキーワードで検索する。 */
+export function useTextSearch(storeId: string, criteria: TextSearchCriteria | null) {
+  const instanceId = useId();
+  return useAppQuery({
+    queryKey: historyKeys.textSearch(
+      storeId,
+      instanceId,
+      criteria?.page ?? 1,
+      criteria?.submitSeq ?? 0,
+    ),
+    queryFn: ({ signal }) =>
+      searchMedicationHistoryByText(
+        storeId,
+        {
+          query: criteria?.query ?? "",
+          start_date: criteria?.startDate || null,
+          end_date: criteria?.endDate || null,
+          scope_store_id: criteria?.scopeStoreId || null,
+          event_type_id: criteria?.eventTypeId || null,
+          page: criteria?.page ?? 1,
+          page_size: 50,
+        },
+        signal,
+      ),
+    enabled: criteria !== null && storeId.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }

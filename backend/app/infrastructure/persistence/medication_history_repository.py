@@ -339,6 +339,40 @@ class SqlAlchemyMedicationHistoryRepository:
         ).mappings()
         return tuple(_event(row) for row in rows)
 
+    def list_events_for_text_search(
+        self,
+        tenant_id: TenantId,
+        *,
+        store_ids: tuple[StoreId, ...],
+        start_utc: AwareDatetime | None,
+        end_utc: AwareDatetime | None,
+        event_type_id: str | None,
+    ) -> tuple[CareEvent, ...]:
+        """認可済み店舗の実績イベントから記載済みの候補を絞る。"""
+        if not store_ids:
+            return ()
+        table = care_events_table
+        query = select(table).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.store_id.in_([store.value for store in store_ids]),
+            table.c.is_scheduled_only.is_(False),
+            table.c.draft_entries.is_not(None),
+        )
+        if start_utc is not None:
+            query = query.where(table.c.reference_at_utc >= _canonical_utc(start_utc.value))
+        if end_utc is not None:
+            query = query.where(table.c.reference_at_utc < _canonical_utc(end_utc.value))
+        if event_type_id is not None:
+            query = query.where(table.c.event_type_id == event_type_id)
+        rows = self._connection.execute(
+            query.order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
+
     def list_confirmed_revisions_for_events(
         self,
         tenant_id: TenantId,
