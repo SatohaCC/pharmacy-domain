@@ -1054,4 +1054,127 @@ describe("患者詳細（PatientDetailContainer）", () => {
     });
     expect(createdRequests[0]).toMatchObject({ occurred_at: "2027-01-15T11:45:00+09:00" });
   });
+
+  it("PRレビュー対応: 下書き保存中は入力欄を無効化して追加入力の消失を防ぐ", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    let releaseSave: (() => void) | null = null;
+    setupDetailFetch({
+      detailHandler: (url, init) => {
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "PUT" && url.includes("/draft")) {
+          return new Promise<Response>((resolve) => {
+            releaseSave = () =>
+              resolve(
+                new Response(
+                  JSON.stringify(
+                    makeEvent({
+                      id: LATEST_EVENT.id,
+                      publicRef: LATEST_EVENT.public_ref,
+                      occurredAt: LATEST_EVENT.occurred_at,
+                      draftText: "保存中テスト",
+                      version: LATEST_EVENT.version + 1,
+                    }),
+                  ),
+                  { status: 200, headers: { "Content-Type": "application/json" } },
+                ),
+              );
+          });
+        }
+        if (method === "GET" && url.includes(`/patients/${PATIENT_REF}`)) {
+          return patientDetailResponse();
+        }
+        return undefined;
+      },
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "問診・薬歴入力" }));
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    const textbox = within(centerRegion).getByRole("textbox", { name: "記載内容" });
+    await user.clear(textbox);
+    await user.type(textbox, "保存中テスト");
+    await user.click(within(centerRegion).getByRole("button", { name: "下書きを保存" }));
+
+    await waitFor(() => {
+      expect(textbox).toBeDisabled();
+    });
+    await act(async () => {
+      releaseSave?.();
+    });
+  });
+
+  it("PRレビュー対応: 未入力の確認項目がある下書きは明示確認して acknowledge_missing: true で確定できる", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const baseIncomplete = makeEvent({
+      id: "event-incomplete",
+      publicRef: "cev_0000000000e1",
+      occurredAt: "2027-01-15T10:00:00+09:00",
+      draftText: "Sの記載のみ",
+      checklist: ["S", "O"],
+      version: 2,
+    });
+    const incompleteEvent = {
+      ...baseIncomplete,
+      draft: { S: "Sの記載のみ" },
+      effective_entries: { S: "Sの記載のみ" },
+    };
+    const confirmPayloads: Array<Record<string, unknown>> = [];
+    setupDetailFetch({
+      detailHandler: (url, init) => {
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes(`/events/${incompleteEvent.id}/confirm`)) {
+          confirmPayloads.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              ...incompleteEvent,
+              confirmed_at: "2027-01-15T10:30:00+09:00",
+              confirmed_by: "staff-1",
+              version: 3,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (method === "GET" && url.includes(`/patients/${PATIENT_REF}`)) {
+          return patientDetailResponse({
+            selectedEvent: incompleteEvent,
+            latestEventRef: incompleteEvent.public_ref,
+            events: [incompleteEvent],
+          });
+        }
+        return undefined;
+      },
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const rightRegion = await screen.findByRole("region", { name: "今回処方・薬歴確認" });
+    await user.click(within(rightRegion).getByRole("button", { name: "確定プレビュー" }));
+    const dialog = await screen.findByRole("dialog", { name: "薬歴確定プレビュー" });
+    expect(within(dialog).getByText(/未入力の確認項目があります: O/)).toBeVisible();
+    const confirmButton = within(dialog).getByRole("button", { name: "確定を実行" });
+    expect(confirmButton).toBeDisabled();
+
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "未入力項目があることを確認して確定する" }),
+    );
+    expect(confirmButton).toBeEnabled();
+    await user.click(confirmButton);
+
+    await waitFor(() => {
+      expect(confirmPayloads).toHaveLength(1);
+    });
+    expect(confirmPayloads[0]).toEqual({ version: 2, acknowledge_missing: true });
+  });
 });

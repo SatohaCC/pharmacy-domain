@@ -136,6 +136,11 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
         (itemKey) => (draftEntries[itemKey] ?? "") !== (savedEntries[itemKey] ?? ""),
       )
     : false;
+  const missingChecklistItems = selectedEvent
+    ? checklistItems(selectedEvent).filter(
+        (itemKey) => (savedEntries[itemKey] ?? "").trim().length === 0,
+      )
+    : [];
   const previewText = selectedEvent
     ? [
         ...checklistItems(selectedEvent).map((itemKey) => savedEntries[itemKey] ?? ""),
@@ -307,16 +312,20 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             canConfirm={canConfirm}
             previewText={previewText}
             hasUnsavedDraft={hasUnsavedDraft}
+            missingChecklistItems={missingChecklistItems}
             eventTypes={eventTypes.data ?? []}
             onBackToLatest={() => {
               if (patientDetail.latest_event_ref) selectReception(patientDetail.latest_event_ref);
             }}
-            onConfirm={() => {
+            onConfirm={(acknowledgeMissing) => {
               if (!selectedEvent || !canConfirm || hasUnsavedDraft) return;
               confirmEvent.mutate({
                 storeId: selectedEvent.store_id,
                 eventId: selectedEvent.id,
-                input: { version: selectedEvent.version },
+                input: {
+                  version: selectedEvent.version,
+                  acknowledge_missing: acknowledgeMissing,
+                },
               });
             }}
             isConfirming={confirmEvent.isPending}

@@ -128,7 +128,7 @@ export function PatientHistoryPanel({
             label={items.length > 1 ? `記載内容（${itemKey}）` : "記載内容"}
             value={draftEntries[itemKey] ?? ""}
             onValueChange={(value) => onDraftEntryChange(itemKey, value)}
-            disabled={!canWrite || detail.selected_event === null}
+            disabled={!canWrite || detail.selected_event === null || isSavingDraft}
             rows={8}
           />
         ))}

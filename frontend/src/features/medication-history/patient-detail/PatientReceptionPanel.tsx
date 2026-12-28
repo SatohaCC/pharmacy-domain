@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { Checkbox } from "@/shared/ui/checkbox/Checkbox";
 import { Dialog, DialogCloseButton } from "@/shared/ui/dialog/Dialog";
 import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
@@ -19,6 +20,7 @@ export function PatientReceptionPanel({
   canConfirm,
   previewText,
   hasUnsavedDraft,
+  missingChecklistItems,
   eventTypes,
   onBackToLatest,
   onConfirm,
@@ -33,9 +35,10 @@ export function PatientReceptionPanel({
   canConfirm: boolean;
   previewText: string;
   hasUnsavedDraft: boolean;
+  missingChecklistItems: string[];
   eventTypes: EventType[];
   onBackToLatest: () => void;
-  onConfirm: () => void;
+  onConfirm: (acknowledgeMissing: boolean) => void;
   isConfirming: boolean;
   confirmError: string | null;
   onCreateEvent: (input: CreatePatientEventInput, onSuccess?: () => void) => void;
@@ -44,7 +47,9 @@ export function PatientReceptionPanel({
 }) {
   const selected = detail.selected_event;
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [acknowledgeMissing, setAcknowledgeMissing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const hasMissingItems = missingChecklistItems.length > 0;
   const [newEventTypeId, setNewEventTypeId] = useState("");
   const [newOccurredAt, setNewOccurredAt] = useState("");
   const activeEventTypes = eventTypes.filter((item) => item.active);
@@ -160,22 +165,34 @@ export function PatientReceptionPanel({
           )}
           {canConfirm && selected !== null && selected.confirmed_at === null && (
             <>
-              <Button variant="tonal" onClick={() => setPreviewOpen(true)}>
+              <Button
+                variant="tonal"
+                onClick={() => {
+                  setAcknowledgeMissing(false);
+                  setPreviewOpen(true);
+                }}
+              >
                 確定プレビュー
               </Button>
               <Dialog
                 title="薬歴確定プレビュー"
                 open={previewOpen}
-                onOpenChange={setPreviewOpen}
+                onOpenChange={(open) => {
+                  setPreviewOpen(open);
+                  if (!open) setAcknowledgeMissing(false);
+                }}
                 closeLabel="ダイアログを閉じる"
                 actions={
                   <>
                     <DialogCloseButton variant="text">キャンセル</DialogCloseButton>
                     <Button
-                      disabled={isConfirming || hasUnsavedDraft}
+                      disabled={
+                        isConfirming || hasUnsavedDraft || (hasMissingItems && !acknowledgeMissing)
+                      }
                       onClick={() => {
-                        onConfirm();
+                        onConfirm(hasMissingItems && acknowledgeMissing);
                         setPreviewOpen(false);
+                        setAcknowledgeMissing(false);
                       }}
                     >
                       確定を実行
@@ -188,6 +205,18 @@ export function PatientReceptionPanel({
                     <Alert tone="warning" role="alert">
                       未保存の変更があります。下書きを保存してから確定してください。
                     </Alert>
+                  )}
+                  {hasMissingItems && (
+                    <>
+                      <Alert tone="warning" role="alert">
+                        未入力の確認項目があります: {missingChecklistItems.join("、")}
+                      </Alert>
+                      <Checkbox
+                        label="未入力項目があることを確認して確定する"
+                        checked={acknowledgeMissing}
+                        onCheckedChange={(checked) => setAcknowledgeMissing(checked === true)}
+                      />
+                    </>
                   )}
                   <p {...stylex.props(styles.plainText)}>{previewText || "記載がありません。"}</p>
                   {isConfirming && <Spinner size="sm" label="確定中…" showLabel />}
