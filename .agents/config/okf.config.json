@@ -117,6 +117,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/investigate-safety-incident.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/verify-incident-corrective-action.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md",
