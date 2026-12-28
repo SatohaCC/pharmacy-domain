@@ -1419,3 +1419,129 @@ def test_migration_0060_care_event_profile_snapshot_roundtrip(
                 assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     finally:
         engine.dispose()
+
+
+def test_migration_0061_nsips_csv_import_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """既存行への公開キー採番・外部ID表の追加・削除と一意制約を検証する。"""
+    db_path = tmp_path / "migration_0061.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    cfg = Config(str(_ALEMBIC_INI))
+    before = "0060_care_event_profile_snapshot"
+    after = "0061_nsips_csv_import"
+    command.upgrade(cfg, before)
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP61', 'corporation', '移行薬局', '代表', '東京都', "
+                    "'active', 'active', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO auth_users "
+                    "(id, email, login_id, display_name, affiliation_type, tenant_id, status, "
+                    "password_hash, created_at, updated_at) "
+                    "VALUES ('u1', NULL, 'user1', '職員1', 'tenant', 'corp-1', 'active', "
+                    "'scrypt$dummy', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO stores "
+                    "(id, corporation_id, name, business_status, system_input_status, "
+                    "created_at, updated_at) "
+                    "VALUES ('store-1', 'corp-1', '本店', 'open', 'enabled', "
+                    "'2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO care_patient_profiles "
+                    "(tenant_id, patient_id, allergies, adverse_reactions) "
+                    "VALUES ('corp-1', 'p1', '[]', '[]')"
+                )
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO care_events "
+                    "(id, tenant_id, patient_id, store_id, event_type_id, event_type_name, "
+                    "occurred_at, created_at, created_by, checklist, nsips_change_policy, version, "
+                    "reference_at_utc, created_at_utc) "
+                    "VALUES ('ev1', 'corp-1', 'p1', 'store-1', 'prescription', '処方箋受付', "
+                    "'2026-12-27T10:00:00+09:00', '2026-12-27T10:05:00+09:00', 'u1', "
+                    "'[]', 'reopen', 1, "
+                    "'2026-12-27T01:00:00.000000Z', '2026-12-27T01:05:00.000000Z')"
+                )
+            )
+        command.upgrade(cfg, after)
+        with engine.begin() as conn:
+            events = sa.Table("care_events", sa.MetaData(), autoload_with=conn)
+            assert "public_ref" in events.c
+            assert "source_content_hash" in events.c
+            public_ref = conn.execute(
+                sa.select(events.c.public_ref).where(events.c.id == "ev1")
+            ).scalar_one()
+            assert isinstance(public_ref, str) and public_ref.startswith("cev_")
+            assert (
+                conn.execute(
+                    sa.select(events.c.source_content_hash).where(events.c.id == "ev1")
+                ).scalar_one()
+                is None
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO care_patient_external_ids "
+                    "(tenant_id, store_id, kind, ref_a, ref_b, patient_id, created_at) "
+                    "VALUES ('corp-1', 'store-1', 'insurance', '123456', '78901234', 'p1', "
+                    "'2026-12-27T01:00:00+00:00')"
+                )
+            )
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO care_patient_external_ids "
+                        "(tenant_id, store_id, kind, ref_a, ref_b, patient_id, created_at) "
+                        "VALUES ('corp-1', 'store-1', 'insurance', '123456', '78901234', 'p1', "
+                        "'2026-12-27T01:00:00+00:00')"
+                    )
+                )
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO care_patient_external_ids "
+                        "(tenant_id, store_id, kind, ref_a, ref_b, patient_id, created_at) "
+                        "VALUES ('corp-1', 'store-1', 'unknown', 'x', 'y', 'p1', "
+                        "'2026-12-27T01:00:00+00:00')"
+                    )
+                )
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        command.downgrade(cfg, before)
+        with engine.begin() as conn:
+            events = sa.Table("care_events", sa.MetaData(), autoload_with=conn)
+            assert "public_ref" not in events.c
+            assert "source_content_hash" not in events.c
+            remaining = conn.execute(
+                sa.text("SELECT name FROM sqlite_master WHERE name = 'care_patient_external_ids'")
+            ).all()
+            assert remaining == []
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        command.upgrade(cfg, after)
+        with engine.begin() as conn:
+            events = sa.Table("care_events", sa.MetaData(), autoload_with=conn)
+            assert (
+                conn.execute(
+                    sa.select(events.c.public_ref).where(events.c.id == "ev1")
+                ).scalar_one()
+                is not None
+            )
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        engine.dispose()

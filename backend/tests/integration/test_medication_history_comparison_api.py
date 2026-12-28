@@ -30,7 +30,17 @@ from tests.integration.test_medication_history_api import (
 from tests.integration.test_medication_history_api import care as care
 from tests.integration.test_medication_history_api import store_access_db as store_access_db
 
-_MEDICATION = {"brand_name": "併用薬A", "generic_name": "", "ingredient_name": ""}
+_MEDICATION = {
+    "brand_name": "併用薬A",
+    "generic_name": "",
+    "ingredient_name": "",
+    "drug_code": "",
+    "dosage": "",
+    "dose_per_time": "",
+    "frequency_per_day": "",
+    "days": "",
+    "dispensed_quantity": "",
+}
 
 
 def _update_profile(db: Path, **values: object) -> None:

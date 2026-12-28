@@ -15,11 +15,13 @@ from sqlalchemy import (
     Date,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     event,
 )
@@ -1709,6 +1711,8 @@ care_events_table = Table(
     Column("is_scheduled_only", Boolean, nullable=False, server_default=sa.false()),
     Column("dispensed_medications", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
     Column("clinical_profile_snapshot", sa.JSON(none_as_null=True), nullable=True),
+    Column("public_ref", Text, nullable=True),
+    Column("source_content_hash", Text, nullable=True),
     Column("reference_at_utc", Text, nullable=False, server_default=""),
     Column("created_at_utc", Text, nullable=False, server_default=""),
     Column(
@@ -1745,6 +1749,32 @@ care_events_table = Table(
     Index(
         "uq_care_events_source_receipt", "tenant_id", "store_id", "source_receipt_id", unique=True
     ),
+    Index("uq_care_events_public_ref", "public_ref", unique=True),
+)
+
+care_patient_external_ids_table = Table(
+    "care_patient_external_ids",
+    metadata,
+    Column("tenant_id", Text, ForeignKey("corporations.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("ref_a", Text, nullable=False),
+    Column("ref_b", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+    ),
+    UniqueConstraint(
+        "tenant_id",
+        "store_id",
+        "kind",
+        "ref_a",
+        "ref_b",
+        name="uq_care_patient_external_ids",
+    ),
+    CheckConstraint("kind IN ('insurance', 'rececon')", name="ck_care_patient_external_ids_kind"),
 )
 
 medication_revision_records_table = Table(
