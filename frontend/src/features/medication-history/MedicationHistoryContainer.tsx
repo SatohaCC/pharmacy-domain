@@ -11,10 +11,13 @@ import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { Tabs } from "@/shared/ui/tabs/Tabs";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
+import { CareStatusFilterPanel } from "./CareStatusFilterPanel";
 import { DrugSearchPanel } from "./DrugSearchPanel";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import { normalizePatientNameQuery, PatientSearchPanel } from "./PatientSearchPanel";
 import type {
+  CareStatusFilter,
+  CareStatusFilterCriteria,
   DailyProgressFilter,
   PatientIdentity,
   PatientSearchSexFilter,
@@ -24,6 +27,7 @@ import type {
 import { TextSearchPanel } from "./TextSearchPanel";
 import { getTodayJstDateString, TodaysPatientsPanel } from "./TodaysPatientsPanel";
 import {
+  useCareStatusFilter,
   useConfirmCareEvent,
   useConfirmRevision,
   useCreateRevision,
@@ -141,7 +145,7 @@ function StoreMedicationHistory({
 }) {
   const todayJst = getTodayJstDateString();
   const [activeTab, setActiveTab] = useState<
-    "today" | "patient-search" | "drug-search" | "text-search"
+    "today" | "patient-search" | "drug-search" | "text-search" | "care-status-filter"
   >("today");
   const [targetDate, setTargetDate] = useState(todayJst);
   const [progressFilter, setProgressFilter] = useState<DailyProgressFilter>("all");
@@ -182,6 +186,12 @@ function StoreMedicationHistory({
   });
   const [textValidationError, setTextValidationError] = useState<string | null>(null);
   const [textCriteria, setTextCriteria] = useState<TextSearchCriteria | null>(null);
+  const [selectedStatuses, setSelectedStatuses] = useState<CareStatusFilter[]>([]);
+  const [statusScopeStoreId, setStatusScopeStoreId] = useState("");
+  const [statusValidationError, setStatusValidationError] = useState<string | null>(null);
+  const [statusFilterCriteria, setStatusFilterCriteria] = useState<CareStatusFilterCriteria | null>(
+    null,
+  );
   const [searchedPatientId, setSearchedPatientId] = useState<string | null>(null);
   const [selectedPatientIdentity, setSelectedPatientIdentity] = useState<PatientIdentity | null>(
     null,
@@ -200,6 +210,7 @@ function StoreMedicationHistory({
   const searchQuery = usePatientSearch(store.id, searchCriteria);
   const drugQuery = useDrugSearch(store.id, drugCriteria);
   const textQuery = useTextSearch(store.id, textCriteria);
+  const statusQuery = useCareStatusFilter(store.id, statusFilterCriteria);
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -303,7 +314,8 @@ function StoreMedicationHistory({
             nextValue === "today" ||
             nextValue === "patient-search" ||
             nextValue === "drug-search" ||
-            nextValue === "text-search"
+            nextValue === "text-search" ||
+            nextValue === "care-status-filter"
           ) {
             setActiveTab(nextValue);
           }
@@ -523,6 +535,54 @@ function StoreMedicationHistory({
                   setSearchedPatientId(item.patient_id);
                   setSelectedPatientIdentity(item.patient);
                   setSelectedEventId(item.event_id);
+                }}
+              />
+            ),
+          },
+          {
+            value: "care-status-filter",
+            label: "業務条件・患者区分抽出",
+            content: (
+              <CareStatusFilterPanel
+                stores={searchableStores}
+                selectedStatuses={selectedStatuses}
+                scopeStoreId={statusScopeStoreId}
+                validationError={statusValidationError}
+                data={statusQuery.data}
+                isLoading={statusQuery.isLoading}
+                errorMessage={statusQuery.errorMessage}
+                selectedPatientId={searchedPatientId}
+                disabled={isWorking}
+                onStatusesChange={(statuses) => {
+                  setSelectedStatuses(statuses);
+                  if (statuses.length > 0) setStatusValidationError(null);
+                }}
+                onScopeStoreIdChange={setStatusScopeStoreId}
+                onPageChange={(page) => {
+                  if (isWorking) return;
+                  setStatusFilterCriteria((current) => (current ? { ...current, page } : null));
+                }}
+                onSubmit={() => {
+                  if (isWorking) return;
+                  if (selectedStatuses.length === 0) {
+                    setStatusValidationError("条件を1つ以上選択してください。");
+                    return;
+                  }
+                  setStatusValidationError(null);
+                  setStatusFilterCriteria((current) => ({
+                    statuses: selectedStatuses,
+                    scopeStoreId: statusScopeStoreId,
+                    page: 1,
+                    submitSeq: (current?.submitSeq ?? 0) + 1,
+                  }));
+                }}
+                onSelectPatient={(item) => {
+                  if (isWorking) return;
+                  resetAllMutations();
+                  setContextEpoch((current) => current + 1);
+                  setSearchedPatientId(item.patient_id);
+                  setSelectedPatientIdentity(item.patient);
+                  setSelectedEventId(item.representative_event_id);
                 }}
               />
             ),

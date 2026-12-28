@@ -230,6 +230,48 @@ class DrugSearchResultView:
     items: tuple[DrugSearchItemView, ...] = field(repr=False)
 
 
+CareStatusFilterLiteral = Literal[
+    "unconfirmed_today",
+    "ongoing_precaution",
+    "follow_up_today",
+    "primary_pharmacist_consent",
+    "specific_management_target",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class CareStatusFilterInput:
+    """対象患者を抽出する区分と店舗・ページ条件。"""
+
+    statuses: list[CareStatusFilterLiteral]
+    scope_store_id: str | None = None
+    page: int = 1
+    page_size: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class CareStatusFilterItemView:
+    """区分抽出の結果。患者 ID は詳細取得に使う。"""
+
+    patient_id: str = field(repr=False)
+    patient: PatientIdentityView = field(repr=False)
+    matched_statuses: tuple[CareStatusFilterLiteral, ...]
+    representative_event_id: str | None
+    latest_event_at: datetime | None
+    latest_store_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class CareStatusFilterResultView:
+    """区分抽出の結果とページ情報。"""
+
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+    items: tuple[CareStatusFilterItemView, ...] = field(repr=False)
+
+
 @dataclass(frozen=True, slots=True)
 class TextSearchInput:
     """薬歴本文の検索条件。"""
@@ -386,6 +428,14 @@ class MedicationHistoryPort(Protocol):
         store_id: str,
         data: DrugSearchInput,
     ) -> DrugSearchResultView: ...
+
+    def filter_patients_by_status(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: CareStatusFilterInput,
+    ) -> CareStatusFilterResultView: ...
 
     def search_by_text(
         self,

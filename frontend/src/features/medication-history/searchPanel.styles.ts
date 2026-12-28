@@ -63,6 +63,11 @@ export const searchPanelStyles = stylex.create({
     fontSize: 12,
     color: tokens.onSurfaceVariant,
   },
+  badges: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 4,
+  },
   pagination: {
     display: "flex",
     alignItems: "center",

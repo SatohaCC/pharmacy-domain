@@ -276,6 +276,12 @@ export function seedCarePatientProfile(
     birthDate?: string | null;
     sex?: "male" | "female" | "unknown";
     hasOngoingPrecaution?: boolean;
+    primaryPharmacistConsentStoreId?: string | null;
+    primaryPharmacistConsentFrom?: string | null;
+    primaryPharmacistConsentTo?: string | null;
+    specificManagementTarget?: boolean;
+    specificManagementValidFrom?: string | null;
+    specificManagementValidTo?: string | null;
     concomitantMedications?: Array<{
       brand_name?: string;
       generic_name?: string;
@@ -307,6 +313,12 @@ export function seedCarePatientProfile(
         "            sex=spec.get('sex', 'unknown'),",
         "            has_ongoing_precaution=bool(spec.get('hasOngoingPrecaution', False)),",
         "            concomitant_medications=spec.get('concomitantMedications', []),",
+        "            primary_pharmacist_consent_store_id=spec.get('primaryPharmacistConsentStoreId'),",
+        "            primary_pharmacist_consent_from=spec.get('primaryPharmacistConsentFrom'),",
+        "            primary_pharmacist_consent_to=spec.get('primaryPharmacistConsentTo'),",
+        "            specific_management_target=spec.get('specificManagementTarget', False),",
+        "            specific_management_valid_from=spec.get('specificManagementValidFrom'),",
+        "            specific_management_valid_to=spec.get('specificManagementValidTo'),",
         "        ))",
         "finally:",
         "    engine.dispose()",

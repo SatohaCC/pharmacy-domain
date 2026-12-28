@@ -1310,3 +1310,178 @@ test("本文検索で有効な薬歴を見つけて詳細を確認できる", as
     await expect(page.getByText("訂正後: 食後 むかつきあり").first()).toBeVisible();
   });
 });
+
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md
+ */
+test("業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tenant = seedIsolatedTenantAdmin("med-status");
+  const patientId = `patient-status-private-${tenant.corporationKey}`;
+  const otherId = `patient-status-partial-${tenant.corporationKey}`;
+  const loginId = `status-writer-${tenant.corporationKey}`;
+  const password = `${tenant.password}Changed1`;
+  const todayJst = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+
+  const post = async (url: string, data: object, status: number) => {
+    const response = await page.request.post(url, { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(status);
+    return response.json() as Promise<{ id: string; user_id: string }>;
+  };
+  const { storeId, eventId, followUpId } =
+    await test.step("5区分すべてに該当する患者と一部だけ該当する患者を準備する", async () => {
+      await post(
+        "/api/auth/login",
+        { scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+        200,
+      );
+      const brand = await post(
+        `/api/corporations/${tenant.tenantId}/store-brands`,
+        { name: "区分検証薬局" },
+        201,
+      );
+      const store = await post(
+        "/api/stores",
+        {
+          name: "本店",
+          corporation_id: tenant.tenantId,
+          brand_id: brand.id,
+          business_status: "open",
+          effective_from: "2025-01-01",
+        },
+        201,
+      );
+      await post(
+        "/api/auth/login",
+        {
+          scope_type: "tenant",
+          tenant_id: tenant.tenantId,
+          login_id: tenant.loginId,
+          password: tenant.password,
+        },
+        200,
+      );
+      const writer = await post(
+        "/api/tenant/staff",
+        {
+          family_name: "区分",
+          given_name: "担当",
+          login_id: loginId,
+          password: tenant.password,
+        },
+        201,
+      );
+      for (const operation of ["medication_history_read", "medication_history_write"]) {
+        await post(
+          `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+          {
+            operation,
+            target_scope: "store",
+            store_id: store.id,
+          },
+          200,
+        );
+      }
+      seedCarePatientProfile(tenant.tenantId, patientId, {
+        fullName: "区分 花子",
+        fullNameKana: "クブン ハナコ",
+        hasOngoingPrecaution: true,
+        primaryPharmacistConsentStoreId: store.id,
+        primaryPharmacistConsentFrom: todayJst,
+        primaryPharmacistConsentTo: todayJst,
+        specificManagementTarget: true,
+        specificManagementValidFrom: todayJst,
+        specificManagementValidTo: todayJst,
+      });
+      seedCarePatientProfile(tenant.tenantId, otherId, {
+        fullName: "一部 太郎",
+        hasOngoingPrecaution: true,
+      });
+      await post(
+        "/api/auth/login",
+        {
+          scope_type: "tenant",
+          tenant_id: tenant.tenantId,
+          login_id: loginId,
+          password: tenant.password,
+        },
+        200,
+      );
+      await post(
+        "/api/auth/change-password",
+        { current_password: tenant.password, new_password: password },
+        200,
+      );
+      const events = `/api/tenant/medication-history/stores/${store.id}/events`;
+      const event = await post(
+        events,
+        {
+          patient_id: patientId,
+          event_type_id: "prescription",
+          occurred_at: `${todayJst}T00:00:00+09:00`,
+        },
+        201,
+      );
+      const followUp = await post(
+        events,
+        {
+          patient_id: patientId,
+          event_type_id: "follow_up",
+          scheduled_at: `${todayJst}T23:59:59+09:00`,
+        },
+        201,
+      );
+      return { storeId: store.id, eventId: event.id, followUpId: followUp.id };
+    });
+
+  await test.step("別タブの未選択送信を抑止し、AND 抽出から薬歴を表示する", async () => {
+    let requests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/patients/filter-by-status")) requests += 1;
+    });
+    await page.goto(`/tenant/medication-history?storeId=${storeId}`);
+    const todayPanel = page.getByRole("tabpanel", { name: "本日の患者一覧" });
+    await expect(todayPanel).toBeVisible();
+    await expect(todayPanel.getByRole("checkbox", { name: "本日未確定" })).toHaveCount(0);
+
+    const title = "業務条件・患者区分抽出";
+    await page.getByRole("tab", { name: title }).click();
+    const panel = page.getByRole("tabpanel", { name: title });
+    const submit = panel.getByRole("button", { name: "条件で抽出" });
+    await submit.click();
+    await expect(panel.getByRole("alert")).toHaveText("条件を1つ以上選択してください。");
+    expect(requests).toBe(0);
+
+    await panel.getByRole("checkbox", { name: "継続的留意点あり" }).click();
+    await submit.click();
+    await expect(panel.getByRole("row", { name: /一部 太郎/ })).toBeVisible();
+    const labels = [
+      "本日未確定",
+      "継続的留意点あり",
+      "本日フォロー予定",
+      "かかりつけ同意中",
+      "特定管理指導対象",
+    ];
+    for (const label of labels.filter((value) => value !== "継続的留意点あり")) {
+      await panel.getByRole("checkbox", { name: label }).click();
+    }
+    await submit.click();
+    await expect(panel.getByRole("row", { name: /一部 太郎/ })).toHaveCount(0);
+    const row = panel.getByRole("row", { name: /区分 花子/ });
+    for (const label of labels) {
+      await expect(row.getByText(label, { exact: true })).toBeVisible();
+    }
+    for (const secret of [patientId, otherId, eventId, followUpId]) {
+      expect(await panel.innerHTML()).not.toContain(secret);
+    }
+    await row.getByRole("button", { name: "区分 花子の薬歴を開く" }).click();
+    const identity = page.getByRole("region", { name: "患者識別情報" });
+    await expect(identity.getByText("区分 花子", { exact: true })).toBeVisible();
+    const history = page.getByRole("region", { name: "薬歴イベントの一覧" });
+    await expect(history.getByRole("button", { name: /フォローアップ/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+});

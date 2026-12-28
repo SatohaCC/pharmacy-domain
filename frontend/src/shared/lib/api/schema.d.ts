@@ -5715,6 +5715,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/filter-by-status": {
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CareStatusFilterRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["CareStatusFilterResultView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/search": {
     post: {
       parameters: {
@@ -13891,6 +13937,27 @@ export interface components {
       tenant_id: string | null;
       updated_at: string;
       valid_until?: string | null;
+    };
+    CareStatusFilterItemView: {
+      latest_event_at: string | null;
+      latest_store_name: string;
+      matched_statuses: Array<"unconfirmed_today" | "ongoing_precaution" | "follow_up_today" | "primary_pharmacist_consent" | "specific_management_target">;
+      patient: components["schemas"]["PatientIdentityView"];
+      patient_id: string;
+      representative_event_id: string | null;
+    };
+    CareStatusFilterRequest: {
+      page?: number;
+      page_size?: number;
+      scope_store_id?: string | null;
+      statuses: Array<"unconfirmed_today" | "ongoing_precaution" | "follow_up_today" | "primary_pharmacist_consent" | "specific_management_target">;
+    };
+    CareStatusFilterResultView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["CareStatusFilterItemView"]>;
+      page: number;
+      page_size: number;
+      total_count: number;
     };
     ChangePasswordRequest: {
       current_password: string;
