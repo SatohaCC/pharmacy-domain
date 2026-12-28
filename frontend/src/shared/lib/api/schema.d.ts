@@ -5171,6 +5171,47 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/event-types": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": Array<components["schemas"]["EventTypeView"]>;
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/events": {
     post: {
       parameters: {

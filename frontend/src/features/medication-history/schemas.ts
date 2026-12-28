@@ -262,3 +262,13 @@ export const handoverSchema = defineOpenApiSchema<"FollowUpHandoverView">()(
   }),
 );
 export type FollowUpHandover = z.infer<typeof handoverSchema>;
+
+export const eventTypeSchema = defineOpenApiSchema<"EventTypeView">()(
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    custom: z.boolean(),
+    active: z.boolean(),
+  }),
+);
+export type EventType = z.infer<typeof eventTypeSchema>;

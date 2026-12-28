@@ -28,6 +28,7 @@ it("本文検索の入力エラー、サーバーエラー、結果、ページ�
     last_visit_date: "2027-01-14",
   };
   let searchCalls = 0;
+  const requestedEventTypes: (string | null | undefined)[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.endsWith("/api/auth/me")) {
@@ -75,9 +76,21 @@ it("本文検索の入力エラー、サーバーエラー、結果、ページ�
         items: [],
       });
     }
+    if (url.includes("/event-types")) {
+      return Response.json([
+        { id: "prescription", name: "処方箋受付", custom: false, active: true },
+        { id: "custom-active", name: "栄養相談", custom: true, active: true },
+        { id: "custom-stopped", name: "旧独自相談", custom: true, active: false },
+      ]);
+    }
     if (url.includes("/search/by-text")) {
       searchCalls += 1;
-      const request = JSON.parse(String(init?.body)) as { query: string; page: number };
+      const request = JSON.parse(String(init?.body)) as {
+        query: string;
+        page: number;
+        event_type_id?: string | null;
+      };
+      requestedEventTypes.push(request.event_type_id);
       if (request.query.startsWith('"')) {
         return Response.json(
           { code: "INVALID_SEARCH_QUERY", detail: "引用符を閉じてください。" },
@@ -171,4 +184,11 @@ it("本文検索の入力エラー、サーバーエラー、結果、ページ�
   await user.type(restoredQuery, "該当なし");
   await user.click(restored.getByRole("button", { name: "本文で検索" }));
   expect(await restored.findByText("該当する薬歴が見つかりませんでした。")).toBeVisible();
+
+  // 法人独自イベント種別（停止済み含む）を選択して検索条件へ反映できる
+  await user.click(restored.getByRole("combobox", { name: "記載種別" }));
+  expect(await screen.findByRole("option", { name: "栄養相談" })).toBeVisible();
+  await user.click(screen.getByRole("option", { name: "旧独自相談（停止済み）" }));
+  await user.click(restored.getByRole("button", { name: "本文で検索" }));
+  expect(requestedEventTypes.at(-1)).toBe("custom-stopped");
 });

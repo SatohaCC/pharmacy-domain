@@ -39,6 +39,7 @@ import {
   useRecordNsipsChange,
   useRegisterEventLink,
   useRevisions,
+  useStoreEventTypes,
   useTextSearch,
 } from "./useMedicationHistory";
 
@@ -200,6 +201,7 @@ function StoreMedicationHistory({
   const searchQuery = usePatientSearch(store.id, searchCriteria);
   const drugQuery = useDrugSearch(store.id, drugCriteria);
   const textQuery = useTextSearch(store.id, textCriteria);
+  const eventTypesQuery = useStoreEventTypes(store.id);
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
@@ -489,6 +491,7 @@ function StoreMedicationHistory({
             content: (
               <TextSearchPanel
                 stores={searchableStores}
+                eventTypes={eventTypesQuery.error ? undefined : (eventTypesQuery.data ?? undefined)}
                 filters={textFilters}
                 validationError={textValidationError}
                 data={textQuery.data}

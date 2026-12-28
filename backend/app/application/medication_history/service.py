@@ -1843,6 +1843,15 @@ class MedicationHistoryService:
                 uow.medication_history.stop_custom_event_type(ctx.tenant_id, item.id)
                 uow.commit()
 
+    def list_store_event_types(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> tuple[EventTypeView, ...]:
+        """閲覧権限を持つ店舗から、共通種別と停止済みを含む法人独自種別を返す。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            return _event_types(uow, ctx)
+
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
