@@ -95,6 +95,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/update-patient-clinical-profile.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/export-medication-history-for-audit.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/link-patient-care-events.md",
