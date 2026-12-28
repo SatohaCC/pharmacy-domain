@@ -45,20 +45,22 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 
 ## 標準開発フロー（着手〜PR）
 
-1. **要求分析**: [requirements-management](../requirements-management/SKILL.md) で目的・範囲・制約・観測可能な AC・未決事項を整理する。認可・テナント境界・機密・ドメイン不変条件は許可・拒否時の結果を AC に含める。
-2. **Issue 準備と分割**: [github-issue-workflow](../github-issue-workflow/SKILL.md) と `.agents/project-context.md` に従い、1 作業単位＝1 Issue（複数なら親＋サブ Issue 紐付け）を用意する。
-3. **ケース設計と承認**: [test-design](../test-design/SKILL.md) で AC ごとのケース案を整理し、入口ゲートに従い `ready` 判定を提示して着手承認を得る。
-4. **調査・精査・実装**:
-   - 1 作業ブランチ＝1 Issue。追加の Git worktree は作成・利用せず、この checkout 内で `main`（依存 PR がある場合は先行ブランチ）から作業ブランチを切る。worktree を使う委譲・分離実行も選ばない。
-   - 実装対象は `ready` 状態の Issue（[issue-refinement](../issue-refinement/SKILL.md) で未決ゼロ化）。下の Skill 選択表から該当するものだけ読む。
-   - **モデル分担**: 上位モデルが事前調査（[pre-impl-research](../pre-impl-research/SKILL.md)）・精査（[issue-refinement](../issue-refinement/SKILL.md)）・Red（[test-design](../test-design/SKILL.md)）・最終レビュー（[code-review](../code-review/SKILL.md)）を担当し、下位モデルは Green 実装のみ（[tdd-green-impl](../tdd-green-impl/SKILL.md)。既存テスト・Red 改変禁止）を担当する。
-   - Red の変更・削除時は対応 Issue に記録する（規定は `.agents/project-context.md` の「Red の変更」節）。未決の重要論点を黙って先送りしない。
-5. **検証**: `.agents/verification.md`（利用者経路をまたぐ場合は [e2e-testing](../e2e-testing/SKILL.md)）に沿って実行し、確認できない条件と理由を残す。
-6. **レビュー・コミット**:
-   - `git status`・`git diff --cached` と `pnpm check` 通過を確認し、実装者の振り返りチェック（[code-review](../code-review/SKILL.md#独立レビュー前の振り返りチェック)）を [PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md) 形式で記録する。
-   - ステージ済み差分を [code-review](../code-review/SKILL.md) に渡す（`complexity:trivial` / `low` かつ保護領域外・局所修正は軽量レーン＝インライン自己レビュー可）。Blocking 修正後は再ステージ・再検証し、同じレビュワーで再確認する。
+モデル分担と工程間の引き継ぎは [agent-delegation.md](../../references/agent-delegation.md) に従う。
+
+1. **要求分析・仕様確認（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) で目的・範囲・制約・観測可能な AC・未決事項を整理する。認可・テナント境界・機密・ドメイン不変条件は許可・拒否時の結果を AC に含める。業務仕様を変える場合は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) 手順に従う。
+2. **Issue 準備・精査（上位モデル）**: [github-issue-workflow](../github-issue-workflow/SKILL.md) と [project-context.md](../../project-context.md) に従い、1 作業単位＝1 Issue（複数なら親＋サブ Issue）を用意する。[issue-refinement](../issue-refinement/SKILL.md) で未決を解消し、`refining` から `ready` へ進める。
+3. **ケース設計と着手承認（上位モデル）**: [test-design](../test-design/SKILL.md) で AC ごとのケース案を整理し、入口ゲートに従い `ready` 判定を提示して着手承認を得る。
+4. **事前調査（軽量モデル可）**: [pre-impl-research](../pre-impl-research/SKILL.md) に沿って読み取り専用で調査し、影響範囲・類似実装・検証経路を引き継ぐ。局所修正では事前調査工程を省略できる。
+5. **最小設計（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) と変更領域の Skill に沿って、変更境界・実装方針・AC とテストの対応を定める。モデル間で文脈が共有されないため、最小設計メモを口頭・会話内（チャット出力）だけで引き継ぐことは禁止する。ファイルまたは Issue コメントに残し、参照先を次の担当へ渡す。工程5から6への引き継ぎでは、test-design の記録先の例示より本工程の規定を優先し、適用した記録先とこの優先関係を PR の検証証跡に残す。
+6. **Red テスト実装・コミット（上位モデル）**: [test-design](../test-design/SKILL.md) に従って Red テストを作成し、期待した理由で失敗することを確認する。アプリの挙動を変更しない作業で Red が該当しない場合は、その理由と代わりの検証を記録する。1 作業ブランチ＝1 Issue とし、この checkout 内で `main`（依存 PR がある場合は先行ブランチ）から作業ブランチを切る。Red の中間コミットは意図的な失敗テストを含むため、[git-commit](../git-commit/SKILL.md) の前提のうちテスト通過とコミット前レビューを例外として免除し、ステージ内容確認と Conventional Commits 1.0.0（日本語）のみを適用する（独立レビューは工程9で累計差分として実施する）。工程別にコミット権限が指定されている場合は、指定された工程へ引き渡す。
+7. **Green 実装（下位モデル可）**: [tdd-green-impl](../tdd-green-impl/SKILL.md) と変更領域の Skill に従い、Red を再現してから実装する。既存テスト・Red は改変しない。テスト失敗が続くなど下位モデルが詰まった場合は、上位モデルにエスカレーションするか、停止して報告する。Red の変更・削除が必要な場合は上位担当へ返し、[project-context.md の「Red の変更」](../../project-context.md#red-の変更) に従い対応 Issue に記録する。
+8. **検証・振り返りチェック（実装担当。Green を担当した下位モデルも可）**:
+   - [verification.md](../../verification.md)（利用者経路をまたぐ場合は [e2e-testing](../e2e-testing/SKILL.md)）に沿って検証し、確認できない条件と理由を残す。移行対象文書またはドメイン型を変更した場合は、[docs-maintenance](../docs-maintenance/SKILL.md) と AGENTS.md に従って索引を再生成し、`pnpm check:docs` を実行する。
+   - `git status`・差分と `pnpm check` 通過を確認し、実装者の振り返りチェック（[code-review](../code-review/SKILL.md#独立レビュー前の振り返りチェック)）を [PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md) 形式で記録する。
+9. **レビュー・コミット（レビューは設計・実装と別主体の上位モデルまたは独立レビュワー。コミットは実装担当）**:
+   - ステージ済み差分を [code-review](../code-review/SKILL.md) に渡す（`complexity:trivial` / `low` かつ保護領域外・局所修正は軽量レーン＝インライン自己レビュー可）。 工程6に独立レビュー未実施の Red 中間コミットがある場合は、ステージ済み差分に加え、Red テストと契約骨格を含む累計差分（例: ベースブランチとの分岐点からステージ済みの状態までの差分）も渡す。Blocking 修正後は再ステージ・再検証し、同じレビュワーで再確認する。
    - [git-commit](../git-commit/SKILL.md) に従い Conventional Commits 1.0.0（日本語）でコミットする。
-7. **PR 提出・CI/レビュー対応**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は `.agents/project-context.md`、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。
+10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は [project-context.md](../../project-context.md)、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。
 
 ## 規約追加時の 7 層優先判定
 
