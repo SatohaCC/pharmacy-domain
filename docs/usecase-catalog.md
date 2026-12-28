@@ -314,6 +314,7 @@
 - [configure-dispensing-equipment](pharmacy/01-organization/use-cases/02-store/configure-dispensing-equipment.md)
 - [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
+- [compare-nsips-retransmission-diff](pharmacy/05-pharmaceutical-care/use-cases/compare-nsips-retransmission-diff.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
 - [match-unregistered-nsips-patient](pharmacy/05-pharmaceutical-care/use-cases/match-unregistered-nsips-patient.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)

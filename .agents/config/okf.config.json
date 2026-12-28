@@ -107,6 +107,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/match-unregistered-nsips-patient.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/compare-nsips-retransmission-diff.md",
     "docs/pharmacy/06-home-care/glossary.md",
     "docs/pharmacy/07-reimbursement-billing/glossary.md",
     "docs/pharmacy/08-inventory-retail/glossary.md"
