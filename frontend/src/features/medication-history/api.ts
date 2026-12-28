@@ -10,8 +10,10 @@ import {
   type DrugSearchResult,
   dailyCareEventsSchema,
   drugSearchResultSchema,
+  type EventType,
   type EventVersion,
   eventLinkSchema,
+  eventTypeSchema,
   eventVersionSchema,
   type FollowUpHandover,
   handoverSchema,
@@ -283,6 +285,16 @@ export function fetchEventLinks(
     params: { store_id: storeId, event_id: eventId },
     signal,
     parse: (data: unknown) => parseZodResponse(eventLinkSchema.array(), data),
+  });
+}
+
+/** 選択店舗で参照可能な共通・法人独自イベント種別（停止済み含む）を取得する。 */
+export function fetchStoreEventTypes(storeId: string, signal?: AbortSignal): Promise<EventType[]> {
+  return authApiRequest(`${BASE}/stores/{store_id}/event-types`, {
+    method: "get",
+    params: { store_id: storeId },
+    signal,
+    parse: (data: unknown) => parseZodResponse(eventTypeSchema.array(), data),
   });
 }
 

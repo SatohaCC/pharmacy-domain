@@ -11,6 +11,7 @@ import {
   fetchEventLinks,
   fetchPatientHistory,
   fetchRevisions,
+  fetchStoreEventTypes,
   filterPatientsByCareStatus,
   handoverFollowUp,
   importReception,
@@ -79,6 +80,7 @@ const historyKeys = {
     ["medication-history", "care-status-filter", storeId, instanceId, page, submitSeq] as const,
   textSearch: (storeId: string, instanceId: string, page: number, submitSeq: number) =>
     ["medication-history", "text-search", storeId, instanceId, page, submitSeq] as const,
+  eventTypes: (storeId: string) => ["medication-history", "event-types", storeId] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
   revisions: (storeId: string, eventId: string) =>
@@ -205,6 +207,16 @@ export function useImportReception(onSuccess: (eventId: string, patientId: strin
     }) => importReception(storeId, patientId, payload),
     invalidateKeys: [historyKeys.all],
     onSuccess: ({ id }, { patientId }) => onSuccess(id, patientId),
+  });
+}
+
+/** 選択店舗で利用・参照可能なイベント種別一覧（停止済み独自種別を含む）を取得する。 */
+export function useStoreEventTypes(storeId: string) {
+  return useAppQuery({
+    queryKey: historyKeys.eventTypes(storeId),
+    queryFn: ({ signal }) => fetchStoreEventTypes(storeId, signal),
+    enabled: storeId.trim().length > 0,
+    retry: false,
   });
 }
 

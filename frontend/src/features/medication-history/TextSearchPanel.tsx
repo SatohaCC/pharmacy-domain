@@ -8,12 +8,11 @@ import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { formatDateTimeJst } from "./PatientSearchPanel";
-import type { TextSearchFilters, TextSearchItem, TextSearchResult } from "./schemas";
+import type { EventType, TextSearchFilters, TextSearchItem, TextSearchResult } from "./schemas";
 import { searchPanelStyles as styles } from "./searchPanel.styles";
 import { formatPatientSex } from "./TodaysPatientsPanel";
 
-const eventTypeItems = [
-  { value: "all", label: "すべての記載種別" },
+const fallbackEventTypeItems = [
   { value: "prescription", label: "処方箋受付" },
   { value: "in_person", label: "来局相談" },
   { value: "phone", label: "電話相談" },
@@ -45,6 +44,7 @@ const headings = [
 
 interface TextSearchPanelProps {
   stores: readonly { id: string; label: string }[];
+  eventTypes?: readonly EventType[];
   filters: TextSearchFilters;
   validationError: string | null;
   data: TextSearchResult | null;
@@ -61,6 +61,7 @@ interface TextSearchPanelProps {
 /** 薬歴本文を検索し、照合した項目と原文の抜粋を表示する。 */
 export function TextSearchPanel({
   stores,
+  eventTypes,
   filters,
   validationError,
   data,
@@ -76,6 +77,15 @@ export function TextSearchPanel({
   const storeItems = [
     { value: "all", label: "閲覧可能な全店舗" },
     ...stores.map(({ id, label }) => ({ value: id, label })),
+  ];
+  const eventTypeItems = [
+    { value: "all", label: "すべての記載種別" },
+    ...(eventTypes && eventTypes.length > 0
+      ? eventTypes.map((type) => ({
+          value: type.id,
+          label: type.custom && !type.active ? `${type.name}（停止済み）` : type.name,
+        }))
+      : fallbackEventTypeItems),
   ];
 
   return (

@@ -477,6 +477,17 @@ def stop_event_type(event_type_id: _EventId, actor: _Actor, service: _Service) -
     service.stop_event_type(*_identity(actor), event_type_id)
 
 
+@router.get("/stores/{store_id}/event-types")
+def list_store_event_types(
+    store_id: _StoreId,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> list[EventTypeView]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return list(service.list_store_event_types(*_identity(actor), store_id))
+
+
 @router.get("/settings/personal")
 def get_personal_settings(actor: _Actor, service: _Service) -> PersonalSettingsView:
     return service.get_personal(*_identity(actor))

@@ -328,3 +328,61 @@ def test_ordering_uses_occurred_at_then_created_at_then_id(
         "ord-mid-early",
         "ord-old",
     ]
+
+
+def test_list_store_event_types_includes_stopped_custom_and_enforces_auth(
+    drug_scenario: DrugSearchScenario,
+) -> None:
+    s = drug_scenario
+    _seed(s)
+    active = s.admin.post(f"{_API}/settings/event-types", json={"name": "有効独自相談"})
+    stopped = s.admin.post(f"{_API}/settings/event-types", json={"name": "停止独自相談"})
+    assert active.status_code == 201 and stopped.status_code == 201
+    active_id = str(active.json()["id"])
+    stopped_id = str(stopped.json()["id"])
+    assert s.admin.post(f"{_API}/settings/event-types/{stopped_id}/stop").status_code == 204
+
+    _insert_event(
+        s.db_path,
+        event_id="ev-stopped-custom",
+        tenant_id="corp-a",
+        patient_id="patient-secret",
+        store_id=s.store_a,
+        created_by=s.reader_id,
+        event_type_id=stopped_id,
+        event_type_name="停止独自相談",
+        occurred_at="2027-01-10T10:00:00+09:00",
+        draft_entries={"S": "停止独自相談の記録"},
+    )
+
+    res = s.reader.get(f"{_API}/stores/{s.store_a}/event-types")
+    assert res.status_code == 200, res.text
+    assert res.headers.get("cache-control") == "private, no-store"
+    by_id = {row["id"]: row for row in res.json()}
+    assert "prescription" in by_id
+    assert by_id[active_id] == {
+        "id": active_id,
+        "name": "有効独自相談",
+        "custom": True,
+        "active": True,
+    }
+    assert by_id[stopped_id] == {
+        "id": stopped_id,
+        "name": "停止独自相談",
+        "custom": True,
+        "active": False,
+    }
+
+    # 停止済み独自種別 ID で本文検索の絞り込みができる
+    filtered = _items(_search(s.reader, s.store_a, query="停止独自相談", event_type_id=stopped_id))
+    assert [item["event_id"] for item in filtered] == ["ev-stopped-custom"]
+
+    # 認可境界
+    with TestClient(s.app, headers=_HEADERS) as anon:
+        assert anon.get(f"{_API}/stores/{s.store_a}/event-types").status_code == 401
+    for client in (s.writer_only, s.store_admin, s.tenant_b):
+        assert client.get(f"{_API}/stores/{s.store_a}/event-types").status_code == 403
+    s.app.state.store_commands.change_business_status(
+        s.store_b, ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15))
+    )
+    assert s.reader.get(f"{_API}/stores/{s.store_b}/event-types").status_code == 403
