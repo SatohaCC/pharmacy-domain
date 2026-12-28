@@ -27,13 +27,14 @@ sources:
 | 本文検索クエリ | `TextSearchQuery` | VO | `medication_history/text_search.py` | 薬歴本文を語句・フレーズと AND・OR で照合する条件。 | 監査ログ等へ生値は出力しない |
 | 薬品名検索クエリ | `DrugNameQuery` | VO | `medication_history/model.py` | 薬品名横断検索用の正規化入力語（正規化後 2〜100 文字）。 | 監査ログ等へ生値は出力しない |
 | 処方・調剤／併用薬エントリ | `MedicationEntry` | VO | `medication_history/model.py` | 検索対象の薬品 3 属性（販売名・一般名・成分名、いずれか 1 つ以上必須・各 120 文字以内）。 | — |
+| 業務条件・患者区分 | `CareStatusFilter` | VO | `medication_history/model.py` | 本日未確定、継続的留意点あり、本日フォロー予定、かかりつけ同意中、特定管理指導対象の抽出条件。 | — |
 | 薬品名検索一致区分 | `DrugMatchCategory` | VO | `medication_history/model.py` | 薬品名横断検索の一致区分（処方・調剤／薬歴内併用薬・OTC／頭書き併用薬）。 | — |
 | 記載チェック項目 | `CheckItem` | Primitive | `medication_history/model.py` | イベント種別ごとの記載チェック項目名。 | — |
 | イベント種別名 | `EventTypeName` | Primitive | `medication_history/model.py` | 法人独自イベント種別の表示名。 | — |
 | 薬歴記載設定 | `CareSettings` | VO | `medication_history/model.py` | 設定された項目だけを保持し未設定項目は上位から継承する記載設定。 | 変更は追記で行い既存イベントの解決値は変えない |
 | 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
 | 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
-| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（氏名漢字・カナ・生年月日・性別・継続的留意点有無・更新日時・アレルギー・副作用反応）。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来は頭書きをフリーテキスト枠のみへ移行予定 |
+| 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（氏名漢字・カナ・生年月日・性別・継続的留意点有無・かかりつけ同意先と期間・特定管理指導対象と有効期間・更新日時・アレルギー・副作用反応）。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来は頭書きをフリーテキスト枠のみへ移行予定 |
 | 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
 | 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |
 | 追記・訂正ID | `MedicationRevisionId` | Identifier | `medication_history/identifiers.py` | 確定済み薬歴への追記・訂正履歴を一意に識別する ID。 | — |

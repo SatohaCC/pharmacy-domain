@@ -1272,3 +1272,63 @@ def test_migration_0037_to_0038_adds_cancelled_default_false_and_roundtrips(
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall() == []
     finally:
         engine_after.dispose()
+
+
+def test_migration_0059_care_patient_status_filters_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """患者頭書きの既存行、追加列の保存、往復移行を検証する。"""
+    db_path = tmp_path / "migration_0059.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    cfg = Config(str(_ALEMBIC_INI))
+    before = "0058_care_medications_search"
+    after = "0059_care_patient_status_filters"
+    values = {
+        "primary_pharmacist_consent_store_id": "store-1",
+        "primary_pharmacist_consent_from": "2027-01-01",
+        "primary_pharmacist_consent_to": "2027-01-15",
+        "specific_management_target": True,
+        "specific_management_valid_from": "2027-01-15",
+        "specific_management_valid_to": "2027-01-16",
+    }
+    defaults = (None, None, None, False, None, None)
+
+    command.upgrade(cfg, before)
+    engine = create_app_engine(str(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO corporations "
+                    "(id, corporation_key, category, name, representative_name, address, status, "
+                    "usage_status, created_at, updated_at) "
+                    "VALUES ('corp-1', 'CORP59', 'corporation', '移行薬局', '代表', '東京都', "
+                    "'active', 'active', '2027-01-15T00:00:00Z', '2027-01-15T00:00:00Z')"
+                )
+            )
+            profiles = sa.Table("care_patient_profiles", sa.MetaData(), autoload_with=conn)
+            conn.execute(
+                profiles.insert().values(
+                    tenant_id="corp-1", patient_id="patient-1", allergies=[], adverse_reactions=[]
+                )
+            )
+            assert set(values).isdisjoint(profiles.c.keys())
+        command.upgrade(cfg, after)
+        with engine.begin() as conn:
+            profiles = sa.Table("care_patient_profiles", sa.MetaData(), autoload_with=conn)
+            query = sa.select(*(profiles.c[name] for name in values))
+            assert tuple(conn.execute(query).one()) == defaults
+            conn.execute(profiles.update().values(**values))
+            assert tuple(conn.execute(query).one()) == tuple(values.values())
+        command.downgrade(cfg, before)
+        with engine.connect() as conn:
+            profiles = sa.Table("care_patient_profiles", sa.MetaData(), autoload_with=conn)
+            assert set(values).isdisjoint(profiles.c.keys())
+            assert conn.execute(sa.select(profiles.c.patient_id)).scalar_one() == "patient-1"
+        command.upgrade(cfg, after)
+        with engine.connect() as conn:
+            assert tuple(conn.execute(query).one()) == defaults
+            assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        engine.dispose()

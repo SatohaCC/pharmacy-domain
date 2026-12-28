@@ -263,6 +263,10 @@
 
 - [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
 
+## [filter-patients-by-care-status](pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md)
+
+- [業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く](../frontend/e2e/medication-history.spec.ts)（1318 行）
+
 ## [handover-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md)
 
 - [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
@@ -308,7 +312,6 @@
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [compare-patient-history-timeline](pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
-- [filter-patients-by-care-status](pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
 - [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)

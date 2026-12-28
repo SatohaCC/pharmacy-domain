@@ -16,6 +16,9 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.application.medication_history.contracts import (
+    CareStatusFilterInput,
+    CareStatusFilterItemView,
+    CareStatusFilterResultView,
     DailyCareEventItemView,
     DailyCareEventsView,
     DailyProgressFilter,
@@ -81,6 +84,7 @@ from app.domain.medication_history.model import (
     CareEventId,
     CarePatientId,
     CareSettings,
+    CareStatusFilter,
     CheckItem,
     ClinicalProfile,
     CustomEventType,
@@ -218,6 +222,65 @@ def _require_insurance_pharmacist(
 
 
 _PRECAUTION_KEYS = frozenset({"継続的留意点", "前回継続的留意点"})
+
+
+def _collect_event_statuses(
+    repo: MedicationHistoryRepository,
+    tenant_id: TenantId,
+    events: Sequence[CareEvent],
+    statuses: dict[CarePatientId, set[CareStatusFilter]],
+    start: AwareDatetime,
+    end: AwareDatetime,
+) -> dict[CarePatientId, CareEventId]:
+    """イベントを基準日時の降順で調べ、該当区分と患者ごとの最新の当日対象を得る。"""
+    representatives: dict[CarePatientId, CareEventId] = {}
+    for batch in batched(
+        (event for event in events if event.patient_id in statuses), 500, strict=False
+    ):
+        revisions = repo.list_confirmed_revisions_for_events(
+            tenant_id,
+            [
+                event.id
+                for event in batch
+                if not event.is_unexecuted_schedule
+                and CareStatusFilter.ONGOING_PRECAUTION not in statuses[event.patient_id]
+            ],
+        )
+        for event in batch:
+            matched = statuses[event.patient_id]
+            if event.is_unexecuted_schedule:
+                matched.add(CareStatusFilter.FOLLOW_UP_TODAY)
+                representatives.setdefault(event.patient_id, event.id)
+                continue
+            if start.value <= event.reference_at.value < end.value and (
+                event.confirmed_at is None or event.reopen_pending
+            ):
+                matched.add(CareStatusFilter.UNCONFIRMED_TODAY)
+                representatives.setdefault(event.patient_id, event.id)
+            if CareStatusFilter.ONGOING_PRECAUTION not in matched:
+                entries = resolve_effective_entries(event, revisions.get(event.id, ()))
+                if any(entries.get(key, "").strip() for key in _PRECAUTION_KEYS):
+                    matched.add(CareStatusFilter.ONGOING_PRECAUTION)
+    return representatives
+
+
+def _status_filter_store_names(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, now: AwareDatetime
+) -> dict[StoreId, str]:
+    """店舗指定時と同じ直接閲覧権限、有効期間、店舗アクセスモードを適用する。"""
+    operation = TenantOperation.MEDICATION_HISTORY_READ
+    granted = {
+        permission.store_id
+        for permission in uow.tenant_access.list_active_permissions_for_user(
+            ctx.tenant_id, ctx.user.id
+        )
+        if permission.operation == operation and permission.is_active_at(now)
+    }
+    return {
+        row.store_id: format_pharmacy_name(row.brand_name, row.name)
+        for row in uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+        if row.store_id in granted and operation.is_allowed_in_store_mode(_store_access_mode(row))
+    }
 
 
 def _last_visit_date(events: Sequence[CareEvent], now: AwareDatetime) -> date | None:
@@ -445,7 +508,7 @@ def _audit(
     resource_type: str,
     resource_id: str,
     store: StoreId,
-    patient_id: str,
+    patient_id: str | None,
     before: dict[str, object] | None = None,
     after: dict[str, object] | None = None,
 ) -> None:
@@ -965,6 +1028,142 @@ class MedicationHistoryService:
                 page=data.page,
                 page_size=data.page_size,
                 has_next=has_next,
+                items=page_items,
+            )
+
+    def filter_patients_by_status(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        data: CareStatusFilterInput,
+    ) -> CareStatusFilterResultView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            scope_store = (
+                StoreId.parse(data.scope_store_id) if data.scope_store_id is not None else None
+            )
+            if scope_store is not None:
+                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            if (
+                not isinstance(data.page, int)
+                or isinstance(data.page, bool)
+                or data.page < 1
+                or not isinstance(data.page_size, int)
+                or isinstance(data.page_size, bool)
+                or not 1 <= data.page_size <= 50
+            ):
+                raise ApplicationValidationError(
+                    "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
+                )
+            unique_statuses = tuple(dict.fromkeys(data.statuses))
+            if not unique_statuses:
+                raise ApplicationValidationError(
+                    "条件を1つ以上選択してください。", code="STATUS_FILTER_REQUIRED"
+                )
+            required = {CareStatusFilter(status) for status in unique_statuses}
+            store_names = _status_filter_store_names(uow, ctx, now)
+            visible_stores = tuple(store_names)
+            target_stores = (scope_store,) if scope_store is not None else visible_stores
+            repo = uow.medication_history
+            profiles = repo.list_profiles_for_search(
+                ctx.tenant_id,
+                visible_stores=visible_stores,
+                scope_store_id=scope_store,
+                birth_date=None,
+                sex=None,
+            )
+            today = now.value.astimezone(JAPAN_TIME).date()
+            midnight = datetime(today.year, today.month, today.day, tzinfo=JAPAN_TIME)
+            start = AwareDatetime(midnight.astimezone(UTC))
+            end = AwareDatetime((midnight + timedelta(days=1)).astimezone(UTC))
+            statuses = {
+                patient: profile.care_statuses_on(today, target_stores)
+                for patient, profile in profiles.items()
+            }
+            events = (
+                repo.list_events_for_status_filter(
+                    ctx.tenant_id,
+                    store_ids=target_stores,
+                    start_utc=start,
+                    end_utc=end,
+                )
+                if profiles
+                else ()
+            )
+            representatives = _collect_event_statuses(
+                repo, ctx.tenant_id, events, statuses, start, end
+            )
+            matched_ids = tuple(
+                patient for patient, values in statuses.items() if required <= values
+            )
+            latest = repo.list_latest_actual_events_for_patients(
+                ctx.tenant_id, matched_ids, visible_stores, now
+            )
+            ranked: list[tuple[tuple[int, str, str, str], CareStatusFilterItemView]] = []
+            for patient in matched_ids:
+                profile = profiles[patient]
+                last_event = latest.get(patient)
+                last_visit = (
+                    last_event[1].value.astimezone(JAPAN_TIME).date()
+                    if last_event is not None
+                    else None
+                )
+                representative = representatives.get(patient)
+                ranked.append(
+                    (
+                        (
+                            -last_visit.toordinal() if last_visit else 0,
+                            normalize_patient_name_for_search(profile.full_name_kana),
+                            normalize_patient_name_for_search(profile.full_name),
+                            patient.value,
+                        ),
+                        CareStatusFilterItemView(
+                            patient_id=patient.value,
+                            patient=_patient_identity_view(profile, today, last_visit),
+                            matched_statuses=tuple(
+                                status.value
+                                for status in CareStatusFilter
+                                if status in statuses[patient]
+                            ),
+                            representative_event_id=representative.value
+                            if representative
+                            else None,
+                            latest_event_at=last_event[1].value if last_event else None,
+                            latest_store_name=store_names[last_event[0]] if last_event else "",
+                        ),
+                    )
+                )
+            ranked.sort(key=lambda pair: pair[0])
+            total_count = len(ranked)
+            offset = (data.page - 1) * data.page_size
+            page_items = tuple(item for _, item in ranked[offset : offset + data.page_size])
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.SEARCH,
+                "care_status_filter",
+                f"{store.value}:{scope_store.value if scope_store else 'all'}",
+                store,
+                None,
+                after={
+                    "statuses": list(unique_statuses),
+                    "scope_store_id": scope_store.value if scope_store else None,
+                    "page": data.page,
+                    "page_size": data.page_size,
+                    "returned_count": len(page_items),
+                    "total_count": total_count,
+                },
+            )
+            uow.commit()
+            return CareStatusFilterResultView(
+                total_count=total_count,
+                page=data.page,
+                page_size=data.page_size,
+                has_next=offset + data.page_size < total_count,
                 items=page_items,
             )
 

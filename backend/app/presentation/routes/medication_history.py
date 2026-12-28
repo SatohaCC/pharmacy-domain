@@ -12,6 +12,9 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.medication_history.contracts import (
+    CareStatusFilterInput,
+    CareStatusFilterLiteral,
+    CareStatusFilterResultView,
     DailyCareEventsView,
     DailyProgressFilter,
     DraftInput,
@@ -126,6 +129,17 @@ def _validate_text_search_length(value: object) -> object:
             code="INVALID_SEARCH_QUERY",
         )
     return value
+
+
+class CareStatusFilterRequest(BaseModel):
+    """業務条件・患者区分による患者抽出の要求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    statuses: list[CareStatusFilterLiteral]
+    scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
+    page: int = Field(default=1, ge=1, strict=True)
+    page_size: int = Field(default=50, ge=1, le=50, strict=True)
 
 
 class TextSearchRequest(BaseModel):
@@ -303,6 +317,27 @@ def search_by_drug(
             query=body.query,
             start_date=body.start_date,
             end_date=body.end_date,
+            scope_store_id=body.scope_store_id,
+            page=body.page,
+            page_size=body.page_size,
+        ),
+    )
+
+
+@router.post("/stores/{store_id}/patients/filter-by-status", dependencies=_CSRF)
+def filter_patients_by_status(
+    store_id: _StoreId,
+    body: CareStatusFilterRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> CareStatusFilterResultView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.filter_patients_by_status(
+        *_identity(actor),
+        store_id,
+        CareStatusFilterInput(
+            statuses=body.statuses,
             scope_store_id=body.scope_store_id,
             page=body.page,
             page_size=body.page_size,

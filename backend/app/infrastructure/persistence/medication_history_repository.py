@@ -87,6 +87,10 @@ def _serialize_medications(entries: Sequence[MedicationEntry]) -> list[dict[str,
     ]
 
 
+def _optional_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value is not None else None
+
+
 def _profile(row: RowMapping) -> ClinicalProfile:
     birth_raw = row["birth_date"]
     updated_raw = row["updated_at"]
@@ -104,6 +108,16 @@ def _profile(row: RowMapping) -> ClinicalProfile:
             else None
         ),
         concomitant_medications=_medication_entries(row["concomitant_medications"]),
+        primary_pharmacist_consent_store_id=(
+            StoreId(row["primary_pharmacist_consent_store_id"])
+            if row["primary_pharmacist_consent_store_id"] is not None
+            else None
+        ),
+        primary_pharmacist_consent_from=_optional_date(row["primary_pharmacist_consent_from"]),
+        primary_pharmacist_consent_to=_optional_date(row["primary_pharmacist_consent_to"]),
+        specific_management_target=bool(row["specific_management_target"]),
+        specific_management_valid_from=_optional_date(row["specific_management_valid_from"]),
+        specific_management_valid_to=_optional_date(row["specific_management_valid_to"]),
     )
 
 
@@ -366,6 +380,38 @@ class SqlAlchemyMedicationHistoryRepository:
             query = query.where(table.c.event_type_id == event_type_id)
         rows = self._connection.execute(
             query.order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+        ).mappings()
+        return tuple(_event(row) for row in rows)
+
+    def list_events_for_status_filter(
+        self,
+        tenant_id: TenantId,
+        *,
+        store_ids: tuple[StoreId, ...],
+        start_utc: AwareDatetime,
+        end_utc: AwareDatetime,
+    ) -> tuple[CareEvent, ...]:
+        """対象店舗の全実績と当日の未実施フォロー予定を、基準日時の降順で返す。"""
+        if not store_ids:
+            return ()
+        table = care_events_table
+        rows = self._connection.execute(
+            select(table)
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.store_id.in_([store.value for store in store_ids]),
+                or_(
+                    table.c.is_scheduled_only.is_(False),
+                    (table.c.event_type_id == "follow_up")
+                    & (table.c.reference_at_utc >= _canonical_utc(start_utc.value))
+                    & (table.c.reference_at_utc < _canonical_utc(end_utc.value)),
+                ),
+            )
+            .order_by(
                 table.c.reference_at_utc.desc(),
                 table.c.created_at_utc.desc(),
                 table.c.id.desc(),

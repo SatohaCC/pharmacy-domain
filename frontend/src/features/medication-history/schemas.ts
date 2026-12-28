@@ -166,6 +166,45 @@ export const drugSearchResultSchema = defineOpenApiSchema<"DrugSearchResultView"
 );
 export type DrugSearchResult = z.infer<typeof drugSearchResultSchema>;
 
+const careStatusFilterSchema = z.enum([
+  "unconfirmed_today",
+  "ongoing_precaution",
+  "follow_up_today",
+  "primary_pharmacist_consent",
+  "specific_management_target",
+]);
+
+const careStatusFilterItemSchema = defineOpenApiSchema<"CareStatusFilterItemView">()(
+  z.object({
+    patient_id: z.string().min(1),
+    patient: patientIdentitySchema,
+    matched_statuses: z.array(careStatusFilterSchema).min(1),
+    representative_event_id: z.string().min(1).nullable(),
+    latest_event_at: z.string().nullable(),
+    latest_store_name: z.string(),
+  }),
+);
+
+export const careStatusFilterResultSchema = defineOpenApiSchema<"CareStatusFilterResultView">()(
+  z.object({
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().min(1).max(50),
+    has_next: z.boolean(),
+    items: z.array(careStatusFilterItemSchema),
+  }),
+);
+
+export type CareStatusFilter = z.infer<typeof careStatusFilterSchema>;
+export type CareStatusFilterItem = z.infer<typeof careStatusFilterItemSchema>;
+export type CareStatusFilterResult = z.infer<typeof careStatusFilterResultSchema>;
+export type CareStatusFilterCriteria = {
+  statuses: CareStatusFilter[];
+  scopeStoreId: string;
+  page: number;
+  submitSeq: number;
+};
+
 const textSearchItemSchema = defineOpenApiSchema<"TextSearchItemView">()(
   z.object({
     patient_id: z.string().min(1),

@@ -68,6 +68,16 @@ class DailyProgressStatus(StrEnum):
     REOPEN_PENDING = "reopen_pending"
 
 
+class CareStatusFilter(StrEnum):
+    """薬歴から対象患者を抽出する業務条件・患者区分。"""
+
+    UNCONFIRMED_TODAY = "unconfirmed_today"
+    ONGOING_PRECAUTION = "ongoing_precaution"
+    FOLLOW_UP_TODAY = "follow_up_today"
+    PRIMARY_PHARMACIST_CONSENT = "primary_pharmacist_consent"
+    SPECIFIC_MANAGEMENT_TARGET = "specific_management_target"
+
+
 class DrugMatchCategory(StrEnum):
     """薬品名横断検索の一致区分。"""
 
@@ -207,6 +217,59 @@ class ClinicalProfile:
     has_ongoing_precaution: bool = False
     updated_at: AwareDatetime | None = None
     concomitant_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
+
+    primary_pharmacist_consent_store_id: StoreId | None = None
+    primary_pharmacist_consent_from: date | None = None
+    primary_pharmacist_consent_to: date | None = None
+    specific_management_target: bool = False
+    specific_management_valid_from: date | None = None
+    specific_management_valid_to: date | None = None
+
+    def __post_init__(self) -> None:
+        """頭書きに記録する期間の開始日と終了日の順序を検証する。"""
+        if (
+            self.primary_pharmacist_consent_from is not None
+            and self.primary_pharmacist_consent_to is not None
+            and self.primary_pharmacist_consent_from > self.primary_pharmacist_consent_to
+        ):
+            raise DomainValidationError("かかりつけ同意の開始日は終了日以前にしてください。")
+        if (
+            self.specific_management_valid_from is not None
+            and self.specific_management_valid_to is not None
+            and self.specific_management_valid_from > self.specific_management_valid_to
+        ):
+            raise DomainValidationError("特定管理指導の有効開始日は終了日以前にしてください。")
+
+    def care_statuses_on(
+        self, today: date, target_stores: tuple[StoreId, ...]
+    ) -> set[CareStatusFilter]:
+        """頭書きから基準日に該当する区分を返す。"""
+        statuses: set[CareStatusFilter] = set()
+        if self.has_ongoing_precaution:
+            statuses.add(CareStatusFilter.ONGOING_PRECAUTION)
+        if (
+            self.primary_pharmacist_consent_store_id in target_stores
+            and self.primary_pharmacist_consent_from is not None
+            and self.primary_pharmacist_consent_from <= today
+            and (
+                self.primary_pharmacist_consent_to is None
+                or today <= self.primary_pharmacist_consent_to
+            )
+        ):
+            statuses.add(CareStatusFilter.PRIMARY_PHARMACIST_CONSENT)
+        if (
+            self.specific_management_target
+            and (
+                self.specific_management_valid_from is None
+                or self.specific_management_valid_from <= today
+            )
+            and (
+                self.specific_management_valid_to is None
+                or today <= self.specific_management_valid_to
+            )
+        ):
+            statuses.add(CareStatusFilter.SPECIFIC_MANAGEMENT_TARGET)
+        return statuses
 
     def age_on(self, target_date: date) -> int | None:
         """基準日における満年齢を返す。未設定または基準日より後の生年月日は None。"""

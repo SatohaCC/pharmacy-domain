@@ -12,6 +12,7 @@ import {
   fetchPatientHistory,
   fetchRevisions,
   fetchStoreEventTypes,
+  filterPatientsByCareStatus,
   handoverFollowUp,
   importReception,
   reconfirmNsipsDifference,
@@ -22,7 +23,12 @@ import {
   searchMedicationHistoryByText,
   searchPatients,
 } from "./api";
-import type { DailyProgressFilter, PatientSearchSexFilter, TextSearchCriteria } from "./schemas";
+import type {
+  CareStatusFilterCriteria,
+  DailyProgressFilter,
+  PatientSearchSexFilter,
+  TextSearchCriteria,
+} from "./schemas";
 
 const historyKeys = {
   all: ["medication-history"] as const,
@@ -70,6 +76,8 @@ const historyKeys = {
       params.page,
       params.submitSeq,
     ] as const,
+  careStatusFilter: (storeId: string, instanceId: string, page: number, submitSeq: number) =>
+    ["medication-history", "care-status-filter", storeId, instanceId, page, submitSeq] as const,
   textSearch: (storeId: string, instanceId: string, page: number, submitSeq: number) =>
     ["medication-history", "text-search", storeId, instanceId, page, submitSeq] as const,
   eventTypes: (storeId: string) => ["medication-history", "event-types", storeId] as const,
@@ -372,6 +380,35 @@ export function useHandoverFollowUp() {
       input: { source_event_id: string; event_type_id: string; occurred_at: string };
     }) => handoverFollowUp(receivingStoreId, input),
     invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 設定済みの業務条件・患者区分で患者を抽出する。 */
+export function useCareStatusFilter(storeId: string, criteria: CareStatusFilterCriteria | null) {
+  const instanceId = useId();
+  return useAppQuery({
+    queryKey: historyKeys.careStatusFilter(
+      storeId,
+      instanceId,
+      criteria?.page ?? 1,
+      criteria?.submitSeq ?? 0,
+    ),
+    queryFn: ({ signal }) => {
+      if (!criteria?.statuses.length) throw new Error("条件を1つ以上選択してください。");
+      return filterPatientsByCareStatus(
+        storeId,
+        {
+          statuses: criteria.statuses,
+          scope_store_id: criteria.scopeStoreId || null,
+          page: criteria.page,
+          page_size: 50,
+        },
+        signal,
+      );
+    },
+    enabled: Boolean(criteria?.statuses.length) && storeId.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

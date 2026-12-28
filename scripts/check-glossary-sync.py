@@ -118,6 +118,7 @@ CLASSIFICATIONS = {
     ("medication_history/model.py", "PatientSex"): "VO",
     ("medication_history/model.py", "DailyProgressStatus"): "VO",
     ("medication_history/model.py", "DrugMatchCategory"): "VO",
+    ("medication_history/model.py", "CareStatusFilter"): "VO",
     ("medication_history/model.py", "MedicationEntry"): "VO",
     ("medication_history/model.py", "PatientNameQuery"): "VO",
     ("medication_history/model.py", "DrugNameQuery"): "VO",

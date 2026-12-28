@@ -3,6 +3,8 @@ import type { components } from "@/shared/lib/api/schema";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
   type CareEventLink,
+  type CareStatusFilterResult,
+  careStatusFilterResultSchema,
   type DailyCareEvents,
   type DailyProgressFilter,
   type DrugSearchResult,
@@ -102,6 +104,21 @@ export function searchMedicationHistoryByDrug(
     body: input,
     signal,
     parse: (data: unknown) => parseZodResponse(drugSearchResultSchema, data),
+  });
+}
+
+/** 閲覧可能な店舗の患者を業務条件・患者区分で絞り込む。 */
+export function filterPatientsByCareStatus(
+  storeId: string,
+  input: components["schemas"]["CareStatusFilterRequest"],
+  signal?: AbortSignal,
+): Promise<CareStatusFilterResult> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/filter-by-status`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    signal,
+    parse: (data: unknown) => parseZodResponse(careStatusFilterResultSchema, data),
   });
 }
 
