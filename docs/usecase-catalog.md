@@ -319,6 +319,7 @@
 - [deliver-drug-information-document](pharmacy/05-pharmaceutical-care/use-cases/deliver-drug-information-document.md)
 - [export-medication-history-for-audit](pharmacy/05-pharmaceutical-care/use-cases/export-medication-history-for-audit.md)
 - [initialize-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md)
+- [investigate-safety-incident](pharmacy/05-pharmaceutical-care/use-cases/investigate-safety-incident.md)
 - [manage-kakaritsuke-agreement](pharmacy/05-pharmaceutical-care/use-cases/manage-kakaritsuke-agreement.md)
 - [manage-medication-notebook](pharmacy/05-pharmaceutical-care/use-cases/manage-medication-notebook.md)
 - [manage-paper-history-retention](pharmacy/05-pharmaceutical-care/use-cases/manage-paper-history-retention.md)
