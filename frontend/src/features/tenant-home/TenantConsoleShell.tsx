@@ -7,6 +7,7 @@ import { isAuthenticationError, subscribeAuthFailure } from "@/features/auth/api
 import type { AuthUser } from "@/features/auth/schemas";
 import { type TenantAdminTier, TenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
+import { fetchMyAccess } from "@/features/staff/api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
@@ -23,6 +24,7 @@ export interface TenantConsoleShellProps {
 
 interface TenantConsoleChromeProps {
   adminTier: TenantAdminTier;
+  canOpenTraining: boolean;
   hasAccessibleStores: boolean;
   userDisplayName: string;
   userSubLabel: string;
@@ -42,6 +44,7 @@ interface TenantConsoleChromeProps {
  */
 function TenantConsoleChrome({
   adminTier,
+  canOpenTraining,
   hasAccessibleStores,
   userDisplayName,
   userSubLabel,
@@ -62,6 +65,7 @@ function TenantConsoleChrome({
       <TenantConsoleHeader
         mode={mode}
         adminTier={adminTier}
+        canOpenTraining={canOpenTraining}
         hasAccessibleStores={hasAccessibleStores}
         userDisplayName={userDisplayName}
         userSubLabel={userSubLabel}
@@ -129,6 +133,17 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     enabled: canFetchLanding,
     retry: false,
   });
+
+  // 店舗業務ホームの研修カードと同じ照会で、常駐ヘッダーの研修導線を出し分ける。
+  // 一覧系パスに店舗文脈がないため `isFullAccess` は見ず、`staff_id` の有無と取得成否のみで判定する。
+  // 未連携・取得失敗・読込中は非表示（fail-closed）にする。
+  const staffAccessQuery = useAppQuery({
+    queryKey: ["auth", "access", "me", user?.id ?? ""],
+    queryFn: ({ signal }) => fetchMyAccess(signal),
+    enabled: canFetchLanding,
+    retry: false,
+  });
+  const canOpenTraining = !staffAccessQuery.error && Boolean(staffAccessQuery.data?.staff_id);
 
   const isLoggingOutRef = useRef(false);
   const sessionExpiredTriggeredRef = useRef(false);
@@ -309,6 +324,7 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     <TenantConsoleContext.Provider value={contextValue}>
       <TenantConsoleChrome
         adminTier={adminTier}
+        canOpenTraining={canOpenTraining}
         hasAccessibleStores={hasAccessibleStores}
         userDisplayName={displayUser.display_name}
         userSubLabel={userSubLabel}
