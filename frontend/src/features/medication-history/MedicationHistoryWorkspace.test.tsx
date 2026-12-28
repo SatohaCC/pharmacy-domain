@@ -1178,4 +1178,70 @@ describe("店舗横断履歴の比較", () => {
       within(diff).getByText("確定時に指導当時の頭書きスナップショットが保存されます。"),
     ).toBeVisible();
   });
+
+  it("確定済みの訂正・追記がある記録は有効記載を表示し原記載を履歴として参照できる", async () => {
+    const user = userEvent.setup();
+    const events = [
+      baseEvent({
+        id: "revised-event",
+        event_type_name: "訂正あり記録",
+        confirmed_at: "2026-01-01T11:00:00+09:00",
+        draft: { SOAP: "訂正前の原記載" },
+        effective_entries: { SOAP: "訂正後の有効記載\n確定済み追記" },
+        has_confirmed_revisions: true,
+      }),
+      baseEvent({
+        id: "plain-event",
+        event_type_name: "通常確定記録",
+        confirmed_at: "2026-01-02T11:00:00+09:00",
+        draft: { SOAP: "通常の確定本文" },
+        effective_entries: { SOAP: "通常の確定本文" },
+        has_confirmed_revisions: false,
+      }),
+    ];
+    render(
+      <MedicationHistoryWorkspace
+        selectionContextKey="store-a:patient-1"
+        canWrite={false}
+        canConfirm={false}
+        canLink={false}
+        handoverStores={[]}
+        events={events}
+        selectedEventId={null}
+        revisions={[]}
+        links={[]}
+        isLoading={false}
+        operationError={null}
+        isWorking={false}
+        onSelectEvent={vi.fn()}
+        onRecordDraft={vi.fn()}
+        onConfirm={vi.fn()}
+        onCreateRevision={vi.fn()}
+        onConfirmRevision={vi.fn()}
+        onRecordNsipsChange={vi.fn()}
+        onReconfirmNsips={vi.fn()}
+        onRegisterLink={vi.fn()}
+        onHandover={vi.fn()}
+      />,
+    );
+    const addButtons = screen.getAllByRole("button", { name: "比較に追加" });
+    await user.click(addButtons[0] as HTMLElement);
+    await user.click(addButtons[1] as HTMLElement);
+
+    const comparison = screen.getByRole("region", { name: "履歴の並列比較" });
+    const [revisedCard, plainCard] = within(comparison).getAllByRole("article");
+    const revised = revisedCard as HTMLElement;
+    const plain = plainCard as HTMLElement;
+    expect(within(revised).getByText(/確定済み（追記・訂正反映済み）/)).toBeVisible();
+    expect(within(revised).getByText(/訂正後の有効記載/)).toBeVisible();
+    expect(within(revised).getByText(/確定済み追記/)).toBeVisible();
+    const summary = within(revised).getByText("原記載（履歴）");
+    expect(summary).toBeVisible();
+    await user.click(summary);
+    expect(within(revised).getByText("訂正前の原記載")).toBeVisible();
+
+    expect(within(plain).queryByText("原記載（履歴）")).toBeNull();
+    expect(within(plain).queryByText(/追記・訂正反映済み/)).toBeNull();
+    expect(within(plain).getByText("通常の確定本文")).toBeVisible();
+  });
 });

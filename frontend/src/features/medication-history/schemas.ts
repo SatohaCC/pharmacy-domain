@@ -89,6 +89,8 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     is_future_scheduled: z.boolean().optional(),
     dispensed_medications: z.array(medicationEntrySchema).optional(),
     clinical_profile_snapshot: clinicalProfileSnapshotSchema.nullable().optional(),
+    effective_entries: entriesSchema.nullable().optional(),
+    has_confirmed_revisions: z.boolean().optional(),
   }),
 );
 export type CareEvent = z.infer<typeof careEventSchema>;

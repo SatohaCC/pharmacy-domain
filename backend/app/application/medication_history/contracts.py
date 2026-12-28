@@ -128,6 +128,8 @@ class EventView:
     is_future_scheduled: bool = False
     dispensed_medications: tuple[MedicationEntryView, ...] = ()
     clinical_profile_snapshot: ClinicalProfileSnapshotView | None = field(default=None, repr=False)
+    effective_entries: dict[str, str] | None = field(default=None, repr=False)
+    has_confirmed_revisions: bool = False
 
 
 @dataclass(frozen=True, slots=True)

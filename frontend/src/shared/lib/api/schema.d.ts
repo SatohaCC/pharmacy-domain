@@ -14460,8 +14460,12 @@ export interface components {
         [key: string]: string;
       } | null;
       draft_on_behalf_of_user_id?: string | null;
+      effective_entries?: {
+        [key: string]: string;
+      } | null;
       event_type_id: string;
       event_type_name: string;
+      has_confirmed_revisions?: boolean;
       id: string;
       is_future_scheduled?: boolean;
       nsips_change_visible?: boolean;

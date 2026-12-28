@@ -351,10 +351,17 @@ def _event_view(
     *,
     store_names: Mapping[str, str],
     now: AwareDatetime,
+    confirmed_revisions: Sequence[MedicationRevision] = (),
 ) -> EventView:
     draft = event.draft
     settings = event.settings
     snapshot = event.clinical_profile_snapshot
+    has_confirmed_revisions = bool(confirmed_revisions)
+    effective_entries = (
+        dict(resolve_effective_entries(event, confirmed_revisions))
+        if (draft is not None or confirmed_revisions)
+        else None
+    )
     return EventView(
         id=event.id.value,
         store_id=event.store_id.value,
@@ -400,6 +407,8 @@ def _event_view(
             if snapshot is not None
             else None
         ),
+        effective_entries=effective_entries,
+        has_confirmed_revisions=has_confirmed_revisions,
     )
 
 
@@ -1329,6 +1338,9 @@ class MedicationHistoryService:
                 key=lambda item: (item.occurred_at, item.id.value),
                 reverse=history_order == HistoryOrder.NEWEST_FIRST,
             )
+            revisions_by_event = repo.list_confirmed_revisions_for_events(
+                ctx.tenant_id, [event.id for event in events]
+            )
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             identity = _patient_identity_view(profile, today_jst, _last_visit_date(events, now))
             uow.tenant_access.add_comprehensive_audit_log(
@@ -1353,7 +1365,15 @@ class MedicationHistoryService:
             return PatientHistoryView(
                 profile.allergies,
                 profile.adverse_reactions,
-                tuple(_event_view(event, store_names=store_names, now=now) for event in events),
+                tuple(
+                    _event_view(
+                        event,
+                        store_names=store_names,
+                        now=now,
+                        confirmed_revisions=revisions_by_event.get(event.id, ()),
+                    )
+                    for event in events
+                ),
                 patient=identity,
                 history_order=history_order.value,
                 has_ongoing_precaution=profile.has_ongoing_precaution,

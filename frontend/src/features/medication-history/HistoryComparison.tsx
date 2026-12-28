@@ -24,6 +24,7 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
   },
   entry: { whiteSpace: "pre-wrap" },
+  details: { marginTop: 8 },
 });
 
 export function useHistoryComparison(events: CareEvent[]) {
@@ -85,11 +86,16 @@ export function HistoryComparison({ records }: { records: CareEvent[] }) {
       <div {...stylex.props(styles.columns)}>
         {records.map((event) => {
           const medications = medicationNames(event.dispensed_medications);
-          const draftEntries = Object.entries(event.draft ?? {});
+          const displayEntries = Object.entries(event.effective_entries ?? event.draft ?? {});
+          const originalEntries = event.has_confirmed_revisions
+            ? Object.entries(event.draft ?? {})
+            : [];
           const status = event.reopen_pending
             ? "差分確認待ち"
             : event.confirmed_at
-              ? "確定済み"
+              ? event.has_confirmed_revisions
+                ? "確定済み（追記・訂正反映済み）"
+                : "確定済み"
               : event.draft
                 ? "下書き"
                 : "未記載";
@@ -101,15 +107,28 @@ export function HistoryComparison({ records }: { records: CareEvent[] }) {
                 {formatDateTimeJst(event.occurred_at)}・{status}
               </p>
               {medications.length > 0 ? <p>処方・調剤薬: {medications.join("、")}</p> : null}
-              {draftEntries.length > 0 ? (
+              {displayEntries.length > 0 ? (
                 <dl>
-                  {draftEntries.map(([label, value]) => (
+                  {displayEntries.map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
                       <dd {...stylex.props(styles.entry)}>{value}</dd>
                     </div>
                   ))}
                 </dl>
+              ) : null}
+              {originalEntries.length > 0 ? (
+                <details {...stylex.props(styles.details)}>
+                  <summary>原記載（履歴）</summary>
+                  <dl>
+                    {originalEntries.map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd {...stylex.props(styles.entry)}>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
               ) : null}
             </article>
           );

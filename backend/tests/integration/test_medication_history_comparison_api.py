@@ -204,3 +204,92 @@ def test_closed_store_access_preserves_current_clinical_profile(
     assert visible.status_code == 200
     assert visible.json()["events"][0]["id"] == event
     assert _draft(care.writer, care.store_b, event, 1, "変更不可").status_code == 403
+
+
+def test_patient_history_exposes_effective_entries_with_confirmed_revisions(
+    care: CareScenario,
+) -> None:
+    pharmacist_id, staff_id = _staff(care.admin, "revision-compare-pharmacist")
+    assert (
+        care.admin.post(
+            f"/api/tenant/staff/{staff_id}/qualifications",
+            json={
+                "kind": "保険薬剤師",
+                "identifier": "改訂検証用資格番号",
+                "experience_years": "1",
+                "valid_from": "2025-01-01",
+                "valid_to": None,
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        _grant(care.admin, pharmacist_id, "medication_history_write", care.store_a).status_code
+        == 200
+    )
+    assert (
+        _grant(care.admin, pharmacist_id, "medication_history_confirm", care.store_a).status_code
+        == 200
+    )
+    created = _create(care.writer, care.store_a)
+    assert created.status_code == 201, created.text
+    event_id = created.json()["id"]
+    assert _draft(care.writer, care.store_a, event_id, 1, "原記載本文").status_code == 200
+
+    draft_event = _read(care.writer, care.store_a).json()["events"][0]
+    assert draft_event["draft"] == {"SOAP": "原記載本文"}
+    assert draft_event["effective_entries"] == {"SOAP": "原記載本文"}
+    assert draft_event["has_confirmed_revisions"] is False
+
+    with TestClient(care.app, headers=_HEADERS) as pharmacist:
+        _login(pharmacist, "corp-a", "revision-compare-pharmacist")
+        assert _confirm(pharmacist, care.store_a, event_id, 2).status_code == 200
+
+        correction = pharmacist.post(
+            f"{_API}/stores/{care.store_a}/events/{event_id}/revisions",
+            json={
+                "kind": "correction",
+                "entries": {"SOAP": "訂正後本文"},
+                "reason": "表現の訂正",
+                "base_version": 3,
+            },
+        )
+        assert correction.status_code == 201, correction.text
+        correction_id = correction.json()["id"]
+
+        unconfirmed_rev = _read(care.writer, care.store_a).json()["events"][0]
+        assert unconfirmed_rev["draft"] == {"SOAP": "原記載本文"}
+        assert unconfirmed_rev["effective_entries"] == {"SOAP": "原記載本文"}
+        assert unconfirmed_rev["has_confirmed_revisions"] is False
+
+        confirmed_correction = pharmacist.post(
+            f"{_API}/stores/{care.store_a}/events/{event_id}/revisions/{correction_id}/confirm"
+        )
+        assert confirmed_correction.status_code == 200, confirmed_correction.text
+
+        after_correction = _read(care.writer, care.store_a).json()["events"][0]
+        assert after_correction["draft"] == {"SOAP": "原記載本文"}
+        assert after_correction["effective_entries"] == {"SOAP": "訂正後本文"}
+        assert after_correction["has_confirmed_revisions"] is True
+
+        addendum = pharmacist.post(
+            f"{_API}/stores/{care.store_a}/events/{event_id}/revisions",
+            json={
+                "kind": "addendum",
+                "entries": {"SOAP": "追記本文"},
+                "reason": "補足情報の追記",
+                "base_version": 3,
+            },
+        )
+        assert addendum.status_code == 201, addendum.text
+        addendum_id = addendum.json()["id"]
+
+        confirmed_addendum = pharmacist.post(
+            f"{_API}/stores/{care.store_a}/events/{event_id}/revisions/{addendum_id}/confirm"
+        )
+        assert confirmed_addendum.status_code == 200, confirmed_addendum.text
+
+        after_addendum = _read(care.writer, care.store_a).json()["events"][0]
+        assert after_addendum["draft"] == {"SOAP": "原記載本文"}
+        assert after_addendum["effective_entries"] == {"SOAP": "訂正後本文\n追記本文"}
+        assert after_addendum["has_confirmed_revisions"] is True
