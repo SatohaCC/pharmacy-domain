@@ -37,6 +37,10 @@ class MedicationHistoryRepository(Protocol):
         self, tenant_id: TenantId, patient_id: CarePatientId
     ) -> ClinicalProfile | None: ...
 
+    def get_profile_by_public_ref(
+        self, tenant_id: TenantId, public_ref: str
+    ) -> tuple[CarePatientId, ClinicalProfile] | None: ...
+
     def get_profiles(
         self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
     ) -> dict[CarePatientId, ClinicalProfile]: ...
@@ -119,6 +123,24 @@ class MedicationHistoryRepository(Protocol):
         self, tenant_id: TenantId, patient_id: CarePatientId, visible_stores: tuple[StoreId, ...]
     ) -> tuple[CareEvent, ...]: ...
 
+    def list_events_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[CareEvent, ...], int]: ...
+
+    def count_all_events_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int: ...
+
     def get_event(
         self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
     ) -> CareEvent | None: ...
@@ -183,7 +205,7 @@ class MedicationHistoryRepository(Protocol):
         self, tenant_id: TenantId, revision_id: MedicationRevisionId
     ) -> MedicationRevision | None: ...
     def list_revisions(
-        self, tenant_id: TenantId, event_id: CareEventId
+        self, tenant_id: TenantId, event_id: CareEventId, limit: int | None = None
     ) -> tuple[MedicationRevision, ...]: ...
 
     def add_nsips_confirmation(
@@ -192,7 +214,7 @@ class MedicationHistoryRepository(Protocol):
 
     def add_event_link(self, link: CareEventLink) -> None: ...
     def list_event_links(
-        self, tenant_id: TenantId, event_id: CareEventId
+        self, tenant_id: TenantId, event_id: CareEventId, limit: int | None = None
     ) -> tuple[CareEventLink, ...]: ...
 
     def add_follow_up_handover(self, handover: FollowUpHandover) -> None: ...

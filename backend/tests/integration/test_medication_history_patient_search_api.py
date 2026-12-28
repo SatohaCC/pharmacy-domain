@@ -219,6 +219,7 @@ def test_patient_search_normalization_filters_history_and_audit(
         "age": 34,
         "sex": "female",
         "last_visit_date": "2027-01-14",
+        "public_ref": "",
     }
     assert body["items"][2]["latest_event_at"] is None
     assert body["items"][2]["latest_store_name"] == ""

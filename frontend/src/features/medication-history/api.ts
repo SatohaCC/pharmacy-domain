@@ -2,8 +2,11 @@ import { authApiRequest } from "@/features/auth/api";
 import type { components } from "@/shared/lib/api/schema";
 import { parseZodResponse } from "@/shared/lib/api/zodResponse";
 import {
+  type CareEvent,
   type CareEventLink,
   type CareStatusFilterResult,
+  type CreatePatientEventInput,
+  careEventSchema,
   careStatusFilterResultSchema,
   type DailyCareEvents,
   type DailyProgressFilter,
@@ -21,10 +24,14 @@ import {
   type MedicationRevision,
   type NsipsState,
   nsipsStateSchema,
+  type PatientDetail,
+  type PatientDetailProfile,
   type PatientHistory,
   type PatientListInput,
   type PatientSearchResult,
   type PatientSex,
+  patientDetailProfileSchema,
+  patientDetailSchema,
   patientHistorySchema,
   patientIdentitySchema,
   patientListResultSchema,
@@ -34,6 +41,7 @@ import {
   revisionSchema,
   type TextSearchResult,
   textSearchResultSchema,
+  type UpdatePatientProfileInput,
 } from "./schemas";
 
 const BASE = "/api/tenant/medication-history";
@@ -335,6 +343,50 @@ export function fetchStoreEventTypes(storeId: string, signal?: AbortSignal): Pro
     params: { store_id: storeId },
     signal,
     parse: (data: unknown) => parseZodResponse(eventTypeSchema.array(), data),
+  });
+}
+
+/** 患者詳細（公開参照キー指定）を取得する。 */
+export function fetchPatientDetail(
+  storeId: string,
+  patientRef: string,
+  params: { reception_ref?: string; page?: number; page_size?: number },
+  signal?: AbortSignal,
+): Promise<PatientDetail> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}`, {
+    method: "get",
+    params: { store_id: storeId, patient_ref: patientRef },
+    query: params,
+    signal,
+    parse: (data: unknown) => parseZodResponse(patientDetailSchema, data),
+  });
+}
+
+/** 患者詳細の頭書きを更新する。 */
+export function updatePatientProfile(
+  storeId: string,
+  patientRef: string,
+  input: UpdatePatientProfileInput,
+): Promise<PatientDetailProfile> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/profile`, {
+    method: "put",
+    params: { store_id: storeId, patient_ref: patientRef },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(patientDetailProfileSchema, data),
+  });
+}
+
+/** 患者詳細から新規受付を記録する。 */
+export function createPatientEvent(
+  storeId: string,
+  patientRef: string,
+  input: CreatePatientEventInput,
+): Promise<CareEvent> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/events`, {
+    method: "post",
+    params: { store_id: storeId, patient_ref: patientRef },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(careEventSchema, data),
   });
 }
 

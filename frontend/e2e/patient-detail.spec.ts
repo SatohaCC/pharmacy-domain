@@ -1,0 +1,290 @@
+import { expect, test } from "@playwright/test";
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  CSRF_HEADERS,
+  seedCarePatientProfile,
+  seedIsolatedTenantAdmin,
+} from "./helpers/auth-e2e";
+
+/** 対応ユースケース: docs/pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md */
+test("患者詳細で3カラム表示・受付切替・新規受付・確定・閲覧専用・隠蔽404を確認する", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const tenant = seedIsolatedTenantAdmin("patient-detail");
+  const patientId = `patient-detail-internal-${tenant.corporationKey}`;
+  const staffLogin = `patient-detail-staff-${tenant.corporationKey}`;
+  const staffPassword = `${tenant.password}Next1`;
+  const api = "/api/tenant/medication-history";
+
+  async function post(path: string, data: Record<string, unknown>, status: number) {
+    const response = await page.request.post(path, { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(status);
+    return response;
+  }
+
+  const setup = await test.step("テナント・店舗・権限・患者・受付を準備する", async () => {
+    await post(
+      "/api/auth/login",
+      { scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      200,
+    );
+    const brand = await post(
+      `/api/corporations/${tenant.tenantId}/store-brands`,
+      { name: "患者詳細検証" },
+      201,
+    );
+    const { id: brandId } = (await brand.json()) as { id: string };
+    async function createStore(name: string) {
+      const response = await post(
+        "/api/stores",
+        {
+          name,
+          corporation_id: tenant.tenantId,
+          brand_id: brandId,
+          business_status: "open",
+          effective_from: "2025-01-01",
+        },
+        201,
+      );
+      return ((await response.json()) as { id: string }).id;
+    }
+    const storeA = await createStore("詳細検証A店");
+    const storeB = await createStore("詳細検証B店");
+
+    // B店を休止し、ベンダー側で閉店・休止店舗の閲覧を有効にする（閲覧専用店舗）。
+    const suspended = await page.request.patch(`/api/stores/${storeB}/business-status`, {
+      headers: CSRF_HEADERS,
+      data: { business_status: "suspended", effective_date: "2026-01-01", evidence: "詳細検証" },
+    });
+    expect(suspended.status(), await suspended.text()).toBe(200);
+    const option = await page.request.put(`/api/stores/${storeB}/closed-view-option`, {
+      headers: CSRF_HEADERS,
+      data: { enabled: true },
+    });
+    expect(option.status(), await option.text()).toBe(200);
+    const vendorLoggedOut = await page.request.post("/api/auth/logout", {
+      headers: CSRF_HEADERS,
+    });
+    expect(vendorLoggedOut.status(), await vendorLoggedOut.text()).toBe(204);
+
+    await post(
+      "/api/auth/login",
+      {
+        scope_type: "tenant",
+        tenant_id: tenant.tenantId,
+        login_id: tenant.loginId,
+        password: tenant.password,
+      },
+      200,
+    );
+    const staff = await post(
+      "/api/tenant/staff",
+      {
+        family_name: "詳細",
+        given_name: "担当",
+        login_id: staffLogin,
+        password: tenant.password,
+      },
+      201,
+    );
+    const writer = (await staff.json()) as { user_id: string; id: string };
+    const qualification = await page.request.post(`/api/tenant/staff/${writer.id}/qualifications`, {
+      headers: CSRF_HEADERS,
+      data: {
+        kind: "保険薬剤師",
+        identifier: "詳細検証資格番号",
+        experience_years: "5",
+        valid_from: "2025-01-01",
+        valid_to: null,
+      },
+    });
+    expect(qualification.status(), await qualification.text()).toBe(201);
+    for (const [storeId, operation] of [
+      [storeA, "medication_history_read"],
+      [storeA, "medication_history_write"],
+      [storeA, "medication_history_confirm"],
+      [storeB, "medication_history_read"],
+    ] as const) {
+      await post(
+        `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+        { operation, target_scope: "store", store_id: storeId },
+        200,
+      );
+    }
+
+    const patientRef = seedCarePatientProfile(tenant.tenantId, patientId, {
+      fullName: "詳細 太郎",
+      fullNameKana: "ショウサイ タロウ",
+      birthDate: "1990-01-15",
+      sex: "male",
+    });
+
+    const tenantLoggedOut = await page.request.post("/api/auth/logout", {
+      headers: CSRF_HEADERS,
+    });
+    expect(tenantLoggedOut.status(), await tenantLoggedOut.text()).toBe(204);
+
+    await post(
+      "/api/auth/login",
+      {
+        scope_type: "tenant",
+        tenant_id: tenant.tenantId,
+        login_id: staffLogin,
+        password: tenant.password,
+      },
+      200,
+    );
+    await post(
+      "/api/auth/change-password",
+      { current_password: tenant.password, new_password: staffPassword },
+      200,
+    );
+
+    async function createEvent(occurredAt: string, memo: string) {
+      const created = await post(
+        `${api}/stores/${storeA}/events`,
+        { patient_id: patientId, event_type_id: "prescription", occurred_at: occurredAt },
+        201,
+      );
+      const { id } = (await created.json()) as { id: string };
+      const drafted = await page.request.put(`${api}/stores/${storeA}/events/${id}/draft`, {
+        headers: CSRF_HEADERS,
+        data: { version: 1, entries: { SOAP: memo } },
+      });
+      expect(drafted.status(), await drafted.text()).toBe(200);
+      return id;
+    }
+    async function confirmEvent(eventId: string) {
+      const confirmed = await page.request.post(
+        `${api}/stores/${storeA}/events/${eventId}/confirm`,
+        {
+          headers: CSRF_HEADERS,
+          data: { version: 2 },
+        },
+      );
+      expect(confirmed.status(), await confirmed.text()).toBe(200);
+    }
+    const pastEventId = await createEvent("2026-01-01T10:00:00+09:00", "過去受付の服薬指導メモ");
+    await confirmEvent(pastEventId);
+    const latestEventId = await createEvent("2026-01-02T10:00:00+09:00", "最新受付の服薬指導メモ");
+    const staffLoggedOut = await page.request.post("/api/auth/logout", {
+      headers: CSRF_HEADERS,
+    });
+    expect(staffLoggedOut.status(), await staffLoggedOut.text()).toBe(204);
+    return { storeA, storeB, patientRef, latestEventId };
+  });
+
+  const { storeA, storeB, patientRef } = setup;
+  const detailUrl = (storeId: string) => `/tenant/patients/${patientRef}?storeId=${storeId}`;
+  const profileRegion = page.getByRole("region", { name: "患者プロフィール" });
+  const historyRegion = page.getByRole("region", { name: "履歴表示" });
+  const receptionRegion = page.getByRole("region", { name: "今回処方・薬歴確認" });
+  const footerBar = page.getByRole("tablist", { name: "患者詳細機能バー" });
+
+  await test.step("画面からログインして患者詳細を開く", async () => {
+    await page.goto("/login");
+    const login = page.getByRole("form", { name: "法人ログイン" });
+    await login.getByRole("textbox", { name: /法人Key/ }).fill(tenant.corporationKey);
+    await login.getByLabel("ユーザーID").fill(staffLogin);
+    await login.locator('input[name="password"]').fill(staffPassword);
+    await login.getByRole("button", { name: "ログイン" }).click();
+    await page.waitForURL("**/tenant", { timeout: 15_000 });
+  });
+
+  await test.step("3カラムとフッター3機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
+    await page.goto(detailUrl(storeA));
+    await expect(profileRegion).toContainText("詳細 太郎");
+    await expect(profileRegion).toContainText("ショウサイ タロウ");
+    await expect(profileRegion).toContainText(/1990-01-15/);
+    await expect(profileRegion).toContainText(/歳/);
+    await expect(profileRegion).toContainText("男性");
+    await expect(
+      historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
+    ).toBeVisible();
+    await expect(receptionRegion).toContainText("最新受付の服薬指導メモ");
+    const tabTexts = await footerBar.getByRole("tab").allTextContents();
+    expect(tabTexts.map((text) => text.trim())).toEqual([
+      "タイムライン",
+      "サマリー",
+      "問診・薬歴入力",
+    ]);
+    await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
+    const main = page.getByRole("main");
+    expect(await main.innerHTML()).not.toContain(patientId);
+    for (const label of ["頭書き番号", "保険記号番号", "内部患者ID", "レセコン患者番号"]) {
+      await expect(page.getByText(label)).toHaveCount(0);
+    }
+  });
+
+  await test.step("過去受付選択・最新へ戻る・履歴移動で画面とURLを連動させる", async () => {
+    await historyRegion.getByRole("button", { name: /過去受付の服薬指導メモ/ }).click();
+    await expect(receptionRegion.getByText(/過去の受付を閲覧しています/)).toBeVisible();
+    await expect(receptionRegion).toContainText("過去受付の服薬指導メモ");
+    await receptionRegion.getByRole("button", { name: "最新の受付に戻る" }).click();
+    await expect(receptionRegion.getByText(/過去の受付を閲覧しています/)).toHaveCount(0);
+    await page.goBack();
+    await expect(receptionRegion.getByText(/過去の受付を閲覧しています/)).toBeVisible();
+    await page.goForward();
+    await expect(receptionRegion.getByText(/過去の受付を閲覧しています/)).toHaveCount(0);
+  });
+
+  await test.step("問診入力を保存し、確定プレビューから2段階で確定する", async () => {
+    await footerBar.getByRole("tab", { name: "問診・薬歴入力" }).click();
+    await historyRegion.getByRole("textbox", { name: "記載内容" }).fill("E2Eで追記した指導メモ");
+    await historyRegion.getByRole("button", { name: "下書きを保存" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    await receptionRegion.getByRole("button", { name: "確定プレビュー" }).click();
+    const preview = page.getByRole("dialog", { name: "薬歴確定プレビュー" });
+    await expect(preview).toContainText("E2Eで追記した指導メモ");
+    await preview.getByRole("button", { name: "確定を実行" }).click();
+    await expect(preview).toBeHidden();
+    const history = await page.request.post(`${api}/stores/${storeA}/patient-history`, {
+      headers: CSRF_HEADERS,
+      data: { patient_id: patientId },
+    });
+    expect(history.status(), await history.text()).toBe(200);
+    const body = (await history.json()) as {
+      events: {
+        id: string;
+        confirmed_at: string | null;
+        draft: Record<string, string> | null;
+        effective_entries: Record<string, string> | null;
+      }[];
+    };
+    const latest = body.events.find((event) => event.id === setup.latestEventId);
+    expect(latest).toBeDefined();
+    expect(latest?.confirmed_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // プレビューで確認した本文が、そのまま確定後の本文として保存されている。
+    expect(latest?.effective_entries?.SOAP ?? latest?.draft?.SOAP).toBe("E2Eで追記した指導メモ");
+  });
+
+  await test.step("新規受付を記録して最新受付へ切り替わる", async () => {
+    await receptionRegion.getByRole("button", { name: "＋新規受付を記録" }).click();
+    const dialog = page.getByRole("dialog", { name: "新規受付を記録" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "受付を登録" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
+    await footerBar.getByRole("tab", { name: "タイムライン" }).click();
+    await expect(historyRegion.getByRole("button", { name: /処方箋受付/ }).first()).toBeVisible();
+  });
+
+  await test.step("閲覧専用店舗では書込操作を表示しない", async () => {
+    await page.goto(detailUrl(storeB));
+    await expect(page.getByText(/閲覧専用/)).toBeVisible();
+    await expect(profileRegion).toContainText("詳細 太郎");
+    for (const name of ["＋新規受付を記録", "確定プレビュー", "プロフィールを編集"]) {
+      await expect(page.getByRole("button", { name })).toHaveCount(0);
+    }
+    await footerBar.getByRole("tab", { name: "問診・薬歴入力" }).click();
+    await expect(page.getByRole("button", { name: "下書きを保存" })).toHaveCount(0);
+  });
+
+  await test.step("他法人の患者は隠蔽エラーとなりプロフィールを表示しない", async () => {
+    await page.goto(`/tenant/patients/pat_ffffffffffff?storeId=${storeA}`);
+    await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+    await expect(profileRegion).toHaveCount(0);
+  });
+});

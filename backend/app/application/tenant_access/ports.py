@@ -180,6 +180,9 @@ class TenantAccessRepository(Protocol):
     def list_unconfirmed_proxy_drafts(
         self, tenant_id: TenantId
     ) -> tuple[UnconfirmedProxyDraftRecord, ...]: ...
+    def get_patient_public_refs_by_ids(
+        self, tenant_id: TenantId, patient_ids: Sequence[str]
+    ) -> dict[str, str]: ...
     def add_audit_review_record(self, record: AuditReviewRecord) -> None: ...
     def list_audit_review_records(
         self, tenant_id: TenantId, *, limit: int = 50

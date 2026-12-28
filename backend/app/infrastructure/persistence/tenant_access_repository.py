@@ -58,6 +58,7 @@ from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
 from app.infrastructure.persistence.database import (
     auth_users_table,
     care_events_table,
+    care_patient_profiles_table,
     delegated_support_sessions_table,
     stores_table,
     tenant_account_job_titles_table,
@@ -1044,6 +1045,24 @@ class SqlAlchemyTenantAccessRepository:
             )
             for row in rows
         )
+
+    def get_patient_public_refs_by_ids(
+        self, tenant_id: TenantId, patient_ids: Sequence[str]
+    ) -> dict[str, str]:
+        """内部患者IDから公開参照キーへの対応表を読み取る（大量閲覧検知の二重計上防止用）。"""
+        unique_ids = tuple(dict.fromkeys(patient_id for patient_id in patient_ids if patient_id))
+        if not unique_ids:
+            return {}
+        stmt = select(
+            care_patient_profiles_table.c.patient_id,
+            care_patient_profiles_table.c.public_ref,
+        ).where(
+            care_patient_profiles_table.c.tenant_id == tenant_id.value,
+            care_patient_profiles_table.c.patient_id.in_(unique_ids),
+            care_patient_profiles_table.c.public_ref.is_not(None),
+        )
+        rows = self._connection.execute(stmt).mappings().all()
+        return {str(row["patient_id"]): str(row["public_ref"]) for row in rows if row["public_ref"]}
 
     def add_audit_review_record(self, record: AuditReviewRecord) -> None:
         """不審アクセス定期レビュー記録を INSERT する。"""

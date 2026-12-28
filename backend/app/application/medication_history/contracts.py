@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal, Protocol
 
 type NsipsPolicy = Literal["reopen", "keep_completed"]
@@ -117,6 +118,7 @@ class PatientIdentityView:
     age: int | None
     sex: PatientSexLiteral
     last_visit_date: date | None
+    public_ref: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,6 +273,73 @@ class RegisterPatientInput:
     birth_date: date | None = field(repr=False)
     sex: PatientSexLiteral
     allergies: tuple[str, ...] = field(repr=False)
+    height_cm: Decimal | None = None
+    weight_kg: Decimal | None = None
+    address: str = ""
+    phone: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PatientDetailProfileView:
+    """患者詳細画面の左カラムに表示する患者頭書き。禁止識別子は含まない。"""
+
+    public_ref: str
+    full_name: str
+    full_name_kana: str
+    birth_date: date | None
+    age: int | None
+    sex: PatientSexLiteral
+    last_visit_date: date | None
+    height_cm: str | None = None
+    weight_kg: str | None = None
+    address: str = ""
+    phone: str = ""
+    allergies: tuple[str, ...] = field(default=(), repr=False)
+    adverse_reactions: tuple[str, ...] = field(default=(), repr=False)
+    concomitant_medications: tuple[MedicationEntryView, ...] = field(default=(), repr=False)
+    has_ongoing_precaution: bool = False
+    version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class PatientDetailView:
+    """患者詳細の取得応答（プロフィール・選択中受付・履歴ページ）。"""
+
+    profile: PatientDetailProfileView
+    latest_event_ref: str | None
+    selected_event: EventView | None
+    is_viewing_past_reception: bool
+    events: tuple[EventView, ...] = field(repr=False)
+    total_count: int = 0
+    page: int = 1
+    page_size: int = 50
+    has_next: bool = False
+    history_order: PersonalOrder = "newest_first"
+
+
+@dataclass(frozen=True, slots=True)
+class UpdatePatientProfileInput:
+    """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
+
+    version: int
+    height_cm: Decimal | None = None
+    weight_kg: Decimal | None = None
+    address: str = ""
+    phone: str = ""
+    allergies: tuple[str, ...] = field(default=(), repr=False)
+    adverse_reactions: tuple[str, ...] = field(default=(), repr=False)
+    concomitant_medications: tuple[MedicationEntryInput, ...] = field(default=(), repr=False)
+    has_ongoing_precaution: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PatientEventInput:
+    """患者詳細から新規受付を記録する入力。患者は公開参照キーで特定する。"""
+
+    event_type_id: str
+    occurred_at: datetime | None = None
+    scheduled_at: datetime | None = None
+    dispensed_medications: tuple[MedicationEntryInput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -537,6 +606,32 @@ class MedicationHistoryPort(Protocol):
     def read_patient(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str
     ) -> PatientHistoryView: ...
+    def get_patient_detail(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        reception_ref: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PatientDetailView: ...
+    def update_patient_profile(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: UpdatePatientProfileInput,
+    ) -> PatientDetailProfileView: ...
+    def create_patient_event(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: PatientEventInput,
+    ) -> EventView: ...
     def create_event(
         self, actor_id: str, tenant_id: str, store_id: str, data: NewEventInput
     ) -> EventVersion: ...

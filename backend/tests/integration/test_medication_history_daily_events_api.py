@@ -349,6 +349,7 @@ def test_daily_events_jst_boundaries_grouping_ordering_and_audit(
         "age": 41,
         "sex": "female",
         "last_visit_date": None,
+        "public_ref": "",
     }
     assert by_id["ev-same-older"]["reference_time_kind"] == "occurred"
     assert by_id["ev-same-older"]["progress_status"] == "draft"
@@ -360,6 +361,7 @@ def test_daily_events_jst_boundaries_grouping_ordering_and_audit(
         "age": 37,
         "sex": "male",
         "last_visit_date": "2027-01-15",
+        "public_ref": "",
     }
     assert by_id["ev-end-in"]["progress_status"] == "confirmed"
     assert by_id["ev-end-in"]["store_name"] == "本店"
@@ -490,6 +492,7 @@ def test_daily_events_authorization_closed_store_and_patient_history_view(
         "age": 47,
         "sex": "male",
         "last_visit_date": "2027-01-15",
+        "public_ref": "",
     }
     store_names = {ev["id"]: ev["store_name"] for ev in history_body["events"]}
     assert store_names == {"ev-a-today": "本店", "ev-b-precaution": "支店"}

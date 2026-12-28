@@ -1,6 +1,7 @@
 """薬歴と設定の法人向け API。"""
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -24,6 +25,7 @@ from app.application.medication_history.contracts import (
     EventLinkView,
     EventTypeView,
     EventVersion,
+    EventView,
     FollowUpHandoverInput,
     FollowUpHandoverView,
     MedicationEntryInput,
@@ -34,6 +36,9 @@ from app.application.medication_history.contracts import (
     NsipsPolicy,
     NsipsRecompleteInput,
     NsipsStateView,
+    PatientDetailProfileView,
+    PatientDetailView,
+    PatientEventInput,
     PatientHistoryView,
     PatientIdentityView,
     PatientListInput,
@@ -53,6 +58,7 @@ from app.application.medication_history.contracts import (
     SettingsView,
     TextSearchInput,
     TextSearchResultView,
+    UpdatePatientProfileInput,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
@@ -116,6 +122,10 @@ class RegisterPatientRequest(BaseModel):
     allergies: tuple[Annotated[str, Field(max_length=200)], ...] = Field(
         default=(), max_length=100, repr=False
     )
+    height_cm: Decimal | None = Field(default=None, repr=False)
+    weight_kg: Decimal | None = Field(default=None, repr=False)
+    address: str = Field(default="", max_length=200, repr=False)
+    phone: str = Field(default="", max_length=30, repr=False)
 
 
 class MedicationEntryRequest(BaseModel):
@@ -266,6 +276,41 @@ class FollowUpHandoverRequest(BaseModel):
     occurred_at: AwareDatetime
 
 
+class PatientProfileUpdateRequest(BaseModel):
+    """患者詳細からの頭書き更新要求。余分な項目は拒否する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1, strict=True)
+    height_cm: Decimal | None = Field(default=None, repr=False)
+    weight_kg: Decimal | None = Field(default=None, repr=False)
+    address: str = Field(default="", max_length=200, repr=False)
+    phone: str = Field(default="", max_length=30, repr=False)
+    allergies: tuple[Annotated[str, Field(max_length=200)], ...] = Field(
+        default=(), max_length=100, repr=False
+    )
+    adverse_reactions: tuple[Annotated[str, Field(max_length=200)], ...] = Field(
+        default=(), max_length=100, repr=False
+    )
+    concomitant_medications: list[MedicationEntryRequest] = Field(
+        default_factory=list, max_length=100
+    )
+    has_ongoing_precaution: bool = False
+
+
+class PatientEventRequest(BaseModel):
+    """患者詳細からの新規受付登録要求。患者は経路の公開参照キーで特定する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_type_id: str = Field(min_length=1, max_length=128)
+    occurred_at: AwareDatetime | None = None
+    scheduled_at: AwareDatetime | None = None
+    dispensed_medications: list[MedicationEntryRequest] = Field(
+        default_factory=list, max_length=100
+    )
+
+
 def _service(request: Request) -> MedicationHistoryPort:
     service: MedicationHistoryPort = request.app.state.medication_history_service
     return service
@@ -281,6 +326,7 @@ _Actor = Annotated[AuthPrincipal, Depends(require_tenant_user)]
 _Service = Annotated[MedicationHistoryPort, Depends(_service)]
 _StoreId = Annotated[str, Field(min_length=1, max_length=128)]
 _EventId = Annotated[str, Field(min_length=1, max_length=128)]
+_PatientRef = Annotated[str, Field(min_length=1, max_length=128)]
 _CSRF = [Depends(verify_csrf_origin)]
 
 router = APIRouter(
@@ -351,6 +397,10 @@ def register_patient(
             birth_date=body.birth_date,
             sex=body.sex,
             allergies=body.allergies,
+            height_cm=body.height_cm,
+            weight_kg=body.weight_kg,
+            address=body.address,
+            phone=body.phone,
         ),
     )
 
@@ -455,6 +505,97 @@ def read_patient(
 ) -> PatientHistoryView:
     response.headers["Cache-Control"] = "private, no-store"
     return service.read_patient(*_identity(actor), store_id, body.patient_id)
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}")
+def get_patient_detail(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    reception_ref: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+) -> PatientDetailView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.get_patient_detail(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        reception_ref=reception_ref,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)
+def update_patient_profile(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    body: PatientProfileUpdateRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PatientDetailProfileView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.update_patient_profile(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        UpdatePatientProfileInput(
+            version=body.version,
+            height_cm=body.height_cm,
+            weight_kg=body.weight_kg,
+            address=body.address,
+            phone=body.phone,
+            allergies=body.allergies,
+            adverse_reactions=body.adverse_reactions,
+            concomitant_medications=tuple(
+                MedicationEntryInput(
+                    brand_name=item.brand_name,
+                    generic_name=item.generic_name,
+                    ingredient_name=item.ingredient_name,
+                )
+                for item in body.concomitant_medications
+            ),
+            has_ongoing_precaution=body.has_ongoing_precaution,
+        ),
+    )
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/events",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def create_patient_event(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    body: PatientEventRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> EventView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.create_patient_event(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        PatientEventInput(
+            event_type_id=body.event_type_id,
+            occurred_at=body.occurred_at,
+            scheduled_at=body.scheduled_at,
+            dispensed_medications=tuple(
+                MedicationEntryInput(
+                    brand_name=item.brand_name,
+                    generic_name=item.generic_name,
+                    ingredient_name=item.ingredient_name,
+                )
+                for item in body.dispensed_medications
+            ),
+        ),
+    )
 
 
 @router.post("/stores/{store_id}/events", status_code=status.HTTP_201_CREATED, dependencies=_CSRF)

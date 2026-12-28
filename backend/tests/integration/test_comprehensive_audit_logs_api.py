@@ -499,3 +499,131 @@ def test_ac03_suspicious_access_detection_reviews_and_authorization_boundaries(
         foreign_report = tenant_b.get(f"{_ACCESS}/suspicious-access")
         assert foreign_report.status_code == 200
         assert foreign_report.json()["reviews"] == []
+
+
+def test_bulk_patient_read_detects_patient_detail_public_ref_keys(store_access_db: Path) -> None:
+    """AC-02 / INV-E6: 患者詳細の閲覧も大量患者閲覧として検知し、同一患者の再表示は重複しない。"""
+    database = str(store_access_db)
+    app = create_app(Settings(database_path=database))
+
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, headers=_HEADERS))
+        _login(admin, "corp-a")
+        bulk_uid, _ = _staff(admin, "bulkdetail1")
+        repeat_uid, _ = _staff(admin, "repeatdetail1")
+        mixed_uid, _ = _staff(admin, "mixeddetail1")
+
+        engine = create_app_engine(database)
+        try:
+            with engine.begin() as conn:
+                repo = SqlAlchemyTenantAccessRepository(conn)
+                base_bulk = datetime(2026, 6, 2, 1, 0, tzinfo=UTC)
+                # 患者詳細経路の監査（patient_id=None、resource_id=公開参照キー）で20名を閲覧する。
+                for idx in range(20):
+                    repo.add_comprehensive_audit_log(
+                        AuditLog(
+                            id=AuditLogId(f"audit-detail-bulk-{idx}"),
+                            tenant_id=TenantId("corp-a"),
+                            actor_user_id=UserId(bulk_uid),
+                            operation_type=AuditOperationType.READ,
+                            resource_type="patient_detail",
+                            resource_id=f"pat_{idx:012d}",
+                            patient_id=None,
+                            outcome=AuditOutcome.SUCCESS,
+                            occurred_at=AwareDatetime(base_bulk + timedelta(minutes=idx)),
+                        )
+                    )
+                # 同一患者の再表示を追加しても distinct 数は増えない。
+                repo.add_comprehensive_audit_log(
+                    AuditLog(
+                        id=AuditLogId("audit-detail-bulk-repeat"),
+                        tenant_id=TenantId("corp-a"),
+                        actor_user_id=UserId(bulk_uid),
+                        operation_type=AuditOperationType.READ,
+                        resource_type="patient_detail",
+                        resource_id="pat_000000000000",
+                        patient_id=None,
+                        outcome=AuditOutcome.SUCCESS,
+                        occurred_at=AwareDatetime(base_bulk + timedelta(minutes=20)),
+                    )
+                )
+                # 同一患者のみを20回再表示する場合は検知されない。
+                for idx in range(20):
+                    repo.add_comprehensive_audit_log(
+                        AuditLog(
+                            id=AuditLogId(f"audit-detail-repeat-{idx}"),
+                            tenant_id=TenantId("corp-a"),
+                            actor_user_id=UserId(repeat_uid),
+                            operation_type=AuditOperationType.READ,
+                            resource_type="patient_detail",
+                            resource_id="pat_ffffffffffff",
+                            patient_id=None,
+                            outcome=AuditOutcome.SUCCESS,
+                            occurred_at=AwareDatetime(base_bulk + timedelta(minutes=idx)),
+                        )
+                    )
+                # 10名を patient_detail（公開参照キー）と旧 patient_history（内部ID）で閲覧しても
+                # 二重計上されないことを検証する。
+                for idx in range(10):
+                    internal_id = f"internal-patient-{idx}"
+                    public_ref = f"pat_00000000aa{idx:02d}"
+                    conn.execute(
+                        sa.insert(care_patient_profiles_table).values(
+                            tenant_id="corp-a",
+                            patient_id=internal_id,
+                            public_ref=public_ref,
+                            allergies=[],
+                            adverse_reactions=[],
+                            full_name=f"混在検証 患者{idx}",
+                            full_name_kana="コンザイケンショウ カンジャ",
+                            birth_date=None,
+                            sex="unknown",
+                            has_ongoing_precaution=False,
+                            concomitant_medications=[],
+                            height_cm=None,
+                            weight_kg=None,
+                            address="",
+                            phone="",
+                            version=1,
+                            updated_at=base_bulk.isoformat(),
+                        )
+                    )
+                    repo.add_comprehensive_audit_log(
+                        AuditLog(
+                            id=AuditLogId(f"audit-mixed-detail-{idx}"),
+                            tenant_id=TenantId("corp-a"),
+                            actor_user_id=UserId(mixed_uid),
+                            operation_type=AuditOperationType.READ,
+                            resource_type="patient_detail",
+                            resource_id=public_ref,
+                            patient_id=None,
+                            outcome=AuditOutcome.SUCCESS,
+                            occurred_at=AwareDatetime(base_bulk + timedelta(minutes=idx)),
+                        )
+                    )
+                    repo.add_comprehensive_audit_log(
+                        AuditLog(
+                            id=AuditLogId(f"audit-mixed-history-{idx}"),
+                            tenant_id=TenantId("corp-a"),
+                            actor_user_id=UserId(mixed_uid),
+                            operation_type=AuditOperationType.READ,
+                            resource_type="patient_history",
+                            resource_id=internal_id,
+                            patient_id=internal_id,
+                            outcome=AuditOutcome.SUCCESS,
+                            occurred_at=AwareDatetime(base_bulk + timedelta(minutes=idx + 10)),
+                        )
+                    )
+        finally:
+            engine.dispose()
+
+        report = admin.get(f"{_ACCESS}/suspicious-access")
+        assert report.status_code == 200, report.text
+        report_json = report.json()
+        assert report_json["summary"]["bulk_patient_read_count"] == 1
+        bulk_items = [
+            item for item in report_json["items"] if item["anomaly_type"] == "bulk_patient_read"
+        ]
+        assert len(bulk_items) == 1
+        assert bulk_items[0]["actor_user_id"] == bulk_uid
+        assert "20 名" in bulk_items[0]["detail"]

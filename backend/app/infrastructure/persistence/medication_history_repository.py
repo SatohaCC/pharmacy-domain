@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import MappingProxyType
 
 from sqlalchemy import Connection, RowMapping, exists, func, insert, or_, select, update
@@ -108,6 +109,8 @@ def _optional_date(value: str | None) -> date | None:
 def _profile(row: RowMapping) -> ClinicalProfile:
     birth_raw = row["birth_date"]
     updated_raw = row["updated_at"]
+    height_raw = row.get("height_cm") if hasattr(row, "get") else None
+    weight_raw = row.get("weight_kg") if hasattr(row, "get") else None
     return ClinicalProfile(
         allergies=tuple(row["allergies"]),
         adverse_reactions=tuple(row["adverse_reactions"]),
@@ -132,6 +135,12 @@ def _profile(row: RowMapping) -> ClinicalProfile:
         specific_management_target=bool(row["specific_management_target"]),
         specific_management_valid_from=_optional_date(row["specific_management_valid_from"]),
         specific_management_valid_to=_optional_date(row["specific_management_valid_to"]),
+        public_ref=str(row.get("public_ref") or "") if hasattr(row, "get") else "",
+        height_cm=Decimal(str(height_raw)) if height_raw is not None else None,
+        weight_kg=Decimal(str(weight_raw)) if weight_raw is not None else None,
+        address=str(row.get("address") or "") if hasattr(row, "get") else "",
+        phone=str(row.get("phone") or "") if hasattr(row, "get") else "",
+        version=int(row.get("version") or 1) if hasattr(row, "get") else 1,
     )
 
 
@@ -175,6 +184,12 @@ def _profile_columns(profile: ClinicalProfile) -> dict[str, object]:
         "updated_at": profile.updated_at.value.isoformat()
         if profile.updated_at is not None
         else None,
+        "public_ref": profile.public_ref or None,
+        "height_cm": format(profile.height_cm, "f") if profile.height_cm is not None else None,
+        "weight_kg": format(profile.weight_kg, "f") if profile.weight_kg is not None else None,
+        "address": profile.address,
+        "phone": profile.phone,
+        "version": profile.version,
     }
 
 
@@ -302,6 +317,27 @@ class SqlAlchemyMedicationHistoryRepository:
             .one_or_none()
         )
         return _profile(row) if row is not None else None
+
+    def get_profile_by_public_ref(
+        self, tenant_id: TenantId, public_ref: str
+    ) -> tuple[CarePatientId, ClinicalProfile] | None:
+        """公開参照キーで患者頭書きを法人内で引く（内部IDも併せて返す）。"""
+        if not public_ref:
+            return None
+        table = care_patient_profiles_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.public_ref == public_ref,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        return CarePatientId(str(row["patient_id"])), _profile(row)
 
     def get_profiles(
         self, tenant_id: TenantId, patient_ids: Sequence[CarePatientId]
@@ -623,6 +659,72 @@ class SqlAlchemyMedicationHistoryRepository:
         ).mappings()
         return tuple(_event(row) for row in rows)
 
+    def list_events_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[CareEvent, ...], int]:
+        """未来日時・予定のみを除く実績イベントを SQL 側でページングして返す。"""
+        if page < 1 or not (1 <= page_size <= 50):
+            raise ApplicationConflictError("ページ指定が不正です。")
+        if not visible_stores:
+            return (), 0
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.is_scheduled_only.is_(False),
+            table.c.reference_at_utc <= _canonical_utc(actual_until.value),
+        ]
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(table).where(*conditions)
+            ).scalar_one()
+        )
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
+        rows = self._connection.execute(
+            select(table)
+            .where(*conditions)
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+            .limit(page_size)
+            .offset(offset)
+        ).mappings()
+        return tuple(_event(row) for row in rows), total_count
+
+    def count_all_events_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int:
+        """患者の全イベント件数を返す。店舗集合を渡した場合はその範囲内の件数。"""
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+        ]
+        if visible_stores is not None:
+            if not visible_stores:
+                return 0
+            conditions.append(table.c.store_id.in_([store.value for store in visible_stores]))
+        return int(
+            self._connection.execute(
+                select(func.count()).select_from(table).where(*conditions)
+            ).scalar_one()
+        )
+
     def get_event(
         self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
     ) -> CareEvent | None:
@@ -727,14 +829,18 @@ class SqlAlchemyMedicationHistoryRepository:
     def save_profile(
         self, tenant_id: TenantId, patient_id: CarePatientId, profile: ClinicalProfile
     ) -> None:
+        """版番号が一致したときだけ更新し、版番号を1つ進める（楽観的排他）。"""
         table = care_patient_profiles_table
+        columns = _profile_columns(profile)
+        columns["version"] = profile.version + 1
         result = self._connection.execute(
             update(table)
             .where(
                 table.c.tenant_id == tenant_id.value,
                 table.c.patient_id == patient_id.value,
+                table.c.version == profile.version,
             )
-            .values(**_profile_columns(profile))
+            .values(**columns)
         )
         if result.rowcount != 1:
             raise ApplicationConflictError("患者頭書きが更新されています。")
@@ -1027,17 +1133,20 @@ class SqlAlchemyMedicationHistoryRepository:
         return _revision(row) if row is not None else None
 
     def list_revisions(
-        self, tenant_id: TenantId, event_id: CareEventId
+        self, tenant_id: TenantId, event_id: CareEventId, limit: int | None = None
     ) -> tuple[MedicationRevision, ...]:
         table = medication_revision_records_table
-        rows = self._connection.execute(
+        query = (
             select(table)
             .where(
                 table.c.tenant_id == tenant_id.value,
                 table.c.event_id == event_id.value,
             )
             .order_by(table.c.recorded_at, table.c.id)
-        ).mappings()
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        rows = self._connection.execute(query).mappings()
         return tuple(_revision(row) for row in rows)
 
     def add_nsips_confirmation(
@@ -1071,10 +1180,10 @@ class SqlAlchemyMedicationHistoryRepository:
         )
 
     def list_event_links(
-        self, tenant_id: TenantId, event_id: CareEventId
+        self, tenant_id: TenantId, event_id: CareEventId, limit: int | None = None
     ) -> tuple[CareEventLink, ...]:
         table = care_event_links_table
-        rows = self._connection.execute(
+        query = (
             select(table)
             .where(
                 table.c.tenant_id == tenant_id.value,
@@ -1082,7 +1191,10 @@ class SqlAlchemyMedicationHistoryRepository:
                 | (table.c.target_event_id == event_id.value),
             )
             .order_by(table.c.registered_at, table.c.id)
-        ).mappings()
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        rows = self._connection.execute(query).mappings()
         return tuple(_link(row) for row in rows)
 
     def add_follow_up_handover(self, handover: FollowUpHandover) -> None:
