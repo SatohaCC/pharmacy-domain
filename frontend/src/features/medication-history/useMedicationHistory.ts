@@ -203,11 +203,11 @@ export function useImportReception(onSuccess: (eventId: string, patientId: strin
 }
 
 /** 選択店舗で利用・参照可能なイベント種別一覧（停止済み独自種別を含む）を取得する。 */
-export function useStoreEventTypes(storeId: string) {
+export function useStoreEventTypes(storeId: string, enabled = true) {
   return useAppQuery({
     queryKey: historyKeys.eventTypes(storeId),
     queryFn: ({ signal }) => fetchStoreEventTypes(storeId, signal),
-    enabled: storeId.trim().length > 0,
+    enabled: enabled && storeId.trim().length > 0,
     retry: false,
   });
 }

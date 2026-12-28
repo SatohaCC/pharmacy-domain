@@ -201,7 +201,7 @@ function StoreMedicationHistory({
   const searchQuery = usePatientSearch(store.id, searchCriteria);
   const drugQuery = useDrugSearch(store.id, drugCriteria);
   const textQuery = useTextSearch(store.id, textCriteria);
-  const eventTypesQuery = useStoreEventTypes(store.id);
+  const eventTypesQuery = useStoreEventTypes(store.id, activeTab === "text-search");
   const historyQuery = usePatientHistory(
     store.id,
     searchedPatientId ?? "",
