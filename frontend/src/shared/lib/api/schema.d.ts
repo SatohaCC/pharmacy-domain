@@ -14004,6 +14004,13 @@ export interface components {
       current_password: string;
       new_password: string;
     };
+    ClinicalProfileSnapshotView: {
+      adverse_reactions: Array<string>;
+      allergies: Array<string>;
+      captured_at: string;
+      concomitant_medications: Array<components["schemas"]["MedicationEntryView"]>;
+      has_ongoing_precaution: boolean;
+    };
     CompletePendingDesignation: {
       code: string;
       designated_on: string;
@@ -14445,6 +14452,7 @@ export interface components {
     };
     EventView: {
       author_id: string | null;
+      clinical_profile_snapshot?: components["schemas"]["ClinicalProfileSnapshotView"] | null;
       confirmed_at: string | null;
       confirmed_by: string | null;
       dispensed_medications?: Array<components["schemas"]["MedicationEntryView"]>;
@@ -14779,6 +14787,8 @@ export interface components {
       allergies: Array<string>;
       concomitant_medications?: Array<components["schemas"]["MedicationEntryView"]>;
       events: Array<components["schemas"]["EventView"]>;
+      has_ongoing_precaution?: boolean;
+      history_order?: components["schemas"]["PersonalOrder"];
       patient?: components["schemas"]["PatientIdentityView"] | null;
     };
     PatientIdentityView: {

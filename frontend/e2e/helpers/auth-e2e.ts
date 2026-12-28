@@ -336,3 +336,33 @@ export function seedCarePatientProfile(
 export function seedIsolatedTenantAdmin(prefix: string): SeededTenantAdmin {
   return seedIsolatedTenantAdmins([prefix])[0];
 }
+
+/** 確定後の頭書き変更を再現するため、検証患者のアレルギーを更新する。 */
+export function updateCarePatientAllergies(
+  tenantId: string,
+  patientId: string,
+  allergies: string[],
+): void {
+  execFileSync(
+    pythonPath,
+    [
+      "-B",
+      "-c",
+      [
+        "import json, sys",
+        "from app.infrastructure.config import load_settings",
+        "from app.infrastructure.persistence.database import care_patient_profiles_table as table, create_app_engine",
+        "tenant, patient, allergies = json.loads(sys.argv[1])",
+        "engine = create_app_engine(load_settings().effective_database_target)",
+        "try:",
+        "    with engine.begin() as conn:",
+        "        result = conn.execute(table.update().where(table.c.tenant_id == tenant, table.c.patient_id == patient).values(allergies=allergies))",
+        "        assert result.rowcount == 1",
+        "finally:",
+        "    engine.dispose()",
+      ].join("\n"),
+      JSON.stringify([tenantId, patientId, allergies]),
+    ],
+    { cwd: backendDir, env: buildBackendEnv(), encoding: "utf8" },
+  );
+}

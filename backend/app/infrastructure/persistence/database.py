@@ -1708,6 +1708,7 @@ care_events_table = Table(
     Column("scheduled_at", Text, nullable=True),
     Column("is_scheduled_only", Boolean, nullable=False, server_default=sa.false()),
     Column("dispensed_medications", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
+    Column("clinical_profile_snapshot", sa.JSON(none_as_null=True), nullable=True),
     Column("reference_at_utc", Text, nullable=False, server_default=""),
     Column("created_at_utc", Text, nullable=False, server_default=""),
     Column(

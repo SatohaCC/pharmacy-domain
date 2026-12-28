@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import { ApiError } from "@/shared/lib/api/apiClient";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
@@ -38,6 +39,7 @@ import {
   useImportReception,
   usePatientHistory,
   usePatientSearch,
+  usePersonalSettings,
   useReconfirmNsipsDifference,
   useRecordDraft,
   useRecordNsipsChange,
@@ -45,6 +47,7 @@ import {
   useRevisions,
   useStoreEventTypes,
   useTextSearch,
+  useUpdatePersonalSettings,
 } from "./useMedicationHistory";
 
 function oneYearAgoDateString(jstDate: string): string {
@@ -218,6 +221,10 @@ function StoreMedicationHistory({
     searchedPatientId ?? "",
     searchedPatientId !== null,
   );
+  const personalSettings = usePersonalSettings(searchedPatientId !== null);
+  const personalOrderMutation = useUpdatePersonalSettings();
+  const personalOrderDenied =
+    personalSettings.error instanceof ApiError && personalSettings.error.status === 403;
   const draftMutation = useRecordDraft();
   const confirmMutation = useConfirmCareEvent();
   const revisionMutation = useCreateRevision();
@@ -246,6 +253,7 @@ function StoreMedicationHistory({
     linkMutation,
     handoverMutation,
     importMutation,
+    personalOrderMutation,
   ];
   const firstError =
     mutationEpoch === contextEpoch
@@ -634,8 +642,18 @@ function StoreMedicationHistory({
         <Spinner size="lg" label="薬歴を読み込み中…" showLabel />
       ) : (
         <MedicationHistoryWorkspace
+          key={searchedPatientId}
           selectionContextKey={searchedPatientId ?? ""}
           patient={historyQuery.error ? null : (historyQuery.data?.patient ?? null)}
+          history={historyQuery.error ? null : historyQuery.data}
+          canChangePersonalOrder={
+            isFullAccess && !personalSettings.error && personalSettings.data !== null
+          }
+          personalOrderDenied={personalOrderDenied}
+          onChangePersonalOrder={(order) => {
+            startMutation();
+            personalOrderMutation.mutate(order);
+          }}
           isFutureScheduled={isFutureScheduled}
           canWrite={canWrite}
           canConfirm={canConfirm}

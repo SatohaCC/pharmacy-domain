@@ -28,7 +28,7 @@
 
 - [法人の薬歴既定値とイベント種別を設定し、再読込後も維持する](../frontend/e2e/corporation-care-settings.spec.ts)（14 行）
 - [既存イベントは作成時の解決値を維持し、新規イベントは新しい既定値で解決される](../frontend/e2e/corporation-care-settings.spec.ts)（53 行）
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（23 行）
 
 ## [manage-delegated-support-session](pharmacy/01-organization/use-cases/01-corporation/manage-delegated-support-session.md)
 
@@ -259,58 +259,61 @@
 - [パスワード再設定・利用終了日・利用停止がセッションとログインに効く](../frontend/e2e/staff-account-lifecycle.spec.ts)（10 行）
 - [法人管理者がスタッフを登録・編集・利用停止できる](../frontend/e2e/tenant-staff.spec.ts)（16 行）
 
+## [compare-patient-history-timeline](pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md)
+
+- [店舗横断の履歴を個人設定順に比較し確定時点の頭書きとの差分を確認する](../frontend/e2e/medication-history.spec.ts)（1494 行）
+
 ## [correct-after-confirmation](pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（23 行）
 
 ## [filter-patients-by-care-status](pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md)
 
-- [業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く](../frontend/e2e/medication-history.spec.ts)（1318 行）
+- [業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く](../frontend/e2e/medication-history.spec.ts)（1319 行）
 
 ## [handover-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md)
 
-- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（254 行）
 
 ## [import-demo-nsips-reception](pharmacy/05-pharmaceutical-care/use-cases/import-demo-nsips-reception.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
-- [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（762 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（23 行）
+- [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（763 行）
 
 ## [link-patient-care-events](pharmacy/05-pharmaceutical-care/use-cases/link-patient-care-events.md)
 
-- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（254 行）
 
 ## [reconfirm-nsips-difference](pharmacy/05-pharmaceutical-care/use-cases/reconfirm-nsips-difference.md)
 
-- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（254 行）
 
 ## [save-medication-history-draft](pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md)
 
-- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（22 行）
+- [確定後に追記・訂正しても原記載が残り履歴として参照できる](../frontend/e2e/medication-history.spec.ts)（23 行）
 
 ## [search-medication-history-by-drug](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md)
 
-- [薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（944 行）
+- [薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（945 行）
 
 ## [search-medication-history-by-text](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md)
 
-- [本文検索で有効な薬歴を見つけて詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（1139 行）
+- [本文検索で有効な薬歴を見つけて詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（1140 行）
 
 ## [search-patient-medication-history](pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md)
 
-- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（253 行）
-- [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（762 行）
+- [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（254 行）
+- [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（763 行）
 
 ## [view-todays-patients](pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md)
 
-- [本日の患者一覧が初期表示され1行1イベントと内部患者ID非露出で業務開始できる](../frontend/e2e/medication-history.spec.ts)（552 行）
+- [本日の患者一覧が初期表示され1行1イベントと内部患者ID非露出で業務開始できる](../frontend/e2e/medication-history.spec.ts)（553 行）
 
 ## E2E 未対応のユースケース
 
 - [configure-dispensing-equipment](pharmacy/01-organization/use-cases/02-store/configure-dispensing-equipment.md)
 - [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
-- [compare-patient-history-timeline](pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
