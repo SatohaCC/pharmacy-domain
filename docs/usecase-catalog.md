@@ -327,6 +327,7 @@
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [record-counseling-and-delivery](pharmacy/05-pharmaceutical-care/use-cases/record-counseling-and-delivery.md)
 - [record-fee-justifications](pharmacy/05-pharmaceutical-care/use-cases/record-fee-justifications.md)
+- [record-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/record-medication-follow-up.md)
 - [record-statutory-checks](pharmacy/05-pharmaceutical-care/use-cases/record-statutory-checks.md)
 - [register-care-event](pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md)
 - [resolve-carried-over-precautions](pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md)

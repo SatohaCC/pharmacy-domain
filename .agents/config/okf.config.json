@@ -109,6 +109,7 @@
     "docs/pharmacy/05-pharmaceutical-care/use-cases/register-care-event.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/plan-medication-follow-up.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/resolve-carried-over-precautions.md",
+    "docs/pharmacy/05-pharmaceutical-care/use-cases/record-medication-follow-up.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/review-pending-medication-history.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/save-medication-history-draft.md",
     "docs/pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md",
