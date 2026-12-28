@@ -316,6 +316,7 @@
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [compare-nsips-retransmission-diff](pharmacy/05-pharmaceutical-care/use-cases/compare-nsips-retransmission-diff.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
+- [initialize-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md)
 - [match-unregistered-nsips-patient](pharmacy/05-pharmaceutical-care/use-cases/match-unregistered-nsips-patient.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [record-fee-justifications](pharmacy/05-pharmaceutical-care/use-cases/record-fee-justifications.md)
