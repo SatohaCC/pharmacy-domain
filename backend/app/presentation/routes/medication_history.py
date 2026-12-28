@@ -34,11 +34,16 @@ from app.application.medication_history.contracts import (
     NsipsRecompleteInput,
     NsipsStateView,
     PatientHistoryView,
+    PatientIdentityView,
+    PatientListInput,
+    PatientListResultView,
+    PatientListSort,
     PatientSearchInput,
     PatientSearchResultView,
     PatientSexLiteral,
     PersonalOrder,
     PersonalSettingsView,
+    RegisterPatientInput,
     RelationTypeInput,
     RevisionInput,
     RevisionKindInput,
@@ -84,6 +89,32 @@ class PatientSearchRequest(BaseModel):
     birth_date: date | None = None
     sex: PatientSexLiteral | None = None
     scope_store_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class PatientListRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    store_id: str | None = Field(default=None, min_length=1, max_length=128)
+    patient_query: str = Field(default="", max_length=200, repr=False)
+    drug_query: str = Field(default="", max_length=200, repr=False)
+    history_text_query: str = Field(default="", max_length=200, repr=False)
+    today_only: bool = False
+    unfinalized_only: bool = False
+    sort: PatientListSort = "recent_visit_desc"
+    page: int = Field(default=1, ge=1, strict=True)
+    page_size: int = Field(default=50, ge=1, le=50, strict=True)
+
+
+class RegisterPatientRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=200, repr=False)
+    full_name_kana: str = Field(min_length=1, max_length=200, repr=False)
+    birth_date: date | None = Field(default=None, repr=False)
+    sex: PatientSexLiteral = "unknown"
+    allergies: tuple[Annotated[str, Field(max_length=200)], ...] = Field(
+        default=(), max_length=100, repr=False
+    )
 
 
 class MedicationEntryRequest(BaseModel):
@@ -277,6 +308,49 @@ def list_daily_events(
         progress=progress,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.post("/patients/list", dependencies=_CSRF)
+def list_patients(
+    body: PatientListRequest, actor: _Actor, service: _Service, response: Response
+) -> PatientListResultView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.list_patients(
+        *_identity(actor),
+        PatientListInput(
+            store_id=body.store_id,
+            patient_query=body.patient_query,
+            drug_query=body.drug_query,
+            history_text_query=body.history_text_query,
+            today_only=body.today_only,
+            unfinalized_only=body.unfinalized_only,
+            sort=body.sort,
+            page=body.page,
+            page_size=body.page_size,
+        ),
+    )
+
+
+@router.post("/stores/{store_id}/patients", status_code=status.HTTP_201_CREATED, dependencies=_CSRF)
+def register_patient(
+    store_id: _StoreId,
+    body: RegisterPatientRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PatientIdentityView:
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.register_patient(
+        *_identity(actor),
+        store_id,
+        RegisterPatientInput(
+            full_name=body.full_name,
+            full_name_kana=body.full_name_kana,
+            birth_date=body.birth_date,
+            sex=body.sex,
+            allergies=body.allergies,
+        ),
     )
 
 

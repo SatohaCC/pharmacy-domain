@@ -117,6 +117,9 @@ export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
               <Link href="/tenant/medication-history" {...stylex.props(s.navLink)}>
                 薬歴業務
               </Link>
+              <Link href="/tenant/patients" {...stylex.props(s.navLink)}>
+                患者一覧
+              </Link>
               {canOpenTraining ? (
                 <Link href="/tenant/professional-development" {...stylex.props(s.navLink)}>
                   研修・資格実績

@@ -304,6 +304,7 @@
 
 - [NSIPS差分確認の再完了と関連・引継ぎが店舗境界に従う](../frontend/e2e/medication-history.spec.ts)（254 行）
 - [患者氏名検索と患者選択方式の架空NSIPS取込で内部患者IDを露出せず操作できる](../frontend/e2e/medication-history.spec.ts)（763 行）
+- [患者一覧で店舗を切り替え、患者詳細を開いて新規患者を登録できる](../frontend/e2e/patient-list.spec.ts)（11 行）
 
 ## [view-todays-patients](pharmacy/05-pharmaceutical-care/use-cases/view-todays-patients.md)
 

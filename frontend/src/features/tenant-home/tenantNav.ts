@@ -88,6 +88,7 @@ export function resolveTenantShellMode(
   if (
     matchesPathPrefix(pathname, "/tenant/stores") ||
     matchesPathPrefix(pathname, "/tenant/medication-history") ||
+    matchesPathPrefix(pathname, "/tenant/patients") ||
     matchesPathPrefix(pathname, "/tenant/professional-development")
   ) {
     return "work";

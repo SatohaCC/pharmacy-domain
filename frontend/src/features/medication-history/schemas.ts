@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { components } from "@/shared/lib/api/schema";
 import { defineOpenApiSchema } from "@/shared/lib/api/zodResponse";
 
 const entriesSchema = z.record(z.string(), z.string());
@@ -33,6 +34,34 @@ export const patientIdentitySchema = defineOpenApiSchema<"PatientIdentityView">(
   }),
 );
 export type PatientIdentity = z.infer<typeof patientIdentitySchema>;
+
+export type PatientListInput = components["schemas"]["PatientListRequest"];
+export type RegisterPatientInput = components["schemas"]["RegisterPatientRequest"];
+
+const patientListItemSchema = defineOpenApiSchema<"PatientListItemView">()(
+  z.object({
+    patient_id: z.string().min(1),
+    patient: patientIdentitySchema,
+    last_event_at: z.string().nullable(),
+    previous_event_at: z.string().nullable(),
+    own_store_record_count: z.number().int().nonnegative(),
+    has_unfinalized_entry: z.boolean(),
+    has_allergy_info: z.boolean(),
+    has_remaining_medication_note: z.boolean(),
+    has_ongoing_precaution: z.boolean(),
+  }),
+);
+
+export const patientListResultSchema = defineOpenApiSchema<"PatientListResultView">()(
+  z.object({
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().min(1).max(50),
+    has_next: z.boolean(),
+    max_limit_reached: z.boolean(),
+    items: z.array(patientListItemSchema),
+  }),
+);
 
 const medicationEntrySchema = defineOpenApiSchema<"MedicationEntryView">()(
   z.object({

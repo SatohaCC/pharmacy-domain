@@ -42,6 +42,14 @@ class HistoryOrder(StrEnum):
     OLDEST_FIRST = "oldest_first"
 
 
+class PatientListSortOrder(StrEnum):
+    """患者一覧の表示順。"""
+
+    RECENT_VISIT_DESC = "recent_visit_desc"
+    NAME_ASC = "name_asc"
+    PATIENT_ID_ASC = "patient_id_asc"
+
+
 class PatientSex(StrEnum):
     """患者の性別区分（レセ電コードとの対応を保持する）。"""
 
@@ -125,6 +133,11 @@ def is_concomitant_note_key(key: str) -> bool:
     """薬歴記載項目のキーが併用薬・OTC・市販薬の記載区分かを判定する。"""
     normalized = unicodedata.normalize("NFKC", key).lower()
     return "併用薬" in normalized or "市販薬" in normalized or "otc" in normalized
+
+
+def is_remaining_medication_note_key(key: str) -> bool:
+    """薬歴記載項目のキーが残薬メモの記載区分かを判定する。"""
+    return "残薬" in unicodedata.normalize("NFKC", key)
 
 
 COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
@@ -296,6 +309,22 @@ def normalize_patient_name_for_search(text: str) -> str:
         else:
             chars.append(ch)
     return "".join(chars).lower()
+
+
+def matches_patient_list_query(profile: ClinicalProfile, raw_query: str) -> bool:
+    """患者一覧の検索語が氏名または生年月日に一致するかを判定する。"""
+    query = normalize_patient_name_for_search(raw_query)
+    if not query:
+        return True
+    if any(
+        query in normalize_patient_name_for_search(name)
+        for name in (profile.full_name, profile.full_name_kana)
+    ):
+        return True
+    if profile.birth_date is None:
+        return False
+    birth_date = profile.birth_date.isoformat()
+    return query in (birth_date, birth_date.replace("-", "/"), birth_date.replace("-", ""))
 
 
 @dataclass(frozen=True, slots=True)

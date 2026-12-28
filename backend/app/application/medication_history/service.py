@@ -1,8 +1,10 @@
 """店舗を起点とする薬歴の取得・変更と設定管理。"""
 
+from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
+from heapq import nlargest, nsmallest
 from itertools import batched
 from types import MappingProxyType
 from typing import Literal
@@ -42,12 +44,16 @@ from app.application.medication_history.contracts import (
     NsipsStateView,
     PatientHistoryView,
     PatientIdentityView,
+    PatientListInput,
+    PatientListItemView,
+    PatientListResultView,
     PatientSearchInput,
     PatientSearchItemView,
     PatientSearchResultView,
     PersonalOrder,
     PersonalSettingsView,
     ReferenceTimeKind,
+    RegisterPatientInput,
     ResolvedSettingsView,
     RevisionInput,
     RevisionView,
@@ -98,9 +104,12 @@ from app.domain.medication_history.model import (
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
+    PatientListSortOrder,
     PatientNameQuery,
     PatientSex,
     is_concomitant_note_key,
+    is_remaining_medication_note_key,
+    matches_patient_list_query,
     normalize_patient_name_for_search,
 )
 from app.domain.medication_history.revisions import (
@@ -266,7 +275,7 @@ def _collect_event_statuses(
     return representatives
 
 
-def _status_filter_store_names(
+def _readable_store_names(
     uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, now: AwareDatetime
 ) -> dict[StoreId, str]:
     """店舗指定時と同じ直接閲覧権限、有効期間、店舗アクセスモードを適用する。"""
@@ -305,6 +314,142 @@ def _patient_identity_view(
         age=profile.age_on(today_jst),
         sex=sex_value.value,
         last_visit_date=last_visit,
+    )
+
+
+_MAX_PATIENT_LIST_RESULTS = 1000
+
+
+def _patient_list_items(
+    repo: MedicationHistoryRepository,
+    tenant: TenantId,
+    stores: tuple[StoreId, ...],
+    own_store: StoreId | None,
+    now: AwareDatetime,
+    data: PatientListInput,
+) -> Iterator[PatientListItemView]:
+    profiles = repo.list_profiles_for_search(
+        tenant, visible_stores=stores, scope_store_id=None, birth_date=None, sex=None
+    )
+    patient_ids = (
+        patient
+        for patient, profile in profiles.items()
+        if matches_patient_list_query(profile, data.patient_query)
+    )
+    today = now.value.astimezone(JAPAN_TIME).date()
+    day_start = _jst_midnight_utc(today).value
+    drug_query = normalize_patient_name_for_search(data.drug_query)
+    text_query = (
+        TextSearchQuery.parse(data.history_text_query) if data.history_text_query.strip() else None
+    )
+
+    for batch in batched(patient_ids, 500, strict=False):
+        events_by_patient: dict[CarePatientId, list[CareEvent]] = defaultdict(list)
+        events = repo.list_events_for_patients(tenant, batch, stores, actual_until=now)
+        for event in events:
+            events_by_patient[event.patient_id].append(event)
+        revisions: dict[CareEventId, tuple[MedicationRevision, ...]] = {}
+        for event_ids in batched(
+            (event.id for event in events if event.confirmed_at is not None), 500, strict=False
+        ):
+            revisions.update(repo.list_confirmed_revisions_for_events(tenant, event_ids))
+
+        for patient in batch:
+            profile = profiles[patient]
+            item = _patient_list_item(
+                patient,
+                profile,
+                events_by_patient.get(patient, ()),
+                revisions,
+                own_store=own_store,
+                today=today,
+                day_start=day_start,
+                data=data,
+                drug_query=drug_query,
+                text_query=text_query,
+            )
+            if item is not None:
+                yield item
+
+
+def _patient_list_item(
+    patient: CarePatientId,
+    profile: ClinicalProfile,
+    events: Sequence[CareEvent],
+    revisions: Mapping[CareEventId, tuple[MedicationRevision, ...]],
+    *,
+    own_store: StoreId | None,
+    today: date,
+    day_start: datetime,
+    data: PatientListInput,
+    drug_query: str,
+    text_query: TextSearchQuery | None,
+) -> PatientListItemView | None:
+    dates = nlargest(2, (event.occurred_at.value.astimezone(UTC) for event in events))
+    latest = dates[0] if dates else None
+    if data.today_only and (latest is None or latest < day_start):
+        return None
+    unfinalized = any(event.progress_status != DailyProgressStatus.CONFIRMED for event in events)
+    if data.unfinalized_only and not unfinalized:
+        return None
+    drug_match = not drug_query or any(
+        entry.matches_normalized(drug_query) for entry in profile.concomitant_medications
+    )
+    text_match = text_query is None
+    remaining = False
+    for event in events:
+        entries = resolve_effective_entries(event, revisions.get(event.id, ()))
+        remaining = remaining or any(
+            is_remaining_medication_note_key(key) and value.strip()
+            for key, value in entries.items()
+        )
+        drug_match = (
+            drug_match
+            or any(entry.matches_normalized(drug_query) for entry in event.dispensed_medications)
+            or any(
+                is_concomitant_note_key(key)
+                and drug_query in normalize_patient_name_for_search(value)
+                for key, value in entries.items()
+            )
+        )
+        if text_query is not None and not text_match:
+            text_match = text_query.matches(entries)
+        if remaining and drug_match and text_match:
+            break
+    if not (drug_match and text_match):
+        return None
+    return PatientListItemView(
+        patient_id=patient.value,
+        patient=_patient_identity_view(
+            profile, today, latest.astimezone(JAPAN_TIME).date() if latest else None
+        ),
+        last_event_at=latest,
+        previous_event_at=dates[1] if len(dates) > 1 else None,
+        own_store_record_count=sum(event.store_id == own_store for event in events),
+        has_unfinalized_entry=unfinalized,
+        has_allergy_info=any(value.strip() for value in profile.allergies),
+        has_remaining_medication_note=remaining,
+        has_ongoing_precaution=profile.has_ongoing_precaution,
+    )
+
+
+def _patient_list_sort_key(
+    item: PatientListItemView, order: PatientListSortOrder
+) -> tuple[timedelta, str, str, str]:
+    if order == PatientListSortOrder.PATIENT_ID_ASC:
+        return timedelta(), "", "", item.patient_id
+    elapsed = timedelta()
+    if order == PatientListSortOrder.RECENT_VISIT_DESC:
+        elapsed = (
+            datetime.max.replace(tzinfo=UTC) - item.last_event_at
+            if item.last_event_at is not None
+            else timedelta.max
+        )
+    return (
+        elapsed,
+        normalize_patient_name_for_search(item.patient.full_name_kana),
+        normalize_patient_name_for_search(item.patient.full_name),
+        item.patient_id,
     )
 
 
@@ -531,8 +676,8 @@ def _audit(
     now: AwareDatetime,
     operation: AuditOperationType,
     resource_type: str,
-    resource_id: str,
-    store: StoreId,
+    resource_id: str | None,
+    store: StoreId | None,
     patient_id: str | None,
     before: dict[str, object] | None = None,
     after: dict[str, object] | None = None,
@@ -707,6 +852,101 @@ class MedicationHistoryService:
                 items=tuple(items),
             )
 
+    def list_patients(
+        self, actor_id: str, tenant_id: str, data: PatientListInput
+    ) -> PatientListResultView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            stores = _readable_store_names(uow, ctx, now)
+            own_store = StoreId.parse(data.store_id) if data.store_id is not None else None
+            if not stores or (own_store is not None and own_store not in stores):
+                raise _deny()
+            if data.page < 1 or not (1 <= data.page_size <= 50):
+                raise ApplicationValidationError(
+                    "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
+                )
+            order = PatientListSortOrder(data.sort)
+            ranked = nsmallest(
+                _MAX_PATIENT_LIST_RESULTS + 1,
+                _patient_list_items(
+                    uow.medication_history, ctx.tenant_id, tuple(stores), own_store, now, data
+                ),
+                key=lambda item: _patient_list_sort_key(item, order),
+            )
+            total = min(len(ranked), _MAX_PATIENT_LIST_RESULTS)
+            offset = (data.page - 1) * data.page_size
+            items = tuple(ranked[offset : min(offset + data.page_size, total)])
+            result = PatientListResultView(
+                total_count=total,
+                page=data.page,
+                page_size=data.page_size,
+                has_next=offset + len(items) < total,
+                max_limit_reached=len(ranked) > _MAX_PATIENT_LIST_RESULTS,
+                items=items,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.SEARCH,
+                "patient_list",
+                None,
+                own_store,
+                None,
+                after={
+                    "has_patient_query": bool(data.patient_query.strip()),
+                    "has_drug_query": bool(data.drug_query.strip()),
+                    "has_history_text_query": bool(data.history_text_query.strip()),
+                    "today_only": data.today_only,
+                    "unfinalized_only": data.unfinalized_only,
+                    "sort": data.sort,
+                    "page": data.page,
+                    "page_size": data.page_size,
+                    "returned_count": len(items),
+                    "total_count": total,
+                    "max_limit_reached": result.max_limit_reached,
+                },
+            )
+            uow.commit()
+            return result
+
+    def register_patient(
+        self, actor_id: str, tenant_id: str, store_id: str, data: RegisterPatientInput
+    ) -> PatientIdentityView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            today = now.value.astimezone(JAPAN_TIME).date()
+            if data.birth_date is not None and data.birth_date > today:
+                raise ApplicationValidationError("生年月日は今日以前の日付を指定してください。")
+            if not data.full_name.strip() or not data.full_name_kana.strip():
+                raise ApplicationValidationError("氏名とフリガナを入力してください。")
+            profile = ClinicalProfile(
+                full_name=data.full_name.strip(),
+                full_name_kana=data.full_name_kana.strip(),
+                birth_date=data.birth_date,
+                sex=PatientSex(data.sex),
+                allergies=tuple(value.strip() for value in data.allergies if value.strip()),
+                adverse_reactions=(),
+                updated_at=now,
+            )
+            uow.medication_history.add_profile(
+                ctx.tenant_id, CarePatientId(self._ids.new_id()), profile
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.CREATE,
+                "care_patient",
+                None,
+                store,
+                None,
+            )
+            uow.commit()
+            return _patient_identity_view(profile, today, None)
+
     def search_patients(
         self,
         actor_id: str,
@@ -724,16 +964,8 @@ class MedicationHistoryService:
             query = PatientNameQuery.parse(data.query)
             sex_filter = PatientSex(data.sex) if data.sex is not None else None
 
-            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
-            store_names = {
-                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
-                for row in tenant_stores
-            }
-            visible_stores = tuple(
-                row.store_id
-                for row in tenant_stores
-                if _store_access_mode(row) != StoreAccessMode.DENIED
-            )
+            store_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(store_names)
             repo = uow.medication_history
             candidate_profiles = repo.list_profiles_for_search(
                 ctx.tenant_id,
@@ -754,7 +986,7 @@ class MedicationHistoryService:
             ranked: list[tuple[tuple[int, int, str, str, str], PatientSearchItemView]] = []
             for patient_id, profile in matched.items():
                 latest = latest_map.get(patient_id)
-                latest_store_name = store_names.get(latest[0].value, "") if latest else ""
+                latest_store_name = store_names.get(latest[0], "") if latest else ""
                 latest_event_at = latest[1].value if latest else None
                 last_visit = (
                     latest[1].value.astimezone(JAPAN_TIME).date() if latest is not None else None
@@ -863,16 +1095,8 @@ class MedicationHistoryService:
                 )
             )
 
-            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
-            store_names = {
-                row.store_id.value: format_pharmacy_name(row.brand_name, row.name)
-                for row in tenant_stores
-            }
-            visible_stores = tuple(
-                row.store_id
-                for row in tenant_stores
-                if _store_access_mode(row) != StoreAccessMode.DENIED
-            )
+            store_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(store_names)
             target_stores = (scope_store,) if scope_store is not None else visible_stores
             repo = uow.medication_history
 
@@ -1004,7 +1228,9 @@ class MedicationHistoryService:
                             patient_id=patient_id.value,
                             event_id=event_id,
                             store_id=ev_store_id,
-                            store_name=store_names.get(ev_store_id, "") if ev_store_id else "",
+                            store_name=store_names.get(StoreId(ev_store_id), "")
+                            if ev_store_id
+                            else "",
                             match_category=category,
                             matched_medication_name=matched_name,
                             recorded_date=recorded_date,
@@ -1088,7 +1314,7 @@ class MedicationHistoryService:
                     "条件を1つ以上選択してください。", code="STATUS_FILTER_REQUIRED"
                 )
             required = {CareStatusFilter(status) for status in unique_statuses}
-            store_names = _status_filter_store_names(uow, ctx, now)
+            store_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(store_names)
             target_stores = (scope_store,) if scope_store is not None else visible_stores
             repo = uow.medication_history
@@ -1213,12 +1439,7 @@ class MedicationHistoryService:
                 )
             query = TextSearchQuery.parse(data.query)
             start_utc, end_utc = _text_search_period(data)
-            tenant_stores = uow.tenant_access.list_tenant_stores(ctx.tenant_id)
-            store_names = {
-                row.store_id: format_pharmacy_name(row.brand_name, row.name)
-                for row in tenant_stores
-                if _store_access_mode(row) != StoreAccessMode.DENIED
-            }
+            store_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(store_names)
             repo = uow.medication_history
             events = repo.list_events_for_text_search(

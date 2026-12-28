@@ -29,6 +29,10 @@ from app.domain.store.identifiers import StoreId
 
 
 class MedicationHistoryRepository(Protocol):
+    def add_profile(
+        self, tenant_id: TenantId, patient_id: CarePatientId, profile: ClinicalProfile
+    ) -> None: ...
+
     def get_profile(
         self, tenant_id: TenantId, patient_id: CarePatientId
     ) -> ClinicalProfile | None: ...
@@ -107,6 +111,8 @@ class MedicationHistoryRepository(Protocol):
         tenant_id: TenantId,
         patient_ids: Sequence[CarePatientId],
         visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime | None = None,
     ) -> tuple[CareEvent, ...]: ...
 
     def list_events(

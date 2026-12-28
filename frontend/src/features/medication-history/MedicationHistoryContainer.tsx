@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
 import { ApiError } from "@/shared/lib/api/apiClient";
@@ -16,6 +16,7 @@ import { CareStatusFilterPanel } from "./CareStatusFilterPanel";
 import { DrugSearchPanel } from "./DrugSearchPanel";
 import { MedicationHistoryWorkspace } from "./MedicationHistoryWorkspace";
 import { normalizePatientNameQuery, PatientSearchPanel } from "./PatientSearchPanel";
+import { consumePatientSelection } from "./patientSelection";
 import type {
   CareStatusFilter,
   CareStatusFilterCriteria,
@@ -135,15 +136,24 @@ export function MedicationHistoryContainer() {
       {store?.access_mode === "read_only" && (
         <Alert tone="info">この店舗の薬歴は閲覧専用です。</Alert>
       )}
-      {store && <StoreMedicationHistory key={store.id} store={store} availableStores={stores} />}
+      {store && auth.user && (
+        <StoreMedicationHistory
+          key={`${auth.user.id}:${store.id}`}
+          userId={auth.user.id}
+          store={store}
+          availableStores={stores}
+        />
+      )}
     </div>
   );
 }
 
 function StoreMedicationHistory({
+  userId,
   store,
   availableStores,
 }: {
+  userId: string;
   store: AccessibleStore;
   availableStores: readonly AccessibleStore[];
 }) {
@@ -205,6 +215,11 @@ function StoreMedicationHistory({
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
+
+  useEffect(() => {
+    const patientId = consumePatientSelection(userId, store.id);
+    if (patientId !== null) setSearchedPatientId(patientId);
+  }, [userId, store.id]);
 
   const dailyQuery = useDailyCareEvents(
     store.id,

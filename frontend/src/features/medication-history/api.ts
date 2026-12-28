@@ -22,17 +22,39 @@ import {
   type NsipsState,
   nsipsStateSchema,
   type PatientHistory,
+  type PatientListInput,
   type PatientSearchResult,
   type PatientSex,
   patientHistorySchema,
+  patientIdentitySchema,
+  patientListResultSchema,
   patientSearchResultSchema,
   personalSettingsSchema,
+  type RegisterPatientInput,
   revisionSchema,
   type TextSearchResult,
   textSearchResultSchema,
 } from "./schemas";
 
 const BASE = "/api/tenant/medication-history";
+
+export function fetchPatientList(input: PatientListInput, signal: AbortSignal) {
+  return authApiRequest(`${BASE}/patients/list`, {
+    method: "post",
+    body: input,
+    signal,
+    parse: (data: unknown) => parseZodResponse(patientListResultSchema, data),
+  });
+}
+
+export function registerPatient(storeId: string, input: RegisterPatientInput) {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients`, {
+    method: "post",
+    params: { store_id: storeId },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(patientIdentitySchema, data),
+  });
+}
 
 export function fetchPersonalSettings(signal: AbortSignal) {
   return authApiRequest(`${BASE}/settings/personal`, {
