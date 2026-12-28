@@ -130,6 +130,29 @@ class MedicationHistoryRepository(Protocol):
     def add_event(self, event: CareEvent, *, source_receipt_id: str | None = None) -> None: ...
     def update_event(self, event: CareEvent) -> None: ...
 
+    def get_event_by_public_ref(self, tenant_id: TenantId, public_ref: str) -> CareEvent | None: ...
+
+    def update_event_csv_state(self, event: CareEvent, expected_version: int) -> None: ...
+
+    def find_patient_by_external_id(
+        self, tenant_id: TenantId, store_id: StoreId, kind: str, ref_a: str, ref_b: str
+    ) -> CarePatientId | None: ...
+
+    def save_profile(
+        self, tenant_id: TenantId, patient_id: CarePatientId, profile: ClinicalProfile
+    ) -> None: ...
+
+    def link_external_id(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        kind: str,
+        ref_a: str,
+        ref_b: str,
+        patient_id: CarePatientId,
+        at: AwareDatetime,
+    ) -> None: ...
+
     def get_settings(self, tenant_id: TenantId, store_id: StoreId | None) -> CareSettings: ...
     def add_settings(
         self,

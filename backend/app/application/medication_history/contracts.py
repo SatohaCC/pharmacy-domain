@@ -30,6 +30,12 @@ class MedicationEntryView:
     brand_name: str
     generic_name: str
     ingredient_name: str
+    drug_code: str = ""
+    dosage: str = ""
+    dose_per_time: str = ""
+    frequency_per_day: str = ""
+    days: str = ""
+    dispensed_quantity: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +92,22 @@ class EventVersion:
 
 
 @dataclass(frozen=True, slots=True)
+class NsipsCsvReceiptResult:
+    receipt_id: str
+    event_id: str
+    version: int
+    public_ref: str
+    patient_id: str
+    created_patient: bool
+    applied: str
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsCsvImportView:
+    results: tuple[NsipsCsvReceiptResult, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PatientIdentityView:
     """内部患者IDおよびレセコン患者番号を含まない共通患者識別情報。"""
 
@@ -123,6 +145,7 @@ class EventView:
     nsips_receipt_version: int | None = None
     reopen_pending: bool = False
     nsips_change_visible: bool = False
+    public_ref: str = ""
     store_name: str = ""
     scheduled_at: datetime | None = None
     progress_status: DailyProgressLiteral = "unstarted"
@@ -520,6 +543,9 @@ class MedicationHistoryPort(Protocol):
     def import_reception(
         self, actor_id: str, tenant_id: str, store_id: str, patient_id: str, payload: str
     ) -> EventVersion: ...
+    def import_csv_reception(
+        self, actor_id: str, tenant_id: str, store_id: str, payload: str
+    ) -> NsipsCsvImportView: ...
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
     ) -> EventVersion: ...

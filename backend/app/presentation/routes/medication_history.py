@@ -30,6 +30,7 @@ from app.application.medication_history.contracts import (
     MedicationHistoryPort,
     NewEventInput,
     NsipsChangeInput,
+    NsipsCsvImportView,
     NsipsPolicy,
     NsipsRecompleteInput,
     NsipsStateView,
@@ -485,6 +486,19 @@ def import_reception(
     store_id: _StoreId, body: ReceptionImportRequest, actor: _Actor, service: _Service
 ) -> EventVersion:
     return service.import_reception(*_identity(actor), store_id, body.patient_id, body.payload)
+
+
+class CsvImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payload: str = Field(min_length=1, max_length=5_000_000, repr=False)
+
+
+@router.post("/stores/{store_id}/nsips-csv-import", dependencies=_CSRF)
+def import_csv_reception(
+    store_id: _StoreId, body: CsvImportRequest, actor: _Actor, service: _Service
+) -> NsipsCsvImportView:
+    return service.import_csv_reception(*_identity(actor), store_id, body.payload)
 
 
 @router.put("/stores/{store_id}/events/{event_id}/draft", dependencies=_CSRF)
