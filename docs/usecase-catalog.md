@@ -316,6 +316,7 @@
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [compare-nsips-retransmission-diff](pharmacy/05-pharmaceutical-care/use-cases/compare-nsips-retransmission-diff.md)
 - [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
+- [deliver-drug-information-document](pharmacy/05-pharmaceutical-care/use-cases/deliver-drug-information-document.md)
 - [export-medication-history-for-audit](pharmacy/05-pharmaceutical-care/use-cases/export-medication-history-for-audit.md)
 - [initialize-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md)
 - [manage-kakaritsuke-agreement](pharmacy/05-pharmaceutical-care/use-cases/manage-kakaritsuke-agreement.md)
