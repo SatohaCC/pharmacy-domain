@@ -35,6 +35,7 @@ sources:
 | 解決済み薬歴記載設定 | `ResolvedCareSettings` | VO | `medication_history/model.py` | イベント作成時点の版と適用値（チェックリスト・NSIPS 変更方針）。 | — |
 | 独自イベント種別 | `CustomEventType` | Entity | `medication_history/model.py` | 法人内の独自イベント種別。利用停止後も既存イベントが参照する。 | 共通種別と区別 |
 | 患者臨床プロファイル（頭書き） | `ClinicalProfile` | VO | `medication_history/model.py` | テナント共通の患者頭書きおよび基本識別属性（氏名漢字・カナ・生年月日・性別・継続的留意点有無・かかりつけ同意先と期間・特定管理指導対象と有効期間・更新日時・アレルギー・副作用反応）。 | 閉店・休止店舗の薬歴除外でも参照可能。決定2により将来は頭書きをフリーテキスト枠のみへ移行予定 |
+| 指導当時の頭書きスナップショット | `ClinicalProfileSnapshot` | VO | `medication_history/model.py` | 確定時点のアレルギー・副作用・併用薬・継続的留意点の有無と取得日時。 | 現在頭書きが更新されても確定済み薬歴に保存した値を保持する。 |
 | 薬歴下書き | `MedicationDraft` | VO | `medication_history/model.py` | イベントに一件だけ存在する薬歴記載（代行入力を含む）。 | 確定後は上書きできない |
 | 薬歴イベント | `CareEvent` | Entity | `medication_history/model.py` | イベントと薬歴記載の確定を一緒に管理する。確定後は原記載を残す。 | 処方・調剤の正本とは別 |
 | 追記・訂正ID | `MedicationRevisionId` | Identifier | `medication_history/identifiers.py` | 確定済み薬歴への追記・訂正履歴を一意に識別する ID。 | — |
@@ -60,7 +61,6 @@ sources:
 | 残薬状況 | `RemainingMedicationStatus` | Planned | `-` | 確認有無・残薬有無・残薬数・理由・未確認時の次回確認指導。 | 法定確認事項の内訳。型名は推測。根拠: medication-history.md |
 | 継続的留意点の引き継ぎ | `CarryOverPrecaution` | Planned | `-` | 前回薬歴の継続的留意点を次回確認計画として提示し、今回の確認結果（確認済み／継続観察／未確認理由）を今回記録に残す引き継ぎ。 | 次回確認計画として提示され、確認結果が今回記録に残る形とする。仕様に型名既出。根拠: medication-history.md |
 | 加算別構造化算定根拠 | `FeeJustification` | Planned | `-` | 算定する加算コードごとの必須構造化フィールド（特定薬剤管理指導1〜3、吸入、乳幼児、重複防止、麻薬等）。 | 仕様に型名既出。07算定と境界確認が要る。根拠: medication-history.md |
-| 頭書き時点参照 | `ClinicalProfileSnapshot` | Planned | `-` | 指導時点で参照した頭書きフリーテキスト枠の時点参照。後日の更新で当時の判断前提を変えない。 | 頭書きはフリーテキスト枠のみ（決定2）。型名は推測。根拠: medication-history.md |
 | 代行入力 | `-` | Concept | `-` | 事務員等の代行入力と保険薬剤師承認の区別。未承認滞留を監視する。 | 実装は MedicationDraft.on_behalf_of_user_id。根拠: medication-history.md |
 | 記載者・確定者 | `-` | Concept | `-` | 薬歴記載者と確定権限を持つ確定者を分離し、付け替えしない。 | 実装は author_id／confirmed_by。根拠: medication-history.md |
 | 指導場所 | `CounselingLocation` | Planned | `-` | 対面窓口／オンライン／患家訪問／施設訪問の別。 | 独立した用語として追加し、服薬指導の指導形態とは統合しない。型名は推測。根拠: medication-history.md |

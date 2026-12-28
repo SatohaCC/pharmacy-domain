@@ -19,6 +19,7 @@ from app.application.medication_history.contracts import (
     CareStatusFilterInput,
     CareStatusFilterItemView,
     CareStatusFilterResultView,
+    ClinicalProfileSnapshotView,
     DailyCareEventItemView,
     DailyCareEventsView,
     DailyProgressFilter,
@@ -87,6 +88,7 @@ from app.domain.medication_history.model import (
     CareStatusFilter,
     CheckItem,
     ClinicalProfile,
+    ClinicalProfileSnapshot,
     CustomEventType,
     DailyProgressStatus,
     DrugMatchCategory,
@@ -349,9 +351,17 @@ def _event_view(
     *,
     store_names: Mapping[str, str],
     now: AwareDatetime,
+    confirmed_revisions: Sequence[MedicationRevision] = (),
 ) -> EventView:
     draft = event.draft
     settings = event.settings
+    snapshot = event.clinical_profile_snapshot
+    has_confirmed_revisions = bool(confirmed_revisions)
+    effective_entries = (
+        dict(resolve_effective_entries(event, confirmed_revisions))
+        if (draft is not None or confirmed_revisions)
+        else None
+    )
     return EventView(
         id=event.id.value,
         store_id=event.store_id.value,
@@ -384,6 +394,21 @@ def _event_view(
         dispensed_medications=tuple(
             _medication_entry_view(entry) for entry in event.dispensed_medications
         ),
+        clinical_profile_snapshot=(
+            ClinicalProfileSnapshotView(
+                allergies=snapshot.allergies,
+                adverse_reactions=snapshot.adverse_reactions,
+                concomitant_medications=tuple(
+                    _medication_entry_view(entry) for entry in snapshot.concomitant_medications
+                ),
+                has_ongoing_precaution=snapshot.has_ongoing_precaution,
+                captured_at=snapshot.captured_at.value,
+            )
+            if snapshot is not None
+            else None
+        ),
+        effective_entries=effective_entries,
+        has_confirmed_revisions=has_confirmed_revisions,
     )
 
 
@@ -1307,13 +1332,14 @@ class MedicationHistoryService:
                 for row in tenant_stores
                 if _store_access_mode(row) != StoreAccessMode.DENIED
             )
-            newest_first = (
-                repo.get_personal_order(ctx.tenant_id, ctx.user.id) == HistoryOrder.NEWEST_FIRST
-            )
+            history_order = repo.get_personal_order(ctx.tenant_id, ctx.user.id)
             events = sorted(
                 repo.list_events(ctx.tenant_id, patient, visible_stores),
                 key=lambda item: (item.occurred_at, item.id.value),
-                reverse=newest_first,
+                reverse=history_order == HistoryOrder.NEWEST_FIRST,
+            )
+            revisions_by_event = repo.list_confirmed_revisions_for_events(
+                ctx.tenant_id, [event.id for event in events]
             )
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             identity = _patient_identity_view(profile, today_jst, _last_visit_date(events, now))
@@ -1339,8 +1365,18 @@ class MedicationHistoryService:
             return PatientHistoryView(
                 profile.allergies,
                 profile.adverse_reactions,
-                tuple(_event_view(event, store_names=store_names, now=now) for event in events),
+                tuple(
+                    _event_view(
+                        event,
+                        store_names=store_names,
+                        now=now,
+                        confirmed_revisions=revisions_by_event.get(event.id, ()),
+                    )
+                    for event in events
+                ),
                 patient=identity,
+                history_order=history_order.value,
+                has_ongoing_precaution=profile.has_ongoing_precaution,
                 concomitant_medications=tuple(
                     _medication_entry_view(entry) for entry in profile.concomitant_medications
                 ),
@@ -1580,7 +1616,15 @@ class MedicationHistoryService:
             event = _require_event(uow, ctx, store, event_id)
             before_version = event.version
             proxy_uid = event.draft.on_behalf_of_user_id if event.draft is not None else None
-            event = event.confirm(ctx.user.id, now, version, acknowledge_missing)
+            profile = uow.medication_history.get_profile(ctx.tenant_id, event.patient_id)
+            snapshot = (
+                ClinicalProfileSnapshot.from_profile(profile, captured_at=now)
+                if profile is not None
+                else None
+            )
+            event = event.confirm(
+                ctx.user.id, now, version, acknowledge_missing, clinical_profile_snapshot=snapshot
+            )
             uow.medication_history.update_event(event)
             uow.tenant_access.add_comprehensive_audit_log(
                 AuditLog(

@@ -369,6 +369,27 @@ class MedicationDraft:
             raise DomainValidationError("代行入力の対象者には入力者本人以外を指定してください。")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClinicalProfileSnapshot:
+    """薬歴確定時点の患者頭書きを保持する不変の値。"""
+
+    allergies: tuple[str, ...] = field(repr=False)
+    adverse_reactions: tuple[str, ...] = field(repr=False)
+    concomitant_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
+    has_ongoing_precaution: bool = False
+    captured_at: AwareDatetime
+
+    @classmethod
+    def from_profile(cls, profile: ClinicalProfile, *, captured_at: AwareDatetime) -> Self:
+        return cls(
+            allergies=profile.allergies,
+            adverse_reactions=profile.adverse_reactions,
+            concomitant_medications=profile.concomitant_medications,
+            has_ongoing_precaution=profile.has_ongoing_precaution,
+            captured_at=captured_at,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class CareEvent:
     """イベントと薬歴記載の確定を一緒に管理する。"""
@@ -393,12 +414,17 @@ class CareEvent:
     scheduled_at: AwareDatetime | None = None
     is_scheduled_only: bool = False
     dispensed_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
+    clinical_profile_snapshot: ClinicalProfileSnapshot | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.is_scheduled_only and self.scheduled_at is None:
             raise DomainValidationError("未実施予定イベントには予定日時が必須です。")
         if self.is_scheduled_only and (self.draft is not None or self.confirmed_at is not None):
             raise DomainValidationError("未実施予定イベントは下書き・確定状態を持てません。")
+        if self.confirmed_at is None and self.clinical_profile_snapshot is not None:
+            raise DomainValidationError(
+                "未確定イベントは指導当時の頭書きスナップショットを持てません。"
+            )
 
     @property
     def is_unexecuted_schedule(self) -> bool:
@@ -484,7 +510,13 @@ class CareEvent:
         return replace(self, draft=draft, version=self.version + 1)
 
     def confirm(
-        self, actor_id: UserId, at: AwareDatetime, version: int, acknowledge_missing: bool
+        self,
+        actor_id: UserId,
+        at: AwareDatetime,
+        version: int,
+        acknowledge_missing: bool,
+        *,
+        clinical_profile_snapshot: ClinicalProfileSnapshot | None = None,
     ) -> CareEvent:
         self._require_pending_version(version)
         self._reject_if_future(at, "確定")
@@ -497,7 +529,13 @@ class CareEvent:
                 "不足している記載チェック項目を確認してください。",
                 code="CARE_CHECK_ITEMS_MISSING",
             )
-        return replace(self, confirmed_by=actor_id, confirmed_at=at, version=self.version + 1)
+        return replace(
+            self,
+            confirmed_by=actor_id,
+            confirmed_at=at,
+            version=self.version + 1,
+            clinical_profile_snapshot=clinical_profile_snapshot,
+        )
 
     def apply_nsips_change(self, receipt_version: int, version: int) -> CareEvent:
         """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。

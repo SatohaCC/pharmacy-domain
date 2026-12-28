@@ -42,6 +42,23 @@ const medicationEntrySchema = defineOpenApiSchema<"MedicationEntryView">()(
   }),
 );
 
+const historyOrderSchema = z.enum(["newest_first", "oldest_first"]);
+export type HistoryOrder = z.infer<typeof historyOrderSchema>;
+
+export const personalSettingsSchema = defineOpenApiSchema<"PersonalSettingsView">()(
+  z.object({ history_order: historyOrderSchema }),
+);
+
+const clinicalProfileSnapshotSchema = defineOpenApiSchema<"ClinicalProfileSnapshotView">()(
+  z.object({
+    allergies: z.array(z.string()),
+    adverse_reactions: z.array(z.string()),
+    concomitant_medications: z.array(medicationEntrySchema),
+    has_ongoing_precaution: z.boolean(),
+    captured_at: z.string(),
+  }),
+);
+
 export const drugMatchCategorySchema = z.enum([
   "dispensed",
   "note_concomitant_otc",
@@ -71,6 +88,9 @@ export const careEventSchema = defineOpenApiSchema<"EventView">()(
     progress_status: dailyProgressStatusSchema.optional(),
     is_future_scheduled: z.boolean().optional(),
     dispensed_medications: z.array(medicationEntrySchema).optional(),
+    clinical_profile_snapshot: clinicalProfileSnapshotSchema.nullable().optional(),
+    effective_entries: entriesSchema.nullable().optional(),
+    has_confirmed_revisions: z.boolean().optional(),
   }),
 );
 export type CareEvent = z.infer<typeof careEventSchema>;
@@ -82,6 +102,8 @@ export const patientHistorySchema = defineOpenApiSchema<"PatientHistoryView">()(
     events: z.array(careEventSchema),
     patient: patientIdentitySchema.nullable().optional(),
     concomitant_medications: z.array(medicationEntrySchema).optional(),
+    history_order: historyOrderSchema.optional(),
+    has_ongoing_precaution: z.boolean().optional(),
   }),
 );
 export type PatientHistory = z.infer<typeof patientHistorySchema>;

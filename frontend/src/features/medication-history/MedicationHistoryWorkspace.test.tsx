@@ -842,3 +842,406 @@ describe("MedicationHistoryContainer", () => {
     });
   });
 });
+
+function renderComparisonHistory({
+  denied = false,
+  accessMode = "full",
+  permissions,
+}: {
+  denied?: boolean;
+  accessMode?: "full" | "read_only";
+  permissions?: string[];
+} = {}) {
+  const events = Array.from({ length: 4 }, (_, index) =>
+    baseEvent({
+      id: `comparison-private-${index}`,
+      event_type_name: `比較記録${index + 1}`,
+      store_name: "記録元薬局",
+      confirmed_at: index === 3 ? null : "2026-01-01T11:00:00+09:00",
+      draft: { SOAP: `比較本文${index + 1}` },
+    }),
+  );
+  const currentMedications = [{ brand_name: "追加併用薬", generic_name: "", ingredient_name: "" }];
+  const snapshot = {
+    allergies: ["削除された項目", "共通項目"],
+    adverse_reactions: ["眠気"],
+    concomitant_medications: [{ brand_name: "旧併用薬", generic_name: "", ingredient_name: "" }],
+    has_ongoing_precaution: true,
+    captured_at: "2026-01-01T11:00:00+09:00",
+  };
+  let order = "newest_first";
+  const effectivePermissions = permissions ?? (denied ? ["medication_history_read"] : undefined);
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+    if (url.endsWith("/api/tenant/stores")) {
+      return effectivePermissions || accessMode !== "full"
+        ? medicationStoreLanding({ accessMode, permissions: effectivePermissions })
+        : medicationStoreLanding();
+    }
+    if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+    if (url.includes("/patients/search"))
+      return patientSearchResponse("comparison-private-patient");
+    if (url.endsWith("/settings/personal")) {
+      if (denied) return Response.json({ code: "FORBIDDEN", message: "権限なし" }, { status: 403 });
+      if (init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as { history_order: string };
+        order = body.history_order;
+      }
+      return Response.json({ history_order: order });
+    }
+    if (url.includes("/patient-history")) {
+      const records = events.map((event, index) => ({
+        ...event,
+        clinical_profile_snapshot:
+          index === 0
+            ? snapshot
+            : index === 1
+              ? {
+                  ...snapshot,
+                  allergies: ["追加された項目", "共通項目"],
+                  adverse_reactions: ["発疹"],
+                  concomitant_medications: currentMedications,
+                  has_ongoing_precaution: false,
+                }
+              : null,
+      }));
+      return Response.json({
+        events: order === "oldest_first" ? records.reverse() : records,
+        allergies: ["追加された項目", "共通項目"],
+        adverse_reactions: ["発疹"],
+        concomitant_medications: currentMedications,
+        has_ongoing_precaution: false,
+        history_order: order,
+      });
+    }
+    return Response.json([]);
+  });
+  window.history.replaceState(null, "", "?storeId=store-a");
+  const rendered = render(
+    <QueryProvider>
+      <MedicationHistoryContainer />
+    </QueryProvider>,
+  );
+  return { ...rendered, fetchMock };
+}
+
+describe("店舗横断履歴の比較", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", window.location.pathname);
+  });
+
+  it("患者選択後の表示順切替を保存し履歴を再取得する", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderComparisonHistory();
+    await screen.findByRole("tab", { name: "患者氏名検索" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/settings/personal"))).toBe(
+      false,
+    );
+    await selectPatientByName(user);
+    await user.click(await screen.findByRole("button", { name: "古い順" }));
+    const list = screen.getByRole("region", { name: "薬歴イベントの一覧" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("button", { name: /^比較記録/ })[0]).toHaveTextContent(
+        "比較記録4",
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/settings/personal"),
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ history_order: "oldest_first" }),
+      }),
+    );
+  });
+
+  it("個人設定が403でも履歴を閲覧できる", async () => {
+    const user = userEvent.setup();
+    renderComparisonHistory({ denied: true });
+    await selectPatientByName(user);
+    expect(await screen.findByText(/表示順を変更する権限がありません/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "古い順" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /^比較記録1/ }));
+    expect(await screen.findByText("比較本文1", { exact: true })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("閲覧専用店舗では個人設定が200でも表示順変更を無効化し比較と差分閲覧は利用できる", async () => {
+    const user = userEvent.setup();
+    renderComparisonHistory({
+      accessMode: "read_only",
+      permissions: ["medication_history_read"],
+    });
+    await selectPatientByName(user);
+    await screen.findByRole("button", { name: /^比較記録1/ });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "新しい順" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "古い順" })).toBeDisabled();
+    });
+    expect(screen.queryByText(/表示順を変更する権限がありません/)).toBeNull();
+    const add = screen.getAllByRole("button", { name: "比較に追加" });
+    await user.click(add[0] as HTMLElement);
+    const comparison = screen.getByRole("region", { name: "履歴の並列比較" });
+    expect(within(comparison).getByText("比較本文1")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^比較記録1/ }));
+    const diff = screen.getByRole("region", { name: "指導当時の頭書きとの差分" });
+    expect(within(diff).getByText("追加: 追加された項目")).toBeVisible();
+  });
+
+  it("代行入力イベント選択時は内部ユーザーIDを露出せず代行入力ありのみ表示する", async () => {
+    const secretProxyUserId = "secret-proxy-user-id";
+    const { container } = render(
+      <MedicationHistoryWorkspace
+        selectionContextKey="store-a:patient-1"
+        canWrite={false}
+        canConfirm={false}
+        canLink={false}
+        handoverStores={[]}
+        events={[baseEvent({ draft_on_behalf_of_user_id: secretProxyUserId })]}
+        selectedEventId="event-1"
+        revisions={[]}
+        links={[]}
+        isLoading={false}
+        operationError={null}
+        isWorking={false}
+        onSelectEvent={vi.fn()}
+        onRecordDraft={vi.fn()}
+        onConfirm={vi.fn()}
+        onCreateRevision={vi.fn()}
+        onConfirmRevision={vi.fn()}
+        onRecordNsipsChange={vi.fn()}
+        onReconfirmNsips={vi.fn()}
+        onRegisterLink={vi.fn()}
+        onHandover={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("代行入力あり")).toBeVisible();
+    expect(container.outerHTML).not.toContain(secretProxyUserId);
+  });
+
+  it.each([false, true])("画面幅に応じて追加を抑止する（狭幅: %s）", async (narrow) => {
+    const user = userEvent.setup();
+    const changes = new EventTarget();
+    vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+      media,
+      matches: narrow,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+      dispatchEvent: changes.dispatchEvent.bind(changes),
+    }));
+    const { container } = renderComparisonHistory();
+    await selectPatientByName(user);
+    const add = await screen.findAllByRole("button", { name: "比較に追加" });
+    const limit = narrow ? 2 : 3;
+    for (const button of add.slice(0, limit)) await user.click(button);
+    expect(add[limit]).toBeDisabled();
+    expect(screen.getByText(/並列比較は最大3件/)).toBeVisible();
+    const region = screen.getByRole("region", { name: "履歴の並列比較" });
+    expect(within(region).getAllByText("記録元薬局")).toHaveLength(limit);
+    expect(container.outerHTML).not.toContain("comparison-private");
+    act(() => {
+      changes.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+    });
+    expect(
+      within(region)
+        .getAllByText(/^比較本文/)
+        .map((node) => node.textContent),
+    ).toEqual(narrow ? ["比較本文1", "比較本文2"] : ["比較本文2", "比較本文3"]);
+    expect(screen.queryAllByText(/直近に選択した2件/)).toHaveLength(narrow ? 0 : 1);
+  });
+
+  it("狭幅化で2件へ調整後に再拡大すると案内が消え3件目を再追加できる", async () => {
+    const user = userEvent.setup();
+    const changes = new EventTarget();
+    vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+      media,
+      matches: false,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+      dispatchEvent: changes.dispatchEvent.bind(changes),
+    }));
+    renderComparisonHistory();
+    await selectPatientByName(user);
+    const add = await screen.findAllByRole("button", { name: "比較に追加" });
+    for (const button of add.slice(0, 3)) await user.click(button);
+    act(() => {
+      changes.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+    });
+    expect(screen.getByText(/直近に選択した2件/)).toBeVisible();
+    act(() => {
+      changes.dispatchEvent(Object.assign(new Event("change"), { matches: false }));
+    });
+    expect(screen.queryByText(/直近に選択した2件/)).toBeNull();
+    const reAdd = screen.getAllByRole("button", { name: "比較に追加" })[0] as HTMLElement;
+    expect(reAdd).toBeEnabled();
+    await user.click(reAdd);
+    const region = screen.getByRole("region", { name: "履歴の並列比較" });
+    expect(within(region).getAllByText(/^比較本文/)).toHaveLength(3);
+  });
+
+  it("末尾の選択イベントが再取得で除外された後の狭幅化で有効な2件を維持し誤案内しない", async () => {
+    const user = userEvent.setup();
+    const changes = new EventTarget();
+    vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+      media,
+      matches: false,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+      dispatchEvent: changes.dispatchEvent.bind(changes),
+    }));
+    const events = Array.from({ length: 4 }, (_, index) =>
+      baseEvent({
+        id: `stale-resize-${index}`,
+        event_type_name: `履歴${index + 1}`,
+        draft: { SOAP: `本文${index + 1}` },
+      }),
+    );
+    const baseProps = {
+      selectionContextKey: "store-a:patient-1",
+      canWrite: false,
+      canConfirm: false,
+      canLink: false,
+      handoverStores: [],
+      selectedEventId: null,
+      revisions: [],
+      links: [],
+      isLoading: false,
+      operationError: null,
+      isWorking: false,
+      onSelectEvent: vi.fn(),
+      onRecordDraft: vi.fn(),
+      onConfirm: vi.fn(),
+      onCreateRevision: vi.fn(),
+      onConfirmRevision: vi.fn(),
+      onRecordNsipsChange: vi.fn(),
+      onReconfirmNsips: vi.fn(),
+      onRegisterLink: vi.fn(),
+      onHandover: vi.fn(),
+    };
+    const { rerender } = render(<MedicationHistoryWorkspace {...baseProps} events={events} />);
+    const add = screen.getAllByRole("button", { name: "比較に追加" });
+    await user.click(add[0] as HTMLElement);
+    await user.click(add[1] as HTMLElement);
+    await user.click(add[2] as HTMLElement);
+
+    rerender(
+      <MedicationHistoryWorkspace
+        {...baseProps}
+        events={events.filter((_, index) => index !== 2)}
+      />,
+    );
+    act(() => {
+      changes.dispatchEvent(Object.assign(new Event("change"), { matches: true }));
+    });
+    const region = screen.getByRole("region", { name: "履歴の並列比較" });
+    expect(
+      within(region)
+        .getAllByText(/^本文/)
+        .map((node) => node.textContent),
+    ).toEqual(["本文1", "本文2"]);
+    expect(screen.queryByText(/直近に選択した2件/)).toBeNull();
+  });
+
+  it("頭書きの差分・変更なし・欠損・未確定を区別する", async () => {
+    const user = userEvent.setup();
+    renderComparisonHistory();
+    await selectPatientByName(user);
+    await user.click(await screen.findByRole("button", { name: /^比較記録1/ }));
+    const diff = screen.getByRole("region", { name: "指導当時の頭書きとの差分" });
+    expect(within(diff).getByText(/指導当時の取得日時:/)).toBeVisible();
+    expect(within(diff).getByText("追加: 追加された項目")).toBeVisible();
+    expect(within(diff).getByText("削除: 削除された項目")).toBeVisible();
+    expect(within(diff).getByText("変更なし: 共通項目")).toBeVisible();
+    expect(within(diff).getByText("追加: 発疹")).toBeVisible();
+    expect(within(diff).getByText("削除: 眠気")).toBeVisible();
+    expect(within(diff).getByText("追加: 追加併用薬")).toBeVisible();
+    expect(within(diff).getByText("削除: 旧併用薬")).toBeVisible();
+    expect(within(diff).getByText("削除: あり")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^比較記録2/ }));
+    expect(within(diff).getByText(/指導当時の取得日時:/)).toBeVisible();
+    expect(within(diff).getByText("指導当時から現在まで頭書きに変更はありません。")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^比較記録3/ }));
+    expect(within(diff).getByText(/スナップショットが保存されていないため/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^比較記録4/ }));
+    expect(
+      within(diff).getByText("確定時に指導当時の頭書きスナップショットが保存されます。"),
+    ).toBeVisible();
+  });
+
+  it("確定済みの訂正・追記がある記録は有効記載を表示し原記載を履歴として参照できる", async () => {
+    const user = userEvent.setup();
+    const events = [
+      baseEvent({
+        id: "revised-event",
+        event_type_name: "訂正あり記録",
+        confirmed_at: "2026-01-01T11:00:00+09:00",
+        draft: { SOAP: "訂正前の原記載" },
+        effective_entries: { SOAP: "訂正後の有効記載\n確定済み追記" },
+        has_confirmed_revisions: true,
+      }),
+      baseEvent({
+        id: "plain-event",
+        event_type_name: "通常確定記録",
+        confirmed_at: "2026-01-02T11:00:00+09:00",
+        draft: { SOAP: "通常の確定本文" },
+        effective_entries: { SOAP: "通常の確定本文" },
+        has_confirmed_revisions: false,
+      }),
+    ];
+    render(
+      <MedicationHistoryWorkspace
+        selectionContextKey="store-a:patient-1"
+        canWrite={false}
+        canConfirm={false}
+        canLink={false}
+        handoverStores={[]}
+        events={events}
+        selectedEventId={null}
+        revisions={[]}
+        links={[]}
+        isLoading={false}
+        operationError={null}
+        isWorking={false}
+        onSelectEvent={vi.fn()}
+        onRecordDraft={vi.fn()}
+        onConfirm={vi.fn()}
+        onCreateRevision={vi.fn()}
+        onConfirmRevision={vi.fn()}
+        onRecordNsipsChange={vi.fn()}
+        onReconfirmNsips={vi.fn()}
+        onRegisterLink={vi.fn()}
+        onHandover={vi.fn()}
+      />,
+    );
+    const addButtons = screen.getAllByRole("button", { name: "比較に追加" });
+    await user.click(addButtons[0] as HTMLElement);
+    await user.click(addButtons[1] as HTMLElement);
+
+    const comparison = screen.getByRole("region", { name: "履歴の並列比較" });
+    const [revisedCard, plainCard] = within(comparison).getAllByRole("article");
+    const revised = revisedCard as HTMLElement;
+    const plain = plainCard as HTMLElement;
+    expect(within(revised).getByText(/確定済み（追記・訂正反映済み）/)).toBeVisible();
+    expect(within(revised).getByText(/訂正後の有効記載/)).toBeVisible();
+    expect(within(revised).getByText(/確定済み追記/)).toBeVisible();
+    const summary = within(revised).getByText("原記載（履歴）");
+    expect(summary).toBeVisible();
+    await user.click(summary);
+    expect(within(revised).getByText("訂正前の原記載")).toBeVisible();
+
+    expect(within(plain).queryByText("原記載（履歴）")).toBeNull();
+    expect(within(plain).queryByText(/追記・訂正反映済み/)).toBeNull();
+    expect(within(plain).getByText("通常の確定本文")).toBeVisible();
+  });
+});

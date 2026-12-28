@@ -6,6 +6,7 @@ import {
   seedCarePatientProfile,
   seedIsolatedTenantAdmin,
   seedIsolatedTenantAdmins,
+  updateCarePatientAllergies,
 } from "./helpers/auth-e2e";
 
 /**
@@ -1484,4 +1485,156 @@ test("業務条件・患者区分抽出で全条件に該当する患者の薬�
       "true",
     );
   });
+});
+
+/**
+ * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md
+ */
+test("店舗横断の履歴を個人設定順に比較し確定時点の頭書きとの差分を確認する", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const tenant = seedIsolatedTenantAdmin("med-comparison");
+  const patientId = `private-comparison-patient-${tenant.corporationKey}`;
+  const loginId = `compare-writer-${tenant.corporationKey}`;
+  const credentials = {
+    scope_type: "tenant",
+    tenant_id: tenant.tenantId,
+    login_id: loginId,
+    password: tenant.password,
+  };
+  const post = async (url: string, data: object, status: number) => {
+    const response = await page.request.post(url, { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(status);
+    return response.json() as Promise<{ id: string; user_id: string }>;
+  };
+
+  await post(
+    "/api/auth/login",
+    { scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    200,
+  );
+  const brand = await post(
+    `/api/corporations/${tenant.tenantId}/store-brands`,
+    { name: "比較薬局" },
+    201,
+  );
+  const createStore = (name: string) =>
+    post(
+      "/api/stores",
+      {
+        name,
+        corporation_id: tenant.tenantId,
+        brand_id: brand.id,
+        business_status: "open",
+        effective_from: "2025-01-01",
+      },
+      201,
+    );
+  const stores = [await createStore("比較本店"), await createStore("比較支店")] as const;
+  await post("/api/auth/login", { ...credentials, login_id: tenant.loginId }, 200);
+  const writer = await post(
+    "/api/tenant/staff",
+    {
+      family_name: "比較",
+      given_name: "担当",
+      login_id: loginId,
+      password: tenant.password,
+    },
+    201,
+  );
+  await post(
+    `/api/tenant/staff/${writer.id}/qualifications`,
+    {
+      kind: "保険薬剤師",
+      identifier: "比較検証用",
+      experience_years: "1",
+      valid_from: "2025-01-01",
+      valid_to: null,
+    },
+    201,
+  );
+  const grants = `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`;
+  await post(grants, { operation: "personal_settings_manage", target_scope: "self" }, 200);
+  for (const store of stores) {
+    for (const operation of [
+      "medication_history_read",
+      "medication_history_write",
+      "medication_history_confirm",
+    ]) {
+      await post(grants, { operation, target_scope: "store", store_id: store.id }, 200);
+    }
+  }
+
+  seedCarePatientProfile(tenant.tenantId, patientId, {
+    fullName: "比較 花子",
+    fullNameKana: "ヒカク ハナコ",
+  });
+  await post("/api/auth/login", credentials, 200);
+  await post(
+    "/api/auth/change-password",
+    {
+      current_password: tenant.password,
+      new_password: `${tenant.password}Changed1`,
+    },
+    200,
+  );
+  for (const [index, store] of [stores[0], stores[1], stores[0], stores[1]].entries()) {
+    const endpoint = `/api/tenant/medication-history/stores/${store.id}/events`;
+    const event = await post(
+      endpoint,
+      {
+        patient_id: patientId,
+        event_type_id: "prescription",
+        occurred_at: `2026-01-0${index + 1}T10:00:00+09:00`,
+      },
+      201,
+    );
+    const draft = await page.request.put(`${endpoint}/${event.id}/draft`, {
+      headers: CSRF_HEADERS,
+      data: { version: 1, entries: { SOAP: `比較本文${index + 1}` } },
+    });
+    expect(draft.status(), await draft.text()).toBe(200);
+    await post(`${endpoint}/${event.id}/confirm`, { version: 2 }, 200);
+  }
+  updateCarePatientAllergies(tenant.tenantId, patientId, ["更新後のアレルギー"]);
+  await page.goto(`/tenant/medication-history?storeId=${stores[0].id}`);
+  const selectPatient = async () => {
+    await page.getByRole("tab", { name: "患者氏名検索" }).click();
+    const panel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+    await panel.getByRole("textbox", { name: /患者氏名/ }).fill("比較");
+    await panel.getByRole("button", { name: "患者を検索" }).click();
+    await panel.getByRole("button", { name: "選択" }).click();
+  };
+  await selectPatient();
+  const list = page.getByRole("region", { name: "薬歴イベントの一覧" });
+  const records = list.getByRole("button", { name: /処方箋受付/ });
+  await expect(records.first()).toContainText("2026-01-04");
+  await list.getByRole("button", { name: "古い順" }).click();
+  await expect(records.first()).toContainText("2026-01-01");
+  await page.reload();
+  await selectPatient();
+  await expect(list.getByRole("button", { name: "古い順" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(records.first()).toContainText("2026-01-01");
+  await records.first().click();
+  const diff = page.getByRole("region", { name: "指導当時の頭書きとの差分" });
+  await expect(diff.getByText("削除: E2E検証用")).toBeVisible();
+  await expect(diff.getByText("追加: 更新後のアレルギー")).toBeVisible();
+
+  const add = list.getByRole("button", { name: "比較に追加" });
+  for (let index = 0; index < 3; index += 1) await add.first().click();
+  await expect(add).toBeDisabled();
+  const comparison = page.getByRole("region", { name: "履歴の並列比較" });
+  await expect(comparison.getByRole("article")).toHaveCount(3);
+  await expect(comparison.getByText(/比較支店/)).toBeVisible();
+  await page.setViewportSize({ width: 767, height: 900 });
+  await expect(comparison.getByRole("article")).toHaveCount(2);
+  await expect(comparison.getByText("比較本文1")).toHaveCount(0);
+  await expect(comparison.getByText("比較本文2")).toBeVisible();
+  await expect(comparison.getByText("比較本文3")).toBeVisible();
+  await expect(page.getByText(/直近に選択した2件/)).toBeVisible();
+  expect(await page.locator("body").innerHTML()).not.toContain(patientId);
 });

@@ -10,6 +10,7 @@ import {
   fetchDailyCareEvents,
   fetchEventLinks,
   fetchPatientHistory,
+  fetchPersonalSettings,
   fetchRevisions,
   fetchStoreEventTypes,
   filterPatientsByCareStatus,
@@ -22,6 +23,7 @@ import {
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
+  updatePersonalSettings,
 } from "./api";
 import type {
   CareStatusFilterCriteria,
@@ -32,6 +34,7 @@ import type {
 
 const historyKeys = {
   all: ["medication-history"] as const,
+  personal: ["medication-history", "personal-settings"] as const,
   dailyEvents: (storeId: string, targetDate: string, progress: DailyProgressFilter, page: number) =>
     ["medication-history", "daily-events", storeId, targetDate, progress, page] as const,
   patientSearch: (
@@ -230,6 +233,23 @@ export function usePatientHistory(storeId: string, patientId: string, enabled: b
   });
 }
 
+export function usePersonalSettings(enabled: boolean) {
+  return useAppQuery({
+    queryKey: historyKeys.personal,
+    queryFn: ({ signal }) => fetchPersonalSettings(signal),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+export function useUpdatePersonalSettings() {
+  return useAppMutation({
+    mutationFn: updatePersonalSettings,
+    invalidateKeys: [["medication-history", "patient"], historyKeys.personal],
+  });
+}
 /** 追記・訂正履歴を取得する。 */
 export function useRevisions(storeId: string, eventId: string | null) {
   return useAppQuery({

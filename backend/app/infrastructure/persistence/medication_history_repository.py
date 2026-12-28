@@ -20,6 +20,7 @@ from app.domain.medication_history.model import (
     CareSettings,
     CheckItem,
     ClinicalProfile,
+    ClinicalProfileSnapshot,
     CustomEventType,
     DailyProgressStatus,
     EventTypeName,
@@ -121,7 +122,22 @@ def _profile(row: RowMapping) -> ClinicalProfile:
     )
 
 
+def _serialize_profile_snapshot(
+    snapshot: ClinicalProfileSnapshot | None,
+) -> dict[str, object] | None:
+    if snapshot is None:
+        return None
+    return {
+        "allergies": list(snapshot.allergies),
+        "adverse_reactions": list(snapshot.adverse_reactions),
+        "concomitant_medications": _serialize_medications(snapshot.concomitant_medications),
+        "has_ongoing_precaution": snapshot.has_ongoing_precaution,
+        "captured_at": snapshot.captured_at.value.isoformat(),
+    }
+
+
 def _event(row: RowMapping) -> CareEvent:
+    snapshot = row["clinical_profile_snapshot"]
     return CareEvent(
         id=CareEventId(row.id),
         tenant_id=TenantId(row.tenant_id),
@@ -160,6 +176,17 @@ def _event(row: RowMapping) -> CareEvent:
         else None,
         is_scheduled_only=bool(row.is_scheduled_only),
         dispensed_medications=_medication_entries(row["dispensed_medications"]),
+        clinical_profile_snapshot=(
+            ClinicalProfileSnapshot(
+                allergies=tuple(snapshot["allergies"]),
+                adverse_reactions=tuple(snapshot["adverse_reactions"]),
+                concomitant_medications=_medication_entries(snapshot["concomitant_medications"]),
+                has_ongoing_precaution=snapshot["has_ongoing_precaution"],
+                captured_at=AwareDatetime(datetime.fromisoformat(snapshot["captured_at"])),
+            )
+            if snapshot is not None
+            else None
+        ),
     )
 
 
@@ -589,6 +616,9 @@ class SqlAlchemyMedicationHistoryRepository:
                 else None,
                 is_scheduled_only=event.is_scheduled_only,
                 dispensed_medications=_serialize_medications(event.dispensed_medications),
+                clinical_profile_snapshot=_serialize_profile_snapshot(
+                    event.clinical_profile_snapshot
+                ),
                 reference_at_utc=_canonical_utc(event.reference_at.value),
                 created_at_utc=_canonical_utc(event.created_at.value),
             )
@@ -623,6 +653,9 @@ class SqlAlchemyMedicationHistoryRepository:
                 ),
                 confirmed_by=event.confirmed_by.value if event.confirmed_by else None,
                 confirmed_at=event.confirmed_at.value.isoformat() if event.confirmed_at else None,
+                clinical_profile_snapshot=_serialize_profile_snapshot(
+                    event.clinical_profile_snapshot
+                ),
             )
         )
         if result.rowcount != 1:

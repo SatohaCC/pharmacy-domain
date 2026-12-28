@@ -16,6 +16,7 @@ import {
   eventTypeSchema,
   eventVersionSchema,
   type FollowUpHandover,
+  type HistoryOrder,
   handoverSchema,
   type MedicationRevision,
   type NsipsState,
@@ -25,12 +26,29 @@ import {
   type PatientSex,
   patientHistorySchema,
   patientSearchResultSchema,
+  personalSettingsSchema,
   revisionSchema,
   type TextSearchResult,
   textSearchResultSchema,
 } from "./schemas";
 
 const BASE = "/api/tenant/medication-history";
+
+export function fetchPersonalSettings(signal: AbortSignal) {
+  return authApiRequest(`${BASE}/settings/personal`, {
+    method: "get",
+    signal,
+    parse: (data: unknown) => parseZodResponse(personalSettingsSchema, data),
+  });
+}
+
+export function updatePersonalSettings(historyOrder: HistoryOrder) {
+  return authApiRequest(`${BASE}/settings/personal`, {
+    method: "put",
+    body: { history_order: historyOrder },
+    parse: (data: unknown) => parseZodResponse(personalSettingsSchema, data),
+  });
+}
 
 export function importReception(
   storeId: string,

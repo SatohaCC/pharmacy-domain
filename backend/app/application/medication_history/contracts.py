@@ -97,6 +97,15 @@ class PatientIdentityView:
 
 
 @dataclass(frozen=True, slots=True)
+class ClinicalProfileSnapshotView:
+    allergies: tuple[str, ...] = field(repr=False)
+    adverse_reactions: tuple[str, ...] = field(repr=False)
+    concomitant_medications: tuple[MedicationEntryView, ...] = field(repr=False)
+    has_ongoing_precaution: bool
+    captured_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class EventView:
     id: str
     store_id: str
@@ -118,6 +127,9 @@ class EventView:
     progress_status: DailyProgressLiteral = "unstarted"
     is_future_scheduled: bool = False
     dispensed_medications: tuple[MedicationEntryView, ...] = ()
+    clinical_profile_snapshot: ClinicalProfileSnapshotView | None = field(default=None, repr=False)
+    effective_entries: dict[str, str] | None = field(default=None, repr=False)
+    has_confirmed_revisions: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +139,8 @@ class PatientHistoryView:
     events: tuple[EventView, ...] = field(repr=False)
     patient: PatientIdentityView | None = field(default=None, repr=False)
     concomitant_medications: tuple[MedicationEntryView, ...] = field(default=(), repr=False)
+    history_order: PersonalOrder = "newest_first"
+    has_ongoing_precaution: bool = False
 
 
 @dataclass(frozen=True, slots=True)

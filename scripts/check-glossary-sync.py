@@ -129,6 +129,7 @@ CLASSIFICATIONS = {
     ("medication_history/model.py", "ResolvedCareSettings"): "VO",
     ("medication_history/model.py", "CustomEventType"): "Entity",
     ("medication_history/model.py", "ClinicalProfile"): "VO",
+    ("medication_history/model.py", "ClinicalProfileSnapshot"): "VO",
     ("medication_history/model.py", "MedicationDraft"): "VO",
     ("medication_history/model.py", "CareEvent"): "Entity",
     ("medication_history/revisions.py", "RevisionKind"): "VO",

@@ -8,12 +8,25 @@ import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
 import { tokens } from "../../shared/styles/tokens.stylex";
-import type { CareEvent, CareEventLink, MedicationRevision, PatientIdentity } from "./schemas";
+import { ClinicalProfileDifference, CurrentClinicalProfile } from "./ClinicalProfileComparison";
+import { HistoryComparison, useHistoryComparison } from "./HistoryComparison";
+import type {
+  CareEvent,
+  CareEventLink,
+  HistoryOrder,
+  MedicationRevision,
+  PatientHistory,
+  PatientIdentity,
+} from "./schemas";
 import { formatPatientSex } from "./TodaysPatientsPanel";
 
 export interface MedicationHistoryWorkspaceProps {
   selectionContextKey: string;
   patient?: PatientIdentity | null;
+  history?: PatientHistory | null;
+  canChangePersonalOrder?: boolean;
+  personalOrderDenied?: boolean;
+  onChangePersonalOrder?: (order: HistoryOrder) => void;
   isFutureScheduled?: boolean;
   canWrite: boolean;
   canConfirm: boolean;
@@ -63,7 +76,20 @@ const styles = stylex.create({
     borderRadius: 8,
   },
   struck: { textDecoration: "line-through" },
+  order: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 12,
+    border: 0,
+    padding: 0,
+  },
 });
+
+const orderOptions = [
+  { value: "newest_first", label: "新しい順" },
+  { value: "oldest_first", label: "古い順" },
+] as const;
 
 function parsePositiveReceiptVersion(raw: string): number | null {
   const trimmed = raw.trim();
@@ -158,9 +184,7 @@ function SelectedEventEditor({
         {isFutureScheduled ? (
           <Alert tone="info">未来予定のイベントです。未来日時の実績・確定登録はできません。</Alert>
         ) : null}
-        {selected.draft_on_behalf_of_user_id ? (
-          <p>代行入力あり: {selected.draft_on_behalf_of_user_id}</p>
-        ) : null}
+        {selected.draft_on_behalf_of_user_id ? <p>代行入力あり</p> : null}
         {canWrite ? (
           <>
             <Textarea
@@ -374,6 +398,10 @@ function SelectedEventEditor({
 export function MedicationHistoryWorkspace({
   selectionContextKey,
   patient = null,
+  history = null,
+  canChangePersonalOrder = false,
+  personalOrderDenied = false,
+  onChangePersonalOrder,
   isFutureScheduled = false,
   canWrite,
   canConfirm,
@@ -397,6 +425,8 @@ export function MedicationHistoryWorkspace({
   onHandover,
 }: MedicationHistoryWorkspaceProps) {
   const selected = events.find((event) => event.id === selectedEventId) ?? null;
+  const comparison = useHistoryComparison(events);
+  const historyOrder = history?.history_order ?? "newest_first";
 
   return (
     <div>
@@ -414,8 +444,27 @@ export function MedicationHistoryWorkspace({
           </div>
         </section>
       ) : null}
+      {history ? <CurrentClinicalProfile profile={history} /> : null}
       <section {...stylex.props(styles.section)} aria-label="薬歴イベントの一覧">
         <h2>薬歴イベントの一覧</h2>
+        {history ? (
+          <>
+            <fieldset aria-label="履歴の表示順" {...stylex.props(styles.order)}>
+              {orderOptions.map(({ value, label }) => (
+                <Button
+                  key={value}
+                  type="button"
+                  aria-pressed={historyOrder === value}
+                  disabled={!canChangePersonalOrder || isWorking || historyOrder === value}
+                  onClick={() => onChangePersonalOrder?.(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </fieldset>
+            {personalOrderDenied ? <p>表示順を変更する権限がありません。</p> : null}
+          </>
+        ) : null}
         {isLoading ? <p>薬歴を読み込み中です。</p> : null}
         <ul {...stylex.props(styles.list)}>
           {events.map((event) => (
@@ -431,11 +480,29 @@ export function MedicationHistoryWorkspace({
                 {event.confirmed_at ? "・確定済み" : "・下書き中"}
                 {event.reopen_pending ? "・差分確認待ち" : ""}
               </Button>
+              <Button
+                type="button"
+                variant="text"
+                disabled={comparison.atLimit && !comparison.ids.includes(event.id)}
+                onClick={() => comparison.toggle(event.id)}
+              >
+                {comparison.ids.includes(event.id) ? "比較から外す" : "比較に追加"}
+              </Button>
             </li>
           ))}
         </ul>
+        {comparison.atLimit ? (
+          <p role="status">並列比較は最大3件までです（スマートフォン幅では最大2件まで）。</p>
+        ) : null}
+        {comparison.adjusted ? (
+          <p role="status">画面幅に合わせ、直近に選択した2件を表示しています。</p>
+        ) : null}
         {events.length === 0 && !isLoading ? <p>表示できる薬歴がありません。</p> : null}
       </section>
+      <HistoryComparison records={comparison.records} />
+      {selected && history ? (
+        <ClinicalProfileDifference event={selected} current={history} />
+      ) : null}
 
       {selected ? (
         <SelectedEventEditor
