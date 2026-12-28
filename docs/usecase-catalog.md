@@ -323,6 +323,7 @@
 - [manage-medication-notebook](pharmacy/05-pharmaceutical-care/use-cases/manage-medication-notebook.md)
 - [manage-paper-history-retention](pharmacy/05-pharmaceutical-care/use-cases/manage-paper-history-retention.md)
 - [match-unregistered-nsips-patient](pharmacy/05-pharmaceutical-care/use-cases/match-unregistered-nsips-patient.md)
+- [plan-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/plan-medication-follow-up.md)
 - [prepare-medication-history-on-behalf](pharmacy/05-pharmaceutical-care/use-cases/prepare-medication-history-on-behalf.md)
 - [record-counseling-and-delivery](pharmacy/05-pharmaceutical-care/use-cases/record-counseling-and-delivery.md)
 - [record-fee-justifications](pharmacy/05-pharmaceutical-care/use-cases/record-fee-justifications.md)
