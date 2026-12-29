@@ -60,7 +60,7 @@ sources:
 | --- | --- | --- | --- | --- | --- |
 | 法人（個人開設者を含む） | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割。「企業」は画面上の別名 |
 | 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
-| データ承継 | `DataSuccession` | Entity | `corporate/succession.py` | 承継元から承継先へのデータ承継。承認フロー・冪等実行・店舗コピー対応を保持する。 | 重複コピー禁止。消滅法人レコードは削除しない |
+| データ承継 | `DataSuccession` | Entity | `corporate/entities.py` | 承継元から承継先へのデータ承継。承認フロー・冪等実行・店舗コピー対応を保持する。 | 重複コピー禁止。消滅法人レコードは削除しない |
 | 法人履歴 | `CorporationHistory` | VO | `corporate/history.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
 | 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
 | 法人間関係ID | `CorporateRelationId` | Identifier | `corporate/identifiers.py` | 法人間関係を一意に識別する ID。 | — |
@@ -80,30 +80,30 @@ sources:
 | 法人スナップショット | `CorporationSnapshot` | VO | `corporate/value_objects.py` | 指定日・指定記録時点または現在時点における法人の投影スナップショット。 | — |
 | 法人間関係種別 | `CorporateRelationType` | VO | `corporate/value_objects.py` | 法人間関係の種別。親子関係の方向は親から子。 | — |
 | 法人間関係改訂 | `CorporateRelationRevision` | VO | `corporate/value_objects.py` | 関係の適用期間を、システム記録日時ごとに保持する。 | — |
-| 承継実行の冪等キー | `SuccessionIdempotencyKey` | Primitive | `corporate/succession.py` | 承継実行を冪等にするキー。同じキー再試行は同一結果を返す。 | — |
-| 承継種別 | `SuccessionKind` | VO | `corporate/succession.py` | 事業譲渡・吸収合併・法人成りの発生要因。 | — |
-| 店舗ID継続判断 | `StoreIdContinuity` | VO | `corporate/succession.py` | 承継時に店舗IDを継続するか新規発行するかの判断。 | — |
-| 承継状態 | `SuccessionStatus` | VO | `corporate/succession.py` | 下書き・承認済み・実行済みの処理状態。 | — |
-| 承継記録種別 | `SuccessionRecordType` | VO | `corporate/succession.py` | 承継範囲の記録種別。譲渡前の調剤・請求実績を保護する対象を含む。 | — |
-| 同意・共同利用方針 | `ConsentPolicy` | VO | `corporate/succession.py` | 患者情報の承継を正当化する同意・共同利用方針。 | — |
-| 承継範囲 | `SuccessionScope` | VO | `corporate/succession.py` | 承認対象の店舗・記録種別と同意・共同利用方針の範囲。 | 空の範囲は承認できない |
-| 法定保存出力 | `RetentionExportJob` | Entity | `corporate/retention_export.py` | 解約・廃業に伴う法定保存データの出力手続。承認から復元確認まで単調に遷移する。 | 消滅法人レコードは削除しない |
-| 法定保存出力ID | `RetentionExportId` | Identifier | `corporate/retention_export.py` | 法定保存出力を一意に識別する ID。 | — |
-| 法定保存出力の冪等キー | `RetentionExportIdempotencyKey` | Primitive | `corporate/retention_export.py` | 法定保存出力の実行を冪等にするキー。 | — |
-| 保管担当者名 | `CustodianName` | Primitive | `corporate/retention_export.py` | 出力データの保管担当者名を表す Domain Primitive。 | — |
-| 法定保存出力状態 | `RetentionExportStatus` | VO | `corporate/retention_export.py` | 法定保存出力の処理状態。承認から復元確認まで順に進む。 | — |
-| 法定保存対象記録種別 | `RetentionRecordType` | VO | `corporate/retention_export.py` | 法定保存の対象記録種別。新しい保存対象はこの列挙へ追加する。 | — |
-| 法定保存の承認対象範囲 | `RetentionScope` | VO | `corporate/retention_export.py` | 承認対象となる法人・店舗・記録種別と保管期限・保管担当者の範囲。 | 空の範囲は承認できない |
-| 法定保存マニフェスト | `RetentionExportManifest` | VO | `corporate/retention_export.py` | 記録種別ごとに出力手段を対応付ける拡張可能なマニフェスト。 | 未実装領域は出力手段の登録が必要 |
-| 算定用マスタ配信版 | `ReimbursementMasterRollout` | Entity | `corporate/reimbursement_master.py` | 種別・対象地域・適用日・バージョン識別子で固定する算定用マスタの配信単位。 | 02-reference のマスタ本体とは切り離し配信・適用追跡だけを扱う |
-| 店舗別適用記録 | `StoreMasterApplication` | Entity | `corporate/reimbursement_master.py` | 配信版と店舗の組ごとの適用予定・適用済み・配信失敗と失敗理由。配信失敗だけを再配信できる。 | 適用済みは失敗理由を持たない |
-| 算定用マスタ配信版ID | `ReimbursementMasterRolloutId` | Identifier | `corporate/reimbursement_master.py` | 算定用マスタ配信版を一意に識別する ID。 | — |
-| 店舗別適用記録ID | `StoreMasterApplicationId` | Identifier | `corporate/reimbursement_master.py` | 店舗別適用記録を一意に識別する ID。 | — |
-| 算定用マスタ種別 | `ReimbursementMasterKind` | VO | `corporate/reimbursement_master.py` | 薬価・調剤報酬・地方公費・その他を区別する。 | — |
-| 店舗別適用状態 | `StoreMasterApplicationStatus` | VO | `corporate/reimbursement_master.py` | 適用予定・適用済み・配信失敗を表す。 | — |
-| バージョン識別子 | `MasterVersion` | Primitive | `corporate/reimbursement_master.py` | 種別・地域ごとに一意な配信版の識別子（空白・制御文字禁止）。 | — |
-| 対象地域 | `MasterRegion` | Primitive | `corporate/reimbursement_master.py` | 算定用マスタ配信の対象地域（都道府県名・地域コード等）。 | — |
-| 配信失敗理由 | `MasterFailureReason` | Primitive | `corporate/reimbursement_master.py` | 店舗への配信・適用が失敗した理由。失敗記録には必須。 | — |
+| 承継実行の冪等キー | `SuccessionIdempotencyKey` | Primitive | `corporate/primitives.py` | 承継実行を冪等にするキー。同じキー再試行は同一結果を返す。 | — |
+| 承継種別 | `SuccessionKind` | VO | `corporate/value_objects.py` | 事業譲渡・吸収合併・法人成りの発生要因。 | — |
+| 店舗ID継続判断 | `StoreIdContinuity` | VO | `corporate/value_objects.py` | 承継時に店舗IDを継続するか新規発行するかの判断。 | — |
+| 承継状態 | `SuccessionStatus` | VO | `corporate/value_objects.py` | 下書き・承認済み・実行済みの処理状態。 | — |
+| 承継記録種別 | `SuccessionRecordType` | VO | `corporate/value_objects.py` | 承継範囲の記録種別。譲渡前の調剤・請求実績を保護する対象を含む。 | — |
+| 同意・共同利用方針 | `ConsentPolicy` | VO | `corporate/value_objects.py` | 患者情報の承継を正当化する同意・共同利用方針。 | — |
+| 承継範囲 | `SuccessionScope` | VO | `corporate/value_objects.py` | 承認対象の店舗・記録種別と同意・共同利用方針の範囲。 | 空の範囲は承認できない |
+| 法定保存出力 | `RetentionExportJob` | Entity | `corporate/entities.py` | 解約・廃業に伴う法定保存データの出力手続。承認から復元確認まで単調に遷移する。 | 消滅法人レコードは削除しない |
+| 法定保存出力ID | `RetentionExportId` | Identifier | `corporate/identifiers.py` | 法定保存出力を一意に識別する ID。 | — |
+| 法定保存出力の冪等キー | `RetentionExportIdempotencyKey` | Primitive | `corporate/primitives.py` | 法定保存出力の実行を冪等にするキー。 | — |
+| 保管担当者名 | `CustodianName` | Primitive | `corporate/primitives.py` | 出力データの保管担当者名を表す Domain Primitive。 | — |
+| 法定保存出力状態 | `RetentionExportStatus` | VO | `corporate/value_objects.py` | 法定保存出力の処理状態。承認から復元確認まで順に進む。 | — |
+| 法定保存対象記録種別 | `RetentionRecordType` | VO | `corporate/value_objects.py` | 法定保存の対象記録種別。新しい保存対象はこの列挙へ追加する。 | — |
+| 法定保存の承認対象範囲 | `RetentionScope` | VO | `corporate/value_objects.py` | 承認対象となる法人・店舗・記録種別と保管期限・保管担当者の範囲。 | 空の範囲は承認できない |
+| 法定保存マニフェスト | `RetentionExportManifest` | VO | `corporate/value_objects.py` | 記録種別ごとに出力手段を対応付ける拡張可能なマニフェスト。 | 未実装領域は出力手段の登録が必要 |
+| 算定用マスタ配信版 | `ReimbursementMasterRollout` | Entity | `corporate/entities.py` | 種別・対象地域・適用日・バージョン識別子で固定する算定用マスタの配信単位。 | 02-reference のマスタ本体とは切り離し配信・適用追跡だけを扱う |
+| 店舗別適用記録 | `StoreMasterApplication` | Entity | `corporate/entities.py` | 配信版と店舗の組ごとの適用予定・適用済み・配信失敗と失敗理由。配信失敗だけを再配信できる。 | 適用済みは失敗理由を持たない |
+| 算定用マスタ配信版ID | `ReimbursementMasterRolloutId` | Identifier | `corporate/identifiers.py` | 算定用マスタ配信版を一意に識別する ID。 | — |
+| 店舗別適用記録ID | `StoreMasterApplicationId` | Identifier | `corporate/identifiers.py` | 店舗別適用記録を一意に識別する ID。 | — |
+| 算定用マスタ種別 | `ReimbursementMasterKind` | VO | `corporate/value_objects.py` | 薬価・調剤報酬・地方公費・その他を区別する。 | — |
+| 店舗別適用状態 | `StoreMasterApplicationStatus` | VO | `corporate/value_objects.py` | 適用予定・適用済み・配信失敗を表す。 | — |
+| バージョン識別子 | `MasterVersion` | Primitive | `corporate/primitives.py` | 種別・地域ごとに一意な配信版の識別子（空白・制御文字禁止）。 | — |
+| 対象地域 | `MasterRegion` | Primitive | `corporate/primitives.py` | 算定用マスタ配信の対象地域（都道府県名・地域コード等）。 | — |
+| 配信失敗理由 | `MasterFailureReason` | Primitive | `corporate/primitives.py` | 店舗への配信・適用が失敗した理由。失敗記録には必須。 | — |
 
 ## 店舗
 

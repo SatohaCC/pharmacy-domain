@@ -11,16 +11,22 @@ from app.application.corporate.reimbursement_master_ports import (
     AuditedStoreApplication,
 )
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.reimbursement_master import (
+from app.domain.corporate.entities import (
+    ReimbursementMasterRollout,
+    StoreMasterApplication,
+)
+from app.domain.corporate.identifiers import (
+    CorporationId,
+    ReimbursementMasterRolloutId,
+    StoreMasterApplicationId,
+)
+from app.domain.corporate.primitives import (
     MasterFailureReason,
     MasterRegion,
     MasterVersion,
+)
+from app.domain.corporate.value_objects import (
     ReimbursementMasterKind,
-    ReimbursementMasterRollout,
-    ReimbursementMasterRolloutId,
-    StoreMasterApplication,
-    StoreMasterApplicationId,
     StoreMasterApplicationStatus,
 )
 from app.domain.foundation.exceptions import DomainConflictError

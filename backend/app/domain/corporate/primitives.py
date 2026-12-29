@@ -168,6 +168,125 @@ class CorporationKey(NonEmptyString):
         return cls(normalized)
 
 
+# 以下は `reimbursement_master.py` からの逐語移設である。制御文字パターンは既存共用。
+_MASTER_VERSION_LENGTH = 64
+_MASTER_REGION_LENGTH = 100
+_MASTER_FAILURE_REASON_LENGTH = 500
+
+
+def _validate_bounded_text(value: str, *, max_length: int, field_name: str, label: str) -> None:
+    if _CONTROL_CHAR_PATTERN.search(value):
+        raise DomainValidationError(
+            f"{label}に制御文字は使用できません。",
+            details={"field": field_name},
+        )
+    if len(value) > max_length:
+        raise DomainValidationError(
+            f"{label}は {max_length} 文字以内で指定してください。",
+            details={"field": field_name, "max_length": max_length},
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MasterVersion(NonEmptyString):
+    """算定用マスタ配信版のバージョン識別子（種別・地域ごとに一意）を表す Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MASTER_VERSION_LENGTH,
+            field_name="version",
+            label="バージョン識別子",
+        )
+        if any(ch.isspace() for ch in self.value):
+            raise DomainValidationError(
+                "バージョン識別子に空白は使用できません。",
+                details={"field": "version"},
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class MasterRegion(NonEmptyString):
+    """算定用マスタ配信の対象地域（都道府県名・地域コード等）を表す Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MASTER_REGION_LENGTH,
+            field_name="region",
+            label="対象地域",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MasterFailureReason(NonEmptyString):
+    """店舗への配信・適用が失敗した理由を表す Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        _validate_bounded_text(
+            self.value,
+            max_length=_MASTER_FAILURE_REASON_LENGTH,
+            field_name="failure_reason",
+            label="失敗理由",
+        )
+
+
+# 以下は `retention_export.py` からの逐語移設である。
+_MAX_CUSTODIAN_NAME_LENGTH = 200
+_MAX_RETENTION_IDEMPOTENCY_KEY_LENGTH = 128
+
+
+@dataclass(frozen=True, slots=True)
+class CustodianName(NonEmptyString):
+    """出力データの保管担当者名を表す Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if _CONTROL_CHAR_PATTERN.search(self.value):
+            raise DomainValidationError(
+                "保管担当者名に制御文字は使用できません。",
+                details={"field": "custodian_name"},
+            )
+        if len(self.value) > _MAX_CUSTODIAN_NAME_LENGTH:
+            raise DomainValidationError(
+                f"保管担当者名は {_MAX_CUSTODIAN_NAME_LENGTH} 文字以内で指定してください。",
+                details={"field": "custodian_name"},
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionExportIdempotencyKey(NonEmptyString):
+    """法定保存出力の実行を冪等にするキーを表す Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if len(self.value) > _MAX_RETENTION_IDEMPOTENCY_KEY_LENGTH:
+            raise DomainValidationError(
+                f"冪等キーは {_MAX_RETENTION_IDEMPOTENCY_KEY_LENGTH} 文字以内で指定してください。",
+                details={"field": "idempotency_key"},
+            )
+
+
+# 以下は `succession.py` からの逐語移設である。
+_MAX_SUCCESSION_IDEMPOTENCY_KEY_LENGTH = 128
+
+
+@dataclass(frozen=True, slots=True)
+class SuccessionIdempotencyKey(NonEmptyString):
+    """データ承継の実行を冪等にするキーを表す Domain Primitive。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if len(self.value) > _MAX_SUCCESSION_IDEMPOTENCY_KEY_LENGTH:
+            raise DomainValidationError(
+                f"冪等キーは {_MAX_SUCCESSION_IDEMPOTENCY_KEY_LENGTH} 文字以内で指定してください。",
+                details={"field": "idempotency_key"},
+            )
+
+
 def derive_corporation_key(seed: str) -> CorporationKey:
     """シード文字列から決定論的に英数字 6 文字の法人 Key を生成する。"""
     digest = hashlib.sha256(seed.encode("utf-8")).digest()

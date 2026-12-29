@@ -10,12 +10,12 @@ from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
 from app.application.foundation.ports import Clock
 from app.domain.auth.identifiers import UserId
+from app.domain.corporate.entities import DataSuccession
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId, DataSuccessionId
-from app.domain.corporate.succession import (
+from app.domain.corporate.primitives import SuccessionIdempotencyKey
+from app.domain.corporate.value_objects import (
     ConsentPolicy,
-    DataSuccession,
     StoreIdContinuity,
-    SuccessionIdempotencyKey,
     SuccessionKind,
     SuccessionRecordType,
     SuccessionScope,

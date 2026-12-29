@@ -3,15 +3,22 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 
-from app.domain.corporate.entities import CorporateRelation
+from app.domain.corporate.entities import CorporateRelation, ReimbursementMasterRollout
 from app.domain.corporate.exceptions import (
     CorporateRelationCycleError,
     DuplicateCorporateRelationError,
+    InvalidRetentionExportTransitionError,
     MultipleCorporateParentsError,
+    RetroactiveModificationError,
 )
 from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.value_objects import CorporateRelationType
+from app.domain.corporate.value_objects import (
+    CorporateRelationType,
+    RetentionExportStatus,
+)
+from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.value_objects import EffectiveDateRange
 
 
@@ -97,6 +104,67 @@ def validate_corporate_relation(
 
     if rule.forbid_cycles and _reaches_source(target, source, period, directed_edges):
         raise CorporateRelationCycleError()
+
+
+# 以下は `reimbursement_master.py` からの逐語移設である。
+def validate_rollout_not_duplicated(
+    candidate: ReimbursementMasterRollout,
+    existing: Iterable[ReimbursementMasterRollout],
+) -> None:
+    """種別・対象地域・バージョンが同じ配信版が既に存在する場合は拒否する。"""
+    if any(candidate.has_same_version_key_as(item) for item in existing):
+        raise DomainConflictError(
+            "同じ種別・対象地域・バージョン識別子の算定用マスタ配信版が既に存在します。",
+            code="DUPLICATE_REIMBURSEMENT_MASTER_ROLLOUT",
+            details={
+                "kind": candidate.kind.value,
+                "region": candidate.region.value,
+                "version": candidate.version.value,
+            },
+        )
+
+
+# 以下は `retention_export.py` からの逐語移設である。
+def ensure_retention_not_destroyed(
+    status: RetentionExportStatus,
+    retention_until: date,
+    today: date,
+) -> None:
+    """保管期限内の出力済みデータの破壊を拒否する。"""
+    if (
+        status
+        in (
+            RetentionExportStatus.EXPORTED,
+            RetentionExportStatus.HANDED_OVER,
+            RetentionExportStatus.RECEIVED,
+            RetentionExportStatus.RESTORED,
+        )
+        and today <= retention_until
+    ):
+        raise InvalidRetentionExportTransitionError(
+            "保管期限内の法定保存データは破棄できません。",
+            details={"retention_until": retention_until.isoformat()},
+        )
+
+
+# 以下は `succession.py` からの逐語移設である。
+def guard_no_retroactive_modification(
+    record_date: date,
+    migration_date: date,
+    confirmed: bool,
+) -> None:
+    """譲渡前の確定済み実績の遡及修正を拒否する。
+
+    移行日当日（``record_date == migration_date``）の記録は譲渡後の記録として扱うため、
+    確定済みであっても変更を許可する。未確定の記録は確定内容ではないため許可する。
+    """
+    if confirmed and record_date < migration_date:
+        raise RetroactiveModificationError(
+            details={
+                "record_date": record_date.isoformat(),
+                "migration_date": migration_date.isoformat(),
+            }
+        )
 
 
 def _reaches_source(

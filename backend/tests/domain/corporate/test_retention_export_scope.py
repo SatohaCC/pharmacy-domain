@@ -5,10 +5,9 @@ from typing import cast
 
 import pytest
 
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.retention_export import (
-    CustodianName,
-    RetentionExportId,
+from app.domain.corporate.identifiers import CorporationId, RetentionExportId
+from app.domain.corporate.primitives import CustodianName
+from app.domain.corporate.value_objects import (
     RetentionExportStatus,
     RetentionRecordType,
     RetentionScope,

@@ -26,12 +26,13 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.auth.identifiers import UserId
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.retention_export import (
+from app.domain.corporate.entities import RetentionExportJob
+from app.domain.corporate.identifiers import CorporationId, RetentionExportId
+from app.domain.corporate.primitives import (
     CustodianName,
-    RetentionExportId,
     RetentionExportIdempotencyKey,
-    RetentionExportJob,
+)
+from app.domain.corporate.value_objects import (
     RetentionExportStatus,
     RetentionRecordType,
     RetentionScope,
