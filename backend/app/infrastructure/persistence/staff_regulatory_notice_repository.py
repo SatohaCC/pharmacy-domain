@@ -28,11 +28,10 @@ from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import AuditLog
 from app.domain.tenant_access.identifiers import AuditLogId
 from app.domain.tenant_access.value_objects import AuditOperationType, AuditOutcome
-from app.infrastructure.persistence.auth_role_assignment_repository import (
-    SqlAlchemyRoleAssignmentRepository,
-)
-from app.infrastructure.persistence.auth_user_repository import (
-    SqlAlchemyAuthUserRepository,
+from app.infrastructure.persistence.auth_unit_of_work import (
+    SqlAlchemyStaffAuthUserRepository,
+    SqlAlchemyStaffRoleAssignmentRepository,
+    SqlAlchemyStaffTenantAccessRepository,
 )
 from app.infrastructure.persistence.database import (
     STORE_WRITE_LOCK_KEY,
@@ -244,25 +243,25 @@ class SqlAlchemyPharmacistNoticeUnitOfWork:
         return SqlAlchemyStaffRepository(self._connection)
 
     @property
-    def users(self) -> SqlAlchemyAuthUserRepository:
+    def users(self) -> SqlAlchemyStaffAuthUserRepository:
         """同一トランザクション内の利用者リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyAuthUserRepository(self._connection)
+        return SqlAlchemyStaffAuthUserRepository(self._connection)
 
     @property
-    def role_assignments(self) -> SqlAlchemyRoleAssignmentRepository:
+    def role_assignments(self) -> SqlAlchemyStaffRoleAssignmentRepository:
         """同一トランザクション内の権限割当リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyRoleAssignmentRepository(self._connection)
+        return SqlAlchemyStaffRoleAssignmentRepository(self._connection)
 
     @property
-    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
+    def tenant_access(self) -> SqlAlchemyStaffTenantAccessRepository:
         """同一トランザクション内のテナントアクセスリポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyTenantAccessRepository(self._connection)
+        return SqlAlchemyStaffTenantAccessRepository(self._connection)
 
     def __enter__(self) -> SqlAlchemyPharmacistNoticeUnitOfWork:
         connection = self._engine.connect()

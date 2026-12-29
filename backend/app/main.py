@@ -143,7 +143,10 @@ from app.infrastructure.persistence.terminal_certificate_query import (
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWorkFactory
 from app.infrastructure.resources import ResourceRegistry
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
-from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.infrastructure.security.password_hasher import (
+    AccountCredentialInputAdapter,
+    ScryptPasswordHasher,
+)
 from app.infrastructure.telemetry import (
     TelemetryHandle,
     build_tracer_provider,
@@ -469,7 +472,10 @@ def create_app(
             auth_read_gateway = SqlAlchemyAuthUserReadGateway(engine)
             password_hasher = ScryptPasswordHasher()
             application.state.staff_service = StaffService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator, password_hasher
+                lambda: SqlAlchemyStaffUnitOfWork(engine),
+                clock,
+                id_generator,
+                AccountCredentialInputAdapter(password_hasher),
             )
             application.state.staff_relations_service = StaffRelationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator

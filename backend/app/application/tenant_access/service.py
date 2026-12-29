@@ -1,9 +1,10 @@
 """法人職種・既定権限・管理者区分・直接操作権限・監査記録のアプリケーションサービス。"""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Literal, Protocol, TypeVar, cast
+from types import TracebackType
+from typing import Any, Literal, Protocol, Self, TypeVar, cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -13,7 +14,7 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
+from app.application.foundation.audit import AuditMetadata, AuditedAggregate
 from app.application.tenant_access.contracts import (
     AccessibleStoreAccessModeLiteral,
     AccessibleStoreView,
@@ -62,6 +63,7 @@ from app.application.tenant_access.contracts import (
     UpdateJobTitleInput,
 )
 from app.application.tenant_access.ports import (
+    TenantAccessRepository,
     TenantStoreRecord,
     UnconfirmedProxyDraftRecord,
 )
@@ -75,7 +77,8 @@ from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.entities import Staff
+from app.domain.staff.entities import Staff, StaffQualification, StaffRelation
+from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
@@ -116,6 +119,102 @@ from app.domain.tenant_access.value_objects import (
     TenantOperation,
     evaluate_store_access_mode,
 )
+
+# tenant_access 自コンテキストの Unit of Work 最小契約（#908）。
+# 従前は staff.ports の StaffUnitOfWork を借用していたが、staff 側の最小契約化に
+# 伴い本コンテキストが必要とする範囲だけをここで宣言する。Infrastructure の
+# 同一 UoW 実装が staff 側・tenant_access 側の両契約を構造的に満たす。
+
+
+class _TenantAccessUserRepository(Protocol):
+    """主体・対象ユーザーの取得に必要な最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> User | None: ...
+
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]: ...
+
+
+class _TenantAccessRoleAssignmentRepository(Protocol):
+    """ロール付与の読み書きに必要な最小契約。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[RoleAssignment]: ...
+
+    def list_active_for_users(
+        self, user_ids: Sequence[UserId], now: AwareDatetime
+    ) -> Sequence[RoleAssignment]: ...
+
+    def list_active_user_ids_for_role(
+        self, role: RoleName, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]: ...
+
+    def add(self, assignment: RoleAssignment) -> None: ...
+
+    def save(self, assignment: RoleAssignment) -> None: ...
+
+
+class _TenantAccessStaffRepository(Protocol):
+    """スタッフ参照に必要な最小契約。"""
+
+    def corporation_status(self, corporation_id: CorporationId) -> str | None: ...
+
+    def get_by_user(self, corporation_id: CorporationId, user_id: UserId) -> Staff | None: ...
+
+    def list_for(self, corporation_id: CorporationId) -> tuple[Staff, ...]: ...
+
+
+class _TenantAccessQualificationsRepository(Protocol):
+    """保険薬剤師資格の確認に必要な最小契約。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[AuditedAggregate[StaffQualification], ...]: ...
+
+
+class _TenantAccessRelationsRepository(Protocol):
+    """配属区分の参照に必要な最小契約。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> tuple[tuple[StaffRelation, AuditMetadata], ...]: ...
+
+
+class StaffUnitOfWork(Protocol):
+    """法人アクセス管理と認証・スタッフ参照を同一トランザクションで扱う境界。"""
+
+    @property
+    def users(self) -> _TenantAccessUserRepository: ...
+
+    @property
+    def role_assignments(self) -> _TenantAccessRoleAssignmentRepository: ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository: ...
+
+    @property
+    def staff(self) -> _TenantAccessStaffRepository: ...
+
+    @property
+    def qualifications(self) -> _TenantAccessQualificationsRepository: ...
+
+    @property
+    def relations(self) -> _TenantAccessRelationsRepository: ...
+
+    def commit(self) -> None: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
+
+
+type StaffUnitOfWorkFactory = Callable[[], StaffUnitOfWork]
+
 
 _STORE_TEMPLATE_OPERATIONS: tuple[TenantOperation, ...] = (
     TenantOperation.MEDICATION_HISTORY_READ,

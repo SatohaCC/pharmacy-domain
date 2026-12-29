@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import secrets
 
-from app.domain.auth.primitives import PasswordHash, PlainPassword
+from app.domain.auth.primitives import PasswordHash, PlainPassword, UserEmail, UserLoginId
 
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
@@ -66,3 +66,26 @@ class ScryptPasswordHasher:
     def dummy_verify(self) -> None:
         """ユーザー不在時のタイミング差を抑えるためダミー照合を実行する。"""
         self.verify("DummyMismatchPassword123!", self._dummy_hash)
+
+
+class AccountCredentialInputAdapter:
+    """アカウント入力値の正規化・検証とハッシュ化を文字列境界で提供する。
+
+    検証規則は auth コンテキストの Primitive が所有し、本 Adapter が委譲する。
+    staff コンテキストは Primitive を直接 import せずこの境界を使う。
+    """
+
+    def __init__(self, hasher: ScryptPasswordHasher) -> None:
+        self._hasher = hasher
+
+    def normalize_login_id(self, raw: str) -> str:
+        """ログイン用ユーザーIDを検証し小文字正規化した値を返す。"""
+        return UserLoginId.parse(raw).value
+
+    def normalize_email(self, raw: str) -> str:
+        """メールアドレスを検証し小文字正規化した値を返す。"""
+        return UserEmail.parse(raw).value
+
+    def hash_password(self, raw: str) -> str:
+        """平文パスワードを検証してハッシュ化し、保存用文字列を返す。"""
+        return self._hasher.hash(PlainPassword.parse(raw)).value
