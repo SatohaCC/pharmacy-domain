@@ -341,7 +341,7 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """法人アクセス管理の変更を同一トランザクションで確定する。"""
 
     @property
-    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:
+    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:  # type: ignore[override]
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return _TenantAccessRoleAssignmentAdapter(self._connection)

@@ -116,7 +116,7 @@ class _FakeUnitOfWork:
 
 def _ensure(uow: _FakeUnitOfWork) -> None:
     ensure_not_last_active_corporation_admin(
-        uow,
+        uow,  # type: ignore[arg-type]
         _TENANT_ID,
         _TARGET_ID,
         _NOW,
