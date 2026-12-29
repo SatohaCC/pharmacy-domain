@@ -722,3 +722,145 @@ test("別名エイリアスの自己再代入後も元の EntityId サブクラ�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("try/except および if/else 分岐の代替束縛をマージし ID 継承を見逃さない", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-branch-merge-"));
+  try {
+    const ctxDir = path.join(root, "backend/app/domain/sample");
+    mkdirSync(ctxDir, { recursive: true });
+    writeFileSync(path.join(ctxDir, "__init__.py"), "");
+    writeFileSync(
+      path.join(ctxDir, "entities.py"),
+      [
+        "try:",
+        "    from app.domain.foundation.identifiers import EntityId",
+        "except ImportError:",
+        "    EntityId = object",
+        "",
+        "class TryBadId(EntityId):",
+        "    pass",
+        "",
+        "flag = True",
+        "if flag:",
+        "    Base = EntityId",
+        "else:",
+        "    Base = object",
+        "",
+        "class IfBadId(Base):",
+        "    pass",
+        "",
+        "try:",
+        "    NonId = object",
+        "except ImportError:",
+        "    NonId = int",
+        "",
+        "class SafeNonId(NonId):",
+        "    pass",
+        "",
+      ].join("\n"),
+    );
+
+    const violations = checkDomainLayout(root, {}, {});
+
+    assert.equal(violations.length, 2);
+    assert.ok(violations.every((v) => v.file === "backend/app/domain/sample/entities.py"));
+    assert.ok(violations.some((v) => /\bTryBadId\b/.test(v.reason)));
+    assert.ok(violations.some((v) => /\bIfBadId\b/.test(v.reason)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("ネストクラス本体から外側クラス名前空間を除外し正当な通常クラスを誤検出しない", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-nested-class-scope-"));
+  try {
+    const ctxDir = path.join(root, "backend/app/domain/sample");
+    mkdirSync(ctxDir, { recursive: true });
+    writeFileSync(path.join(ctxDir, "__init__.py"), "");
+    writeFileSync(
+      path.join(ctxDir, "entities.py"),
+      [
+        "Base = object",
+        "",
+        "class Outer:",
+        "    Base = EntityId",
+        "",
+        "    class DirectChild(Base):",
+        "        pass",
+        "",
+        "    class Inner:",
+        "        class Ordinary(Base):",
+        "            pass",
+        "",
+      ].join("\n"),
+    );
+
+    const violations = checkDomainLayout(root, {}, {});
+
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0]?.file, "backend/app/domain/sample/entities.py");
+    assert.match(violations[0]?.reason ?? "", /\bDirectChild\b/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("タプル代入および条件式エイリアス経由の公開ID継承を検出し非IDは誤検出しない", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-tuple-ifexp-"));
+  try {
+    const ctxDir = path.join(root, "backend/app/domain/sample");
+    mkdirSync(ctxDir, { recursive: true });
+    writeFileSync(path.join(ctxDir, "__init__.py"), "");
+    writeFileSync(
+      path.join(ctxDir, "entities.py"),
+      [
+        "BaseA, OtherA = EntityId, object",
+        "flag = True",
+        "BaseB = EntityId if flag else object",
+        "",
+        "class TupleBadId(BaseA):",
+        "    pass",
+        "",
+        "class TupleOrdinary(OtherA):",
+        "    pass",
+        "",
+        "class IfExpBadId(BaseB):",
+        "    pass",
+        "",
+      ].join("\n"),
+    );
+
+    const violations = checkDomainLayout(root, {}, {});
+
+    assert.equal(violations.length, 2);
+    assert.ok(violations.every((v) => v.file === "backend/app/domain/sample/entities.py"));
+    assert.ok(violations.some((v) => /\bTupleBadId\b/.test(v.reason)));
+    assert.ok(violations.some((v) => /\bIfExpBadId\b/.test(v.reason)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("免除理由の追跡 Issue 番号に英数字が続く形式は違反として検出する", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-issue-boundary-"));
+  try {
+    const ctxDir = path.join(root, "backend/app/domain/sample");
+    mkdirSync(ctxDir, { recursive: true });
+    writeFileSync(path.join(ctxDir, "__init__.py"), "");
+    writeFileSync(path.join(ctxDir, "extra.py"), "");
+    writeFileSync(path.join(ctxDir, "entities.py"), "class LegacyId(EntityId):\n    pass\n");
+
+    const violations = checkDomainLayout(
+      root,
+      { "backend/app/domain/sample/extra.py": "#123abc 移設予定" },
+      { "backend/app/domain/sample/entities.py:LegacyId": "#123abc 移設予定" },
+    );
+
+    assert.deepEqual(violations.map((v) => v.file).sort(), [
+      "backend/app/domain/sample/entities.py:LegacyId",
+      "backend/app/domain/sample/extra.py",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

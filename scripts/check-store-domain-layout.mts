@@ -60,8 +60,8 @@ export const TEMPORARY_ID_EXEMPTIONS: Readonly<Record<string, string>> = {
     "#844 で corporate/identifiers.py へ移設予定",
 };
 
-/** 免除理由に必須の追跡 Issue 番号（`#0` や番号なしは不可）。 */
-const ISSUE_REF_PATTERN = /#[1-9]\d*/;
+/** 免除理由に必須の追跡 Issue 番号（`#0`・番号なし・`#123abc` 等の英数字続きは不可）。 */
+const ISSUE_REF_PATTERN = /#[1-9]\d*(?![0-9A-Za-z_])/;
 /** 公開 ID 免除キーのクラス名部分の形式（修飾名も可）。 */
 const ID_CLASS_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
@@ -153,11 +153,85 @@ def snapshot_scopes(scopes):
     return [dict(scope) for scope, _ in scopes]
 
 
+def clone_scopes(scopes):
+    # 排他分岐を個別走査するため、フレーム配列と辞書を複製する。
+    return [(dict(scope), is_cls) for scope, is_cls in scopes]
+
+
+def flatten_union(bound):
+    # union 束縛を入れ子ごと平坦化して返す。
+    if bound[0] == "union":
+        items = []
+        for item in bound[1]:
+            items.extend(flatten_union(item))
+        return items
+    return [bound]
+
+
+def merge_bindings(bindings):
+    # 排他分岐の候補束縛を重複除去して統合する（辞書を含むため線形比較）。
+    unique = []
+    for binding in bindings:
+        for item in flatten_union(binding):
+            if item not in unique:
+                unique.append(item)
+    if len(unique) == 1:
+        return unique[0]
+    return ("union", tuple(unique))
+
+
+def merge_branch_scopes(base_scopes, branch_scopes_list):
+    # 各分岐のトップスコープを base_scopes のトップスコープへ統合する。
+    base_top = base_scopes[-1][0]
+    keys = []
+    for branch in branch_scopes_list:
+        for key in branch[-1][0]:
+            if key not in keys:
+                keys.append(key)
+    for key in keys:
+        candidates = []
+        for branch in branch_scopes_list:
+            top = branch[-1][0]
+            if key in top:
+                candidates.append(top[key])
+            elif key in base_top:
+                candidates.append(base_top[key])
+        if candidates:
+            base_top[key] = merge_bindings(candidates)
+
+
+def binding_contains_class(bound, def_id):
+    # 束縛（union を含む）が指定のクラス定義を参照し得るか判定する。
+    if bound is None:
+        return False
+    if bound[0] == "class":
+        return bound[1] == def_id
+    if bound[0] == "union":
+        return any(binding_contains_class(item, def_id) for item in bound[1])
+    return False
+
+
 def make_alias(value, scopes, ctx):
     # 代入エイリアスは代入時点のスコープ連鎖と一意 ID を保持する。
     alias_id = (ctx["rel"], ctx["next_alias_id"])
     ctx["next_alias_id"] += 1
     return ("alias", alias_id, value, snapshot_scopes(scopes))
+
+
+def expr_to_binding(value_node, scopes, ctx):
+    # 代入右辺（条件式を含む）から束縛を作る。
+    if isinstance(value_node, ast.IfExp):
+        return merge_bindings([
+            expr_to_binding(value_node.body, scopes, ctx),
+            expr_to_binding(value_node.orelse, scopes, ctx),
+        ])
+    value = expr_to_name(value_node)
+    if value is not None:
+        return make_alias(value, scopes, ctx)
+    return ("other",)
+
+
+TRY_NODES = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
 
 
 def bind_targets(target, scopes):
@@ -229,9 +303,11 @@ def visit_stmt(node, scopes, qual_stack, ctx):
         ctx["classes"].append(cls_info)
         scopes[-1][0][node.name] = ("class", def_id)
         class_scope = {}
-        scopes.append((class_scope, True))
-        visit_stmts(node.body, scopes, qual_stack + [node.name], ctx)
-        scopes.pop()
+        # Python の LEGB 規則に従い、ネストクラス本体からも外側のクラススコープを参照しない。
+        class_body_scopes = [(d, False) for d, is_cls in scopes if not is_cls] + [
+            (class_scope, True)
+        ]
+        visit_stmts(node.body, class_body_scopes, qual_stack + [node.name], ctx)
         cls_info["members"] = dict(class_scope)
         return
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -254,20 +330,50 @@ def visit_stmt(node, scopes, qual_stack, ctx):
         return
     if isinstance(node, ast.Assign):
         if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            value = expr_to_name(node.value)
-            if value is not None:
-                scopes[-1][0][node.targets[0].id] = make_alias(value, scopes, ctx)
-                return
+            scopes[-1][0][node.targets[0].id] = expr_to_binding(node.value, scopes, ctx)
+            return
+        if (
+            len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Tuple)
+            and isinstance(node.value, ast.Tuple)
+            and len(node.targets[0].elts) == len(node.value.elts)
+            and all(isinstance(elt, ast.Name) for elt in node.targets[0].elts)
+        ):
+            rhs_bindings = [expr_to_binding(val, scopes, ctx) for val in node.value.elts]
+            for tgt, bnd in zip(node.targets[0].elts, rhs_bindings):
+                scopes[-1][0][tgt.id] = bnd
+            return
         for target in node.targets:
             bind_targets(target, scopes)
         return
     if isinstance(node, ast.AnnAssign):
         if isinstance(node.target, ast.Name) and node.value is not None:
-            value = expr_to_name(node.value)
-            if value is not None:
-                scopes[-1][0][node.target.id] = make_alias(value, scopes, ctx)
-            else:
-                scopes[-1][0][node.target.id] = ("other",)
+            scopes[-1][0][node.target.id] = expr_to_binding(node.value, scopes, ctx)
+        return
+    if isinstance(node, ast.If):
+        visit_children(node.test, scopes, qual_stack, ctx)
+        body_scopes = clone_scopes(scopes)
+        visit_stmts(node.body, body_scopes, qual_stack, ctx)
+        else_scopes = clone_scopes(scopes)
+        visit_stmts(node.orelse, else_scopes, qual_stack, ctx)
+        merge_branch_scopes(scopes, [body_scopes, else_scopes])
+        return
+    if isinstance(node, TRY_NODES):
+        try_scopes = clone_scopes(scopes)
+        visit_stmts(node.body, try_scopes, qual_stack, ctx)
+        success_scopes = clone_scopes(try_scopes)
+        visit_stmts(node.orelse, success_scopes, qual_stack, ctx)
+        handler_scopes_list = []
+        for handler in node.handlers:
+            handler_scopes = clone_scopes(scopes)
+            # try 途中の例外を想定し、try 前と try 後の両方の束縛を候補に含めて開始する。
+            merge_branch_scopes(handler_scopes, [clone_scopes(scopes), clone_scopes(try_scopes)])
+            if handler.name:
+                handler_scopes[-1][0][handler.name] = ("other",)
+            visit_stmts(handler.body, handler_scopes, qual_stack, ctx)
+            handler_scopes_list.append(handler_scopes)
+        merge_branch_scopes(scopes, [success_scopes, *handler_scopes_list])
+        visit_stmts(node.finalbody, scopes, qual_stack, ctx)
         return
     if isinstance(node, (ast.For, ast.AsyncFor)):
         bind_targets(node.target, scopes)
@@ -378,6 +484,15 @@ def main():
                 return "unknown"
             expr = bound[2] + (("." + rest) if rest else "")
             return resolve_expr(rel, expr, bound[3], visiting | {alias_key})
+        if kind == "union":
+            saw_unknown = False
+            for option in bound[1]:
+                result = resolve_binding(rel, option, rest, visiting)
+                if result == "id":
+                    return "id"
+                if result == "unknown":
+                    saw_unknown = True
+            return "unknown" if saw_unknown else "nonid"
         return "nonid"
 
     def resolve_symbol(module, qual, visiting):
@@ -457,7 +572,7 @@ def main():
                         id_set.add(def_id)
                         if (
                             "." not in cls["qualified"]
-                            and files[rel]["public"].get(cls["name"]) == ("class", def_id)
+                            and binding_contains_class(files[rel]["public"].get(cls["name"]), def_id)
                         ):
                             known_short.add(cls["name"])
                         changed = True
@@ -487,7 +602,7 @@ function collectDomainPyFiles(domainDir: string): DomainPyFile[] {
       a.name.localeCompare(b.name),
     );
     for (const entry of entries) {
-      if (entry.name === "__pycache__") continue;
+      if (entry.name === "__pycache__" || entry.isSymbolicLink()) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         walk(path.join(dir, entry.name), childRel);
