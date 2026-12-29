@@ -18,13 +18,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 
 from app.application.auth.contracts import AuthPrincipal
+from app.application.store.commands import StoreCommandService
+from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings
 from app.infrastructure.persistence.database import create_app_engine
+from app.infrastructure.persistence.store_unit_of_work import SqlAlchemyStoreUnitOfWorkFactory
 from app.main import create_app
-from app.presentation.dependencies import get_current_auth_principal
+from app.presentation.dependencies import get_current_auth_principal, get_store_commands
 from tests.sqlite_template import prepare_head_sqlite_db
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +38,11 @@ _CORPORATE_CONTRACT_NAME = (
     "from other contexts"
 )
 _HEADERS = {"X-Requested-With": "XMLHttpRequest"}
+
+# 合併テストで店舗 ID 順（辞書順）を決定的にする固定店舗 ID: prior < early < later。
+_STORE_PRIOR_ID = "00000000-0000-4000-8000-000000000001"
+_STORE_EARLY_ID = "00000000-0000-4000-8000-000000000002"
+_STORE_LATER_ID = "00000000-0000-4000-8000-000000000003"
 
 # Issue #861 で是正対象の 4 モジュール対（corporate → store Domain 非 ID）。
 _ISSUE_861_TARGET_PAIRS: tuple[tuple[str, str], ...] = (
@@ -432,19 +440,61 @@ def _register_corporation(client: TestClient, name: str) -> str:
     return cast(str, response.json()["id"])
 
 
+class _FixedNextStoreIdGenerator:
+    """供給された店舗 ID を次回発行として返し、残りは実物 UUID 生成へ委譲する。"""
+
+    def __init__(self) -> None:
+        self._delegate = Uuid4Generator()
+        self._pending_store_id: str | None = None
+
+    def supply_next_store_id(self, store_id: str) -> None:
+        """次の店舗登録で発行される店舗 ID を固定値で供給する。"""
+        assert self._pending_store_id is None
+        self._pending_store_id = store_id
+
+    def new_id(self) -> str:
+        """固定店舗 ID が供給されていればそれを、なければ UUID を返す。"""
+        if self._pending_store_id is not None:
+            store_id = self._pending_store_id
+            self._pending_store_id = None
+            return store_id
+        return self._delegate.new_id()
+
+
+def _override_store_commands_with_fixed_ids(
+    app: FastAPI,
+    db_path: Path,
+) -> tuple[_FixedNextStoreIdGenerator, Engine]:
+    """店舗登録へ固定 ID を供給できるよう StoreCommandService の依存を差し替える。"""
+    generator = _FixedNextStoreIdGenerator()
+    engine = create_app_engine(str(db_path))
+    service = StoreCommandService(
+        uow_factory=SqlAlchemyStoreUnitOfWorkFactory(engine),
+        clock=SystemClock(),
+        id_generator=generator,
+    )
+    app.dependency_overrides[get_store_commands] = lambda: service
+    return generator, engine
+
+
 def _register_store(
     client: TestClient,
     corporation_id: str,
     name: str,
     *,
     effective_from: str,
+    store_id: str | None = None,
+    store_id_generator: _FixedNextStoreIdGenerator | None = None,
 ) -> str:
-    """テスト用の店舗を登録して ID を返す。"""
+    """テスト用の店舗を登録して ID を返す。固定 ID 指定時は生成器へ事前に供給する。"""
     brand = client.post(
         f"/api/corporations/{corporation_id}/store-brands",
         json={"name": f"{name}屋号"},
     )
     assert brand.status_code == 201, brand.text
+    if store_id is not None:
+        assert store_id_generator is not None
+        store_id_generator.supply_next_store_id(store_id)
     store = client.post(
         "/api/stores",
         json={
@@ -456,46 +506,10 @@ def _register_store(
         },
     )
     assert store.status_code == 201, store.text
-    return cast(str, store.json()["id"])
-
-
-def _register_store_until_id_order(
-    client: TestClient,
-    corporation_id: str,
-    name: str,
-    *,
-    effective_from: str,
-    reference_store_id: str,
-    precede_reference: bool,
-    move_out_corporation_id: str,
-    move_out_effective_date: str,
-) -> str:
-    """店舗 ID 順（辞書順）の条件を満たす店舗を登録して ID を返す。
-
-    合併時の店舗切替は店舗 ID 順に処理されるため、失敗ケースで「切替可能な店舗が
-    失敗する店舗より先に処理される」ことを保証するには ID の順序を制御する必要がある。
-    店舗 ID は UUID で登録順と一致しないため、順序に合わない候補店舗は別法人へ
-    移管して合併対象から除外し、条件を満たす候補が得られるまで登録を繰り返す。
-    """
-    for attempt in range(100):
-        candidate_id = _register_store(
-            client,
-            corporation_id,
-            f"{name}-{attempt}",
-            effective_from=effective_from,
-        )
-        if (candidate_id < reference_store_id) == precede_reference:
-            return candidate_id
-        moved_out = client.patch(
-            f"/api/stores/{candidate_id}/corporation",
-            json={
-                "corporation_id": move_out_corporation_id,
-                "effective_date": move_out_effective_date,
-                "evidence": "ID順序不一致候補の除外",
-            },
-        )
-        assert moved_out.status_code == 200, moved_out.text
-    raise AssertionError(f"店舗 ID の順序条件を満たす店舗を登録できませんでした: {name}")
+    registered_id = cast(str, store.json()["id"])
+    if store_id is not None:
+        assert registered_id == store_id
+    return registered_id
 
 
 def _store_corporation_periods(client: TestClient, store_id: str) -> list[dict[str, object]]:
@@ -509,23 +523,32 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
     tmp_path: Path,
 ) -> None:
     """AC-03: 合併時の店舗切替で認可・原子ロールバック・例外コード・監査伝播が不変である。"""
-    app, client = _create_seeded_client(tmp_path, "merge_store_boundary.db")
+    db_filename = "merge_store_boundary.db"
+    app, client = _create_seeded_client(tmp_path, db_filename)
+    fixed_store_ids, store_engine = _override_store_commands_with_fixed_ids(
+        app, tmp_path / db_filename
+    )
     with client:
         parent_id = _register_corporation(client, "合併存続法人")
         child_id = _register_corporation(client, "合併消滅法人")
         other_id = _register_corporation(client, "経由法人")
-        store_early = _register_store(client, child_id, "先行店舗", effective_from="2025-06-01")
+        store_early = _register_store(
+            client,
+            child_id,
+            "先行店舗",
+            effective_from="2025-06-01",
+            store_id=_STORE_EARLY_ID,
+            store_id_generator=fixed_store_ids,
+        )
         # 合併時の店舗切替は店舗 ID 順に処理されるため、404 ケースでは切替可能な先行店舗が
-        # 失敗する後発店舗より先に処理されるよう ID 順序を保証する。
-        store_later = _register_store_until_id_order(
+        # 失敗する後発店舗より先に処理されるよう、固定店舗 ID で ID 順序を保証する。
+        store_later = _register_store(
             client,
             child_id,
             "後発店舗",
             effective_from="2025-08-01",
-            reference_store_id=store_early,
-            precede_reference=False,
-            move_out_corporation_id=other_id,
-            move_out_effective_date="2025-08-02",
+            store_id=_STORE_LATER_ID,
+            store_id_generator=fixed_store_ids,
         )
         assert store_early < store_later
 
@@ -588,17 +611,15 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         # 422 ケースでは失敗する先行店舗より ID 順で先に切替可能な店舗を処理させるため、
         # ID が先行店舗より小さい店舗を用意する。この店舗が先に切替済みのはずであり、
         # 失敗後に所属と履歴が試行前へ巻き戻ることを検証する。
-        store_prior = _register_store_until_id_order(
+        store_prior = _register_store(
             client,
             child_id,
             "先行切替店舗",
             effective_from="2025-08-01",
-            reference_store_id=store_early,
-            precede_reference=True,
-            move_out_corporation_id=other_id,
-            move_out_effective_date="2025-08-02",
+            store_id=_STORE_PRIOR_ID,
+            store_id_generator=fixed_store_ids,
         )
-        assert store_prior < store_early
+        assert store_prior < store_early < store_later
         prior_periods_before_422 = _store_corporation_periods(client, store_prior)
         early_periods_before_422 = _store_corporation_periods(client, store_early)
 
@@ -643,6 +664,7 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
             assert latest_period["valid_to"] is None
             assert latest_period["evidence"] == "合併契約書（監査検証）"
             assert latest_period["recorded_by"] == "vendor-1"
+    store_engine.dispose()
 
 
 def test_reimbursement_master_rollout_resolves_multi_corp_stores_and_rolls_back_missing_store(
