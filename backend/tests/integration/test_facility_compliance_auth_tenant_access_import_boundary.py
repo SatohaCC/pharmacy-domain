@@ -318,7 +318,7 @@ def test_pyproject_removes_issue_906_exemptions_and_adds_no_new_facility_exempti
         assert len(parts) == 2 and parts[0] and parts[1], f"個別免除の形式が不正です: {expr!r}"
         strict_pairs.add((parts[0], parts[1]))
 
-    assert strict_pairs == set(), f"facility_compliance 契約に個別免除が残っています: {sorted(strict_pairs)}"
+    assert strict_pairs == set(), f"個別免除が残っています: {sorted(strict_pairs)}"
 
     facility_block = _extract_facility_contract_raw_block(pyproject_text)
     for issue_number in (862, 863, 865):
