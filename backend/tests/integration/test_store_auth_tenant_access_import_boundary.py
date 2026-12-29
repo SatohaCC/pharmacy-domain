@@ -21,8 +21,7 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _STORE_CONTRACT_NAME = (
-    "Application store context may only import identifiers and public contracts "
-    "from other contexts"
+    "Application store context may only import identifiers and public contracts from other contexts"
 )
 
 # Issue #909 で是正対象の 8 モジュール対（集約元 #877 / #878 / #880）。
@@ -246,8 +245,7 @@ def test_store_has_no_direct_import_to_auth_or_tenant_access_internals(
     for importer in sorted(
         module
         for module in app_import_graph.modules
-        if module == "app.application.store"
-        or module.startswith("app.application.store.")
+        if module == "app.application.store" or module.startswith("app.application.store.")
     ):
         for imported in sorted(app_import_graph.find_modules_directly_imported_by(importer)):
             if not imported.startswith(forbidden_prefixes):
@@ -327,8 +325,7 @@ def test_pyproject_removes_issue_909_exemptions_and_adds_no_new_store_exemptions
     store_block = _extract_store_contract_raw_block(pyproject_text)
     for issue_number in (877, 878, 880):
         assert re.search(rf"#{issue_number}(?![0-9A-Za-z_])", store_block) is None, (
-            f"pyproject.toml の store 契約ブロックに #{issue_number} の"
-            "追跡コメントが残っています。"
+            f"pyproject.toml の store 契約ブロックに #{issue_number} の追跡コメントが残っています。"
         )
 
 
