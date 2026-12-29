@@ -1,18 +1,22 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
 from collections.abc import Mapping, Sequence
+from typing import cast
 from datetime import datetime
 from types import TracebackType
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
 from app.application.foundation.audit import AuditMetadata
-from app.application.foundation.errors import ApplicationConflictError
+from app.application.foundation.errors import ApplicationConflictError, ApplicationNotFoundError
 from app.application.medication_history.ports import (
     MedicationHistoryAuditLog,
     MedicationHistoryStoreRecord,
 )
-from app.domain.auth.identifiers import TenantId, UserId
+from app.application.tenant_access.ports import TenantAccessRole, TenantRoleAssignment
+from app.domain.auth.entities import RoleAssignment
+from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
+from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import JAPAN_TIME
@@ -293,6 +297,63 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         super().__enter__()
         return self
 
+
+class _TenantAccessRoleAssignmentAdapter(SqlAlchemyRoleAssignmentRepository):
+    """法人アクセス管理向けにロール付与・失効を適合させた境界（#910）。
+
+    付与時は対象利用者を同一トランザクションで取得し、auth コンテキストの
+    RoleAssignment.grant_to_user の不変条件（所属スコープ一致）をそのまま適用する。
+    """
+
+    def grant_tenant_role(
+        self,
+        *,
+        assignment_id: RoleAssignmentId,
+        user_id: UserId,
+        role: TenantAccessRole,
+        tenant_id: TenantId,
+        valid_from: AwareDatetime,
+        granted_at: AwareDatetime,
+        granted_by: UserId,
+    ) -> None:
+        user = SqlAlchemyAuthUserRepository(self._connection).get_by_id(user_id)
+        if user is None:
+            raise ApplicationNotFoundError("対象ユーザーが見つかりません。")
+        self.add(
+            RoleAssignment.grant_to_user(
+                assignment_id=assignment_id,
+                user=user,
+                role=RoleName(role.value),
+                scope=AuthScope.tenant(tenant_id),
+                valid_from=valid_from,
+                valid_to=None,
+                granted_at=granted_at,
+                granted_by=granted_by,
+            )
+        )
+
+    def revoke_assignment(self, assignment: TenantRoleAssignment, now: AwareDatetime) -> None:
+        assignment.revoke(now)
+        self.save(cast(RoleAssignment, assignment))
+
+
+class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
+    """法人アクセス管理の変更を同一トランザクションで確定する。"""
+
+    @property
+    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:  # type: ignore[override]
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return _TenantAccessRoleAssignmentAdapter(self._connection)
+
+    @role_assignments.setter
+    def role_assignments(self, value: SqlAlchemyRoleAssignmentRepository) -> None:
+        # 基底 __enter__ の代入先として受け取る。参照時は接続から適合済み境界を返す。
+        self.__dict__["_role_assignments"] = value
+
+    def __enter__(self) -> SqlAlchemyTenantAccessUnitOfWork:
+        super().__enter__()
+        return self
 
 class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
