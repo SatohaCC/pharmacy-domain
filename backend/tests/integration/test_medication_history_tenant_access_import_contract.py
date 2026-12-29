@@ -34,7 +34,7 @@ _MH_CONTRACT_NAME = (
     "Application medication_history context may only import identifiers and public "
     "contracts from other contexts"
 )
-_TARGET_EDGES = (
+_TARGET_EDGES: tuple[tuple[str, str], ...] = (
     ("app.application.medication_history.service", "app.application.tenant_access.service"),
     ("app.application.medication_history.service", "app.domain.tenant_access.entities"),
     ("app.application.medication_history.service", "app.domain.tenant_access.value_objects"),
@@ -163,9 +163,22 @@ def _extract_mh_contract_raw_block(pyproject_text: str) -> str:
         )
         if next_section is not None:
             chunk = chunk[: first_line_end + next_section.start()]
-        parsed = tomllib.loads(chunk)
-        contract_list = parsed.get("tool", {}).get("importlinter", {}).get("contracts", [])
-        if contract_list and contract_list[0].get("source_modules") == [_MH_CONTRACT_SOURCE]:
+        parsed: dict[str, object] = tomllib.loads(chunk)
+        tool_section = parsed.get("tool")
+        importlinter_section = (
+            tool_section.get("importlinter") if isinstance(tool_section, dict) else None
+        )
+        contract_list = (
+            importlinter_section.get("contracts")
+            if isinstance(importlinter_section, dict)
+            else None
+        )
+        if (
+            isinstance(contract_list, list)
+            and contract_list
+            and isinstance(contract_list[0], dict)
+            and contract_list[0].get("source_modules") == [_MH_CONTRACT_SOURCE]
+        ):
             return chunk
     raise AssertionError("medication_history 契約ブロックを検出できませんでした。")
 
@@ -205,10 +218,12 @@ def _load_application_import_checker() -> _ApplicationImportCheckerModule:
     spec = importlib.util.spec_from_file_location(
         "check_application_import_contracts_for_issue_907", _CHECKER_SCRIPT_PATH
     )
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    loader = spec.loader
+    assert loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    loader.exec_module(module)
     return cast(_ApplicationImportCheckerModule, module)
 
 

@@ -78,11 +78,7 @@ def is_tenant_operation_allowed_in_store_mode(
     全許可モードでは全操作、閲覧専用モードでは薬歴閲覧のみ許可し、
     拒否モードでは全操作を許可しない（Domain の TenantOperation と同一判定）。
     """
-    if mode == "full":
-        return True
-    if mode == "read_only":
-        return operation == "medication_history_read"
-    return False
+    return mode == "full" or mode == "read_only" and operation == "medication_history_read"
 
 
 @dataclass(frozen=True, slots=True)

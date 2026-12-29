@@ -34,6 +34,8 @@ from app.domain.tenant_access.value_objects import (
     TenantOperation,
 )
 
+__all__ = ["is_off_hours_jst"]
+
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
 
