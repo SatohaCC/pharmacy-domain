@@ -10,24 +10,21 @@ from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.foundation.ports import Clock
-from app.application.staff.ports import StaffRelationsUnitOfWork
+from app.application.staff.ports import (
+    StaffRelationsUnitOfWork,
+    StaffTenantAccessRepository,
+    staff_tenant_scope_matches,
+)
 from app.application.store.contracts import (
     StoreOperationRevisionInfo,
     StoreScheduleData,
 )
-from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import JAPAN_TIME, EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.value_objects import (
-    StoreAccessMode,
-    TenantOperation,
-    evaluate_store_access_mode,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +58,7 @@ class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
     def schedule(self) -> StaffScheduleRepository: ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository: ...
+    def tenant_access(self) -> StaffTenantAccessRepository: ...
 
     def __enter__(self) -> Self: ...
 
@@ -72,30 +69,26 @@ class StaffScheduleUnitOfWorkFactory(Protocol):
     def __call__(self) -> StaffScheduleUnitOfWork: ...
 
 
-def _store_mode_for_schedule(uow: StaffScheduleUnitOfWork, store: StoreId) -> StoreAccessMode:
+def _store_mode_for_schedule(uow: StaffScheduleUnitOfWork, store: StoreId) -> str:
     record = uow.tenant_access.get_store_access_record(store)
     if record is None:
         raise ApplicationAuthorizationError(
             "指定された店舗にアクセスする権限がありません。",
             code="STORE_ACCESS_DENIED",
         )
-    return evaluate_store_access_mode(
-        record.business_status,
-        closed_view_option_enabled=record.closed_store_view_enabled,
-        system_input_status=record.system_input_status,
-    )
+    return uow.tenant_access.store_access_mode(record)
 
 
 def _require_store_mode_allowed(
     uow: StaffScheduleUnitOfWork, store: StoreId, *, require_write: bool
 ) -> None:
     mode = _store_mode_for_schedule(uow, store)
-    if mode == StoreAccessMode.DENIED:
+    if mode == "denied":
         raise ApplicationAuthorizationError(
             "指定された店舗にアクセスする権限がありません。",
             code="STORE_ACCESS_DENIED",
         )
-    if require_write and mode != StoreAccessMode.FULL:
+    if require_write and mode != "full":
         raise ApplicationAuthorizationError(
             "読み取り専用モードの店舗では編集操作を行えません。",
             code="STORE_READ_ONLY",
@@ -175,9 +168,12 @@ class StaffScheduleService:
                     raise ApplicationAuthorizationError("店舗の営業時間更新権限が必要です。")
 
                 parsed_tenant_id = TenantId.parse(tenant_id)
-                scope = AuthScope.tenant(parsed_tenant_id)
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
-                if actor is None or actor.affiliation != scope or not actor.is_active_at(now):
+                if (
+                    actor is None
+                    or not staff_tenant_scope_matches(actor.affiliation, parsed_tenant_id)
+                    or not actor.is_active_at(now)
+                ):
                     raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
 
                 staff = uow.staff.get_by_user(CorporationId.parse(tenant_id), actor.id)
@@ -187,10 +183,10 @@ class StaffScheduleService:
                 roles = {
                     assignment.role
                     for assignment in uow.role_assignments.list_active_for_user(actor.id, now)
-                    if assignment.scope == scope
+                    if staff_tenant_scope_matches(assignment.scope, parsed_tenant_id)
                 }
-                is_corp_admin = RoleName.TENANT_ADMIN in roles
-                is_corp_viewer = RoleName.TENANT_VIEWER in roles
+                is_corp_admin = "tenant_admin" in roles
+                is_corp_viewer = "tenant_viewer" in roles
 
                 store_admin = uow.tenant_access.get_active_store_admin(
                     parsed_tenant_id, actor.id, store
@@ -198,7 +194,7 @@ class StaffScheduleService:
                 settings_perm = uow.tenant_access.get_active_permission(
                     parsed_tenant_id,
                     actor.id,
-                    TenantOperation.STORE_SETTINGS_MANAGE,
+                    "store_settings_manage",
                     store,
                 )
                 # 店舗が他法人へ譲渡・再取得された場合は旧所属期間中の権限を失効扱いにする。
