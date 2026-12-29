@@ -532,6 +532,20 @@ class StaffAppointmentsService:
                     granted_by=actor_uid,
                     granted_at=now,
                 )
+                uow.tenant_access.add_permission_audit_log(
+                    StaffPermissionAuditLogEntry(
+                        id=PermissionAuditLogId(self._ids.new_id()),
+                        tenant_id=parsed_tenant,
+                        actor_user_id=actor_uid,
+                        target_user_id=staff.user_id,
+                        action="grant",
+                        permission="store_admin",
+                        target_scope="store",
+                        store_id=store,
+                        reason="managing_pharmacist_appointment",
+                        occurred_at=now,
+                    )
+                )
             store_admin_granted = True
 
         warnings, warning_messages = _evaluate_requirement_warnings(
