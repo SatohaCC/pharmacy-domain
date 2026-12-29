@@ -7,7 +7,13 @@ from sqlalchemy import Connection, RowMapping, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
-from app.domain.corporate.entities import Corporation
+from app.domain.corporate.entities import (
+    Corporation,
+    CorporationHistory,
+    project_corporation_at,
+    project_current_corporation,
+    snapshot_for_revision,
+)
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
@@ -24,14 +30,10 @@ from app.domain.corporate.primitives import (
 from app.domain.corporate.value_objects import (
     CorporationCategory,
     CorporationChangeKind,
-    CorporationHistory,
     CorporationRevision,
     CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
-    project_corporation_at,
-    project_current_corporation,
-    snapshot_for_revision,
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime

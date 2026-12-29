@@ -61,7 +61,7 @@ sources:
 | 法人（個人開設者を含む） | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割。「企業」は画面上の別名 |
 | 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
 | データ承継 | `DataSuccession` | Entity | `corporate/entities.py` | 承継元から承継先へのデータ承継。承認フロー・冪等実行・店舗コピー対応を保持する。 | 重複コピー禁止。消滅法人レコードは削除しない |
-| 法人履歴 | `CorporationHistory` | VO | `corporate/value_objects.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
+| 法人履歴 | `CorporationHistory` | Entity | `corporate/entities.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
 | 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
 | 法人間関係ID | `CorporateRelationId` | Identifier | `corporate/identifiers.py` | 法人間関係を一意に識別する ID。 | — |
 | データ承継ID | `DataSuccessionId` | Identifier | `corporate/identifiers.py` | データ承継を一意に識別する ID。 | — |

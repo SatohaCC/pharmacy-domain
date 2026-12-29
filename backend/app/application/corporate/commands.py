@@ -25,7 +25,7 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.domain.corporate.entities import Corporation
+from app.domain.corporate.entities import Corporation, snapshot_for_revision
 from app.domain.corporate.exceptions import (
     CorporationNotFoundError,
     DuplicateCorporateNumberError,
@@ -44,7 +44,6 @@ from app.domain.corporate.primitives import (
 from app.domain.corporate.value_objects import (
     CorporationSnapshot,
     CorporationStatus,
-    snapshot_for_revision,
 )
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime

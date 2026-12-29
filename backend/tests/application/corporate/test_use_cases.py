@@ -23,19 +23,21 @@ from app.application.foundation.errors import (
     ApplicationNotFoundError,
     ApplicationValidationError,
 )
-from app.domain.corporate.entities import Corporation
+from app.domain.corporate.entities import (
+    Corporation,
+    CorporationHistory,
+    project_current_corporation,
+    snapshot_for_revision,
+)
 from app.domain.corporate.exceptions import DuplicateCorporateNumberError
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateNumber, CorporationKey
 from app.domain.corporate.value_objects import (
     CorporationChangeKind,
-    CorporationHistory,
     CorporationRevision,
     CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
-    project_current_corporation,
-    snapshot_for_revision,
 )
 
 

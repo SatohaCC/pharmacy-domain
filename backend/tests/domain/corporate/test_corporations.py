@@ -25,7 +25,7 @@ from app.domain.corporate import (
     InvalidCorporationUpdateError,
     RepresentativeName,
 )
-from app.domain.corporate.value_objects import CorporationHistory, snapshot_for_revision
+from app.domain.corporate.entities import CorporationHistory, snapshot_for_revision
 from app.domain.foundation import (
     AwareDatetime,
     DomainConflictError,
