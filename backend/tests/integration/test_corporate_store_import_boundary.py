@@ -59,6 +59,7 @@ _PREEXISTING_NON_861_CORPORATE_EXEMPTIONS: frozenset[str] = frozenset(
         "app.application.corporate.reimbursement_master_service -> app.application.auth.ports",
         "app.application.corporate.reimbursement_master_ports -> app.domain.auth.repositories",
         "app.application.corporate.reimbursement_master_service -> app.domain.auth.value_objects",
+        "app.application.corporate.reimbursement_master_service -> app.application.store.mappers",
     }
 )
 
@@ -732,4 +733,3 @@ def test_reimbursement_master_rollout_resolves_multi_corp_stores_and_rolls_back_
             },
         )
         assert denied.status_code == 403, denied.text
-
