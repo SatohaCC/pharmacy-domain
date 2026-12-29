@@ -4,8 +4,11 @@ from types import TracebackType
 from typing import Protocol
 
 from app.application.foundation.audit import AuditMetadata
-from app.application.tenant_access.ports import TenantAccessRepository
-from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
+from app.application.store.authorization_ports import (
+    StoreAuthUserRepository,
+    StoreRoleAssignmentRepository,
+    StoreTenantAccessRepository,
+)
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PublicProgramDesignation
 from app.domain.store.identifiers import PublicProgramDesignationId, StoreId
@@ -38,13 +41,13 @@ class PublicProgramDesignationUnitOfWork(Protocol):
     def designations(self) -> PublicProgramDesignationRepository: ...
 
     @property
-    def users(self) -> AuthUserRepository: ...
+    def users(self) -> StoreAuthUserRepository: ...
 
     @property
-    def role_assignments(self) -> RoleAssignmentRepository: ...
+    def role_assignments(self) -> StoreRoleAssignmentRepository: ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository: ...
+    def tenant_access(self) -> StoreTenantAccessRepository: ...
 
     def add_audit_log(
         self,
