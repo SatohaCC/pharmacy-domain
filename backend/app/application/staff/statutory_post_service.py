@@ -17,12 +17,14 @@ from app.application.staff.contracts import (
     StatutoryPostTypeLiteral,
 )
 from app.application.staff.ports import (
+    StaffAuthUser,
+    StaffRole,
     StaffUnitOfWork,
     StaffUnitOfWorkFactory,
-    StaffUser,
-    staff_tenant_scope_matches,
+    is_tenant_scope,
 )
 from app.application.staff.service import _require_admin, _require_staff, _require_vendor
+from app.application.tenant_access.contracts import AdminTierLiteral
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
@@ -60,21 +62,17 @@ def _to_view(
     )
 
 
-def _require_reader(
+def _resolve_admin_tier(
     uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: AwareDatetime
-) -> TenantId:
-    """法人管理者・法人一般者・担当店舗の店舗管理者のいずれかであることを検証する。
-
-    単件・一覧・非当事者の各経路で同一の主体解決（所属・ロール・店舗管理者
-    付与）を行い、一般スタッフ（store_user）は拒否する。
-    """
+) -> AdminTierLiteral:
+    """法人主体を解決し管理者区分を返す（tenant_access の主体解決と同一判定）。"""
     parsed_tenant = TenantId.parse(tenant_id)
     store_names = uow.tenant_access.list_tenant_store_names(parsed_tenant)
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     if (
         actor is None
         or not actor.is_active_at(now)
-        or not staff_tenant_scope_matches(actor.affiliation, parsed_tenant)
+        or not is_tenant_scope(actor.affiliation, parsed_tenant)
     ):
         raise ApplicationAuthorizationError(
             "有効な法人アカウントが必要です。",
@@ -82,20 +80,31 @@ def _require_reader(
         )
     active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
     is_corp_admin = any(
-        role.role == "tenant_admin"
-        and staff_tenant_scope_matches(role.scope, parsed_tenant)
+        role.role == StaffRole.TENANT_ADMIN and is_tenant_scope(role.scope, parsed_tenant)
         for role in active_roles
     )
     is_corp_viewer = not is_corp_admin and any(
-        role.role == "tenant_viewer"
-        and staff_tenant_scope_matches(role.scope, parsed_tenant)
+        role.role == StaffRole.TENANT_VIEWER and is_tenant_scope(role.scope, parsed_tenant)
         for role in active_roles
     )
     grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
-    managed_store_ids = {
+    managed_store_ids = frozenset(
         grant.store_id.value for grant in grants if grant.store_id.value in store_names
-    }
-    if not is_corp_admin and not is_corp_viewer and not managed_store_ids:
+    )
+    if is_corp_admin:
+        return "corporation_admin"
+    if is_corp_viewer:
+        return "corporation_viewer"
+    if managed_store_ids:
+        return "store_admin"
+    return "store_user"
+
+
+def _require_reader(
+    uow: StaffUnitOfWork, actor_id: str, tenant_id: str, now: AwareDatetime
+) -> TenantId:
+    parsed_tenant = TenantId.parse(tenant_id)
+    if _resolve_admin_tier(uow, actor_id, tenant_id, now) == "store_user":
         raise ApplicationAuthorizationError(
             "法定・責任者ポストの参照には管理者または閲覧権限が必要です。",
             code="INSUFFICIENT_PERMISSION_SCOPE",
@@ -105,7 +114,7 @@ def _require_reader(
 
 def _require_vendor_target(
     uow: StaffUnitOfWork, actor_id: str, corporation_id: str, now: AwareDatetime
-) -> tuple[StaffUser, TenantId]:
+) -> tuple[StaffAuthUser, TenantId]:
     actor = _require_vendor(uow, actor_id, now)
     parsed_tenant = TenantId.parse(corporation_id)
     if uow.staff.corporation_status(CorporationId(parsed_tenant.value)) is None:

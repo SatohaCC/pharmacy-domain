@@ -6,7 +6,6 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import cast
 
-from app.application.auth.ports import AuthorizationReadGateway
 from app.application.foundation.audit import normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -15,6 +14,12 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
+from app.application.store.authorization_ports import (
+    StoreAuthorizationReadGateway,
+    StoreTenantRole,
+    is_tenant_scope,
+    is_vendor_scope,
+)
 from app.application.store.contracts import (
     ConfirmPharmacyRecognitionInput,
     PharmacyRecognitionItem,
@@ -37,7 +42,6 @@ from app.application.store.pharmacy_recognition_ports import (
 )
 from app.application.store.ports import StoreLookupPort
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainConflictError, DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -94,7 +98,7 @@ class PharmacyRecognitionService:
         uow_factory: PharmacyRecognitionUnitOfWorkFactory,
         queries: PharmacyRecognitionQueryGateway,
         store_queries: StoreLookupPort,
-        read_gateway: AuthorizationReadGateway,
+        read_gateway: StoreAuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -124,7 +128,7 @@ class PharmacyRecognitionService:
                     if (
                         vendor_actor is None
                         or not vendor_actor.is_active_at(now)
-                        or vendor_actor.affiliation != AuthScope.vendor()
+                        or not is_vendor_scope(vendor_actor.affiliation)
                     ):
                         raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                     yield uow, now
@@ -132,23 +136,22 @@ class PharmacyRecognitionService:
                 if scope_type != "tenant" or tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 parsed_tenant = TenantId.parse(tenant_id)
-                scope = AuthScope.tenant(parsed_tenant)
                 tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or tenant_actor.affiliation != scope
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if role.scope == scope
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
-                if RoleName.TENANT_ADMIN in roles:
+                if StoreTenantRole.TENANT_ADMIN in roles:
                     yield uow, now
                     return
-                if RoleName.TENANT_VIEWER in roles:
+                if StoreTenantRole.TENANT_VIEWER in roles:
                     if allow_write:
                         raise ApplicationAuthorizationError(
                             "閲覧専用アカウントは薬局認定の更新操作を実行できません。"
@@ -184,27 +187,26 @@ class PharmacyRecognitionService:
                 if (
                     vendor_actor is None
                     or not vendor_actor.is_active_at(now)
-                    or vendor_actor.affiliation != AuthScope.vendor()
+                    or not is_vendor_scope(vendor_actor.affiliation)
                 ):
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 return
             if scope_type != "tenant" or tenant_id is None:
                 raise ApplicationAuthorizationError("所属法人が必要です。")
             parsed_tenant = TenantId.parse(tenant_id)
-            scope = AuthScope.tenant(parsed_tenant)
             tenant_actor = self._read_gateway.get_user(actor_id_value)
             if (
                 tenant_actor is None
                 or not tenant_actor.is_active_at(now)
-                or tenant_actor.affiliation != scope
+                or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
                 for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
-                if role.scope == scope
+                if is_tenant_scope(role.scope, parsed_tenant)
             }
-            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+            if StoreTenantRole.TENANT_ADMIN in roles or StoreTenantRole.TENANT_VIEWER in roles:
                 return
             if (
                 self._read_gateway.get_active_store_admin(

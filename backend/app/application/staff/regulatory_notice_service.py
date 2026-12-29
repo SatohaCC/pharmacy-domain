@@ -26,8 +26,9 @@ from app.application.staff.ports import (
     PharmacistNoticeUnitOfWork,
     PharmacistNoticeUnitOfWorkFactory,
     StaffAuthorizationReadGateway,
-    staff_tenant_scope_matches,
-    staff_vendor_scope_matches,
+    StaffRole,
+    is_tenant_scope,
+    is_vendor_scope,
 )
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
@@ -140,15 +141,15 @@ class PharmacistNoticeService:
                     if (
                         vendor_actor is None
                         or not vendor_actor.is_active_at(now)
-                        or not staff_vendor_scope_matches(vendor_actor.affiliation)
+                        or not is_vendor_scope(vendor_actor.affiliation)
                     ):
                         raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                     vendor_roles = {
                         role.role
                         for role in uow.role_assignments.list_active_for_user(vendor_actor.id, now)
-                        if staff_vendor_scope_matches(role.scope)
+                        if is_vendor_scope(role.scope)
                     }
-                    if not vendor_roles & {"vendor_admin", "vendor_member"}:
+                    if not vendor_roles & {StaffRole.VENDOR_ADMIN, StaffRole.VENDOR_MEMBER}:
                         raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                     yield uow, now, AuditMetadata(recorded_by=vendor_actor.id.value)
                     return
@@ -159,18 +160,18 @@ class PharmacistNoticeService:
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or not staff_tenant_scope_matches(tenant_actor.affiliation, parsed_tenant)
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if staff_tenant_scope_matches(role.scope, parsed_tenant)
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
-                if "tenant_admin" in roles:
+                if StaffRole.TENANT_ADMIN in roles:
                     yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
-                if "tenant_viewer" in roles:
+                if StaffRole.TENANT_VIEWER in roles:
                     if allow_write:
                         raise ApplicationAuthorizationError(
                             "閲覧専用アカウントは薬剤師異動届出の更新操作を実行できません。"
@@ -216,7 +217,7 @@ class PharmacistNoticeService:
                 if (
                     vendor_actor is None
                     or not vendor_actor.is_active_at(now)
-                    or not staff_vendor_scope_matches(vendor_actor.affiliation)
+                    or not is_vendor_scope(vendor_actor.affiliation)
                 ):
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 vendor_roles = {
@@ -224,9 +225,9 @@ class PharmacistNoticeService:
                     for role in self._read_gateway.list_active_roles_for_user(
                         actor_id_value, now.value
                     )
-                    if staff_vendor_scope_matches(role.scope)
+                    if is_vendor_scope(role.scope)
                 }
-                if not vendor_roles & {"vendor_admin", "vendor_member"}:
+                if not vendor_roles & {StaffRole.VENDOR_ADMIN, StaffRole.VENDOR_MEMBER}:
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 return
             if scope_type != "tenant" or tenant_id is None:
@@ -236,15 +237,15 @@ class PharmacistNoticeService:
             if (
                 tenant_actor is None
                 or not tenant_actor.is_active_at(now)
-                or not staff_tenant_scope_matches(tenant_actor.affiliation, parsed_tenant)
+                or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
                 for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
-                if staff_tenant_scope_matches(role.scope, parsed_tenant)
+                if is_tenant_scope(role.scope, parsed_tenant)
             }
-            if "tenant_admin" in roles or "tenant_viewer" in roles:
+            if StaffRole.TENANT_ADMIN in roles or StaffRole.TENANT_VIEWER in roles:
                 return
             if target_store_id is not None and (
                 self._read_gateway.get_active_store_admin(
@@ -546,15 +547,15 @@ class PharmacistNoticeService:
             if (
                 actor is None
                 or not actor.is_active_at(now)
-                or not staff_tenant_scope_matches(actor.affiliation, parsed_tenant)
+                or not is_tenant_scope(actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
                 for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
-                if staff_tenant_scope_matches(role.scope, parsed_tenant)
+                if is_tenant_scope(role.scope, parsed_tenant)
             }
-            if "tenant_admin" in roles or "tenant_viewer" in roles:
+            if StaffRole.TENANT_ADMIN in roles or StaffRole.TENANT_VIEWER in roles:
                 return tenant_stores
             return {
                 sid

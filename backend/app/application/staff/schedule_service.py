@@ -4,20 +4,21 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, timedelta
-from typing import Protocol, Self
+from typing import Literal, Protocol, Self, cast
 
 from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.foundation.ports import Clock
-from app.application.staff.ports import (
-    StaffRelationsUnitOfWork,
-    StaffTenantAccessRepository,
-    staff_tenant_scope_matches,
-)
+from app.application.staff.ports import StaffRelationsUnitOfWork, StaffRole, is_tenant_scope
 from app.application.store.contracts import (
     StoreOperationRevisionInfo,
     StoreScheduleData,
+)
+from app.application.tenant_access.contracts import (
+    StoreAccessModeLiteral,
+    StoreBusinessStatusLiteral,
+    evaluate_store_access_mode_literal,
 )
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
@@ -57,9 +58,6 @@ class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
     @property
     def schedule(self) -> StaffScheduleRepository: ...
 
-    @property
-    def tenant_access(self) -> StaffTenantAccessRepository: ...
-
     def __enter__(self) -> Self: ...
 
 
@@ -69,14 +67,20 @@ class StaffScheduleUnitOfWorkFactory(Protocol):
     def __call__(self) -> StaffScheduleUnitOfWork: ...
 
 
-def _store_mode_for_schedule(uow: StaffScheduleUnitOfWork, store: StoreId) -> str:
+def _store_mode_for_schedule(
+    uow: StaffScheduleUnitOfWork, store: StoreId
+) -> StoreAccessModeLiteral:
     record = uow.tenant_access.get_store_access_record(store)
     if record is None:
         raise ApplicationAuthorizationError(
             "指定された店舗にアクセスする権限がありません。",
             code="STORE_ACCESS_DENIED",
         )
-    return uow.tenant_access.store_access_mode(record)
+    return evaluate_store_access_mode_literal(
+        cast(StoreBusinessStatusLiteral, record.business_status),
+        closed_store_view_enabled=record.closed_store_view_enabled,
+        system_input_status=cast(Literal["enabled", "read_only"], record.system_input_status),
+    )
 
 
 def _require_store_mode_allowed(
@@ -171,7 +175,7 @@ class StaffScheduleService:
                 actor = uow.users.get_by_id(UserId.parse(actor_id))
                 if (
                     actor is None
-                    or not staff_tenant_scope_matches(actor.affiliation, parsed_tenant_id)
+                    or not is_tenant_scope(actor.affiliation, parsed_tenant_id)
                     or not actor.is_active_at(now)
                 ):
                     raise ApplicationAuthorizationError("有効な店舗スタッフの権限が必要です。")
@@ -183,15 +187,15 @@ class StaffScheduleService:
                 roles = {
                     assignment.role
                     for assignment in uow.role_assignments.list_active_for_user(actor.id, now)
-                    if staff_tenant_scope_matches(assignment.scope, parsed_tenant_id)
+                    if is_tenant_scope(assignment.scope, parsed_tenant_id)
                 }
-                is_corp_admin = "tenant_admin" in roles
-                is_corp_viewer = "tenant_viewer" in roles
+                is_corp_admin = StaffRole.TENANT_ADMIN in roles
+                is_corp_viewer = StaffRole.TENANT_VIEWER in roles
 
                 store_admin = uow.tenant_access.get_active_store_admin(
                     parsed_tenant_id, actor.id, store
                 )
-                settings_perm = uow.tenant_access.get_active_permission(
+                settings_perm = uow.tenant_access.get_active_operation_permission(
                     parsed_tenant_id,
                     actor.id,
                     "store_settings_manage",

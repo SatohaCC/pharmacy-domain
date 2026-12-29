@@ -7,6 +7,7 @@ from types import MappingProxyType
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import is_off_hours_jst as is_off_hours_jst
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.exceptions import InvalidPermissionTargetError
 from app.domain.tenant_access.identifiers import (
@@ -32,6 +33,8 @@ from app.domain.tenant_access.value_objects import (
     SystemJobTitleKey,
     TenantOperation,
 )
+
+__all__ = ["is_off_hours_jst"]
 
 _JAPAN_TIME = timezone(timedelta(hours=9))
 
@@ -276,17 +279,6 @@ class PermissionAuditLog:
                 )
         frozen_conditions = _freeze_conditions(self.conditions)
         object.__setattr__(self, "conditions", frozen_conditions)
-
-
-# 営業時間外アクセス判定の既定時間帯（日本標準時 22:00〜翌 05:59）。
-OFF_HOURS_START_HOUR_JST = 22
-OFF_HOURS_END_HOUR_JST = 6
-
-
-def is_off_hours_jst(at: AwareDatetime) -> bool:
-    """指定日時が日本標準時の深夜帯（営業時間外）に該当するかを返す。"""
-    jst_hour = at.value.astimezone(_JAPAN_TIME).hour
-    return jst_hour >= OFF_HOURS_START_HOUR_JST or jst_hour < OFF_HOURS_END_HOUR_JST
 
 
 def _freeze_summary(summary: Mapping[str, object] | None) -> Mapping[str, object] | None:

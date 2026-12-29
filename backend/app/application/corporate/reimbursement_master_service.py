@@ -2,10 +2,9 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC
+from datetime import UTC, timedelta
 from typing import cast
 
-from app.application.auth.ports import AuthorizationReadGateway
 from app.application.corporate.contracts import (
     ListReimbursementMasterRolloutsQuery,
     MarkStoreMasterApplicationAppliedInput,
@@ -20,6 +19,7 @@ from app.application.corporate.contracts import (
 from app.application.corporate.reimbursement_master_ports import (
     AuditedRollout,
     AuditedStoreApplication,
+    ReimbursementMasterAuthorizationReadGateway,
     ReimbursementMasterQueryGateway,
     ReimbursementMasterUnitOfWork,
     ReimbursementMasterUnitOfWorkFactory,
@@ -30,9 +30,7 @@ from app.application.foundation.errors import (
     ApplicationNotFoundError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.store.mappers import next_recorded_at, to_application_error
 from app.domain.auth.identifiers import UserId
-from app.domain.auth.value_objects import AuthScope
 from app.domain.corporate.entities import (
     ReimbursementMasterRollout,
     StoreMasterApplication,
@@ -59,6 +57,15 @@ from app.domain.store.identifiers import StoreId
 
 _RESOURCE_ROLLOUT = "reimbursement_master_rollout"
 _RESOURCE_APPLICATION = "store_master_application"
+
+
+def _next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
+    """直前の記録日時より必ず後になる記録日時（UTC）を返す。"""
+    prev_utc = previous.value.astimezone(UTC)
+    actual_utc = clock_time.value.astimezone(UTC)
+    return AwareDatetime(
+        actual_utc if actual_utc > prev_utc else prev_utc + timedelta(microseconds=1)
+    )
 
 
 def to_application_item(
@@ -111,7 +118,7 @@ class ReimbursementMasterRolloutService:
         *,
         uow_factory: ReimbursementMasterUnitOfWorkFactory,
         queries: ReimbursementMasterQueryGateway,
-        read_gateway: AuthorizationReadGateway,
+        read_gateway: ReimbursementMasterAuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -137,7 +144,8 @@ class ReimbursementMasterRolloutService:
                 if (
                     actor is None
                     or not actor.is_active_at(now)
-                    or actor.affiliation != AuthScope.vendor()
+                    or actor.affiliation.scope_type != "vendor"
+                    or actor.affiliation.tenant_id is not None
                 ):
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 yield uow, now
@@ -156,7 +164,8 @@ class ReimbursementMasterRolloutService:
             if (
                 actor is None
                 or not actor.is_active_at(now)
-                or actor.affiliation != AuthScope.vendor()
+                or actor.affiliation.scope_type != "vendor"
+                or actor.affiliation.tenant_id is not None
             ):
                 raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
         except DomainError as exc:
@@ -297,7 +306,7 @@ class ReimbursementMasterRolloutService:
                 tuple((item, actor_user_id) for item in applications),
             )
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def _load_application_for_update(
         self,
@@ -329,7 +338,7 @@ class ReimbursementMasterRolloutService:
         try:
             with self._vendor_authorized(actor_user_id, scope_type) as (uow, now):
                 current = self._load_application_for_update(uow, rollout_id, application_id)
-                recorded_at = next_recorded_at(now, current.recorded_at)
+                recorded_at = _next_recorded_at(now, current.recorded_at)
                 applied_at = (
                     AwareDatetime(data.applied_at.astimezone(UTC))
                     if data.applied_at is not None
@@ -348,7 +357,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def mark_failed(
         self,
@@ -364,7 +373,7 @@ class ReimbursementMasterRolloutService:
         try:
             with self._vendor_authorized(actor_user_id, scope_type) as (uow, now):
                 current = self._load_application_for_update(uow, rollout_id, application_id)
-                recorded_at = next_recorded_at(now, current.recorded_at)
+                recorded_at = _next_recorded_at(now, current.recorded_at)
                 updated = current.mark_failed(
                     failure_reason=MasterFailureReason.parse(data.failure_reason),
                     recorded_at=recorded_at,
@@ -381,7 +390,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def retry_application(
         self,
@@ -397,7 +406,7 @@ class ReimbursementMasterRolloutService:
         try:
             with self._vendor_authorized(actor_user_id, scope_type) as (uow, now):
                 current = self._load_application_for_update(uow, rollout_id, application_id)
-                recorded_at = next_recorded_at(now, current.recorded_at)
+                recorded_at = _next_recorded_at(now, current.recorded_at)
                 updated = current.retry(recorded_at=recorded_at)
                 uow.applications.append(updated, recorded_by=actor_user_id)
                 self._audit_application(
@@ -411,7 +420,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def get_rollout(
         self,
@@ -431,7 +440,7 @@ class ReimbursementMasterRolloutService:
             applications = self._queries.list_applications_for_rollout(parsed)
             return to_rollout_item(found, applications)
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def list_rollouts(
         self,
@@ -464,4 +473,4 @@ class ReimbursementMasterRolloutService:
                 items.append(to_rollout_item(audited, applications))
             return tuple(items)
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc

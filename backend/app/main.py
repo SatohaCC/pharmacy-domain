@@ -76,6 +76,7 @@ from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
     SqlAlchemyStaffUnitOfWork,
+    SqlAlchemyTenantAccessUnitOfWork,
 )
 from app.infrastructure.persistence.auth_user_query import (
     SqlAlchemyAuthorizationReadGateway,
@@ -125,6 +126,7 @@ from app.infrastructure.persistence.retention_export_repository import (
     SqlAlchemyRetentionExportQueryGateway,
     SqlAlchemyRetentionExportUnitOfWorkFactory,
 )
+from app.infrastructure.persistence.staff_account_adapters import AuthAccountInputValidator
 from app.infrastructure.persistence.staff_regulatory_notice_repository import (
     SqlAlchemyPharmacistNoticeQueryGateway,
     SqlAlchemyPharmacistNoticeReadAuditWriter,
@@ -143,10 +145,7 @@ from app.infrastructure.persistence.terminal_certificate_query import (
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWorkFactory
 from app.infrastructure.resources import ResourceRegistry
 from app.infrastructure.security.jwt_codec import Hs256JwtTokenIssuer, Sha256TokenHasher
-from app.infrastructure.security.password_hasher import (
-    AccountCredentialInputAdapter,
-    ScryptPasswordHasher,
-)
+from app.infrastructure.security.password_hasher import ScryptPasswordHasher
 from app.infrastructure.telemetry import (
     TelemetryHandle,
     build_tracer_provider,
@@ -214,6 +213,9 @@ from app.presentation.routes.staff import (
     vendor_tenant_users_router,
 )
 from app.presentation.routes.staff_appointments import router as staff_appointments_router
+from app.presentation.routes.staff_appointments import (
+    store_router as store_managing_pharmacist_router,
+)
 from app.presentation.routes.staff_appointments import (
     vendor_router as vendor_staff_appointments_router,
 )
@@ -330,7 +332,7 @@ def create_app(
             clock = SystemClock()
             id_generator = Uuid4Generator()
             tenant_access_service = TenantAccessService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+                lambda: SqlAlchemyTenantAccessUnitOfWork(engine), clock, id_generator
             )
             application.state.corporation_commands = CorporationCommandService(
                 uow_factory=uow_factory,
@@ -475,7 +477,8 @@ def create_app(
                 lambda: SqlAlchemyStaffUnitOfWork(engine),
                 clock,
                 id_generator,
-                AccountCredentialInputAdapter(password_hasher),
+                password_hasher,
+                AuthAccountInputValidator(),
             )
             application.state.staff_relations_service = StaffRelationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
@@ -641,6 +644,7 @@ def create_app(
     application.include_router(vendor_staff_professional_development_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
+    application.include_router(store_managing_pharmacist_router)
     application.include_router(vendor_staff_appointments_router)
     application.include_router(statutory_posts_router)
     application.include_router(vendor_statutory_posts_router)

@@ -4,10 +4,28 @@ import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
 import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 
 export const nsipsChangePolicy = z.enum(["reopen", "keep_completed"]);
+const footerItemSchema = z.object({
+  key: z.enum(["timeline", "summary", "inquiry"]),
+  visible: z.boolean(),
+});
+const mastersSchema = z.object({
+  lab_items: z.array(
+    z.object({
+      name: z.string(),
+      unit: z.string().default(""),
+      low: z.string().default(""),
+      high: z.string().default(""),
+    }),
+  ),
+  questionnaire_items: z.array(z.string()).default([]),
+  current_entry_fields: z.array(z.string()).default([]),
+});
 const settingsSchema = z.object({
   version: z.string().nullable(),
   checklists: z.record(z.string(), z.array(z.string())),
   nsips_change_policy: nsipsChangePolicy.nullable(),
+  masters: mastersSchema.nullable().optional(),
+  footer_display: z.array(footerItemSchema).nullable().optional(),
 });
 const eventTypeSchema = defineApiSchema<
   ApiJsonResponse<"/api/tenant/medication-history/settings/event-types", "post">
@@ -33,6 +51,7 @@ const personalSettingsSchema = defineApiSchema<
 >()(
   z.object({
     history_order: z.enum(["newest_first", "oldest_first"]),
+    footer_display: z.array(footerItemSchema).nullable().optional(),
   }),
 );
 

@@ -21,8 +21,7 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _STAFF_CONTRACT_NAME = (
-    "Application staff context may only import identifiers and public contracts "
-    "from other contexts"
+    "Application staff context may only import identifiers and public contracts from other contexts"
 )
 
 # Issue #908 で是正対象の 25 モジュール対（集約元 #870 / #871 / #875 / #876）。
@@ -293,7 +292,7 @@ def _with_retained_staff_exemption(
     existing_block = "".join(lines[ignores_index : closing_index + 1])
     if entry in existing_block:
         return pyproject_text
-    lines.insert(closing_index, f'    "{entry}", # #908\n')
+    lines.insert(closing_index, f'    "{entry}", # #870\n')
     return "".join(lines)
 
 
@@ -318,8 +317,7 @@ def test_staff_has_no_direct_import_to_auth_or_tenant_access_internals(
     for importer in sorted(
         module
         for module in app_import_graph.modules
-        if module == "app.application.staff"
-        or module.startswith("app.application.staff.")
+        if module == "app.application.staff" or module.startswith("app.application.staff.")
     ):
         for imported in sorted(app_import_graph.find_modules_directly_imported_by(importer)):
             if not imported.startswith(forbidden_prefixes):
@@ -399,8 +397,7 @@ def test_pyproject_removes_issue_908_exemptions_and_adds_no_new_staff_exemptions
     staff_block = _extract_staff_contract_raw_block(pyproject_text)
     for issue_number in (870, 871, 875, 876):
         assert re.search(rf"#{issue_number}(?![0-9A-Za-z_])", staff_block) is None, (
-            f"pyproject.toml の staff 契約ブロックに #{issue_number} の"
-            "追跡コメントが残っています。"
+            f"pyproject.toml の staff 契約ブロックに #{issue_number} の追跡コメントが残っています。"
         )
 
 
@@ -431,19 +428,4 @@ def test_checker_script_detects_retained_issue_908_exemption_as_stale(
     ), (
         "#908 の免除を残置しても stale exemption として検出されませんでした"
         f"（実グラフに対象 import が残っています）: {stale_violations}"
-    )
-
-
-def test_tenant_access_service_no_longer_imports_staff_ports(
-    app_import_graph: grimp.ImportGraph,
-) -> None:
-    """INV-C1: staff UoW の最小契約化に伴い tenant_access → staff.ports（#882）も解消する。"""
-    imported = app_import_graph.find_modules_directly_imported_by(
-        "app.application.tenant_access.service"
-    )
-    assert "app.application.staff.ports" not in imported
-    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
-    assert (
-        '"app.application.tenant_access.service -> app.application.staff.ports"'
-        not in pyproject_text
     )

@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import secrets
 
-from app.domain.auth.primitives import PasswordHash, PlainPassword, UserEmail, UserLoginId
+from app.domain.auth.primitives import PasswordHash, PlainPassword
 
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
@@ -38,6 +38,10 @@ class ScryptPasswordHasher:
             f"{_SCHEME_PREFIX}${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${encoded_salt}${encoded_digest}"
         )
 
+    def hash_password(self, raw_password: str) -> str:
+        """平文パスワードをポリシー検証してハッシュ文字列へ変換する。"""
+        return self.hash(PlainPassword.parse(raw_password)).value
+
     def verify(self, password: PlainPassword | str, password_hash: PasswordHash) -> bool:
         """平文パスワードと保存済みハッシュを定数時間で照合する。"""
         raw_password = password.value if isinstance(password, PlainPassword) else password
@@ -66,26 +70,3 @@ class ScryptPasswordHasher:
     def dummy_verify(self) -> None:
         """ユーザー不在時のタイミング差を抑えるためダミー照合を実行する。"""
         self.verify("DummyMismatchPassword123!", self._dummy_hash)
-
-
-class AccountCredentialInputAdapter:
-    """アカウント入力値の正規化・検証とハッシュ化を文字列境界で提供する。
-
-    検証規則は auth コンテキストの Primitive が所有し、本 Adapter が委譲する。
-    staff コンテキストは Primitive を直接 import せずこの境界を使う。
-    """
-
-    def __init__(self, hasher: ScryptPasswordHasher) -> None:
-        self._hasher = hasher
-
-    def normalize_login_id(self, raw: str) -> str:
-        """ログイン用ユーザーIDを検証し小文字正規化した値を返す。"""
-        return UserLoginId.parse(raw).value
-
-    def normalize_email(self, raw: str) -> str:
-        """メールアドレスを検証し小文字正規化した値を返す。"""
-        return UserEmail.parse(raw).value
-
-    def hash_password(self, raw: str) -> str:
-        """平文パスワードを検証してハッシュ化し、保存用文字列を返す。"""
-        return self._hasher.hash(PlainPassword.parse(raw)).value

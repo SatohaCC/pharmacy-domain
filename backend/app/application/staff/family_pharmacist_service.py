@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 from app.application.staff.ports import (
     StaffFamilyPharmacistFactory,
     StaffFamilyPharmacistUnitOfWork,
-    staff_tenant_scope_matches,
+    StaffRole,
+    is_tenant_scope,
 )
 from app.application.staff.service import _require_staff, _require_vendor
 from app.domain.auth.identifiers import TenantId, UserId
@@ -376,9 +377,9 @@ class StaffFamilyPharmacistService:
         roles = {
             role.role
             for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-            if staff_tenant_scope_matches(role.scope, parsed_tenant)
+            if is_tenant_scope(role.scope, parsed_tenant)
         }
-        if "tenant_admin" in roles or (include_viewer and "tenant_viewer" in roles):
+        if StaffRole.TENANT_ADMIN in roles or (include_viewer and StaffRole.TENANT_VIEWER in roles):
             return True, set()
         return False, self._administered_store_ids(uow, parsed_tenant, tenant_actor.id, staff, now)
 
@@ -419,19 +420,19 @@ class StaffFamilyPharmacistService:
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or not staff_tenant_scope_matches(tenant_actor.affiliation, parsed_tenant)
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if staff_tenant_scope_matches(role.scope, parsed_tenant)
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
-                if "tenant_admin" in roles:
+                if StaffRole.TENANT_ADMIN in roles:
                     yield uow, staff, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
-                if allow_viewer and "tenant_viewer" in roles:
+                if allow_viewer and StaffRole.TENANT_VIEWER in roles:
                     if allow_write:
                         raise ApplicationAuthorizationError(
                             "閲覧専用アカウントは要件評価の確定操作を実行できません。"

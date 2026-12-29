@@ -28,16 +28,16 @@ from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import AuditLog
 from app.domain.tenant_access.identifiers import AuditLogId
 from app.domain.tenant_access.value_objects import AuditOperationType, AuditOutcome
-from app.infrastructure.persistence.auth_unit_of_work import (
-    SqlAlchemyStaffAuthUserRepository,
-    SqlAlchemyStaffRoleAssignmentRepository,
-    SqlAlchemyStaffTenantAccessRepository,
-)
 from app.infrastructure.persistence.database import (
     STORE_WRITE_LOCK_KEY,
     begin_write_transaction,
     is_write_lock_conflict,
     pharmacist_regulatory_notice_revisions_table,
+)
+from app.infrastructure.persistence.staff_account_adapters import (
+    StaffAuthUserRepositoryAdapter,
+    StaffRoleAssignmentRepositoryAdapter,
+    StaffTenantAccessRepositoryAdapter,
 )
 from app.infrastructure.persistence.staff_repository import SqlAlchemyStaffRepository
 from app.infrastructure.persistence.store_location_repository import parse_iso_utc
@@ -243,25 +243,25 @@ class SqlAlchemyPharmacistNoticeUnitOfWork:
         return SqlAlchemyStaffRepository(self._connection)
 
     @property
-    def users(self) -> SqlAlchemyStaffAuthUserRepository:
+    def users(self) -> StaffAuthUserRepositoryAdapter:
         """同一トランザクション内の利用者リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyStaffAuthUserRepository(self._connection)
+        return StaffAuthUserRepositoryAdapter(self._connection)
 
     @property
-    def role_assignments(self) -> SqlAlchemyStaffRoleAssignmentRepository:
+    def role_assignments(self) -> StaffRoleAssignmentRepositoryAdapter:
         """同一トランザクション内の権限割当リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyStaffRoleAssignmentRepository(self._connection)
+        return StaffRoleAssignmentRepositoryAdapter(self._connection)
 
     @property
-    def tenant_access(self) -> SqlAlchemyStaffTenantAccessRepository:
+    def tenant_access(self) -> StaffTenantAccessRepositoryAdapter:
         """同一トランザクション内のテナントアクセスリポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyStaffTenantAccessRepository(self._connection)
+        return StaffTenantAccessRepositoryAdapter(self._connection)
 
     def __enter__(self) -> SqlAlchemyPharmacistNoticeUnitOfWork:
         connection = self._engine.connect()

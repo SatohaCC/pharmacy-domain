@@ -30,7 +30,9 @@ from app.domain.medication_history.value_objects import (
     ClinicalProfile,
     ClinicalProfileSnapshot,
     DailyProgressStatus,
+    FooterItem,
     HistoryOrder,
+    LabItem,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -38,6 +40,7 @@ from app.domain.medication_history.value_objects import (
     PatientSex,
     ResolvedCareSettings,
     RevisionKind,
+    StoreMasters,
 )
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
@@ -57,6 +60,61 @@ from app.infrastructure.persistence.database import (
 def _canonical_utc(dt: datetime) -> str:
     """ISO 8601 の比較・索引検索に用いる固定幅 UTC 文字列へ変換する。"""
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _masters_from_json(raw: object) -> StoreMasters | None:
+    if not isinstance(raw, dict):
+        return None
+    lab = raw.get("lab_items")
+    return StoreMasters(
+        lab_items=tuple(
+            LabItem(
+                str(item.get("name") or ""),
+                str(item.get("unit") or ""),
+                str(item.get("low") or ""),
+                str(item.get("high") or ""),
+            )
+            for item in lab
+            if isinstance(item, dict)
+        )
+        if isinstance(lab, list)
+        else (),
+        questionnaire_items=tuple(
+            str(item) for item in raw.get("questionnaire_items") or [] if isinstance(item, str)
+        ),
+        current_entry_fields=tuple(
+            str(item) for item in raw.get("current_entry_fields") or [] if isinstance(item, str)
+        ),
+    )
+
+
+def _masters_to_json(masters: StoreMasters | None) -> dict[str, object] | None:
+    if masters is None:
+        return None
+    return {
+        "lab_items": [
+            {"name": i.name, "unit": i.unit, "low": i.low, "high": i.high}
+            for i in masters.lab_items
+        ],
+        "questionnaire_items": list(masters.questionnaire_items),
+        "current_entry_fields": list(masters.current_entry_fields),
+    }
+
+
+def _footer_from_json(raw: object) -> tuple[FooterItem, ...] | None:
+    if not isinstance(raw, list):
+        return None
+    return tuple(
+        FooterItem(str(item.get("key") or ""), bool(item.get("visible")))
+        for item in raw
+        if isinstance(item, dict)
+    )
+
+
+def _footer_to_json(footer: tuple[FooterItem, ...] | None) -> list[dict[str, object]] | None:
+    if footer is None:
+        return None
+    return [{"key": i.key, "visible": i.visible} for i in footer]
 
 
 def _medication_entries(raw: object) -> tuple[MedicationEntry, ...]:
@@ -958,6 +1016,8 @@ class SqlAlchemyMedicationHistoryRepository:
                 }
             ),
             NsipsChangePolicy(row.nsips_change_policy) if row.nsips_change_policy else None,
+            _masters_from_json(row.store_masters),
+            _footer_from_json(row.footer_display),
         )
 
     def add_settings(
@@ -980,6 +1040,8 @@ class SqlAlchemyMedicationHistoryRepository:
                 nsips_change_policy=settings.nsips_change_policy.value
                 if settings.nsips_change_policy
                 else None,
+                store_masters=_masters_to_json(settings.masters),
+                footer_display=_footer_to_json(settings.footer_display),
                 recorded_by=actor_id.value,
                 recorded_at=at.value.isoformat(),
             )
@@ -1032,6 +1094,36 @@ class SqlAlchemyMedicationHistoryRepository:
             self._connection.execute(
                 insert(table).values(
                     tenant_id=tenant_id.value, user_id=user_id.value, history_order=order.value
+                )
+            )
+
+    def get_personal_footer(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[FooterItem, ...] | None:
+        table = care_personal_settings_table
+        raw = self._connection.execute(
+            select(table.c.footer_display).where(
+                table.c.tenant_id == tenant_id.value, table.c.user_id == user_id.value
+            )
+        ).scalar_one_or_none()
+        return _footer_from_json(raw)
+
+    def set_personal_footer(
+        self, tenant_id: TenantId, user_id: UserId, footer: tuple[FooterItem, ...] | None
+    ) -> None:
+        table = care_personal_settings_table
+        updated = self._connection.execute(
+            update(table)
+            .where(table.c.tenant_id == tenant_id.value, table.c.user_id == user_id.value)
+            .values(footer_display=_footer_to_json(footer))
+        )
+        if updated.rowcount == 0:
+            self._connection.execute(
+                insert(table).values(
+                    tenant_id=tenant_id.value,
+                    user_id=user_id.value,
+                    history_order=HistoryOrder.NEWEST_FIRST.value,
+                    footer_display=_footer_to_json(footer),
                 )
             )
 

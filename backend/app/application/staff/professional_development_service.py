@@ -22,7 +22,8 @@ from app.application.staff.contracts import (
 from app.application.staff.ports import (
     StaffProfessionalDevelopmentFactory,
     StaffProfessionalDevelopmentUnitOfWork,
-    staff_tenant_scope_matches,
+    StaffRole,
+    is_tenant_scope,
 )
 from app.application.staff.service import _require_staff, _require_vendor
 from app.domain.auth.identifiers import TenantId, UserId
@@ -118,17 +119,17 @@ class StaffProfessionalDevelopmentService:
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or not staff_tenant_scope_matches(tenant_actor.affiliation, parsed_tenant)
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
 
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if staff_tenant_scope_matches(role.scope, parsed_tenant)
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
-                is_corp_admin = "tenant_admin" in roles
-                is_corp_viewer = "tenant_viewer" in roles
+                is_corp_admin = StaffRole.TENANT_ADMIN in roles
+                is_corp_viewer = StaffRole.TENANT_VIEWER in roles
 
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
 
@@ -177,7 +178,7 @@ class StaffProfessionalDevelopmentService:
             if (
                 actor is None
                 or not actor.is_active_at(now)
-                or not staff_tenant_scope_matches(actor.affiliation, parsed_tenant)
+                or not is_tenant_scope(actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             staff = uow.staff.get_by_user(CorporationId(tenant_id), actor.id)

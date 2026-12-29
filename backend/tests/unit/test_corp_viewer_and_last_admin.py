@@ -7,9 +7,8 @@ import pytest
 from app.domain.auth.entities import (
     RoleAssignment,
     User,
-    ensure_other_active_corporation_admin_exists,
 )
-from app.domain.auth.exceptions import LastCorporationAdminProtectedError, ScopeViolationError
+from app.domain.auth.exceptions import ScopeViolationError
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.auth.primitives import PasswordHash, UserDisplayName, UserLoginId
 from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
@@ -96,17 +95,3 @@ def test_permission_audit_log_accepts_corporation_viewer_at_corporation_scope() 
             store_id=None,
             occurred_at=_NOW,
         )
-
-
-def test_ensure_other_active_corporation_admin_exists() -> None:
-    """有効かつ期限内の他の法人管理者がいない場合に例外を送出する。"""
-    active_other = _tenant_user("u2")
-    ensure_other_active_corporation_admin_exists([active_other], as_of=_NOW)
-
-    disabled_other = _tenant_user("u3", status=UserStatus.DISABLED)
-    expired_other = _tenant_user("u4", valid_until=date(2026, 12, 4))
-
-    for candidates in ((), [disabled_other], [expired_other], [disabled_other, expired_other]):
-        with pytest.raises(LastCorporationAdminProtectedError) as exc_info:
-            ensure_other_active_corporation_admin_exists(candidates, as_of=_NOW)
-        assert exc_info.value.code == "LAST_CORPORATION_ADMIN_PROTECTED"

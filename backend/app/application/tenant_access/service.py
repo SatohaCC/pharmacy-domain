@@ -1,12 +1,10 @@
 """法人職種・既定権限・管理者区分・直接操作権限・監査記録のアプリケーションサービス。"""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from types import TracebackType
-from typing import Any, Literal, Protocol, Self, TypeVar, cast
+from typing import Any, Literal, Protocol, TypeVar, cast
 
-from app.application.foundation.audit import AuditMetadata, AuditedAggregate
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthorizationError,
@@ -63,24 +61,26 @@ from app.application.tenant_access.contracts import (
     UpdateJobTitleInput,
 )
 from app.application.tenant_access.ports import (
-    TenantAccessRepository,
+    DefaultJobTitlesUnitOfWork,
+    InsurancePharmacistUnitOfWork,
+    LastCorporationAdminGuardUnitOfWork,
+    TenantAccessRole,
+    TenantAccessUnitOfWork,
+    TenantAccessUnitOfWorkFactory,
+    TenantAccessUser,
+    TenantAccessUserStatus,
+    TenantStaffMember,
     TenantStoreRecord,
     UnconfirmedProxyDraftRecord,
-)
-from app.domain.auth.entities import (
-    RoleAssignment,
-    User,
-    ensure_other_active_corporation_admin_exists,
+    is_tenant_scope,
+    is_vendor_scope,
 )
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName, UserStatus
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.entities import Staff, StaffQualification, StaffRelation
-from app.domain.staff.identifiers import StaffId
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
     AuditLog,
     AuditReviewRecord,
@@ -119,102 +119,6 @@ from app.domain.tenant_access.value_objects import (
     TenantOperation,
     evaluate_store_access_mode,
 )
-
-# tenant_access 自コンテキストの Unit of Work 最小契約（#908）。
-# 従前は staff.ports の StaffUnitOfWork を借用していたが、staff 側の最小契約化に
-# 伴い本コンテキストが必要とする範囲だけをここで宣言する。Infrastructure の
-# 同一 UoW 実装が staff 側・tenant_access 側の両契約を構造的に満たす。
-
-
-class _TenantAccessUserRepository(Protocol):
-    """主体・対象ユーザーの取得に必要な最小契約。"""
-
-    def get_by_id(self, user_id: UserId) -> User | None: ...
-
-    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]: ...
-
-
-class _TenantAccessRoleAssignmentRepository(Protocol):
-    """ロール付与の読み書きに必要な最小契約。"""
-
-    def list_active_for_user(
-        self, user_id: UserId, now: AwareDatetime
-    ) -> Sequence[RoleAssignment]: ...
-
-    def list_active_for_users(
-        self, user_ids: Sequence[UserId], now: AwareDatetime
-    ) -> Sequence[RoleAssignment]: ...
-
-    def list_active_user_ids_for_role(
-        self, role: RoleName, scope: AuthScope, now: AwareDatetime
-    ) -> tuple[UserId, ...]: ...
-
-    def add(self, assignment: RoleAssignment) -> None: ...
-
-    def save(self, assignment: RoleAssignment) -> None: ...
-
-
-class _TenantAccessStaffRepository(Protocol):
-    """スタッフ参照に必要な最小契約。"""
-
-    def corporation_status(self, corporation_id: CorporationId) -> str | None: ...
-
-    def get_by_user(self, corporation_id: CorporationId, user_id: UserId) -> Staff | None: ...
-
-    def list_for(self, corporation_id: CorporationId) -> tuple[Staff, ...]: ...
-
-
-class _TenantAccessQualificationsRepository(Protocol):
-    """保険薬剤師資格の確認に必要な最小契約。"""
-
-    def latest(
-        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
-    ) -> tuple[AuditedAggregate[StaffQualification], ...]: ...
-
-
-class _TenantAccessRelationsRepository(Protocol):
-    """配属区分の参照に必要な最小契約。"""
-
-    def latest(
-        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
-    ) -> tuple[tuple[StaffRelation, AuditMetadata], ...]: ...
-
-
-class StaffUnitOfWork(Protocol):
-    """法人アクセス管理と認証・スタッフ参照を同一トランザクションで扱う境界。"""
-
-    @property
-    def users(self) -> _TenantAccessUserRepository: ...
-
-    @property
-    def role_assignments(self) -> _TenantAccessRoleAssignmentRepository: ...
-
-    @property
-    def tenant_access(self) -> TenantAccessRepository: ...
-
-    @property
-    def staff(self) -> _TenantAccessStaffRepository: ...
-
-    @property
-    def qualifications(self) -> _TenantAccessQualificationsRepository: ...
-
-    @property
-    def relations(self) -> _TenantAccessRelationsRepository: ...
-
-    def commit(self) -> None: ...
-
-    def __enter__(self) -> Self: ...
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None: ...
-
-
-type StaffUnitOfWorkFactory = Callable[[], StaffUnitOfWork]
-
 
 _STORE_TEMPLATE_OPERATIONS: tuple[TenantOperation, ...] = (
     TenantOperation.MEDICATION_HISTORY_READ,
@@ -307,6 +211,19 @@ class _ActorResolutionUnitOfWork(Protocol[_ActorUserT_co]):
     def tenant_access(self) -> _ActorTenantAccessRepository: ...
 
 
+class _StoreAccessRecordLookup(Protocol):
+    """店舗営業状態の参照だけを必要とする最小契約。"""
+
+    def get_store_access_record(self, store_id: StoreId) -> TenantStoreRecord | None: ...
+
+
+class _FullStoreModeUnitOfWork(Protocol):
+    """店舗営業状態の確認に必要な最小契約。"""
+
+    @property
+    def tenant_access(self) -> _StoreAccessRecordLookup: ...
+
+
 @dataclass(frozen=True, slots=True)
 class _ActorContext[ActorUserT: _ActorUser]:
     user: ActorUserT
@@ -318,20 +235,20 @@ class _ActorContext[ActorUserT: _ActorUser]:
 
 
 def _resolve_vendor_actor(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     actor_id: str,
     corporation_id: str,
     now: AwareDatetime,
-) -> tuple[User, TenantId]:
+) -> tuple[TenantAccessUser, TenantId]:
     parsed_actor = UserId.parse(actor_id)
     actor = uow.users.get_by_id(parsed_actor)
     if (
         actor is None
         or not actor.is_active_at(now)
-        or actor.affiliation != AuthScope.vendor()
+        or not is_vendor_scope(actor.affiliation)
         or not any(
-            role.role in (RoleName.VENDOR_ADMIN, RoleName.VENDOR_MEMBER)
-            and role.scope == actor.affiliation
+            role.role in (TenantAccessRole.VENDOR_ADMIN, TenantAccessRole.VENDOR_MEMBER)
+            and is_vendor_scope(role.scope)
             for role in uow.role_assignments.list_active_for_user(actor.id, now)
         )
     ):
@@ -343,28 +260,40 @@ def _resolve_vendor_actor(
 
 
 def ensure_not_last_active_corporation_admin(
-    uow: StaffUnitOfWork,
+    uow: LastCorporationAdminGuardUnitOfWork,
     tenant_id: TenantId,
     target_user_id: UserId,
     now: AwareDatetime,
     *,
     message: str,
 ) -> None:
-    """対象ユーザー以外に有効かつ利用期限内の法人管理者が1名以上残ることを検証する。"""
-    admin_ids = uow.role_assignments.list_active_user_ids_for_role(
-        RoleName.TENANT_ADMIN, AuthScope.tenant(tenant_id), now
+    """対象ユーザー以外に有効かつ利用期限内の法人管理者が1名以上残ることを検証する。
+
+    法人所属利用者とその有効ロールから判定する。ロール付与は対象利用者の
+    所属スコープと一致するスコープにのみ付与できる不変条件があるため、
+    法人管理者ロールを持つ利用者は法人所属利用者に含まれる。
+    """
+    tenant_users = uow.tenant_access.list_tenant_users(tenant_id)
+    active_roles = uow.role_assignments.list_active_for_users(
+        [user.id for user in tenant_users], now
     )
-    other_ids = [uid for uid in admin_ids if uid != target_user_id]
-    other_users = uow.users.list_by_ids(other_ids)
-    ensure_other_active_corporation_admin_exists(
-        tuple(other_users.values()),
-        as_of=now,
-        message=message,
-    )
+    admin_ids = {
+        role.user_id
+        for role in active_roles
+        if role.role == TenantAccessRole.TENANT_ADMIN and is_tenant_scope(role.scope, tenant_id)
+    }
+    if not any(
+        user.id != target_user_id and user.id in admin_ids and user.is_active_at(now)
+        for user in tenant_users
+    ):
+        raise ApplicationConflictError(
+            message,
+            code="LAST_CORPORATION_ADMIN_PROTECTED",
+        )
 
 
 def ensure_default_job_titles(
-    uow: StaffUnitOfWork,
+    uow: DefaultJobTitlesUnitOfWork,
     *,
     tenant_id: TenantId,
     ids: IdGenerator,
@@ -396,7 +325,7 @@ def ensure_default_job_titles(
 
 
 def require_valid_insurance_pharmacist(
-    uow: StaffUnitOfWork,
+    uow: InsurancePharmacistUnitOfWork,
     tenant_id: TenantId,
     target_user_id: UserId,
     now: AwareDatetime,
@@ -545,26 +474,23 @@ def _resolve_actor[ActorUserT: _ActorUser](
 ) -> _ActorContext[ActorUserT]:
     parsed_tenant = TenantId.parse(tenant_id)
     actor = uow.users.get_by_id(UserId.parse(actor_id))
-    scope = AuthScope.tenant(parsed_tenant)
 
-    def _scope_matches(candidate: _ActorAffiliation) -> bool:
-        return (
-            candidate.scope_type == scope.scope_type.value
-            and candidate.tenant_id == scope.tenant_id
-        )
-
-    if actor is None or not actor.is_active_at(now) or not _scope_matches(actor.affiliation):
+    if (
+        actor is None
+        or not actor.is_active_at(now)
+        or not is_tenant_scope(actor.affiliation, parsed_tenant)
+    ):
         raise ApplicationAuthorizationError(
             "有効な法人アカウントが必要です。",
             code="INSUFFICIENT_PERMISSION_SCOPE",
         )
     active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
     is_corp_admin = any(
-        role.role == RoleName.TENANT_ADMIN.value and _scope_matches(role.scope)
+        role.role == TenantAccessRole.TENANT_ADMIN and is_tenant_scope(role.scope, parsed_tenant)
         for role in active_roles
     )
     is_corp_viewer = not is_corp_admin and any(
-        role.role == RoleName.TENANT_VIEWER.value and _scope_matches(role.scope)
+        role.role == TenantAccessRole.TENANT_VIEWER and is_tenant_scope(role.scope, parsed_tenant)
         for role in active_roles
     )
     grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
@@ -614,12 +540,12 @@ def _require_management_reader(ctx: _ActorContext[Any]) -> None:
 
 
 def _require_target_user(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     tenant_id: TenantId,
     target_user_id: str,
-) -> User:
+) -> TenantAccessUser:
     target = uow.users.get_by_id(UserId.parse(target_user_id))
-    if target is None or target.affiliation != AuthScope.tenant(tenant_id):
+    if target is None or not is_tenant_scope(target.affiliation, tenant_id):
         raise ApplicationNotFoundError("対象ユーザーが見つかりません。")
     return target
 
@@ -633,7 +559,7 @@ def _store_access_mode(record: TenantStoreRecord) -> StoreAccessMode:
 
 
 def _require_operation_allowed_for_store_state(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     store_id: StoreId,
     operation: TenantOperation,
 ) -> StoreAccessMode:
@@ -654,7 +580,7 @@ def _require_operation_allowed_for_store_state(
     return mode
 
 
-def _require_full_store_mode(uow: StaffUnitOfWork, store_id: StoreId) -> None:
+def _require_full_store_mode(uow: _FullStoreModeUnitOfWork, store_id: StoreId) -> None:
     record = uow.tenant_access.get_store_access_record(store_id)
     if record is None:
         raise ApplicationNotFoundError("対象店舗が見つかりません。")
@@ -685,8 +611,8 @@ def _to_closed_view_option_view(record: TenantStoreRecord) -> StoreClosedViewOpt
 
 def _build_account_view(
     *,
-    user: User,
-    staff: Staff | None,
+    user: TenantAccessUser,
+    staff: TenantStaffMember | None,
     is_corp_admin: bool,
     is_corp_viewer: bool,
     managed_store_ids: Sequence[str],
@@ -751,7 +677,10 @@ def _build_account_view(
         valid_until=user.valid_until,
         family_name=staff.family_name.value if staff is not None else None,
         given_name=staff.given_name.value if staff is not None else None,
-        active=user.status == UserStatus.ACTIVE and (staff.active if staff is not None else True),
+        active=(
+            user.status == TenantAccessUserStatus.ACTIVE
+            and (staff.active if staff is not None else True)
+        ),
         admin_tier=tier,
         is_corporation_admin=is_corp_admin,
         is_corporation_viewer=is_corp_viewer and not is_corp_admin,
@@ -765,8 +694,8 @@ def _build_account_view(
 
 
 def _staff_assignment_categories(
-    uow: StaffUnitOfWork,
-    staff: Staff | None,
+    uow: TenantAccessUnitOfWork,
+    staff: TenantStaffMember | None,
     as_of_day: date,
 ) -> dict[str, list[str]]:
     if staff is None:
@@ -847,17 +776,17 @@ def _parse_delegated_operations(
 class TenantAccessService:
     """法人の職種・既定権限・管理者区分・直接操作権限・監査記録を管理する。"""
 
-    def __init__(self, uow: StaffUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
+    def __init__(self, uow: TenantAccessUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
         self._uow = uow
         self._clock = clock
         self._ids = ids
 
     def _assemble_single_account(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         tenant_id: TenantId,
-        target: User,
+        target: TenantAccessUser,
         now: AwareDatetime,
         store_names: dict[str, str],
         visible_store_filter: frozenset[str] | None,
@@ -866,11 +795,11 @@ class TenantAccessService:
         staff = uow.staff.get_by_user(corp_id, target.id)
         roles = uow.role_assignments.list_active_for_user(target.id, now)
         is_corp_admin = any(
-            r.role == RoleName.TENANT_ADMIN and r.scope == AuthScope.tenant(tenant_id)
+            r.role == TenantAccessRole.TENANT_ADMIN and is_tenant_scope(r.scope, tenant_id)
             for r in roles
         )
         is_corp_viewer = not is_corp_admin and any(
-            r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(tenant_id)
+            r.role == TenantAccessRole.TENANT_VIEWER and is_tenant_scope(r.scope, tenant_id)
             for r in roles
         )
         store_admins = uow.tenant_access.list_active_store_admins_for_user(tenant_id, target.id)
@@ -896,11 +825,11 @@ class TenantAccessService:
 
     def _grant_permission_internal(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         actor_id: UserId,
         tenant_id: TenantId,
-        target_user: User,
+        target_user: TenantAccessUser,
         operation: TenantOperation,
         target_scope: PermissionTargetScope,
         store_id: StoreId | None,
@@ -964,7 +893,7 @@ class TenantAccessService:
 
     def _revoke_permission_internal(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         actor_id: UserId,
         tenant_id: TenantId,
@@ -1000,10 +929,10 @@ class TenantAccessService:
 
     def _authorize_permission_mutation(
         self,
-        uow: StaffUnitOfWork,
-        ctx: _ActorContext[User],
+        uow: TenantAccessUnitOfWork,
+        ctx: _ActorContext[TenantAccessUser],
         *,
-        target_user: User,
+        target_user: TenantAccessUser,
         operation: TenantOperation,
         store_id: StoreId | None,
         is_grant: bool,
@@ -1247,11 +1176,11 @@ class TenantAccessService:
                         raise ApplicationNotFoundError("対象店舗が見つかりません。")
                     explicit_stores.append(sid)
 
-                target_users: list[User] = []
+                target_users: list[TenantAccessUser] = []
                 if input_data.target_user_ids:
                     for raw_uid in dict.fromkeys(input_data.target_user_ids):
                         target = _require_target_user(uow, parsed_tenant, raw_uid)
-                        if target.status != UserStatus.ACTIVE:
+                        if target.status != TenantAccessUserStatus.ACTIVE:
                             raise ApplicationConflictError(
                                 "利用停止中のアカウントには既定権限を反映できません。"
                             )
@@ -1268,7 +1197,7 @@ class TenantAccessService:
                     user_ids = uow.tenant_access.list_user_ids_by_job_title(parsed_tenant, title.id)
                     for uid in user_ids:
                         found = uow.users.get_by_id(uid)
-                        if found is not None and found.status == UserStatus.ACTIVE:
+                        if found is not None and found.status == TenantAccessUserStatus.ACTIVE:
                             target_users.append(found)
 
                 desired_ops = set(title.default_operations)
@@ -1483,14 +1412,14 @@ class TenantAccessService:
                 corp_admin_ids = {
                     r.user_id.value
                     for r in roles
-                    if r.role == RoleName.TENANT_ADMIN
-                    and r.scope == AuthScope.tenant(parsed_tenant)
+                    if r.role == TenantAccessRole.TENANT_ADMIN
+                    and is_tenant_scope(r.scope, parsed_tenant)
                 }
                 corp_viewer_ids = {
                     r.user_id.value
                     for r in roles
-                    if r.role == RoleName.TENANT_VIEWER
-                    and r.scope == AuthScope.tenant(parsed_tenant)
+                    if r.role == TenantAccessRole.TENANT_VIEWER
+                    and is_tenant_scope(r.scope, parsed_tenant)
                 }
                 store_admins_by_user: dict[str, list[str]] = {}
                 for grant in uow.tenant_access.list_active_store_admins_for_tenant(parsed_tenant):
@@ -1640,13 +1569,14 @@ class TenantAccessService:
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
                 _require_corp_admin(ctx)
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
-                if target.status != UserStatus.ACTIVE:
+                if target.status != TenantAccessUserStatus.ACTIVE:
                     raise ApplicationConflictError(
                         "利用停止中のアカウントには店舗管理者権限を付与できません。"
                     )
                 target_roles = uow.role_assignments.list_active_for_user(target.id, now)
                 if any(
-                    r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
+                    r.role == TenantAccessRole.TENANT_VIEWER
+                    and is_tenant_scope(r.scope, parsed_tenant)
                     for r in target_roles
                 ):
                     raise ApplicationValidationError(
@@ -1772,13 +1702,18 @@ class TenantAccessService:
                         "利用停止中または有効期限切れのアカウントには法人権限を付与できません。"
                     )
 
-                scope = AuthScope.tenant(parsed_tenant)
                 active_roles = uow.role_assignments.list_active_for_user(target.id, now)
                 admin_assignments = [
-                    r for r in active_roles if r.role == RoleName.TENANT_ADMIN and r.scope == scope
+                    r
+                    for r in active_roles
+                    if r.role == TenantAccessRole.TENANT_ADMIN
+                    and is_tenant_scope(r.scope, parsed_tenant)
                 ]
                 viewer_assignments = [
-                    r for r in active_roles if r.role == RoleName.TENANT_VIEWER and r.scope == scope
+                    r
+                    for r in active_roles
+                    if r.role == TenantAccessRole.TENANT_VIEWER
+                    and is_tenant_scope(r.scope, parsed_tenant)
                 ]
 
                 changed = False
@@ -1791,8 +1726,7 @@ class TenantAccessService:
                         message="最後の有効な法人管理者の権限は剥奪・降格できません。",
                     )
                     for assignment in admin_assignments:
-                        assignment.revoke(now)
-                        uow.role_assignments.save(assignment)
+                        uow.role_assignments.revoke_assignment(assignment, now)
                     uow.tenant_access.add_audit_log(
                         PermissionAuditLog(
                             id=PermissionAuditLogId(self._ids.new_id()),
@@ -1811,8 +1745,7 @@ class TenantAccessService:
 
                 if role != "corporation_viewer" and viewer_assignments:
                     for assignment in viewer_assignments:
-                        assignment.revoke(now)
-                        uow.role_assignments.save(assignment)
+                        uow.role_assignments.revoke_assignment(assignment, now)
                     uow.tenant_access.add_audit_log(
                         PermissionAuditLog(
                             id=PermissionAuditLogId(self._ids.new_id()),
@@ -1830,17 +1763,14 @@ class TenantAccessService:
                     changed = True
 
                 if role == "corporation_admin" and not admin_assignments:
-                    uow.role_assignments.add(
-                        RoleAssignment.grant_to_user(
-                            assignment_id=RoleAssignmentId(self._ids.new_id()),
-                            user=target,
-                            role=RoleName.TENANT_ADMIN,
-                            scope=scope,
-                            valid_from=now,
-                            valid_to=None,
-                            granted_at=now,
-                            granted_by=ctx.user.id,
-                        )
+                    uow.role_assignments.grant_tenant_role(
+                        assignment_id=RoleAssignmentId(self._ids.new_id()),
+                        user_id=target.id,
+                        role=TenantAccessRole.TENANT_ADMIN,
+                        tenant_id=parsed_tenant,
+                        valid_from=now,
+                        granted_at=now,
+                        granted_by=ctx.user.id,
                     )
                     uow.tenant_access.add_audit_log(
                         PermissionAuditLog(
@@ -1860,17 +1790,14 @@ class TenantAccessService:
 
                 if role == "corporation_viewer":
                     if not viewer_assignments:
-                        uow.role_assignments.add(
-                            RoleAssignment.grant_to_user(
-                                assignment_id=RoleAssignmentId(self._ids.new_id()),
-                                user=target,
-                                role=RoleName.TENANT_VIEWER,
-                                scope=scope,
-                                valid_from=now,
-                                valid_to=None,
-                                granted_at=now,
-                                granted_by=ctx.user.id,
-                            )
+                        uow.role_assignments.grant_tenant_role(
+                            assignment_id=RoleAssignmentId(self._ids.new_id()),
+                            user_id=target.id,
+                            role=TenantAccessRole.TENANT_VIEWER,
+                            tenant_id=parsed_tenant,
+                            valid_from=now,
+                            granted_at=now,
+                            granted_by=ctx.user.id,
                         )
                         uow.tenant_access.add_audit_log(
                             PermissionAuditLog(
@@ -1955,7 +1882,7 @@ class TenantAccessService:
                 ctx = _resolve_actor(uow, actor_id, tenant_id, now, store_names)
                 _require_corp_or_store_admin(ctx)
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
-                if target.status != UserStatus.ACTIVE:
+                if target.status != TenantAccessUserStatus.ACTIVE:
                     raise ApplicationConflictError(
                         "利用停止中のアカウントには操作権限を付与できません。"
                     )
@@ -2079,7 +2006,7 @@ class TenantAccessService:
                     raise ApplicationNotFoundError("対象店舗が見つかりません。")
 
                 target = _require_target_user(uow, parsed_tenant, target_user_id)
-                if target.status != UserStatus.ACTIVE:
+                if target.status != TenantAccessUserStatus.ACTIVE:
                     raise ApplicationConflictError(
                         "利用停止中のアカウントには操作権限を保存できません。"
                     )
@@ -2478,7 +2405,7 @@ class TenantAccessService:
                 vendor = uow.users.get_by_id(vendor_uid)
                 if (
                     vendor is None
-                    or vendor.affiliation != AuthScope.vendor()
+                    or not is_vendor_scope(vendor.affiliation)
                     or not vendor.is_active_at(now)
                 ):
                     raise ApplicationValidationError(
@@ -2606,7 +2533,7 @@ class TenantAccessService:
 
     def _load_delegated_support_session(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         tenant_id: TenantId,
         session_id: str,
     ) -> DelegatedSupportSession:
@@ -2619,7 +2546,7 @@ class TenantAccessService:
 
     def _record_delegated_support_audit(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         session: DelegatedSupportSession,
         actor_id: UserId,
@@ -3248,7 +3175,7 @@ def _detect_suspicious_access(
     *,
     recent_logs: Sequence[AuditLog],
     unconfirmed_proxies: Sequence[UnconfirmedProxyDraftRecord],
-    users_by_id: Mapping[str, User],
+    users_by_id: Mapping[str, TenantAccessUser],
     user_names: Mapping[str, str],
     store_names: Mapping[str, str],
     public_refs_by_patient_id: Mapping[str, str] | None = None,
