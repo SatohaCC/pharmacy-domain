@@ -2,19 +2,20 @@
 
 Issue #836 に基づき、``CarePatientId``・``CareEventId`` が
 ``app.domain.medication_history.identifiers`` へ一元化されていること、
-``model.py`` に定義・再公開が残っていないこと、``CareEvent`` の型ヒントが
+``model.py`` が廃止されていること、``CareEvent`` の型ヒントが
 正しく解決されること、および既存識別子を含む ``EntityId`` の不変条件を
 AAA 形式で検証する。
 """
 
 from dataclasses import FrozenInstanceError
+from importlib.util import find_spec
 from typing import get_type_hints
 
 import pytest
 
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.identifiers import EntityId
-from app.domain.medication_history import identifiers, model
+from app.domain.medication_history import entities, identifiers
 from app.domain.medication_history.identifiers import (
     CareEventLinkId,
     FollowUpRecordId,
@@ -86,16 +87,9 @@ def test_care_identifiers_satisfy_entity_id_invariants(identifier_name: str) -> 
     _assert_entity_id_invariants(id_type)
 
 
-@pytest.mark.parametrize("identifier_name", ["CarePatientId", "CareEventId"])
-def test_model_does_not_define_or_reexport_care_identifiers(identifier_name: str) -> None:
-    """model モジュールに CarePatientId・CareEventId が定義・再公開されていない。"""
-    # 準備・操作: model モジュール上の属性有無を確認する
-    exists_on_model = hasattr(model, identifier_name)
-
-    # 検証: model モジュールに識別子が残存していないこと
-    assert not exists_on_model, (
-        f"app.domain.medication_history.model に {identifier_name} が残っています。"
-    )
+def test_legacy_model_module_cannot_define_or_reexport_care_identifiers() -> None:
+    """旧 model モジュールの廃止により識別子の定義・再公開が残っていない。"""
+    assert find_spec("app.domain.medication_history.model") is None
 
 
 def test_care_event_type_hints_resolve_to_identifiers_module_types() -> None:
@@ -105,7 +99,7 @@ def test_care_event_type_hints_resolve_to_identifiers_module_types() -> None:
     care_patient_id_type = _require_identifier_type("CarePatientId")
 
     # 操作: CareEvent クラスの型ヒントを実行時解決する
-    hints = get_type_hints(model.CareEvent)
+    hints = get_type_hints(entities.CareEvent)
 
     # 検証: id と patient_id がそれぞれ identifiers の識別子型へ解決されること
     assert hints["id"] is care_event_id_type

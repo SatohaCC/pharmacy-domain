@@ -18,6 +18,12 @@ from app.domain.foundation.exceptions import (
     DomainValidationError,
 )
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import (
+    CareEvent,
+    CareEventLink,
+    FollowUpHandover,
+    MedicationRevision,
+)
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CareEventLinkId,
@@ -25,22 +31,14 @@ from app.domain.medication_history.identifiers import (
     FollowUpRecordId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import (
-    CareEvent,
-    CheckItem,
+from app.domain.medication_history.primitives import CheckItem, NsipsReceiptVersion, RevisionReason
+from app.domain.medication_history.value_objects import (
+    CareEventRelationType,
     MedicationDraft,
     NsipsChangePolicy,
-    ResolvedCareSettings,
-)
-from app.domain.medication_history.revisions import (
-    CareEventLink,
-    CareEventRelationType,
-    FollowUpHandover,
-    MedicationRevision,
     NsipsDifferenceConfirmation,
-    NsipsReceiptVersion,
+    ResolvedCareSettings,
     RevisionKind,
-    RevisionReason,
 )
 from app.domain.store.identifiers import StoreId
 

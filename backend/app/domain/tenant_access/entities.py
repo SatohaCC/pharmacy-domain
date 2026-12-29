@@ -18,6 +18,7 @@ from app.domain.tenant_access.identifiers import (
     PermissionAuditLogId,
     StoreAdminGrantId,
 )
+from app.domain.tenant_access.primitives import JobTitleName
 from app.domain.tenant_access.value_objects import (
     AUDIT_PERMISSION_VALUES,
     JOB_TITLE_TEMPLATE_OPERATIONS,
@@ -27,7 +28,6 @@ from app.domain.tenant_access.value_objects import (
     AuditOutcome,
     DelegatedSupportOperation,
     DelegatedSupportStatus,
-    JobTitleName,
     PermissionTargetScope,
     SystemJobTitleKey,
     TenantOperation,

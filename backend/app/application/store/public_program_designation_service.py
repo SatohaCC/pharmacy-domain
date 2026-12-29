@@ -37,11 +37,11 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainConflictError, DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import PublicProgramDesignation
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     PublicProgramDesignationNotFoundError,
 )
-from app.domain.store.history import PublicProgramDesignation
 from app.domain.store.identifiers import PublicProgramDesignationId, StoreId
 from app.domain.store.primitives import (
     PublicProgramAuthority,

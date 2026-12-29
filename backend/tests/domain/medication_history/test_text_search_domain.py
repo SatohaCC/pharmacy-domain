@@ -5,7 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.medication_history.text_search import (
+from app.domain.medication_history.value_objects import (
     TextSearchQuery,
     normalize_text_for_keyword_search,
 )

@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.medication_history.model import ClinicalProfile, PatientSex
+from app.domain.medication_history.value_objects import ClinicalProfile, PatientSex
 from app.domain.store.value_objects import JAPAN_TIME
 
 

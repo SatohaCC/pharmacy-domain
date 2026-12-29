@@ -22,7 +22,6 @@ from app.domain.facility_compliance.entities import (
     FacilityStandardNotification,
     FacilityStandardRequirementVersion,
 )
-from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -33,6 +32,7 @@ from app.domain.facility_compliance.identifiers import (
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.value_objects import (
     ComplianceResult,
+    EvidenceReferenceSnapshot,
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
 )

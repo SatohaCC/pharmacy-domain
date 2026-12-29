@@ -1,23 +1,27 @@
-"""イベント、薬歴下書き、作成時に固定する設定。"""
+"""薬歴のドメイン値オブジェクト。"""
 
 import re
+import string
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
-from app.domain.foundation.primitives import AwareDatetime, NonEmptyString
-from app.domain.medication_history import identifiers as _med_ids
+from app.domain.foundation.exceptions import (
+    DomainAuthorizationError,
+    DomainConflictError,
+    DomainValidationError,
+)
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.identifiers import CareEventId
+from app.domain.medication_history.primitives import CheckItem, NsipsReceiptVersion
 from app.domain.store.identifiers import StoreId
-
-if TYPE_CHECKING:
-    from app.domain.medication_history.revisions import NsipsDifferenceConfirmation
 
 
 class NsipsChangePolicy(StrEnum):
@@ -160,28 +164,6 @@ COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
 )
 
 
-class CheckItem(NonEmptyString):
-    """イベント種別ごとの記載チェック項目名。"""
-
-    def validate(self) -> None:
-        super().validate()
-        if len(self.value) > 80 or not self.value.isprintable():
-            raise DomainValidationError(
-                "記載チェック項目は80文字以内の表示可能な文字で指定してください。"
-            )
-
-
-class EventTypeName(NonEmptyString):
-    """法人独自イベント種別の表示名。"""
-
-    def validate(self) -> None:
-        super().validate()
-        if len(self.value) > 60 or not self.value.isprintable():
-            raise DomainValidationError(
-                "イベント種別名は60文字以内の表示可能な文字で指定してください。"
-            )
-
-
 @dataclass(frozen=True, slots=True)
 class CareSettings:
     """設定された項目だけを保持し、未設定項目は上位から継承する。"""
@@ -214,15 +196,6 @@ class ResolvedCareSettings:
     store_version: str | None
     checklist: tuple[CheckItem, ...]
     nsips_change_policy: NsipsChangePolicy
-
-
-@dataclass(frozen=True, slots=True)
-class CustomEventType:
-    """法人内のイベント種別。利用停止後も既存イベントが参照する。"""
-
-    id: str
-    name: EventTypeName
-    active: bool
 
 
 _PATIENT_PUBLIC_REF_RE = re.compile(r"^pat_[0-9a-f]{12}$")
@@ -488,244 +461,195 @@ class ClinicalProfileSnapshot:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class CareEvent:
-    """イベントと薬歴記載の確定を一緒に管理する。"""
+_TRANSLATION = {
+    **{code: code + 0x60 for code in range(0x3041, 0x3097)},
+    **str.maketrans(string.ascii_uppercase, string.ascii_lowercase),
+}
 
-    id: _med_ids.CareEventId
-    tenant_id: TenantId
-    patient_id: _med_ids.CarePatientId
-    store_id: StoreId
-    event_type_id: str
-    event_type_name: str
-    occurred_at: AwareDatetime
-    created_at: AwareDatetime
-    created_by: UserId
-    settings: ResolvedCareSettings
-    version: int = 1
-    draft: MedicationDraft | None = field(default=None, repr=False)
-    confirmed_by: UserId | None = None
-    confirmed_at: AwareDatetime | None = None
-    nsips_receipt_version: int | None = None
-    reopen_pending: bool = False
-    nsips_change_visible: bool = False
-    scheduled_at: AwareDatetime | None = None
-    is_scheduled_only: bool = False
-    dispensed_medications: tuple[MedicationEntry, ...] = field(default=(), repr=False)
-    clinical_profile_snapshot: ClinicalProfileSnapshot | None = field(default=None, repr=False)
-    public_ref: str = ""
-    source_content_hash: str | None = None
+
+_TOKENS = re.compile(r'"[^"]*"|[^\s"]+|"')
+
+
+type _Expression = tuple[tuple[str, ...], ...]
+
+
+def normalize_text_for_keyword_search(text: str) -> str:
+    """照合用に文字種と連続する空白をそろえる。"""
+    return " ".join(unicodedata.normalize("NFKC", text).translate(_TRANSLATION).split())
+
+
+def _invalid_query() -> DomainValidationError:
+    return DomainValidationError(
+        "本文キーワードは200文字・20トークン以内で、引用符と AND・OR の指定を確認してください。",
+        code="INVALID_SEARCH_QUERY",
+    )
+
+
+def _parse_expression(raw: str) -> _Expression:
+    tokens = list(_TOKENS.finditer(raw))
+    if not 1 <= len(tokens) <= 20:
+        raise _invalid_query()
+
+    alternatives: list[tuple[str, ...]] = []
+    terms: list[str] = []
+    needs_term = True
+    previous_end = -1
+    for token in tokens:
+        value = token.group()
+        if value == '"' or token.start() == previous_end:
+            raise _invalid_query()
+        previous_end = token.end()
+        quoted = value.startswith('"')
+        term = normalize_text_for_keyword_search(value[1:-1] if quoted else value)
+        if not term:
+            raise _invalid_query()
+        if not quoted and term in ("and", "or"):
+            if needs_term:
+                raise _invalid_query()
+            if term == "or":
+                alternatives.append(tuple(terms))
+                terms.clear()
+            needs_term = True
+        else:
+            terms.append(term)
+            needs_term = False
+    if needs_term:
+        raise _invalid_query()
+    return (*alternatives, tuple(terms))
+
+
+def _excerpt(original: str, match_at: int, term_length: int, max_length: int) -> str:
+    if len(original) <= max_length:
+        return original
+    if max_length <= 1:
+        return "…"[: max(0, max_length)]
+    if max_length == 2:
+        return original[:1] + "…"
+
+    def normalized_prefix_length(end: int) -> int:
+        return len(normalize_text_for_keyword_search(original[:end]))
+
+    # 正規化で文字数が変わるため、先頭からの照合位置を原文の位置へ戻す。
+    positions = range(1, len(original) + 1)
+    match_start = bisect_right(positions, match_at, key=normalized_prefix_length)
+    match_end = bisect_right(positions, match_at + term_length - 1, key=normalized_prefix_length)
+    context = max(0, (max_length - 2 - (match_end - match_start + 1)) // 2)
+    start = max(0, min(match_start - context, len(original) - max_length + 1))
+    prefix = "…" if start else ""
+    end = start + max_length - len(prefix)
+    suffix = "…" if end < len(original) else ""
+    return prefix + original[start : end - len(suffix)] + suffix
+
+
+@dataclass(frozen=True, slots=True)
+class TextSearchQuery:
+    """本文の語句・フレーズを AND と OR で組み合わせる検索条件。"""
+
+    raw: str = field(repr=False)
+    _expression: _Expression = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if self.is_scheduled_only and self.scheduled_at is None:
-            raise DomainValidationError("未実施予定イベントには予定日時が必須です。")
-        if self.is_scheduled_only and (self.draft is not None or self.confirmed_at is not None):
-            raise DomainValidationError("未実施予定イベントは下書き・確定状態を持てません。")
-        if self.confirmed_at is None and self.clinical_profile_snapshot is not None:
-            raise DomainValidationError(
-                "未確定イベントは指導当時の頭書きスナップショットを持てません。"
-            )
+        if len(self.raw) > 200:
+            raise _invalid_query()
+        object.__setattr__(self, "_expression", _parse_expression(self.raw))
 
-    @property
-    def is_unexecuted_schedule(self) -> bool:
-        """予定単独で登録された未実施の予定イベントかどうかを返す。"""
-        return self.is_scheduled_only
+    @classmethod
+    def parse(cls, raw: str) -> Self:
+        return cls(raw)
 
-    @property
-    def reference_at(self) -> AwareDatetime:
-        """日別一覧における基準時刻（受付・相談は発生時刻、未実施予定は予定時刻）を返す。"""
-        if self.is_scheduled_only and self.scheduled_at is not None:
-            return self.scheduled_at
-        return self.occurred_at
-
-    @property
-    def progress_status(self) -> DailyProgressStatus:
-        """日別一覧で表示する記載進捗を返す。"""
-        if self.confirmed_at is not None:
-            return (
-                DailyProgressStatus.REOPEN_PENDING
-                if self.reopen_pending
-                else DailyProgressStatus.CONFIRMED
-            )
-        if self.draft is not None:
-            return DailyProgressStatus.DRAFT
-        return DailyProgressStatus.UNSTARTED
-
-    def is_future_scheduled(self, now: AwareDatetime) -> bool:
-        """現在時点より未来の未実施予定イベントかどうかを返す。"""
-        return (
-            self.is_scheduled_only
-            and self.scheduled_at is not None
-            and self.scheduled_at.value > now.value
+    def _matching_terms(self, texts: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(
+            term
+            for branch in self._expression
+            if all(any(term in text for text in texts) for term in branch)
+            for term in branch
         )
 
-    def _reject_if_future(self, now: AwareDatetime, action: str) -> None:
-        if self.is_future_scheduled(now) or self.occurred_at.value > now.value:
-            raise DomainValidationError(
-                f"未来日時の予定・実績イベントは{action}できません。",
-                code="FUTURE_DATETIME_NOT_ALLOWED",
+    def matches(self, entries: Mapping[str, str]) -> bool:
+        """各語句は一項目内で照合し、AND は項目をまたいで評価する。"""
+        texts = tuple(normalize_text_for_keyword_search(text) for text in entries.values())
+        return bool(self._matching_terms(texts))
+
+    def find_excerpt(self, entries: Mapping[str, str], max_length: int = 120) -> tuple[str, str]:
+        """成立した条件の語句を最初に含む項目から原文の抜粋を返す。"""
+        texts = tuple(normalize_text_for_keyword_search(text) for text in entries.values())
+        terms = self._matching_terms(texts)
+        for (item, original), text in zip(entries.items(), texts, strict=True):
+            hit = min(
+                ((pos, term) for term in terms if (pos := text.find(term)) >= 0),
+                default=None,
             )
+            if hit is not None:
+                pos, term = hit
+                return item, _excerpt(original, pos, len(term), max_length)
+        return "", ""
 
-    def _require_pending_version(self, version: int) -> None:
-        if self.version != version or self.confirmed_at is not None:
-            raise DomainConflictError("薬歴の版が更新済み、または確定済みです。")
 
-    @property
-    def is_completed(self) -> bool:
-        """完了として扱うかどうかを返す。差分確認待ちの再オープンは未完了扱いとする。"""
-        return self.confirmed_at is not None and not self.reopen_pending
+class RevisionKind(StrEnum):
+    """確定済み薬歴への追記・訂正の別。"""
 
-    def record_draft(
-        self,
-        draft: MedicationDraft,
-        version: int,
-        *,
-        now: AwareDatetime | None = None,
-        occurred_at: AwareDatetime | None = None,
-    ) -> CareEvent:
-        self._require_pending_version(version)
-        if now is not None:
-            self._reject_if_future(now, "下書き登録")
-        if self.is_scheduled_only:
-            # 予定単独イベントの実施時は scheduled_at を保持し occurred_at に実施日時を保存する。
-            actual_at = (
-                occurred_at
-                if occurred_at is not None
-                else (now if now is not None else self.occurred_at)
-            )
-            if now is not None and actual_at.value > now.value:
-                raise DomainValidationError(
-                    "未来日時の実施日時は指定できません。",
-                    code="FUTURE_DATETIME_NOT_ALLOWED",
-                )
-            return replace(
-                self,
-                draft=draft,
-                occurred_at=actual_at,
-                is_scheduled_only=False,
-                version=self.version + 1,
-            )
-        if occurred_at is not None:
-            raise DomainValidationError("実績イベントの発生日時は下書き保存で変更できません。")
-        return replace(self, draft=draft, version=self.version + 1)
+    ADDENDUM = "addendum"
+    CORRECTION = "correction"
 
-    def confirm(
-        self,
-        actor_id: UserId,
-        at: AwareDatetime,
-        version: int,
-        acknowledge_missing: bool,
-        *,
-        clinical_profile_snapshot: ClinicalProfileSnapshot | None = None,
-    ) -> CareEvent:
-        self._require_pending_version(version)
-        self._reject_if_future(at, "確定")
-        if self.draft is None:
-            raise DomainConflictError("下書きが作成されていません。")
-        if not acknowledge_missing and any(
-            not self.draft.entries.get(item, "").strip() for item in self.settings.checklist
-        ):
-            raise DomainConflictError(
-                "不足している記載チェック項目を確認してください。",
-                code="CARE_CHECK_ITEMS_MISSING",
-            )
-        return replace(
-            self,
-            confirmed_by=actor_id,
-            confirmed_at=at,
-            version=self.version + 1,
-            clinical_profile_snapshot=clinical_profile_snapshot,
-        )
 
-    def apply_nsips_change(self, receipt_version: int, version: int) -> CareEvent:
-        """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。
+def _validate_base_version(base_event_version: int) -> None:
+    if isinstance(base_event_version, bool) or not isinstance(base_event_version, int):
+        raise DomainValidationError("薬歴の版は整数で指定してください。")
+    if base_event_version < 1:
+        raise DomainValidationError("薬歴の版は1以上で指定してください。")
 
-        未確定イベントでは受信版の記録のみ行う。確定済みイベントでは、
-        ``REOPEN`` 方針なら差分確認待ち（未完了扱い）へ戻し、
-        ``KEEP_COMPLETED`` 方針なら完了を維持したまま変更表示を残す。
-        薬剤師の記載・確定情報は上書きしない。版のずれは競合として拒否する。
-        """
-        if not isinstance(receipt_version, bool) and isinstance(receipt_version, int):
-            valid_receipt = receipt_version >= 1
-        else:
-            valid_receipt = False
-        if not valid_receipt:
-            raise DomainValidationError("NSIPS 受信版は1以上で指定してください。")
-        if self.version != version:
-            raise DomainConflictError("薬歴の版が更新済みです。再読込してから反映してください。")
-        if self.nsips_receipt_version is not None and receipt_version <= self.nsips_receipt_version:
-            raise DomainConflictError("NSIPS 受信版は最新の受信版より新しい版を指定してください。")
-        if self.confirmed_at is None:
-            return replace(self, nsips_receipt_version=receipt_version, version=self.version + 1)
-        if self.settings.nsips_change_policy == NsipsChangePolicy.KEEP_COMPLETED:
-            return replace(
-                self,
-                nsips_receipt_version=receipt_version,
-                nsips_change_visible=True,
-                version=self.version + 1,
-            )
-        return replace(
-            self,
-            nsips_receipt_version=receipt_version,
-            reopen_pending=True,
-            version=self.version + 1,
-        )
 
-    def apply_csv_overwrite(
+@dataclass(frozen=True, slots=True)
+class NsipsDifferenceConfirmation:
+    """完了後 NSIPS 変更で未完了へ戻したイベントの差分確認再完了レコード。
+
+    記載修正が不要な場合に、確認対象受信版（``receipt_version``）の差分確認
+    だけで再完了するための確認者・確認日時・対象版の記録。確定薬歴の記載
+    内容そのものは変更しない。
+    """
+
+    event_id: CareEventId
+    tenant_id: TenantId
+    store_id: StoreId
+    receipt_version: NsipsReceiptVersion
+    confirmed_by: UserId
+    confirmed_at: AwareDatetime
+    base_event_version: int
+
+    def __post_init__(self) -> None:
+        _validate_base_version(self.base_event_version)
+
+    def require_applicable(
         self,
         *,
-        occurred_at: AwareDatetime,
-        dispensed_medications: tuple[MedicationEntry, ...],
-        source_content_hash: str,
-        nsips_receipt_version: int,
-    ) -> CareEvent:
-        """CSV再送による上書きを反映した新しいイベントを返す。
+        actor_store_id: StoreId,
+        receipt_version: NsipsReceiptVersion,
+        expected_version: int,
+    ) -> None:
+        """この確認を再完了に適用できる前提条件を検証する。
 
-        未確定イベントでは内容を置き換える。確定済みイベントでは再完了フローに
-        従い差分確認待ち（未完了扱い）へ戻す。受信版を通番で進め、再完了の照合に使う。
-        版の競合は永続化時の版ガードで拒否する。
+        記録元店舗以外の操作は認可違反、確認対象版のずれと版競合は競合
+        として拒否する。
         """
-        return replace(
-            self,
-            occurred_at=occurred_at,
-            dispensed_medications=dispensed_medications,
-            source_content_hash=source_content_hash,
-            nsips_receipt_version=nsips_receipt_version,
-            reopen_pending=True if self.confirmed_at is not None else self.reopen_pending,
-            version=self.version + 1,
-        )
-
-    def reconfirm_nsips_difference(
-        self, confirmation: NsipsDifferenceConfirmation, version: int
-    ) -> CareEvent:
-        """差分確認による再完了を反映し、未完了扱いを解消する新しいイベントを返す。
-
-        記載修正が不要な場合に、確認対象受信版の差分確認だけで再完了する。
-        記載内容自体は変更しない。対象外の状態・版のずれは拒否する。
-        """
-        if self.confirmed_at is None or not self.reopen_pending:
-            raise DomainConflictError(
-                "差分確認による再完了は未完了へ戻された確定済みイベントでのみ行えます。",
-                code="NSIPS_RECOMPLETE_NOT_PENDING",
+        if actor_store_id != self.store_id:
+            raise DomainAuthorizationError(
+                "差分確認による再完了は記録元店舗でのみ行えます。",
+                code="NSIPS_RECOMPLETE_OTHER_STORE",
             )
-        if confirmation.event_id != self.id or confirmation.tenant_id != self.tenant_id:
-            raise DomainConflictError(
-                "差分確認の対象イベントが一致しません。",
-                code="NSIPS_RECOMPLETE_EVENT_MISMATCH",
-            )
-        if (
-            confirmation.receipt_version.value != self.nsips_receipt_version
-            or self.nsips_receipt_version is None
-        ):
+        if receipt_version != self.receipt_version:
             raise DomainConflictError(
                 "確認対象の NSIPS 受信版が更新されています。",
                 code="NSIPS_RECOMPLETE_VERSION_MISMATCH",
             )
-        if version != self.version:
-            raise DomainConflictError("薬歴の版が更新済みです。再読込してから再完了してください。")
-        if confirmation.base_event_version != self.version:
+        if expected_version != self.base_event_version:
             raise DomainConflictError(
-                "差分確認の基準版が薬歴の版と一致しません。",
+                "薬歴の版が更新済みです。再読込してから再完了してください。",
                 code="NSIPS_RECOMPLETE_CONFLICT",
             )
-        return replace(self, reopen_pending=False, version=self.version + 1)
+
+
+class CareEventRelationType(StrEnum):
+    """イベント間関連の種別。"""
+
+    RELATED = "related"
+    FOLLOW_UP_SOURCE = "follow_up_source"

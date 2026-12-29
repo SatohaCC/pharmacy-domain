@@ -1,13 +1,17 @@
 """法人履歴の有効期間と記録日時の境界を検証する。"""
 
 from datetime import UTC, date, datetime
-from typing import Any, cast
+from typing import Any, cast, get_type_hints
 
 import pytest
 
-from app.domain.corporate.entities import Corporation
+from app.domain.corporate.entities import (
+    Corporation,
+    CorporationHistory,
+    project_current_corporation,
+    snapshot_for_revision,
+)
 from app.domain.corporate.exceptions import InvalidCorporationTransitionError
-from app.domain.corporate.history import CorporationHistory, snapshot_for_revision
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateAddress, CorporationName
 from app.domain.corporate.value_objects import (
@@ -156,3 +160,11 @@ def test_status_change_kind_mapping_validation_and_change_kind_requirements() ->
             recorded_at=AwareDatetime(datetime(2026, 2, 1, tzinfo=UTC)),
             surviving_corporation_id=None,
         )
+
+
+def test_corporation_history_type_hints_resolve_at_runtime() -> None:
+    """CorporationHistory と投影関数の型ヒントが実行時に解決できる。"""
+    hints = get_type_hints(CorporationHistory)
+    assert hints["corporation"] is Corporation
+    assert get_type_hints(project_current_corporation)["corporation"] is Corporation
+    assert get_type_hints(snapshot_for_revision)["corporation"] is Corporation

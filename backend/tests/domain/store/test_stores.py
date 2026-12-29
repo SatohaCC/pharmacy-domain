@@ -21,8 +21,8 @@ from app.domain.store import (
     StoreRenamed,
     StoreSystemInputStatus,
 )
-from app.domain.store.history import StoreHistory
 from app.domain.store.primitives import StoreName
+from app.domain.store.value_objects import StoreHistory
 
 _CORP_A = CorporationId("corp-a")
 _CORP_B = CorporationId("corp-b")

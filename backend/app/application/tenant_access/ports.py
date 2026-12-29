@@ -18,10 +18,10 @@ from app.domain.tenant_access.entities import (
     StoreAdminGrant,
 )
 from app.domain.tenant_access.identifiers import DelegatedSupportSessionId, JobTitleId
+from app.domain.tenant_access.primitives import JobTitleName
 from app.domain.tenant_access.value_objects import (
     AuditOperationType,
     DelegatedSupportStatus,
-    JobTitleName,
     StoreBusinessState,
     StoreSystemInputState,
     TenantOperation,

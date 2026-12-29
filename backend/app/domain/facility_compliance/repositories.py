@@ -13,7 +13,6 @@ from app.domain.facility_compliance.entities import (
     MedicalSafetyInspection,
     PeriodicRegulatoryReport,
 )
-from app.domain.facility_compliance.history import DispensingPointInTime
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -25,6 +24,7 @@ from app.domain.facility_compliance.identifiers import (
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.value_objects import (
+    DispensingPointInTime,
     PeriodicReportKind,
     PeriodicReportStatus,
 )

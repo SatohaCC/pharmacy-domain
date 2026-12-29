@@ -5,11 +5,11 @@ from datetime import date
 import pytest
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.medication_history import model
+from app.domain.medication_history import value_objects
 
 
 def test_care_status_filter_values() -> None:
-    status_type = getattr(model, "CareStatusFilter", ())
+    status_type = getattr(value_objects, "CareStatusFilter", ())
     assert [item.value for item in status_type] == [
         "unconfirmed_today",
         "ongoing_precaution",
@@ -22,8 +22,8 @@ def test_care_status_filter_values() -> None:
 def test_clinical_profile_rejects_reversed_periods_but_accepts_equal_dates() -> None:
     today = date(2027, 1, 15)
     later = date(2027, 1, 16)
-    assert hasattr(model.ClinicalProfile, "primary_pharmacist_consent_from")
-    profile = model.ClinicalProfile(
+    assert hasattr(value_objects.ClinicalProfile, "primary_pharmacist_consent_from")
+    profile = value_objects.ClinicalProfile(
         allergies=(),
         adverse_reactions=(),
         primary_pharmacist_consent_from=today,
@@ -34,14 +34,14 @@ def test_clinical_profile_rejects_reversed_periods_but_accepts_equal_dates() -> 
     assert profile.primary_pharmacist_consent_to == profile.specific_management_valid_to == today
 
     with pytest.raises(DomainValidationError):
-        model.ClinicalProfile(
+        value_objects.ClinicalProfile(
             allergies=(),
             adverse_reactions=(),
             primary_pharmacist_consent_from=later,
             primary_pharmacist_consent_to=today,
         )
     with pytest.raises(DomainValidationError):
-        model.ClinicalProfile(
+        value_objects.ClinicalProfile(
             allergies=(),
             adverse_reactions=(),
             specific_management_valid_from=later,

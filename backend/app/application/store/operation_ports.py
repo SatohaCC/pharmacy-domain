@@ -6,12 +6,9 @@ from typing import Protocol
 
 from app.application.foundation.audit import AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.history import (
-    StoreOperationData,
-    StoreOperationRevision,
-)
 from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import StoreRepository
+from app.domain.store.value_objects import StoreOperationData, StoreOperationRevision
 
 type AuditedStoreOperation = tuple[StoreOperationRevision[StoreOperationData], AuditMetadata]
 

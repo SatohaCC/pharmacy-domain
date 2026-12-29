@@ -10,26 +10,22 @@ from hypothesis import strategies as st
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import CareEvent, MedicationRevision
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CarePatientId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import (
-    CareEvent,
-    CheckItem,
+from app.domain.medication_history.primitives import CheckItem, RevisionReason
+from app.domain.medication_history.services import resolve_effective_entries
+from app.domain.medication_history.value_objects import (
     DrugNameQuery,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
     ResolvedCareSettings,
-    is_concomitant_note_key,
-)
-from app.domain.medication_history.revisions import (
-    MedicationRevision,
     RevisionKind,
-    RevisionReason,
-    resolve_effective_entries,
+    is_concomitant_note_key,
 )
 from app.domain.store.identifiers import StoreId
 

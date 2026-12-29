@@ -475,7 +475,6 @@ ignore_imports = [
     "app.application.staff.family_pharmacist_service -> app.domain.store.value_objects", # #874
     "app.application.staff.leave_service -> app.domain.store.value_objects", # #874
     "app.application.staff.professional_development_service -> app.domain.store.value_objects", # #874
-    "app.application.staff.schedule_service -> app.domain.store.history", # #874
     "app.application.staff.schedule_service -> app.domain.store.value_objects", # #874
     "app.application.staff.service -> app.domain.store.value_objects", # #874
     "app.application.staff.statutory_post_service -> app.domain.store.value_objects", # #874

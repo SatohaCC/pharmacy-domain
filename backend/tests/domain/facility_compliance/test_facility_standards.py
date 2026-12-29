@@ -13,7 +13,6 @@ from app.domain.facility_compliance.entities import (
     FacilityStandardRequirementVersion,
 )
 from app.domain.facility_compliance.exceptions import InvalidFacilityStandardError
-from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -27,6 +26,7 @@ from app.domain.facility_compliance.services import (
 )
 from app.domain.facility_compliance.value_objects import (
     ComplianceResult,
+    EvidenceReferenceSnapshot,
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
     SpecialDispensingBasicCategory,

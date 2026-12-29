@@ -15,21 +15,12 @@ export const ALLOWED_DOMAIN_FILES = new Set([
   "primitives.py",
   "value_objects.py",
   "entities.py",
-  "history.py",
   "repositories.py",
   "services.py",
 ]);
 
-/**
- * 既存標準外 3 件の一時免除リスト（理由・追跡 Issue 必須）。
- * 新規ファイルの追加は許可せず、段階的是正（#837 / #845）でゼロにする。
- */
-export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {
-  "backend/app/domain/medication_history/model.py":
-    "#837 の方針決定後に再配置予定（公開ID移設は #836 で完了）",
-  "backend/app/domain/medication_history/revisions.py": "#837 の方針決定後に再配置予定",
-  "backend/app/domain/medication_history/text_search.py": "#837 の方針決定後に再配置予定",
-};
+/** 既存標準外ファイルの一時免除は #887 で解消した。 */
+export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {};
 
 /**
  * `identifiers.py` 以外に定義されている既存 EntityId サブクラスの一時免除リスト。

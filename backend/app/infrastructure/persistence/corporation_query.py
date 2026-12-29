@@ -12,7 +12,7 @@ from app.application.corporate.contracts import (
     ListCorporationsQuery,
 )
 from app.application.foundation.audit import AuditedAggregate
-from app.domain.corporate.history import CorporationHistory, project_current_corporation
+from app.domain.corporate.entities import CorporationHistory, project_current_corporation
 from app.domain.corporate.identifiers import CorporationId
 from app.infrastructure.persistence.corporation_repository import (
     SqlAlchemyCorporationRepository,

@@ -18,8 +18,8 @@ from app.application.corporate.mappers import (
 from app.application.corporate.ports import CorporationQueryGateway
 from app.application.foundation.audit import AuditedAggregate
 from app.application.foundation.errors import ApplicationNotFoundError
+from app.domain.corporate.entities import CorporationHistory
 from app.domain.corporate.exceptions import CorporationNotFoundError
-from app.domain.corporate.history import CorporationHistory
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime

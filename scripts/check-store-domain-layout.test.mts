@@ -5,18 +5,14 @@ import path from "node:path";
 import test from "node:test";
 import { checkDomainLayout, TEMPORARY_EXEMPTIONS } from "./check-store-domain-layout.mts";
 
-test("現行 backend/app/domain は一時免除3件を含め違反0件で通過する", () => {
+test("現行 backend/app/domain は一時免除なしで通過する", () => {
   const repoRoot = path.resolve(import.meta.dirname, "..");
   const violations = checkDomainLayout(repoRoot);
   assert.deepEqual(violations, []);
 });
 
-test("一時免除リストは3件すべてに理由が記載されている", () => {
-  const entries = Object.entries(TEMPORARY_EXEMPTIONS);
-  assert.equal(entries.length, 3);
-  for (const [file, reason] of entries) {
-    assert.ok(reason.trim().length > 0, `${file} の免除理由が空です`);
-  }
+test("配置の一時免除リストは空を維持する", () => {
+  assert.deepEqual(TEMPORARY_EXEMPTIONS, {});
 });
 
 test("標準外ファイルとサブパッケージの新規追加を検出する", () => {
@@ -28,12 +24,14 @@ test("標準外ファイルとサブパッケージの新規追加を検出す�
     writeFileSync(path.join(ctxDir, "__init__.py"), "");
     writeFileSync(path.join(ctxDir, "entities.py"), "");
     writeFileSync(path.join(ctxDir, "extra_topic.py"), "");
+    writeFileSync(path.join(ctxDir, "history.py"), "");
     writeFileSync(path.join(subDir, "nested.py"), "");
 
     const violations = checkDomainLayout(root, {}, {});
     const files = violations.map((v) => v.file).sort();
     assert.deepEqual(files, [
       "backend/app/domain/sample/extra_topic.py",
+      "backend/app/domain/sample/history.py",
       "backend/app/domain/sample/subpkg/nested.py",
     ]);
   } finally {
@@ -559,8 +557,7 @@ test("6段以上の別名再エクスポート連鎖を検出し循環再エク�
       ["entities.py", "from .value_objects import Re3 as Re4\n"],
       ["repositories.py", "from .entities import Re4 as Re5\n"],
       ["services.py", "from .repositories import Re5 as Re6\n"],
-      ["history.py", "from .services import Re6 as Re7\n"],
-      ["__init__.py", "from .history import Re7\n\nclass ChainId(Re7):\n    pass\n"],
+      ["__init__.py", "from .services import Re6\n\nclass ChainId(Re6):\n    pass\n"],
     ];
     for (const [name, content] of chainFiles) {
       writeFileSync(path.join(ctxDir, name), content);

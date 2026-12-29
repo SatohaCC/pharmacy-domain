@@ -437,3 +437,12 @@ def default_manifest_builders() -> RetentionExportManifest:
         RetentionRecordType.DISPENSING_RECORD, "default_dispensing_record_exporter"
     )
     return manifest.with_builder(RetentionRecordType.PRESCRIPTION, "default_prescription_exporter")
+
+
+@dataclass(frozen=True, slots=True)
+class CorporateRelationValidationRule:
+    """法人間関係の種別ごとに適用する不変条件ルール。"""
+
+    reject_reverse_duplicate: bool
+    single_parent_per_target: bool
+    forbid_cycles: bool

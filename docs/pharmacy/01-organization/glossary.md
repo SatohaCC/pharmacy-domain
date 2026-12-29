@@ -61,7 +61,7 @@ sources:
 | 法人（個人開設者を含む） | `Corporation` | Entity | `corporate/entities.py` | 現在投影から復元する法人。変更の条件と存続状態の遷移を管理する。 | 開設者は所属法人が担う役割。「企業」は画面上の別名 |
 | 法人間関係 | `CorporateRelation` | Entity | `corporate/entities.py` | 法人間関係の両端・種別と記録時点の適用期間を保持する。 | 法人間の関係は別法人テナントへの権限を付与しない |
 | データ承継 | `DataSuccession` | Entity | `corporate/entities.py` | 承継元から承継先へのデータ承継。承認フロー・冪等実行・店舗コピー対応を保持する。 | 重複コピー禁止。消滅法人レコードは削除しない |
-| 法人履歴 | `CorporationHistory` | VO | `corporate/history.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
+| 法人履歴 | `CorporationHistory` | Entity | `corporate/entities.py` | 履歴照会用に法人の改訂を記録順で保持する。 | — |
 | 法人ID | `CorporationId` | Identifier | `corporate/identifiers.py` | 法人（個人開設者を含む）を一意に識別する ID。 | — |
 | 法人間関係ID | `CorporateRelationId` | Identifier | `corporate/identifiers.py` | 法人間関係を一意に識別する ID。 | — |
 | データ承継ID | `DataSuccessionId` | Identifier | `corporate/identifiers.py` | データ承継を一意に識別する ID。 | — |
@@ -70,7 +70,7 @@ sources:
 | 法人番号 | `CorporateNumber` | Primitive | `corporate/primitives.py` | 13 桁の法人番号を表す Domain Primitive。 | 法人ID・法人キーと区別 |
 | 法人所在地 | `CorporateAddress` | Primitive | `corporate/primitives.py` | 法人の所在地を表す Domain Primitive。未設定時は空文字を許容する。 | — |
 | 法人キー | `CorporationKey` | Primitive | `corporate/primitives.py` | ログインおよび顧客識別用の英数字 6 文字（大文字正規化）の法人 Key。 | — |
-| 法人間関係の検証規則 | `CorporateRelationValidationRule` | VO | `corporate/services.py` | 法人間関係の種別ごとに適用する不変条件ルール。 | — |
+| 法人間関係の検証規則 | `CorporateRelationValidationRule` | VO | `corporate/value_objects.py` | 法人間関係の種別ごとに適用する不変条件ルール。 | — |
 | 法人区分 | `CorporationCategory` | VO | `corporate/value_objects.py` | 法人の区分。個人開設者も同一モデルで管理する。 | — |
 | 法人存続状態の規則 | `CorporationStatusRule` | VO | `corporate/value_objects.py` | 法人の存続状態ごとに適用される遷移・更新・利用制限のルール。 | — |
 | 法人存続状態 | `CorporationStatus` | VO | `corporate/value_objects.py` | 法人の存続状態。合併消滅や解散でもレコードは削除せず保持する。 | システム利用状態と区別 |
@@ -112,14 +112,14 @@ sources:
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
 | 店舗 | `PharmacyStore` | Entity | `store/entities.py` | 基準日時点の店舗。更新操作は検証済みの変更イベントを返す。 | 物理拠点・許可世代と分けて識別 |
-| 店舗履歴 | `StoreHistory` | VO | `store/history.py` | 店舗の時点照会と履歴参照に使う追記済みイベント列。 | — |
-| 店舗運営情報の改訂 | `StoreOperationRevision` | VO | `store/history.py` | 連絡先・営業日時・掲示のいずれか一つの、効力日付き追記改訂。 | — |
-| 物理拠点 | `StoreLocation` | Entity | `store/history.py` | 店舗の所在地・設備・確認事項を適用期間付きで記録する。 | — |
-| 屋号割当 | `StoreBrandAssignment` | Entity | `store/history.py` | 店舗で使う屋号と適用期間を記録する。 | — |
-| 店舗の行政許可 | `FacilityLicense` | Entity | `store/history.py` | 一つの店舗に紐づく許可世代の指定記録時点での状態。 | 保険薬局指定と区別 |
-| 保険薬局指定 | `InsuranceDesignation` | Entity | `store/history.py` | 店舗に対する保険薬局指定の改訂を表す。 | 指定の状態と保険薬局コードそのものは区別 |
-| 公費・労災・介護指定 | `PublicProgramDesignation` | Entity | `store/history.py` | 店舗に対する公費負担医療・労災・介護保険等の指定の改訂。同一制度の期間重複を拒否する。 | 保険薬局指定・行政許可と区別 |
-| 店舗の薬局認定 | `PharmacyRecognition` | Entity | `store/history.py` | 店舗に対する薬局認定（地域連携薬局等）の改訂。申請中と認定確認済みを状態で分離し、申請中は有効に扱わない。 | 保険薬局指定・公費指定と区別 |
+| 店舗履歴 | `StoreHistory` | VO | `store/value_objects.py` | 店舗の時点照会と履歴参照に使う追記済みイベント列。 | — |
+| 店舗運営情報の改訂 | `StoreOperationRevision` | VO | `store/value_objects.py` | 連絡先・営業日時・掲示のいずれか一つの、効力日付き追記改訂。 | — |
+| 物理拠点 | `StoreLocation` | Entity | `store/entities.py` | 店舗の所在地・設備・確認事項を適用期間付きで記録する。 | — |
+| 屋号割当 | `StoreBrandAssignment` | Entity | `store/entities.py` | 店舗で使う屋号と適用期間を記録する。 | — |
+| 店舗の行政許可 | `FacilityLicense` | Entity | `store/entities.py` | 一つの店舗に紐づく許可世代の指定記録時点での状態。 | 保険薬局指定と区別 |
+| 保険薬局指定 | `InsuranceDesignation` | Entity | `store/entities.py` | 店舗に対する保険薬局指定の改訂を表す。 | 指定の状態と保険薬局コードそのものは区別 |
+| 公費・労災・介護指定 | `PublicProgramDesignation` | Entity | `store/entities.py` | 店舗に対する公費負担医療・労災・介護保険等の指定の改訂。同一制度の期間重複を拒否する。 | 保険薬局指定・行政許可と区別 |
+| 店舗の薬局認定 | `PharmacyRecognition` | Entity | `store/entities.py` | 店舗に対する薬局認定（地域連携薬局等）の改訂。申請中と認定確認済みを状態で分離し、申請中は有効に扱わない。 | 保険薬局指定・公費指定と区別 |
 | 店舗ID | `StoreId` | Identifier | `store/identifiers.py` | 薬局店舗を一意に識別する ID。 | 許可番号・保険薬局コードと区別 |
 | 公費指定ID | `PublicProgramDesignationId` | Identifier | `store/identifiers.py` | 公費負担医療・労災・介護指定を一意に識別する ID。 | — |
 | 薬局認定ID | `PharmacyRecognitionId` | Identifier | `store/identifiers.py` | 薬局認定（地域連携薬局等）を一意に識別する ID。 | — |
@@ -239,7 +239,7 @@ sources:
 | 保守代行セッションID | `DelegatedSupportSessionId` | Identifier | `tenant_access/identifiers.py` | 保守代行セッションを一意に識別する ID。 | — |
 | 保守代行セッション状態 | `DelegatedSupportStatus` | VO | `tenant_access/value_objects.py` | 保守代行セッションの状態（要求・承認済み・実行中・終了済み・取消済み）。 | — |
 | 保守代行の許可操作 | `DelegatedSupportOperation` | VO | `tenant_access/value_objects.py` | 保守代行セッションで許可できる操作種別（閲覧・検索・保守）。 | — |
-| 職種名 | `JobTitleName` | Primitive | `tenant_access/value_objects.py` | 法人内の職種名（1〜60 文字・制御文字禁止）。 | value_objects.py 内の分類例外 |
+| 職種名 | `JobTitleName` | Primitive | `tenant_access/primitives.py` | 法人内の職種名（1〜60 文字・制御文字禁止）。 | — |
 
 ## 既存モデルで表す概念と今後の実装
 
@@ -261,9 +261,9 @@ sources:
 | 適用期間 | `-` | Concept | `-` | 日単位の業務上の効力を表す半開区間 `[valid_from, valid_to)` | 切替日から新しい記録が適用される |
 | アカウント利用終了日 | `-` | Concept | `domain/auth/entities.py::User.valid_until` | アカウントを利用できる最終日。 | 指定した暦日の終わりまで利用可能。 |
 | 有効期限・利用終了日 | `-` | Concept | `-` | `expires_on` や `valid_until` で指定する暦日の終わりまで有効 | 期限当日を含む。半開区間の終了日と区別する |
-| 行政許可・免許 | `-` | Concept | `domain/store/history.py::FacilityLicense` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
-| 保険・公費指定 | `-` | Concept | `domain/store/history.py::PublicProgramDesignation` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は `PublicProgramDesignation` |
-| 薬局認定 | `-` | Concept | `domain/store/history.py::PharmacyRecognition` | 薬局の機能・体制を対象にした認定。申請中と認定確認済みを分離する | 行政許可や行政届出と区別する。地域連携薬局・専門医療機関連携薬局・健康増進支援薬局等を `PharmacyRecognition` で扱う |
+| 行政許可・免許 | `-` | Concept | `domain/store/entities.py::FacilityLicense` | 営業・取扱い等の行政上の許可や免許 | 店舗では `FacilityLicense` で扱う |
+| 保険・公費指定 | `-` | Concept | `domain/store/entities.py::PublicProgramDesignation` | 保険・公費等の制度で事業者が受ける指定 | 保険薬局指定は `InsuranceDesignation`。公費・介護は `PublicProgramDesignation` |
+| 薬局認定 | `-` | Concept | `domain/store/entities.py::PharmacyRecognition` | 薬局の機能・体制を対象にした認定。申請中と認定確認済みを分離する | 行政許可や行政届出と区別する。地域連携薬局・専門医療機関連携薬局・健康増進支援薬局等を `PharmacyRecognition` で扱う |
 | 行政届出・定期報告 | `-` | Concept | `-` | 変更等に伴う行政届出と、対象期間ごとの定期行政報告の総称 | 管理する日付と状態は手続ごとに定める |
 | 施設基準の行政届出 | `-` | Concept | `domain/facility_compliance/entities.py::FacilityStandardNotification` | 提出・補正・取下げ等の手続と確認済み適用期間の管理 | 提出状態と算定適用を分ける |
 
@@ -279,11 +279,11 @@ sources:
 | 同一グループ判定の関係種別 | `GroupRelationKind` | VO | `facility_compliance/value_objects.py` | 同一グループ判定で固定する法人間関係の種別。法人間関係の種別と値集合を共有する。 | — |
 | 報酬制度版 | `ReimbursementRegimeVersion` | Primitive | `facility_compliance/primitives.py` | 報酬算定に用いる制度の版を表す Domain Primitive。 | — |
 | 同一グループ判定ID | `GroupAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 同一グループ判定を一意に識別する ID。 | — |
-| 判定記録 | `GroupAssessmentRecord` | VO | `facility_compliance/history.py` | 追記順に保持する判定レコードの読取表現。 | history.py 内の分類例外 |
-| 調剤時点4点セット | `DispensingPointInTime` | VO | `facility_compliance/history.py` | 調剤実施日時点の開設者・管理薬剤師・保険薬局コード・確認済み施設基準。 | history.py 内の分類例外 |
+| 判定記録 | `GroupAssessmentRecord` | VO | `facility_compliance/value_objects.py` | 追記順に保持する判定レコードの読取表現。 | — |
+| 調剤時点4点セット | `DispensingPointInTime` | VO | `facility_compliance/value_objects.py` | 調剤実施日時点の開設者・管理薬剤師・保険薬局コード・確認済み施設基準。 | — |
 | 施設基準要件の版 | `FacilityStandardRequirementVersion` | Entity | `facility_compliance/entities.py` | 制度版・基準コード・適用期間で固定する施設基準要件の版。 | — |
 | 外部実績サマリー | `ExternalPerformanceSummary` | Entity | `facility_compliance/entities.py` | 導入直後・譲受時等の外部集計値と出典・確認時点の固定記録。 | — |
-| 根拠参照スナップショット | `EvidenceReferenceSnapshot` | VO | `facility_compliance/history.py` | 評価・提出時点で固定する根拠データへの参照。 | 法人間関係の証拠とは別 |
+| 根拠参照スナップショット | `EvidenceReferenceSnapshot` | VO | `facility_compliance/value_objects.py` | 評価・提出時点で固定する根拠データへの参照。 | 法人間関係の証拠とは別 |
 | 適合性評価 | `ComplianceAssessment` | Entity | `facility_compliance/entities.py` | 要件×店舗×版ごとの適合性評価。根拠不足は判定不能として明示する。 | — |
 | 適合性判定結果 | `ComplianceResult` | VO | `facility_compliance/value_objects.py` | 充足・不足・判定不能の判定結果。 | — |
 | 届出種別 | `FacilityStandardNotificationKind` | VO | `facility_compliance/value_objects.py` | 新規・変更・取下げの届出種別。 | — |

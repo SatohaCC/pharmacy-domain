@@ -21,11 +21,11 @@ from app.application.store.contracts import (
 )
 from app.application.store.ports import CorporationStoreBrandRepository
 from app.domain.store import PharmacyStore, StoreId
-from app.domain.store.history import StoreHistory
 from app.domain.store.repositories import StoreBrandAssignmentRepository
 from app.domain.store.value_objects import (
     StoreChangeEvent,
     StoreChangeKind,
+    StoreHistory,
     StoreRegistered,
     StoreSnapshot,
     StoreUpdateEvent,

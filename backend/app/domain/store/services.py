@@ -6,20 +6,20 @@ from datetime import date
 
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.exceptions import (
-    InvalidPharmacyRecognitionTransitionError,
-    OverlappingPharmacyRecognitionPeriodError,
-    OverlappingPublicProgramPeriodError,
-    OverlappingStoreBrandPeriodError,
-    OverlappingStoreLocationPeriodError,
-)
-from app.domain.store.history import (
+from app.domain.store.entities import (
     FacilityLicense,
     InsuranceDesignation,
     PharmacyRecognition,
     PublicProgramDesignation,
     StoreBrandAssignment,
     StoreLocation,
+)
+from app.domain.store.exceptions import (
+    InvalidPharmacyRecognitionTransitionError,
+    OverlappingPharmacyRecognitionPeriodError,
+    OverlappingPublicProgramPeriodError,
+    OverlappingStoreBrandPeriodError,
+    OverlappingStoreLocationPeriodError,
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import FacilityLicenseKind, PharmacyRecognitionStatus

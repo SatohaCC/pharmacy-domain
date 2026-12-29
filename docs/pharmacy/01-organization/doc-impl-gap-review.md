@@ -130,7 +130,7 @@
 - **Docs 側の記述**:
   - [tenant-access.md](tenant-access.md#L71-L72,L92-L93): 確定済み薬歴への追記・訂正、完了後 NSIPS 変更時の差分確認再完了、イベント間関連登録、フォローアップの店舗間引継ぎ。
 - **実装側の事実**:
-  - **Backend**: `domain/medication_history/revisions.py` に追記・訂正（本人確定・記録元店舗限定・保険薬剤師要件・版競合）・NSIPS 差分確認再完了・イベント間関連・店舗間引継ぎ（権限昇格なし・閉店除外）を実装。`application/medication_history/service.py` が認可境界（記録元店舗の操作権限・保険薬剤師資格）と包括監査ログ（#470）を担い、`0049_medication_history_extensions`（追記訂正・差分確認・関連・引継ぎテーブルと `care_events` の NSIPS 状態列）で永続化する。公開 API（`/api/tenant/medication-history`）に追記・訂正の作成・確定・一覧、NSIPS 変更反映・差分再完了、関連登録・一覧、引継ぎ作成を追加。統合テスト（`test_medication_history_extensions_api.py`、AC-01/AC-02/AC-03）で検証する。
+  - **Backend**: `domain/medication_history/entities.py` と `value_objects.py` に追記・訂正（本人確定・記録元店舗限定・保険薬剤師要件・版競合）・NSIPS 差分確認再完了・イベント間関連・店舗間引継ぎ（権限昇格なし・閉店除外）を実装。`application/medication_history/service.py` が認可境界（記録元店舗の操作権限・保険薬剤師資格）と包括監査ログ（#470）を担い、`0049_medication_history_extensions`（追記訂正・差分確認・関連・引継ぎテーブルと `care_events` の NSIPS 状態列）で永続化する。公開 API（`/api/tenant/medication-history`）に追記・訂正の作成・確定・一覧、NSIPS 変更反映・差分再完了、関連登録・一覧、引継ぎ作成を追加。統合テスト（`test_medication_history_extensions_api.py`、AC-01/AC-02/AC-03）で検証する。
   - **Frontend**: 薬歴閲覧・記載・確定・確定後追記訂正履歴（抹消相当表示）・NSIPS 差分確認再完了・イベント関連・店舗間引継ぎの画面（`frontend/src/features/medication-history/`、`/tenant/medication-history`）と Vitest 単体テスト、Playwright E2E（`frontend/e2e/medication-history.spec.ts`、AC-01/AC-02）を実装。
 - **論点 / 想定される選択肢**:
   - 臨床ケア領域（`05-pharmaceutical-care`）の実装フェーズとして別 Issue 化する。

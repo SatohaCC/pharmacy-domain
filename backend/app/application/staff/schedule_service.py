@@ -27,9 +27,8 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.history import StoreOperationRevision
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME, StoreSchedule
+from app.domain.store.value_objects import JAPAN_TIME, StoreOperationRevision, StoreSchedule
 from app.domain.tenant_access.value_objects import (
     StoreAccessMode,
     TenantOperation,
