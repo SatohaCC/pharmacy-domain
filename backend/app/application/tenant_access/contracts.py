@@ -88,6 +88,18 @@ def evaluate_store_access_mode_literal(
     return "denied"
 
 
+def is_tenant_operation_allowed_in_store_mode(
+    operation: TenantOperationLiteral,
+    mode: StoreAccessModeLiteral,
+) -> bool:
+    """店舗アクセスモードで操作が許可されるかを返す公開契約の判定。
+
+    全許可モードでは全操作、閲覧専用モードでは薬歴閲覧のみ許可し、
+    拒否モードでは全操作を許可しない（Domain の TenantOperation と同一判定）。
+    """
+    return mode == "full" or (mode == "read_only" and operation == "medication_history_read")
+
+
 @dataclass(frozen=True, slots=True)
 class JobTitleView:
     """公開用の法人職種・既定権限表現。"""
