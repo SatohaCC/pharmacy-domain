@@ -51,7 +51,7 @@ _TARGET_EXEMPTION_EXPRS: frozenset[str] = frozenset(
 _TARGET_IMPORTER = "app.application.staff.schedule_service"
 _TARGET_EXEMPTION_EXPR = f"{_TARGET_IMPORTER} -> {_TARGET_IMPORTED}"
 
-# Issue #874 着手時点で staff 契約に存在する他グループ（#870/#871/#873/#875/#876）の個別免除。
+# Issue #874 着手時点で staff 契約に存在する他グループ（#870/#871/#875/#876 等）の個別免除。
 # 他グループの是正で減ることは許容し、新規免除の追加のみを検出する。
 _PREEXISTING_OTHER_STAFF_EXEMPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -451,7 +451,7 @@ def test_japan_time_is_the_shared_foundation_object() -> None:
 
 def test_staff_schedule_port_is_implemented_by_infrastructure() -> None:
     """AC-01 / AC-03: 営業時間の取得・追記は staff Port と Infrastructure 実装で担う。"""
-    assert "get_schedule" in StaffScheduleRepository.__dict__
-    assert "add_schedule" in StaffScheduleRepository.__dict__
-    assert "get_schedule" in SqlAlchemyStaffScheduleRepository.__dict__
-    assert "add_schedule" in SqlAlchemyStaffScheduleRepository.__dict__
+    assert "get_effective" in StaffScheduleRepository.__dict__
+    assert "add" in StaffScheduleRepository.__dict__
+    assert "get_effective" in SqlAlchemyStaffScheduleRepository.__dict__
+    assert "add" in SqlAlchemyStaffScheduleRepository.__dict__
