@@ -274,3 +274,109 @@ def test_monitors_registered_packages_for_unregistered_and_planned_types(
     assert result.returncode == 1
     assert f"{glossary}: {package}/entities.py::{class_name} は未登録です" in result.stderr
     assert "Planned から昇格してください" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("glossary", "module", "class_name", "category", "standard_module"),
+    [
+        (
+            "docs/pharmacy/05-pharmaceutical-care/glossary.md",
+            "medication_history/model.py",
+            "NsipsChangePolicy",
+            "VO",
+            "medication_history/value_objects.py",
+        ),
+        (
+            "docs/pharmacy/01-organization/glossary.md",
+            "corporate/services.py",
+            "CorporateRelationValidationRule",
+            "VO",
+            "corporate/value_objects.py",
+        ),
+        (
+            "docs/pharmacy/01-organization/glossary.md",
+            "store/history.py",
+            "StoreHistory",
+            "VO",
+            "store/value_objects.py",
+        ),
+        (
+            "docs/pharmacy/01-organization/glossary.md",
+            "tenant_access/value_objects.py",
+            "JobTitleName",
+            "Primitive",
+            "tenant_access/primitives.py",
+        ),
+    ],
+)
+def test_ac05_rejects_non_standard_placement_without_exemption_and_accepts_standard_file(
+    repo: Path,
+    glossary: str,
+    module: str,
+    class_name: str,
+    category: str,
+    standard_module: str,
+) -> None:
+    """AC-05 反証テスト: 免除に頼る標準外配置・別標準ファイル配置を拒否し、標準配置は通す。
+
+    Issue #887 の検査器実装前は、CLASSIFICATIONS の免除が残っているため未実装により失敗する。
+    """
+    glossary_path = repo / glossary
+    original_glossary = glossary_path.read_text(encoding="utf-8")
+    write(repo, f"backend/app/domain/{module}", f"class {class_name}: pass\n")
+    glossary_path.write_text(
+        original_glossary
+        + f"| 配置検証対象 | `{class_name}` | {category} | `{module}` | 定義 | — |\n",
+        encoding="utf-8",
+    )
+
+    rejected = verify(repo)
+    assert rejected.returncode == 1
+    assert f"{module}::{class_name}" in rejected.stderr
+
+    (repo / "backend/app/domain" / module).unlink()
+    write(repo, f"backend/app/domain/{standard_module}", f"class {class_name}: pass\n")
+    glossary_path.write_text(
+        original_glossary
+        + f"| 配置検証対象 | `{class_name}` | {category} | `{standard_module}` | 定義 | — |\n",
+        encoding="utf-8",
+    )
+
+    accepted = verify(repo)
+    assert accepted.returncode == 0
+
+
+@pytest.mark.parametrize("filename", ["model.py", "services.py", "history.py"])
+def test_ac05_reports_expected_standard_file_for_vo_in_non_standard_file(
+    repo: Path,
+    filename: str,
+) -> None:
+    """AC-05 反証テスト: 標準外ファイルに置いた新規VOを違反検出し期待配置先を示し、標準配置は通す。
+
+    Issue #887 の配置検査実装前は、期待配置先（value_objects.py）の指摘が未実装のため失敗する。
+    """
+    glossary_path = repo / "docs/pharmacy/01-organization/glossary.md"
+    original_glossary = glossary_path.read_text(encoding="utf-8")
+    non_standard_module = f"store/{filename}"
+    write(repo, f"backend/app/domain/{non_standard_module}", "class SamplePolicy: pass\n")
+    glossary_path.write_text(
+        original_glossary
+        + f"| 検証用方針 | `SamplePolicy` | VO | `{non_standard_module}` | 定義 | — |\n",
+        encoding="utf-8",
+    )
+
+    rejected = verify(repo)
+    assert rejected.returncode == 1
+    assert f"{non_standard_module}::SamplePolicy" in rejected.stderr
+    assert "value_objects.py" in rejected.stderr
+
+    (repo / "backend/app/domain" / non_standard_module).unlink()
+    write(repo, "backend/app/domain/store/value_objects.py", "class SamplePolicy: pass\n")
+    glossary_path.write_text(
+        original_glossary
+        + "| 検証用方針 | `SamplePolicy` | VO | `store/value_objects.py` | 定義 | — |\n",
+        encoding="utf-8",
+    )
+
+    accepted = verify(repo)
+    assert accepted.returncode == 0
