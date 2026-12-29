@@ -40,6 +40,10 @@ Skill の選択、停止や委譲の判断を確認するときは、[固定8題
 - **既存画面変更時の E2E ロケータ影響確認**: 既存画面の見出し・`<form>` のアクセシブル名・テキスト要素の分割/統合・日付入力欄の有無などを変更した場合は、push 前に `git grep` で `frontend/e2e/` 全体の該当箇所を網羅確認し、同一 spec 内の複数フロー（登録・更新・再読込等）を含めて漏れなく追従させる。
 - **フロントエンド単体テストでの `TextField` / `Dialog` 操作**: `@ui-sdk/react/input` ベースの制御入力（日付入力等）は `fireEvent.change` では値が反映されない場合があるため、`user.clear()` + `user.type()` を用いる。`Dialog` 内のフォームやエラー表示を検証する際は、`screen.getByRole("dialog", { name: ... })` を取得して `within(dialog)` 内で検索する。
 
+## Git フックの接続確認
+
+`pnpm check:hooks` で各イベントの起動経路を確認する。既存設定との共存と復旧は [Git フックの手順](../README.md#git-フックの診断共存復旧) を参照する。拒否動作・標準入力の中継・別 worktree での実行は `pnpm test:scripts` が一時リポジトリで検証する。
+
 ## 検査器の失敗時に確認する箇所
 
 [scripts カタログ](references/scripts-catalog.md)に各ファイルの入口と呼び出し元を記載している。

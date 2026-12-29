@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   isFrontendBiomeFile,
@@ -488,41 +489,41 @@ function runPreviousHooks(event: string, args: readonly string[], inputText?: st
     throw new Error("以前のGitフック設定を読み込めませんでした。");
   const previousPath = previous.stdout.trim();
   if (previousPath && path.resolve(root, previousPath) !== path.join(root, ".githooks")) {
-    const result =
-      inputText === undefined
-        ? spawnSync(
-            "git",
-            [
-              "-C",
-              root,
-              "-c",
-              `core.hooksPath=${previousPath}`,
-              "hook",
-              "run",
-              "--ignore-missing",
-              event,
-              "--",
-              ...args,
-            ],
-            { stdio: "inherit" },
-          )
-        : spawnSync(
-            "git",
-            [
-              "-C",
-              root,
-              "-c",
-              `core.hooksPath=${previousPath}`,
-              "hook",
-              "run",
-              "--ignore-missing",
-              event,
-              "--",
-              ...args,
-            ],
-            { stdio: ["pipe", "inherit", "inherit"], input: inputText },
-          );
-    return result.status ?? 1;
+    if (process.env.PHARMACY_RELAY_EVENT === event) {
+      console.error("既存フックからの再帰呼び出しを検出しました。");
+      return 1;
+    }
+    // git hook run は通常のパイプ入力をフックへ渡さないため、ref 一覧を明示的に指定する。
+    const dir =
+      inputText === undefined ? undefined : mkdtempSync(path.join(os.tmpdir(), "hook-refs-"));
+    try {
+      const stdinArgs: string[] = [];
+      if (dir && inputText !== undefined) {
+        const file = path.join(dir, "refs");
+        writeFileSync(file, inputText, { mode: 0o600 });
+        stdinArgs.push(`--to-stdin=${file}`);
+      }
+      const result = spawnSync(
+        "git",
+        [
+          "-C",
+          root,
+          "-c",
+          `core.hooksPath=${previousPath}`,
+          "hook",
+          "run",
+          "--ignore-missing",
+          ...stdinArgs,
+          event,
+          "--",
+          ...args,
+        ],
+        { stdio: "inherit", env: { ...process.env, PHARMACY_RELAY_EVENT: event } },
+      );
+      return result.status ?? 1;
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
   }
   return 0;
 }
