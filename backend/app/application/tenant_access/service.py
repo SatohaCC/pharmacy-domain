@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from types import TracebackType
 from typing import Any, Literal, Protocol, Self, TypeVar, cast
 
+from app.application.foundation.audit import AuditMetadata, AuditedAggregate
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthorizationError,
@@ -14,7 +15,6 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.foundation.audit import AuditMetadata, AuditedAggregate
 from app.application.tenant_access.contracts import (
     AccessibleStoreAccessModeLiteral,
     AccessibleStoreView,
