@@ -10,6 +10,9 @@
   "scripts": {
     "prepare": "node scripts/shared/install-git-hooks.mts",
     "hooks:install": "node scripts/shared/install-git-hooks.mts",
+    "check:hooks": "node scripts/shared/install-git-hooks.mts --diagnose",
+    "hooks:coexist": "node scripts/shared/install-git-hooks.mts --coexist",
+    "hooks:restore": "node scripts/shared/install-git-hooks.mts --restore",
     "dev": "concurrently -n frontend,backend -c cyan,magenta \"pnpm dev:frontend\" \"pnpm dev:backend\"",
     "dev:ready": "pnpm db:up && pnpm db:migrate && pnpm dev",
     "dev:frontend": "pnpm --filter frontend dev",
