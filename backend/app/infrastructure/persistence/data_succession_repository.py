@@ -23,7 +23,9 @@ from app.domain.corporate.value_objects import (
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import StoreChangeKind
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.corporate_relation_repository import (
     SqlAlchemyCorporateRelationRepository,
@@ -455,13 +457,6 @@ class SqlAlchemyDataSuccessionUnitOfWork:
             raise RuntimeError("トランザクションが開始されていません。")
         return self._relations
 
-    @property
-    def stores(self) -> SqlAlchemyStoreRepository:
-        """同一トランザクション内の店舗リポジトリを返す。"""
-        if self._stores is None:
-            raise RuntimeError("トランザクションが開始されていません。")
-        return self._stores
-
     def __enter__(self) -> SqlAlchemyDataSuccessionUnitOfWork:
         connection = self._engine.connect()
         try:
@@ -580,6 +575,37 @@ class SqlAlchemyDataSuccessionUnitOfWork:
             .all()
         )
         return tuple(str(row) for row in rows)
+
+    def transfer_store_corporation(
+        self,
+        store_id: StoreId,
+        *,
+        surviving_corporation_id: CorporationId,
+        effective_date: date,
+        recorded_at: AwareDatetime,
+        as_of_today: date,
+    ) -> None:
+        """同一トランザクション内で店舗の所属法人を切替日で切り替える。"""
+        if self._stores is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        store = self._stores.get(store_id)
+        if store is None:
+            raise StoreNotFoundError(store_id.value)
+        store_now = recorded_at
+        if store_now.value <= store.updated_at.value:
+            store_now = AwareDatetime(store.updated_at.value + timedelta(microseconds=1))
+        effective_store = self._stores.get_at(store_id, effective_date)
+        if effective_store is None:
+            raise StoreNotFoundError(store_id.value)
+        event = effective_store.transfer_corporation(
+            surviving_corporation_id,
+            effective_date=effective_date,
+            recorded_at=store_now,
+            latest_transfer_date=self._stores.latest_effective_date(
+                store_id, StoreChangeKind.CORPORATION_CHANGE
+            ),
+        )
+        self._stores.save(store_id, event, as_of_today=as_of_today)
 
     def add_audit_log(
         self,

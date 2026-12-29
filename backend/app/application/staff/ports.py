@@ -11,6 +11,7 @@ from app.application.staff.contracts import (
     StoredFamilyPharmacistAssessment,
     VendorTenantUserSummary,
 )
+from app.application.store.contracts import StoreItem
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
@@ -441,3 +442,9 @@ class PharmacistNoticeQueryGateway(Protocol):
         recipient_kind: PharmacistNoticeRecipientKind | None = None,
         status: PharmacistNoticeStatus | None = None,
     ) -> tuple[PharmacistRegulatoryNotice, ...]: ...
+
+
+class PharmacistNoticeStoreLookupPort(Protocol):
+    """薬剤師異動届出の対象店舗を照会する。"""
+
+    def get_store(self, store_id: str) -> StoreItem | None: ...

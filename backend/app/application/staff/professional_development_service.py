@@ -29,7 +29,7 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.foundation.value_objects import JAPAN_TIME, EffectiveDateRange
 from app.domain.staff.entities import ProfessionalDevelopmentRecord, Staff
 from app.domain.staff.primitives import (
     DevelopmentTitle,
@@ -42,7 +42,6 @@ from app.domain.staff.value_objects import (
     DevelopmentCategory,
     VerificationStatus,
 )
-from app.domain.store.value_objects import JAPAN_TIME
 
 
 def _view(item: ProfessionalDevelopmentRecord, audit: AuditMetadata) -> ProfessionalDevelopmentView:

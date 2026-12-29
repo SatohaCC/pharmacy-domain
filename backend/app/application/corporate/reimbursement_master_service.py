@@ -266,10 +266,10 @@ class ReimbursementMasterRolloutService:
                 validate_rollout_not_duplicated(rollout, uow.rollouts.list_all())
                 resolved: list[tuple[StoreId, str]] = []
                 for store_id in store_ids:
-                    store = uow.stores.get(store_id)
-                    if store is None:
+                    corporation_id = uow.get_store_corporation_id(store_id)
+                    if corporation_id is None:
                         raise ApplicationNotFoundError("対象の店舗が見つかりません。")
-                    resolved.append((store_id, store.corporation_id.value))
+                    resolved.append((store_id, corporation_id.value))
                 uow.rollouts.add(rollout, recorded_by=actor_user_id, evidence=data.evidence)
                 for store_id, corporation_id_str in resolved:
                     application = StoreMasterApplication.create_pending(

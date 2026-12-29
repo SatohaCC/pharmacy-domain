@@ -7,7 +7,6 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from app.application.auth.ports import AuthorizationReadGateway
-from app.application.facility_compliance.ports import FacilityStoreLookupPort
 from app.application.foundation.audit import normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -36,6 +35,7 @@ from app.application.store.pharmacy_recognition_ports import (
     PharmacyRecognitionUnitOfWork,
     PharmacyRecognitionUnitOfWorkFactory,
 )
+from app.application.store.ports import StoreLookupPort
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainConflictError, DomainError
@@ -93,7 +93,7 @@ class PharmacyRecognitionService:
         *,
         uow_factory: PharmacyRecognitionUnitOfWorkFactory,
         queries: PharmacyRecognitionQueryGateway,
-        store_queries: FacilityStoreLookupPort,
+        store_queries: StoreLookupPort,
         read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,

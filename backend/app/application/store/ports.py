@@ -99,12 +99,16 @@ class StoreUnitOfWorkFactory(Protocol):
         ...
 
 
-class StoreQueryGateway(Protocol):
-    """店舗の参照・検索を担う永続化クエリポート。"""
+class StoreLookupPort(Protocol):
+    """ID から店舗投影を解決する読み取り専用ポート。"""
 
     def get_store(self, store_id: str) -> StoreItem | None:
         """ID に一致する店舗投影を返す。"""
         ...
+
+
+class StoreQueryGateway(StoreLookupPort, Protocol):
+    """店舗の参照・検索を担う永続化クエリポート。"""
 
     def list_stores(self, query: ListStoresQuery) -> StoreListResult:
         """条件に一致する店舗投影一覧を返す。"""

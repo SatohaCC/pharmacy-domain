@@ -77,6 +77,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryFactory,
     MedicationHistoryRepository,
     MedicationHistoryUnitOfWork,
+    MedicationHistoryUser,
 )
 from app.application.medication_history.reception import (
     CsvRowError,
@@ -90,12 +91,11 @@ from app.application.tenant_access.service import (
     _ActorContext,
     _require_corp_admin,
     _resolve_actor,
-    _store_access_mode,
 )
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.medication_history.entities import (
     CareEvent,
     CareEventLink,
@@ -143,7 +143,6 @@ from app.domain.medication_history.value_objects import (
     normalize_patient_name_for_search,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
 from app.domain.tenant_access.identifiers import AuditLogId
 from app.domain.tenant_access.value_objects import (
@@ -206,7 +205,7 @@ def _deny() -> ApplicationAuthorizationError:
 
 def _require_store(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext,
+    ctx: _ActorContext[MedicationHistoryUser],
     store: StoreId,
     operation: TenantOperation,
     now: AwareDatetime,
@@ -215,7 +214,9 @@ def _require_store(
     if (
         record is None
         or record.tenant_id != ctx.tenant_id
-        or not operation.is_allowed_in_store_mode(_store_access_mode(record))
+        or not operation.is_allowed_in_store_mode(
+            StoreAccessMode(uow.tenant_access.store_access_mode(record))
+        )
     ):
         raise _deny()
     if operation == TenantOperation.STORE_SETTINGS_MANAGE:
@@ -228,7 +229,7 @@ def _require_store(
 
 def _require_permission(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext,
+    ctx: _ActorContext[MedicationHistoryUser],
     operation: TenantOperation,
     store: StoreId | None,
     now: AwareDatetime,
@@ -239,14 +240,9 @@ def _require_permission(
 
 
 def _require_insurance_pharmacist(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, now: AwareDatetime
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], now: AwareDatetime
 ) -> None:
-    staff = uow.staff.get_by_user(CorporationId(ctx.tenant_id.value), ctx.user.id)
-    today = now.value.astimezone(JAPAN_TIME).date()
-    if staff is None or not any(
-        row.aggregate.kind.value == "保険薬剤師" and row.aggregate.period.contains(today)
-        for row in uow.qualifications.latest(staff.id, now)
-    ):
+    if not uow.has_active_insurance_pharmacist_qualification(ctx.tenant_id, ctx.user.id, now):
         raise _deny()
 
 
@@ -294,7 +290,7 @@ def _collect_event_statuses(
 
 
 def _readable_store_names(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, now: AwareDatetime
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], now: AwareDatetime
 ) -> dict[StoreId, str]:
     """店舗指定時と同じ直接閲覧権限、有効期間、店舗アクセスモードを適用する。"""
     operation = TenantOperation.MEDICATION_HISTORY_READ
@@ -308,7 +304,10 @@ def _readable_store_names(
     return {
         row.store_id: format_pharmacy_name(row.brand_name, row.name)
         for row in uow.tenant_access.list_tenant_stores(ctx.tenant_id)
-        if row.store_id in granted and operation.is_allowed_in_store_mode(_store_access_mode(row))
+        if row.store_id in granted
+        and operation.is_allowed_in_store_mode(
+            StoreAccessMode(uow.tenant_access.store_access_mode(row))
+        )
     }
 
 
@@ -683,7 +682,9 @@ def _settings_input(settings: CareSettings) -> SettingsInput:
     )
 
 
-def _event_types(uow: MedicationHistoryUnitOfWork, ctx: _ActorContext) -> tuple[EventTypeView, ...]:
+def _event_types(
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser]
+) -> tuple[EventTypeView, ...]:
     return (
         *(EventTypeView(key, name, False, True) for key, name in COMMON_EVENT_TYPES.items()),
         *(
@@ -694,7 +695,9 @@ def _event_types(uow: MedicationHistoryUnitOfWork, ctx: _ActorContext) -> tuple[
 
 
 def _settings_view(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId | None
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext[MedicationHistoryUser],
+    store: StoreId | None,
 ) -> SettingsView:
     repo = uow.medication_history
     return SettingsView(
@@ -706,7 +709,7 @@ def _settings_view(
 
 def _require_settings_access(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext,
+    ctx: _ActorContext[MedicationHistoryUser],
     store: StoreId | None,
     now: AwareDatetime,
 ) -> None:
@@ -717,7 +720,10 @@ def _require_settings_access(
 
 
 def _require_event(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId, event_id: str
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext[MedicationHistoryUser],
+    store: StoreId,
+    event_id: str,
 ) -> CareEvent:
     event = uow.medication_history.get_event(ctx.tenant_id, store, CareEventId.parse(event_id))
     if event is None:
@@ -726,7 +732,7 @@ def _require_event(
 
 
 def _require_tenant_store(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, store: StoreId
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], store: StoreId
 ) -> None:
     """他法人店舗・不存在店舗を存在しないものとして隠す（患者詳細用）。"""
     record = uow.tenant_access.get_store_access_record(store)
@@ -735,7 +741,7 @@ def _require_tenant_store(
 
 
 def _resolve_detail_patient(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, patient_ref: str
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], patient_ref: str
 ) -> tuple[CarePatientId, ClinicalProfile]:
     """公開参照キーで患者を特定する。見つからなければ隠蔽404にする。"""
     found = uow.medication_history.get_profile_by_public_ref(ctx.tenant_id, patient_ref)
@@ -758,7 +764,7 @@ def _require_patient_visible(
 
 
 def _require_visible_event(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, event_id: str
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], event_id: str
 ) -> CareEvent:
     """同一テナント内で店舗を問わずイベントを取得し、閉店店舗の記録は隠す。"""
     event = uow.medication_history.get_event_any_store(ctx.tenant_id, CareEventId.parse(event_id))
@@ -768,7 +774,7 @@ def _require_visible_event(
     if (
         record is None
         or record.tenant_id != ctx.tenant_id
-        or _store_access_mode(record) == StoreAccessMode.DENIED
+        or StoreAccessMode(uow.tenant_access.store_access_mode(record)) == StoreAccessMode.DENIED
     ):
         raise ApplicationNotFoundError("対象のイベントが見つかりません。")
     return event
@@ -780,7 +786,7 @@ def _require_confirmed(event: CareEvent) -> None:
 
 
 def _resolve_event_type(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, event_type_id: str
+    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], event_type_id: str
 ) -> tuple[str, str]:
     item = next(
         (entry for entry in _event_types(uow, ctx) if entry.active and entry.id == event_type_id),
@@ -793,7 +799,7 @@ def _resolve_event_type(
 
 def _audit(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext,
+    ctx: _ActorContext[MedicationHistoryUser],
     ids: IdGenerator,
     now: AwareDatetime,
     operation: AuditOperationType,
@@ -843,7 +849,9 @@ class MedicationHistoryService:
     @contextmanager
     def _operation(
         self, actor_id: str, tenant_id: str
-    ) -> Iterator[tuple[MedicationHistoryUnitOfWork, _ActorContext, AwareDatetime]]:
+    ) -> Iterator[
+        tuple[MedicationHistoryUnitOfWork, _ActorContext[MedicationHistoryUser], AwareDatetime]
+    ]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
@@ -903,7 +911,8 @@ class MedicationHistoryService:
             visible_stores = tuple(
                 row.store_id
                 for row in tenant_stores
-                if _store_access_mode(row) != StoreAccessMode.DENIED
+                if StoreAccessMode(uow.tenant_access.store_access_mode(row))
+                != StoreAccessMode.DENIED
             )
             patient_ids = tuple({event.patient_id for event in page_events})
             profiles = repo.get_profiles(ctx.tenant_id, patient_ids)
@@ -1684,7 +1693,8 @@ class MedicationHistoryService:
             visible_stores = tuple(
                 row.store_id
                 for row in tenant_stores
-                if _store_access_mode(row) != StoreAccessMode.DENIED
+                if StoreAccessMode(uow.tenant_access.store_access_mode(row))
+                != StoreAccessMode.DENIED
             )
             history_order = repo.get_personal_order(ctx.tenant_id, ctx.user.id)
             events = sorted(
@@ -2044,7 +2054,9 @@ class MedicationHistoryService:
 
     @staticmethod
     def _require_registered_patient(
-        uow: MedicationHistoryUnitOfWork, ctx: _ActorContext, patient: CarePatientId
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext[MedicationHistoryUser],
+        patient: CarePatientId,
     ) -> None:
         if uow.medication_history.get_profile(ctx.tenant_id, patient) is None:
             raise ApplicationNotFoundError("対象の患者が見つかりません。")
@@ -2052,7 +2064,7 @@ class MedicationHistoryService:
     def _create_event(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext,
+        ctx: _ActorContext[MedicationHistoryUser],
         now: AwareDatetime,
         store: StoreId,
         patient: CarePatientId,
@@ -2155,7 +2167,7 @@ class MedicationHistoryService:
     def _import_csv_receipt(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext,
+        ctx: _ActorContext[MedicationHistoryUser],
         now: AwareDatetime,
         store: StoreId,
         receipt: NsipsCsvReceipt,
@@ -2261,7 +2273,7 @@ class MedicationHistoryService:
     def _resolve_csv_patient(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext,
+        ctx: _ActorContext[MedicationHistoryUser],
         now: AwareDatetime,
         store: StoreId,
         receipt: NsipsCsvReceipt,
@@ -2340,7 +2352,7 @@ class MedicationHistoryService:
     def _sync_csv_patient_name(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext,
+        ctx: _ActorContext[MedicationHistoryUser],
         now: AwareDatetime,
         patient_id: CarePatientId,
         receipt: NsipsCsvReceipt,
@@ -2862,7 +2874,8 @@ class MedicationHistoryService:
                 if (
                     record is None
                     or record.tenant_id != ctx.tenant_id
-                    or _store_access_mode(record) == StoreAccessMode.DENIED
+                    or StoreAccessMode(uow.tenant_access.store_access_mode(record))
+                    == StoreAccessMode.DENIED
                 ):
                     raise _deny()
             else:

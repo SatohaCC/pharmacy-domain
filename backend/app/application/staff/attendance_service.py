@@ -22,10 +22,10 @@ from app.application.staff.service import (
 )
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.staff.entities import Staff, WorkRecord
 from app.domain.staff.value_objects import WorkKind, WorkSpan
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 
 
 def _view(work: WorkRecord, audit: AuditMetadata) -> WorkRecordView:

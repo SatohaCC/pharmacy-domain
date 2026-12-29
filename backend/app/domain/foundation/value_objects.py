@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Self
 
 from app.domain.foundation.exceptions import DomainValidationError
@@ -13,6 +13,8 @@ _DATE_FIELD_MESSAGES: dict[str, str] = {
     "valid_from": "有効開始日は日付で指定してください。",
     "valid_to": "有効終了日は日付で指定してください。",
 }
+
+JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 
 
 def _validate_date(value: date, *, field: str) -> date:

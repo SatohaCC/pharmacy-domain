@@ -7,7 +7,6 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from app.application.auth.ports import AuthorizationReadGateway
-from app.application.facility_compliance.ports import FacilityStoreLookupPort
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthorizationError,
@@ -26,6 +25,7 @@ from app.application.store.mappers import (
     store_audit_metadata,
     to_application_error,
 )
+from app.application.store.ports import StoreLookupPort
 from app.application.store.public_program_designation_ports import (
     AuditedPublicProgramDesignation,
     PublicProgramDesignationQueryGateway,
@@ -83,7 +83,7 @@ class PublicProgramDesignationService:
         *,
         uow_factory: PublicProgramDesignationUnitOfWorkFactory,
         queries: PublicProgramDesignationQueryGateway,
-        store_queries: FacilityStoreLookupPort,
+        store_queries: StoreLookupPort,
         read_gateway: AuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
