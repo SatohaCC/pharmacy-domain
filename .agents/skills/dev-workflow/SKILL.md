@@ -42,6 +42,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | コミットメッセージ案の作成・修正のみ | [git-commit](../git-commit/SKILL.md) | ステージ済み差分・変更内容 |
 | Git コミットの実行 | [code-review](../code-review/SKILL.md) → [git-commit](../git-commit/SKILL.md) | — |
 | PR レビュー指摘の確認・対応・返信 | [github-pr-review-response](../github-pr-review-response/SKILL.md) | 対象 PR 番号・リポジトリ |
+| PR のマージ（単独・複数・依存あり） | [github-pr-review-response](../github-pr-review-response/SKILL.md)（未解決指摘がある場合） | 通常 PR は [project-context.md](../../project-context.md) の「PR 提出・Stacked PR・CI 確認の手順」、依存 PR は [stacked-pr.md](../../references/stacked-pr.md) |
 
 ## 標準開発フロー（着手〜PR）
 
@@ -60,7 +61,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 9. **レビュー・コミット（レビューは設計・実装と別主体の上位モデルまたは独立レビュワー。コミットは実装担当）**:
    - ステージ済み差分を [code-review](../code-review/SKILL.md) に渡す（`complexity:trivial` / `low` かつ保護領域外・局所修正は軽量レーン＝インライン自己レビュー可）。 工程6に独立レビュー未実施の Red 中間コミットがある場合は、ステージ済み差分に加え、Red テストと契約骨格を含む累計差分（例: ベースブランチとの分岐点からステージ済みの状態までの差分）も渡す。Blocking 修正後は再ステージ・再検証し、同じレビュワーで再確認する。
    - [git-commit](../git-commit/SKILL.md) に従い Conventional Commits 1.0.0（日本語）でコミットする。
-10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は [project-context.md](../../project-context.md)、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。
+10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は [project-context.md](../../project-context.md)、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。マージを依頼された場合は、提出・CI 確認に加えて [project-context.md](../../project-context.md) のマージ直前確認・チェック状態判定・未解決スレッド照合・順次マージの再評価と最終報告に従う（依存 PR では [stacked-pr.md](../../references/stacked-pr.md) の各層手順と併用し、各層にも共通基準を適用する）。
 
 ## 規約追加時の 7 層優先判定
 
