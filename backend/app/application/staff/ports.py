@@ -1,20 +1,17 @@
 """スタッフの永続化と認証を同時に確定する境界。"""
 
-from collections.abc import Callable
-from datetime import date
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date, datetime
 from types import TracebackType
 from typing import Protocol, Self
 
-from app.application.auth.ports import AuthUnitOfWork
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.application.staff.contracts import (
     StoredFamilyPharmacistAssessment,
     VendorTenantUserSummary,
 )
 from app.application.store.contracts import StoreItem
-from app.application.tenant_access.ports import TenantAccessRepository
-from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
+from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
@@ -44,6 +41,326 @@ from app.domain.staff.value_objects import (
     WorkSpan,
 )
 from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.identifiers import (
+    JobTitleId,
+    OperationPermissionId,
+    PermissionAuditLogId,
+    StoreAdminGrantId,
+)
+
+
+# --- auth / tenant_access への最小契約（#908） ---
+# AuthScope / RoleName / TenantOperation / StoreAccessMode 等の共有語彙は
+# foundation 昇格候補だが、並行する他コンテキスト是正との競合を避けるため
+# 本 PR では staff Port 側の最小型（文字列値）で解く。昇格時はこの最小型を置換する。
+# Entity（User / RoleAssignment / StoreAdminGrant / OperationPermission /
+# PermissionAuditLog 等）は構造型として宣言し、生成・検証は Infrastructure
+# Adapter が実 Entity へ変換して行う。
+
+
+class StaffAffiliation(Protocol):
+    """認証主体・ロール付与の所属スコープの最小契約。"""
+
+    @property
+    def scope_type(self) -> str: ...
+
+    @property
+    def tenant_id(self) -> TenantId | None: ...
+
+
+def staff_tenant_scope_matches(scope: StaffAffiliation, tenant_id: TenantId) -> bool:
+    """所属スコープが指定法人テナントと一致するか判定する。"""
+    return scope.scope_type == "tenant" and scope.tenant_id == tenant_id
+
+
+def staff_vendor_scope_matches(scope: StaffAffiliation) -> bool:
+    """所属スコープがベンダー全体と一致するか判定する。"""
+    return scope.scope_type == "vendor" and scope.tenant_id is None
+
+
+class StaffUser(Protocol):
+    """スタッフ操作に必要な認証ユーザーの最小契約。"""
+
+    @property
+    def id(self) -> UserId: ...
+
+    @property
+    def affiliation(self) -> StaffAffiliation: ...
+
+    @property
+    def valid_until(self) -> date | None: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+    def is_expired_at(self, as_of: AwareDatetime) -> bool: ...
+
+    def would_be_expired_with(self, valid_until: date | None, as_of: AwareDatetime) -> bool: ...
+
+    def set_valid_until(self, valid_until: date | None, at: AwareDatetime) -> None: ...
+
+    def disable(self, at: AwareDatetime) -> None: ...
+
+
+class StaffRoleAssignment(Protocol):
+    """認可判定に必要なロール付与の最小契約。"""
+
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def scope(self) -> StaffAffiliation: ...
+
+
+class StaffStoreAdminGrant(Protocol):
+    """認可判定に必要な店舗管理者付与の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+
+class StaffOperationPermission(Protocol):
+    """直接操作権限の最小契約。"""
+
+    @property
+    def operation(self) -> str: ...
+
+    @property
+    def target_scope(self) -> str: ...
+
+    @property
+    def store_id(self) -> StoreId | None: ...
+
+    @property
+    def conditions(self) -> Mapping[str, bool | str]: ...
+
+    @property
+    def granted_at(self) -> AwareDatetime: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class StaffJobTitle(Protocol):
+    """職種の存在確認に必要な最小契約。"""
+
+    @property
+    def id(self) -> JobTitleId: ...
+
+
+class StaffStoreAccessRecord(Protocol):
+    """店舗アクセスモード判定に必要な店舗記録の最小契約。"""
+
+    @property
+    def business_status(self) -> str: ...
+
+    @property
+    def closed_store_view_enabled(self) -> bool: ...
+
+    @property
+    def system_input_status(self) -> str: ...
+
+
+class StaffUserRepository(Protocol):
+    """認証ユーザーの読み書き。生成・変換は Infrastructure Adapter が担う。"""
+
+    def get_by_id(self, user_id: UserId) -> StaffUser | None: ...
+
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, StaffUser]: ...
+
+    def find_by_login_id_in_tenant(
+        self, login_id: str, tenant_id: TenantId
+    ) -> StaffUser | None: ...
+
+    def add_tenant_user(
+        self,
+        *,
+        actor_id: UserId,
+        user_id: UserId,
+        tenant_id: TenantId,
+        login_id: str,
+        email: str | None,
+        display_name: str,
+        password_hash: str,
+        now: AwareDatetime,
+        valid_until: date | None,
+        must_change_password: bool,
+    ) -> StaffUser: ...
+
+    def update_display_name(
+        self, user: StaffUser, display_name: str, at: AwareDatetime
+    ) -> None: ...
+
+    def reset_password(self, user: StaffUser, password_hash: str, at: AwareDatetime) -> None: ...
+
+    def save_user(self, user: StaffUser) -> None: ...
+
+
+class StaffRoleAssignmentRepository(Protocol):
+    """ロール付与の読み書き。生成・検証は Infrastructure Adapter が担う。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[StaffRoleAssignment]: ...
+
+    def list_active_user_ids_for_tenant_role(
+        self, role: str, tenant_id: TenantId, now: AwareDatetime
+    ) -> tuple[UserId, ...]: ...
+
+    def grant_role(
+        self,
+        *,
+        assignment_id: RoleAssignmentId,
+        user: StaffUser,
+        role: str,
+        valid_from: AwareDatetime,
+        valid_to: AwareDatetime | None,
+        granted_at: AwareDatetime,
+        granted_by: UserId,
+    ) -> None: ...
+
+    def revoke_all_for_user(self, user_id: UserId, now: AwareDatetime) -> None: ...
+
+
+class StaffRefreshSessionRepository(Protocol):
+    """リフレッシュセッション失効の最小契約。"""
+
+    def revoke_all_for_user(self, user_id: UserId, now: AwareDatetime) -> None: ...
+
+
+class StaffTenantAccessRepository(Protocol):
+    """法人アクセス管理のうち staff 操作に必要な最小契約。
+
+    付与・監査ログの生成と検証は Infrastructure Adapter が実 Entity へ
+    変換して行うため、保存内容・検証条件は従前と同一である。
+    """
+
+    def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
+
+    def get_store_access_record(self, store_id: StoreId) -> StaffStoreAccessRecord | None: ...
+
+    def store_access_mode(self, record: StaffStoreAccessRecord) -> str: ...
+
+    def store_belongs_to_tenant(self, tenant_id: TenantId, store_id: StoreId) -> bool: ...
+
+    def ensure_default_job_titles(
+        self,
+        tenant_id: TenantId,
+        *,
+        id_factory: Callable[[], str],
+        now: AwareDatetime,
+    ) -> None: ...
+
+    def get_job_title(
+        self, tenant_id: TenantId, job_title_id: JobTitleId
+    ) -> StaffJobTitle | None: ...
+
+    def set_account_job_title(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        job_title_id: JobTitleId | None,
+        actor_id: UserId,
+        at: AwareDatetime,
+    ) -> None: ...
+
+    def get_active_store_admin(
+        self, tenant_id: TenantId, user_id: UserId, store_id: StoreId
+    ) -> StaffStoreAdminGrant | None: ...
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[StaffStoreAdminGrant, ...]: ...
+
+    def grant_store_admin(
+        self,
+        *,
+        grant_id: StoreAdminGrantId,
+        tenant_id: TenantId,
+        user_id: UserId,
+        store_id: StoreId,
+        granted_by: UserId,
+        granted_at: AwareDatetime,
+    ) -> None: ...
+
+    def revoke_all_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[StaffStoreAdminGrant, ...]: ...
+
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: str,
+        store_id: StoreId | None,
+    ) -> StaffOperationPermission | None: ...
+
+    def grant_operation_permission(
+        self,
+        *,
+        permission_id: OperationPermissionId,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: str,
+        target_scope: str,
+        store_id: StoreId | None,
+        conditions: Mapping[str, bool | str],
+        valid_from: date | None,
+        valid_to: date | None,
+        granted_by: UserId,
+        granted_at: AwareDatetime,
+    ) -> StaffOperationPermission: ...
+
+    def revoke_all_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId, actor_id: UserId, at: AwareDatetime
+    ) -> tuple[StaffOperationPermission, ...]: ...
+
+    def append_permission_audit_log(
+        self,
+        *,
+        audit_log_id: PermissionAuditLogId,
+        tenant_id: TenantId,
+        actor_user_id: UserId,
+        target_user_id: UserId,
+        action: str,
+        permission: str,
+        target_scope: str,
+        store_id: StoreId | None,
+        conditions: Mapping[str, bool | str] | None = None,
+        reason: str | None = None,
+        occurred_at: AwareDatetime,
+    ) -> None: ...
+
+
+class StaffAuthorizationReadGateway(Protocol):
+    """参照系認可検証専用の読取ゲートウェイ（書込ロックを取得しない）。"""
+
+    def get_user(self, user_id: str) -> StaffUser | None: ...
+
+    def list_active_roles_for_user(
+        self, user_id: str, now: datetime
+    ) -> Sequence[StaffRoleAssignment]: ...
+
+    def get_active_store_admin(
+        self, tenant_id: str, user_id: str, store_id: str
+    ) -> StaffStoreAdminGrant | None: ...
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: str, user_id: str
+    ) -> Sequence[StaffStoreAdminGrant]: ...
+
+
+class StaffAccountInputPort(Protocol):
+    """アカウント入力値の正規化・検証とパスワードハッシュ化の境界。
+
+    検証規則そのものは auth コンテキストの Primitive が所有し、
+    Infrastructure Adapter が委譲する。検証のタイミング（認可判定より前）は
+    従前どおりサービス側で保つ。
+    """
+
+    def normalize_login_id(self, raw: str) -> str: ...
+
+    def normalize_email(self, raw: str) -> str: ...
+
+    def hash_password(self, raw: str) -> str: ...
 
 
 class StaffRepository(Protocol):
@@ -95,14 +412,23 @@ class StatutoryPostRepository(Protocol):
     def save(self, assignment: StatutoryPostAssignment) -> None: ...
 
 
-class StaffUnitOfWork(AuthUnitOfWork, Protocol):
+class StaffUnitOfWork(Protocol):
     """認証とスタッフ・アクセス権限を同一トランザクションで扱う。"""
+
+    @property
+    def users(self) -> StaffUserRepository: ...
+
+    @property
+    def role_assignments(self) -> StaffRoleAssignmentRepository: ...
+
+    @property
+    def refresh_sessions(self) -> StaffRefreshSessionRepository: ...
 
     @property
     def staff(self) -> StaffRepository: ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository: ...
+    def tenant_access(self) -> StaffTenantAccessRepository: ...
 
     @property
     def statutory_posts(self) -> StatutoryPostRepository: ...
@@ -113,7 +439,18 @@ class StaffUnitOfWork(AuthUnitOfWork, Protocol):
     @property
     def relations(self) -> StaffRelationsRepository: ...
 
+    def commit(self) -> None: ...
+
+    def rollback(self) -> None: ...
+
     def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
 
 
 type StaffUnitOfWorkFactory = Callable[[], StaffUnitOfWork]
@@ -351,17 +688,17 @@ class PharmacistNoticeUnitOfWork(Protocol):
         ...
 
     @property
-    def users(self) -> AuthUserRepository:
+    def users(self) -> StaffUserRepository:
         """同一トランザクション内の利用者リポジトリを返す。"""
         ...
 
     @property
-    def role_assignments(self) -> RoleAssignmentRepository:
+    def role_assignments(self) -> StaffRoleAssignmentRepository:
         """同一トランザクション内の権限割当リポジトリを返す。"""
         ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository:
+    def tenant_access(self) -> StaffTenantAccessRepository:
         """同一トランザクション内のテナントアクセスリポジトリを返す。"""
         ...
 
