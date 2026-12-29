@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from datetime import UTC
 
 from app.application.auth.ports import AuthorizationReadGateway
-from app.application.facility_compliance.ports import FacilityStoreLookupPort
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -24,6 +23,7 @@ from app.application.staff.contracts import (
 from app.application.staff.ports import (
     PharmacistNoticeQueryGateway,
     PharmacistNoticeReadAuditWriter,
+    PharmacistNoticeStoreLookupPort,
     PharmacistNoticeUnitOfWork,
     PharmacistNoticeUnitOfWorkFactory,
 )
@@ -102,7 +102,7 @@ class PharmacistNoticeService:
         *,
         uow_factory: PharmacistNoticeUnitOfWorkFactory,
         queries: PharmacistNoticeQueryGateway,
-        store_queries: FacilityStoreLookupPort,
+        store_queries: PharmacistNoticeStoreLookupPort,
         read_gateway: AuthorizationReadGateway,
         read_audit_writer: PharmacistNoticeReadAuditWriter,
         clock: Clock,
