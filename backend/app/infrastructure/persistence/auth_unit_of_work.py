@@ -317,7 +317,7 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return self
 
 
-class _TenantAccessRoleAssignmentAdapter(SqlAlchemyRoleAssignmentRepository):
+class _TenantAccessRoleAssignmentAdapter(StaffRoleAssignmentRepositoryAdapter):
     """法人アクセス管理向けにロール付与・失効を適合させた境界（#910）。
 
     付与時は対象利用者を同一トランザクションで取得し、auth コンテキストの
@@ -359,26 +359,11 @@ class _TenantAccessRoleAssignmentAdapter(SqlAlchemyRoleAssignmentRepository):
 class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """法人アクセス管理の変更を同一トランザクションで確定する。"""
 
-    @property  # type: ignore[override]
+    @property
     def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return _TenantAccessRoleAssignmentAdapter(self._connection)
-
-    @role_assignments.setter
-    def role_assignments(self, value: SqlAlchemyRoleAssignmentRepository) -> None:
-        # 基底 __enter__ の代入先として受け取る。参照時は接続から適合済み境界を返す。
-        self.__dict__["_role_assignments"] = value
-
-    @property  # type: ignore[override]
-    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
-        if self._connection is None:
-            raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyTenantAccessRepository(self._connection)
-
-    @tenant_access.setter
-    def tenant_access(self, value: SqlAlchemyTenantAccessRepository) -> None:
-        self.__dict__["_tenant_access"] = value
 
     def __enter__(self) -> SqlAlchemyTenantAccessUnitOfWork:
         super().__enter__()
