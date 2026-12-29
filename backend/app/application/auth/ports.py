@@ -20,7 +20,7 @@ from app.domain.auth.repositories import (
     TerminalCertificateRepository,
 )
 from app.domain.auth.value_objects import AffiliationType, AuthScope, RoleName, TokenType
-from app.domain.tenant_access.entities import StoreAdminGrant
+from app.domain.store.identifiers import StoreId
 
 
 class AuthUnitOfWork(Protocol):
@@ -118,6 +118,18 @@ class AuthUserReadGateway(Protocol):
         ...
 
 
+class AuthStoreAdminGrant(Protocol):
+    """認可検証に必要な店舗管理者付与の最小契約。
+
+    利用側は付与の有無（単件は None か否か、一覧は空か否か）だけを
+    認可判定に使うため、対象店舗の識別子のみを公開する。
+    tenant_access の Entity には直接依存しない。
+    """
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+
 class AuthorizationReadGateway(Protocol):
     """参照系（GET）の認可検証専用の読取ゲートウェイ。
 
@@ -135,13 +147,13 @@ class AuthorizationReadGateway(Protocol):
 
     def get_active_store_admin(
         self, tenant_id: str, user_id: str, store_id: str
-    ) -> StoreAdminGrant | None:
+    ) -> AuthStoreAdminGrant | None:
         """指定ユーザー・店舗の有効な店舗管理者権限を返す。"""
         ...
 
     def list_active_store_admins_for_user(
         self, tenant_id: str, user_id: str
-    ) -> Sequence[StoreAdminGrant]:
+    ) -> Sequence[AuthStoreAdminGrant]:
         """指定ユーザーの有効な店舗管理者権限一覧を返す。"""
         ...
 
