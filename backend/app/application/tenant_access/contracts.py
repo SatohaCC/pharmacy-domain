@@ -69,16 +69,23 @@ type AccessibleStoreAccessModeLiteral = Literal["full", "read_only"]
 type LandingEmptyStateKind = Literal["none", "corporation_admin_empty", "store_user_no_stores"]
 
 
-def is_tenant_operation_allowed_in_store_mode(
-    operation: TenantOperationLiteral,
-    mode: StoreAccessModeLiteral,
-) -> bool:
-    """店舗アクセスモードで操作が許可されるかを返す公開契約の判定。
+def evaluate_store_access_mode_literal(
+    business_status: StoreBusinessStatusLiteral,
+    *,
+    closed_store_view_enabled: bool,
+    system_input_status: Literal["enabled", "read_only"],
+) -> StoreAccessModeLiteral:
+    """店舗の営業状態等からアクセスモードを返す公開契約の判定。
 
-    全許可モードでは全操作、閲覧専用モードでは薬歴閲覧のみ許可し、
-    拒否モードでは全操作を許可しない（Domain の TenantOperation と同一判定）。
+    営業中・開設準備中はシステム入力状態が閲覧専用なら閲覧専用、それ以外は
+    全許可。閉店・休止は閉店店舗閲覧オプション有効時のみ閲覧専用で、
+    それ以外は拒否する（Domain の evaluate_store_access_mode と同一判定）。
     """
-    return mode == "full" or (mode == "read_only" and operation == "medication_history_read")
+    if business_status in ("open", "preparing"):
+        return "read_only" if system_input_status == "read_only" else "full"
+    if business_status in ("closed", "suspended"):
+        return "read_only" if closed_store_view_enabled else "denied"
+    return "denied"
 
 
 @dataclass(frozen=True, slots=True)
