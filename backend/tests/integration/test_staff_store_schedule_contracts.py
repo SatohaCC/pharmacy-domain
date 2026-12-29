@@ -630,4 +630,3 @@ def test_staff_schedule_evidence_and_schedule_validation_preserved(
         current = client.get(url, params={"as_of": "2026-01-10"})
         assert current.status_code == 200, current.text
         assert current.json()["weekly"] == valid_data["weekly"]
-

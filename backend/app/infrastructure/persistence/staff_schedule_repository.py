@@ -120,4 +120,3 @@ class SqlAlchemyStaffScheduleRepository:
                     )
                 )
         return tuple(result)
-

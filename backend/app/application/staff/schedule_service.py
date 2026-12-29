@@ -262,4 +262,3 @@ class StaffScheduleService:
             uow.schedule.add(store, operation)
             uow.commit()
             return _to_revision_info(operation)
-
