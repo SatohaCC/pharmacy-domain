@@ -1,2 +1,2 @@
 #!/bin/sh
-exec node scripts/run-git-hook.mts commit-msg "$@"
+exec node scripts/shared/run-git-hook.mts commit-msg "$@"

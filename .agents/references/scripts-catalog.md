@@ -1,33 +1,35 @@
 # scripts カタログ
 
-ルートの `scripts/` および `scripts/docs-okf/` にある非テストファイルを記載する。テストファイル（`*.test.mts`）は対応するスクリプトと同一ディレクトリに配置し `pnpm test:scripts` で自動実行されるため、本表では省略する。検査器や補助ファイルを追加・移動・削除するときは対応する行も更新する（`scripts/scripts-catalog.test.mts` で 1 対 1 一致を検証する）。コマンドはリポジトリルートから実行する。OKF 文書生成・検査設定は `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、手順は [docs-maintenance](../skills/docs-maintenance/SKILL.md) にある。
+`scripts/` 配下にある非テストファイルを記載する。テストファイル（`*.test.mts`）は `pnpm test:scripts` で自動実行されるため、本表では省略する。検査器や補助ファイルを追加・移動・削除するときは対応する行も更新する（`scripts/shared/scripts-catalog.test.mts` で 1 対 1 一致を検証する）。コマンドはリポジトリルートから実行する。OKF 文書生成・検査設定は `.agents/config/okf.config.json` / `.agents/config/okf-migration-targets.json`、手順は [docs-maintenance](../skills/docs-maintenance/SKILL.md) にある。
 
-## 開発・検査・フック スクリプト（`scripts/`）
+`scripts/backend/` には Python・バックエンドの検査、開発、E2E 起動用のスクリプトを置く。`scripts/frontend/` にはフロントエンドの境界検査と、フロントエンドで使う API 型の生成を置く。`scripts/shared/` にはレーン横断の検査、ファイル整形、Git フック、共通ヘルパーを置く。
+
+## 開発・検査・フック スクリプト
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック | [参照](../verification.md) |
-| [check-application-import-contracts.py](../../scripts/check-application-import-contracts.py) | `pnpm lint:backend` | CI、手動（`scripts/lint-backend.mts` 経由） | [参照](../verification.md) |
-| [check-backend-dead-code.py](../../scripts/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/config/dead-code.config.json`） | [参照](../verification.md) |
-| [check-dependencies.mts](../../scripts/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/config/dependencies.config.json`） | [参照](../verification.md) |
-| [check-glossary-sync.py](../../scripts/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
-| [check-layers.mts](../../scripts/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
-| [check-local-paths.mts](../../scripts/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
-| [check-source-boundaries.mts](../../scripts/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/config/boundaries.config.json`） | [参照](../verification.md) |
-| [check-store-domain-layout.mts](../../scripts/check-store-domain-layout.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
-| [check-test-assertions.py](../../scripts/check-test-assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック（設定: `.agents/config/assertions.config.json`） | [参照](../verification.md) |
-| [e2e-db.mts](../../scripts/e2e-db.mts) | `pnpm test:e2e` | Playwright のバックエンド起動 | [参照](../verification.md) |
-| [format-backend.mts](../../scripts/format-backend.mts) | `pnpm format:backend` | 手動 | [参照](../verification.md) |
-| [format-file.mts](../../scripts/format-file.mts) | `pnpm format:file:frontend / pnpm format:file:backend` | 手動 | [参照](../verification.md) |
-| [generate-api-types.mts](../../scripts/generate-api-types.mts) | `pnpm gen:api-types / pnpm check:api-types` | CI、手動 | [参照](../verification.md) |
-| [install-git-hooks.mts](../../scripts/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
-| [lint-backend.mts](../../scripts/lint-backend.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
-| [mask-code.mts](../../scripts/mask-code.mts) | `pnpm check:docs` | `docs-okf/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
-| [run-backend-mutation.py](../../scripts/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
-| [run-dev-backend.mts](../../scripts/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
-| [run-git-hook.mts](../../scripts/run-git-hook.mts) | Git フック（`pnpm hooks:install` で設置） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
-| [start-e2e-backend.mts](../../scripts/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](../verification.md) |
-| [tool-runner.mts](../../scripts/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `docs-okf/check-docs.mts` | [参照](../verification.md) |
+| [check-application-import-contracts.py](../../scripts/backend/check-application-import-contracts.py) | `pnpm lint:backend` | CI、手動（`scripts/backend/lint-backend.mts` 経由） | [参照](../verification.md) |
+| [check-backend-dead-code.py](../../scripts/backend/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/config/dead-code.config.json`） | [参照](../verification.md) |
+| [check-dependencies.mts](../../scripts/shared/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/config/dependencies.config.json`） | [参照](../verification.md) |
+| [check-glossary-sync.py](../../scripts/backend/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
+| [check-layers.mts](../../scripts/shared/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
+| [check-local-paths.mts](../../scripts/shared/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
+| [check-source-boundaries.mts](../../scripts/frontend/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/config/boundaries.config.json`） | [参照](../verification.md) |
+| [check-store-domain-layout.mts](../../scripts/backend/check-store-domain-layout.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
+| [check-test-assertions.py](../../scripts/backend/check-test-assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック（設定: `.agents/config/assertions.config.json`） | [参照](../verification.md) |
+| [e2e-db.mts](../../scripts/backend/e2e-db.mts) | `pnpm test:e2e` | Playwright のバックエンド起動 | [参照](../verification.md) |
+| [format-backend.mts](../../scripts/backend/format-backend.mts) | `pnpm format:backend` | 手動 | [参照](../verification.md) |
+| [format-file.mts](../../scripts/shared/format-file.mts) | `pnpm format:file:frontend / pnpm format:file:backend` | 手動 | [参照](../verification.md) |
+| [generate-api-types.mts](../../scripts/frontend/generate-api-types.mts) | `pnpm gen:api-types / pnpm check:api-types` | CI、手動 | [参照](../verification.md) |
+| [install-git-hooks.mts](../../scripts/shared/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
+| [lint-backend.mts](../../scripts/backend/lint-backend.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
+| [mask-code.mts](../../scripts/shared/mask-code.mts) | `pnpm check:docs` | `docs-okf/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
+| [run-backend-mutation.py](../../scripts/backend/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
+| [run-dev-backend.mts](../../scripts/backend/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
+| [run-git-hook.mts](../../scripts/shared/run-git-hook.mts) | Git フック（`pnpm hooks:install` で設置） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
+| [start-e2e-backend.mts](../../scripts/backend/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](../verification.md) |
+| [tool-runner.mts](../../scripts/shared/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `docs-okf/check-docs.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |
 
 ## OKF 文書保守スクリプト（`scripts/docs-okf/`）

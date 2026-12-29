@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePythonExe } from "./tool-runner.mts";
+import { resolvePythonExe } from "../shared/tool-runner.mts";
 
 export const DEFAULT_API_TYPES_RELATIVE_PATH = path.join(
   "frontend",
@@ -334,7 +334,7 @@ export function computeApiTypesInputHash(
     ...backendPyFiles,
     "backend/pyproject.toml",
     "backend/pylock.toml",
-    "scripts/generate-api-types.mts",
+    "scripts/frontend/generate-api-types.mts",
   ];
   for (const rel of inputPaths) {
     const abs = path.join(root, rel);
@@ -444,7 +444,7 @@ export function checkApiTypes({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = path.resolve(import.meta.dirname, "..");
+  const root = path.resolve(import.meta.dirname, "../..");
   const useCache = !process.argv.includes("--no-cache");
   const cachePath = useCache ? path.join(root, ".cache", "api-types.hash") : undefined;
   if (process.argv.includes("--check")) {

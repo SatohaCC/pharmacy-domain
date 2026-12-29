@@ -14,7 +14,10 @@ import pytest
 
 def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
     script_path = (
-        Path(__file__).resolve().parents[3] / "scripts" / "check-application-import-contracts.py"
+        Path(__file__).resolve().parents[3]
+        / "scripts"
+        / "backend"
+        / "check-application-import-contracts.py"
     )
     spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
     assert spec is not None and spec.loader is not None

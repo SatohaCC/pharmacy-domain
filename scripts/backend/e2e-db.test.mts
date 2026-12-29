@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { resolveDisposableE2eDbPath } from "./e2e-db.mts";
 
-const repoRoot = path.resolve(import.meta.dirname, "..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 test("通常の DATABASE_PATH が設定されていても無視して既定の .cache パスを返す", () => {
   const resolved = resolveDisposableE2eDbPath(repoRoot, {

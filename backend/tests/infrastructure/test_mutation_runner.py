@@ -9,7 +9,9 @@ from typing import Any
 
 
 def _load_mutation_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
-    script_path = Path(__file__).resolve().parents[3] / "scripts" / "run-backend-mutation.py"
+    script_path = (
+        Path(__file__).resolve().parents[3] / "scripts" / "backend" / "run-backend-mutation.py"
+    )
     spec = importlib.util.spec_from_file_location("run_backend_mutation", script_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

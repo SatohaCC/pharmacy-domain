@@ -34,7 +34,12 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
   assert.deepEqual(stepIds(planPreCommitSteps(["README.md"])), ["local-paths"]);
   assert.deepEqual(stepIds(planPreCommitSteps([])), ["local-paths"]);
   assert.deepEqual(
-    stepIds(planPreCommitSteps(["scripts/check-glossary-sync.py", "scripts/check-layers.mts"])),
+    stepIds(
+      planPreCommitSteps([
+        "scripts/backend/check-glossary-sync.py",
+        "scripts/shared/check-layers.mts",
+      ]),
+    ),
     ["local-paths", "biome-check", "ruff-check"],
   );
 });
@@ -78,7 +83,7 @@ test("pre-pushは型検査と変更領域のテストだけを選び、判定不
     "typecheck",
     "test-frontend",
   ]);
-  assert.deepEqual(stepIds(selectPrePushSteps(["scripts/check-layers.mts"])), [
+  assert.deepEqual(stepIds(selectPrePushSteps(["scripts/shared/check-layers.mts"])), [
     "typecheck",
     "test-scripts",
   ]);
@@ -120,7 +125,7 @@ test("検査出力の要約は診断行に絞られ長大な生ログになら�
 });
 
 test("CI・変更一式が単一定義を参照し廃止済みフック設定が残っていない", () => {
-  const root = path.resolve(import.meta.dirname, "..");
+  const root = path.resolve(import.meta.dirname, "../..");
   const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
   // AC-04 の連鎖証跡: CI は pnpm check を実行し、その be-lint は弱いアサーション検査を含む。
@@ -129,8 +134,8 @@ test("CI・変更一式が単一定義を参照し廃止済みフック設定が
     scripts: Record<string, string>;
   };
   assert.match(packageJson.scripts.check ?? "", /pnpm lint:backend/);
-  assert.match(packageJson.scripts["lint:backend"] ?? "", /scripts\/lint-backend\.mts/);
-  assert.match(read("scripts/lint-backend.mts"), /check-test-assertions\.py/);
+  assert.match(packageJson.scripts["lint:backend"] ?? "", /scripts\/backend\/lint-backend\.mts/);
+  assert.match(read("scripts/backend/lint-backend.mts"), /check-test-assertions\.py/);
 
   // 変更一式コマンドはツール名を直接持たず、既存 Script へ委譲する単一の定義である。
   assert.match(packageJson.scripts["check:changed"] ?? "", /check-layers\.mts changed/);

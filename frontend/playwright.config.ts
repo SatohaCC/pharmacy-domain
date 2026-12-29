@@ -37,7 +37,7 @@ export default defineConfig({
   // 開発サーバーと DB・ポートが衝突しないよう E2E 専用ポートで起動する
   webServer: [
     {
-      command: "node ../scripts/start-e2e-backend.mts",
+      command: "node ../scripts/backend/start-e2e-backend.mts",
       url: "http://127.0.0.1:18000/api/health",
       reuseExistingServer: false,
       timeout: 30_000,

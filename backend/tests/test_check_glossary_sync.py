@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-CHECKER = Path(__file__).resolve().parents[2] / "scripts" / "check-glossary-sync.py"
+CHECKER = Path(__file__).resolve().parents[2] / "scripts" / "backend" / "check-glossary-sync.py"
 HEADER = (
     "| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |\n"
     "| --- | --- | --- | --- | --- | --- |\n"
