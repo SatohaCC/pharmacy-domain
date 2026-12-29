@@ -27,18 +27,9 @@ _CORPORATE_CONTRACT_NAME = (
 
 # Issue #905 で是正対象の 3 モジュール対（corporate → auth）。
 _ISSUE_905_TARGET_PAIRS: tuple[tuple[str, str], ...] = (
-    (
-        "app.application.corporate.reimbursement_master_service",
-        "app.application.auth.ports",
-    ),
-    (
-        "app.application.corporate.reimbursement_master_ports",
-        "app.domain.auth.repositories",
-    ),
-    (
-        "app.application.corporate.reimbursement_master_service",
-        "app.domain.auth.value_objects",
-    ),
+    ("app.application.corporate.reimbursement_master_service", "app.application.auth.ports"),
+    ("app.application.corporate.reimbursement_master_ports", "app.domain.auth.repositories"),
+    ("app.application.corporate.reimbursement_master_service", "app.domain.auth.value_objects"),
 )
 
 # Issue #905 着手時点で corporate 契約に存在していた #905 以外の追跡免除（#860）。
@@ -217,6 +208,26 @@ def _with_retained_corporate_exemption(
     return "".join(lines)
 
 
+def _is_kept_ignore(expr: str) -> bool:
+    """auth 免除を除いた契約でも残す ignore_imports 式か判定する。"""
+    if _is_structural_allowance(expr):
+        return True
+    return "-> app.domain.auth" not in expr and "-> app.application.auth" not in expr
+
+
+def _is_auth_non_contract_import(imported: str) -> bool:
+    """auth の非契約・非 ID モジュールへの直接 import か判定する。"""
+    if imported in {"app.domain.auth", "app.application.auth"}:
+        return True
+    if imported.startswith("app.domain.auth."):
+        return imported != "app.domain.auth.identifiers"
+    if imported.startswith("app.application.auth."):
+        if imported == "app.application.auth.contracts":
+            return False
+        return not imported.startswith("app.application.auth.contracts.")
+    return False
+
+
 @pytest.fixture(scope="module")
 def app_import_graph() -> grimp.ImportGraph:
     """import-linter 実行環境を初期化し、実アプリの grimp グラフを構築する。"""
@@ -245,14 +256,7 @@ def test_corporate_application_has_no_direct_auth_non_contract_imports(
     )
     for importer in corporate_modules:
         for imported in sorted(app_import_graph.find_modules_directly_imported_by(importer)):
-            if imported in {"app.domain.auth", "app.application.auth"} or (
-                imported.startswith("app.domain.auth.")
-                and imported != "app.domain.auth.identifiers"
-            ) or (
-                imported.startswith("app.application.auth.")
-                and imported != "app.application.auth.contracts"
-                and not imported.startswith("app.application.auth.contracts.")
-            ):
+            if _is_auth_non_contract_import(imported):
                 cross_auth_imports.append((importer, imported))
 
     assert cross_auth_imports == [], (
@@ -309,10 +313,7 @@ def test_corporate_importlinter_contract_passes_without_auth_exemptions(
     raw_ignores = stripped_config.get("ignore_imports") or []
     assert isinstance(raw_ignores, list)
     stripped_config["ignore_imports"] = [
-        str(item)
-        for item in raw_ignores
-        if _is_structural_allowance(str(item))
-        or ("-> app.domain.auth" not in str(item) and "-> app.application.auth" not in str(item))
+        str(item) for item in raw_ignores if _is_kept_ignore(str(item))
     ]
 
     contract = _build_forbidden_contract(session_options, stripped_config)
