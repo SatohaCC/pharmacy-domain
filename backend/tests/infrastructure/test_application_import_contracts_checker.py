@@ -552,3 +552,190 @@ def test_main_returns_zero_for_valid_and_one_for_invalid(
     pyproject_path.write_text(invalid_toml, encoding="utf-8")
     assert checker.main(["--root", str(tmp_path)], graph=graph) == 1
     assert capsys.readouterr().err != ""
+
+
+def test_contract_name_and_structural_matching_do_not_depend_on_regex_patterns(
+    tmp_path: Path,
+) -> None:
+    """AC-01: 契約名照合・構造許可判定が正規表現定数に依存せず実ディレクトリ名で突合される。"""
+    checker = _load_checker_module()
+    assert not hasattr(checker, "_BUSINESS_CONTRACT_NAME_PATTERN")
+    assert not hasattr(checker, "_STRUCTURAL_PATTERN")
+
+    # 英大文字と数字を含むコンテキスト名（[a-z0-9_]+ でも一致しない形）でも照合対象になる。
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "OAuth2"))
+    toml_text = _make_toml(
+        business_contexts=("auth", "store", "OAuth2"),
+        allow_indirect_context="OAuth2",
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any(
+        "allow_indirect_imports" in violation and "OAuth2" in violation for violation in violations
+    )
+
+
+def test_detects_allow_indirect_imports_enabled_for_numeric_context(tmp_path: Path) -> None:
+    """AC-02/INV-T1 反証: 数字入りコンテキスト（oauth2）の allow_indirect_imports を検出する。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
+    toml_text = _make_toml(
+        business_contexts=("auth", "store", "oauth2"),
+        allow_indirect_context="oauth2",
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any(
+        "allow_indirect_imports" in violation and "oauth2" in violation for violation in violations
+    )
+
+
+def test_detects_duplicate_contract_name_for_numeric_context(tmp_path: Path) -> None:
+    """AC-02/AC-05 反証: 数字入りコンテキスト（oauth2）の契約名重複を検出する。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
+    base_toml = _make_toml(
+        business_contexts=("auth", "store", "oauth2"),
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+    duplicated_toml = f"{base_toml}\n{_business_toml('oauth2')}\n"
+
+    violations = checker.check_application_import_contracts(
+        duplicated_toml, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any(
+        "新規契約名が重複しています" in violation and "oauth2" in violation
+        for violation in violations
+    )
+
+
+@pytest.mark.parametrize(
+    "structural_expr",
+    [
+        "app.application.oauth2 -> app.domain.*.identifiers",
+        "app.application.oauth2.** -> app.domain.*.identifiers",
+        "app.application.oauth2 -> app.application.*.contracts",
+        "app.application.oauth2.** -> app.application.*.contracts",
+        "app.application.oauth2 -> app.application.*.contracts.**",
+        "app.application.oauth2.** -> app.application.*.contracts.**",
+    ],
+)
+def test_allows_structural_allowance_for_numeric_context(
+    tmp_path: Path, structural_expr: str
+) -> None:
+    """AC-03/INV-T1 正常系: 実在する数字入りコンテキストの公開境界構造許可を許可する。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
+    toml_text = _make_toml(
+        business_contexts=("auth", "store", "oauth2"),
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+        extra_ignores_by_context={"store": (structural_expr,)},
+    )
+
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert violations == []
+
+
+def test_rejects_structural_allowance_for_nonexistent_context(tmp_path: Path) -> None:
+    """AC-03/INV-T1 反証: 実ディレクトリに存在しないコンテキスト名の構造許可は許可しない。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store"))
+    toml_text = _make_toml(
+        business_contexts=("auth", "store"),
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+        extra_ignores_by_context={
+            "store": ("app.application.ghost.** -> app.domain.*.identifiers",),
+        },
+    )
+
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any("ghost" in violation for violation in violations)
+
+
+@pytest.mark.parametrize(
+    "invalid_expr",
+    [
+        "app.application.oauth2.** -> app.domain.*.entities",
+        "app.application.oauth2 -> app.application.*.ports",
+        "app.application.oauth2 -> app.domain.store.entities",
+    ],
+)
+def test_rejects_non_public_boundary_expression_for_numeric_context(
+    tmp_path: Path, invalid_expr: str
+) -> None:
+    """AC-03 反証: 数字入りコンテキストでも公開境界外の表現は構造許可しない。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
+    toml_text = _make_toml(
+        business_contexts=("auth", "store", "oauth2"),
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+        extra_ignores_by_context={"store": (invalid_expr,)},
+    )
+
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any(invalid_expr in violation for violation in violations)
+
+
+def test_underscore_prefixed_context_with_digits_is_matched_for_contract_checks(
+    tmp_path: Path,
+) -> None:
+    """AC-04: `_` 始まりかつ数字入りのコンテキストでも実在すれば契約名照合の対象になる。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "_v2_ctx"))
+    valid_toml = _make_toml(
+        business_contexts=("auth", "store", "_v2_ctx"),
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+    assert (
+        checker.check_application_import_contracts(
+            valid_toml, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+        )
+        == []
+    )
+
+    indirect_toml = _make_toml(
+        business_contexts=("auth", "store", "_v2_ctx"),
+        allow_indirect_context="_v2_ctx",
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+    violations = checker.check_application_import_contracts(
+        indirect_toml, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+
+    assert any(
+        "allow_indirect_imports" in violation and "_v2_ctx" in violation for violation in violations
+    )
