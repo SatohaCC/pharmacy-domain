@@ -7,6 +7,7 @@
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック | [参照](../verification.md) |
+| [check-application-import-contracts.py](../../scripts/check-application-import-contracts.py) | `pnpm lint:backend` | CI、手動（`scripts/lint-backend.mts` 経由） | [参照](../verification.md) |
 | [check-backend-dead-code.py](../../scripts/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/config/dead-code.config.json`） | [参照](../verification.md) |
 | [check-dependencies.mts](../../scripts/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/config/dependencies.config.json`） | [参照](../verification.md) |
 | [check-glossary-sync.py](../../scripts/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
