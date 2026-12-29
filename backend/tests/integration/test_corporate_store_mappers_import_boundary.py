@@ -373,7 +373,7 @@ def test_from_domain_error_matches_store_to_application_error(
     via_store = store_mappers.to_application_error(domain_error)
     via_foundation = from_domain_error(domain_error)
 
-    assert type(via_foundation) is type(via_store)
+    assert via_foundation.__class__ is via_store.__class__
     assert via_foundation.message == via_store.message == domain_error.message
     assert via_foundation.code == via_store.code == domain_error.code
     assert dict(via_foundation.details) == dict(via_store.details)
