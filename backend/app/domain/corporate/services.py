@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 from datetime import date
 
 from app.domain.corporate.entities import CorporateRelation, ReimbursementMasterRollout
@@ -16,20 +15,11 @@ from app.domain.corporate.exceptions import (
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.value_objects import (
     CorporateRelationType,
+    CorporateRelationValidationRule,
     RetentionExportStatus,
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.value_objects import EffectiveDateRange
-
-
-@dataclass(frozen=True, slots=True)
-class CorporateRelationValidationRule:
-    """法人間関係の種別ごとに適用する不変条件ルール。"""
-
-    reject_reverse_duplicate: bool
-    single_parent_per_target: bool
-    forbid_cycles: bool
-
 
 _RELATION_VALIDATION_RULES: dict[CorporateRelationType, CorporateRelationValidationRule] = {
     CorporateRelationType.PARENT_CHILD: CorporateRelationValidationRule(

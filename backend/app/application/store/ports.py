@@ -12,14 +12,18 @@ from app.application.store.contracts import (
     StoreListResult,
 )
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.history import StoreBrandAssignment, StoreHistory, StoreLocation
+from app.domain.store.entities import StoreBrandAssignment, StoreLocation
 from app.domain.store.identifiers import StoreId
 from app.domain.store.repositories import (
     StoreBrandAssignmentRepository,
     StoreLocationRepository,
     StoreRepository,
 )
-from app.domain.store.value_objects import StoreBrandAssignmentRevision, StoreLocationRevision
+from app.domain.store.value_objects import (
+    StoreBrandAssignmentRevision,
+    StoreHistory,
+    StoreLocationRevision,
+)
 
 
 class StoreCorporationLookup(Protocol):

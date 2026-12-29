@@ -32,7 +32,6 @@ from app.domain.corporate.exceptions import (
     DuplicateCorporationKeyError,
     InvalidCorporationTransitionError,
 )
-from app.domain.corporate.history import snapshot_for_revision
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
@@ -42,7 +41,11 @@ from app.domain.corporate.primitives import (
     RepresentativeName,
     derive_corporation_key,
 )
-from app.domain.corporate.value_objects import CorporationSnapshot, CorporationStatus
+from app.domain.corporate.value_objects import (
+    CorporationSnapshot,
+    CorporationStatus,
+    snapshot_for_revision,
+)
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange

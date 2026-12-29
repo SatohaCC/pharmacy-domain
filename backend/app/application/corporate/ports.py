@@ -11,7 +11,6 @@ from app.application.corporate.contracts import (
 )
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.entities import CorporateRelation, DataSuccession, RetentionExportJob
-from app.domain.corporate.history import CorporationHistory
 from app.domain.corporate.identifiers import (
     CorporateRelationId,
     CorporationId,
@@ -19,7 +18,11 @@ from app.domain.corporate.identifiers import (
     RetentionExportId,
 )
 from app.domain.corporate.repositories import CorporateRelationRepository, CorporationRepository
-from app.domain.corporate.value_objects import CorporateRelationRevision, CorporateRelationType
+from app.domain.corporate.value_objects import (
+    CorporateRelationRevision,
+    CorporateRelationType,
+    CorporationHistory,
+)
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.repositories import StoreRepository
 

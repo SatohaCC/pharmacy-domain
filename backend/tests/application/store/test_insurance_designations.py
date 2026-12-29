@@ -16,13 +16,13 @@ from app.application.store.insurance_designation_service import InsuranceDesigna
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.store.entities import PharmacyStore
-from app.domain.store.history import InsuranceDesignation, StoreBrandAssignment, StoreHistory
+from app.domain.store.entities import InsuranceDesignation, PharmacyStore, StoreBrandAssignment
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import InsurancePharmacyCode, StoreName
 from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreChangeKind,
+    StoreHistory,
     StoreRegistered,
     StoreSnapshot,
     StoreSystemInputStatus,

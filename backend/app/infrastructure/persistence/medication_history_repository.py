@@ -10,36 +10,34 @@ from sqlalchemy import Connection, RowMapping, exists, func, insert, or_, select
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import (
+    CareEvent,
+    CareEventLink,
+    CustomEventType,
+    FollowUpHandover,
+    MedicationRevision,
+)
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CareEventLinkId,
     CarePatientId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import (
-    CareEvent,
+from app.domain.medication_history.primitives import CheckItem, EventTypeName, RevisionReason
+from app.domain.medication_history.value_objects import (
+    CareEventRelationType,
     CareSettings,
-    CheckItem,
     ClinicalProfile,
     ClinicalProfileSnapshot,
-    CustomEventType,
     DailyProgressStatus,
-    EventTypeName,
     HistoryOrder,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
+    NsipsDifferenceConfirmation,
     PatientSex,
     ResolvedCareSettings,
-)
-from app.domain.medication_history.revisions import (
-    CareEventLink,
-    CareEventRelationType,
-    FollowUpHandover,
-    MedicationRevision,
-    NsipsDifferenceConfirmation,
     RevisionKind,
-    RevisionReason,
 )
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (

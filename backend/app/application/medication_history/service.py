@@ -96,6 +96,13 @@ from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import (
+    CareEvent,
+    CareEventLink,
+    CustomEventType,
+    FollowUpHandover,
+    MedicationRevision,
+)
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CareEventLinkId,
@@ -103,43 +110,38 @@ from app.domain.medication_history.identifiers import (
     FollowUpRecordId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import (
+from app.domain.medication_history.primitives import (
+    CheckItem,
+    EventTypeName,
+    NsipsReceiptVersion,
+    RevisionReason,
+)
+from app.domain.medication_history.services import resolve_effective_entries
+from app.domain.medication_history.value_objects import (
     COMMON_EVENT_TYPES,
-    CareEvent,
+    CareEventRelationType,
     CareSettings,
     CareStatusFilter,
-    CheckItem,
     ClinicalProfile,
     ClinicalProfileSnapshot,
-    CustomEventType,
     DailyProgressStatus,
     DrugMatchCategory,
     DrugNameQuery,
-    EventTypeName,
     HistoryOrder,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
+    NsipsDifferenceConfirmation,
     PatientListSortOrder,
     PatientNameQuery,
     PatientSex,
+    RevisionKind,
+    TextSearchQuery,
     is_concomitant_note_key,
     is_remaining_medication_note_key,
     matches_patient_list_query,
     normalize_patient_name_for_search,
 )
-from app.domain.medication_history.revisions import (
-    CareEventLink,
-    CareEventRelationType,
-    FollowUpHandover,
-    MedicationRevision,
-    NsipsDifferenceConfirmation,
-    NsipsReceiptVersion,
-    RevisionKind,
-    RevisionReason,
-    resolve_effective_entries,
-)
-from app.domain.medication_history.text_search import TextSearchQuery
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst

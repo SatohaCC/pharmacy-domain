@@ -11,7 +11,6 @@ from app.domain.facility_compliance.exceptions import (
     InvalidGroupAssessmentError,
     InvalidPeriodicReportError,
 )
-from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -26,6 +25,7 @@ from app.domain.facility_compliance.services import resolve_same_group_with_evid
 from app.domain.facility_compliance.value_objects import (
     ComplianceResult,
     CorporateRelationEvidence,
+    EvidenceReferenceSnapshot,
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
     GroupAssessmentStatus,

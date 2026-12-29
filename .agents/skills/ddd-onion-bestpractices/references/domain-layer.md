@@ -81,7 +81,6 @@ domain/
     primitives.py
     value_objects.py
     entities.py            # Entity/Aggregate Root
-    history.py             # 集約から分離した履歴モデル
     repositories.py
     services.py
 ```

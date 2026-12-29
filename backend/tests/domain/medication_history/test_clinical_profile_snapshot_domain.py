@@ -5,14 +5,12 @@ from dataclasses import FrozenInstanceError, replace
 import pytest
 
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
-from app.domain.medication_history.model import (
+from app.domain.medication_history.primitives import NsipsReceiptVersion
+from app.domain.medication_history.value_objects import (
     ClinicalProfile,
     ClinicalProfileSnapshot,
     MedicationEntry,
-)
-from app.domain.medication_history.revisions import (
     NsipsDifferenceConfirmation,
-    NsipsReceiptVersion,
 )
 from tests.domain.medication_history.test_revisions import _AUTHOR, _confirmed_event, _now
 

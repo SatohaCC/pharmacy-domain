@@ -10,11 +10,11 @@ from app.application.facility_compliance.contracts import FourPointSetView
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.facility_compliance.entities import GroupAssessment
-from app.domain.facility_compliance.history import DispensingPointInTime
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.value_objects import (
     CorporateRelationEvidence,
+    DispensingPointInTime,
     GroupAssessmentStatus,
     GroupRelationKind,
 )

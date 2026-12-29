@@ -39,124 +39,6 @@ STANDARD_MODULES = {
     "primitives.py": "Primitive",
     "identifiers.py": "Identifier",
 }
-CLASSIFICATIONS = {
-    ("corporate/history.py", "CorporationHistory"): "VO",
-    ("corporate/services.py", "CorporateRelationValidationRule"): "VO",
-    ("staff/value_objects.py", "DeclarationState"): "VO",
-    ("staff/entities.py", "StaffAppointment"): "Entity",
-    ("staff/value_objects.py", "WorkKind"): "VO",
-    ("staff/value_objects.py", "WorkSpan"): "VO",
-    ("staff/entities.py", "WorkRecord"): "Entity",
-    ("staff/primitives.py", "QualificationKind"): "Primitive",
-    ("staff/primitives.py", "QualificationIdentifier"): "Primitive",
-    ("staff/entities.py", "StaffQualification"): "Entity",
-    ("staff/value_objects.py", "DevelopmentCategory"): "VO",
-    ("staff/value_objects.py", "VerificationStatus"): "VO",
-    ("staff/primitives.py", "DevelopmentTitle"): "Primitive",
-    ("staff/primitives.py", "OrganizerName"): "Primitive",
-    ("staff/primitives.py", "EvaluationFramework"): "Primitive",
-    ("staff/primitives.py", "EvidenceReference"): "Primitive",
-    ("staff/primitives.py", "VerificationNote"): "Primitive",
-    ("staff/entities.py", "ProfessionalDevelopmentRecord"): "Entity",
-    ("staff/value_objects.py", "LeaveCategory"): "VO",
-    ("staff/entities.py", "StaffLeaveRecord"): "Entity",
-    ("staff/value_objects.py", "CombinedStoreTenure"): "VO",
-    ("staff/entities.py", "PharmacistRegulatoryNotice"): "Entity",
-    ("staff/value_objects.py", "PharmacistMovementKind"): "VO",
-    ("staff/value_objects.py", "PharmacistNoticeRecipientKind"): "VO",
-    ("staff/value_objects.py", "PharmacistNoticeStatus"): "VO",
-    ("staff/entities.py", "FamilyPharmacistAssessment"): "Entity",
-    ("staff/value_objects.py", "FamilyPharmacistRequirementInput"): "VO",
-    ("corporate/primitives.py", "SuccessionIdempotencyKey"): "Primitive",
-    ("corporate/value_objects.py", "SuccessionKind"): "VO",
-    ("corporate/value_objects.py", "StoreIdContinuity"): "VO",
-    ("corporate/value_objects.py", "SuccessionStatus"): "VO",
-    ("corporate/primitives.py", "CustodianName"): "Primitive",
-    ("corporate/identifiers.py", "RetentionExportId"): "Identifier",
-    ("corporate/primitives.py", "RetentionExportIdempotencyKey"): "Primitive",
-    ("corporate/entities.py", "RetentionExportJob"): "Entity",
-    ("corporate/value_objects.py", "RetentionExportManifest"): "VO",
-    ("corporate/value_objects.py", "RetentionExportStatus"): "VO",
-    ("corporate/value_objects.py", "RetentionRecordType"): "VO",
-    ("corporate/value_objects.py", "RetentionScope"): "VO",
-    ("corporate/primitives.py", "MasterFailureReason"): "Primitive",
-    ("corporate/primitives.py", "MasterRegion"): "Primitive",
-    ("corporate/primitives.py", "MasterVersion"): "Primitive",
-    ("corporate/value_objects.py", "ReimbursementMasterKind"): "VO",
-    ("corporate/entities.py", "ReimbursementMasterRollout"): "Entity",
-    ("corporate/identifiers.py", "ReimbursementMasterRolloutId"): "Identifier",
-    ("corporate/entities.py", "StoreMasterApplication"): "Entity",
-    ("corporate/identifiers.py", "StoreMasterApplicationId"): "Identifier",
-    ("corporate/value_objects.py", "StoreMasterApplicationStatus"): "VO",
-    ("corporate/value_objects.py", "SuccessionRecordType"): "VO",
-    ("corporate/value_objects.py", "ConsentPolicy"): "VO",
-    ("corporate/value_objects.py", "SuccessionScope"): "VO",
-    ("corporate/entities.py", "DataSuccession"): "Entity",
-    ("facility_compliance/history.py", "DispensingPointInTime"): "VO",
-    ("facility_compliance/history.py", "GroupAssessmentRecord"): "VO",
-    ("facility_compliance/entities.py", "FacilityStandardRequirementVersion"): "Entity",
-    ("facility_compliance/entities.py", "ExternalPerformanceSummary"): "Entity",
-    ("facility_compliance/history.py", "EvidenceReferenceSnapshot"): "VO",
-    ("facility_compliance/value_objects.py", "ComplianceResult"): "VO",
-    ("facility_compliance/entities.py", "ComplianceAssessment"): "Entity",
-    ("facility_compliance/value_objects.py", "FacilityStandardNotificationKind"): "VO",
-    ("facility_compliance/value_objects.py", "FacilityStandardNotificationStatus"): "VO",
-    ("facility_compliance/entities.py", "FacilityStandardNotification"): "Entity",
-    ("facility_compliance/value_objects.py", "SpecialDispensingBasicCategory"): "VO",
-    ("facility_compliance/value_objects.py", "TargetAddOn"): "VO",
-    ("facility_compliance/value_objects.py", "AddOnBillingDecision"): "VO",
-    ("facility_compliance/entities.py", "PeriodicRegulatoryReport"): "Entity",
-    ("facility_compliance/value_objects.py", "PeriodicReportKind"): "VO",
-    ("facility_compliance/value_objects.py", "PeriodicReportStatus"): "VO",
-    ("facility_compliance/entities.py", "MedicalSafetyInspection"): "Entity",
-    ("facility_compliance/value_objects.py", "MedicalSafetyInspectionItem"): "VO",
-    ("facility_compliance/value_objects.py", "MedicalSafetyInspectionItemResult"): "VO",
-    ("medication_history/model.py", "NsipsChangePolicy"): "VO",
-    ("medication_history/model.py", "HistoryOrder"): "VO",
-    ("medication_history/model.py", "PatientListSortOrder"): "VO",
-    ("medication_history/model.py", "PatientSex"): "VO",
-    ("medication_history/model.py", "DailyProgressStatus"): "VO",
-    ("medication_history/model.py", "DrugMatchCategory"): "VO",
-    ("medication_history/model.py", "CareStatusFilter"): "VO",
-    ("medication_history/model.py", "MedicationEntry"): "VO",
-    ("medication_history/model.py", "PatientNameQuery"): "VO",
-    ("medication_history/model.py", "DrugNameQuery"): "VO",
-    ("medication_history/text_search.py", "TextSearchQuery"): "VO",
-    ("medication_history/model.py", "CheckItem"): "Primitive",
-    ("medication_history/model.py", "EventTypeName"): "Primitive",
-    ("medication_history/model.py", "CareSettings"): "VO",
-    ("medication_history/model.py", "ResolvedCareSettings"): "VO",
-    ("medication_history/model.py", "CustomEventType"): "Entity",
-    ("medication_history/model.py", "ClinicalProfile"): "VO",
-    ("medication_history/model.py", "ClinicalProfileSnapshot"): "VO",
-    ("medication_history/model.py", "MedicationDraft"): "VO",
-    ("medication_history/model.py", "CareEvent"): "Entity",
-    ("medication_history/revisions.py", "RevisionKind"): "VO",
-    ("medication_history/revisions.py", "RevisionReason"): "Primitive",
-    ("medication_history/revisions.py", "NsipsReceiptVersion"): "Primitive",
-    ("medication_history/revisions.py", "MedicationRevision"): "Entity",
-    ("medication_history/revisions.py", "NsipsDifferenceConfirmation"): "VO",
-    ("medication_history/revisions.py", "CareEventRelationType"): "VO",
-    ("medication_history/revisions.py", "CareEventLink"): "Entity",
-    ("medication_history/revisions.py", "FollowUpHandover"): "Entity",
-    ("facility_compliance/identifiers.py", "PeriodicRegulatoryReportId"): "Identifier",
-    ("facility_compliance/identifiers.py", "MedicalSafetyInspectionId"): "Identifier",
-    ("staff/primitives.py", "StaffRelationLabel"): "Primitive",
-    ("staff/entities.py", "StaffRelation"): "Entity",
-    ("staff/value_objects.py", "StatutoryPostScope"): "VO",
-    ("staff/value_objects.py", "StatutoryPostType"): "VO",
-    ("staff/entities.py", "StatutoryPostAssignment"): "Entity",
-    ("staff/value_objects.py", "FteRule"): "VO",
-    ("store/history.py", "FacilityLicense"): "Entity",
-    ("store/history.py", "InsuranceDesignation"): "Entity",
-    ("store/history.py", "PublicProgramDesignation"): "Entity",
-    ("store/history.py", "PharmacyRecognition"): "Entity",
-    ("store/history.py", "StoreBrandAssignment"): "Entity",
-    ("store/history.py", "StoreHistory"): "VO",
-    ("store/history.py", "StoreLocation"): "Entity",
-    ("store/history.py", "StoreOperationRevision"): "VO",
-    ("tenant_access/value_objects.py", "JobTitleName"): "Primitive",
-}
 COLUMNS = (
     "業務語",
     "型名",
@@ -168,7 +50,7 @@ COLUMNS = (
 TABLE_SEPARATOR = re.compile(r":?-{3,}:?")
 CELL_SEPARATOR = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-IMPLEMENTED_CATEGORIES = frozenset(STANDARD_MODULES.values())
+CATEGORY_MODULES = {category: filename for filename, category in STANDARD_MODULES.items()}
 SYMBOL = r"[A-Za-z_][A-Za-z0-9_]*"
 CODE_REF = re.compile(
     rf"((?:domain|application)/(?:{SYMBOL}/)+{SYMBOL}\.py)::({SYMBOL}(?:\.{SYMBOL})?)"
@@ -410,7 +292,7 @@ def check_glossary(
                 problems.append(
                     f"{location}: {implemented} は実装済みです。Planned から昇格してください"
                 )
-        elif category in IMPLEMENTED_CATEGORIES:
+        elif category in CATEGORY_MODULES:
             if (
                 not name.isidentifier()
                 or name.startswith("_")
@@ -424,6 +306,9 @@ def check_glossary(
             if key in seen:
                 problems.append(f"{location}: {module}::{name} が重複しています")
             seen.add(key)
+            standard_module = f"{module.split('/', 1)[0]}/{CATEGORY_MODULES[category]}"
+            if module != standard_module:
+                problems.append(f"{location}: {module}::{name} の標準配置は {standard_module} です")
             correct = expected.get(key)
             if correct is None:
                 problems.append(f"{location}: {module}::{name} の対象実装がありません")
@@ -457,11 +342,11 @@ def check(root: Path) -> list[str]:
         if glossary is None or not is_model(module, node):
             continue
         key = (module, node.name)
-        category = CLASSIFICATIONS.get(key)
-        if category is None and len(file.parts) == 2:
-            category = STANDARD_MODULES.get(file.name)
+        category = STANDARD_MODULES.get(file.name) if len(file.parts) == 2 else None
         if category is None:
-            problems.append(f"{module}::{node.name}: 公開型の分類ルールを追加してください")
+            problems.append(
+                f"{module}::{node.name}: 公開型の分類ルールに対応する標準ファイルに配置してください"
+            )
         else:
             expected[glossary][key] = category
 

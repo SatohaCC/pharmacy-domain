@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app.domain.medication_history.model import (
+from app.domain.medication_history.value_objects import (
     ClinicalProfile,
     PatientListSortOrder,
     is_remaining_medication_note_key,

@@ -7,15 +7,16 @@ import pytest
 
 from app.domain.corporate.entities import Corporation
 from app.domain.corporate.exceptions import InvalidCorporationTransitionError
-from app.domain.corporate.history import CorporationHistory, snapshot_for_revision
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import CorporateAddress, CorporationName
 from app.domain.corporate.value_objects import (
     CorporationCategory,
     CorporationChangeKind,
+    CorporationHistory,
     CorporationStatus,
     CorporationUsageStatus,
     _validate_status_change_kinds,
+    snapshot_for_revision,
     status_change_kind_for,
 )
 from app.domain.foundation import AwareDatetime, EffectiveDateRange

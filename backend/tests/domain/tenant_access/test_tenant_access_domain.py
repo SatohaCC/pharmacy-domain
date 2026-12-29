@@ -19,9 +19,9 @@ from app.domain.tenant_access.identifiers import (
     OperationPermissionId,
     PermissionAuditLogId,
 )
+from app.domain.tenant_access.primitives import JobTitleName
 from app.domain.tenant_access.value_objects import (
     AuditAction,
-    JobTitleName,
     PermissionTargetScope,
     StoreAccessMode,
     StoreBusinessState,

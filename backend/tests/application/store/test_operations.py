@@ -14,7 +14,6 @@ from app.application.store.operation_queries import StoreOperationQueryService
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.entities import PharmacyStore
-from app.domain.store.history import StoreHistory, StoreOperationRevision
 from app.domain.store.identifiers import StoreId
 from app.domain.store.primitives import StoreName
 from app.domain.store.value_objects import (
@@ -22,6 +21,8 @@ from app.domain.store.value_objects import (
     StoreBusinessStatus,
     StoreChangeKind,
     StoreContact,
+    StoreHistory,
+    StoreOperationRevision,
     StoreRegistered,
     StoreSchedule,
     StoreSnapshot,

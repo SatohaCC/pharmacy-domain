@@ -7,7 +7,7 @@ from app.application.foundation.audit import AuditMetadata
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.history import PharmacyRecognition
+from app.domain.store.entities import PharmacyRecognition
 from app.domain.store.identifiers import PharmacyRecognitionId, StoreId
 from app.domain.store.repositories import StoreRepository
 

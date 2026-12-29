@@ -15,15 +15,13 @@ from app.application.store.contracts import (
     WeeklyOpeningHoursData,
 )
 from app.application.store.operation_ports import AuditedStoreOperation
-from app.domain.store.history import (
-    StoreOperationData,
-)
 from app.domain.store.value_objects import (
     HolidayRotation,
     OpeningDayException,
     OpeningInterval,
     PostingConfirmation,
     StoreContact,
+    StoreOperationData,
     StorePostings,
     StoreSchedule,
     WeeklyOpeningHours,

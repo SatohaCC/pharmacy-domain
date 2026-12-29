@@ -13,12 +13,6 @@ from app.domain.corporate.exceptions import (
     DuplicateCorporateNumberError,
     DuplicateCorporationKeyError,
 )
-from app.domain.corporate.history import (
-    CorporationHistory,
-    project_corporation_at,
-    project_current_corporation,
-    snapshot_for_revision,
-)
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.corporate.primitives import (
     CorporateAddress,
@@ -30,10 +24,14 @@ from app.domain.corporate.primitives import (
 from app.domain.corporate.value_objects import (
     CorporationCategory,
     CorporationChangeKind,
+    CorporationHistory,
     CorporationRevision,
     CorporationSnapshot,
     CorporationStatus,
     CorporationUsageStatus,
+    project_corporation_at,
+    project_current_corporation,
+    snapshot_for_revision,
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime

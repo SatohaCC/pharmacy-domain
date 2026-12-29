@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.medication_history.model import (
+from app.domain.medication_history.value_objects import (
     ClinicalProfile,
     PatientNameQuery,
     PatientSex,

@@ -7,25 +7,25 @@ from typing import Protocol, Self
 from app.application.staff.ports import StaffQualificationsUnitOfWork
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import (
+    CareEvent,
+    CareEventLink,
+    CustomEventType,
+    FollowUpHandover,
+    MedicationRevision,
+)
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CarePatientId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import (
-    CareEvent,
+from app.domain.medication_history.value_objects import (
     CareSettings,
     ClinicalProfile,
-    CustomEventType,
     DailyProgressStatus,
     HistoryOrder,
-    PatientSex,
-)
-from app.domain.medication_history.revisions import (
-    CareEventLink,
-    FollowUpHandover,
-    MedicationRevision,
     NsipsDifferenceConfirmation,
+    PatientSex,
 )
 from app.domain.store.identifiers import StoreId
 

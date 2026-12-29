@@ -41,11 +41,11 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainConflictError, DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.store.entities import PharmacyRecognition
 from app.domain.store.exceptions import (
     InvalidStoreUpdateError,
     PharmacyRecognitionNotFoundError,
 )
-from app.domain.store.history import PharmacyRecognition
 from app.domain.store.identifiers import PharmacyRecognitionId, StoreId
 from app.domain.store.primitives import PharmacyRecognitionAuthority
 from app.domain.store.services import (

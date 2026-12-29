@@ -49,50 +49,25 @@
 
 `backend/app/domain/<context>/` 配下のファイル構成は、**本節を唯一の正本**とし、各 Skill は本節を参照する。
 
-### 標準 8 ファイル（＋ `__init__.py`）
+### 標準 7 ファイル（＋ `__init__.py`）
 
-コンテキストに必要な役割のファイルのみを配置する（標準名を揃えるためだけの空ファイルは作成しない）。
+コンテキストに必要な役割のファイルのみを配置する。
 
-1. `identifiers.py` — 公開 ID（`Identifier`）。**他コンテキストから参照可能な公開 ID は必ずここに配置する。**
-2. `exceptions.py` — ドメイン例外。
-3. `primitives.py` — 単一値に制約を持つ Domain Primitive。
-4. `value_objects.py` — 複数の値・期間・列挙を束ねた不変 Value Object。
-5. `entities.py` — ID で識別され状態遷移する Entity / Aggregate Root。
-6. `history.py` — 履歴・改訂・スナップショットなど追記専用の履歴モデル。
-7. `repositories.py` — Repository 抽象（`Protocol`）。
-8. `services.py` — 単一集約に属さないドメインサービス。
+| 用語集の分類 | 標準ファイル | 配置する型 |
+| --- | --- | --- |
+| Identifier | `identifiers.py` | 公開 ID |
+| Primitive | `primitives.py` | 単一値に制約を持つ型 |
+| VO | `value_objects.py` | 組み合わせ・期間・列挙を表す不変値。履歴とスナップショットの値を含む |
+| Entity | `entities.py` | ID で識別される Entity / Aggregate Root。履歴 Entity を含む |
+
+残りの標準ファイルは `exceptions.py`（ドメイン例外）、`repositories.py`（Repository 抽象）、`services.py`（単一集約に属さないドメインサービス）。
 
 ### 内部依存順
 
-`identifiers` / `exceptions` → `primitives` → `value_objects` → `entities` → `history` → `repositories` / `services`
+`identifiers` / `exceptions` → `primitives` → `value_objects` → `entities` → `repositories` / `services`
 
-### 例外不許可ルール（2026-12-29 決定・#833）
+### 配置検査（#834・#887）
 
-- **標準構成以外のファイルは認めない。** 話題名ファイルおよび集約単位サブパッケージの新規追加は認めない。
-- 機械強制は子②（#834）で全コンテキストへ拡大し、下記 19 件は**一時免除**として段階的是正でゼロにする（新規追加は即ブロックし、移設完了ごとに免除リストから外す）。
-
-### 既存標準外 19 件の扱い（一時免除・段階的是正対象）
-
-| コンテキスト | ファイル（`backend/app/domain/` 相対） | 扱い | 備考 |
-| --- | --- | --- | --- |
-| `corporate` | `corporate/reimbursement_master.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
-| `corporate` | `corporate/retention_export.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
-| `corporate` | `corporate/succession.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
-| `facility_compliance` | `facility_compliance/periodic.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
-| `facility_compliance` | `facility_compliance/standards.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
-| `medication_history` | `medication_history/model.py` | 一時免除（子 Issue 送り） | 公開 ID は `identifiers.py` へ移設済み（#836）、再配置方針は #837 |
-| `medication_history` | `medication_history/revisions.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
-| `medication_history` | `medication_history/text_search.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
-| `staff` | `staff/appointment_assessment.py` | 一時免除（子 Issue 送り） | #845 で責務仕分け後に段階移設（#834 一時免除） |
-| `staff` | `staff/appointments.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/attendance.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/family_pharmacist_assessment.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/leave.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/professional_development.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/qualifications.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/regulatory_notices.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/relations.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/statutory_posts.py` | 一時免除（子 Issue 送り） | 同上 |
-| `staff` | `staff/work_fte.py` | 一時免除（子 Issue 送り） | 同上 |
-
-- 薬歴コンテキスト（`medication_history`）の患者集約・Primitive 導入・Service 分割・標準 8 ファイル再配置方針は [薬歴コンテキスト DDD 是正方針（#837）](../../../references/medication-history-ddd-plan.md) を参照。
+- 標準構成以外のファイルや集約単位サブパッケージは配置できない。`history.py` は標準構成から除外する。`services.py` に用語集の実装済み分類の型を配置できない。
+- `pnpm check:docs-glossary` で実装済み分類の型の配置を検査する。配置例外・一時免除は設けない。`Planned` と `Concept` には従来の存在・参照検査を適用する。
+- 薬歴の移設と後続の設計方針は [薬歴コンテキスト DDD 是正方針（#837）](../../../references/medication-history-ddd-plan.md) を参照。

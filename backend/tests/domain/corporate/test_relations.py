@@ -21,11 +21,8 @@ from app.domain.corporate import (
     SelfCorporateRelationError,
     validate_corporate_relation,
 )
-from app.domain.corporate.services import (
-    CorporateRelationValidationRule,
-    _validate_relation_rules,
-    validation_rule_for,
-)
+from app.domain.corporate.services import _validate_relation_rules, validation_rule_for
+from app.domain.corporate.value_objects import CorporateRelationValidationRule
 from app.domain.foundation import AwareDatetime, DomainValidationError, EffectiveDateRange
 
 _START = date(2026, 1, 1)

@@ -8,13 +8,13 @@ import pytest
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import CareEvent
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CarePatientId,
 )
-from app.domain.medication_history.model import (
-    CareEvent,
-    CheckItem,
+from app.domain.medication_history.primitives import CheckItem
+from app.domain.medication_history.value_objects import (
     ClinicalProfile,
     DailyProgressStatus,
     MedicationDraft,

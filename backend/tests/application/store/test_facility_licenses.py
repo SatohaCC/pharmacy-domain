@@ -11,11 +11,11 @@ from app.application.store.contracts import RegisterFacilityLicenseInput
 from app.application.store.facility_license_ports import AuditedFacilityLicense
 from app.application.store.facility_license_service import FacilityLicenseService
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.entities import PharmacyStore
-from app.domain.store.history import FacilityLicense, StoreHistory
+from app.domain.store.entities import FacilityLicense, PharmacyStore
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import (
     StoreChangeKind,
+    StoreHistory,
     StoreRegistered,
     StoreSnapshot,
     StoreUpdateEvent,

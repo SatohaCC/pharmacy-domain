@@ -16,11 +16,6 @@ from app.domain.facility_compliance.exceptions import (
     InvalidGroupAssessmentError,
     InvalidPeriodicReportError,
 )
-from app.domain.facility_compliance.history import (
-    DispensingPointInTime,
-    EvidenceReferenceSnapshot,
-    GroupAssessmentRecord,
-)
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -44,8 +39,11 @@ from app.domain.facility_compliance.value_objects import (
     AddOnBillingDecision,
     ComplianceResult,
     CorporateRelationEvidence,
+    DispensingPointInTime,
+    EvidenceReferenceSnapshot,
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
+    GroupAssessmentRecord,
     GroupAssessmentStatus,
     GroupRelationKind,
     MedicalSafetyInspectionItem,

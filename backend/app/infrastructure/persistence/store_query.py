@@ -7,8 +7,8 @@ from sqlalchemy import Engine, RowMapping, case, func, select, text
 
 from app.application.foundation.audit import AuditedAggregate
 from app.application.store.contracts import ListStoresQuery, StoreItem, StoreListResult
-from app.domain.store.history import StoreHistory
 from app.domain.store.identifiers import StoreId
+from app.domain.store.value_objects import StoreHistory
 from app.infrastructure.persistence.database import (
     store_events_table,
     stores_table,
