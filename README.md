@@ -37,6 +37,15 @@ pnpm dev
 
 DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立した SQLite を使用します。
 
+Windows の既存 checkout で `pnpm lint:scripts` が CRLF の差で失敗する場合は、`scripts` の作業中変更を先にコミットするか `git stash push -- scripts` で退避してから、クリーンな状態で次を実行してください。追跡対象の `scripts` ファイルを削除して復元することで LF で再展開されます（未追跡ファイルには触れません）。退避した変更は作業後に戻し、必要に応じて `pnpm format:scripts` で整形してください。新規 checkout では `.gitattributes` により `scripts` が LF で展開されるため、追加作業は不要です。
+
+```powershell
+git status --short scripts
+git ls-files -- scripts | ForEach-Object { Remove-Item -LiteralPath $_ }
+git restore --worktree -- scripts
+pnpm lint:scripts
+```
+
 ## 構成
 
 - `frontend/src/app/`: App Router、レイアウト、ページ
