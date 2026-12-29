@@ -8,7 +8,7 @@
  *   `frontend/playwright.config.ts`・`backend/tests/**`・`.agents/references/scripts-catalog.md`・
  *   `.agents/**`・`docs/**`・スクリプト間相対 import を移動後パスへ更新する。
  * - AC 対応:
- *   - TC-01（AC-01）: `scripts/` 直下に設定ファイル・直下カタログ/配置テスト以外が残らないこと、
+ *   - TC-01（AC-01）: `scripts/` 直下に設定ファイルとカタログテスト以外が残らないこと、
  *     `docs-okf/` 維持と複数の用途別サブディレクトリ配置を検証する。
  *   - TC-02（AC-01 / INV-C1）: `package.json` の `scripts` 参照がすべて実在し、
  *     実行スクリプト（`.mts` / `.py`）がすべてサブディレクトリ配下を指すことを検証する。
@@ -23,16 +23,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-const repoRoot = path.resolve(import.meta.dirname, "..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 const scriptsDir = path.join(repoRoot, "scripts");
 
-/** `scripts/` 直下に残留を許可する設定ファイルおよびルート配置テスト。 */
-const ALLOWED_ROOT_FILES = new Set([
-  "biome.json",
-  "tsconfig.json",
-  "scripts-catalog.test.mts",
-  "scripts-layout.test.mts",
-]);
+/** `scripts/` 直下に残留を許可する設定ファイルおよびカタログテスト。 */
+const ALLOWED_ROOT_FILES = new Set(["biome.json", "tsconfig.json", "scripts-catalog.test.mts"]);
 
 /** `scripts/` 配下の全ファイルを POSIX 相対パス（`scripts/` 基準）で再帰収集する。 */
 function collectScriptFiles(dir: string, prefix = ""): string[] {
@@ -100,7 +95,7 @@ function extractCiOutputRegex(ciContent: string, outputFlag: string): RegExp {
   return new RegExp(match[1]);
 }
 
-test("TC-01 (AC-01): scripts/ 直下には設定とルート配置テストのみが残り、スクリプトは用途別サブディレクトリに配置される", () => {
+test("TC-01 (AC-01): scripts/ 直下には設定とカタログテストのみが残り、スクリプトは用途別サブディレクトリに配置される", () => {
   const rootEntries = readdirSync(scriptsDir, { withFileTypes: true });
   const unexpectedRootFiles = rootEntries
     .filter((entry) => entry.isFile() && !ALLOWED_ROOT_FILES.has(entry.name))
