@@ -584,4 +584,3 @@ ignore_imports = [
     "app.application.*.contracts.** -> app.application.*.contracts.**",
 ]
 unmatched_ignore_imports_alerting = "none"
-
