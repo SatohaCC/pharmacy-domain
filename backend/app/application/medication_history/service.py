@@ -1030,9 +1030,7 @@ class MedicationHistoryService:
                         "returned_count": len(items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1233,9 +1231,7 @@ class MedicationHistoryService:
                         "total_count": total_count,
                         "has_more": has_more,
                     },
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1465,9 +1461,7 @@ class MedicationHistoryService:
                         "returned_count": len(page_items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1717,9 +1711,7 @@ class MedicationHistoryService:
                         "returned_count": len(items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1776,9 +1768,7 @@ class MedicationHistoryService:
                     patient_id=patient.value,
                     outcome="success",
                     after_summary={"event_count": len(events)},
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -2501,9 +2491,7 @@ class MedicationHistoryService:
                         "entry_count": len(entries),
                         "is_proxy": on_behalf_of_uid is not None,
                     },
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -2550,9 +2538,7 @@ class MedicationHistoryService:
                     outcome="success",
                     before_summary={"version": before_version, "confirmed": False},
                     after_summary={"version": event.version, "confirmed": True},
-                    anomaly_flags=(
-                        ("off_hours_access",) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
