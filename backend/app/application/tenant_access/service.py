@@ -1,9 +1,10 @@
 """法人職種・既定権限・管理者区分・直接操作権限・監査記録のアプリケーションサービス。"""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Literal, Protocol, TypeVar, cast
+from types import TracebackType
+from typing import Any, Literal, Protocol, Self, TypeVar, cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -13,7 +14,6 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.staff.ports import StaffUnitOfWork, StaffUnitOfWorkFactory
 from app.application.tenant_access.contracts import (
     AccessibleStoreAccessModeLiteral,
     AccessibleStoreView,
@@ -62,6 +62,7 @@ from app.application.tenant_access.contracts import (
     UpdateJobTitleInput,
 )
 from app.application.tenant_access.ports import (
+    TenantAccessRepository,
     TenantStoreRecord,
     UnconfirmedProxyDraftRecord,
 )
@@ -76,6 +77,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.staff.entities import Staff
+from app.domain.staff.identifiers import StaffId
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import (
@@ -208,6 +210,147 @@ class _ActorResolutionUnitOfWork(Protocol[_ActorUserT_co]):
     def tenant_access(self) -> _ActorTenantAccessRepository: ...
 
 
+class _TenantAccessUserRepository(Protocol):
+    """同一トランザクション内の利用者参照の最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> User | None: ...
+
+    def list_by_ids(self, user_ids: Sequence[UserId]) -> dict[UserId, User]: ...
+
+
+class _TenantAccessRoleAssignmentRepository(Protocol):
+    """同一トランザクション内のロール付与参照・付与・保存の最小契約。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[RoleAssignment]: ...
+
+    def list_active_for_users(
+        self, user_ids: Sequence[UserId], now: AwareDatetime
+    ) -> Sequence[RoleAssignment]: ...
+
+    def list_active_user_ids_for_role(
+        self, role: RoleName, scope: AuthScope, now: AwareDatetime
+    ) -> tuple[UserId, ...]: ...
+
+    def add(self, assignment: RoleAssignment) -> None: ...
+
+    def save(self, assignment: RoleAssignment) -> None: ...
+
+
+class _TenantAccessStaffRepository(Protocol):
+    """同一トランザクション内のスタッフ参照の最小契約。"""
+
+    def corporation_status(self, corporation_id: CorporationId) -> str | None: ...
+
+    def list_for(self, corporation_id: CorporationId) -> tuple[Staff, ...]: ...
+
+    def get_by_user(self, corporation_id: CorporationId, user_id: UserId) -> Staff | None: ...
+
+
+class _StringValue(Protocol):
+    """文字列値を持つ Primitive の最小契約。"""
+
+    @property
+    def value(self) -> str: ...
+
+
+class _EffectivePeriod(Protocol):
+    """基準日を含むか判定できる有効期間の最小契約。"""
+
+    def contains(self, day: date) -> bool: ...
+
+
+class _TenantQualification(Protocol):
+    """保険薬剤師資格判定に必要な資格改訂の最小契約。"""
+
+    @property
+    def kind(self) -> _StringValue: ...
+
+    @property
+    def period(self) -> _EffectivePeriod: ...
+
+
+class _TenantQualificationRow(Protocol):
+    """監査メタデータ付き資格改訂の最小契約。"""
+
+    @property
+    def aggregate(self) -> _TenantQualification: ...
+
+
+class _TenantAccessQualificationsRepository(Protocol):
+    """同一トランザクション内の資格参照の最小契約。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> Sequence[_TenantQualificationRow]: ...
+
+
+class _TenantStaffRelation(Protocol):
+    """店舗所属カテゴリ表示に必要な所属・配属の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId | None: ...
+
+    @property
+    def cancelled(self) -> bool: ...
+
+    @property
+    def period(self) -> _EffectivePeriod: ...
+
+    @property
+    def category(self) -> _StringValue: ...
+
+
+class _TenantAccessRelationsRepository(Protocol):
+    """同一トランザクション内の所属・配属参照の最小契約。"""
+
+    def latest(
+        self, staff_id: StaffId, recorded_as_of: AwareDatetime | None
+    ) -> Sequence[tuple[_TenantStaffRelation, object]]: ...
+
+
+class TenantAccessUnitOfWork(Protocol):
+    """法人アクセス管理と認証・スタッフ参照を同一トランザクションで扱う。
+
+    staff コンテキストの Port 型へ依存しないよう、tenant_access 側で
+    必要な最小契約として定義する（#908。#910 で auth / staff 参照の
+    最小化をさらに進める）。
+    """
+
+    @property
+    def users(self) -> _TenantAccessUserRepository: ...
+
+    @property
+    def role_assignments(self) -> _TenantAccessRoleAssignmentRepository: ...
+
+    @property
+    def tenant_access(self) -> TenantAccessRepository: ...
+
+    @property
+    def staff(self) -> _TenantAccessStaffRepository: ...
+
+    @property
+    def qualifications(self) -> _TenantAccessQualificationsRepository: ...
+
+    @property
+    def relations(self) -> _TenantAccessRelationsRepository: ...
+
+    def commit(self) -> None: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
+
+
+type TenantAccessUnitOfWorkFactory = Callable[[], TenantAccessUnitOfWork]
+
+
 @dataclass(frozen=True, slots=True)
 class _ActorContext[ActorUserT: _ActorUser]:
     user: ActorUserT
@@ -219,7 +362,7 @@ class _ActorContext[ActorUserT: _ActorUser]:
 
 
 def _resolve_vendor_actor(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     actor_id: str,
     corporation_id: str,
     now: AwareDatetime,
@@ -244,7 +387,7 @@ def _resolve_vendor_actor(
 
 
 def ensure_not_last_active_corporation_admin(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     tenant_id: TenantId,
     target_user_id: UserId,
     now: AwareDatetime,
@@ -265,7 +408,7 @@ def ensure_not_last_active_corporation_admin(
 
 
 def ensure_default_job_titles(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     *,
     tenant_id: TenantId,
     ids: IdGenerator,
@@ -297,7 +440,7 @@ def ensure_default_job_titles(
 
 
 def require_valid_insurance_pharmacist(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     tenant_id: TenantId,
     target_user_id: UserId,
     now: AwareDatetime,
@@ -515,7 +658,7 @@ def _require_management_reader(ctx: _ActorContext[Any]) -> None:
 
 
 def _require_target_user(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     tenant_id: TenantId,
     target_user_id: str,
 ) -> User:
@@ -534,7 +677,7 @@ def _store_access_mode(record: TenantStoreRecord) -> StoreAccessMode:
 
 
 def _require_operation_allowed_for_store_state(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     store_id: StoreId,
     operation: TenantOperation,
 ) -> StoreAccessMode:
@@ -555,7 +698,7 @@ def _require_operation_allowed_for_store_state(
     return mode
 
 
-def _require_full_store_mode(uow: StaffUnitOfWork, store_id: StoreId) -> None:
+def _require_full_store_mode(uow: TenantAccessUnitOfWork, store_id: StoreId) -> None:
     record = uow.tenant_access.get_store_access_record(store_id)
     if record is None:
         raise ApplicationNotFoundError("対象店舗が見つかりません。")
@@ -666,7 +809,7 @@ def _build_account_view(
 
 
 def _staff_assignment_categories(
-    uow: StaffUnitOfWork,
+    uow: TenantAccessUnitOfWork,
     staff: Staff | None,
     as_of_day: date,
 ) -> dict[str, list[str]]:
@@ -748,14 +891,14 @@ def _parse_delegated_operations(
 class TenantAccessService:
     """法人の職種・既定権限・管理者区分・直接操作権限・監査記録を管理する。"""
 
-    def __init__(self, uow: StaffUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
+    def __init__(self, uow: TenantAccessUnitOfWorkFactory, clock: Clock, ids: IdGenerator) -> None:
         self._uow = uow
         self._clock = clock
         self._ids = ids
 
     def _assemble_single_account(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         tenant_id: TenantId,
         target: User,
@@ -797,7 +940,7 @@ class TenantAccessService:
 
     def _grant_permission_internal(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         actor_id: UserId,
         tenant_id: TenantId,
@@ -865,7 +1008,7 @@ class TenantAccessService:
 
     def _revoke_permission_internal(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         actor_id: UserId,
         tenant_id: TenantId,
@@ -901,7 +1044,7 @@ class TenantAccessService:
 
     def _authorize_permission_mutation(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         ctx: _ActorContext[User],
         *,
         target_user: User,
@@ -2507,7 +2650,7 @@ class TenantAccessService:
 
     def _load_delegated_support_session(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         tenant_id: TenantId,
         session_id: str,
     ) -> DelegatedSupportSession:
@@ -2520,7 +2663,7 @@ class TenantAccessService:
 
     def _record_delegated_support_audit(
         self,
-        uow: StaffUnitOfWork,
+        uow: TenantAccessUnitOfWork,
         *,
         session: DelegatedSupportSession,
         actor_id: UserId,

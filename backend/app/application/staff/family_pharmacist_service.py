@@ -29,10 +29,11 @@ if TYPE_CHECKING:
 from app.application.staff.ports import (
     StaffFamilyPharmacistFactory,
     StaffFamilyPharmacistUnitOfWork,
+    StaffRole,
+    is_tenant_scope,
 )
 from app.application.staff.service import _require_staff, _require_vendor
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -370,16 +371,15 @@ class StaffFamilyPharmacistService:
         店舗管理者としての担当店舗判定へ落とす。
         """
         parsed_tenant = TenantId.parse(tenant_id)
-        scope = AuthScope.tenant(parsed_tenant)
         tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
         if tenant_actor is None:
             return False, set()
         roles = {
             role.role
             for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-            if role.scope == scope
+            if is_tenant_scope(role.scope, parsed_tenant)
         }
-        if RoleName.TENANT_ADMIN in roles or (include_viewer and RoleName.TENANT_VIEWER in roles):
+        if StaffRole.TENANT_ADMIN in roles or (include_viewer and StaffRole.TENANT_VIEWER in roles):
             return True, set()
         return False, self._administered_store_ids(uow, parsed_tenant, tenant_actor.id, staff, now)
 
@@ -416,24 +416,23 @@ class StaffFamilyPharmacistService:
                     yield uow, staff, now, AuditMetadata(recorded_by=actor.id.value)
                     return
                 parsed_tenant = TenantId.parse(tenant_id)
-                scope = AuthScope.tenant(parsed_tenant)
                 tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or tenant_actor.affiliation != scope
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if role.scope == scope
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
-                if RoleName.TENANT_ADMIN in roles:
+                if StaffRole.TENANT_ADMIN in roles:
                     yield uow, staff, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
-                if allow_viewer and RoleName.TENANT_VIEWER in roles:
+                if allow_viewer and StaffRole.TENANT_VIEWER in roles:
                     if allow_write:
                         raise ApplicationAuthorizationError(
                             "閲覧専用アカウントは要件評価の確定操作を実行できません。"
