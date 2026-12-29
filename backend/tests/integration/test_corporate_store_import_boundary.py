@@ -815,7 +815,6 @@ def test_falsification_reintroducing_issue_860_import_fails_corporate_contract(
     assert (importer, imported) in _extract_invalid_edges(result)
 
 
-
 @pytest.mark.parametrize(("importer", "imported"), _ISSUE_860_TARGET_PAIRS)
 def test_falsification_retaining_issue_860_exemption_is_detected_as_stale(
     app_import_graph: grimp.ImportGraph,
