@@ -85,7 +85,7 @@ def _has_affiliation_role(
     )
 
 
-def __ensure_not_last_active_corporation_admin(
+def _ensure_not_last_active_corporation_admin(
     uow: StaffUnitOfWork,
     tenant_id: TenantId,
     target_user_id: UserId,
@@ -100,9 +100,7 @@ def __ensure_not_last_active_corporation_admin(
     other_ids = [uid for uid in admin_ids if uid != target_user_id]
     other_users = uow.users.list_by_ids(other_ids)
     if not any(admin.is_active_at(now) for admin in other_users.values()):
-        raise ApplicationConflictError(
-            message, code="LAST_CORPORATION_ADMIN_PROTECTED"
-        )
+        raise ApplicationConflictError(message, code="LAST_CORPORATION_ADMIN_PROTECTED")
 
 
 def _require_valid_insurance_pharmacist(
@@ -195,6 +193,7 @@ def _require_staff(
     ):
         raise ApplicationNotFoundError("スタッフが見つかりません。")
     return staff, user
+
 
 class StaffService:
     """法人管理者が自法人のスタッフと認証アカウントを操作する。"""
@@ -310,10 +309,7 @@ class StaffService:
                     _require_vendor_registration_target(
                         uow, corporation_id, initial=source == "bootstrap"
                     )
-                if (
-                    uow.users.find_by_login_id_in_tenant(login_id, parsed_tenant_id)
-                    is not None
-                ):
+                if uow.users.find_by_login_id_in_tenant(login_id, parsed_tenant_id) is not None:
                     raise ApplicationConflictError(
                         "このユーザーIDはすでに登録されています。",
                         code="DUPLICATE_USER_LOGIN_ID",
