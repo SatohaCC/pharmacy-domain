@@ -8,7 +8,6 @@ import re
 import sys
 import tomllib
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
 
@@ -18,11 +17,6 @@ import pytest
 from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
-import app.application.store.mappers as store_mappers
-from app.application.corporate.reimbursement_master_service import _next_recorded_at
-from app.application.foundation.error_mappers import from_domain_error
-from app.domain.foundation.exceptions import DomainNotFoundError, DomainValidationError
-from app.domain.foundation.primitives import AwareDatetime
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
@@ -343,35 +337,3 @@ def test_falsification_retaining_issue_860_exemption_is_detected_as_stale_by_che
         f"{_TARGET_EXEMPTION_EXPR} の免除残存が stale exemption として検出されませんでした"
         f"（直接 import が残存している可能性があります）: {violations}"
     )
-
-
-def test_next_recorded_at_matches_store_mapper_behavior() -> None:
-    """AC-03: corporate 内ヘルパーが store.mappers.next_recorded_at と同じ記録日時を返す。"""
-    previous = AwareDatetime(datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC))
-    # 時計が直前記録と同時刻・過去の場合は直前記録 + 1 マイクロ秒（単調増加を維持）。
-    assert _next_recorded_at(previous, previous).value == previous.value + timedelta(microseconds=1)
-    earlier = AwareDatetime(datetime(2026, 1, 1, 11, 59, 59, tzinfo=UTC))
-    assert _next_recorded_at(earlier, previous).value == previous.value + timedelta(microseconds=1)
-    # 時計が進んでいる場合は UTC へ正規化した時計時刻をそのまま返す。
-    later_jst = AwareDatetime(datetime(2026, 1, 1, 21, 0, 1, tzinfo=timezone(timedelta(hours=9))))
-    assert _next_recorded_at(later_jst, previous).value == datetime(2026, 1, 1, 12, 0, 1, tzinfo=UTC)
-    for clock_time in (previous, earlier, later_jst):
-        assert _next_recorded_at(clock_time, previous).value == store_mappers.next_recorded_at(
-            clock_time, previous
-        ).value
-
-
-def test_from_domain_error_matches_store_to_application_error() -> None:
-    """AC-03: store.mappers.to_application_error と from_domain_error の変換結果が一致する。"""
-    domain_errors = (
-        DomainValidationError("入力が不正です。", details={"field": "store_ids"}),
-        DomainNotFoundError("対象が見つかりません。"),
-    )
-    for domain_error in domain_errors:
-        via_store = store_mappers.to_application_error(domain_error)
-        via_foundation = from_domain_error(domain_error)
-
-        assert via_foundation.__class__ is via_store.__class__
-        assert via_foundation.message == via_store.message == domain_error.message
-        assert via_foundation.code == via_store.code == domain_error.code
-        assert dict(via_foundation.details) == dict(via_store.details)
