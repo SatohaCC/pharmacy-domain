@@ -3,7 +3,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { buildBackendLintSteps, runBackendLint } from "./lint-backend.mts";
 
-test("buildBackendLintSteps は 5 つのバックエンド lint ステップを正しい順序と引数で構築する", () => {
+test("buildBackendLintSteps は 6 つのバックエンド lint ステップを正しい順序と引数で構築する", () => {
   const root = path.resolve("repo-root");
   const backendDir = path.join(root, "backend");
   const steps = buildBackendLintSteps(root, {
@@ -14,7 +14,14 @@ test("buildBackendLintSteps は 5 つのバックエンド lint ステップを�
 
   assert.deepEqual(
     steps.map((step) => step.id),
-    ["store-domain-layout", "weak-assertions", "backend-dead-code", "ruff-check", "import-linter"],
+    [
+      "store-domain-layout",
+      "weak-assertions",
+      "backend-dead-code",
+      "ruff-check",
+      "import-linter",
+      "application-import-contracts",
+    ],
   );
   assert.equal(steps[0]?.command, "node-bin");
   assert.deepEqual(steps[0]?.args, ["scripts/check-store-domain-layout.mts"]);
@@ -57,6 +64,15 @@ test("buildBackendLintSteps は 5 つのバックエンド lint ステップを�
     "../.cache/import-linter",
   ]);
   assert.equal(steps[4]?.cwd, backendDir);
+
+  assert.equal(steps[5]?.command, "python-bin");
+  assert.deepEqual(steps[5]?.args, [
+    "-B",
+    "-X",
+    "utf8",
+    "../scripts/check-application-import-contracts.py",
+  ]);
+  assert.equal(steps[5]?.cwd, backendDir);
 });
 
 test("runBackendLint は途中ステップの失敗で後続を実行せずその終了コードを返す", () => {

@@ -14,7 +14,7 @@ export interface BackendLintStep {
 
 export type BackendLintStepRunner = (step: BackendLintStep) => number;
 
-/** バックエンド lint の全 5 ステップを実行順に構築する。 */
+/** バックエンド lint の全 6 ステップを実行順に構築する。 */
 export function buildBackendLintSteps(
   root: string,
   tools: { node: string; python: string; ruff: string },
@@ -76,6 +76,13 @@ export function buildBackendLintSteps(
         "--cache-dir",
         "../.cache/import-linter",
       ],
+      cwd: backendDir,
+    },
+    {
+      id: "application-import-contracts",
+      label: "Application import 契約検査",
+      command: tools.python,
+      args: ["-B", "-X", "utf8", "../scripts/check-application-import-contracts.py"],
       cwd: backendDir,
     },
   ];
