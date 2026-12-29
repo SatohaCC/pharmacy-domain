@@ -791,3 +791,46 @@ def test_pyproject_removes_issue_860_exemption() -> None:
     assert not re.search(r"#860(?![0-9A-Za-z_])", raw_block), (
         "pyproject.toml の corporate 契約ブロックに #860 の追跡コメントが残存しています。"
     )
+
+@pytest.mark.parametrize(("importer", "imported"), _ISSUE_860_TARGET_PAIRS)
+def test_falsification_reintroducing_issue_860_import_fails_corporate_contract(
+    app_import_graph: grimp.ImportGraph,
+    importer: str,
+    imported: str,
+) -> None:
+    """AC-01 / AC-02 / INV-T1: 対象 import を再導入すると実契約が違反として失敗する。"""
+    session_options, contract_config = _load_corporate_contract_config()
+    contract = _build_forbidden_contract(session_options, contract_config)
+    mutated_graph = copy.deepcopy(app_import_graph)
+    mutated_graph.add_import(importer=importer, imported=imported)
+
+    result = contract.check(mutated_graph, verbose=False)
+
+    assert result.kept is False, (
+        f"{importer} -> {imported} の再導入が現行 corporate 契約で拒否されませんでした"
+        "（pyproject.toml に免除が残っている可能性があります）。"
+    )
+    assert (importer, imported) in _extract_invalid_edges(result)
+
+
+@pytest.mark.parametrize(("importer", "imported"), _ISSUE_860_TARGET_PAIRS)
+def test_falsification_retaining_issue_860_exemption_is_detected_as_stale(
+    app_import_graph: grimp.ImportGraph,
+    importer: str,
+    imported: str,
+) -> None:
+    """AC-02 / INV-T1: 対象免除を pyproject.toml に残すと検査スクリプトが stale 検出する。"""
+    checker = _load_checker_function()
+    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
+    mutated_text = _with_retained_corporate_exemption(pyproject_text, importer, imported)
+    application_dir = _BACKEND_ROOT / "app" / "application"
+
+    violations = checker(mutated_text, application_dir, copy.deepcopy(app_import_graph))
+
+    assert any(
+        "stale" in violation and importer in violation and imported in violation
+        for violation in violations
+    ), (
+        f"{importer} -> {imported} の免除残存が stale exemption として検出されませんでした"
+        f"（直接 import が残存している可能性があります）: {violations}"
+    )
