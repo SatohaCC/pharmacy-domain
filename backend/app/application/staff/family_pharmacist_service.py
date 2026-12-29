@@ -36,6 +36,7 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.staff.entities import (
     FamilyPharmacistAssessment,
     Staff,
@@ -53,7 +54,6 @@ from app.domain.staff.value_objects import (
     WorkSpan,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 
 _MICROSECONDS_PER_HOUR = Decimal(3_600_000_000)
 _DAYS_PER_YEAR = Decimal(365)

@@ -34,7 +34,7 @@ from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.foundation.value_objects import JAPAN_TIME, EffectiveDateRange
 from app.domain.staff.entities import Staff, StaffAppointment
 from app.domain.staff.identifiers import StaffId
 from app.domain.staff.services import (
@@ -43,7 +43,6 @@ from app.domain.staff.services import (
 )
 from app.domain.staff.value_objects import DeclarationState
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import PermissionAuditLog, StoreAdminGrant
 from app.domain.tenant_access.identifiers import PermissionAuditLogId, StoreAdminGrantId
 from app.domain.tenant_access.value_objects import AuditAction, PermissionTargetScope
