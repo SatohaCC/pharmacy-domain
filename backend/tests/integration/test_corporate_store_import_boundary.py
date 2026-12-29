@@ -739,6 +739,7 @@ _ISSUE_860_TARGET_PAIR: tuple[str, str] = (
     "app.application.corporate.reimbursement_master_service",
     "app.application.store.mappers",
 )
+_ISSUE_860_TARGET_PAIRS: tuple[tuple[str, str], ...] = (_ISSUE_860_TARGET_PAIR,)
 
 
 def test_corporate_application_has_no_direct_store_mappers_import(
@@ -792,6 +793,7 @@ def test_pyproject_removes_issue_860_exemption() -> None:
         "pyproject.toml の corporate 契約ブロックに #860 の追跡コメントが残存しています。"
     )
 
+
 @pytest.mark.parametrize(("importer", "imported"), _ISSUE_860_TARGET_PAIRS)
 def test_falsification_reintroducing_issue_860_import_fails_corporate_contract(
     app_import_graph: grimp.ImportGraph,
@@ -813,3 +815,24 @@ def test_falsification_reintroducing_issue_860_import_fails_corporate_contract(
     assert (importer, imported) in _extract_invalid_edges(result)
 
 
+@pytest.mark.parametrize(("importer", "imported"), _ISSUE_860_TARGET_PAIRS)
+def test_falsification_retaining_issue_860_exemption_is_detected_as_stale(
+    app_import_graph: grimp.ImportGraph,
+    importer: str,
+    imported: str,
+) -> None:
+    """AC-02 / INV-T1: 対象免除を pyproject.toml に残すと検査スクリプトが stale 検出する。"""
+    checker = _load_checker_function()
+    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
+    mutated_text = _with_retained_corporate_exemption(pyproject_text, importer, imported)
+    application_dir = _BACKEND_ROOT / "app" / "application"
+
+    violations = checker(mutated_text, application_dir, copy.deepcopy(app_import_graph))
+
+    assert any(
+        "stale" in violation and importer in violation and imported in violation
+        for violation in violations
+    ), (
+        f"{importer} -> {imported} の免除残存が stale exemption として検出されませんでした"
+        f"（直接 import が残存している可能性があります）: {violations}"
+    )
