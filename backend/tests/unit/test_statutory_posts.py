@@ -7,10 +7,10 @@ import pytest
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.appointment_assessment import format_managing_pharmacist_warnings
+from app.domain.staff.entities import StatutoryPostAssignment
 from app.domain.staff.identifiers import StaffId
-from app.domain.staff.statutory_posts import (
-    StatutoryPostAssignment,
+from app.domain.staff.services import format_managing_pharmacist_warnings
+from app.domain.staff.value_objects import (
     StatutoryPostScope,
     StatutoryPostType,
 )

@@ -10,8 +10,9 @@ from app.application.foundation.errors import ApplicationConflictError
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.entities import StaffRelation
 from app.domain.staff.identifiers import StaffId
-from app.domain.staff.relations import StaffRelation, StaffRelationLabel
+from app.domain.staff.primitives import StaffRelationLabel
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
     STORE_WRITE_LOCK_KEY,

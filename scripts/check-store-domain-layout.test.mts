@@ -5,15 +5,15 @@ import path from "node:path";
 import test from "node:test";
 import { checkDomainLayout, TEMPORARY_EXEMPTIONS } from "./check-store-domain-layout.mts";
 
-test("現行 backend/app/domain は一時免除14件を含め違反0件で通過する", () => {
+test("現行 backend/app/domain は一時免除8件を含め違反0件で通過する", () => {
   const repoRoot = path.resolve(import.meta.dirname, "..");
   const violations = checkDomainLayout(repoRoot);
   assert.deepEqual(violations, []);
 });
 
-test("一時免除リストは14件すべてに理由が記載されている", () => {
+test("一時免除リストは8件すべてに理由が記載されている", () => {
   const entries = Object.entries(TEMPORARY_EXEMPTIONS);
-  assert.equal(entries.length, 14);
+  assert.equal(entries.length, 8);
   for (const [file, reason] of entries) {
     assert.ok(reason.trim().length > 0, `${file} の免除理由が空です`);
   }

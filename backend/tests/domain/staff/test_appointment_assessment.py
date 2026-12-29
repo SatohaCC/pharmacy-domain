@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.domain.staff.appointment_assessment import missing_managing_pharmacist_requirements
+from app.domain.staff.services import missing_managing_pharmacist_requirements
 
 
 def test_every_managing_pharmacist_threshold_is_inclusive() -> None:

@@ -24,9 +24,8 @@ from app.domain.auth.identifiers import TenantId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.entities import Staff
-from app.domain.staff.statutory_posts import (
-    StatutoryPostAssignment,
+from app.domain.staff.entities import Staff, StatutoryPostAssignment
+from app.domain.staff.value_objects import (
     StatutoryPostScope,
     StatutoryPostType,
 )

@@ -21,7 +21,7 @@ export const ALLOWED_DOMAIN_FILES = new Set([
 ]);
 
 /**
- * 既存標準外 14 件の一時免除リスト（理由・追跡 Issue 必須）。
+ * 既存標準外 8 件の一時免除リスト（理由・追跡 Issue 必須）。
  * 新規ファイルの追加は許可せず、段階的是正（#837 / #845）でゼロにする。
  */
 export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {
@@ -29,17 +29,11 @@ export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {
     "#837 の方針決定後に再配置予定（公開ID移設は #836 で完了）",
   "backend/app/domain/medication_history/revisions.py": "#837 の方針決定後に再配置予定",
   "backend/app/domain/medication_history/text_search.py": "#837 の方針決定後に再配置予定",
-  "backend/app/domain/staff/appointment_assessment.py": "#845 で責務仕分け後に段階移設予定",
-  "backend/app/domain/staff/appointments.py": "#845 で責務仕分け後に段階移設予定",
-  "backend/app/domain/staff/attendance.py": "#845 で責務仕分け後に段階移設予定",
   "backend/app/domain/staff/family_pharmacist_assessment.py": "#845 で責務仕分け後に段階移設予定",
   "backend/app/domain/staff/leave.py": "#845 で責務仕分け後に段階移設予定",
   "backend/app/domain/staff/professional_development.py": "#845 で責務仕分け後に段階移設予定",
   "backend/app/domain/staff/qualifications.py": "#845 で責務仕分け後に段階移設予定",
   "backend/app/domain/staff/regulatory_notices.py": "#845 で責務仕分け後に段階移設予定",
-  "backend/app/domain/staff/relations.py": "#845 で責務仕分け後に段階移設予定",
-  "backend/app/domain/staff/statutory_posts.py": "#845 で責務仕分け後に段階移設予定",
-  "backend/app/domain/staff/work_fte.py": "#845 で責務仕分け後に段階移設予定",
 };
 
 /**

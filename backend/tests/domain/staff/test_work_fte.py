@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.staff.work_fte import FteRoundingMode, FteRule
+from app.domain.staff.value_objects import FteRoundingMode, FteRule
 
 
 @pytest.mark.parametrize(

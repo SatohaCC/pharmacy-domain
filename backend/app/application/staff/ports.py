@@ -17,9 +17,13 @@ from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepos
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.appointments import StaffAppointment
-from app.domain.staff.attendance import WorkRecord, WorkSpan
-from app.domain.staff.entities import Staff
+from app.domain.staff.entities import (
+    Staff,
+    StaffAppointment,
+    StaffRelation,
+    StatutoryPostAssignment,
+    WorkRecord,
+)
 from app.domain.staff.identifiers import (
     FamilyPharmacistAssessmentId,
     PharmacistRegulatoryNoticeId,
@@ -34,12 +38,11 @@ from app.domain.staff.regulatory_notices import (
     PharmacistNoticeStatus,
     PharmacistRegulatoryNotice,
 )
-from app.domain.staff.relations import StaffRelation
 from app.domain.staff.repositories import PharmacistRegulatoryNoticeRepository
-from app.domain.staff.statutory_posts import (
-    StatutoryPostAssignment,
+from app.domain.staff.value_objects import (
     StatutoryPostScope,
     StatutoryPostType,
+    WorkSpan,
 )
 from app.domain.store.identifiers import StoreId
 

@@ -7,8 +7,9 @@ from sqlalchemy import Connection, RowMapping, func, insert, select
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.attendance import WorkKind, WorkRecord, WorkSpan
+from app.domain.staff.entities import WorkRecord
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.value_objects import WorkKind, WorkSpan
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import staff_table
