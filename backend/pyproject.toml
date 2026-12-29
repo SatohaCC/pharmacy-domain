@@ -530,9 +530,6 @@ ignore_imports = [
     "app.application.store.pharmacy_recognition_service -> app.domain.auth.value_objects", # #878
     "app.application.store.public_program_designation_ports -> app.domain.auth.repositories", # #878
     "app.application.store.public_program_designation_service -> app.domain.auth.value_objects", # #878
-    # facility_compliance のApplication非契約（追跡: #879）
-    "app.application.store.pharmacy_recognition_service -> app.application.facility_compliance.ports", # #879
-    "app.application.store.public_program_designation_service -> app.application.facility_compliance.ports", # #879
     # tenant_access のApplication非契約（追跡: #880）
     "app.application.store.pharmacy_recognition_ports -> app.application.tenant_access.ports", # #880
     "app.application.store.public_program_designation_ports -> app.application.tenant_access.ports", # #880
