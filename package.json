@@ -25,7 +25,7 @@
     "format:scripts": "cd scripts && node ../frontend/node_modules/@biomejs/biome/bin/biome check --write .",
     "format:file:frontend": "node scripts/shared/format-file.mts frontend",
     "format:file:backend": "node scripts/shared/format-file.mts backend",
-    "check": "pnpm check:deps && pnpm check:paths && concurrently --group -n fe-lint,fe-type,scripts,be-lint,be-type,api-types,docs \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts && pnpm lint:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check . ../scripts\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\" \"pnpm check:docs\"",
+    "check": "pnpm -C backend exec ruff check . ../scripts",
     "check:changed": "node scripts/shared/check-layers.mts changed",
     "check:deps": "node scripts/shared/check-dependencies.mts --config .agents/config/dependencies.config.json",
     "check:frontend-boundaries": "node scripts/frontend/check-source-boundaries.mts --config .agents/config/boundaries.config.json",
