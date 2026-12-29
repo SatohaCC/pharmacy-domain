@@ -532,20 +532,6 @@ class StaffAppointmentsService:
                     granted_by=actor_uid,
                     granted_at=now,
                 )
-                uow.tenant_access.add_permission_audit_log(
-                    StaffPermissionAuditLogEntry(
-                        id=PermissionAuditLogId(self._ids.new_id()),
-                        tenant_id=parsed_tenant,
-                        actor_user_id=actor_uid,
-                        target_user_id=staff.user_id,
-                        action="grant",
-                        permission="store_admin",
-                        target_scope="store",
-                        store_id=store,
-                        reason="managing_pharmacist_appointment",
-                        occurred_at=now,
-                    )
-                )
             store_admin_granted = True
 
         warnings, warning_messages = _evaluate_requirement_warnings(
@@ -694,7 +680,7 @@ class StaffAppointmentsService:
         """店舗所属薬剤師を管理薬剤師へ任命する。就任日必須・退任日任意。
 
         未来日の任命は予定として記録し、現任とは扱わない（履歴の期間で区別する）。
-        任命は権限監査ログにも残す（患者識別情報は含まない）。
+        任命改訂には記録者・記録日時が残る（患者識別情報は含まない）。
         """
         try:
             with self._uow() as uow:
@@ -730,20 +716,6 @@ class StaffAppointmentsService:
                         None,
                     ),
                     commit=False,
-                )
-                uow.tenant_access.add_permission_audit_log(
-                    StaffPermissionAuditLogEntry(
-                        id=PermissionAuditLogId(self._ids.new_id()),
-                        tenant_id=TenantId.parse(tenant_id),
-                        actor_user_id=UserId.parse(actor_id),
-                        target_user_id=staff.user_id,
-                        action="grant",
-                        permission="managing_pharmacist",
-                        target_scope="store",
-                        store_id=store,
-                        reason="store_settings_appointment",
-                        occurred_at=now,
-                    )
                 )
                 uow.commit()
                 return StoreManagingPharmacistHistoryView(

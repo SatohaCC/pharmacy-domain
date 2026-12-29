@@ -68,7 +68,7 @@ export function StoreSettingsContainer({ storeId }: { storeId: string }) {
       ) : !query.data ? (
         <Spinner size="lg" label="店舗設定を確認中…" showLabel />
       ) : (
-        <StoreSettingsEditor storeId={storeId} data={query.data} />
+        <StoreSettingsEditor key={storeId} storeId={storeId} data={query.data} />
       )}
       <p>
         <Link href={`/tenant/stores/${encodeURIComponent(storeId)}`} {...stylex.props(s.navLink)}>
