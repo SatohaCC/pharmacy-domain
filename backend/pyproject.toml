@@ -454,10 +454,6 @@ ignore_imports = [
     "app.application.staff.service -> app.domain.auth.primitives", # #871
     "app.application.staff.service -> app.domain.auth.value_objects", # #871
     "app.application.staff.statutory_post_service -> app.domain.auth.entities", # #871
-    # store のApplication非契約（追跡: #873）
-    "app.application.staff.schedule_service -> app.application.store.mappers", # #873
-    "app.application.staff.schedule_service -> app.application.store.operation_mappers", # #873
-    "app.application.staff.schedule_service -> app.application.store.operation_ports", # #873
     # store のDomain非ID（追跡: #874）
     "app.application.staff.appointment_service -> app.domain.store.value_objects", # #874
     "app.application.staff.attendance_service -> app.domain.store.value_objects", # #874
