@@ -480,14 +480,6 @@ ignore_imports = [
     "app.application.tenant_access.** -> app.application.*.contracts",
     "app.application.tenant_access.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # auth のDomain非ID（追跡: #881）
-    "app.application.tenant_access.ports -> app.domain.auth.entities", # #881
-    "app.application.tenant_access.service -> app.domain.auth.entities", # #881
-    "app.application.tenant_access.service -> app.domain.auth.value_objects", # #881
-    # staff のDomain非ID（追跡: #883）
-    "app.application.tenant_access.service -> app.domain.staff.entities", # #883
-    # store のDomain非ID（追跡: #884）
-    "app.application.tenant_access.service -> app.domain.store.value_objects", # #884
 ]
 unmatched_ignore_imports_alerting = "none"
 
