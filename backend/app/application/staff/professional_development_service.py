@@ -22,10 +22,11 @@ from app.application.staff.contracts import (
 from app.application.staff.ports import (
     StaffProfessionalDevelopmentFactory,
     StaffProfessionalDevelopmentUnitOfWork,
+    StaffRole,
+    is_tenant_scope,
 )
 from app.application.staff.service import _require_staff, _require_vendor
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
@@ -114,22 +115,21 @@ class StaffProfessionalDevelopmentService:
                     return
 
                 parsed_tenant = TenantId.parse(tenant_id)
-                scope = AuthScope.tenant(parsed_tenant)
                 tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or tenant_actor.affiliation != scope
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
 
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if role.scope == scope
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
-                is_corp_admin = RoleName.TENANT_ADMIN in roles
-                is_corp_viewer = RoleName.TENANT_VIEWER in roles
+                is_corp_admin = StaffRole.TENANT_ADMIN in roles
+                is_corp_viewer = StaffRole.TENANT_VIEWER in roles
 
                 staff, _ = _require_staff(uow, tenant_id, staff_id)
 
@@ -178,7 +178,7 @@ class StaffProfessionalDevelopmentService:
             if (
                 actor is None
                 or not actor.is_active_at(now)
-                or actor.affiliation != AuthScope.tenant(parsed_tenant)
+                or not is_tenant_scope(actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             staff = uow.staff.get_by_user(CorporationId(tenant_id), actor.id)
