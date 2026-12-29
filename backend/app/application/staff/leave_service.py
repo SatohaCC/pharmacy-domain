@@ -25,12 +25,12 @@ from app.domain.auth.identifiers import UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.staff.entities import Staff, StaffLeaveRecord
 from app.domain.staff.identifiers import StaffLeaveId
 from app.domain.staff.services import assess_store_tenure
 from app.domain.staff.value_objects import LeaveCategory
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 
 
 def _view(item: StaffLeaveRecord, audit: AuditMetadata) -> StaffLeaveView:
