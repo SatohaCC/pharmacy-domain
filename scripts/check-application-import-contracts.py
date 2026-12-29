@@ -70,6 +70,25 @@ def business_contract_name(context: str) -> str:
     )
 
 
+_BUSINESS_CONTRACT_NAME_PREFIX = "Application "
+_BUSINESS_CONTRACT_NAME_SUFFIX = (
+    " context may only import identifiers and public contracts from other contexts"
+)
+
+
+def _business_context_from_contract_name(name: str) -> str | None:
+    """業務契約の規約名からコンテキスト名を取り出す（規約名でない場合は None）。"""
+    if not name.startswith(_BUSINESS_CONTRACT_NAME_PREFIX):
+        return None
+    if not name.endswith(_BUSINESS_CONTRACT_NAME_SUFFIX):
+        return None
+    start = len(_BUSINESS_CONTRACT_NAME_PREFIX)
+    end = len(name) - len(_BUSINESS_CONTRACT_NAME_SUFFIX)
+    if end < start:
+        return None
+    return name[start:end]
+
+
 def fixed_business_ignores(context: str) -> frozenset[str]:
     """業務コンテキスト契約で常に許可される固定ルール 18 件を返す。"""
     sources = (f"app.application.{context}", f"app.application.{context}.**")
@@ -428,7 +447,8 @@ def check_application_import_contracts(
     domain_contexts = _discover_contexts(application_dir.parent / "domain")
 
     # 新規 9 契約に allow_indirect_imports の有効化がないかと契約名の重複を検査する。
-    # 契約名は実ディレクトリ由来のコンテキスト名リストから生成して突合する。
+    # 実在コンテキスト名との文字列突合を維持しつつ、規約名の形をした業務契約は
+    # 起点（source_modules）の形にかかわらず対象に含める。
     expected_new_contract_names = {
         FOUNDATION_CONTRACT_NAME,
         PUBLIC_CONTRACTS_CONTRACT_NAME,
@@ -436,8 +456,17 @@ def check_application_import_contracts(
     }
     new_contracts: list[dict[str, object]] = []
     for contract in contracts:
-        if _contract_name(contract) in expected_new_contract_names:
+        contract_name = _contract_name(contract)
+        if contract_name in expected_new_contract_names or (
+            _business_context_from_contract_name(contract_name) is not None
+        ):
             new_contracts.append(contract)
+    for contract in contracts:
+        contract_context = _business_context_from_contract_name(_contract_name(contract))
+        if contract_context is not None and contract_context not in business_contexts:
+            violations.append(
+                f"実在しないコンテキストの業務契約が残っています: {_contract_name(contract)}"
+            )
     for contract in new_contracts:
         if _indirect_imports_allowed(contract):
             violations.append(

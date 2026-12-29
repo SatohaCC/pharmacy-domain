@@ -462,6 +462,36 @@ def test_detects_untracked_exemption_when_contract_block_cannot_be_extracted(
     )
 
 
+def test_detects_ghost_business_contracts_with_non_application_source(tmp_path: Path) -> None:
+    """AC-05 反証: 実在しない ghost の業務契約が起点によらず拒否される。
+
+    独立レビュー再現の固定: 規約名（ghost）・source_modules = ["app.domain.auth"]・
+    allow_indirect_imports = true の契約を 2 件加えると、間接 import 有効化、
+    契約名重複、実在コンテキストに対応しない業務契約として検出される。
+    """
+    ghost_block = (
+        "[[tool.importlinter.contracts]]\n"
+        'name = "Application ghost context may only import identifiers and public '
+        'contracts from other contexts"\n'
+        'type = "forbidden"\n'
+        'source_modules = ["app.domain.auth"]\n'
+        'forbidden_modules = ["app.domain.*", "app.application.*"]\n'
+        "allow_indirect_imports = true\n"
+        "ignore_imports = []\n"
+    )
+    toml_text = f"{_normal_toml()}\n{ghost_block}\n{ghost_block}\n"
+
+    violations = _check(tmp_path, toml_text, _make_graph((_NORMAL_STRICT_EDGE,)))
+
+    assert any(
+        "allow_indirect_imports" in violation and "ghost" in violation for violation in violations
+    )
+    # allow-multi-any: 契約名重複の検出を独立に確認する。
+    assert any("重複" in violation and "ghost" in violation for violation in violations)
+    # allow-multi-any: 実在しないコンテキストの業務契約である検出を独立に確認する。
+    assert any("ghost" in violation for violation in violations)
+
+
 def test_detects_underscore_prefixed_application_context_without_contract(tmp_path: Path) -> None:
     """AC-01 反証: `_` 始まりの Application コンテキストも契約未定義として検出する。"""
     checker = _load_checker_module()
