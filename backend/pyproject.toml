@@ -289,8 +289,6 @@ ignore_imports = [
     "app.application.auth.** -> app.application.*.contracts",
     "app.application.auth.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # tenant_access のDomain非ID（追跡: #857）
-    "app.application.auth.ports -> app.domain.tenant_access.entities", # #857
 ]
 unmatched_ignore_imports_alerting = "none"
 
