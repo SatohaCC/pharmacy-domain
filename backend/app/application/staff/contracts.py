@@ -402,6 +402,30 @@ class StaffAppointmentView:
     store_admin_granted: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ManagingPharmacistCandidateView:
+    staff_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class StoreManagingPharmacistHistoryView:
+    id: str
+    staff_id: str
+    name: str
+    valid_from: date
+    valid_to: date | None
+    recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class StoreManagingPharmacistView:
+    """店舗設定画面の管理薬剤師タブ（候補と任命履歴、上限付き）。"""
+
+    candidates: tuple[ManagingPharmacistCandidateView, ...]
+    history: tuple[StoreManagingPharmacistHistoryView, ...]
+
+
 class StaffAppointmentsPort(Protocol):
     """管理薬剤師就任の登録・改訂・照会を提供する。"""
 
@@ -441,6 +465,20 @@ class StaffAppointmentsPort(Protocol):
     def list_vendor_appointment_history(
         self, actor_id: str, corporation_id: str, staff_id: str
     ) -> tuple[StaffAppointmentHistoryView, ...]: ...
+
+    def get_store_managing_pharmacist(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> StoreManagingPharmacistView: ...
+
+    def appoint_store_managing_pharmacist(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        staff_id: str,
+        valid_from: date,
+        valid_to: date | None,
+    ) -> StoreManagingPharmacistHistoryView: ...
 
 
 type FacilityNotificationStatus = Literal["notified", "not_notified"]

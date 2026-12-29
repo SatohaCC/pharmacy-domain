@@ -39,11 +39,46 @@ class MedicationEntryView:
     dispensed_quantity: str = ""
 
 
+type FooterKey = Literal["timeline", "summary", "inquiry"]
+
+
+@dataclass(frozen=True, slots=True)
+class LabItemView:
+    name: str
+    unit: str
+    low: str
+    high: str
+
+
+@dataclass(frozen=True, slots=True)
+class StoreMastersView:
+    lab_items: tuple[LabItemView, ...]
+    questionnaire_items: tuple[str, ...]
+    current_entry_fields: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FooterItemView:
+    key: FooterKey
+    visible: bool
+
+
 @dataclass(frozen=True, slots=True)
 class SettingsInput:
     version: str | None
     checklists: dict[str, tuple[str, ...]]
     nsips_change_policy: NsipsPolicy | None
+    masters: StoreMastersView | None = None
+    footer_display: tuple[FooterItemView, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DisplaySettingsView:
+    """薬歴記載画面へ反映する実効表示設定（個人＞店舗＞法人＞既定）。"""
+
+    footer_display: tuple[FooterItemView, ...]
+    footer_source: Literal["personal", "store", "corporation", "default"]
+    masters: StoreMastersView
 
 
 @dataclass(frozen=True, slots=True)
@@ -470,6 +505,7 @@ class TextSearchResultView:
 @dataclass(frozen=True, slots=True)
 class PersonalSettingsView:
     history_order: PersonalOrder
+    footer_display: tuple[FooterItemView, ...] | None = None
 
 
 type RevisionKindInput = Literal["addendum", "correction"]
@@ -664,9 +700,25 @@ class MedicationHistoryPort(Protocol):
         self, actor_id: str, tenant_id: str, store_id: str
     ) -> tuple[EventTypeView, ...]: ...
 
+    def get_store_settings_screen(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> SettingsView: ...
+    def set_store_settings_screen(
+        self, actor_id: str, tenant_id: str, store_id: str, data: SettingsInput
+    ) -> SettingsView: ...
+    def get_display_settings(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> DisplaySettingsView: ...
+
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView: ...
     def set_personal(
         self, actor_id: str, tenant_id: str, order: PersonalOrder
+    ) -> PersonalSettingsView: ...
+    def set_personal_footer(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        footer: tuple[FooterItemView, ...] | None,
     ) -> PersonalSettingsView: ...
 
     def create_revision(

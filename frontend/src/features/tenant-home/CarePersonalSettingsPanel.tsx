@@ -8,12 +8,14 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Select } from "@/shared/ui/select/Select";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
+import { Switch } from "@/shared/ui/switch/Switch";
 import {
   careSettingsKey,
   fetchCarePersonalSettings,
   type PersonalSettings,
   saveCarePersonalSettings,
 } from "./care-settings-api";
+import { FOOTER_LABELS, type FooterItem, savePersonalFooter } from "./store-settings-api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 const key = [...careSettingsKey, "personal"] as const;
@@ -80,6 +82,88 @@ function CarePersonalSettingsForm() {
       </div>
       {saved && <p role="status">個人設定を保存しました。</p>}
       {save.errorMessage && <Alert tone="error">{save.errorMessage}</Alert>}
+      <PersonalFooterEditor initial={query.data.footer_display ?? null} />
     </form>
+  );
+}
+
+const DEFAULT_FOOTER: FooterItem[] = [
+  { key: "timeline", visible: true },
+  { key: "summary", visible: true },
+  { key: "inquiry", visible: true },
+];
+
+/** 患者詳細フッターの個人設定。未設定時は店舗既定が使われる（#824 決定7）。 */
+function PersonalFooterEditor({ initial }: { initial: FooterItem[] | null }) {
+  const [footer, setFooter] = useState<FooterItem[]>(initial ?? DEFAULT_FOOTER);
+  const save = useAppMutation({
+    mutationFn: (value: FooterItem[] | null) => savePersonalFooter(value),
+    invalidateKeys: [key],
+  });
+  function move(index: number, direction: -1 | 1) {
+    const next = [...footer];
+    const target = index + direction;
+    if (target < 0 || target >= next.length) return;
+    const current = next[index];
+    const other = next[target];
+    if (!current || !other) return;
+    next[index] = other;
+    next[target] = current;
+    setFooter(next);
+  }
+  return (
+    <section {...stylex.props(s.section)} aria-labelledby="personal-footer-heading">
+      <h3 id="personal-footer-heading">患者詳細フッター（個人設定）</h3>
+      <p>個人設定を保存すると店舗既定より優先されます。</p>
+      <ul {...stylex.props(s.list)}>
+        {footer.map((item, index) => (
+          <li key={item.key} {...stylex.props(s.card)}>
+            <span>{FOOTER_LABELS[item.key]}</span>
+            <Switch
+              label={`${FOOTER_LABELS[item.key]}を表示`}
+              checked={item.visible}
+              onCheckedChange={(checked) =>
+                setFooter((current) =>
+                  current.map((entry) =>
+                    entry.key === item.key ? { ...entry, visible: checked === true } : entry,
+                  ),
+                )
+              }
+            />
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={index === 0}
+              onClick={() => move(index, -1)}
+            >
+              {FOOTER_LABELS[item.key]}を上へ
+            </Button>
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={index === footer.length - 1}
+              onClick={() => move(index, 1)}
+            >
+              {FOOTER_LABELS[item.key]}を下へ
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div {...stylex.props(s.headerActions)}>
+        <Button type="button" disabled={save.isPending} onClick={() => save.mutate(footer)}>
+          フッター個人設定を保存
+        </Button>
+        <Button
+          type="button"
+          variant="outlined"
+          disabled={save.isPending}
+          onClick={() => save.mutate(null)}
+        >
+          個人設定を解除して店舗既定を使う
+        </Button>
+      </div>
+      {save.data && <p role="status">フッター個人設定を保存しました。</p>}
+      {save.errorMessage && <Alert tone="error">{save.errorMessage}</Alert>}
+    </section>
   );
 }

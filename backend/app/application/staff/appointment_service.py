@@ -4,11 +4,13 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import cast
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
+    ApplicationAuthorizationError,
     ApplicationConflictError,
     ApplicationNotFoundError,
     ApplicationValidationError,
@@ -17,10 +19,13 @@ from app.application.foundation.ports import Clock, IdGenerator
 from app.application.staff.contracts import (
     FacilityNotificationStatus,
     ManagingPharmacistAssessment,
+    ManagingPharmacistCandidateView,
     ManagingPharmacistRequirementWarning,
     StaffAppointmentHistoryView,
     StaffAppointmentInput,
     StaffAppointmentView,
+    StoreManagingPharmacistHistoryView,
+    StoreManagingPharmacistView,
 )
 from app.application.staff.ports import StaffAppointmentsFactory, StaffAppointmentsUnitOfWork
 from app.application.staff.service import (
@@ -43,9 +48,23 @@ from app.domain.staff.services import (
 )
 from app.domain.staff.value_objects import DeclarationState
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.entities import PermissionAuditLog, StoreAdminGrant
-from app.domain.tenant_access.identifiers import PermissionAuditLogId, StoreAdminGrantId
-from app.domain.tenant_access.value_objects import AuditAction, PermissionTargetScope
+from app.domain.tenant_access.entities import (
+    AuditLog,
+    PermissionAuditLog,
+    StoreAdminGrant,
+    is_off_hours_jst,
+)
+from app.domain.tenant_access.identifiers import AuditLogId, PermissionAuditLogId, StoreAdminGrantId
+from app.domain.tenant_access.value_objects import (
+    AuditAction,
+    AuditAnomalyType,
+    AuditOperationType,
+    AuditOutcome,
+    PermissionTargetScope,
+    StoreAccessMode,
+    TenantOperation,
+    evaluate_store_access_mode,
+)
 
 
 def _view(
@@ -374,143 +393,359 @@ class StaffAppointmentsService:
     ) -> StaffAppointmentView:
         """就任または訂正を追記し、法人をまたぐ申告は管理者が確認する。"""
         with self._authorized(actor_id, tenant_id, staff_id) as (uow, staff, now, audit):
-            today = now.value.astimezone(JAPAN_TIME).date()
-            if not _has_valid_pharmacist_qualification(
-                uow,
-                staff.id,
-                valid_from=data.valid_from,
-                valid_to=data.valid_to,
-                today=today,
-            ):
-                raise ApplicationValidationError(
-                    "管理薬剤師の就任には有効な薬剤師資格が必要です。",
-                    code="PHARMACIST_QUALIFICATION_REQUIRED",
-                    details={"field": "staff_id"},
-                )
-            current = {
-                row.aggregate.id: row.aggregate for row in uow.appointments.latest(staff.id, None)
-            }
-            previous = current.get(appointment_id) if appointment_id is not None else None
-            if appointment_id is not None and previous is None:
-                raise ApplicationNotFoundError("就任が見つかりません。")
-            declaration = (
-                previous.declaration if previous is not None else DeclarationState.UNREPORTED
+            return self._save_in_uow(
+                uow, staff, now, audit, actor_id, tenant_id, appointment_id, data
             )
-            if data.declaration is not None:
-                declaration = DeclarationState(data.declaration)
-            if declaration == DeclarationState.CONFIRMED and (
-                previous is None or previous.declaration == DeclarationState.UNREPORTED
-            ):
-                raise ApplicationValidationError(
-                    "確認の前に兼務申告を記録してください。",
-                    details={"field": "declaration"},
-                )
-            store = StoreId.parse(data.store_id)
-            if previous is not None and store != previous.store_id:
-                raise ApplicationValidationError(
-                    "就任先の店舗は変更できません。", details={"field": "store_id"}
-                )
-            period = EffectiveDateRange(data.valid_from, data.valid_to)
-            ownership_match = next(
-                (
-                    (owned, recorded)
-                    for owned, recorded in uow.relations.ownership_periods(
-                        store, staff.corporation_id, None
-                    )
-                    if _within(period, owned)
-                ),
-                None,
-            )
-            if ownership_match is None:
-                raise ApplicationValidationError(
-                    "就任期間は自法人の店舗所属期間内で指定してください。",
-                    details={"field": "store_id"},
-                )
-            owned_period, ownership = ownership_match
-            recorded = max((item.recorded_at.value for item in current.values()), default=None)
-            stamp = max(self._clock.now().astimezone(UTC), ownership.value)
-            appointment = StaffAppointment(
-                appointment_id if appointment_id is not None else self._ids.new_id(),
-                staff.id,
-                store,
-                period,
-                EffectiveDateRange(data.tenure_from, data.tenure_to),
-                data.weekly_hours,
-                declaration,
-                AwareDatetime(stamp),
-            )
-            stamp = _recorded_boundary(uow, staff, appointment, current.values())
-            for row in uow.appointments.latest_for_store(store, None):
-                if uow.staff.get(staff.corporation_id, row.aggregate.staff_id) is None:
-                    continue
-                if owned_period.contains(row.aggregate.period.valid_from) and (
-                    appointment.conflicts_on_store(row.aggregate)
-                ):
-                    raise ApplicationConflictError(
-                        "同じ店舗への管理薬剤師の就任期間が重複しています。"
-                    )
-            if recorded is not None and recorded >= stamp:
-                stamp = recorded + timedelta(microseconds=1)
-            appointment = replace(appointment, recorded_at=AwareDatetime(stamp))
-            uow.set_audit(audit)
-            uow.appointments.append(appointment)
 
-            store_admin_granted = False
-            if data.grant_store_admin:
-                parsed_tenant = TenantId.parse(tenant_id)
-                target_user = uow.users.get_by_id(staff.user_id)
-                if target_user is None or not target_user.is_active_at(now):
-                    raise ApplicationConflictError(
-                        "利用停止中または有効期限切れのアカウントには店舗管理者権限を付与できません。"
-                    )
-                target_roles = uow.role_assignments.list_active_for_user(target_user.id, now)
-                if any(
-                    r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
-                    for r in target_roles
-                ):
-                    raise ApplicationValidationError(
-                        "法人一般者（閲覧専用）には店舗管理者権限を付与できません。",
-                        code="INVALID_PERMISSION_TARGET",
-                    )
-                _require_full_store_mode(uow, store)
-                actor_uid = UserId(audit.recorded_by or actor_id)
-                if (
-                    uow.tenant_access.get_active_store_admin(parsed_tenant, staff.user_id, store)
-                    is None
-                ):
-                    grant = StoreAdminGrant(
-                        id=StoreAdminGrantId(self._ids.new_id()),
+    def _save_in_uow(
+        self,
+        uow: StaffAppointmentsUnitOfWork,
+        staff: Staff,
+        now: AwareDatetime,
+        audit: AuditMetadata,
+        actor_id: str,
+        tenant_id: str,
+        appointment_id: str | None,
+        data: StaffAppointmentInput,
+        *,
+        commit: bool = True,
+    ) -> StaffAppointmentView:
+        today = now.value.astimezone(JAPAN_TIME).date()
+        if not _has_valid_pharmacist_qualification(
+            uow,
+            staff.id,
+            valid_from=data.valid_from,
+            valid_to=data.valid_to,
+            today=today,
+        ):
+            raise ApplicationValidationError(
+                "管理薬剤師の就任には有効な薬剤師資格が必要です。",
+                code="PHARMACIST_QUALIFICATION_REQUIRED",
+                details={"field": "staff_id"},
+            )
+        current = {
+            row.aggregate.id: row.aggregate for row in uow.appointments.latest(staff.id, None)
+        }
+        previous = current.get(appointment_id) if appointment_id is not None else None
+        if appointment_id is not None and previous is None:
+            raise ApplicationNotFoundError("就任が見つかりません。")
+        declaration = previous.declaration if previous is not None else DeclarationState.UNREPORTED
+        if data.declaration is not None:
+            declaration = DeclarationState(data.declaration)
+        if declaration == DeclarationState.CONFIRMED and (
+            previous is None or previous.declaration == DeclarationState.UNREPORTED
+        ):
+            raise ApplicationValidationError(
+                "確認の前に兼務申告を記録してください。",
+                details={"field": "declaration"},
+            )
+        store = StoreId.parse(data.store_id)
+        if previous is not None and store != previous.store_id:
+            raise ApplicationValidationError(
+                "就任先の店舗は変更できません。", details={"field": "store_id"}
+            )
+        period = EffectiveDateRange(data.valid_from, data.valid_to)
+        ownership_match = next(
+            (
+                (owned, recorded)
+                for owned, recorded in uow.relations.ownership_periods(
+                    store, staff.corporation_id, None
+                )
+                if _within(period, owned)
+            ),
+            None,
+        )
+        if ownership_match is None:
+            raise ApplicationValidationError(
+                "就任期間は自法人の店舗所属期間内で指定してください。",
+                details={"field": "store_id"},
+            )
+        owned_period, ownership = ownership_match
+        recorded = max((item.recorded_at.value for item in current.values()), default=None)
+        stamp = max(self._clock.now().astimezone(UTC), ownership.value)
+        appointment = StaffAppointment(
+            appointment_id if appointment_id is not None else self._ids.new_id(),
+            staff.id,
+            store,
+            period,
+            EffectiveDateRange(data.tenure_from, data.tenure_to),
+            data.weekly_hours,
+            declaration,
+            AwareDatetime(stamp),
+        )
+        stamp = _recorded_boundary(uow, staff, appointment, current.values())
+        for row in uow.appointments.latest_for_store(store, None):
+            if uow.staff.get(staff.corporation_id, row.aggregate.staff_id) is None:
+                continue
+            if owned_period.contains(row.aggregate.period.valid_from) and (
+                appointment.conflicts_on_store(row.aggregate)
+            ):
+                raise ApplicationConflictError("同じ店舗への管理薬剤師の就任期間が重複しています。")
+        if recorded is not None and recorded >= stamp:
+            stamp = recorded + timedelta(microseconds=1)
+        appointment = replace(appointment, recorded_at=AwareDatetime(stamp))
+        uow.set_audit(audit)
+        uow.appointments.append(appointment)
+
+        store_admin_granted = False
+        if data.grant_store_admin:
+            parsed_tenant = TenantId.parse(tenant_id)
+            target_user = uow.users.get_by_id(staff.user_id)
+            if target_user is None or not target_user.is_active_at(now):
+                raise ApplicationConflictError(
+                    "利用停止中または有効期限切れのアカウントには店舗管理者権限を付与できません。"
+                )
+            target_roles = uow.role_assignments.list_active_for_user(target_user.id, now)
+            if any(
+                r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
+                for r in target_roles
+            ):
+                raise ApplicationValidationError(
+                    "法人一般者（閲覧専用）には店舗管理者権限を付与できません。",
+                    code="INVALID_PERMISSION_TARGET",
+                )
+            _require_full_store_mode(uow, store)
+            actor_uid = UserId(audit.recorded_by or actor_id)
+            if (
+                uow.tenant_access.get_active_store_admin(parsed_tenant, staff.user_id, store)
+                is None
+            ):
+                grant = StoreAdminGrant(
+                    id=StoreAdminGrantId(self._ids.new_id()),
+                    tenant_id=parsed_tenant,
+                    user_id=staff.user_id,
+                    store_id=store,
+                    granted_by=actor_uid,
+                    granted_at=now,
+                )
+                uow.tenant_access.add_store_admin(grant)
+                uow.tenant_access.add_audit_log(
+                    PermissionAuditLog(
+                        id=PermissionAuditLogId(self._ids.new_id()),
                         tenant_id=parsed_tenant,
-                        user_id=staff.user_id,
+                        actor_user_id=actor_uid,
+                        target_user_id=staff.user_id,
+                        action=AuditAction.GRANT,
+                        permission="store_admin",
+                        target_scope=PermissionTargetScope.STORE,
                         store_id=store,
-                        granted_by=actor_uid,
-                        granted_at=now,
+                        reason="managing_pharmacist_appointment",
+                        occurred_at=now,
                     )
-                    uow.tenant_access.add_store_admin(grant)
-                    uow.tenant_access.add_audit_log(
-                        PermissionAuditLog(
-                            id=PermissionAuditLogId(self._ids.new_id()),
-                            tenant_id=parsed_tenant,
-                            actor_user_id=actor_uid,
-                            target_user_id=staff.user_id,
-                            action=AuditAction.GRANT,
-                            permission="store_admin",
-                            target_scope=PermissionTargetScope.STORE,
-                            store_id=store,
-                            reason="managing_pharmacist_appointment",
-                            occurred_at=now,
-                        )
-                    )
-                store_admin_granted = True
+                )
+            store_admin_granted = True
 
-            warnings, warning_messages = _evaluate_requirement_warnings(
-                uow, staff.id, appointment, None, as_of=appointment.period.valid_from
-            )
+        warnings, warning_messages = _evaluate_requirement_warnings(
+            uow, staff.id, appointment, None, as_of=appointment.period.valid_from
+        )
+        if commit:
             uow.commit()
-            return _view(
-                appointment,
-                audit,
-                warnings=warnings,
-                warning_messages=warning_messages,
-                store_admin_granted=store_admin_granted,
+        return _view(
+            appointment,
+            audit,
+            warnings=warnings,
+            warning_messages=warning_messages,
+            store_admin_granted=store_admin_granted,
+        )
+
+    def _require_store_settings_actor(
+        self,
+        uow: StaffAppointmentsUnitOfWork,
+        actor_id: str,
+        tenant_id: str,
+        store: StoreId,
+        now: AwareDatetime,
+    ) -> None:
+        """店舗設定画面の認可: 店舗管理者＋設定変更権限のみ。法人管理者単独は不可。
+
+        他法人・不存在店舗は隠蔽404。
+        """
+        record = uow.tenant_access.get_store_access_record(store)
+        if record is None or record.tenant_id.value != tenant_id:
+            raise ApplicationNotFoundError("対象の店舗が見つかりません。")
+        actor = uow.users.get_by_id(UserId.parse(actor_id))
+        if (
+            actor is None
+            or not actor.is_active_at(now)
+            or actor.affiliation != AuthScope.tenant(TenantId.parse(tenant_id))
+            or evaluate_store_access_mode(
+                record.business_status,
+                closed_view_option_enabled=record.closed_store_view_enabled,
+                system_input_status=record.system_input_status,
             )
+            != StoreAccessMode.FULL
+            or uow.tenant_access.get_active_store_admin(TenantId.parse(tenant_id), actor.id, store)
+            is None
+        ):
+            raise ApplicationAuthorizationError("指定された操作を行う権限がありません。")
+        permission = uow.tenant_access.get_active_permission(
+            TenantId.parse(tenant_id),
+            actor.id,
+            TenantOperation.STORE_SETTINGS_MANAGE,
+            store,
+        )
+        if permission is None or not permission.is_active_at(now):
+            raise ApplicationAuthorizationError("指定された操作を行う権限がありません。")
+
+    def _store_candidates(
+        self,
+        uow: StaffAppointmentsUnitOfWork,
+        tenant_id: str,
+        store: StoreId,
+        today: date,
+    ) -> tuple[ManagingPharmacistCandidateView, ...]:
+        """当該店舗へ配属中かつ有効な薬剤師資格を持つ職員だけを候補にする（上限100件）。"""
+        from app.domain.corporate.identifiers import CorporationId
+
+        candidates: list[ManagingPharmacistCandidateView] = []
+        for member in uow.staff.list_for(CorporationId.parse(tenant_id)):
+            if not member.active:
+                continue
+            assigned = any(
+                relation.store_id == store
+                and not relation.cancelled
+                and relation.period.contains(today)
+                for relation, _ in uow.relations.latest(member.id, None)
+            )
+            if not assigned:
+                continue
+            if not _has_valid_pharmacist_qualification(
+                uow, member.id, valid_from=today, valid_to=None, today=today
+            ):
+                continue
+            candidates.append(
+                ManagingPharmacistCandidateView(
+                    member.id.value,
+                    f"{member.family_name.value} {member.given_name.value}",
+                )
+            )
+            if len(candidates) >= 100:
+                break
+        return tuple(candidates)
+
+    def _store_history(
+        self, uow: StaffAppointmentsUnitOfWork, tenant_id: str, store: StoreId
+    ) -> tuple[StoreManagingPharmacistHistoryView, ...]:
+        from app.domain.corporate.identifiers import CorporationId
+
+        names = {
+            member.id.value: f"{member.family_name.value} {member.given_name.value}"
+            for member in uow.staff.list_for(CorporationId.parse(tenant_id))
+        }
+        rows = [
+            row.aggregate
+            for row in uow.appointments.latest_for_store(store, None)
+            if row.aggregate.staff_id.value in names
+        ]
+        rows.sort(key=lambda item: (item.period.valid_from, item.id), reverse=True)
+        return tuple(
+            StoreManagingPharmacistHistoryView(
+                item.id,
+                item.staff_id.value,
+                names[item.staff_id.value],
+                item.period.valid_from,
+                item.period.valid_to,
+                item.recorded_at.value,
+            )
+            for item in rows[:100]
+        )
+
+    def get_store_managing_pharmacist(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> StoreManagingPharmacistView:
+        """店舗設定画面用に候補と任命履歴を返す。"""
+        try:
+            with self._uow() as uow:
+                now = AwareDatetime(self._clock.now().astimezone(UTC))
+                store = StoreId.parse(store_id)
+                self._require_store_settings_actor(uow, actor_id, tenant_id, store, now)
+                today = now.value.astimezone(JAPAN_TIME).date()
+                return StoreManagingPharmacistView(
+                    self._store_candidates(uow, tenant_id, store, today),
+                    self._store_history(uow, tenant_id, store),
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc
+
+    def appoint_store_managing_pharmacist(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        staff_id: str,
+        valid_from: date,
+        valid_to: date | None,
+    ) -> StoreManagingPharmacistHistoryView:
+        """店舗所属薬剤師を管理薬剤師へ任命する。就任日必須・退任日任意。
+
+        未来日の任命は予定として記録し、現任とは扱わない（履歴の期間で区別する）。
+        """
+        try:
+            with self._uow() as uow:
+                now = AwareDatetime(self._clock.now().astimezone(UTC))
+                store = StoreId.parse(store_id)
+                self._require_store_settings_actor(uow, actor_id, tenant_id, store, now)
+                today = now.value.astimezone(JAPAN_TIME).date()
+                candidate_ids = {
+                    item.staff_id for item in self._store_candidates(uow, tenant_id, store, today)
+                }
+                if staff_id not in candidate_ids:
+                    raise ApplicationValidationError(
+                        "店舗所属の薬剤師から任命してください。",
+                        details={"field": "staff_id"},
+                    )
+                staff, _ = _require_staff(uow, tenant_id, staff_id)
+                audit = AuditMetadata(recorded_by=actor_id)
+                view = self._save_in_uow(
+                    uow,
+                    staff,
+                    now,
+                    audit,
+                    actor_id,
+                    tenant_id,
+                    None,
+                    StaffAppointmentInput(
+                        store.value,
+                        valid_from,
+                        valid_to,
+                        valid_from,
+                        valid_to,
+                        Decimal(0),
+                        None,
+                    ),
+                    commit=False,
+                )
+                uow.tenant_access.add_comprehensive_audit_log(
+                    AuditLog(
+                        id=AuditLogId(self._ids.new_id()),
+                        tenant_id=TenantId.parse(tenant_id),
+                        actor_user_id=UserId.parse(actor_id),
+                        operation_type=AuditOperationType.CREATE,
+                        resource_type="store_settings_managing_pharmacist",
+                        resource_id=view.id,
+                        store_id=store,
+                        patient_id=None,
+                        outcome=AuditOutcome.SUCCESS,
+                        before_summary=None,
+                        after_summary={
+                            "staff_id": staff_id,
+                            "valid_from": valid_from.isoformat(),
+                            "valid_to": valid_to.isoformat() if valid_to else None,
+                        },
+                        anomaly_flags=(
+                            (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
+                        ),
+                        occurred_at=now,
+                    )
+                )
+                uow.commit()
+                return StoreManagingPharmacistHistoryView(
+                    view.id,
+                    staff_id,
+                    f"{staff.family_name.value} {staff.given_name.value}",
+                    valid_from,
+                    valid_to,
+                    view.recorded_at,
+                )
+        except DomainError as exc:
+            raise from_domain_error(exc) from exc

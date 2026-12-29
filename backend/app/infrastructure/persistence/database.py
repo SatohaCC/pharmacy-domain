@@ -1671,6 +1671,8 @@ care_settings_revisions_table = Table(
     Column("store_id", Text, ForeignKey("stores.id")),
     Column("checklists", sa.JSON, nullable=False),
     Column("nsips_change_policy", Text),
+    Column("store_masters", sa.JSON),
+    Column("footer_display", sa.JSON),
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
     Column("recorded_at", Text, nullable=False),
     CheckConstraint("nsips_change_policy IN ('reopen', 'keep_completed')"),
@@ -1693,6 +1695,7 @@ care_personal_settings_table = Table(
     Column("tenant_id", Text, ForeignKey("corporations.id"), primary_key=True),
     Column("user_id", Text, ForeignKey("auth_users.id"), primary_key=True),
     Column("history_order", Text, nullable=False),
+    Column("footer_display", sa.JSON),
     CheckConstraint("history_order IN ('newest_first', 'oldest_first')"),
 )
 
