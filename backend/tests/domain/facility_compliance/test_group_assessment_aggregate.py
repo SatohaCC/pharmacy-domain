@@ -5,13 +5,15 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
-from app.domain.corporate.value_objects import CorporateRelationType
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.exceptions import InvalidGroupAssessmentError
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.services import resolve_same_group
-from app.domain.facility_compliance.value_objects import CorporateRelationEvidence
+from app.domain.facility_compliance.value_objects import (
+    CorporateRelationEvidence,
+    GroupRelationKind,
+)
 from app.domain.foundation.primitives import AwareDatetime
 
 
@@ -30,7 +32,7 @@ def _evidence(
         relation_id=CorporateRelationId(relation_id),
         source_corporation_id=CorporationId(source),
         target_corporation_id=CorporationId(target),
-        relation_type=CorporateRelationType.PARENT_CHILD,
+        relation_type=GroupRelationKind.PARENT_CHILD,
         valid_from=valid_from,
         valid_to=valid_to,
         recorded_at=_at("2026-01-02T00:00:00+00:00"),
@@ -109,7 +111,7 @@ def test_draft_rejects_disconnected_targets_and_excludes_unrelated_evidences() -
         relation_id=CorporateRelationId("rel-unrelated"),
         source_corporation_id=CorporationId("x"),
         target_corporation_id=CorporationId("y"),
-        relation_type=CorporateRelationType.PARENT_CHILD,
+        relation_type=GroupRelationKind.PARENT_CHILD,
         valid_from=date(2026, 1, 1),
         valid_to=None,
         recorded_at=_at("2026-01-01T00:00:00+00:00"),
@@ -118,7 +120,7 @@ def test_draft_rejects_disconnected_targets_and_excludes_unrelated_evidences() -
         relation_id=CorporateRelationId("rel-related"),
         source_corporation_id=CorporationId("a"),
         target_corporation_id=CorporationId("b"),
-        relation_type=CorporateRelationType.PARENT_CHILD,
+        relation_type=GroupRelationKind.PARENT_CHILD,
         valid_from=date(2026, 1, 1),
         valid_to=None,
         recorded_at=_at("2026-01-01T00:00:00+00:00"),

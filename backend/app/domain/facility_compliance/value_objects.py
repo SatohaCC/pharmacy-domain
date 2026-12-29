@@ -5,7 +5,6 @@ from datetime import date
 from enum import StrEnum
 
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
-from app.domain.corporate.value_objects import CorporateRelationType
 from app.domain.foundation.primitives import AwareDatetime
 
 
@@ -16,6 +15,14 @@ class GroupAssessmentStatus(StrEnum):
     CONFIRMED = "confirmed"
 
 
+class GroupRelationKind(StrEnum):
+    """同一グループ判定で固定する法人間関係の種別。法人間関係の種別と値集合を共有する。"""
+
+    PARENT_CHILD = "parent_child"
+    AFFILIATE = "affiliate"
+    FC_VC = "fc_vc"
+
+
 @dataclass(frozen=True, slots=True)
 class CorporateRelationEvidence:
     """判定根拠として固定する法人間関係のスナップショット。"""
@@ -23,7 +30,7 @@ class CorporateRelationEvidence:
     relation_id: CorporateRelationId
     source_corporation_id: CorporationId
     target_corporation_id: CorporationId
-    relation_type: CorporateRelationType
+    relation_type: GroupRelationKind
     valid_from: date
     valid_to: date | None
     recorded_at: AwareDatetime
