@@ -21,11 +21,13 @@ from app.domain.foundation.exceptions import (
 )
 from app.domain.foundation.primitives import AwareDatetime, IntPrimitive, NonEmptyString
 from app.domain.medication_history.identifiers import (
+    CareEventId,
     CareEventLinkId,
+    CarePatientId,
     FollowUpRecordId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.model import CareEvent, CareEventId, CarePatientId, CheckItem
+from app.domain.medication_history.model import CareEvent, CheckItem
 from app.domain.store.identifiers import StoreId
 
 # MedicationDraft（model.py）と同じ上限を追記・訂正内容にも適用する。

@@ -1,8 +1,18 @@
-"""薬歴拡張仕様（追記・訂正、イベント間関連、フォローアップ記録）の識別子。"""
+"""薬歴コンテキストの公開識別子（EntityId）。"""
 
 from dataclasses import dataclass
 
 from app.domain.foundation.identifiers import EntityId
+
+
+@dataclass(frozen=True, slots=True)
+class CarePatientId(EntityId):
+    """患者情報を法人内で参照するための ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class CareEventId(EntityId):
+    """薬歴記載が属するイベント ID。"""
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,22 +12,12 @@ from typing import TYPE_CHECKING, Self
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
-from app.domain.foundation.identifiers import EntityId
 from app.domain.foundation.primitives import AwareDatetime, NonEmptyString
+from app.domain.medication_history import identifiers as _med_ids
 from app.domain.store.identifiers import StoreId
 
 if TYPE_CHECKING:
     from app.domain.medication_history.revisions import NsipsDifferenceConfirmation
-
-
-@dataclass(frozen=True, slots=True)
-class CarePatientId(EntityId):
-    """患者情報を法人内で参照するための ID。"""
-
-
-@dataclass(frozen=True, slots=True)
-class CareEventId(EntityId):
-    """薬歴記載が属するイベント ID。"""
 
 
 class NsipsChangePolicy(StrEnum):
@@ -502,9 +492,9 @@ class ClinicalProfileSnapshot:
 class CareEvent:
     """イベントと薬歴記載の確定を一緒に管理する。"""
 
-    id: CareEventId
+    id: _med_ids.CareEventId
     tenant_id: TenantId
-    patient_id: CarePatientId
+    patient_id: _med_ids.CarePatientId
     store_id: StoreId
     event_type_id: str
     event_type_name: str
