@@ -16,9 +16,9 @@ import pytest
 from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
+import app.domain.foundation.value_objects as foundation_value_objects
+import app.domain.store.value_objects as store_value_objects
 from app.application.staff.schedule_service import StaffScheduleRepository
-from app.domain.foundation import value_objects as foundation_value_objects
-from app.domain.store import value_objects as store_value_objects
 from app.infrastructure.persistence.staff_schedule_repository import (
     SqlAlchemyStaffScheduleRepository,
 )
