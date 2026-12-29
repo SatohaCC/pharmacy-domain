@@ -69,6 +69,22 @@ type AccessibleStoreAccessModeLiteral = Literal["full", "read_only"]
 type LandingEmptyStateKind = Literal["none", "corporation_admin_empty", "store_user_no_stores"]
 
 
+def is_tenant_operation_allowed_in_store_mode(
+    operation: TenantOperationLiteral,
+    mode: StoreAccessModeLiteral,
+) -> bool:
+    """店舗アクセスモードで操作が許可されるかを返す公開契約の判定。
+
+    全許可モードでは全操作、閲覧専用モードでは薬歴閲覧のみ許可し、
+    拒否モードでは全操作を許可しない（Domain の TenantOperation と同一判定）。
+    """
+    if mode == "full":
+        return True
+    if mode == "read_only":
+        return operation == "medication_history_read"
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class JobTitleView:
     """公開用の法人職種・既定権限表現。"""

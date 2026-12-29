@@ -1,10 +1,18 @@
 """薬歴と設定の保存境界。"""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from types import TracebackType
 from typing import Protocol, Self
 
+from app.application.tenant_access.contracts import (
+    AdminTierLiteral,
+    AuditAnomalyTypeLiteral,
+    AuditOperationTypeLiteral,
+    AuditOutcomeLiteral,
+    StoreAccessModeLiteral,
+)
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.entities import (
@@ -28,6 +36,7 @@ from app.domain.medication_history.value_objects import (
     PatientSex,
 )
 from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.identifiers import AuditLogId
 
 
 class MedicationHistoryRepository(Protocol):
@@ -312,6 +321,26 @@ class MedicationHistoryAuditLog(Protocol):
     def anomaly_flags(self) -> tuple[str, ...]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class MedicationHistoryAuditEntry:
+    """薬歴から追記する包括監査ログの記録値（Infrastructure で AuditLog へ変換する）。"""
+
+    id: AuditLogId
+    tenant_id: TenantId
+    actor_user_id: UserId
+    operation_type: AuditOperationTypeLiteral
+    resource_type: str
+    outcome: AuditOutcomeLiteral
+    occurred_at: AwareDatetime
+    on_behalf_of_user_id: UserId | None = None
+    resource_id: str | None = None
+    store_id: StoreId | None = None
+    patient_id: str | None = None
+    before_summary: Mapping[str, object] | None = None
+    after_summary: Mapping[str, object] | None = None
+    anomaly_flags: tuple[AuditAnomalyTypeLiteral, ...] = ()
+
+
 class MedicationHistoryUserAffiliation(Protocol):
     """薬歴の主体解決・代行入力判定に必要なユーザー所属の最小契約。"""
 
@@ -332,6 +361,18 @@ class MedicationHistoryUser(Protocol):
     def affiliation(self) -> MedicationHistoryUserAffiliation: ...
 
     def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class MedicationHistoryActorContext:
+    """薬歴操作の主体解決結果（法人・管理者区分・管理店舗）。"""
+
+    user: MedicationHistoryUser
+    tenant_id: TenantId
+    is_corp_admin: bool
+    is_corp_viewer: bool
+    managed_store_ids: frozenset[str]
+    admin_tier: AdminTierLiteral
 
 
 class MedicationHistoryRoleAssignment(Protocol):
@@ -376,7 +417,9 @@ class MedicationHistoryTenantAccessRepository(Protocol):
 
     def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
 
-    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str: ...
+    def store_access_mode(
+        self, record: MedicationHistoryStoreRecord
+    ) -> StoreAccessModeLiteral: ...
 
     def get_active_permission(
         self,

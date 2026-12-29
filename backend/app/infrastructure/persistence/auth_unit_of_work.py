@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from types import TracebackType
+from typing import cast
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
@@ -12,6 +13,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryAuditLog,
     MedicationHistoryStoreRecord,
 )
+from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
@@ -297,13 +299,18 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
 class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
 
-    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
+    def store_access_mode(
+        self, record: MedicationHistoryStoreRecord
+    ) -> StoreAccessModeLiteral:
         """店舗アクセス記録からアクセスモードの値文字列を返す。"""
-        return evaluate_store_access_mode(
-            StoreBusinessState(record.business_status),
-            closed_view_option_enabled=record.closed_store_view_enabled,
-            system_input_status=StoreSystemInputState(record.system_input_status),
-        ).value
+        return cast(
+            StoreAccessModeLiteral,
+            evaluate_store_access_mode(
+                StoreBusinessState(record.business_status),
+                closed_view_option_enabled=record.closed_store_view_enabled,
+                system_input_status=StoreSystemInputState(record.system_input_status),
+            ).value,
+        )
 
     def get_active_permission(
         self,
