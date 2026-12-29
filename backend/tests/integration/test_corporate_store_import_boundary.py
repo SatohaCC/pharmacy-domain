@@ -732,3 +732,61 @@ def test_reimbursement_master_rollout_resolves_multi_corp_stores_and_rolls_back_
             },
         )
         assert denied.status_code == 403, denied.text
+
+# Issue #860 で是正対象のモジュール対（corporate → store Application 非契約）。
+_ISSUE_860_TARGET_PAIR: tuple[str, str] = (
+    "app.application.corporate.reimbursement_master_service",
+    "app.application.store.mappers",
+)
+
+
+def test_corporate_application_has_no_direct_store_mappers_import(
+    app_import_graph: grimp.ImportGraph,
+) -> None:
+    """AC-01 / INV-C1: corporate から store 非契約モジュールへの直接 import が 0 件。"""
+    importer, imported = _ISSUE_860_TARGET_PAIR
+    assert not app_import_graph.direct_import_exists(importer=importer, imported=imported), (
+        f"Issue #860 対象の直接 import が残存しています: {importer} -> {imported}"
+    )
+
+    cross_store_non_contract_imports: list[tuple[str, str]] = []
+    corporate_modules = sorted(
+        module
+        for module in app_import_graph.modules
+        if module.startswith("app.application.corporate")
+    )
+    for corporate_module in corporate_modules:
+        for direct_import in sorted(
+            app_import_graph.find_modules_directly_imported_by(corporate_module)
+        ):
+            if direct_import == "app.application.store" or (
+                direct_import.startswith("app.application.store.")
+                and direct_import != "app.application.store.contracts"
+                and not direct_import.startswith("app.application.store.contracts.")
+            ):
+                cross_store_non_contract_imports.append((corporate_module, direct_import))
+
+    assert cross_store_non_contract_imports == [], (
+        "app.application.corporate 配下に app.application.store 非契約への直接 import が"
+        f"残っています: {cross_store_non_contract_imports}"
+    )
+
+
+def test_pyproject_removes_issue_860_exemption() -> None:
+    """AC-02 / INV-C1: #860 の免除行と追跡コメントが削除されている。"""
+    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
+    _, contract_config = _load_corporate_contract_config()
+    raw_ignores = contract_config.get("ignore_imports") or []
+    assert isinstance(raw_ignores, list)
+    ignore_strings = [str(item) for item in raw_ignores]
+    strict_exemptions = {expr for expr in ignore_strings if not _is_structural_allowance(expr)}
+
+    importer, imported = _ISSUE_860_TARGET_PAIR
+    assert f"{importer} -> {imported}" not in strict_exemptions, (
+        f"pyproject.toml に Issue #860 の免除行が残存しています: {importer} -> {imported}"
+    )
+
+    raw_block = _extract_corporate_contract_raw_block(pyproject_text)
+    assert not re.search(r"#860(?![0-9A-Za-z_])", raw_block), (
+        "pyproject.toml の corporate 契約ブロックに #860 の追跡コメントが残存しています。"
+    )
