@@ -63,28 +63,28 @@
 ### 例外不許可ルール（2026-12-29 決定・#833）
 
 - **標準構成以外のファイルは認めない。** 話題名ファイルおよび集約単位サブパッケージの新規追加は認めない。
-- 機械強制は子②（#834）で全コンテキストへ拡大し、下記 19 件のみを明示免除として新規追加を落とす。
+- 機械強制は子②（#834）で全コンテキストへ拡大し、下記 19 件は**一時免除**として段階的是正でゼロにする（新規追加は即ブロックし、移設完了ごとに免除リストから外す）。
 
-### 既存標準外 19 件の扱い
+### 既存標準外 19 件の扱い（一時免除・段階的是正対象）
 
 | コンテキスト | ファイル（`backend/app/domain/` 相対） | 扱い | 備考 |
 | --- | --- | --- | --- |
-| `corporate` | `corporate/reimbursement_master.py` | 免除 | 既存維持（#834 免除リスト対象） |
-| `corporate` | `corporate/retention_export.py` | 免除 | 既存維持（#834 免除リスト対象） |
-| `corporate` | `corporate/succession.py` | 免除 | 既存維持（#834 免除リスト対象） |
-| `facility_compliance` | `facility_compliance/periodic.py` | 免除 | 既存維持（#834 免除リスト対象） |
-| `facility_compliance` | `facility_compliance/standards.py` | 免除 | 既存維持（#834 免除リスト対象） |
-| `medication_history` | `medication_history/model.py` | 子 Issue 送り | 公開 ID 移設は #836、再配置方針は #837 |
-| `medication_history` | `medication_history/revisions.py` | 子 Issue 送り | #837 の方針決定後に再配置判断 |
-| `medication_history` | `medication_history/text_search.py` | 子 Issue 送り | #837 の方針決定後に再配置判断 |
-| `staff` | `staff/appointment_assessment.py` | 免除 | 方針なしの一律統合は行わない（#834 免除） |
-| `staff` | `staff/appointments.py` | 免除 | 同上 |
-| `staff` | `staff/attendance.py` | 免除 | 同上 |
-| `staff` | `staff/family_pharmacist_assessment.py` | 免除 | 同上 |
-| `staff` | `staff/leave.py` | 免除 | 同上 |
-| `staff` | `staff/professional_development.py` | 免除 | 同上 |
-| `staff` | `staff/qualifications.py` | 免除 | 同上 |
-| `staff` | `staff/regulatory_notices.py` | 免除 | 同上 |
-| `staff` | `staff/relations.py` | 免除 | 同上 |
-| `staff` | `staff/statutory_posts.py` | 免除 | 同上 |
-| `staff` | `staff/work_fte.py` | 免除 | 同上 |
+| `corporate` | `corporate/reimbursement_master.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
+| `corporate` | `corporate/retention_export.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
+| `corporate` | `corporate/succession.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
+| `facility_compliance` | `facility_compliance/periodic.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
+| `facility_compliance` | `facility_compliance/standards.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
+| `medication_history` | `medication_history/model.py` | 一時免除（子 Issue 送り） | 公開 ID 移設は #836、再配置方針は #837 |
+| `medication_history` | `medication_history/revisions.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
+| `medication_history` | `medication_history/text_search.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
+| `staff` | `staff/appointment_assessment.py` | 一時免除（子 Issue 送り） | #845 で責務仕分け後に段階移設（#834 一時免除） |
+| `staff` | `staff/appointments.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/attendance.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/family_pharmacist_assessment.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/leave.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/professional_development.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/qualifications.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/regulatory_notices.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/relations.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/statutory_posts.py` | 一時免除（子 Issue 送り） | 同上 |
+| `staff` | `staff/work_fte.py` | 一時免除（子 Issue 送り） | 同上 |
