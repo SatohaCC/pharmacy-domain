@@ -189,11 +189,7 @@ def _load_checker_function() -> Callable[[str, Path, grimp.ImportGraph], list[st
     return cast(Callable[[str, Path, grimp.ImportGraph], list[str]], checker_fn)
 
 
-def _with_retained_store_exemption(
-    pyproject_text: str,
-    importer: str,
-    imported: str,
-) -> str:
+def _with_retained_store_exemption(pyproject_text: str, importer: str, imported: str) -> str:
     """store 契約の ignore_imports に対象免除行を残したテキストを返す。"""
     entry = f"{importer} -> {imported}"
     lines = pyproject_text.splitlines(keepends=True)
