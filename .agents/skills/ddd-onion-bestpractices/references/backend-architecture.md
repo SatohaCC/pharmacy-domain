@@ -88,3 +88,5 @@
 | `staff` | `staff/relations.py` | 一時免除（子 Issue 送り） | 同上 |
 | `staff` | `staff/statutory_posts.py` | 一時免除（子 Issue 送り） | 同上 |
 | `staff` | `staff/work_fte.py` | 一時免除（子 Issue 送り） | 同上 |
+
+- 薬歴コンテキスト（`medication_history`）の患者集約・Primitive 導入・Service 分割・標準 8 ファイル再配置方針は [薬歴コンテキスト DDD 是正方針（#837）](../../../references/medication-history-ddd-plan.md) を参照。
