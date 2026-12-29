@@ -96,6 +96,7 @@ from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME
 from app.domain.medication_history.entities import (
     CareEvent,
     CareEventLink,
@@ -143,7 +144,6 @@ from app.domain.medication_history.value_objects import (
     normalize_patient_name_for_search,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
 from app.domain.tenant_access.identifiers import AuditLogId
 from app.domain.tenant_access.value_objects import (
