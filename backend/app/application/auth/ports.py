@@ -130,34 +130,6 @@ class AuthStoreAdminGrant(Protocol):
     def store_id(self) -> StoreId: ...
 
 
-class AuthorizationReadGateway(Protocol):
-    """参照系（GET）の認可検証専用の読取ゲートウェイ。
-
-    書込用トランザクション（排他ロック）を取得せず、アカウントの有効性・
-    ロール・店舗管理権限を検証する。書込操作の認可には使わない。
-    """
-
-    def get_user(self, user_id: str) -> User | None:
-        """ID でユーザーを取得する。"""
-        ...
-
-    def list_active_roles_for_user(self, user_id: str, now: datetime) -> Sequence[RoleAssignment]:
-        """指定時点で有効なロール付与一覧を取得する。"""
-        ...
-
-    def get_active_store_admin(
-        self, tenant_id: str, user_id: str, store_id: str
-    ) -> AuthStoreAdminGrant | None:
-        """指定ユーザー・店舗の有効な店舗管理者権限を返す。"""
-        ...
-
-    def list_active_store_admins_for_user(
-        self, tenant_id: str, user_id: str
-    ) -> Sequence[AuthStoreAdminGrant]:
-        """指定ユーザーの有効な店舗管理者権限一覧を返す。"""
-        ...
-
-
 class TerminalCertificateReadGateway(Protocol):
     """端末証明書参照系クエリ用ゲートウェイ。"""
 

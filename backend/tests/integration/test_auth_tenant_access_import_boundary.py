@@ -6,15 +6,12 @@
 """
 
 import tomllib
-import typing
-from collections.abc import Sequence
 from pathlib import Path
 
 import grimp
 import importlinter.configuration
 import pytest
 
-import app.application.auth.ports as auth_ports
 from app.domain.store.identifiers import StoreId
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -111,29 +108,3 @@ def test_pyproject_removes_issue_857_exemption_from_auth_contract() -> None:
     )
     assert _TARGET_EXEMPTION_EXPR not in pyproject_text, "pyproject.toml に #857 免除式が残存。"
     assert "#857" not in pyproject_text, "pyproject.toml に #857 追跡コメントが残存。"
-
-
-def test_authorization_read_gateway_returns_auth_owned_store_admin_contract() -> None:
-    """TC-03 (AC-01 / AC-03): 認可読取 Port の戻り値が auth 所有の最小契約である。"""
-    grant_contract: object = getattr(auth_ports, "AuthStoreAdminGrant", None)
-    assert isinstance(grant_contract, type), (
-        "app.application.auth.ports に AuthStoreAdminGrant（Protocol）が定義されていません。"
-    )
-
-    # 宣言契約（store_id）だけを持つスタブで契約が充足できること。
-    stub = _StubStoreAdminGrant(StoreId("store-1"))
-    assert stub.store_id == StoreId("store-1")
-
-    get_hints = typing.get_type_hints(auth_ports.AuthorizationReadGateway.get_active_store_admin)
-    assert typing.get_args(get_hints["return"]) == (grant_contract, type(None)), (
-        "AuthorizationReadGateway.get_active_store_admin の戻り値は "
-        f"AuthStoreAdminGrant | None である必要があります（実測: {get_hints['return']!r}）。"
-    )
-    list_hints = typing.get_type_hints(
-        auth_ports.AuthorizationReadGateway.list_active_store_admins_for_user
-    )
-    assert typing.get_origin(list_hints["return"]) is Sequence
-    assert typing.get_args(list_hints["return"]) == (grant_contract,), (
-        "AuthorizationReadGateway.list_active_store_admins_for_user の戻り値は "
-        f"Sequence[AuthStoreAdminGrant] である必要があります（実測: {list_hints['return']!r}）。"
-    )
