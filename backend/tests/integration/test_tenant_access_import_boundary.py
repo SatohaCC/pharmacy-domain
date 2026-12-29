@@ -1,4 +1,4 @@
-"""Issue #910: tenant_access 直接 import 6 対の是正境界と最後の法人管理者保護の検証。
+"""Issue #910: tenant_access → 他コンテキスト直接 import 6 対の是正境界と最後の法人管理者保護の検証。
 
 集約元 #881（auth Domain 非 ID 3 対）/ #882（staff Application 非契約 1 対）/
 #883（staff Domain 非 ID 1 対）/ #884（store Domain 非 ID 1 対）。
@@ -116,7 +116,7 @@ class _FakeUnitOfWork:
 
 def _ensure(uow: _FakeUnitOfWork) -> None:
     ensure_not_last_active_corporation_admin(
-        uow,
+        uow,  # type: ignore[arg-type]
         _TENANT_ID,
         _TARGET_ID,
         _NOW,
