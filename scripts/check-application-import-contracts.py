@@ -61,11 +61,6 @@ PUBLIC_CONTRACTS_FIXED_IGNORES = frozenset(
 # 追跡 Issue 番号（#0 や #123abc のような番号でない参照は認めない）。
 _TRACKING_ISSUE_PATTERN = re.compile(r"#[1-9]\d*(?![0-9A-Za-z_])")
 
-_BUSINESS_CONTRACT_NAME_PATTERN = re.compile(
-    r"^Application ([a-z_]+) context may only import identifiers and public contracts "
-    r"from other contexts$"
-)
-
 
 def business_contract_name(context: str) -> str:
     """業務コンテキスト契約の規約名を返す。"""
@@ -102,17 +97,34 @@ _STRUCTURAL_IGNORES = frozenset(
         "app.** -> app.application.*.contracts.**",
     }
 )
-_STRUCTURAL_PATTERN = re.compile(
-    r"app\.(?:domain|application\.[a-z_]+)(?:\.\*\*)? -> "
-    r"(?:app\.domain\.\*\.identifiers|app\.application\.\*\.contracts(?:\.\*\*)?)"
+_STRUCTURAL_DESTINATIONS = (
+    "app.domain.*.identifiers",
+    "app.application.*.contracts",
+    "app.application.*.contracts.**",
 )
 
 
-def _is_structural_allowance(expression: str) -> bool:
+def _structural_allowances(application_contexts: set[str]) -> frozenset[str]:
+    """実在する Application コンテキスト名から構造許可式の集合を生成する。"""
+    sources = {"app.domain", "app.domain.**"}
+    for context in application_contexts:
+        sources.add(f"app.application.{context}")
+        sources.add(f"app.application.{context}.**")
+    return frozenset(
+        {
+            *_STRUCTURAL_IGNORES,
+            *(
+                f"{source} -> {destination}"
+                for source in sources
+                for destination in _STRUCTURAL_DESTINATIONS
+            ),
+        }
+    )
+
+
+def _is_structural_allowance(expression: str, application_contexts: set[str]) -> bool:
     """identifiers / contracts 公開境界の構造許可表現か判定する。"""
-    if expression in _STRUCTURAL_IGNORES:
-        return True
-    return _STRUCTURAL_PATTERN.fullmatch(expression) is not None
+    return expression in _structural_allowances(application_contexts)
 
 
 def _discover_contexts(layer_dir: Path) -> set[str]:
@@ -286,6 +298,7 @@ def _has_valid_tracking_issue(comment: str) -> bool:
 def _strict_exemptions_from_contracts(
     contracts: list[dict[str, object]],
     business_contexts: set[str],
+    application_contexts: set[str],
 ) -> set[tuple[str, str]]:
     """設定全体として解析した契約から厳密免除の (コンテキスト, 免除式) 集合を取り出す。"""
     expected: set[tuple[str, str]] = set()
@@ -298,7 +311,7 @@ def _strict_exemptions_from_contracts(
             continue
         fixed = fixed_business_ignores(context)
         for expr in _string_list(contract.get("ignore_imports")) or []:
-            if expr not in fixed and not _is_structural_allowance(expr):
+            if expr not in fixed and not _is_structural_allowance(expr, application_contexts):
                 expected.add((context, expr))
     return expected
 
@@ -307,6 +320,7 @@ def _check_tracking_comments(
     pyproject_text: str,
     contracts: list[dict[str, object]],
     business_contexts: set[str],
+    application_contexts: set[str],
     violations: list[str],
 ) -> None:
     """厳密免除ごとに追跡 Issue 番号付きインラインコメントがあるか検証する。
@@ -368,7 +382,9 @@ def _check_tracking_comments(
                 continue
             expr = entry.group(1) or entry.group(2) or ""
             collected.setdefault((context, expr), []).append(entry.group(3) or "")
-    for context, expr in sorted(_strict_exemptions_from_contracts(contracts, business_contexts)):
+    for context, expr in sorted(
+        _strict_exemptions_from_contracts(contracts, business_contexts, application_contexts)
+    ):
         comments = collected.get((context, expr))
         if not comments or any(not _has_valid_tracking_issue(comment) for comment in comments):
             violations.append(
@@ -412,12 +428,15 @@ def check_application_import_contracts(
     domain_contexts = _discover_contexts(application_dir.parent / "domain")
 
     # 新規 9 契約に allow_indirect_imports の有効化がないかと契約名の重複を検査する。
+    # 契約名は実ディレクトリ由来のコンテキスト名リストから生成して突合する。
+    expected_new_contract_names = {
+        FOUNDATION_CONTRACT_NAME,
+        PUBLIC_CONTRACTS_CONTRACT_NAME,
+        *(business_contract_name(context) for context in business_contexts),
+    }
     new_contracts: list[dict[str, object]] = []
     for contract in contracts:
-        name = _contract_name(contract)
-        if name in {FOUNDATION_CONTRACT_NAME, PUBLIC_CONTRACTS_CONTRACT_NAME} or (
-            _BUSINESS_CONTRACT_NAME_PATTERN.match(name) is not None
-        ):
+        if _contract_name(contract) in expected_new_contract_names:
             new_contracts.append(contract)
     for contract in new_contracts:
         if _indirect_imports_allowed(contract):
@@ -506,7 +525,7 @@ def check_application_import_contracts(
         fixed = fixed_business_ignores(context)
         prefix = f"app.application.{context}"
         for expr in ignores:
-            if expr in fixed or _is_structural_allowance(expr):
+            if expr in fixed or _is_structural_allowance(expr, subpackages):
                 continue
             if "*" in expr:
                 violations.append(f"個別免除にワイルドカードは使用できません: {source}: {expr}")
@@ -534,7 +553,7 @@ def check_application_import_contracts(
         if contract_context not in subpackages:
             violations.append(f"削除済みコンテキストの残骸契約が残っています: {source}")
 
-    _check_tracking_comments(pyproject_text, contracts, business_contexts, violations)
+    _check_tracking_comments(pyproject_text, contracts, business_contexts, subpackages, violations)
 
     for importer, imported in strict_pairs:
         try:
