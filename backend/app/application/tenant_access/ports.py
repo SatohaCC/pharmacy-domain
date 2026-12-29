@@ -60,7 +60,6 @@ class TenantAccessUserStatus(StrEnum):
     """
 
     ACTIVE = "active"
-    DISABLED = "disabled"
 
 
 class TenantAccessScope(Protocol):
@@ -119,9 +118,6 @@ class TenantAccessUser(Protocol):
 
 class TenantRoleAssignment(Protocol):
     """法人アクセス管理に必要なロール付与の最小契約。"""
-
-    @property
-    def id(self) -> RoleAssignmentId: ...
 
     @property
     def user_id(self) -> UserId: ...
@@ -292,7 +288,9 @@ class _JobTitleDefaultsRepository(Protocol):
 
     def list_job_titles(self, tenant_id: TenantId) -> tuple[JobTitle, ...]: ...
 
-    def get_job_title_by_name(self, tenant_id: TenantId, name: JobTitleName) -> JobTitle | None: ...
+    def get_job_title_by_name(
+        self, tenant_id: TenantId, name: JobTitleName
+    ) -> JobTitle | None: ...
 
     def add_job_title(self, job_title: JobTitle) -> None: ...
 

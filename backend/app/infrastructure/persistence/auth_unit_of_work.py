@@ -1,9 +1,9 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
 from collections.abc import Mapping, Sequence
+from typing import cast
 from datetime import datetime
 from types import TracebackType
-from typing import cast
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
@@ -354,7 +354,6 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     def __enter__(self) -> SqlAlchemyTenantAccessUnitOfWork:
         super().__enter__()
         return self
-
 
 class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
