@@ -882,7 +882,7 @@ def _audit(
             outcome="success",
             before_summary=before,
             after_summary=after,
-            anomaly_flags=(("off_hours_access",) if is_off_hours_jst(now) else ()),
+            anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
             occurred_at=now,
         )
     )
