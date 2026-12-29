@@ -7,7 +7,7 @@ description: コミット前・PR 作成前・依頼時に差分を独立視点�
 
 実装ロジックのバグ・エッジケース・セキュリティ・設計契約の違反を、実装時とは独立した視点で検出する。リンター等の静的ルール化要否の判断は本 Skill の対象外とする。
 
-着手前に、このリポジトリの設計規約・静的検査前提・ワークフロー定義（`.agents/project-context.md` 等）を併せて確認・適用する。
+着手前に、このリポジトリの設計規約・静的検査前提・ワークフロー定義（`.agents/project-context.md` 等）を併せて確認・適用する。Backend の変更を含む場合は [ddd-onion-bestpractices](../ddd-onion-bestpractices/SKILL.md) も参照する。
 
 ## 対象差分の決め方
 
