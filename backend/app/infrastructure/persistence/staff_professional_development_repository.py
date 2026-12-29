@@ -8,15 +8,17 @@ from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.auth.identifiers import UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.entities import ProfessionalDevelopmentRecord
 from app.domain.staff.identifiers import StaffId
-from app.domain.staff.professional_development import (
-    DevelopmentCategory,
+from app.domain.staff.primitives import (
     DevelopmentTitle,
     EvaluationFramework,
     EvidenceReference,
     OrganizerName,
-    ProfessionalDevelopmentRecord,
     VerificationNote,
+)
+from app.domain.staff.value_objects import (
+    DevelopmentCategory,
     VerificationStatus,
 )
 from app.infrastructure.persistence.audit import AuditContext

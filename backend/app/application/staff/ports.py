@@ -18,8 +18,12 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.staff.entities import (
+    PharmacistRegulatoryNotice,
+    ProfessionalDevelopmentRecord,
     Staff,
     StaffAppointment,
+    StaffLeaveRecord,
+    StaffQualification,
     StaffRelation,
     StatutoryPostAssignment,
     WorkRecord,
@@ -29,17 +33,11 @@ from app.domain.staff.identifiers import (
     PharmacistRegulatoryNoticeId,
     StaffId,
 )
-from app.domain.staff.leave import StaffLeaveRecord
-from app.domain.staff.professional_development import ProfessionalDevelopmentRecord
-from app.domain.staff.qualifications import StaffQualification
-from app.domain.staff.regulatory_notices import (
+from app.domain.staff.repositories import PharmacistRegulatoryNoticeRepository
+from app.domain.staff.value_objects import (
     PharmacistMovementKind,
     PharmacistNoticeRecipientKind,
     PharmacistNoticeStatus,
-    PharmacistRegulatoryNotice,
-)
-from app.domain.staff.repositories import PharmacistRegulatoryNoticeRepository
-from app.domain.staff.value_objects import (
     StatutoryPostScope,
     StatutoryPostType,
     WorkSpan,

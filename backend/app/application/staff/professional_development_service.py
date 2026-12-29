@@ -30,15 +30,16 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.entities import Staff
-from app.domain.staff.professional_development import (
-    DevelopmentCategory,
+from app.domain.staff.entities import ProfessionalDevelopmentRecord, Staff
+from app.domain.staff.primitives import (
     DevelopmentTitle,
     EvaluationFramework,
     EvidenceReference,
     OrganizerName,
-    ProfessionalDevelopmentRecord,
     VerificationNote,
+)
+from app.domain.staff.value_objects import (
+    DevelopmentCategory,
     VerificationStatus,
 )
 from app.domain.store.value_objects import JAPAN_TIME

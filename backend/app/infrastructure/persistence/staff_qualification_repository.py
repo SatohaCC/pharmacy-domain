@@ -9,11 +9,11 @@ from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.staff.entities import StaffQualification
 from app.domain.staff.identifiers import StaffId
-from app.domain.staff.qualifications import (
+from app.domain.staff.primitives import (
     QualificationIdentifier,
     QualificationKind,
-    StaffQualification,
 )
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (

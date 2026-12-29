@@ -6,12 +6,12 @@ from decimal import Decimal
 import pytest
 
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
-from app.domain.staff.family_pharmacist_assessment import (
-    FamilyPharmacistAssessment,
+from app.domain.staff.entities import FamilyPharmacistAssessment
+from app.domain.staff.identifiers import FamilyPharmacistAssessmentId
+from app.domain.staff.value_objects import (
     FamilyPharmacistRequirementInput,
     evaluate_family_pharmacist_requirements,
 )
-from app.domain.staff.identifiers import FamilyPharmacistAssessmentId
 
 _AS_OF = date(2026, 4, 1)
 # 基準日の6か月前ちょうど（店舗在籍6か月以上の境界値）。

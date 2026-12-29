@@ -179,32 +179,32 @@ sources:
 | 薬剤師異動届出ID | `PharmacistRegulatoryNoticeId` | Identifier | `staff/identifiers.py` | 薬剤師異動に伴う行政届出を識別する。 | — |
 | スタッフの氏名要素 | `StaffNamePart` | Primitive | `staff/primitives.py` | 名字または名前を表す。 | — |
 | スタッフの業務連絡先 | `StaffContact` | Primitive | `staff/primitives.py` | スタッフの任意の業務連絡先を表す。 | — |
-| 資格区分 | `QualificationKind` | Primitive | `staff/qualifications.py` | 資格を分類する名称。 | — |
-| 資格登録番号 | `QualificationIdentifier` | Primitive | `staff/qualifications.py` | 資格の登録番号等を表す。 | — |
-| スタッフ資格 | `StaffQualification` | Entity | `staff/qualifications.py` | 時点照会に使う資格の一つの改訂。 | — |
-| 自己研鑽区分 | `DevelopmentCategory` | VO | `staff/professional_development.py` | 認定資格更新・研修・地域活動実績の種別を区別する。 | — |
-| 実績確認状態 | `VerificationStatus` | VO | `staff/professional_development.py` | 資格更新・研修・地域活動実績の根拠確認状態（未確認・確認済み・差戻し）。 | 根拠未確認は集計対象外 |
-| 自己研鑽名称 | `DevelopmentTitle` | Primitive | `staff/professional_development.py` | 研修名・認定資格名・地域活動名。 | — |
-| 主催者・認定機関 | `OrganizerName` | Primitive | `staff/professional_development.py` | 主催者または認定機関の名称。 | — |
-| 評価制度区分 | `EvaluationFramework` | Primitive | `staff/professional_development.py` | 実績を利用する評価制度名。 | — |
-| 実績証憑情報 | `EvidenceReference` | Primitive | `staff/professional_development.py` | 証憑番号・保管場所・URL などの根拠情報。 | — |
-| 実績確認メモ | `VerificationNote` | Primitive | `staff/professional_development.py` | 確認または差戻し時の補足メモ。 | — |
-| 資格更新・研修・地域活動実績 | `ProfessionalDevelopmentRecord` | Entity | `staff/professional_development.py` | 資格更新・研修・地域活動実績の一つの改訂と根拠確認状態を保持する。 | 証憑未登録では確認済みにできない |
-| 休業区分 | `LeaveCategory` | VO | `staff/leave.py` | 産前産後・育児・介護の休業区分を区別する。 | — |
-| 休業・復職記録 | `StaffLeaveRecord` | Entity | `staff/leave.py` | 一つの休業と復職の改訂。復職日と復職先店舗は合わせて指定する。 | 退職と区別。記録しても権限・セッションは自動変更しない |
-| 合算在籍期間 | `CombinedStoreTenure` | VO | `staff/leave.py` | 同一店舗復職時の休業前後の合算在籍日数と算定根拠。 | 別店舗復職・復職前は非合算 |
-| 薬剤師異動種別 | `PharmacistMovementKind` | VO | `staff/regulatory_notices.py` | 入職・退職・異動・管理薬剤師変更の異動種別。 | — |
-| 届出提出先種別 | `PharmacistNoticeRecipientKind` | VO | `staff/regulatory_notices.py` | 地方厚生局・保健所・生活保護・自立支援等の提出先種別。 | 提出先名とは区別する |
-| 薬剤師異動届出状態 | `PharmacistNoticeStatus` | VO | `staff/regulatory_notices.py` | 準備中・提出済み・受理済み・差戻しの届出状態。 | 宛先ごとに独立して遷移する |
-| 薬剤師異動届出 | `PharmacistRegulatoryNotice` | Entity | `staff/regulatory_notices.py` | 一つの薬剤師異動に対し提出先ごとに提出・受理・差戻しと提出控えを記録する届出。 | 提出控えがない届出は受理済みにしない |
+| 資格区分 | `QualificationKind` | Primitive | `staff/primitives.py` | 資格を分類する名称。 | — |
+| 資格登録番号 | `QualificationIdentifier` | Primitive | `staff/primitives.py` | 資格の登録番号等を表す。 | — |
+| スタッフ資格 | `StaffQualification` | Entity | `staff/entities.py` | 時点照会に使う資格の一つの改訂。 | — |
+| 自己研鑽区分 | `DevelopmentCategory` | VO | `staff/value_objects.py` | 認定資格更新・研修・地域活動実績の種別を区別する。 | — |
+| 実績確認状態 | `VerificationStatus` | VO | `staff/value_objects.py` | 資格更新・研修・地域活動実績の根拠確認状態（未確認・確認済み・差戻し）。 | 根拠未確認は集計対象外 |
+| 自己研鑽名称 | `DevelopmentTitle` | Primitive | `staff/primitives.py` | 研修名・認定資格名・地域活動名。 | — |
+| 主催者・認定機関 | `OrganizerName` | Primitive | `staff/primitives.py` | 主催者または認定機関の名称。 | — |
+| 評価制度区分 | `EvaluationFramework` | Primitive | `staff/primitives.py` | 実績を利用する評価制度名。 | — |
+| 実績証憑情報 | `EvidenceReference` | Primitive | `staff/primitives.py` | 証憑番号・保管場所・URL などの根拠情報。 | — |
+| 実績確認メモ | `VerificationNote` | Primitive | `staff/primitives.py` | 確認または差戻し時の補足メモ。 | — |
+| 資格更新・研修・地域活動実績 | `ProfessionalDevelopmentRecord` | Entity | `staff/entities.py` | 資格更新・研修・地域活動実績の一つの改訂と根拠確認状態を保持する。 | 証憑未登録では確認済みにできない |
+| 休業区分 | `LeaveCategory` | VO | `staff/value_objects.py` | 産前産後・育児・介護の休業区分を区別する。 | — |
+| 休業・復職記録 | `StaffLeaveRecord` | Entity | `staff/entities.py` | 一つの休業と復職の改訂。復職日と復職先店舗は合わせて指定する。 | 退職と区別。記録しても権限・セッションは自動変更しない |
+| 合算在籍期間 | `CombinedStoreTenure` | VO | `staff/value_objects.py` | 同一店舗復職時の休業前後の合算在籍日数と算定根拠。 | 別店舗復職・復職前は非合算 |
+| 薬剤師異動種別 | `PharmacistMovementKind` | VO | `staff/value_objects.py` | 入職・退職・異動・管理薬剤師変更の異動種別。 | — |
+| 届出提出先種別 | `PharmacistNoticeRecipientKind` | VO | `staff/value_objects.py` | 地方厚生局・保健所・生活保護・自立支援等の提出先種別。 | 提出先名とは区別する |
+| 薬剤師異動届出状態 | `PharmacistNoticeStatus` | VO | `staff/value_objects.py` | 準備中・提出済み・受理済み・差戻しの届出状態。 | 宛先ごとに独立して遷移する |
+| 薬剤師異動届出 | `PharmacistRegulatoryNotice` | Entity | `staff/entities.py` | 一つの薬剤師異動に対し提出先ごとに提出・受理・差戻しと提出控えを記録する届出。 | 提出控えがない届出は受理済みにしない |
 | 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/primitives.py` | 所属区分・配属区分に使う業務ラベル。 | — |
 | 所属契約・配属 | `StaffRelation` | Entity | `staff/entities.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
 | 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/value_objects.py` | 法定・責任者ポストの就任対象範囲。 | — |
 | 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/value_objects.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
 | その他法定・責任者ポスト就任 | `StatutoryPostAssignment` | Entity | `staff/entities.py` | 情報セキュリティ責任者等の就任を法人または店舗単位で記録する。 | 管理薬剤師の就任記録と分ける。操作権限とは別 |
 | 常勤換算の規則 | `FteRule` | VO | `staff/value_objects.py` | 対象期間全体の分母と丸め規則。 | — |
-| かかりつけ薬剤師要件評価 | `FamilyPharmacistAssessment` | Entity | `staff/family_pharmacist_assessment.py` | 本人・店舗の不足と未確認根拠を分離して保持する要件評価。 | 不足・未確認がある評価は確定できない |
-| 要件評価の確認済み入力 | `FamilyPharmacistRequirementInput` | VO | `staff/family_pharmacist_assessment.py` | 休業合算・確認済み実績を反映した評価入力。未確認根拠は含めない。 | 確認済みのみ充足判定に使う |
+| かかりつけ薬剤師要件評価 | `FamilyPharmacistAssessment` | Entity | `staff/entities.py` | 本人・店舗の不足と未確認根拠を分離して保持する要件評価。 | 不足・未確認がある評価は確定できない |
+| 要件評価の確認済み入力 | `FamilyPharmacistRequirementInput` | VO | `staff/value_objects.py` | 休業合算・確認済み実績を反映した評価入力。未確認根拠は含めない。 | 確認済みのみ充足判定に使う |
 | 要件評価ID | `FamilyPharmacistAssessmentId` | Identifier | `staff/identifiers.py` | かかりつけ薬剤師要件評価を一意に識別する ID。 | — |
 
 ## テナント・アクセス管理
