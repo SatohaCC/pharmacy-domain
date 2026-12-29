@@ -400,8 +400,6 @@ ignore_imports = [
     "app.application.medication_history.** -> app.application.*.contracts",
     "app.application.medication_history.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # staff のApplication非契約（追跡: #866）
-    "app.application.medication_history.ports -> app.application.staff.ports", # #866
     # tenant_access のApplication非契約（追跡: #868）
     "app.application.medication_history.service -> app.application.tenant_access.service", # #868
     # tenant_access のDomain非ID（追跡: #869）
