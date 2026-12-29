@@ -45,6 +45,11 @@ from app.infrastructure.persistence.database import (
 from app.infrastructure.persistence.medication_history_repository import (
     SqlAlchemyMedicationHistoryRepository,
 )
+from app.infrastructure.persistence.staff_account_adapters import (
+    StaffAuthUserRepositoryAdapter,
+    StaffRoleAssignmentRepositoryAdapter,
+    StaffTenantAccessRepositoryAdapter,
+)
 from app.infrastructure.persistence.staff_appointment_repository import (
     SqlAlchemyStaffAppointmentsRepository,
 )
@@ -213,11 +218,25 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return SqlAlchemyStaffRepository(self._connection)
 
     @property
-    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
+    def users(self) -> StaffAuthUserRepositoryAdapter:
+        """同一トランザクション内の staff 向け利用者リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return StaffAuthUserRepositoryAdapter(self._connection)
+
+    @property
+    def role_assignments(self) -> StaffRoleAssignmentRepositoryAdapter:
+        """同一トランザクション内の staff 向けロール付与リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return StaffRoleAssignmentRepositoryAdapter(self._connection)
+
+    @property
+    def tenant_access(self) -> StaffTenantAccessRepositoryAdapter:
         """同一トランザクション内の法人アクセス管理リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyTenantAccessRepository(self._connection)
+        return StaffTenantAccessRepositoryAdapter(self._connection)
 
     @property
     def relations(self) -> SqlAlchemyStaffRelationsRepository:
@@ -294,7 +313,7 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return self
 
 
-class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
+class _MedicationHistoryTenantAccessAdapter(StaffTenantAccessRepositoryAdapter):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
 
     def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
