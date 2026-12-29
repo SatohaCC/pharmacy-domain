@@ -233,12 +233,12 @@ class SqlAlchemyReimbursementMasterUnitOfWork:
             raise RuntimeError("トランザクションが開始されていません。")
         return self._applications
 
-    @property
-    def stores(self) -> SqlAlchemyStoreRepository:
-        """同一トランザクション内の店舗リポジトリを返す。"""
+    def get_store_corporation_id(self, store_id: StoreId) -> CorporationId | None:
+        """同一トランザクション内で店舗の現在所属法人 ID を返す。存在しない場合は None。"""
         if self._stores is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return self._stores
+        store = self._stores.get(store_id)
+        return store.corporation_id if store is not None else None
 
     @property
     def users(self) -> SqlAlchemyAuthUserRepository:

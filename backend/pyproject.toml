@@ -329,11 +329,6 @@ ignore_imports = [
     "app.application.corporate.reimbursement_master_service -> app.domain.auth.value_objects", # #859
     # store のApplication非契約（追跡: #860）
     "app.application.corporate.reimbursement_master_service -> app.application.store.mappers", # #860
-    # store のDomain非ID（追跡: #861）
-    "app.application.corporate.ports -> app.domain.store.repositories", # #861
-    "app.application.corporate.reimbursement_master_ports -> app.domain.store.repositories", # #861
-    "app.application.corporate.succession_service -> app.domain.store.exceptions", # #861
-    "app.application.corporate.succession_service -> app.domain.store.value_objects", # #861
 ]
 unmatched_ignore_imports_alerting = "none"
 
