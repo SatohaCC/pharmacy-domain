@@ -444,8 +444,8 @@ def test_checker_script_detects_reintroduced_issue_874_exemption_as_stale(
 def test_japan_time_is_the_shared_foundation_object() -> None:
     """AC-03: 8 サービスが参照する JAPAN_TIME は foundation の同一オブジェクトである。"""
     assert foundation_value_objects.JAPAN_TIME is store_value_objects.JAPAN_TIME
-    assert foundation_value_objects.JAPAN_TIME.utcoffset() is not None
-    offset = foundation_value_objects.JAPAN_TIME.utcoffset()
+    assert foundation_value_objects.JAPAN_TIME.utcoffset(None) is not None
+    offset = foundation_value_objects.JAPAN_TIME.utcoffset(None)
     assert offset is not None and offset.total_seconds() == 9 * 60 * 60
 
 
