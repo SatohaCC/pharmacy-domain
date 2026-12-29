@@ -1,8 +1,13 @@
 """店舗コンテキストの Domain ⇔ Application Contract 変換とエラーマッピング。"""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
-from app.application.foundation.audit import EMPTY_AUDIT, AuditMetadata, normalize_evidence
+from app.application.foundation.audit import (
+    EMPTY_AUDIT,
+    AuditMetadata,
+    next_recorded_at as next_recorded_at,
+    normalize_evidence,
+)
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationError, StateImpact
 from app.application.store.contracts import (
@@ -119,15 +124,6 @@ def store_audit_metadata(evidence: str | None, recorded_by: str | None) -> Audit
     return AuditMetadata(
         evidence=normalize_evidence(evidence, max_length=500, allow_multiline=False),
         recorded_by=recorded_by,
-    )
-
-
-def next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
-    """直前の記録日時より必ず後になる記録日時（UTC）を返す。"""
-    prev_utc = previous.value.astimezone(UTC)
-    actual_utc = clock_time.value.astimezone(UTC)
-    return AwareDatetime(
-        actual_utc if actual_utc > prev_utc else prev_utc + timedelta(microseconds=1)
     )
 
 

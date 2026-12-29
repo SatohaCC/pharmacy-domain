@@ -24,13 +24,13 @@ from app.application.corporate.reimbursement_master_ports import (
     ReimbursementMasterUnitOfWork,
     ReimbursementMasterUnitOfWorkFactory,
 )
+from app.application.foundation.audit import next_recorded_at
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
     ApplicationAuthorizationError,
     ApplicationNotFoundError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.application.store.mappers import next_recorded_at, to_application_error
 from app.domain.auth.identifiers import UserId
 from app.domain.auth.value_objects import AuthScope
 from app.domain.corporate.entities import (
@@ -297,7 +297,7 @@ class ReimbursementMasterRolloutService:
                 tuple((item, actor_user_id) for item in applications),
             )
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def _load_application_for_update(
         self,
@@ -348,7 +348,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def mark_failed(
         self,
@@ -381,7 +381,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def retry_application(
         self,
@@ -411,7 +411,7 @@ class ReimbursementMasterRolloutService:
                 uow.commit()
             return to_application_item((updated, actor_user_id))
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def get_rollout(
         self,
@@ -431,7 +431,7 @@ class ReimbursementMasterRolloutService:
             applications = self._queries.list_applications_for_rollout(parsed)
             return to_rollout_item(found, applications)
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc
 
     def list_rollouts(
         self,
@@ -464,4 +464,4 @@ class ReimbursementMasterRolloutService:
                 items.append(to_rollout_item(audited, applications))
             return tuple(items)
         except DomainError as exc:
-            raise to_application_error(exc) from exc
+            raise from_domain_error(exc) from exc

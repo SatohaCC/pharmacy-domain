@@ -3,7 +3,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.application.foundation.errors import ApplicationValidationError
 from app.domain.foundation.primitives import AwareDatetime
@@ -76,3 +76,12 @@ def normalize_evidence(
             details={"field": "evidence", "max_length": max_length},
         )
     return normalized
+
+
+def next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
+    """直前の記録日時より必ず後になる記録日時（UTC）を返す。"""
+    prev_utc = previous.value.astimezone(UTC)
+    actual_utc = clock_time.value.astimezone(UTC)
+    return AwareDatetime(
+        actual_utc if actual_utc > prev_utc else prev_utc + timedelta(microseconds=1)
+    )
