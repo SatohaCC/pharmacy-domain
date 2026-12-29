@@ -2,24 +2,22 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, timedelta
 from typing import Protocol, Self
 
+from app.application.foundation.audit import AuditMetadata, normalize_evidence
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.foundation.ports import Clock
 from app.application.staff.ports import StaffRelationsUnitOfWork
 from app.application.store.contracts import (
+    HolidayRotationData,
+    OpeningDayExceptionData,
+    OpeningIntervalData,
     StoreOperationRevisionInfo,
     StoreScheduleData,
+    WeeklyOpeningHoursData,
 )
-from app.application.store.mappers import next_recorded_at, store_audit_metadata
-from app.application.store.operation_mappers import (
-    to_domain_operation,
-    to_revision_info,
-    to_schedule_data,
-)
-from app.application.store.operation_ports import AuditedStoreOperation, StoreOperationRepository
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName
@@ -28,18 +26,37 @@ from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME, StoreOperationRevision, StoreSchedule
+from app.domain.store.value_objects import (
+    JAPAN_TIME,
+    HolidayRotation,
+    OpeningDayException,
+    OpeningInterval,
+    StoreOperationData,
+    StoreOperationRevision,
+    StoreSchedule,
+    WeeklyOpeningHours,
+)
 from app.domain.tenant_access.value_objects import (
     StoreAccessMode,
     TenantOperation,
     evaluate_store_access_mode,
 )
 
+type AuditedStaffScheduleOperation = tuple[
+    StoreOperationRevision[StoreOperationData], AuditMetadata
+]
 
-class StaffScheduleRepository(StoreOperationRepository, Protocol):
-    """店舗営業時間改訂を永続化する。"""
 
-    def get_effective(self, store_id: StoreId, day: date) -> tuple[AuditedStoreOperation, ...]: ...
+class StaffScheduleRepository(Protocol):
+    """店舗営業時間改訂を永続化する自コンテキストの Port。"""
+
+    def latest_recorded_at(self, store_id: StoreId) -> AwareDatetime | None: ...
+
+    def add(self, store_id: StoreId, operation: AuditedStaffScheduleOperation) -> None: ...
+
+    def get_effective(
+        self, store_id: StoreId, day: date
+    ) -> tuple[AuditedStaffScheduleOperation, ...]: ...
 
 
 class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
@@ -99,6 +116,80 @@ def _ownership(
         if period.contains(today):
             return period, recorded_at
     raise ApplicationAuthorizationError("現在の所属法人の店舗だけが対象です。")
+
+
+def _next_recorded_at(clock_time: AwareDatetime, previous: AwareDatetime) -> AwareDatetime:
+    """直前の記録日時より必ず後になる記録日時（UTC）を返す。"""
+    prev_utc = previous.value.astimezone(UTC)
+    actual_utc = clock_time.value.astimezone(UTC)
+    return AwareDatetime(
+        actual_utc if actual_utc > prev_utc else prev_utc + timedelta(microseconds=1)
+    )
+
+
+def _schedule_audit_metadata(evidence: str | None, recorded_by: str | None) -> AuditMetadata:
+    """営業時間改訂用の監査メタデータを正規化して生成する。"""
+    return AuditMetadata(
+        evidence=normalize_evidence(evidence, max_length=500, allow_multiline=False),
+        recorded_by=recorded_by,
+    )
+
+
+def _to_domain_intervals(
+    items: tuple[OpeningIntervalData, ...],
+) -> tuple[OpeningInterval, ...]:
+    return tuple(OpeningInterval(item.start, item.end) for item in items)
+
+
+def _to_domain_schedule(data: StoreScheduleData) -> StoreOperationData:
+    """営業時間の公開契約を検証済みドメインモデルへ変換する。"""
+    return StoreSchedule(
+        weekly=tuple(
+            WeeklyOpeningHours(item.weekday, _to_domain_intervals(item.intervals))
+            for item in data.weekly
+        ),
+        exceptions=tuple(
+            OpeningDayException(item.on, item.kind, _to_domain_intervals(item.intervals))
+            for item in data.exceptions
+        ),
+        rotations=tuple(
+            HolidayRotation(item.on, _to_domain_intervals(item.intervals))
+            for item in data.rotations
+        ),
+    )
+
+
+def _to_interval_data(items: tuple[OpeningInterval, ...]) -> tuple[OpeningIntervalData, ...]:
+    return tuple(OpeningIntervalData(item.start, item.end) for item in items)
+
+
+def _to_schedule_data(schedule: StoreSchedule) -> StoreScheduleData:
+    """構造化営業日時を公開契約へ変換する。"""
+    return StoreScheduleData(
+        weekly=tuple(
+            WeeklyOpeningHoursData(item.weekday, _to_interval_data(item.intervals))
+            for item in schedule.weekly
+        ),
+        exceptions=tuple(
+            OpeningDayExceptionData(item.on, item.kind, _to_interval_data(item.intervals))
+            for item in schedule.exceptions
+        ),
+        rotations=tuple(
+            HolidayRotationData(item.on, _to_interval_data(item.intervals))
+            for item in schedule.rotations
+        ),
+    )
+
+
+def _to_revision_info(operation: AuditedStaffScheduleOperation) -> StoreOperationRevisionInfo:
+    """改訂履歴の日付・記録時点・監査情報を公開契約へ変換する。"""
+    revision, audit = operation
+    return StoreOperationRevisionInfo(
+        valid_from=revision.valid_from,
+        recorded_at=revision.recorded_at.value.astimezone(UTC),
+        evidence=audit.evidence,
+        recorded_by=audit.recorded_by,
+    )
 
 
 class StaffScheduleService:
@@ -192,7 +283,7 @@ class StaffScheduleService:
         ):
             for operation in uow.schedule.get_effective(store, effective):
                 if isinstance(operation[0].data, StoreSchedule):
-                    return to_schedule_data(operation[0].data)
+                    return _to_schedule_data(operation[0].data)
             return None
 
     def save(
@@ -214,9 +305,9 @@ class StaffScheduleService:
         ):
             previous = uow.schedule.latest_recorded_at(store) or owner_recorded
             revision = StoreOperationRevision(
-                effective, next_recorded_at(now, previous), to_domain_operation(data)
+                effective, _next_recorded_at(now, previous), _to_domain_schedule(data)
             )
-            operation = revision, store_audit_metadata(evidence, actor_id)
+            operation = revision, _schedule_audit_metadata(evidence, actor_id)
             uow.schedule.add(store, operation)
             uow.commit()
-            return to_revision_info(operation)
+            return _to_revision_info(operation)
