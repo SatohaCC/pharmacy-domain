@@ -19,6 +19,10 @@
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
 
+## Skill の判断を比較する
+
+Skill の選択、停止や委譲の判断を確認するときは、[固定8題の評価手順](references/skill-evaluation/README.md) に従い手動で実行する。評価対象には入力だけを渡し、回答を得てから採点する。
+
 ## ブラウザから API までの確認（Playwright / Storybook）
 
 1. 設定、ポート、レポートの場所は [README](../README.md) と [Playwright 設定](../frontend/playwright.config.ts) を確認する。
