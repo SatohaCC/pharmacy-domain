@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -377,6 +378,32 @@ def test_detects_single_quoted_exemption_without_tracking_comment(tmp_path: Path
     assert double_quoted_line in toml_text
     mutated = toml_text.replace(double_quoted_line, single_quoted_line)
     violations = _check(tmp_path, mutated, _make_graph((_NORMAL_STRICT_EDGE,)))
+    assert any("追跡 Issue 番号" in violation for violation in violations)
+
+
+def test_detects_indented_header_exemption_without_tracking_comment(tmp_path: Path) -> None:
+    """AC-05 反証: 契約ヘッダーを字下げし追跡コメントを消した免除も検出する。
+
+    ヘッダー前の空白は TOML として許容され、設定全体の解析結果は変わらない。
+    そのためブロック抽出だけに依存すると免除が素通りする。設定全体から
+    取得した厳密免除に追跡コメントを対応付けられない場合は失敗させる。
+    """
+    normal = _normal_toml()
+    store_name = (
+        'name = "Application store context may only import identifiers and public '
+        'contracts from other contexts"'
+    )
+    header = "[[tool.importlinter.contracts]]\n"
+    header_pos = normal.rindex(header, 0, normal.index(store_name))
+    mutated = normal[:header_pos] + "  " + normal[header_pos:]
+    with_comment = f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}", # #999 是正を追跡する'
+    without_comment = f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}",'
+    assert with_comment in mutated
+    mutated = mutated.replace(with_comment, without_comment)
+    assert tomllib.loads(mutated) == tomllib.loads(normal)
+
+    violations = _check(tmp_path, mutated, _make_graph((_NORMAL_STRICT_EDGE,)))
+
     assert any("追跡 Issue 番号" in violation for violation in violations)
 
 

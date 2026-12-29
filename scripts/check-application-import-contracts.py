@@ -244,8 +244,13 @@ def _find_contracts_by_name(
 
 
 def _extract_contract_blocks(pyproject_text: str) -> list[str]:
-    """pyproject.toml から各 [[tool.importlinter.contracts]] の生テキストブロックを抽出する。"""
-    pattern = re.compile(r"(?m)^\[\[tool\.importlinter\.contracts\]\]")
+    """pyproject.toml から各 [[tool.importlinter.contracts]] の生テキストブロックを抽出する。
+
+    TOML ではテーブルヘッダー前の空白が許容されるため、行頭の空白を許して抽出する。
+    抽出できなかったブロックの免除は、設定全体から取得した厳密免除として
+    _check_tracking_comments 側で対応付け失敗として検出される。
+    """
+    pattern = re.compile(r"(?m)^[ \t]*\[\[tool\.importlinter\.contracts\]\]")
     matches = list(pattern.finditer(pyproject_text))
     blocks: list[str] = []
     for index, match in enumerate(matches):
@@ -278,17 +283,41 @@ def _has_valid_tracking_issue(comment: str) -> bool:
     )
 
 
+def _strict_exemptions_from_contracts(
+    contracts: list[dict[str, object]],
+    business_contexts: set[str],
+) -> set[tuple[str, str]]:
+    """設定全体として解析した契約から厳密免除の (コンテキスト, 免除式) 集合を取り出す。"""
+    expected: set[tuple[str, str]] = set()
+    for contract in contracts:
+        sources = _string_list(contract.get("source_modules"))
+        if sources is None or len(sources) != 1:
+            continue
+        context = sources[0].removeprefix("app.application.")
+        if context not in business_contexts:
+            continue
+        fixed = fixed_business_ignores(context)
+        for expr in _string_list(contract.get("ignore_imports")) or []:
+            if expr not in fixed and not _is_structural_allowance(expr):
+                expected.add((context, expr))
+    return expected
+
+
 def _check_tracking_comments(
     pyproject_text: str,
+    contracts: list[dict[str, object]],
     business_contexts: set[str],
     violations: list[str],
 ) -> None:
     """厳密免除ごとに追跡 Issue 番号付きインラインコメントがあるか検証する。
 
-    免除式の一覧は TOML として取得した値を正本とし、生テキスト側では
-    単一引用符・二重引用符のいずれの文字列形式でもインラインコメントを
-    拾う。取得できない免除・有効な後続 Issue 番号のない免除は失敗させる。
+    検証対象の免除式は生テキストブロックではなく設定全体（contracts）から
+    取得した値を正本とする。契約ブロックを抽出・解析できなかった免除は
+    追跡コメントに対応付けられないため失敗させる（fail-closed）。
+    生テキスト側では単一引用符・二重引用符のいずれの文字列形式でも
+    インラインコメントを拾い、有効な後続 Issue 番号のない免除は失敗させる。
     """
+    collected: dict[tuple[str, str], list[str]] = {}
     for block in _extract_contract_blocks(pyproject_text):
         try:
             parsed: object = tomllib.loads(block)
@@ -315,12 +344,6 @@ def _check_tracking_comments(
         context = source.removeprefix("app.application.")
         if context not in business_contexts:
             continue
-        fixed = fixed_business_ignores(context)
-        raw_ignores = _string_list(contract.get("ignore_imports")) or []
-        strict_exprs = {
-            expr for expr in raw_ignores if expr not in fixed and not _is_structural_allowance(expr)
-        }
-        collected: dict[str, list[str]] = {}
         in_ignores = False
         for line in block.splitlines():
             stripped = line.strip()
@@ -336,7 +359,7 @@ def _check_tracking_comments(
                     entry = _IGNORE_ENTRY_PATTERN.match(rest)
                     if entry is not None:
                         expr = entry.group(1) or entry.group(2) or ""
-                        collected.setdefault(expr, []).append(entry.group(3) or "")
+                        collected.setdefault((context, expr), []).append(entry.group(3) or "")
                 continue
             if stripped.startswith("]"):
                 break
@@ -344,13 +367,13 @@ def _check_tracking_comments(
             if entry is None:
                 continue
             expr = entry.group(1) or entry.group(2) or ""
-            collected.setdefault(expr, []).append(entry.group(3) or "")
-        for expr in sorted(strict_exprs):
-            comments = collected.get(expr)
-            if not comments or any(not _has_valid_tracking_issue(comment) for comment in comments):
-                violations.append(
-                    f"追跡 Issue 番号付きコメントがありません: app.application.{context}: {expr}"
-                )
+            collected.setdefault((context, expr), []).append(entry.group(3) or "")
+    for context, expr in sorted(_strict_exemptions_from_contracts(contracts, business_contexts)):
+        comments = collected.get((context, expr))
+        if not comments or any(not _has_valid_tracking_issue(comment) for comment in comments):
+            violations.append(
+                f"追跡 Issue 番号付きコメントがありません: app.application.{context}: {expr}"
+            )
 
 
 def check_application_import_contracts(
@@ -511,7 +534,7 @@ def check_application_import_contracts(
         if contract_context not in subpackages:
             violations.append(f"削除済みコンテキストの残骸契約が残っています: {source}")
 
-    _check_tracking_comments(pyproject_text, business_contexts, violations)
+    _check_tracking_comments(pyproject_text, contracts, business_contexts, violations)
 
     for importer, imported in strict_pairs:
         try:

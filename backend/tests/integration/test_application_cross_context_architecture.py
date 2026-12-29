@@ -780,14 +780,59 @@ def test_application_exemption_groups_have_tracking_issue_comments_in_pyproject(
     )
 
 
+def _inject_strict_exemption(
+    pyproject_text: str, context: str, importer: str, imported: str
+) -> str:
+    """指定コンテキストの契約 ignore_imports に厳密免除を 1 件注入して返す。
+
+    注入先の特定は契約名アンカーのみに依存し、現行の個別免除の有無には
+    依存しない（陳腐化した免除をテスト内で組み立てるため）。
+    """
+    lines = pyproject_text.splitlines(keepends=True)
+    contract_name = (
+        f'name = "Application {context} context may only import identifiers and public '
+        'contracts from other contexts"'
+    )
+    name_index = next(
+        (index for index, line in enumerate(lines) if line.strip() == contract_name),
+        None,
+    )
+    assert name_index is not None, f"契約名 {contract_name!r} を持つブロックが見つかりません。"
+    ignores_index = next(
+        (
+            index
+            for index in range(name_index + 1, len(lines))
+            if re.match(r"\s*ignore_imports\s*=\s*\[", lines[index])
+        ),
+        None,
+    )
+    assert ignores_index is not None, (
+        f"app.application.{context} の ignore_imports が見つかりません。"
+    )
+    closing_index = next(
+        (
+            index
+            for index in range(ignores_index + 1, len(lines))
+            if lines[index].strip().startswith("]")
+        ),
+        None,
+    )
+    assert closing_index is not None, (
+        f"app.application.{context} の ignore_imports 終了行がありません。"
+    )
+    # #999 は検証用の追跡番号（#832/#851 は追跡として認められないため使わない）。
+    lines.insert(closing_index, f'    "{importer} -> {imported}", # #999 陳腐化検証用\n')
+    return "".join(lines)
+
+
 @pytest.mark.parametrize(
     ("ctx", "stale_importer", "stale_imported"),
     [
-        ("auth", "app.application.auth.ports", "app.domain.tenant_access.entities"),
+        ("auth", "app.application.auth.commands", "app.domain.corporate.entities"),
         (
             "medication_history",
             "app.application.medication_history.service",
-            "app.application.tenant_access.service",
+            "app.application.corporate.service",
         ),
     ],
 )
@@ -801,18 +846,32 @@ def test_stale_exemption_is_detected_by_checker_script(
 
     構造許可は一致ゼロでも import-linter を通過するため、陳腐化検出は
     import-linter の MissingImport ではなく検査スクリプトが担う。
+
+    陳腐化した免除は現行の免除対象辺に依存せずテスト内で組み立てる。
+    現行辺の存在を前提にすると、import と免除を正しく同時に削除した際に
+    前提崩れで失敗し、陳腐化検出自体を検証できなくなるためである。
     """
     checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     application_dir = _BACKEND_ROOT / "app" / "application"
     graph = copy.deepcopy(app_import_graph)
-    assert graph.direct_import_exists(importer=stale_importer, imported=stale_imported), (
-        f"前提崩れ: app.application.{ctx} の {stale_importer} -> {stale_imported} は"
-        "現行の免除対象辺ではありません。"
+    # 注入する免除に対応する辺をグラフ上に存在しない状態にする（存在が前提ではない）。
+    try:
+        edge_exists = graph.direct_import_exists(importer=stale_importer, imported=stale_imported)
+    except Exception:
+        edge_exists = False
+    if edge_exists:
+        graph.remove_import(importer=stale_importer, imported=stale_imported)
+    try:
+        remaining = graph.direct_import_exists(importer=stale_importer, imported=stale_imported)
+    except Exception:
+        remaining = False
+    assert not remaining, (
+        f"注入する陳腐化免除の辺がグラフ上に残っています: {stale_importer} -> {stale_imported}"
     )
-    graph.remove_import(importer=stale_importer, imported=stale_imported)
+    mutated_text = _inject_strict_exemption(pyproject_text, ctx, stale_importer, stale_imported)
 
-    violations = checker.check_application_import_contracts(pyproject_text, application_dir, graph)
+    violations = checker.check_application_import_contracts(mutated_text, application_dir, graph)
 
     assert any(
         "stale" in violation and stale_importer in violation and stale_imported in violation
