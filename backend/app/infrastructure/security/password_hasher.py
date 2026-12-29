@@ -38,6 +38,10 @@ class ScryptPasswordHasher:
             f"{_SCHEME_PREFIX}${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${encoded_salt}${encoded_digest}"
         )
 
+    def hash_password(self, raw_password: str) -> str:
+        """平文パスワードをポリシー検証してハッシュ文字列へ変換する。"""
+        return self.hash(PlainPassword.parse(raw_password)).value
+
     def verify(self, password: PlainPassword | str, password_hash: PasswordHash) -> bool:
         """平文パスワードと保存済みハッシュを定数時間で照合する。"""
         raw_password = password.value if isinstance(password, PlainPassword) else password

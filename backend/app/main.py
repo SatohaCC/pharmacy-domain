@@ -126,6 +126,7 @@ from app.infrastructure.persistence.retention_export_repository import (
     SqlAlchemyRetentionExportQueryGateway,
     SqlAlchemyRetentionExportUnitOfWorkFactory,
 )
+from app.infrastructure.persistence.staff_account_adapters import AuthAccountInputValidator
 from app.infrastructure.persistence.staff_regulatory_notice_repository import (
     SqlAlchemyPharmacistNoticeQueryGateway,
     SqlAlchemyPharmacistNoticeReadAuditWriter,
@@ -470,7 +471,11 @@ def create_app(
             auth_read_gateway = SqlAlchemyAuthUserReadGateway(engine)
             password_hasher = ScryptPasswordHasher()
             application.state.staff_service = StaffService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator, password_hasher
+                lambda: SqlAlchemyStaffUnitOfWork(engine),
+                clock,
+                id_generator,
+                password_hasher,
+                AuthAccountInputValidator(),
             )
             application.state.staff_relations_service = StaffRelationsService(
                 lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator

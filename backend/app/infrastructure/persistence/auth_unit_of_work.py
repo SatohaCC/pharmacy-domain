@@ -49,6 +49,11 @@ from app.infrastructure.persistence.database import (
 from app.infrastructure.persistence.medication_history_repository import (
     SqlAlchemyMedicationHistoryRepository,
 )
+from app.infrastructure.persistence.staff_account_adapters import (
+    StaffAuthUserRepositoryAdapter,
+    StaffRoleAssignmentRepositoryAdapter,
+    StaffTenantAccessRepositoryAdapter,
+)
 from app.infrastructure.persistence.staff_appointment_repository import (
     SqlAlchemyStaffAppointmentsRepository,
 )
@@ -217,11 +222,25 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return SqlAlchemyStaffRepository(self._connection)
 
     @property
-    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
+    def users(self) -> StaffAuthUserRepositoryAdapter:
+        """同一トランザクション内の staff 向け利用者リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return StaffAuthUserRepositoryAdapter(self._connection)
+
+    @property
+    def role_assignments(self) -> StaffRoleAssignmentRepositoryAdapter:
+        """同一トランザクション内の staff 向けロール付与リポジトリを返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return StaffRoleAssignmentRepositoryAdapter(self._connection)
+
+    @property
+    def tenant_access(self) -> StaffTenantAccessRepositoryAdapter:
         """同一トランザクション内の法人アクセス管理リポジトリを返す。"""
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
-        return SqlAlchemyTenantAccessRepository(self._connection)
+        return StaffTenantAccessRepositoryAdapter(self._connection)
 
     @property
     def relations(self) -> SqlAlchemyStaffRelationsRepository:
@@ -340,8 +359,8 @@ class _TenantAccessRoleAssignmentAdapter(SqlAlchemyRoleAssignmentRepository):
 class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """法人アクセス管理の変更を同一トランザクションで確定する。"""
 
-    @property
-    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:  # type: ignore[override]
+    @property  # type: ignore[override]
+    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return _TenantAccessRoleAssignmentAdapter(self._connection)
@@ -351,12 +370,22 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
         # 基底 __enter__ の代入先として受け取る。参照時は接続から適合済み境界を返す。
         self.__dict__["_role_assignments"] = value
 
+    @property  # type: ignore[override]
+    def tenant_access(self) -> SqlAlchemyTenantAccessRepository:
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyTenantAccessRepository(self._connection)
+
+    @tenant_access.setter
+    def tenant_access(self, value: SqlAlchemyTenantAccessRepository) -> None:
+        self.__dict__["_tenant_access"] = value
+
     def __enter__(self) -> SqlAlchemyTenantAccessUnitOfWork:
         super().__enter__()
         return self
 
 
-class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
+class _MedicationHistoryTenantAccessAdapter(StaffTenantAccessRepositoryAdapter):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
 
     def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
