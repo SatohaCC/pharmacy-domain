@@ -242,3 +242,334 @@ ignore_imports = [
     "app.domain.*.identifiers -> app.domain.foundation.**",
 ]
 unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "Application foundation must not depend on other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.foundation",
+]
+forbidden_modules = [
+    "app.domain.*",
+    "app.application.*",
+]
+ignore_imports = [
+    "app.application.foundation -> app.domain.foundation",
+    "app.application.foundation -> app.domain.foundation.**",
+    "app.application.foundation.** -> app.domain.foundation",
+    "app.application.foundation.** -> app.domain.foundation.**",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "Application auth context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.auth",
+]
+forbidden_modules = [
+    "app.domain.corporate",
+    "app.domain.facility_compliance",
+    "app.domain.medication_history",
+    "app.domain.staff",
+    "app.domain.store",
+    "app.domain.tenant_access",
+    "app.application.corporate",
+    "app.application.facility_compliance",
+    "app.application.medication_history",
+    "app.application.staff",
+    "app.application.store",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.auth.** -> app.domain.*.identifiers",
+    "app.application.auth.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # tenant_access のDomain非ID（追跡: #857）
+    "app.application.auth.ports -> app.domain.tenant_access.entities", # #857
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application corporate context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.corporate",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.facility_compliance",
+    "app.domain.medication_history",
+    "app.domain.staff",
+    "app.domain.store",
+    "app.domain.tenant_access",
+    "app.application.auth",
+    "app.application.facility_compliance",
+    "app.application.medication_history",
+    "app.application.staff",
+    "app.application.store",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.corporate.** -> app.domain.*.identifiers",
+    "app.application.corporate.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # auth のApplication非契約（追跡: #858）
+    "app.application.corporate.reimbursement_master_service -> app.application.auth.ports", # #858
+    # auth のDomain非ID（追跡: #859）
+    "app.application.corporate.reimbursement_master_ports -> app.domain.auth.repositories", # #859
+    "app.application.corporate.reimbursement_master_service -> app.domain.auth.value_objects", # #859
+    # store のApplication非契約（追跡: #860）
+    "app.application.corporate.reimbursement_master_service -> app.application.store.mappers", # #860
+    # store のDomain非ID（追跡: #861）
+    "app.application.corporate.ports -> app.domain.store.repositories", # #861
+    "app.application.corporate.reimbursement_master_ports -> app.domain.store.repositories", # #861
+    "app.application.corporate.succession_service -> app.domain.store.exceptions", # #861
+    "app.application.corporate.succession_service -> app.domain.store.value_objects", # #861
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application facility_compliance context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.facility_compliance",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.corporate",
+    "app.domain.medication_history",
+    "app.domain.staff",
+    "app.domain.store",
+    "app.domain.tenant_access",
+    "app.application.auth",
+    "app.application.corporate",
+    "app.application.medication_history",
+    "app.application.staff",
+    "app.application.store",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.facility_compliance.** -> app.domain.*.identifiers",
+    "app.application.facility_compliance.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # auth のApplication非契約（追跡: #862）
+    "app.application.facility_compliance.periodic_service -> app.application.auth.ports", # #862
+    "app.application.facility_compliance.standard_service -> app.application.auth.ports", # #862
+    # auth のDomain非ID（追跡: #863）
+    "app.application.facility_compliance.periodic_service -> app.domain.auth.value_objects", # #863
+    "app.application.facility_compliance.ports -> app.domain.auth.repositories", # #863
+    "app.application.facility_compliance.standard_service -> app.domain.auth.value_objects", # #863
+    # corporate のApplication非契約（追跡: #864）
+    "app.application.facility_compliance.service -> app.application.corporate.ports", # #864
+    # tenant_access のApplication非契約（追跡: #865）
+    "app.application.facility_compliance.ports -> app.application.tenant_access.ports", # #865
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application medication_history context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.medication_history",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.corporate",
+    "app.domain.facility_compliance",
+    "app.domain.staff",
+    "app.domain.store",
+    "app.domain.tenant_access",
+    "app.application.auth",
+    "app.application.corporate",
+    "app.application.facility_compliance",
+    "app.application.staff",
+    "app.application.store",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.medication_history.** -> app.domain.*.identifiers",
+    "app.application.medication_history.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # staff のApplication非契約（追跡: #866）
+    "app.application.medication_history.ports -> app.application.staff.ports", # #866
+    # store のDomain非ID（追跡: #867）
+    "app.application.medication_history.service -> app.domain.store.value_objects", # #867
+    # tenant_access のApplication非契約（追跡: #868）
+    "app.application.medication_history.service -> app.application.tenant_access.service", # #868
+    # tenant_access のDomain非ID（追跡: #869）
+    "app.application.medication_history.service -> app.domain.tenant_access.entities", # #869
+    "app.application.medication_history.service -> app.domain.tenant_access.value_objects", # #869
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application staff context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.staff",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.corporate",
+    "app.domain.facility_compliance",
+    "app.domain.medication_history",
+    "app.domain.store",
+    "app.domain.tenant_access",
+    "app.application.auth",
+    "app.application.corporate",
+    "app.application.facility_compliance",
+    "app.application.medication_history",
+    "app.application.store",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.staff.** -> app.domain.*.identifiers",
+    "app.application.staff.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # auth のApplication非契約（追跡: #870）
+    "app.application.staff.ports -> app.application.auth.ports", # #870
+    "app.application.staff.regulatory_notice_service -> app.application.auth.ports", # #870
+    "app.application.staff.service -> app.application.auth.ports", # #870
+    # auth のDomain非ID（追跡: #871）
+    "app.application.staff.appointment_service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.family_pharmacist_service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.ports -> app.domain.auth.repositories", # #871
+    "app.application.staff.professional_development_service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.regulatory_notice_service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.schedule_service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.service -> app.domain.auth.entities", # #871
+    "app.application.staff.service -> app.domain.auth.exceptions", # #871
+    "app.application.staff.service -> app.domain.auth.primitives", # #871
+    "app.application.staff.service -> app.domain.auth.value_objects", # #871
+    "app.application.staff.statutory_post_service -> app.domain.auth.entities", # #871
+    # facility_compliance のApplication非契約（追跡: #872）
+    "app.application.staff.regulatory_notice_service -> app.application.facility_compliance.ports", # #872
+    # store のApplication非契約（追跡: #873）
+    "app.application.staff.schedule_service -> app.application.store.mappers", # #873
+    "app.application.staff.schedule_service -> app.application.store.operation_mappers", # #873
+    "app.application.staff.schedule_service -> app.application.store.operation_ports", # #873
+    # store のDomain非ID（追跡: #874）
+    "app.application.staff.appointment_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.attendance_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.family_pharmacist_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.leave_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.professional_development_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.schedule_service -> app.domain.store.history", # #874
+    "app.application.staff.schedule_service -> app.domain.store.value_objects", # #874
+    "app.application.staff.service -> app.domain.store.value_objects", # #874
+    "app.application.staff.statutory_post_service -> app.domain.store.value_objects", # #874
+    # tenant_access のApplication非契約（追跡: #875）
+    "app.application.staff.appointment_service -> app.application.tenant_access.service", # #875
+    "app.application.staff.ports -> app.application.tenant_access.ports", # #875
+    "app.application.staff.schedule_service -> app.application.tenant_access.ports", # #875
+    "app.application.staff.service -> app.application.tenant_access.service", # #875
+    "app.application.staff.statutory_post_service -> app.application.tenant_access.service", # #875
+    # tenant_access のDomain非ID（追跡: #876）
+    "app.application.staff.appointment_service -> app.domain.tenant_access.entities", # #876
+    "app.application.staff.appointment_service -> app.domain.tenant_access.value_objects", # #876
+    "app.application.staff.schedule_service -> app.domain.tenant_access.value_objects", # #876
+    "app.application.staff.service -> app.domain.tenant_access.entities", # #876
+    "app.application.staff.service -> app.domain.tenant_access.value_objects", # #876
+    "app.application.staff.statutory_post_service -> app.domain.tenant_access.value_objects", # #876
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application store context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.store",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.corporate",
+    "app.domain.facility_compliance",
+    "app.domain.medication_history",
+    "app.domain.staff",
+    "app.domain.tenant_access",
+    "app.application.auth",
+    "app.application.corporate",
+    "app.application.facility_compliance",
+    "app.application.medication_history",
+    "app.application.staff",
+    "app.application.tenant_access",
+]
+ignore_imports = [
+    "app.application.store.** -> app.domain.*.identifiers",
+    "app.application.store.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # auth のApplication非契約（追跡: #877）
+    "app.application.store.pharmacy_recognition_service -> app.application.auth.ports", # #877
+    "app.application.store.public_program_designation_service -> app.application.auth.ports", # #877
+    # auth のDomain非ID（追跡: #878）
+    "app.application.store.pharmacy_recognition_ports -> app.domain.auth.repositories", # #878
+    "app.application.store.pharmacy_recognition_service -> app.domain.auth.value_objects", # #878
+    "app.application.store.public_program_designation_ports -> app.domain.auth.repositories", # #878
+    "app.application.store.public_program_designation_service -> app.domain.auth.value_objects", # #878
+    # facility_compliance のApplication非契約（追跡: #879）
+    "app.application.store.pharmacy_recognition_service -> app.application.facility_compliance.ports", # #879
+    "app.application.store.public_program_designation_service -> app.application.facility_compliance.ports", # #879
+    # tenant_access のApplication非契約（追跡: #880）
+    "app.application.store.pharmacy_recognition_ports -> app.application.tenant_access.ports", # #880
+    "app.application.store.public_program_designation_ports -> app.application.tenant_access.ports", # #880
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application tenant_access context may only import identifiers and public contracts from other contexts"
+type = "forbidden"
+source_modules = [
+    "app.application.tenant_access",
+]
+forbidden_modules = [
+    "app.domain.auth",
+    "app.domain.corporate",
+    "app.domain.facility_compliance",
+    "app.domain.medication_history",
+    "app.domain.staff",
+    "app.domain.store",
+    "app.application.auth",
+    "app.application.corporate",
+    "app.application.facility_compliance",
+    "app.application.medication_history",
+    "app.application.staff",
+    "app.application.store",
+]
+ignore_imports = [
+    "app.application.tenant_access.** -> app.domain.*.identifiers",
+    "app.application.tenant_access.** -> app.application.*.contracts",
+    "app.domain.** -> app.domain.*.identifiers",
+    # auth のDomain非ID（追跡: #881）
+    "app.application.tenant_access.ports -> app.domain.auth.entities", # #881
+    "app.application.tenant_access.service -> app.domain.auth.entities", # #881
+    "app.application.tenant_access.service -> app.domain.auth.value_objects", # #881
+    # staff のApplication非契約（追跡: #882）
+    "app.application.tenant_access.service -> app.application.staff.ports", # #882
+    # staff のDomain非ID（追跡: #883）
+    "app.application.tenant_access.service -> app.domain.staff.entities", # #883
+    # store のDomain非ID（追跡: #884）
+    "app.application.tenant_access.service -> app.domain.store.value_objects", # #884
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Application public contracts must only depend on foundation errors and public contracts"
+type = "forbidden"
+source_modules = [
+    "app.application.*.contracts",
+    "app.application.*.contracts.**",
+]
+forbidden_modules = [
+    "app.domain.*",
+    "app.application.*",
+]
+ignore_imports = [
+    "app.application.*.contracts -> app.application.foundation.errors",
+    "app.application.*.contracts -> app.application.*.contracts",
+    "app.application.*.contracts -> app.application.*.contracts.**",
+    "app.application.*.contracts.** -> app.application.foundation.errors",
+    "app.application.*.contracts.** -> app.application.*.contracts",
+    "app.application.*.contracts.** -> app.application.*.contracts.**",
+]
+unmatched_ignore_imports_alerting = "none"

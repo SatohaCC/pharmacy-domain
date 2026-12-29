@@ -94,6 +94,58 @@ def fixed_business_ignores(context: str) -> frozenset[str]:
     )
 
 
+# identifiers / contracts の公開境界だけを指す構造許可は、追跡コメント不要の固定ルールとして扱う。
+_STRUCTURAL_IGNORES = frozenset(
+    {
+        "app.** -> app.domain.*.identifiers",
+        "app.** -> app.application.*.contracts",
+        "app.** -> app.application.*.contracts.**",
+    }
+)
+_STRUCTURAL_PATTERN = re.compile(
+    r"app\.(?:domain|application\.[a-z_]+)\.\*\* -> "
+    r"(?:app\.domain\.\*\.identifiers|app\.application\.\*\.contracts(?:\.\*\*)?)"
+)
+
+
+def _is_structural_allowance(expression: str) -> bool:
+    """identifiers / contracts 公開境界の構造許可表現か判定する。"""
+    if expression in _STRUCTURAL_IGNORES:
+        return True
+    return _STRUCTURAL_PATTERN.fullmatch(expression) is not None
+
+
+def _discover_contexts(layer_dir: Path) -> set[str]:
+    """指定レイヤー直下のサブパッケージ（コンテキスト）を列挙する。"""
+    contexts: set[str] = set()
+    if not layer_dir.is_dir():
+        return contexts
+    for entry in layer_dir.iterdir():
+        if not entry.is_dir() or entry.name == "__pycache__" or entry.name.startswith("_"):
+            continue
+        if any(entry.rglob("*.py")):
+            contexts.add(entry.name)
+    return contexts
+
+
+def _forbidden_modules_valid(
+    context: str,
+    values: list[str] | None,
+    application_contexts: set[str],
+    domain_contexts: set[str],
+) -> bool:
+    """禁止モジュールがワイルドカード形式か、完全な明示列挙形式か判定する。"""
+    if values is None:
+        return False
+    if values == EXPECTED_FORBIDDEN_MODULES:
+        return True
+    expected = {
+        *(f"app.domain.{name}" for name in domain_contexts - {"foundation", context}),
+        *(f"app.application.{name}" for name in application_contexts - {"foundation", context}),
+    }
+    return len(values) == len(expected) and set(values) == expected
+
+
 def _parse_contracts(pyproject_text: str) -> list[dict[str, object]]:
     """pyproject.toml テキストから import-linter 契約一覧を取り出す。"""
     try:
@@ -246,7 +298,9 @@ def _check_tracking_comments(
             continue
         fixed = fixed_business_ignores(context)
         raw_ignores = _string_list(contract.get("ignore_imports")) or []
-        strict_exprs = {expr for expr in raw_ignores if expr not in fixed}
+        strict_exprs = {
+            expr for expr in raw_ignores if expr not in fixed and not _is_structural_allowance(expr)
+        }
         in_ignores = False
         for line in block.splitlines():
             stripped = line.strip()
@@ -302,6 +356,7 @@ def check_application_import_contracts(
         if any(entry.rglob("*.py")):
             subpackages.add(entry.name)
     business_contexts = subpackages - {"foundation"}
+    domain_contexts = _discover_contexts(application_dir.parent / "domain")
 
     # 新規 9 契約に allow_indirect_imports の有効化がないかと契約名の重複を検査する。
     new_contracts: list[dict[str, object]] = []
@@ -388,15 +443,17 @@ def check_application_import_contracts(
             )
         if contract.get("type") != "forbidden":
             violations.append(f"契約 type が forbidden ではありません: {source}")
-        if _string_list(contract.get("forbidden_modules")) != EXPECTED_FORBIDDEN_MODULES:
+        forbidden_values = _string_list(contract.get("forbidden_modules"))
+        if not _forbidden_modules_valid(context, forbidden_values, subpackages, domain_contexts):
             violations.append(
-                f"forbidden_modules が不正です: {source}: 期待={EXPECTED_FORBIDDEN_MODULES}"
+                f"forbidden_modules が不正です: {source}: "
+                f"許可形式は {EXPECTED_FORBIDDEN_MODULES} か完全な明示列挙です"
             )
         ignores = _ignore_imports(contract, source, violations)
         fixed = fixed_business_ignores(context)
         prefix = f"app.application.{context}"
         for expr in ignores:
-            if expr in fixed:
+            if expr in fixed or _is_structural_allowance(expr):
                 continue
             if "*" in expr:
                 violations.append(f"個別免除にワイルドカードは使用できません: {source}: {expr}")

@@ -305,9 +305,9 @@ def _extract_contract_raw_blocks(pyproject_text: str) -> list[str]:
         end = matches[index + 1].start() if index + 1 < len(matches) else len(pyproject_text)
         # 次の別トップレベルセクション（[tool.xxx] 等）が始まる場合はそこで打ち切る。
         chunk = pyproject_text[start:end]
-        next_section = re.search(r"(?m)^\[(?!\[tool\.importlinter\.contracts\]\])", chunk[1:])
+        next_section = re.search(r"(?m)^\[(?!\[tool\.importlinter\.contracts\]\])", chunk[2:])
         if next_section is not None:
-            chunk = chunk[: next_section.start() + 1]
+            chunk = chunk[: next_section.start() + 2]
         blocks.append(chunk)
     return blocks
 
