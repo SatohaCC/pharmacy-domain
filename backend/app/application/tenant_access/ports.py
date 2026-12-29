@@ -153,7 +153,7 @@ class TenantStaffMember(Protocol):
 class _EffectivePeriod(Protocol):
     """基準日を含むか判定できる有効期間の最小契約。"""
 
-    def contains(self, day: date) -> bool: ...
+    def contains(self, as_of: date) -> bool: ...
 
 
 class TenantStaffRelation(Protocol):
