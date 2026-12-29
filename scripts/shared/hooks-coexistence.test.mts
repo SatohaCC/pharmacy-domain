@@ -107,6 +107,9 @@ test("既存フックとプロジェクトが双方とも push を拒否でき�
   );
   git("init", "--bare", "--quiet", remote);
   git("remote", "add", "origin", remote);
+  writeFileSync(path.join(root, ".gitattributes"), ".githooks/* text eol=lf\n");
+  git("add", ".githooks", "scripts", ".gitattributes");
+  git("commit", "-m", "test: 検査用リポジトリを準備する");
   assert.equal(run("--coexist").status, 0);
   assert.equal(run("--coexist").status, 0);
   git("add", ".");
