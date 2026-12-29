@@ -168,11 +168,11 @@ sources:
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
-| 他法人兼務申告状態 | `DeclarationState` | VO | `staff/appointments.py` | 他法人での兼務に関する申告・確認の状態。 | — |
-| 管理薬剤師就任 | `StaffAppointment` | Entity | `staff/appointments.py` | 管理薬剤師の就任期間・店舗在籍期間・週勤務時間を店舗単位で記録し、専任の判定に使う。 | 1店舗1名。別店舗での期間重複を制限し、他法人兼務は申告・確認を記録する |
-| 勤務区分 | `WorkKind` | VO | `staff/attendance.py` | 予定と実績を区別する。 | — |
-| 勤務・休憩時間帯 | `WorkSpan` | VO | `staff/attendance.py` | 勤務または休憩を半開時間区間で表す。 | — |
-| 勤務記録 | `WorkRecord` | Entity | `staff/attendance.py` | 一つの勤務予定・実績の改訂。 | — |
+| 他法人兼務申告状態 | `DeclarationState` | VO | `staff/value_objects.py` | 他法人での兼務に関する申告・確認の状態。 | — |
+| 管理薬剤師就任 | `StaffAppointment` | Entity | `staff/entities.py` | 管理薬剤師の就任期間・店舗在籍期間・週勤務時間を店舗単位で記録し、専任の判定に使う。 | 1店舗1名。別店舗での期間重複を制限し、他法人兼務は申告・確認を記録する |
+| 勤務区分 | `WorkKind` | VO | `staff/value_objects.py` | 予定と実績を区別する。 | — |
+| 勤務・休憩時間帯 | `WorkSpan` | VO | `staff/value_objects.py` | 勤務または休憩を半開時間区間で表す。 | — |
+| 勤務記録 | `WorkRecord` | Entity | `staff/entities.py` | 一つの勤務予定・実績の改訂。 | — |
 | スタッフ | `Staff` | Entity | `staff/entities.py` | ログイン主体と区別してスタッフの人物情報を保持する。 | 認証ユーザー・店舗権限と区別 |
 | スタッフID | `StaffId` | Identifier | `staff/identifiers.py` | 法人テナント内のスタッフを識別する。 | — |
 | 休業記録ID | `StaffLeaveId` | Identifier | `staff/identifiers.py` | スタッフの休業記録を識別する。 | — |
@@ -197,12 +197,12 @@ sources:
 | 届出提出先種別 | `PharmacistNoticeRecipientKind` | VO | `staff/regulatory_notices.py` | 地方厚生局・保健所・生活保護・自立支援等の提出先種別。 | 提出先名とは区別する |
 | 薬剤師異動届出状態 | `PharmacistNoticeStatus` | VO | `staff/regulatory_notices.py` | 準備中・提出済み・受理済み・差戻しの届出状態。 | 宛先ごとに独立して遷移する |
 | 薬剤師異動届出 | `PharmacistRegulatoryNotice` | Entity | `staff/regulatory_notices.py` | 一つの薬剤師異動に対し提出先ごとに提出・受理・差戻しと提出控えを記録する届出。 | 提出控えがない届出は受理済みにしない |
-| 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/relations.py` | 所属区分・配属区分に使う業務ラベル。 | — |
-| 所属契約・配属 | `StaffRelation` | Entity | `staff/relations.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
-| 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/statutory_posts.py` | 法定・責任者ポストの就任対象範囲。 | — |
-| 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/statutory_posts.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
-| その他法定・責任者ポスト就任 | `StatutoryPostAssignment` | Entity | `staff/statutory_posts.py` | 情報セキュリティ責任者等の就任を法人または店舗単位で記録する。 | 管理薬剤師の就任記録と分ける。操作権限とは別 |
-| 常勤換算の規則 | `FteRule` | VO | `staff/work_fte.py` | 対象期間全体の分母と丸め規則。 | — |
+| 所属・配属区分 | `StaffRelationLabel` | Primitive | `staff/primitives.py` | 所属区分・配属区分に使う業務ラベル。 | — |
+| 所属契約・配属 | `StaffRelation` | Entity | `staff/entities.py` | 一つの所属契約または配属の有効期間と内容。 | 配属により店舗のアクセス権限が付くわけではない |
+| 責任者ポストの対象範囲 | `StatutoryPostScope` | VO | `staff/value_objects.py` | 法定・責任者ポストの就任対象範囲。 | — |
+| 責任者ポストの種別 | `StatutoryPostType` | VO | `staff/value_objects.py` | 法定・責任者ポスト種別（将来の店舗/法人ポスト追加に対応）。 | — |
+| その他法定・責任者ポスト就任 | `StatutoryPostAssignment` | Entity | `staff/entities.py` | 情報セキュリティ責任者等の就任を法人または店舗単位で記録する。 | 管理薬剤師の就任記録と分ける。操作権限とは別 |
+| 常勤換算の規則 | `FteRule` | VO | `staff/value_objects.py` | 対象期間全体の分母と丸め規則。 | — |
 | かかりつけ薬剤師要件評価 | `FamilyPharmacistAssessment` | Entity | `staff/family_pharmacist_assessment.py` | 本人・店舗の不足と未確認根拠を分離して保持する要件評価。 | 不足・未確認がある評価は確定できない |
 | 要件評価の確認済み入力 | `FamilyPharmacistRequirementInput` | VO | `staff/family_pharmacist_assessment.py` | 休業合算・確認済み実績を反映した評価入力。未確認根拠は含めない。 | 確認済みのみ充足判定に使う |
 | 要件評価ID | `FamilyPharmacistAssessmentId` | Identifier | `staff/identifiers.py` | かかりつけ薬剤師要件評価を一意に識別する ID。 | — |
@@ -253,10 +253,10 @@ sources:
 | テナント | `-` | Concept | `domain/auth/identifiers.py::TenantId` | 法人単位のデータ分離・認可境界 | 型としては TenantId で識別する |
 | 屋号 | `-` | Concept | `application/store/brand_commands.py::StoreBrandCommandService.register_brand` | 法人が登録・管理し、複数の店舗で使える名称 | 屋号マスターは登録できる。公開ドメインクラス `Brand` は未定義 |
 | 薬局名 | `-` | Concept | `application/store/contracts.py::format_pharmacy_name` | 基準日に適用される屋号と店舗名から求める表示名 | 屋号割当の履歴と店舗名を参照する |
-| 法人所属（所属契約） | `-` | Concept | `domain/staff/relations.py::StaffRelation` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
-| 店舗配属 | `-` | Concept | `domain/staff/relations.py::StaffRelation.store_id` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
+| 法人所属（所属契約） | `-` | Concept | `domain/staff/entities.py::StaffRelation` | 法人とスタッフの契約関係 | 店舗配属や店舗アクセス権とは別 |
+| 店舗配属 | `-` | Concept | `domain/staff/entities.py::StaffRelation.store_id` | 通常配属・応援・実習等の店舗別の人員配置 | 配属だけでアクセス権は付与しない |
 | 利用可能店舗 | `-` | Concept | `application/tenant_access/service.py::TenantAccessService.list_accessible_stores` | アカウントに利用権限があり、営業状態や閲覧オプション等の利用条件を満たす店舗 | 参照と編集の可否は操作権限で判定する |
-| 店舗在籍期間 | `-` | Concept | `domain/staff/appointments.py::StaffAppointment.tenure` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
+| 店舗在籍期間 | `-` | Concept | `domain/staff/entities.py::StaffAppointment.tenure` | 施設基準等の判定に用いる当該店舗での実質在籍期間 | 店舗配属や勤務予定とは別。休業前後の合算は制度別に扱う |
 | 法定・責任者ポスト就任 | `-` | Concept | `呼称` | 管理薬剤師就任とその他の責任者ポスト就任の総称 | システム上の認可区分とは別 |
 | 適用期間 | `-` | Concept | `-` | 日単位の業務上の効力を表す半開区間 `[valid_from, valid_to)` | 切替日から新しい記録が適用される |
 | アカウント利用終了日 | `-` | Concept | `domain/auth/entities.py::User.valid_until` | アカウントを利用できる最終日。 | 指定した暦日の終わりまで利用可能。 |

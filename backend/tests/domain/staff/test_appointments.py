@@ -6,8 +6,9 @@ from decimal import Decimal
 
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.appointments import DeclarationState, StaffAppointment
+from app.domain.staff.entities import StaffAppointment
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.value_objects import DeclarationState
 from app.domain.store.identifiers import StoreId
 
 

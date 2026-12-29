@@ -36,7 +36,6 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.attendance import WorkSpan
 from app.domain.staff.entities import Staff
 from app.domain.staff.family_pharmacist_assessment import (
     FamilyPharmacistAssessment,
@@ -48,7 +47,8 @@ from app.domain.staff.professional_development import (
     DevelopmentCategory,
     VerificationStatus,
 )
-from app.domain.staff.work_fte import net_work_microseconds
+from app.domain.staff.services import net_work_microseconds
+from app.domain.staff.value_objects import WorkSpan
 from app.domain.store.identifiers import StoreId
 from app.domain.store.value_objects import JAPAN_TIME
 

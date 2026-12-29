@@ -8,8 +8,9 @@ from sqlalchemy import ColumnElement, Connection, RowMapping, func, insert, sele
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
-from app.domain.staff.appointments import DeclarationState, StaffAppointment
+from app.domain.staff.entities import StaffAppointment
 from app.domain.staff.identifiers import StaffId
+from app.domain.staff.value_objects import DeclarationState
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import staff_appointment_revisions_table as revisions

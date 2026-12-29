@@ -19,8 +19,8 @@ from app.application.staff.service import _require_admin_or_viewer
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.staff.attendance import WorkSpan
-from app.domain.staff.work_fte import FteRule, net_work_microseconds
+from app.domain.staff.services import net_work_microseconds
+from app.domain.staff.value_objects import FteRule, WorkSpan
 from app.domain.store.identifiers import StoreId
 
 
