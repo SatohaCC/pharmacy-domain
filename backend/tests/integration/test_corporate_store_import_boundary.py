@@ -733,12 +733,11 @@ def test_reimbursement_master_rollout_resolves_multi_corp_stores_and_rolls_back_
         )
         assert denied.status_code == 403, denied.text
 
+
 # Issue #860 で是正対象のモジュール対（corporate → store Application 非契約）。
-_ISSUE_860_TARGET_PAIRS: tuple[tuple[str, str], ...] = (
-    (
-        "app.application.corporate.reimbursement_master_service",
-        "app.application.store.mappers",
-    ),
+_ISSUE_860_TARGET_PAIR: tuple[str, str] = (
+    "app.application.corporate.reimbursement_master_service",
+    "app.application.store.mappers",
 )
 
 
@@ -746,13 +745,9 @@ def test_corporate_application_has_no_direct_store_mappers_import(
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """AC-01 / INV-C1: corporate から store 非契約モジュールへの直接 import が 0 件。"""
-    remaining_target_pairs = [
-        (importer, imported)
-        for importer, imported in _ISSUE_860_TARGET_PAIRS
-        if app_import_graph.direct_import_exists(importer=importer, imported=imported)
-    ]
-    assert remaining_target_pairs == [], (
-        f"Issue #860 対象の直接 import が残存しています: {remaining_target_pairs}"
+    importer, imported = _ISSUE_860_TARGET_PAIR
+    assert not app_import_graph.direct_import_exists(importer=importer, imported=imported), (
+        f"Issue #860 対象の直接 import が残存しています: {importer} -> {imported}"
     )
 
     cross_store_non_contract_imports: list[tuple[str, str]] = []
@@ -761,14 +756,16 @@ def test_corporate_application_has_no_direct_store_mappers_import(
         for module in app_import_graph.modules
         if module.startswith("app.application.corporate")
     )
-    for importer in corporate_modules:
-        for imported in sorted(app_import_graph.find_modules_directly_imported_by(importer)):
-            if imported == "app.application.store" or (
-                imported.startswith("app.application.store.")
-                and imported != "app.application.store.contracts"
-                and not imported.startswith("app.application.store.contracts.")
+    for corporate_module in corporate_modules:
+        for direct_import in sorted(
+            app_import_graph.find_modules_directly_imported_by(corporate_module)
+        ):
+            if direct_import == "app.application.store" or (
+                direct_import.startswith("app.application.store.")
+                and direct_import != "app.application.store.contracts"
+                and not direct_import.startswith("app.application.store.contracts.")
             ):
-                cross_store_non_contract_imports.append((importer, imported))
+                cross_store_non_contract_imports.append((corporate_module, direct_import))
 
     assert cross_store_non_contract_imports == [], (
         "app.application.corporate 配下に app.application.store 非契約への直接 import が"
@@ -785,12 +782,9 @@ def test_pyproject_removes_issue_860_exemption() -> None:
     ignore_strings = [str(item) for item in raw_ignores]
     strict_exemptions = {expr for expr in ignore_strings if not _is_structural_allowance(expr)}
 
-    target_expressions = {
-        f"{importer} -> {imported}" for importer, imported in _ISSUE_860_TARGET_PAIRS
-    }
-    remaining_targets = sorted(strict_exemptions & target_expressions)
-    assert remaining_targets == [], (
-        f"pyproject.toml に Issue #860 の免除行が残存しています: {remaining_targets}"
+    importer, imported = _ISSUE_860_TARGET_PAIR
+    assert f"{importer} -> {imported}" not in strict_exemptions, (
+        f"pyproject.toml に Issue #860 の免除行が残存しています: {importer} -> {imported}"
     )
 
     raw_block = _extract_corporate_contract_raw_block(pyproject_text)
