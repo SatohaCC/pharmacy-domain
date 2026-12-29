@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, timedelta
 from typing import Protocol, Self
 
@@ -11,12 +12,8 @@ from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.foundation.ports import Clock
 from app.application.staff.ports import StaffRelationsUnitOfWork
 from app.application.store.contracts import (
-    HolidayRotationData,
-    OpeningDayExceptionData,
-    OpeningIntervalData,
     StoreOperationRevisionInfo,
     StoreScheduleData,
-    WeeklyOpeningHoursData,
 )
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
@@ -26,25 +23,24 @@ from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import (
-    JAPAN_TIME,
-    HolidayRotation,
-    OpeningDayException,
-    OpeningInterval,
-    StoreOperationData,
-    StoreOperationRevision,
-    StoreSchedule,
-    WeeklyOpeningHours,
-)
+from app.domain.store.value_objects import JAPAN_TIME
 from app.domain.tenant_access.value_objects import (
     StoreAccessMode,
     TenantOperation,
     evaluate_store_access_mode,
 )
 
-type AuditedStaffScheduleOperation = tuple[
-    StoreOperationRevision[StoreOperationData], AuditMetadata
-]
+
+@dataclass(frozen=True, slots=True)
+class StaffScheduleRevision:
+    """店舗営業時間の改訂。store の公開契約型のみで構成する。"""
+
+    valid_from: date
+    recorded_at: AwareDatetime
+    data: StoreScheduleData
+
+
+type AuditedStaffScheduleOperation = tuple[StaffScheduleRevision, AuditMetadata]
 
 
 class StaffScheduleRepository(Protocol):
@@ -132,52 +128,6 @@ def _schedule_audit_metadata(evidence: str | None, recorded_by: str | None) -> A
     return AuditMetadata(
         evidence=normalize_evidence(evidence, max_length=500, allow_multiline=False),
         recorded_by=recorded_by,
-    )
-
-
-def _to_domain_intervals(
-    items: tuple[OpeningIntervalData, ...],
-) -> tuple[OpeningInterval, ...]:
-    return tuple(OpeningInterval(item.start, item.end) for item in items)
-
-
-def _to_domain_schedule(data: StoreScheduleData) -> StoreOperationData:
-    """営業時間の公開契約を検証済みドメインモデルへ変換する。"""
-    return StoreSchedule(
-        weekly=tuple(
-            WeeklyOpeningHours(item.weekday, _to_domain_intervals(item.intervals))
-            for item in data.weekly
-        ),
-        exceptions=tuple(
-            OpeningDayException(item.on, item.kind, _to_domain_intervals(item.intervals))
-            for item in data.exceptions
-        ),
-        rotations=tuple(
-            HolidayRotation(item.on, _to_domain_intervals(item.intervals))
-            for item in data.rotations
-        ),
-    )
-
-
-def _to_interval_data(items: tuple[OpeningInterval, ...]) -> tuple[OpeningIntervalData, ...]:
-    return tuple(OpeningIntervalData(item.start, item.end) for item in items)
-
-
-def _to_schedule_data(schedule: StoreSchedule) -> StoreScheduleData:
-    """構造化営業日時を公開契約へ変換する。"""
-    return StoreScheduleData(
-        weekly=tuple(
-            WeeklyOpeningHoursData(item.weekday, _to_interval_data(item.intervals))
-            for item in schedule.weekly
-        ),
-        exceptions=tuple(
-            OpeningDayExceptionData(item.on, item.kind, _to_interval_data(item.intervals))
-            for item in schedule.exceptions
-        ),
-        rotations=tuple(
-            HolidayRotationData(item.on, _to_interval_data(item.intervals))
-            for item in schedule.rotations
-        ),
     )
 
 
@@ -282,8 +232,7 @@ class StaffScheduleService:
             _,
         ):
             for operation in uow.schedule.get_effective(store, effective):
-                if isinstance(operation[0].data, StoreSchedule):
-                    return _to_schedule_data(operation[0].data)
+                return operation[0].data
             return None
 
     def save(
@@ -304,8 +253,10 @@ class StaffScheduleService:
             owner_recorded,
         ):
             previous = uow.schedule.latest_recorded_at(store) or owner_recorded
-            revision = StoreOperationRevision(
-                effective, _next_recorded_at(now, previous), _to_domain_schedule(data)
+            revision = StaffScheduleRevision(
+                valid_from=effective,
+                recorded_at=_next_recorded_at(now, previous),
+                data=data,
             )
             operation = revision, _schedule_audit_metadata(evidence, actor_id)
             uow.schedule.add(store, operation)
