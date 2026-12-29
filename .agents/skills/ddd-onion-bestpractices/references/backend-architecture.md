@@ -74,7 +74,7 @@
 | `corporate` | `corporate/succession.py` | 一時免除（子 Issue 送り） | #844 で標準 8 ファイルへ移設（#834 一時免除） |
 | `facility_compliance` | `facility_compliance/periodic.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
 | `facility_compliance` | `facility_compliance/standards.py` | 一時免除（子 Issue 送り） | #843 で標準 8 ファイルへ移設（#834 一時免除） |
-| `medication_history` | `medication_history/model.py` | 一時免除（子 Issue 送り） | 公開 ID 移設は #836、再配置方針は #837 |
+| `medication_history` | `medication_history/model.py` | 一時免除（子 Issue 送り） | 公開 ID は `identifiers.py` へ移設済み（#836）、再配置方針は #837 |
 | `medication_history` | `medication_history/revisions.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
 | `medication_history` | `medication_history/text_search.py` | 一時免除（子 Issue 送り） | #837 の方針決定後に再配置判断 |
 | `staff` | `staff/appointment_assessment.py` | 一時免除（子 Issue 送り） | #845 で責務仕分け後に段階移設（#834 一時免除） |

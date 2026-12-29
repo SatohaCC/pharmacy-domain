@@ -19,14 +19,14 @@ from app.domain.foundation.exceptions import (
 )
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.identifiers import (
+    CareEventId,
     CareEventLinkId,
+    CarePatientId,
     FollowUpRecordId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.model import (
     CareEvent,
-    CareEventId,
-    CarePatientId,
     CheckItem,
     MedicationDraft,
     NsipsChangePolicy,

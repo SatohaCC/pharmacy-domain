@@ -45,7 +45,7 @@ export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {
 
 /**
  * `identifiers.py` 以外に定義されている既存 EntityId サブクラスの一時免除リスト。
- * 新規追加は許可せず、#836 / #844 で `identifiers.py` へ移設してゼロにする。
+ * 新規追加は許可せず、#844 で `identifiers.py` へ移設してゼロにする。
  */
 export const TEMPORARY_ID_EXEMPTIONS: Readonly<Record<string, string>> = {
   "backend/app/domain/corporate/reimbursement_master.py:ReimbursementMasterRolloutId":
@@ -54,10 +54,6 @@ export const TEMPORARY_ID_EXEMPTIONS: Readonly<Record<string, string>> = {
     "#844 で corporate/identifiers.py へ移設予定",
   "backend/app/domain/corporate/retention_export.py:RetentionExportId":
     "#844 で corporate/identifiers.py へ移設予定",
-  "backend/app/domain/medication_history/model.py:CarePatientId":
-    "#836 で medication_history/identifiers.py へ移設予定",
-  "backend/app/domain/medication_history/model.py:CareEventId":
-    "#836 で medication_history/identifiers.py へ移設予定",
 };
 
 const ENTITY_ID_CLASS_PATTERN = /^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*EntityId\b/gm;

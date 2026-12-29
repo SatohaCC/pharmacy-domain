@@ -11,13 +11,13 @@ from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.identifiers import (
+    CareEventId,
     CareEventLinkId,
+    CarePatientId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.model import (
     CareEvent,
-    CareEventId,
-    CarePatientId,
     CareSettings,
     CheckItem,
     ClinicalProfile,

@@ -17,8 +17,8 @@ sources:
 
 | 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |
 | --- | --- | --- | --- | --- | --- |
-| 薬歴患者ID | `CarePatientId` | Identifier | `medication_history/model.py` | 薬歴の対象患者を法人内で参照するための ID。 | 患者ID（`PatientId`、[患者・受給資格の用語集](../03-patient-coverage/glossary.md)）と同一の内部患者IDとする（決定1）。レセコン共通患者番号とは別番号 |
-| 薬歴イベントID | `CareEventId` | Identifier | `medication_history/model.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
+| 薬歴患者ID | `CarePatientId` | Identifier | `medication_history/identifiers.py` | 薬歴の対象患者を法人内で参照するための ID。 | 患者ID（`PatientId`、[患者・受給資格の用語集](../03-patient-coverage/glossary.md)）と同一の内部患者IDとする（決定1）。レセコン共通患者番号とは別番号 |
+| 薬歴イベントID | `CareEventId` | Identifier | `medication_history/identifiers.py` | 薬歴記載が属するイベントを一意に識別する ID。 | — |
 | NSIPS変更方針 | `NsipsChangePolicy` | VO | `medication_history/model.py` | 完了後の NSIPS 変更時に未完了へ戻すか完了を維持するかの方針。 | — |
 | 薬歴表示順 | `HistoryOrder` | VO | `medication_history/model.py` | 本人の薬歴一覧表示順（新しい順・古い順）。 | — |
 | 患者一覧の並べ替え | `PatientListSortOrder` | VO | `medication_history/model.py` | 患者一覧の表示順（最新受付順・氏名あいうえお順・患者ID昇順）。 | 患者IDは表示順の決定にのみ使う。 |

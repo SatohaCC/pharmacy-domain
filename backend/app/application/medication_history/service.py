@@ -97,15 +97,15 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.identifiers import (
+    CareEventId,
     CareEventLinkId,
+    CarePatientId,
     FollowUpRecordId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.model import (
     COMMON_EVENT_TYPES,
     CareEvent,
-    CareEventId,
-    CarePatientId,
     CareSettings,
     CareStatusFilter,
     CheckItem,

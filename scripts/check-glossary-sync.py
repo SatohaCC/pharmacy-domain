@@ -111,8 +111,6 @@ CLASSIFICATIONS = {
     ("facility_compliance/periodic.py", "MedicalSafetyInspection"): "Entity",
     ("facility_compliance/periodic.py", "MedicalSafetyInspectionItem"): "VO",
     ("facility_compliance/periodic.py", "MedicalSafetyInspectionItemResult"): "VO",
-    ("medication_history/model.py", "CarePatientId"): "Identifier",
-    ("medication_history/model.py", "CareEventId"): "Identifier",
     ("medication_history/model.py", "NsipsChangePolicy"): "VO",
     ("medication_history/model.py", "HistoryOrder"): "VO",
     ("medication_history/model.py", "PatientListSortOrder"): "VO",
