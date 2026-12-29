@@ -392,7 +392,7 @@ def test_application_cross_context_contracts_reconcile_with_discovered_contexts(
         "app.domain.corporate.repositories",
         "app.domain.corporate.services",
         "app.domain.corporate.exceptions",
-        "app.domain.corporate.history",
+        "app.domain.corporate.primitives",
         "app.domain.corporate",
     ],
 )
