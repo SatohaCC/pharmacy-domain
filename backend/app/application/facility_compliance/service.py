@@ -26,7 +26,10 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
-from app.domain.facility_compliance.value_objects import CorporateRelationEvidence
+from app.domain.facility_compliance.value_objects import (
+    CorporateRelationEvidence,
+    GroupRelationKind,
+)
 from app.domain.foundation import AwareDatetime, DomainError
 
 
@@ -120,7 +123,7 @@ class GroupAssessmentService:
                         relation_id=item.aggregate.id,
                         source_corporation_id=item.aggregate.source_corporation_id,
                         target_corporation_id=item.aggregate.target_corporation_id,
-                        relation_type=item.aggregate.relation_type,
+                        relation_type=GroupRelationKind(item.aggregate.relation_type.value),
                         valid_from=item.aggregate.period.valid_from,
                         valid_to=item.aggregate.period.valid_to,
                         recorded_at=item.aggregate.recorded_at,

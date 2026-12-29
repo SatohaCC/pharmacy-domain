@@ -199,3 +199,46 @@ forbidden_modules = [
     "app.main",
     "fastapi",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Domain foundation must not depend on other domain contexts"
+type = "forbidden"
+source_modules = [
+    "app.domain.foundation",
+]
+forbidden_modules = [
+    "app.domain.*",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain contexts may only import identifiers from other domain contexts"
+type = "forbidden"
+source_modules = [
+    "app.domain.*",
+]
+forbidden_modules = [
+    "app.domain.*",
+]
+ignore_imports = [
+    "app.domain.** -> app.domain.foundation",
+    "app.domain.** -> app.domain.foundation.**",
+    "app.domain.** -> app.domain.*.identifiers",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "Domain identifiers must only depend on domain foundation"
+type = "forbidden"
+source_modules = [
+    "app.domain.*.identifiers",
+]
+forbidden_modules = [
+    "app.domain",
+    "app.domain.**",
+]
+as_packages = false
+ignore_imports = [
+    "app.domain.*.identifiers -> app.domain.foundation",
+    "app.domain.*.identifiers -> app.domain.foundation.**",
+]
+unmatched_ignore_imports_alerting = "none"

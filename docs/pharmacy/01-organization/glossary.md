@@ -276,6 +276,7 @@ sources:
 | 同一グループ判定 | `GroupAssessment` | Entity | `facility_compliance/entities.py` | 版・基準日・対象法人・根拠・結果を固定し確定後は不変とする同一グループ判定。 | 法人間関係そのものとは区別 |
 | 判定根拠スナップショット | `CorporateRelationEvidence` | VO | `facility_compliance/value_objects.py` | 判定時に参照した法人間関係の適用期間と記録時点の固定スナップショット。 | — |
 | 判定状態 | `GroupAssessmentStatus` | VO | `facility_compliance/value_objects.py` | 同一グループ判定の確定状態（下書き・確定済み）。 | — |
+| 同一グループ判定の関係種別 | `GroupRelationKind` | VO | `facility_compliance/value_objects.py` | 同一グループ判定で固定する法人間関係の種別。法人間関係の種別と値集合を共有する。 | — |
 | 報酬制度版 | `ReimbursementRegimeVersion` | Primitive | `facility_compliance/primitives.py` | 報酬算定に用いる制度の版を表す Domain Primitive。 | — |
 | 同一グループ判定ID | `GroupAssessmentId` | Identifier | `facility_compliance/identifiers.py` | 同一グループ判定を一意に識別する ID。 | — |
 | 判定記録 | `GroupAssessmentRecord` | VO | `facility_compliance/history.py` | 追記順に保持する判定レコードの読取表現。 | history.py 内の分類例外 |
@@ -307,3 +308,4 @@ sources:
 ## 共有する列挙値
 
 - `domain/store/value_objects.py::StoreBusinessStatus` = `domain/tenant_access/value_objects.py::StoreBusinessState`
+- `domain/corporate/value_objects.py::CorporateRelationType` = `domain/facility_compliance/value_objects.py::GroupRelationKind`

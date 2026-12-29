@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from app.application.facility_compliance.contracts import FourPointSetView
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
-from app.domain.corporate.value_objects import CorporateRelationType
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.history import DispensingPointInTime
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
@@ -17,6 +16,7 @@ from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.value_objects import (
     CorporateRelationEvidence,
     GroupAssessmentStatus,
+    GroupRelationKind,
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
@@ -255,7 +255,7 @@ class SqlAlchemyGroupAssessmentRepository:
                 relation_id=CorporateRelationId(str(row["relation_id"])),
                 source_corporation_id=CorporationId(str(row["source_corporation_id"])),
                 target_corporation_id=CorporationId(str(row["target_corporation_id"])),
-                relation_type=CorporateRelationType(str(row["relation_type"])),
+                relation_type=GroupRelationKind(str(row["relation_type"])),
                 valid_from=row["valid_from"],
                 valid_to=row["valid_to"],
                 recorded_at=parse_iso_utc(str(row["recorded_at"])),

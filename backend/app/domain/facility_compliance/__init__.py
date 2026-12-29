@@ -50,6 +50,7 @@ from app.domain.facility_compliance.standards import (
 from app.domain.facility_compliance.value_objects import (
     CorporateRelationEvidence,
     GroupAssessmentStatus,
+    GroupRelationKind,
 )
 
 __all__ = [
@@ -76,6 +77,7 @@ __all__ = [
     "GroupAssessmentRecord",
     "GroupAssessmentRepository",
     "GroupAssessmentStatus",
+    "GroupRelationKind",
     "InvalidFacilityStandardError",
     "InvalidGroupAssessmentError",
     "InvalidPeriodicReportError",
