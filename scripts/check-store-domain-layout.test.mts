@@ -54,3 +54,39 @@ test("理由が空の一時免除は違反として検出する", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("domain 直下の __init__.py 以外の .py ファイルを検出する", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-root-"));
+  try {
+    const domainDir = path.join(root, "backend/app/domain");
+    mkdirSync(domainDir, { recursive: true });
+    writeFileSync(path.join(domainDir, "__init__.py"), "");
+    writeFileSync(path.join(domainDir, "stray.py"), "");
+
+    const violations = checkDomainLayout(root, {}, {});
+    assert.deepEqual(
+      violations.map((v) => v.file),
+      ["backend/app/domain/stray.py"],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("identifiers.py 以外に新規定義された EntityId サブクラスを検出する", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "domain-layout-id-"));
+  try {
+    const ctxDir = path.join(root, "backend/app/domain/sample");
+    mkdirSync(ctxDir, { recursive: true });
+    writeFileSync(path.join(ctxDir, "__init__.py"), "");
+    writeFileSync(path.join(ctxDir, "identifiers.py"), "class OkId(EntityId):\n    pass\n");
+    writeFileSync(path.join(ctxDir, "entities.py"), "class BadId(EntityId):\n    pass\n");
+
+    const violations = checkDomainLayout(root, {}, {});
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0]?.file, "backend/app/domain/sample/entities.py");
+    assert.match(violations[0]?.reason ?? "", /BadId/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
