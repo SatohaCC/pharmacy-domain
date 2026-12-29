@@ -795,7 +795,7 @@ def _require_settings_access(
 
 def _require_store_settings_screen(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     store: StoreId,
     now: AwareDatetime,
 ) -> None:
@@ -806,11 +806,11 @@ def _require_store_settings_screen(
     record = uow.tenant_access.get_store_access_record(store)
     if record is None or record.tenant_id != ctx.tenant_id:
         raise ApplicationNotFoundError("対象の店舗が見つかりません。")
-    if StoreAccessMode(uow.tenant_access.store_access_mode(record)) != StoreAccessMode.FULL:
+    if uow.tenant_access.store_access_mode(record) != "full":
         raise _deny()
     if store.value not in ctx.managed_store_ids:
         raise _deny()
-    _require_permission(uow, ctx, TenantOperation.STORE_SETTINGS_MANAGE, store, now)
+    _require_permission(uow, ctx, "store_settings_manage", store, now)
 
 
 def _require_event(
@@ -2960,7 +2960,7 @@ class MedicationHistoryService:
     def _save_settings(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         now: AwareDatetime,
         store: StoreId | None,
         data: SettingsInput,
@@ -3012,7 +3012,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.UPDATE,
+                "update",
                 "store_settings",
                 settings.version,
                 store,
@@ -3062,7 +3062,7 @@ class MedicationHistoryService:
             record = uow.tenant_access.get_store_access_record(store)
             if record is None or record.tenant_id != ctx.tenant_id:
                 raise ApplicationNotFoundError("対象の店舗が見つかりません。")
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             store_settings = uow.medication_history.get_settings(ctx.tenant_id, store)
             corp_settings = uow.medication_history.get_settings(ctx.tenant_id, None)
             personal = uow.medication_history.get_personal_footer(ctx.tenant_id, ctx.user.id)
@@ -3136,7 +3136,7 @@ class MedicationHistoryService:
         footer: tuple[FooterItemView, ...] | None,
     ) -> PersonalSettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
-            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
+            _require_permission(uow, ctx, "personal_settings_manage", None, now)
             value = (
                 None
                 if footer is None
