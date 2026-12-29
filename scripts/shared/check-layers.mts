@@ -350,7 +350,7 @@ export function summarizeStepOutput(output: string, root: string): string {
 
 /** このスクリプトが属するリポジトリルートを返す。 */
 export function scriptRepoRoot(): string {
-  return path.resolve(import.meta.dirname, "..");
+  return path.resolve(import.meta.dirname, "../..");
 }
 
 /** 既存の pnpm Script を単一の定義として実行する（引数は固定の Script 名のみ）。 */
@@ -404,7 +404,7 @@ export function collectChangedFiles(root: string): string[] | null {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "changed") {
-    console.error("使い方: node scripts/check-layers.mts changed");
+    console.error("使い方: node scripts/shared/check-layers.mts changed");
     process.exit(2);
   }
   const root = scriptRepoRoot();

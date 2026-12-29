@@ -6,7 +6,7 @@ import { resolveRuffExe, runBiome, runCaptured } from "./tool-runner.mts";
 type FormatterScope = "frontend" | "backend";
 
 function formatFiles(scope: FormatterScope, repoRelativePaths: readonly string[]): number {
-  const root = path.resolve(import.meta.dirname, "..");
+  const root = path.resolve(import.meta.dirname, "../..");
   const packageDir = path.join(root, scope);
   const packageRelativePaths = repoRelativePaths.map((rawPath) => {
     const absolutePath = realpathSync(path.resolve(root, rawPath));

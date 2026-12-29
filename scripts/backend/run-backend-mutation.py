@@ -260,7 +260,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    backend_root = Path(__file__).resolve().parent.parent / "backend"
+    backend_root = Path(__file__).resolve().parent.parent.parent / "backend"
     report = run_mutation_suite(
         backend_root=backend_root,
         target_relative=args.target,

@@ -16,5 +16,12 @@
     "types": ["node"],
     "typeRoots": ["../frontend/node_modules/@types"]
   },
-  "include": ["*.mts", "docs-okf/*.mts"]
+  "include": [
+    "*.mts",
+    "backend/*.mts",
+    "frontend/*.mts",
+    "e2e/*.mts",
+    "shared/*.mts",
+    "docs-okf/*.mts"
+  ]
 }

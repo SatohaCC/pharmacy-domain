@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { resolvePythonExe } from "../shared/tool-runner.mts";
 import { resolveDisposableE2eDbPath } from "./e2e-db.mts";
-import { resolvePythonExe } from "./tool-runner.mts";
 
-const repoRoot = path.resolve(import.meta.dirname, "..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 const backendDir = path.join(repoRoot, "backend");
 const pythonPath = resolvePythonExe(repoRoot);
 if (!pythonPath) {

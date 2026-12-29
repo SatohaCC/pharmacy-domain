@@ -28,7 +28,7 @@ import {
 } from "./check-layers.mts";
 import { checkLocalPaths } from "./check-local-paths.mts";
 
-const root = path.resolve(import.meta.dirname, "..");
+const root = path.resolve(import.meta.dirname, "../..");
 
 function isMergeSubject(header: string): boolean {
   if (!/^Merge \S/.test(header)) return false;
@@ -203,7 +203,7 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       "backend/pyproject.toml",
       "frontend/biome.json",
       "scripts/biome.json",
-      "scripts/check-test-assertions.py",
+      "scripts/backend/check-test-assertions.py",
       ".agents/config/assertions.config.json",
     ]) {
       const source = path.join(root, rel);
@@ -403,7 +403,7 @@ function executePreCommitStep(
         "-B",
         "-X",
         "utf8",
-        path.join(toolRoot, "scripts", "check-test-assertions.py"),
+        path.join(toolRoot, "scripts", "backend", "check-test-assertions.py"),
         ...configArgs,
         "--files",
         ...files,

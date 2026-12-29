@@ -1,12 +1,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CommandResult, resolveRuffExe, runCaptured } from "./tool-runner.mts";
+import { type CommandResult, resolveRuffExe, runCaptured } from "../shared/tool-runner.mts";
 
 export type FormatCommandResult = CommandResult;
 
 export type RuffCommandRunner = (args: readonly string[]) => FormatCommandResult;
 
-const root = path.resolve(import.meta.dirname, "..");
+const root = path.resolve(import.meta.dirname, "../..");
 const backendDir = path.join(root, "backend");
 
 function runRuff(args: readonly string[]): FormatCommandResult {

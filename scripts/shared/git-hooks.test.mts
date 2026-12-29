@@ -20,7 +20,7 @@ import { copyBackendPythonContext, getPrePushChangedFiles } from "./run-git-hook
 
 test("コミットを遮断し、正常なコミットと既存pushフックを維持する", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-test-"));
-  const sourceRoot = path.resolve(import.meta.dirname, "..");
+  const sourceRoot = path.resolve(import.meta.dirname, "../..");
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   try {
@@ -31,15 +31,18 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
     git("config", "--local", "commit.gpgSign", "false");
     git("config", "--local", "merge.ff", "true");
     mkdirSync(path.join(root, "scripts"));
-    for (const name of [
-      "run-git-hook.mts",
-      "check-layers.mts",
-      "tool-runner.mts",
-      "mask-code.mts",
-      "check-local-paths.mts",
-      "check-test-assertions.py",
-    ])
-      cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const rel of [
+      "shared/run-git-hook.mts",
+      "shared/check-layers.mts",
+      "shared/tool-runner.mts",
+      "shared/mask-code.mts",
+      "shared/check-local-paths.mts",
+      "backend/check-test-assertions.py",
+    ]) {
+      const destination = path.join(root, "scripts", rel);
+      mkdirSync(path.dirname(destination), { recursive: true });
+      cpSync(path.join(sourceRoot, "scripts", rel), destination);
+    }
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     const previousPush = path.join(root, ".git", "hooks", "pre-push");
     writeFileSync(previousPush, "#!/bin/sh\nexit 23\n");
@@ -182,7 +185,7 @@ test("親の Git 設定と引き継ぎ対象外のフックを維持する", () 
 
 test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エントリで落ちる", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-ac04-"));
-  const sourceRoot = path.resolve(import.meta.dirname, "..");
+  const sourceRoot = path.resolve(import.meta.dirname, "../..");
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
   const venvLink = path.join(root, "backend", ".venv");
@@ -197,15 +200,18 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     git("config", "--local", "commit.gpgSign", "false");
     mkdirSync(path.join(root, "scripts"), { recursive: true });
     mkdirSync(path.join(root, "backend", "tests"), { recursive: true });
-    for (const name of [
-      "run-git-hook.mts",
-      "check-layers.mts",
-      "tool-runner.mts",
-      "mask-code.mts",
-      "check-local-paths.mts",
-      "check-test-assertions.py",
-    ])
-      cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    for (const rel of [
+      "shared/run-git-hook.mts",
+      "shared/check-layers.mts",
+      "shared/tool-runner.mts",
+      "shared/mask-code.mts",
+      "shared/check-local-paths.mts",
+      "backend/check-test-assertions.py",
+    ]) {
+      const destination = path.join(root, "scripts", rel);
+      mkdirSync(path.dirname(destination), { recursive: true });
+      cpSync(path.join(sourceRoot, "scripts", rel), destination);
+    }
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     cpSync(path.join(sourceRoot, "ruff.toml"), path.join(root, "ruff.toml"));
     cpSync(
@@ -298,7 +304,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     const ciEntry = spawnSync(
       python,
       [
-        path.join(root, "scripts", "check-test-assertions.py"),
+        path.join(root, "scripts", "backend", "check-test-assertions.py"),
         "--files",
         "backend/tests/test_probe_violation.py",
       ],
@@ -308,10 +314,14 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     assert.match(`${ciEntry.stdout ?? ""}${ciEntry.stderr ?? ""}`, /audit-count-gte/);
 
     // CI の既定モード（全体走査）でも同じ違反が落ちる。
-    const ciDefault = spawnSync(python, [path.join(root, "scripts", "check-test-assertions.py")], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const ciDefault = spawnSync(
+      python,
+      [path.join(root, "scripts", "backend", "check-test-assertions.py")],
+      {
+        cwd: root,
+        encoding: "utf8",
+      },
+    );
     assert.notEqual(ciDefault.status, 0);
     assert.match(`${ciDefault.stdout ?? ""}${ciDefault.stderr ?? ""}`, /audit-count-gte/);
 

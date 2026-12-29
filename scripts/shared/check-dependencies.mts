@@ -208,7 +208,7 @@ export function findBiomeSchemaMismatch(
 }
 
 export function main(argv: readonly string[], defaultRoot?: string): number {
-  let root = defaultRoot ?? path.resolve(import.meta.dirname, "..");
+  let root = defaultRoot ?? path.resolve(import.meta.dirname, "../..");
   let configPath: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
