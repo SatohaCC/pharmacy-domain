@@ -61,6 +61,14 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - PR 作成後や追加 push 後の確認では、CI 監視（`gh pr checks <番号> --watch`）が完了した**直後**にも `gh api repos/<owner>/<repo>/pulls/<number>/comments` および `reviews` を実行し、CI 実行中に到着した自動レビュー（Codex 等）を含む未対応の指摘がないかを確認してから完了報告する。
 - 未マージの先行 PR に依存する Stacked PR の提出・同期・順次マージ（ネイティブ `gh stack` / 手作業フォールバック）は [stacked-pr.md](references/stacked-pr.md) を参照する。
 
+### main の必須チェック
+
+`main` の[ルールセット](https://github.com/SatohaCC/pharmacy-domain/rules/30823158)は、GitHub Actions が報告する `Check` を必須とし、マージ前に最新の `main` への追随を求める。管理者を含めバイパスは設定していない。先行 PR でベースが進んだら作業ブランチを更新し、新しい組み合わせの結果を確認する。
+
+- [CI](../.github/workflows/ci.yml) の `Check` は文書だけの PR でも実行する。条件付きジョブは必須チェックに含めない。ジョブ名や実行元を移行するときは、新しいチェックが PR に報告されることを確認してからルールを切り替える。
+- 実効状態は `gh api repos/SatohaCC/pharmacy-domain/rules/branches/main` で確認する。`required_status_checks` に `Check`（GitHub Actions、App ID 15368）があり、`strict_required_status_checks_policy` が `true` であることを確認する。適用対象と例外は上記ルールセットで確認する。
+- 設定変更の切り戻しが必要なときは、管理者が変更前の内容を確認して該当ルールセットだけを復元する。初回導入前はこのルールがなかったため、導入自体を戻す場合は無効化し、実効状態を再確認する。
+
 ## Red の変更
 
 - 実装前に失敗を確認したテストを変更・削除する場合は、対応 Issue に対象ファイルとテスト名、変更理由、変更前の失敗証跡を記録してから進める。記録に承認は不要。
