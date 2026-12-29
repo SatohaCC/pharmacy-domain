@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Literal, cast
+from typing import Any, Literal, Protocol, TypeVar, cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -131,9 +131,86 @@ _STORE_ALL_OPERATIONS: tuple[TenantOperation, ...] = (
 )
 
 
+class _ActorAffiliation(Protocol):
+    """主体解決に必要な所属スコープの最小契約。"""
+
+    @property
+    def scope_type(self) -> str: ...
+
+    @property
+    def tenant_id(self) -> TenantId | None: ...
+
+
+class _ActorUser(Protocol):
+    """主体解決に必要なユーザーの最小契約。"""
+
+    @property
+    def id(self) -> UserId: ...
+
+    @property
+    def affiliation(self) -> _ActorAffiliation: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class _ActorRoleAssignment(Protocol):
+    """主体解決に必要なロール付与の最小契約。"""
+
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def scope(self) -> _ActorAffiliation: ...
+
+
+class _ActorStoreAdminGrant(Protocol):
+    """主体解決に必要な店舗管理者付与の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+
+_ActorUserT_co = TypeVar("_ActorUserT_co", bound=_ActorUser, covariant=True)
+
+
+class _ActorUserRepository(Protocol[_ActorUserT_co]):
+    """主体解決に必要なユーザーリポジトリの最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> _ActorUserT_co | None: ...
+
+
+class _ActorRoleAssignmentRepository(Protocol):
+    """主体解決に必要なロール付与リポジトリの最小契約。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[_ActorRoleAssignment]: ...
+
+
+class _ActorTenantAccessRepository(Protocol):
+    """主体解決に必要な法人アクセスリポジトリの最小契約。"""
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> Sequence[_ActorStoreAdminGrant]: ...
+
+
+class _ActorResolutionUnitOfWork(Protocol[_ActorUserT_co]):
+    """法人主体の解決に必要な最小契約（users / role_assignments / tenant_access）。"""
+
+    @property
+    def users(self) -> _ActorUserRepository[_ActorUserT_co]: ...
+
+    @property
+    def role_assignments(self) -> _ActorRoleAssignmentRepository: ...
+
+    @property
+    def tenant_access(self) -> _ActorTenantAccessRepository: ...
+
+
 @dataclass(frozen=True, slots=True)
-class _ActorContext:
-    user: User
+class _ActorContext[ActorUserT: _ActorUser]:
+    user: ActorUserT
     tenant_id: TenantId
     is_corp_admin: bool
     is_corp_viewer: bool
@@ -360,27 +437,36 @@ def _to_audit_log_view(log: PermissionAuditLog) -> PermissionAuditLogView:
     )
 
 
-def _resolve_actor(
-    uow: StaffUnitOfWork,
+def _resolve_actor[ActorUserT: _ActorUser](
+    uow: _ActorResolutionUnitOfWork[ActorUserT],
     actor_id: str,
     tenant_id: str,
     now: AwareDatetime,
     store_names: dict[str, str],
-) -> _ActorContext:
+) -> _ActorContext[ActorUserT]:
     parsed_tenant = TenantId.parse(tenant_id)
     actor = uow.users.get_by_id(UserId.parse(actor_id))
     scope = AuthScope.tenant(parsed_tenant)
-    if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
+
+    def _scope_matches(candidate: _ActorAffiliation) -> bool:
+        return (
+            candidate.scope_type == scope.scope_type.value
+            and candidate.tenant_id == scope.tenant_id
+        )
+
+    if actor is None or not actor.is_active_at(now) or not _scope_matches(actor.affiliation):
         raise ApplicationAuthorizationError(
             "有効な法人アカウントが必要です。",
             code="INSUFFICIENT_PERMISSION_SCOPE",
         )
     active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
     is_corp_admin = any(
-        role.role == RoleName.TENANT_ADMIN and role.scope == scope for role in active_roles
+        role.role == RoleName.TENANT_ADMIN.value and _scope_matches(role.scope)
+        for role in active_roles
     )
     is_corp_viewer = not is_corp_admin and any(
-        role.role == RoleName.TENANT_VIEWER and role.scope == scope for role in active_roles
+        role.role == RoleName.TENANT_VIEWER.value and _scope_matches(role.scope)
+        for role in active_roles
     )
     grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
     managed_store_ids = frozenset(
@@ -404,7 +490,7 @@ def _resolve_actor(
     )
 
 
-def _require_corp_admin(ctx: _ActorContext) -> None:
+def _require_corp_admin(ctx: _ActorContext[Any]) -> None:
     if not ctx.is_corp_admin:
         raise ApplicationAuthorizationError(
             "この操作には法人管理者権限が必要です。",
@@ -412,7 +498,7 @@ def _require_corp_admin(ctx: _ActorContext) -> None:
         )
 
 
-def _require_corp_or_store_admin(ctx: _ActorContext) -> None:
+def _require_corp_or_store_admin(ctx: _ActorContext[Any]) -> None:
     if ctx.admin_tier not in (AdminTier.CORPORATION_ADMIN, AdminTier.STORE_ADMIN):
         raise ApplicationAuthorizationError(
             "権限管理を行う管理者権限がありません。",
@@ -420,7 +506,7 @@ def _require_corp_or_store_admin(ctx: _ActorContext) -> None:
         )
 
 
-def _require_management_reader(ctx: _ActorContext) -> None:
+def _require_management_reader(ctx: _ActorContext[Any]) -> None:
     if ctx.admin_tier == AdminTier.STORE_USER:
         raise ApplicationAuthorizationError(
             "管理情報を閲覧する権限がありません。",
@@ -597,7 +683,7 @@ def _staff_assignment_categories(
     return result
 
 
-def _require_corporation_admin(ctx: _ActorContext) -> None:
+def _require_corporation_admin(ctx: _ActorContext[Any]) -> None:
     """法人管理者のみ許可される操作の実行者を検証する。"""
     if not ctx.is_corp_admin:
         raise ApplicationAuthorizationError(
@@ -816,7 +902,7 @@ class TenantAccessService:
     def _authorize_permission_mutation(
         self,
         uow: StaffUnitOfWork,
-        ctx: _ActorContext,
+        ctx: _ActorContext[User],
         *,
         target_user: User,
         operation: TenantOperation,

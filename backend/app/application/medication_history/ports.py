@@ -1,10 +1,10 @@
 """薬歴と設定の保存境界。"""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
+from types import TracebackType
 from typing import Protocol, Self
 
-from app.application.staff.ports import StaffQualificationsUnitOfWork
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.entities import (
@@ -222,10 +222,210 @@ class MedicationHistoryRepository(Protocol):
     def add_follow_up_handover(self, handover: FollowUpHandover) -> None: ...
 
 
-class MedicationHistoryUnitOfWork(StaffQualificationsUnitOfWork, Protocol):
+class MedicationHistoryStoreRecord(Protocol):
+    """薬歴の認可判定に必要な店舗アクセス記録の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+    @property
+    def tenant_id(self) -> TenantId: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def brand_name(self) -> str | None: ...
+
+    @property
+    def business_status(self) -> str: ...
+
+    @property
+    def closed_store_view_enabled(self) -> bool: ...
+
+    @property
+    def system_input_status(self) -> str: ...
+
+
+class MedicationHistoryPermission(Protocol):
+    """薬歴の認可判定に必要な操作権限の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId | None: ...
+
+    @property
+    def operation(self) -> str: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class MedicationHistoryAuditLogId(Protocol):
+    """薬歴から追記する包括監査ログの識別子の最小契約。"""
+
+    @property
+    def value(self) -> str: ...
+
+
+class MedicationHistoryAuditLog(Protocol):
+    """薬歴から追記する包括監査ログの最小契約。"""
+
+    @property
+    def id(self) -> MedicationHistoryAuditLogId: ...
+
+    @property
+    def tenant_id(self) -> TenantId: ...
+
+    @property
+    def actor_user_id(self) -> UserId: ...
+
+    @property
+    def operation_type(self) -> str: ...
+
+    @property
+    def resource_type(self) -> str: ...
+
+    @property
+    def outcome(self) -> str: ...
+
+    @property
+    def occurred_at(self) -> AwareDatetime: ...
+
+    @property
+    def on_behalf_of_user_id(self) -> UserId | None: ...
+
+    @property
+    def resource_id(self) -> str | None: ...
+
+    @property
+    def store_id(self) -> StoreId | None: ...
+
+    @property
+    def patient_id(self) -> str | None: ...
+
+    @property
+    def before_summary(self) -> Mapping[str, object] | None: ...
+
+    @property
+    def after_summary(self) -> Mapping[str, object] | None: ...
+
+    @property
+    def anomaly_flags(self) -> tuple[str, ...]: ...
+
+
+class MedicationHistoryUserAffiliation(Protocol):
+    """薬歴の主体解決・代行入力判定に必要なユーザー所属の最小契約。"""
+
+    @property
+    def scope_type(self) -> str: ...
+
+    @property
+    def tenant_id(self) -> TenantId | None: ...
+
+
+class MedicationHistoryUser(Protocol):
+    """薬歴の主体解決・代行入力判定に必要なユーザーの最小契約。"""
+
+    @property
+    def id(self) -> UserId: ...
+
+    @property
+    def affiliation(self) -> MedicationHistoryUserAffiliation: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class MedicationHistoryRoleAssignment(Protocol):
+    """薬歴の主体解決に必要なロール付与の最小契約。"""
+
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def scope(self) -> MedicationHistoryUserAffiliation: ...
+
+
+class MedicationHistoryRoleAssignmentRepository(Protocol):
+    """薬歴の主体解決に必要なロール付与の最小契約。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[MedicationHistoryRoleAssignment]: ...
+
+
+class MedicationHistoryStoreAdminGrant(Protocol):
+    """薬歴の主体解決に必要な店舗管理者付与の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+
+class MedicationHistoryUserRepository(Protocol):
+    """薬歴の主体解決・代行入力判定に必要なユーザーの最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> MedicationHistoryUser | None: ...
+
+
+class MedicationHistoryTenantAccessRepository(Protocol):
+    """薬歴の認可・監査に必要な法人アクセスの最小契約。"""
+
+    def get_store_access_record(self, store_id: StoreId) -> MedicationHistoryStoreRecord | None: ...
+
+    def list_tenant_stores(
+        self, tenant_id: TenantId
+    ) -> tuple[MedicationHistoryStoreRecord, ...]: ...
+
+    def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
+
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str: ...
+
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: str,
+        store_id: StoreId | None,
+    ) -> MedicationHistoryPermission | None: ...
+
+    def list_active_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[MedicationHistoryPermission, ...]: ...
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[MedicationHistoryStoreAdminGrant, ...]: ...
+
+    def add_comprehensive_audit_log(self, log: MedicationHistoryAuditLog) -> None: ...
+
+
+class MedicationHistoryUnitOfWork(Protocol):
+    """薬歴の変更と認可条件を同じトランザクションで確定する境界。"""
+
     @property
     def medication_history(self) -> MedicationHistoryRepository: ...
+
+    @property
+    def tenant_access(self) -> MedicationHistoryTenantAccessRepository: ...
+
+    @property
+    def users(self) -> MedicationHistoryUserRepository: ...
+
+    @property
+    def role_assignments(self) -> MedicationHistoryRoleAssignmentRepository: ...
+
+    def has_active_insurance_pharmacist_qualification(
+        self, tenant_id: TenantId, user_id: UserId, now: AwareDatetime
+    ) -> bool: ...
+
+    def commit(self) -> None: ...
+
     def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
 
 
 type MedicationHistoryFactory = Callable[[], MedicationHistoryUnitOfWork]

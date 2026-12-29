@@ -2,8 +2,10 @@
 
 from datetime import UTC, date, datetime
 
-from app.application.corporate.ports import CorporateRelationQueryGateway
-from app.application.corporate.ports import CorporationQueryGateway as CorporateQueryGateway
+from app.application.corporate.contracts import (
+    CorporateRelationQueryPort,
+    ListCorporateRelationsQuery,
+)
 from app.application.facility_compliance.contracts import (
     ConfirmGroupAssessmentInput,
     FourPointSetView,
@@ -11,6 +13,7 @@ from app.application.facility_compliance.contracts import (
     ListGroupAssessmentsQuery,
 )
 from app.application.facility_compliance.ports import (
+    FacilityCorporationLookupPort,
     GroupAssessmentQueryGateway,
     GroupAssessmentUnitOfWorkFactory,
 )
@@ -22,7 +25,7 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.foundation.ports import Clock, IdGenerator
-from app.domain.corporate.identifiers import CorporationId
+from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
 from app.domain.facility_compliance.entities import GroupAssessment
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
@@ -66,8 +69,8 @@ class GroupAssessmentService:
         *,
         uow_factory: GroupAssessmentUnitOfWorkFactory,
         query_gateway: GroupAssessmentQueryGateway,
-        relation_gateway: CorporateRelationQueryGateway,
-        corporation_gateway: CorporateQueryGateway,
+        relation_gateway: CorporateRelationQueryPort,
+        corporation_gateway: FacilityCorporationLookupPort,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -113,20 +116,17 @@ class GroupAssessmentService:
                     if self._corporations.get_corporation(target.value) is None:
                         raise ApplicationNotFoundError("対象の法人が見つかりません。")
                 relations = self._relations.list_relations(
-                    None,
-                    data.basis_date,
-                    None,
-                    None,
+                    ListCorporateRelationsQuery(as_of=data.basis_date)
                 )
                 evidences = tuple(
                     CorporateRelationEvidence(
-                        relation_id=item.aggregate.id,
-                        source_corporation_id=item.aggregate.source_corporation_id,
-                        target_corporation_id=item.aggregate.target_corporation_id,
-                        relation_type=GroupRelationKind(item.aggregate.relation_type.value),
-                        valid_from=item.aggregate.period.valid_from,
-                        valid_to=item.aggregate.period.valid_to,
-                        recorded_at=item.aggregate.recorded_at,
+                        relation_id=CorporateRelationId.parse(item.id),
+                        source_corporation_id=CorporationId.parse(item.source_corporation_id),
+                        target_corporation_id=CorporationId.parse(item.target_corporation_id),
+                        relation_type=GroupRelationKind(item.relation_type),
+                        valid_from=item.valid_from,
+                        valid_to=item.valid_to,
+                        recorded_at=AwareDatetime(item.recorded_at),
                     )
                     for item in relations
                 )

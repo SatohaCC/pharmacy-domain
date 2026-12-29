@@ -8,14 +8,25 @@ from sqlalchemy import Connection, Engine, RootTransaction
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.errors import ApplicationConflictError
+from app.application.medication_history.ports import (
+    MedicationHistoryAuditLog,
+    MedicationHistoryStoreRecord,
+)
 from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
+from app.domain.foundation.value_objects import JAPAN_TIME
+from app.domain.store.identifiers import StoreId
+from app.domain.tenant_access.entities import AuditLog, OperationPermission, is_off_hours_jst
 from app.domain.tenant_access.identifiers import AuditLogId
 from app.domain.tenant_access.value_objects import (
     AuditAnomalyType,
     AuditOperationType,
     AuditOutcome,
+    StoreBusinessState,
+    StoreSystemInputState,
+    TenantOperation,
+    evaluate_store_access_mode,
 )
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.auth_refresh_session_repository import (
@@ -283,8 +294,71 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
         return self
 
 
+class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
+    """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
+
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
+        """店舗アクセス記録からアクセスモードの値文字列を返す。"""
+        return evaluate_store_access_mode(
+            StoreBusinessState(record.business_status),
+            closed_view_option_enabled=record.closed_store_view_enabled,
+            system_input_status=StoreSystemInputState(record.system_input_status),
+        ).value
+
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: str,
+        store_id: StoreId | None,
+    ) -> OperationPermission | None:
+        """薬歴認可向けに操作種別文字列で有効な操作権限を返す。"""
+        return super().get_active_permission(
+            tenant_id, user_id, TenantOperation(operation), store_id
+        )
+
+    def add_comprehensive_audit_log(self, log: MedicationHistoryAuditLog) -> None:
+        """薬歴向け最小契約の監査ログを包括監査ログとして追記する。"""
+        super().add_comprehensive_audit_log(
+            AuditLog(
+                id=AuditLogId(log.id.value),
+                tenant_id=log.tenant_id,
+                actor_user_id=log.actor_user_id,
+                operation_type=AuditOperationType(log.operation_type),
+                resource_type=log.resource_type,
+                resource_id=log.resource_id,
+                store_id=log.store_id,
+                patient_id=log.patient_id,
+                outcome=AuditOutcome(log.outcome),
+                before_summary=log.before_summary,
+                after_summary=log.after_summary,
+                anomaly_flags=tuple(AuditAnomalyType(flag) for flag in log.anomaly_flags),
+                occurred_at=log.occurred_at,
+                on_behalf_of_user_id=log.on_behalf_of_user_id,
+            )
+        )
+
+
 class SqlAlchemyMedicationHistoryUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """薬歴の変更と認可条件を同じトランザクションで確定する。"""
+
+    @property
+    def tenant_access(self) -> _MedicationHistoryTenantAccessAdapter:
+        """薬歴認可向けに適合させた法人アクセス境界を返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return _MedicationHistoryTenantAccessAdapter(self._connection)
+
+    def has_active_insurance_pharmacist_qualification(
+        self, tenant_id: TenantId, user_id: UserId, now: AwareDatetime
+    ) -> bool:
+        """保険薬剤師資格が指定時点で有効かを返す。"""
+        staff = self.staff.get_by_user(CorporationId(tenant_id.value), user_id)
+        today = now.value.astimezone(JAPAN_TIME).date()
+        return staff is not None and any(
+            row.aggregate.kind.value == "保険薬剤師" and row.aggregate.period.contains(today)
+            for row in self.qualifications.latest(staff.id, now)
+        )
 
     @property
     def medication_history(self) -> SqlAlchemyMedicationHistoryRepository:
