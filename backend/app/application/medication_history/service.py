@@ -222,13 +222,11 @@ def _resolve_actor(
         )
     active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
     is_corp_admin = any(
-        role.role == "tenant_admin"
-        and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
+        role.role == "tenant_admin" and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
         for role in active_roles
     )
     is_corp_viewer = not is_corp_admin and any(
-        role.role == "tenant_viewer"
-        and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
+        role.role == "tenant_viewer" and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
         for role in active_roles
     )
     grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
@@ -908,9 +906,7 @@ class MedicationHistoryService:
     @contextmanager
     def _operation(
         self, actor_id: str, tenant_id: str
-    ) -> Iterator[
-        tuple[MedicationHistoryUnitOfWork, MedicationHistoryActorContext, AwareDatetime]
-    ]:
+    ) -> Iterator[tuple[MedicationHistoryUnitOfWork, MedicationHistoryActorContext, AwareDatetime]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
