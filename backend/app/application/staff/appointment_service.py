@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import cast
+from typing import Literal, cast
 
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
@@ -27,16 +27,24 @@ from app.application.staff.contracts import (
     StoreManagingPharmacistHistoryView,
     StoreManagingPharmacistView,
 )
-from app.application.staff.ports import StaffAppointmentsFactory, StaffAppointmentsUnitOfWork
+from app.application.staff.ports import (
+    StaffAppointmentsFactory,
+    StaffAppointmentsUnitOfWork,
+    StaffPermissionAuditLogEntry,
+    StaffRole,
+    is_tenant_scope,
+)
 from app.application.staff.service import (
     _require_admin,
     _require_admin_or_viewer,
     _require_staff,
     _require_vendor,
 )
-from app.application.tenant_access.service import _require_full_store_mode
+from app.application.tenant_access.contracts import (
+    StoreBusinessStatusLiteral,
+    evaluate_store_access_mode_literal,
+)
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import JAPAN_TIME, EffectiveDateRange
@@ -48,23 +56,29 @@ from app.domain.staff.services import (
 )
 from app.domain.staff.value_objects import DeclarationState
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.entities import (
-    AuditLog,
-    PermissionAuditLog,
-    StoreAdminGrant,
-    is_off_hours_jst,
-)
-from app.domain.tenant_access.identifiers import AuditLogId, PermissionAuditLogId, StoreAdminGrantId
-from app.domain.tenant_access.value_objects import (
-    AuditAction,
-    AuditAnomalyType,
-    AuditOperationType,
-    AuditOutcome,
-    PermissionTargetScope,
-    StoreAccessMode,
-    TenantOperation,
-    evaluate_store_access_mode,
-)
+from app.domain.tenant_access.identifiers import PermissionAuditLogId, StoreAdminGrantId
+
+
+def _require_full_store_mode(uow: StaffAppointmentsUnitOfWork, store_id: StoreId) -> None:
+    """店舗が全許可モードであることを検証する（店舗管理者付与の前提）。"""
+    record = uow.tenant_access.get_store_access_record(store_id)
+    if record is None:
+        raise ApplicationNotFoundError("対象店舗が見つかりません。")
+    mode = evaluate_store_access_mode_literal(
+        cast(StoreBusinessStatusLiteral, record.business_status),
+        closed_store_view_enabled=record.closed_store_view_enabled,
+        system_input_status=cast(Literal["enabled", "read_only"], record.system_input_status),
+    )
+    if mode == "denied":
+        raise ApplicationAuthorizationError(
+            "この営業状態の店舗には店舗管理者権限を付与できません。",
+            code="STORE_ACCESS_DENIED",
+        )
+    if mode == "read_only":
+        raise ApplicationAuthorizationError(
+            "読み取り専用モードの店舗には店舗管理者権限を付与できません。",
+            code="STORE_READ_ONLY",
+        )
 
 
 def _view(
@@ -497,7 +511,7 @@ class StaffAppointmentsService:
                 )
             target_roles = uow.role_assignments.list_active_for_user(target_user.id, now)
             if any(
-                r.role == RoleName.TENANT_VIEWER and r.scope == AuthScope.tenant(parsed_tenant)
+                r.role == StaffRole.TENANT_VIEWER and is_tenant_scope(r.scope, parsed_tenant)
                 for r in target_roles
             ):
                 raise ApplicationValidationError(
@@ -510,24 +524,23 @@ class StaffAppointmentsService:
                 uow.tenant_access.get_active_store_admin(parsed_tenant, staff.user_id, store)
                 is None
             ):
-                grant = StoreAdminGrant(
-                    id=StoreAdminGrantId(self._ids.new_id()),
+                uow.tenant_access.add_store_admin_grant(
+                    grant_id=StoreAdminGrantId(self._ids.new_id()),
                     tenant_id=parsed_tenant,
                     user_id=staff.user_id,
                     store_id=store,
                     granted_by=actor_uid,
                     granted_at=now,
                 )
-                uow.tenant_access.add_store_admin(grant)
-                uow.tenant_access.add_audit_log(
-                    PermissionAuditLog(
+                uow.tenant_access.add_permission_audit_log(
+                    StaffPermissionAuditLogEntry(
                         id=PermissionAuditLogId(self._ids.new_id()),
                         tenant_id=parsed_tenant,
                         actor_user_id=actor_uid,
                         target_user_id=staff.user_id,
-                        action=AuditAction.GRANT,
+                        action="grant",
                         permission="store_admin",
-                        target_scope=PermissionTargetScope.STORE,
+                        target_scope="store",
                         store_id=store,
                         reason="managing_pharmacist_appointment",
                         occurred_at=now,
@@ -560,29 +573,29 @@ class StaffAppointmentsService:
 
         他法人・不存在店舗は隠蔽404。
         """
-        record = uow.tenant_access.get_store_access_record(store)
-        if record is None or record.tenant_id.value != tenant_id:
+        parsed_tenant = TenantId.parse(tenant_id)
+        if not uow.tenant_access.store_belongs_to_tenant(parsed_tenant, store):
             raise ApplicationNotFoundError("対象の店舗が見つかりません。")
+        record = uow.tenant_access.get_store_access_record(store)
         actor = uow.users.get_by_id(UserId.parse(actor_id))
         if (
-            actor is None
+            record is None
+            or actor is None
             or not actor.is_active_at(now)
-            or actor.affiliation != AuthScope.tenant(TenantId.parse(tenant_id))
-            or evaluate_store_access_mode(
-                record.business_status,
-                closed_view_option_enabled=record.closed_store_view_enabled,
-                system_input_status=record.system_input_status,
+            or not is_tenant_scope(actor.affiliation, parsed_tenant)
+            or evaluate_store_access_mode_literal(
+                cast(StoreBusinessStatusLiteral, record.business_status),
+                closed_store_view_enabled=record.closed_store_view_enabled,
+                system_input_status=cast(
+                    Literal["enabled", "read_only"], record.system_input_status
+                ),
             )
-            != StoreAccessMode.FULL
-            or uow.tenant_access.get_active_store_admin(TenantId.parse(tenant_id), actor.id, store)
-            is None
+            != "full"
+            or uow.tenant_access.get_active_store_admin(parsed_tenant, actor.id, store) is None
         ):
             raise ApplicationAuthorizationError("指定された操作を行う権限がありません。")
-        permission = uow.tenant_access.get_active_permission(
-            TenantId.parse(tenant_id),
-            actor.id,
-            TenantOperation.STORE_SETTINGS_MANAGE,
-            store,
+        permission = uow.tenant_access.get_active_operation_permission(
+            parsed_tenant, actor.id, "store_settings_manage", store
         )
         if permission is None or not permission.is_active_at(now):
             raise ApplicationAuthorizationError("指定された操作を行う権限がありません。")
@@ -681,6 +694,7 @@ class StaffAppointmentsService:
         """店舗所属薬剤師を管理薬剤師へ任命する。就任日必須・退任日任意。
 
         未来日の任命は予定として記録し、現任とは扱わない（履歴の期間で区別する）。
+        任命は権限監査ログにも残す（患者識別情報は含まない）。
         """
         try:
             with self._uow() as uow:
@@ -717,26 +731,17 @@ class StaffAppointmentsService:
                     ),
                     commit=False,
                 )
-                uow.tenant_access.add_comprehensive_audit_log(
-                    AuditLog(
-                        id=AuditLogId(self._ids.new_id()),
+                uow.tenant_access.add_permission_audit_log(
+                    StaffPermissionAuditLogEntry(
+                        id=PermissionAuditLogId(self._ids.new_id()),
                         tenant_id=TenantId.parse(tenant_id),
                         actor_user_id=UserId.parse(actor_id),
-                        operation_type=AuditOperationType.CREATE,
-                        resource_type="store_settings_managing_pharmacist",
-                        resource_id=view.id,
+                        target_user_id=staff.user_id,
+                        action="grant",
+                        permission="managing_pharmacist",
+                        target_scope="store",
                         store_id=store,
-                        patient_id=None,
-                        outcome=AuditOutcome.SUCCESS,
-                        before_summary=None,
-                        after_summary={
-                            "staff_id": staff_id,
-                            "valid_from": valid_from.isoformat(),
-                            "valid_to": valid_to.isoformat() if valid_to else None,
-                        },
-                        anomaly_flags=(
-                            (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                        ),
+                        reason="store_settings_appointment",
                         occurred_at=now,
                     )
                 )
