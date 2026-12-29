@@ -407,6 +407,61 @@ def test_detects_indented_header_exemption_without_tracking_comment(tmp_path: Pa
     assert any("追跡 Issue 番号" in violation for violation in violations)
 
 
+def _replace_store_contract_header(toml_text: str, header_line: str) -> str:
+    """store 契約ブロックのヘッダー行を指定行に置換する。"""
+    store_name = (
+        'name = "Application store context may only import identifiers and public '
+        'contracts from other contexts"'
+    )
+    header = "[[tool.importlinter.contracts]]\n"
+    header_pos = toml_text.rindex(header, 0, toml_text.index(store_name))
+    return toml_text[:header_pos] + header_line + toml_text[header_pos + len(header) :]
+
+
+def test_indented_header_with_valid_tracking_comment_has_no_violations(tmp_path: Path) -> None:
+    """AC-05 正常系: 字下げヘッダー＋有効な追跡コメントでは違反ゼロになる。
+
+    ヘッダー字下げ対応を戻すとブロックを抽出できず、設定全体の厳密免除に
+    追跡コメントを対応付けられなくなり違反が復活するため、このケースで固定する。
+    """
+    normal = _normal_toml()
+    mutated = _replace_store_contract_header(normal, "  [[tool.importlinter.contracts]]\n")
+    assert tomllib.loads(mutated) == tomllib.loads(normal)
+
+    violations = _check(tmp_path, mutated, _make_graph((_NORMAL_STRICT_EDGE,)))
+
+    assert violations == []
+
+
+def test_detects_untracked_exemption_when_contract_block_cannot_be_extracted(
+    tmp_path: Path,
+) -> None:
+    """AC-05 反証: ブロック抽出できないヘッダー形式でも未追跡免除を検出する。
+
+    `[[ tool.importlinter.contracts ]]` のような空白を含むヘッダーは TOML として
+    有効だが生テキストのブロック抽出では拾えない。設定全体からの照合を戻すと
+    ブロック側の厳密免除だけを見るようになり検出できなくなるため固定する。
+    """
+    checker = _load_checker_module()
+    normal = _normal_toml()
+    mutated = _replace_store_contract_header(normal, "[[ tool.importlinter.contracts ]]\n")
+    with_comment = f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}", # #999 是正を追跡する'
+    without_comment = f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}",'
+    assert with_comment in mutated
+    mutated = mutated.replace(with_comment, without_comment)
+    assert tomllib.loads(mutated) == tomllib.loads(normal)
+    # 前提: 抽出側では store 契約ブロックを拾えない（再現条件の確認）。
+    extracted = "\n".join(checker._extract_contract_blocks(mutated))
+    assert f"{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}" not in extracted
+
+    violations = _check(tmp_path, mutated, _make_graph((_NORMAL_STRICT_EDGE,)))
+
+    assert any(
+        "追跡 Issue 番号" in violation and _NORMAL_STRICT_SRC in violation
+        for violation in violations
+    )
+
+
 def test_detects_underscore_prefixed_application_context_without_contract(tmp_path: Path) -> None:
     """AC-01 反証: `_` 始まりの Application コンテキストも契約未定義として検出する。"""
     checker = _load_checker_module()

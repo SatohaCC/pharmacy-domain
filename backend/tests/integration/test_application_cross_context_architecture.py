@@ -309,8 +309,12 @@ def _is_structural_allowance(expr: str) -> bool:
 
 
 def _extract_contract_raw_blocks(pyproject_text: str) -> list[str]:
-    """pyproject.toml から各 [[tool.importlinter.contracts]] 生テキストブロックを抽出する。"""
-    pattern = re.compile(r"(?m)^\[\[tool\.importlinter\.contracts\]\]")
+    """pyproject.toml から各 [[tool.importlinter.contracts]] 生テキストブロックを抽出する。
+
+    TOML ではテーブルヘッダー前の空白が許容されるため、行頭の空白を許して抽出する
+    （検査スクリプト側の抽出と対応させる）。
+    """
+    pattern = re.compile(r"(?m)^[ \t]*\[\[tool\.importlinter\.contracts\]\]")
     matches = list(pattern.finditer(pyproject_text))
     blocks: list[str] = []
     for index, match in enumerate(matches):
@@ -318,9 +322,13 @@ def _extract_contract_raw_blocks(pyproject_text: str) -> list[str]:
         end = matches[index + 1].start() if index + 1 < len(matches) else len(pyproject_text)
         # 次の別トップレベルセクション（[tool.xxx] 等）が始まる場合はそこで打ち切る。
         chunk = pyproject_text[start:end]
-        next_section = re.search(r"(?m)^\[(?!\[tool\.importlinter\.contracts\]\])", chunk[2:])
+        first_line_end = chunk.find("\n") + 1
+        next_section = re.search(
+            r"(?m)^[ \t]*\[(?![ \t]*\[tool\.importlinter\.contracts\]\])",
+            chunk[first_line_end:],
+        )
         if next_section is not None:
-            chunk = chunk[: next_section.start() + 2]
+            chunk = chunk[: first_line_end + next_section.start()]
         blocks.append(chunk)
     return blocks
 
@@ -778,6 +786,34 @@ def test_application_exemption_groups_have_tracking_issue_comments_in_pyproject(
         f"後続追跡 Issue 番号コメント（#832/#851 以外）のない免除があります: "
         f"{missing_tracking_comments}"
     )
+
+
+@pytest.mark.parametrize("indent", [" ", "  "])
+def test_extract_contract_raw_blocks_follows_indented_store_header(indent: str) -> None:
+    """AC-05 反証: 字下げした store 契約ヘッダーでもブロック抽出が追随する。
+
+    検査スクリプト側の字下げ対応と対で、統合テスト側のブロック抽出が
+    字下げヘッダーを見失わないことを固定する。
+    """
+    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
+    store_name = (
+        'name = "Application store context may only import identifiers and public '
+        'contracts from other contexts"'
+    )
+    header = "[[tool.importlinter.contracts]]\n"
+    header_pos = pyproject_text.rindex(header, 0, pyproject_text.index(store_name))
+    mutated = pyproject_text[:header_pos] + indent + pyproject_text[header_pos:]
+    assert tomllib.loads(mutated) == tomllib.loads(pyproject_text)
+
+    blocks = _extract_contract_raw_blocks(mutated)
+
+    store_blocks: list[str] = []
+    for block in blocks:
+        parsed = tomllib.loads(block)
+        contract_list = parsed.get("tool", {}).get("importlinter", {}).get("contracts", [])
+        if contract_list and contract_list[0].get("source_modules") == ["app.application.store"]:
+            store_blocks.append(block)
+    assert len(store_blocks) == 1
 
 
 def _inject_strict_exemption(
