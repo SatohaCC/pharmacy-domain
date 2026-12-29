@@ -44,6 +44,7 @@ from app.domain.staff.value_objects import (
     VerificationStatus,
     WorkKind,
     WorkSpan,
+    evaluate_family_pharmacist_requirements,
 )
 from app.domain.store.identifiers import StoreId
 
@@ -368,8 +369,6 @@ class FamilyPharmacistAssessment:
         requirement_input: FamilyPharmacistRequirementInput,
     ) -> FamilyPharmacistAssessment:
         """確認済み入力から本人・店舗・未確認根拠を分けた評価を生成する。"""
-        from app.domain.staff.services import evaluate_family_pharmacist_requirements
-
         person_missing, store_missing = evaluate_family_pharmacist_requirements(requirement_input)
         return cls(
             id=id,

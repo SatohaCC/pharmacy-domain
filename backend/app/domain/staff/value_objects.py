@@ -1,5 +1,6 @@
 """スタッフの値オブジェクト。"""
 
+import calendar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -187,6 +188,53 @@ class FamilyPharmacistRequirementInput:
             "unverified_evidence_ids",
             tuple(dict.fromkeys(self.unverified_evidence_ids)),
         )
+
+
+# 以下は `family_pharmacist_assessment.py` からの逐語移設である。
+# 純粋な入力値の判定のため値オブジェクト側に置く。
+_WEEKLY_HOURS_THRESHOLD = Decimal(31)
+_EXPERIENCE_YEARS_THRESHOLD = Decimal(3)
+_FULL_TIME_AVERAGE_TENURE_YEARS_THRESHOLD = Decimal(1)
+_MANAGING_PHARMACIST_TENURE_YEARS_THRESHOLD = Decimal(3)
+
+
+def _months_before(day: date, months: int) -> date:
+    """指定した月数だけ前倒しした日付を返す。"""
+    month_index = day.year * 12 + (day.month - 1) - months
+    year, month_zero_based = divmod(month_index, 12)
+    month = month_zero_based + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last_day))
+
+
+def evaluate_family_pharmacist_requirements(
+    requirement_input: FamilyPharmacistRequirementInput,
+) -> tuple[
+    tuple[MissingFamilyPharmacistPersonRequirement, ...],
+    tuple[MissingFamilyPharmacistStoreRequirement, ...],
+]:
+    """本人要件と店舗要件の不足項目を分けて返す純粋な評価関数。"""
+    person_missing: list[MissingFamilyPharmacistPersonRequirement] = []
+    if requirement_input.weekly_hours < _WEEKLY_HOURS_THRESHOLD:
+        person_missing.append("weekly_hours")
+    if requirement_input.store_tenure_start > _months_before(requirement_input.as_of, 6):
+        person_missing.append("store_tenure")
+    if requirement_input.experience_years < _EXPERIENCE_YEARS_THRESHOLD:
+        person_missing.append("pharmacy_experience")
+    if not requirement_input.certified_pharmacist_verified:
+        person_missing.append("certified_pharmacist")
+    if not requirement_input.community_activity_verified:
+        person_missing.append("community_activity")
+
+    store_missing: list[MissingFamilyPharmacistStoreRequirement] = []
+    if (
+        requirement_input.full_time_average_tenure_years < _FULL_TIME_AVERAGE_TENURE_YEARS_THRESHOLD
+        and requirement_input.managing_pharmacist_tenure_years
+        < _MANAGING_PHARMACIST_TENURE_YEARS_THRESHOLD
+    ):
+        store_missing.extend(["full_time_average_tenure", "managing_pharmacist_tenure"])
+
+    return tuple(person_missing), tuple(store_missing)
 
 
 # 以下は `professional_development.py` からの逐語移設である。
