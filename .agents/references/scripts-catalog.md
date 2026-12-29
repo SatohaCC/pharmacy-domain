@@ -22,12 +22,12 @@
 | [format-backend.mts](../../scripts/backend/format-backend.mts) | `pnpm format:backend` | 手動 | [参照](../verification.md) |
 | [format-file.mts](../../scripts/shared/format-file.mts) | `pnpm format:file:frontend / pnpm format:file:backend` | 手動 | [参照](../verification.md) |
 | [generate-api-types.mts](../../scripts/frontend/generate-api-types.mts) | `pnpm gen:api-types / pnpm check:api-types` | CI、手動 | [参照](../verification.md) |
-| [install-git-hooks.mts](../../scripts/shared/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
+| [install-git-hooks.mts](../../scripts/shared/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install / pnpm check:hooks / pnpm hooks:coexist / pnpm hooks:restore` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
 | [lint-backend.mts](../../scripts/backend/lint-backend.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
 | [mask-code.mts](../../scripts/shared/mask-code.mts) | `pnpm check:docs` | `docs-okf/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
 | [run-backend-mutation.py](../../scripts/backend/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
 | [run-dev-backend.mts](../../scripts/backend/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
-| [run-git-hook.mts](../../scripts/shared/run-git-hook.mts) | Git フック（`pnpm hooks:install` で設置） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
+| [run-git-hook.mts](../../scripts/shared/run-git-hook.mts) | Git フック（自動設定または `pnpm hooks:coexist`） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
 | [start-e2e-backend.mts](../../scripts/backend/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](../verification.md) |
 | [tool-runner.mts](../../scripts/shared/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `docs-okf/check-docs.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |
