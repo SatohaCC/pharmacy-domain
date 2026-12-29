@@ -289,8 +289,6 @@ ignore_imports = [
     "app.application.auth.** -> app.application.*.contracts",
     "app.application.auth.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # tenant_access のDomain非ID（追跡: #857）
-    "app.application.auth.ports -> app.domain.tenant_access.entities", # #857
 ]
 unmatched_ignore_imports_alerting = "none"
 
@@ -322,8 +320,6 @@ ignore_imports = [
     "app.application.corporate.** -> app.application.*.contracts",
     "app.application.corporate.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # store のApplication非契約（追跡: #860）
-    "app.application.corporate.reimbursement_master_service -> app.application.store.mappers", # #860
 ]
 unmatched_ignore_imports_alerting = "none"
 
@@ -355,15 +351,6 @@ ignore_imports = [
     "app.application.facility_compliance.** -> app.application.*.contracts",
     "app.application.facility_compliance.** -> app.application.*.contracts.**",
     "app.domain.** -> app.domain.*.identifiers",
-    # auth のApplication非契約（追跡: #862）
-    "app.application.facility_compliance.periodic_service -> app.application.auth.ports", # #862
-    "app.application.facility_compliance.standard_service -> app.application.auth.ports", # #862
-    # auth のDomain非ID（追跡: #863）
-    "app.application.facility_compliance.periodic_service -> app.domain.auth.value_objects", # #863
-    "app.application.facility_compliance.ports -> app.domain.auth.repositories", # #863
-    "app.application.facility_compliance.standard_service -> app.domain.auth.value_objects", # #863
-    # tenant_access のApplication非契約（追跡: #865）
-    "app.application.facility_compliance.ports -> app.application.tenant_access.ports", # #865
 ]
 unmatched_ignore_imports_alerting = "none"
 
