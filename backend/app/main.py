@@ -76,6 +76,7 @@ from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
     SqlAlchemyStaffUnitOfWork,
+    SqlAlchemyTenantAccessUnitOfWork,
 )
 from app.infrastructure.persistence.auth_user_query import (
     SqlAlchemyAuthorizationReadGateway,
@@ -328,7 +329,7 @@ def create_app(
             clock = SystemClock()
             id_generator = Uuid4Generator()
             tenant_access_service = TenantAccessService(
-                lambda: SqlAlchemyStaffUnitOfWork(engine), clock, id_generator
+                lambda: SqlAlchemyTenantAccessUnitOfWork(engine), clock, id_generator
             )
             application.state.corporation_commands = CorporationCommandService(
                 uow_factory=uow_factory,
