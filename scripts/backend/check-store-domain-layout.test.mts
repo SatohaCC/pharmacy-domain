@@ -6,7 +6,7 @@ import test from "node:test";
 import { checkDomainLayout, TEMPORARY_EXEMPTIONS } from "./check-store-domain-layout.mts";
 
 test("現行 backend/app/domain は一時免除なしで通過する", () => {
-  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const repoRoot = path.resolve(import.meta.dirname, "../..");
   const violations = checkDomainLayout(repoRoot);
   assert.deepEqual(violations, []);
 });

@@ -24,7 +24,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     ],
   );
   assert.equal(steps[0]?.command, "node-bin");
-  assert.deepEqual(steps[0]?.args, ["scripts/check-store-domain-layout.mts"]);
+  assert.deepEqual(steps[0]?.args, ["scripts/backend/check-store-domain-layout.mts"]);
   assert.equal(steps[0]?.cwd, root);
 
   assert.equal(steps[1]?.command, "python-bin");
@@ -32,7 +32,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/check-test-assertions.py",
+    "../scripts/backend/check-test-assertions.py",
     "--config",
     ".agents/config/assertions.config.json",
   ]);
@@ -43,7 +43,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/check-backend-dead-code.py",
+    "../scripts/backend/check-backend-dead-code.py",
     "--config",
     ".agents/config/dead-code.config.json",
   ]);
@@ -70,7 +70,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/check-application-import-contracts.py",
+    "../scripts/backend/check-application-import-contracts.py",
   ]);
   assert.equal(steps[5]?.cwd, backendDir);
 });

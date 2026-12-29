@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { checkSharedUiLayout, checkSourceFile } from "./check-source-boundaries.mts";
 
 const SCRIPT_PATH = fileURLToPath(new URL("./check-source-boundaries.mts", import.meta.url));
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const sourceRoot = path.resolve(REPO_ROOT, "frontend/src");
 
 test("エイリアスと相対パスで同じ禁止レイヤーを検出する", () => {

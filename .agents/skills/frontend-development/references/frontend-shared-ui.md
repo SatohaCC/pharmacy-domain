@@ -4,7 +4,7 @@
 
 ## 1. レイヤーと依存方向
 
-層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `frontend/biome.json` と `scripts/check-source-boundaries.mts`（設定: `.agents/config/boundaries.config.json`、`pnpm check`）で強制する。`features/*` / `app/*` では UI 基本部品を `@/shared/ui`、複合部品を `@/shared/components`、非 UI アダプタを `@/shared/lib`（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）から参照する。`shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生カラーコード直書きを避ける。
+層間の依存方向および外部ライブラリ import 制限（`@ui-sdk/*`・`@tanstack/react-query`・`next/*`・`fetch`）は `frontend/biome.json` と `scripts/frontend/check-source-boundaries.mts`（設定: `.agents/config/boundaries.config.json`、`pnpm check`）で強制する。`features/*` / `app/*` では UI 基本部品を `@/shared/ui`、複合部品を `@/shared/components`、非 UI アダプタを `@/shared/lib`（`zod` のみ直接 import 可。API 応答の共通エラー変換には `shared/lib/api/zodResponse` を利用する）から参照する。`shared/styles/tokens.stylex.ts` のセマンティックトークンを使い、生カラーコード直書きを避ける。
 
 ## 2. 移植性（禁止事項）
 
@@ -19,7 +19,7 @@
 
 ## 4. ファイル構成と StyleX 分離
 
-- 共有部品の 1 部品 1 ディレクトリ構成（`.tsx` / `.styles.ts` / `.stories.tsx` / `.test.tsx`）、`stylex.create` の分離、トークンファイルの相対パス、生カラーコード直書き禁止は `scripts/check-source-boundaries.mts`（`pnpm check`）で機械強制する。
+- 共有部品の 1 部品 1 ディレクトリ構成（`.tsx` / `.styles.ts` / `.stories.tsx` / `.test.tsx`）、`stylex.create` の分離、トークンファイルの相対パス、生カラーコード直書き禁止は `scripts/frontend/check-source-boundaries.mts`（`pnpm check`）で機械強制する。
 - 設計・実装時はセマンティックトークン（`shared/styles/tokens.stylex.ts`）選定、既存共有部品の再利用可否、UI SDK 選定と StyleX 診断（[フロントエンド作業の資料](frontend.md)）の判断に集中する。
 
 ## 5. データ取得・更新時の同期契約

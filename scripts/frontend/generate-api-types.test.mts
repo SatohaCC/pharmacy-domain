@@ -11,7 +11,7 @@ import {
   openApiToTypeScript,
 } from "./generate-api-types.mts";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 test("OpenAPI スキーマのプリミティブ・Union・参照・オブジェクトを決定論的に変換する", () => {
   const spec: OpenApiDocument = {

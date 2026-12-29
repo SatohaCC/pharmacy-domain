@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type CommandResult, resolvePythonExe, runCaptured } from "../tool-runner.mts";
+import { type CommandResult, resolvePythonExe, runCaptured } from "../shared/tool-runner.mts";
 import { checkReferenceManifest } from "./check-reference-manifest.mts";
 import { checkUsecaseE2eCoverage } from "./check-usecase-e2e-coverage.mts";
 import {
@@ -36,7 +36,7 @@ function defaultGlossaryRunner(root: string): CommandResult {
   }
   return runCaptured(
     python,
-    ["-B", "-X", "utf8", "../scripts/check-glossary-sync.py"],
+    ["-B", "-X", "utf8", "../scripts/backend/check-glossary-sync.py"],
     path.join(root, "backend"),
   );
 }

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolvePythonExe, resolveRuffExe } from "./tool-runner.mts";
+import { resolvePythonExe, resolveRuffExe } from "../shared/tool-runner.mts";
 
 /** バックエンド lint の 1 ステップ定義。 */
 export interface BackendLintStep {
@@ -25,7 +25,7 @@ export function buildBackendLintSteps(
       id: "store-domain-layout",
       label: "店舗ドメイン配置検査",
       command: tools.node,
-      args: ["scripts/check-store-domain-layout.mts"],
+      args: ["scripts/backend/check-store-domain-layout.mts"],
       cwd: root,
     },
     {
@@ -36,7 +36,7 @@ export function buildBackendLintSteps(
         "-B",
         "-X",
         "utf8",
-        "../scripts/check-test-assertions.py",
+        "../scripts/backend/check-test-assertions.py",
         "--config",
         ".agents/config/assertions.config.json",
       ],
@@ -50,7 +50,7 @@ export function buildBackendLintSteps(
         "-B",
         "-X",
         "utf8",
-        "../scripts/check-backend-dead-code.py",
+        "../scripts/backend/check-backend-dead-code.py",
         "--config",
         ".agents/config/dead-code.config.json",
       ],
@@ -82,7 +82,7 @@ export function buildBackendLintSteps(
       id: "application-import-contracts",
       label: "Application import 契約検査",
       command: tools.python,
-      args: ["-B", "-X", "utf8", "../scripts/check-application-import-contracts.py"],
+      args: ["-B", "-X", "utf8", "../scripts/backend/check-application-import-contracts.py"],
       cwd: backendDir,
     },
   ];
@@ -102,7 +102,7 @@ function defaultStepRunner(step: BackendLintStep): number {
 
 /** バックエンド lint の全ステップを順に実行し、最初の失敗で非 0 終了コードを返す。 */
 export function runBackendLint(
-  root: string = path.resolve(import.meta.dirname, ".."),
+  root: string = path.resolve(import.meta.dirname, "../.."),
   options: {
     resolvePython?: (repoRoot: string) => string | undefined;
     resolveRuff?: (repoRoot: string) => string | undefined;
