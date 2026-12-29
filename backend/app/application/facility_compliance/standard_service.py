@@ -32,6 +32,13 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AuthScope, RoleName
+from app.domain.facility_compliance.entities import (
+    ComplianceAssessment,
+    ExternalPerformanceSummary,
+    FacilityStandardNotification,
+    FacilityStandardRequirementVersion,
+)
+from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -40,16 +47,11 @@ from app.domain.facility_compliance.identifiers import (
     GroupAssessmentId,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
-from app.domain.facility_compliance.standards import (
-    ComplianceAssessment,
-    EvidenceReferenceSnapshot,
-    ExternalPerformanceSummary,
-    FacilityStandardNotification,
+from app.domain.facility_compliance.value_objects import (
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
-    FacilityStandardRequirementVersion,
+    GroupAssessmentStatus,
 )
-from app.domain.facility_compliance.value_objects import GroupAssessmentStatus
 from app.domain.foundation import AwareDatetime, DomainError
 from app.domain.store.identifiers import StoreId
 

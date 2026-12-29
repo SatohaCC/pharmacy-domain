@@ -6,7 +6,14 @@ from fractions import Fraction
 
 import pytest
 
+from app.domain.facility_compliance.entities import (
+    ComplianceAssessment,
+    ExternalPerformanceSummary,
+    FacilityStandardNotification,
+    FacilityStandardRequirementVersion,
+)
 from app.domain.facility_compliance.exceptions import InvalidFacilityStandardError
+from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -14,19 +21,16 @@ from app.domain.facility_compliance.identifiers import (
     FacilityStandardRequirementVersionId,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
-from app.domain.facility_compliance.standards import (
-    ComplianceAssessment,
-    ComplianceResult,
-    EvidenceReferenceSnapshot,
-    ExternalPerformanceSummary,
-    FacilityStandardNotification,
-    FacilityStandardNotificationKind,
-    FacilityStandardNotificationStatus,
-    FacilityStandardRequirementVersion,
-    SpecialDispensingBasicCategory,
-    TargetAddOn,
+from app.domain.facility_compliance.services import (
     evaluate_r8_special_basic_add_on_linkage,
     evaluate_r8_special_basic_linkages,
+)
+from app.domain.facility_compliance.value_objects import (
+    ComplianceResult,
+    FacilityStandardNotificationKind,
+    FacilityStandardNotificationStatus,
+    SpecialDispensingBasicCategory,
+    TargetAddOn,
 )
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId

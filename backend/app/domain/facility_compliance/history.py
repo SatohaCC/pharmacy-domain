@@ -7,6 +7,7 @@ from app.domain.corporate.identifiers import CorporationId
 from app.domain.facility_compliance.identifiers import GroupAssessmentId
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
 from app.domain.facility_compliance.value_objects import GroupAssessmentStatus
+from app.domain.foundation.primitives import AwareDatetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,14 @@ class GroupAssessmentRecord:
     created_at: object
     confirmed_at: object | None = None
     confirmed_by: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceReferenceSnapshot:
+    """評価・提出時点で固定する根拠データへの参照スナップショット。"""
+
+    source_ref: str
+    captured_at: AwareDatetime
 
 
 @dataclass(frozen=True, slots=True)

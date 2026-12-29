@@ -21,15 +21,13 @@ export const ALLOWED_DOMAIN_FILES = new Set([
 ]);
 
 /**
- * 既存標準外 19 件の一時免除リスト（理由・追跡 Issue 必須）。
- * 新規ファイルの追加は許可せず、段階的是正（#837 / #843 / #844 / #845）でゼロにする。
+ * 既存標準外 17 件の一時免除リスト（理由・追跡 Issue 必須）。
+ * 新規ファイルの追加は許可せず、段階的是正（#837 / #844 / #845）でゼロにする。
  */
 export const TEMPORARY_EXEMPTIONS: Readonly<Record<string, string>> = {
   "backend/app/domain/corporate/reimbursement_master.py": "#844 で標準8ファイルへ移設予定",
   "backend/app/domain/corporate/retention_export.py": "#844 で標準8ファイルへ移設予定",
   "backend/app/domain/corporate/succession.py": "#844 で標準8ファイルへ移設予定",
-  "backend/app/domain/facility_compliance/periodic.py": "#843 で標準8ファイルへ移設予定",
-  "backend/app/domain/facility_compliance/standards.py": "#843 で標準8ファイルへ移設予定",
   "backend/app/domain/medication_history/model.py":
     "#837 の方針決定後に再配置予定（公開ID移設は #836 で完了）",
   "backend/app/domain/medication_history/revisions.py": "#837 の方針決定後に再配置予定",

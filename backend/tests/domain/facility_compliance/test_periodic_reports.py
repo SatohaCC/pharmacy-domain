@@ -4,16 +4,18 @@ from datetime import date, datetime
 
 import pytest
 
+from app.domain.facility_compliance.entities import (
+    MedicalSafetyInspection,
+    PeriodicRegulatoryReport,
+)
 from app.domain.facility_compliance.exceptions import InvalidPeriodicReportError
 from app.domain.facility_compliance.identifiers import (
     MedicalSafetyInspectionId,
     PeriodicRegulatoryReportId,
 )
-from app.domain.facility_compliance.periodic import (
-    MedicalSafetyInspection,
+from app.domain.facility_compliance.value_objects import (
     MedicalSafetyInspectionItem,
     MedicalSafetyInspectionItemResult,
-    PeriodicRegulatoryReport,
     PeriodicReportKind,
     PeriodicReportStatus,
 )
