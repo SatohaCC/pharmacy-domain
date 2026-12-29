@@ -37,6 +37,15 @@ pnpm dev
 
 DB を使う通常のテストと E2E は、開発用 PostgreSQL から独立した SQLite を使用します。
 
+Windows の既存 checkout で `pnpm lint:scripts` が CRLF の差で失敗する場合は、`scripts` の作業中変更を先にコミットするか `git stash push -- scripts` で退避してから、クリーンな状態で次を実行してください。追跡対象の `scripts` ファイルを削除して復元することで LF で再展開されます（未追跡ファイルには触れません）。退避した変更は作業後に戻し、必要に応じて `pnpm format:scripts` で整形してください。新規 checkout では `.gitattributes` により `scripts` が LF で展開されるため、追加作業は不要です。
+
+```powershell
+git status --short scripts
+git ls-files -- scripts | ForEach-Object { Remove-Item -LiteralPath $_ }
+git restore --worktree -- scripts
+pnpm lint:scripts
+```
+
 ## 構成
 
 - `frontend/src/app/`: App Router、レイアウト、ページ
@@ -172,9 +181,15 @@ Vercel の Git 連携では、この設定を持つリポジトリのルート�
 
 `pnpm check:paths` は追跡中・未追跡の無視されていないファイルを検査します。Windows のドライブ付きパス、Unix のホーム配下、file URI、UNCパス、絶対パスのリンクを検出すると失敗します。コミット直前のステージ内容だけを検査する場合は `pnpm check:paths --staged` を使います。検出したパスの値はログに出しません。除外済みの生成物やバイナリ、外部へ貼り付ける実行ログはこの検査の対象外です。
 
-ローカルでの `pnpm install` 時に Git フックを設定します。`pre-commit` はステージ済みのローカルパス等を、`commit-msg` はコミット件名の Conventional Commits 形式を検査します。Git が生成する標準のマージ・取り消し件名と、形式に合う fixup・squash・amend 件名も受け付けます。再設定は `pnpm hooks:install` で実行できます。既存の `pre-commit`・`commit-msg`・`pre-push` を引き継ぎ、以前のパスはローカル Git 設定だけに保存します。CI や Git 管理外ではインストール処理をスキップします。
+### Git フックの診断・共存・復旧
 
-`post-commit` など引き継ぎ対象外のフックがある場合は、既存設定を保つため自動設定をスキップします。ローカルパス検査は `pnpm check:paths --staged` で実行できます。
+ローカルの `pnpm install` は新規環境で Git フックを設定し、既存のフック設定がある場合は接続状況を表示します。CI と Git 管理外では自動設定をスキップします。
+
+1. `pnpm check:hooks` は読み取り専用です。各イベントの Git の参照先、起動スクリプトの内容・実行権限と実行先の存在を確認します。3件とも「有効」なら成功し、「未接続」「判定不能」があれば非ゼロで終了します。個人のフックは実行しません。
+2. 既存の設定を確認したうえで `pnpm hooks:coexist` を実行すると、このリポジトリのローカル Git 設定に以前の参照先を退避し、各 worktree の `.githooks` から既存の検査を呼び出します。設定は同じリポジトリの worktree で共有されます。補助ファイル（.py、.json など）と共存できます。対象外イベントや再帰の恐れがある場合は処理を中止します。
+3. `pnpm hooks:restore` で以前のローカル設定に戻します。導入前にローカル指定がなければ上位の設定に戻ります。導入後に設定が変わった場合は退避先と現在値を確認してください。
+
+`pre-commit` はステージ済みのローカルパス等を、`commit-msg` は Conventional Commits の件名を検査します。Git 標準のマージ・取り消し件名、形式に合う fixup・squash・amend 件名も受け付けます。`pre-push` は既存フックに引数と ref 一覧を渡し、型検査と関連テストを実行します。共存には `git hook run --to-stdin` が使える Git が必要です。いずれかの検査が失敗すると操作を中止します。
 
 ブランチ切り替え後に `zod` などのモジュールが見つからない場合は `pnpm check:deps` で確認できます。不足があればリポジトリのルートで `pnpm install --frozen-lockfile` を実行します。
 
