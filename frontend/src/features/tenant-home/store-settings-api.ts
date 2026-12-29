@@ -76,8 +76,6 @@ const managingPharmacistSchema = defineApiSchema<
 export type StoreSettings = z.infer<typeof storeSettingsSchema>;
 export type StoreMasters = z.infer<typeof mastersSchema>;
 export type FooterItem = z.infer<typeof footerItemSchema>;
-export type DisplaySettings = z.infer<typeof displaySettingsSchema>;
-export type ManagingPharmacist = z.infer<typeof managingPharmacistSchema>;
 
 export const storeSettingsKey = ["auth", "store-settings"] as const;
 export const displaySettingsKey = ["auth", "display-settings"] as const;
