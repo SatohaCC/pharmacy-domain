@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from datetime import UTC, timedelta
 from typing import cast
 
-from app.application.auth.ports import AuthorizationReadGateway
 from app.application.corporate.contracts import (
     ListReimbursementMasterRolloutsQuery,
     MarkStoreMasterApplicationAppliedInput,
@@ -20,6 +19,7 @@ from app.application.corporate.contracts import (
 from app.application.corporate.reimbursement_master_ports import (
     AuditedRollout,
     AuditedStoreApplication,
+    ReimbursementMasterAuthorizationReadGateway,
     ReimbursementMasterQueryGateway,
     ReimbursementMasterUnitOfWork,
     ReimbursementMasterUnitOfWorkFactory,
@@ -31,7 +31,6 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.auth.identifiers import UserId
-from app.domain.auth.value_objects import AuthScope
 from app.domain.corporate.entities import (
     ReimbursementMasterRollout,
     StoreMasterApplication,
@@ -119,7 +118,7 @@ class ReimbursementMasterRolloutService:
         *,
         uow_factory: ReimbursementMasterUnitOfWorkFactory,
         queries: ReimbursementMasterQueryGateway,
-        read_gateway: AuthorizationReadGateway,
+        read_gateway: ReimbursementMasterAuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -145,7 +144,8 @@ class ReimbursementMasterRolloutService:
                 if (
                     actor is None
                     or not actor.is_active_at(now)
-                    or actor.affiliation != AuthScope.vendor()
+                    or actor.affiliation.scope_type != "vendor"
+                    or actor.affiliation.tenant_id is not None
                 ):
                     raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
                 yield uow, now
@@ -164,7 +164,8 @@ class ReimbursementMasterRolloutService:
             if (
                 actor is None
                 or not actor.is_active_at(now)
-                or actor.affiliation != AuthScope.vendor()
+                or actor.affiliation.scope_type != "vendor"
+                or actor.affiliation.tenant_id is not None
             ):
                 raise ApplicationAuthorizationError("有効なベンダーアカウントが必要です。")
         except DomainError as exc:

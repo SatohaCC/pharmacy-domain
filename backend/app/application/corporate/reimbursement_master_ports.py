@@ -3,7 +3,7 @@
 from types import TracebackType
 from typing import Protocol
 
-from app.domain.auth.repositories import AuthUserRepository
+from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.entities import (
     ReimbursementMasterRollout,
     StoreMasterApplication,
@@ -19,6 +19,46 @@ from app.domain.store.identifiers import StoreId
 
 type AuditedRollout = tuple[ReimbursementMasterRollout, str | None, str | None]
 type AuditedStoreApplication = tuple[StoreMasterApplication, str | None]
+
+
+class ReimbursementMasterActorAffiliation(Protocol):
+    """算定用マスタ配信のベンダー判定に必要な主体所属の最小契約。
+
+    認可語彙（所属スコープ種別・テナント ID）は全コンテキスト共有の候補だが、
+    foundation への昇格は他コンテキストの是正 Issue と競合するため、本 Issue では
+    corporate 自コンテキストの Port 型として最小定義する（#905）。
+    """
+
+    @property
+    def scope_type(self) -> str: ...
+
+    @property
+    def tenant_id(self) -> TenantId | None: ...
+
+
+class ReimbursementMasterActor(Protocol):
+    """算定用マスタ配信のベンダー判定に必要な主体の最小契約。"""
+
+    @property
+    def affiliation(self) -> ReimbursementMasterActorAffiliation: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class ReimbursementMasterActorRepository(Protocol):
+    """書込トランザクション内で主体を解決する最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> ReimbursementMasterActor | None: ...
+
+
+class ReimbursementMasterAuthorizationReadGateway(Protocol):
+    """参照系（GET）のベンダー判定専用の読取ゲートウェイ最小契約。
+
+    書込用トランザクション（排他ロック）を取得せず、主体の有効性と所属を検証する。
+    書込操作の認可には使わない。
+    """
+
+    def get_user(self, user_id: str) -> ReimbursementMasterActor | None: ...
 
 
 class ReimbursementMasterRolloutRepository(Protocol):
@@ -59,7 +99,7 @@ class ReimbursementMasterUnitOfWork(Protocol):
     def get_store_corporation_id(self, store_id: StoreId) -> CorporationId | None: ...
 
     @property
-    def users(self) -> AuthUserRepository: ...
+    def users(self) -> ReimbursementMasterActorRepository: ...
 
     def add_audit_log(
         self,
