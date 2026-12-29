@@ -74,10 +74,11 @@ from app.application.medication_history.contracts import (
     UpdatePatientProfileInput,
 )
 from app.application.medication_history.ports import (
+    MedicationHistoryActorContext,
+    MedicationHistoryAuditEntry,
     MedicationHistoryFactory,
     MedicationHistoryRepository,
     MedicationHistoryUnitOfWork,
-    MedicationHistoryUser,
 )
 from app.application.medication_history.reception import (
     CsvRowError,
@@ -87,15 +88,15 @@ from app.application.medication_history.reception import (
     ReceptionParser,
 )
 from app.application.store.contracts import format_pharmacy_name
-from app.application.tenant_access.service import (
-    _ActorContext,
-    _require_corp_admin,
-    _resolve_actor,
+from app.application.tenant_access.contracts import (
+    AuditOperationTypeLiteral,
+    TenantOperationLiteral,
+    is_tenant_operation_allowed_in_store_mode,
 )
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import JAPAN_TIME
+from app.domain.foundation.value_objects import JAPAN_TIME, is_off_hours_jst
 from app.domain.medication_history.entities import (
     CareEvent,
     CareEventLink,
@@ -143,15 +144,7 @@ from app.domain.medication_history.value_objects import (
     normalize_patient_name_for_search,
 )
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
 from app.domain.tenant_access.identifiers import AuditLogId
-from app.domain.tenant_access.value_objects import (
-    AuditAnomalyType,
-    AuditOperationType,
-    AuditOutcome,
-    StoreAccessMode,
-    TenantOperation,
-)
 
 
 def _text_search_period(data: TextSearchInput) -> tuple[AwareDatetime | None, AwareDatetime | None]:
@@ -203,23 +196,76 @@ def _deny() -> ApplicationAuthorizationError:
     return ApplicationAuthorizationError("指定された操作を行う権限がありません。")
 
 
+def _resolve_actor(
+    uow: MedicationHistoryUnitOfWork,
+    actor_id: str,
+    tenant_id: str,
+    now: AwareDatetime,
+    store_names: dict[str, str],
+) -> MedicationHistoryActorContext:
+    """薬歴 Port の宣言契約だけから法人主体と管理者区分を解決する。"""
+    parsed_tenant = TenantId.parse(tenant_id)
+    actor = uow.users.get_by_id(UserId.parse(actor_id))
+
+    def _scope_matches(scope_type: str, scope_tenant_id: TenantId | None) -> bool:
+        return scope_type == "tenant" and scope_tenant_id == parsed_tenant
+
+    if (
+        actor is None
+        or not actor.is_active_at(now)
+        or not _scope_matches(actor.affiliation.scope_type, actor.affiliation.tenant_id)
+    ):
+        raise ApplicationAuthorizationError(
+            "有効な法人アカウントが必要です。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+    active_roles = uow.role_assignments.list_active_for_user(actor.id, now)
+    is_corp_admin = any(
+        role.role == "tenant_admin" and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
+        for role in active_roles
+    )
+    is_corp_viewer = not is_corp_admin and any(
+        role.role == "tenant_viewer" and _scope_matches(role.scope.scope_type, role.scope.tenant_id)
+        for role in active_roles
+    )
+    grants = uow.tenant_access.list_active_store_admins_for_user(parsed_tenant, actor.id)
+    managed_store_ids = frozenset(
+        grant.store_id.value for grant in grants if grant.store_id.value in store_names
+    )
+    return MedicationHistoryActorContext(
+        user=actor,
+        tenant_id=parsed_tenant,
+        is_corp_admin=is_corp_admin,
+        is_corp_viewer=is_corp_viewer,
+        managed_store_ids=managed_store_ids,
+    )
+
+
+def _require_corp_admin(ctx: MedicationHistoryActorContext) -> None:
+    if not ctx.is_corp_admin:
+        raise ApplicationAuthorizationError(
+            "この操作には法人管理者権限が必要です。",
+            code="INSUFFICIENT_PERMISSION_SCOPE",
+        )
+
+
 def _require_store(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     store: StoreId,
-    operation: TenantOperation,
+    operation: TenantOperationLiteral,
     now: AwareDatetime,
 ) -> None:
     record = uow.tenant_access.get_store_access_record(store)
     if (
         record is None
         or record.tenant_id != ctx.tenant_id
-        or not operation.is_allowed_in_store_mode(
-            StoreAccessMode(uow.tenant_access.store_access_mode(record))
+        or not is_tenant_operation_allowed_in_store_mode(
+            operation, uow.tenant_access.store_access_mode(record)
         )
     ):
         raise _deny()
-    if operation == TenantOperation.STORE_SETTINGS_MANAGE:
+    if operation == "store_settings_manage":
         if ctx.is_corp_admin:
             return
         if store.value not in ctx.managed_store_ids:
@@ -229,8 +275,8 @@ def _require_store(
 
 def _require_permission(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
-    operation: TenantOperation,
+    ctx: MedicationHistoryActorContext,
+    operation: TenantOperationLiteral,
     store: StoreId | None,
     now: AwareDatetime,
 ) -> None:
@@ -240,7 +286,7 @@ def _require_permission(
 
 
 def _require_insurance_pharmacist(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], now: AwareDatetime
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, now: AwareDatetime
 ) -> None:
     if not uow.has_active_insurance_pharmacist_qualification(ctx.tenant_id, ctx.user.id, now):
         raise _deny()
@@ -290,10 +336,10 @@ def _collect_event_statuses(
 
 
 def _readable_store_names(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], now: AwareDatetime
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, now: AwareDatetime
 ) -> dict[StoreId, str]:
     """店舗指定時と同じ直接閲覧権限、有効期間、店舗アクセスモードを適用する。"""
-    operation = TenantOperation.MEDICATION_HISTORY_READ
+    operation: TenantOperationLiteral = "medication_history_read"
     granted = {
         permission.store_id
         for permission in uow.tenant_access.list_active_permissions_for_user(
@@ -305,8 +351,8 @@ def _readable_store_names(
         row.store_id: format_pharmacy_name(row.brand_name, row.name)
         for row in uow.tenant_access.list_tenant_stores(ctx.tenant_id)
         if row.store_id in granted
-        and operation.is_allowed_in_store_mode(
-            StoreAccessMode(uow.tenant_access.store_access_mode(row))
+        and is_tenant_operation_allowed_in_store_mode(
+            operation, uow.tenant_access.store_access_mode(row)
         )
     }
 
@@ -683,7 +729,7 @@ def _settings_input(settings: CareSettings) -> SettingsInput:
 
 
 def _event_types(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser]
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext
 ) -> tuple[EventTypeView, ...]:
     return (
         *(EventTypeView(key, name, False, True) for key, name in COMMON_EVENT_TYPES.items()),
@@ -696,7 +742,7 @@ def _event_types(
 
 def _settings_view(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     store: StoreId | None,
 ) -> SettingsView:
     repo = uow.medication_history
@@ -709,19 +755,19 @@ def _settings_view(
 
 def _require_settings_access(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     store: StoreId | None,
     now: AwareDatetime,
 ) -> None:
     if store is None:
         _require_corp_admin(ctx)
     else:
-        _require_store(uow, ctx, store, TenantOperation.STORE_SETTINGS_MANAGE, now)
+        _require_store(uow, ctx, store, "store_settings_manage", now)
 
 
 def _require_event(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     store: StoreId,
     event_id: str,
 ) -> CareEvent:
@@ -732,7 +778,7 @@ def _require_event(
 
 
 def _require_tenant_store(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], store: StoreId
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, store: StoreId
 ) -> None:
     """他法人店舗・不存在店舗を存在しないものとして隠す（患者詳細用）。"""
     record = uow.tenant_access.get_store_access_record(store)
@@ -741,7 +787,7 @@ def _require_tenant_store(
 
 
 def _resolve_detail_patient(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], patient_ref: str
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, patient_ref: str
 ) -> tuple[CarePatientId, ClinicalProfile]:
     """公開参照キーで患者を特定する。見つからなければ隠蔽404にする。"""
     found = uow.medication_history.get_profile_by_public_ref(ctx.tenant_id, patient_ref)
@@ -764,7 +810,7 @@ def _require_patient_visible(
 
 
 def _require_visible_event(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], event_id: str
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, event_id: str
 ) -> CareEvent:
     """同一テナント内で店舗を問わずイベントを取得し、閉店店舗の記録は隠す。"""
     event = uow.medication_history.get_event_any_store(ctx.tenant_id, CareEventId.parse(event_id))
@@ -774,7 +820,7 @@ def _require_visible_event(
     if (
         record is None
         or record.tenant_id != ctx.tenant_id
-        or StoreAccessMode(uow.tenant_access.store_access_mode(record)) == StoreAccessMode.DENIED
+        or uow.tenant_access.store_access_mode(record) == "denied"
     ):
         raise ApplicationNotFoundError("対象のイベントが見つかりません。")
     return event
@@ -786,7 +832,7 @@ def _require_confirmed(event: CareEvent) -> None:
 
 
 def _resolve_event_type(
-    uow: MedicationHistoryUnitOfWork, ctx: _ActorContext[MedicationHistoryUser], event_type_id: str
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, event_type_id: str
 ) -> tuple[str, str]:
     item = next(
         (entry for entry in _event_types(uow, ctx) if entry.active and entry.id == event_type_id),
@@ -799,10 +845,10 @@ def _resolve_event_type(
 
 def _audit(
     uow: MedicationHistoryUnitOfWork,
-    ctx: _ActorContext[MedicationHistoryUser],
+    ctx: MedicationHistoryActorContext,
     ids: IdGenerator,
     now: AwareDatetime,
-    operation: AuditOperationType,
+    operation: AuditOperationTypeLiteral,
     resource_type: str,
     resource_id: str | None,
     store: StoreId | None,
@@ -811,7 +857,7 @@ def _audit(
     after: dict[str, object] | None = None,
 ) -> None:
     uow.tenant_access.add_comprehensive_audit_log(
-        AuditLog(
+        MedicationHistoryAuditEntry(
             id=AuditLogId(ids.new_id()),
             tenant_id=ctx.tenant_id,
             actor_user_id=ctx.user.id,
@@ -820,10 +866,10 @@ def _audit(
             resource_id=resource_id,
             store_id=store,
             patient_id=patient_id,
-            outcome=AuditOutcome.SUCCESS,
+            outcome="success",
             before_summary=before,
             after_summary=after,
-            anomaly_flags=((AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()),
+            anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
             occurred_at=now,
         )
     )
@@ -849,9 +895,7 @@ class MedicationHistoryService:
     @contextmanager
     def _operation(
         self, actor_id: str, tenant_id: str
-    ) -> Iterator[
-        tuple[MedicationHistoryUnitOfWork, _ActorContext[MedicationHistoryUser], AwareDatetime]
-    ]:
+    ) -> Iterator[tuple[MedicationHistoryUnitOfWork, MedicationHistoryActorContext, AwareDatetime]]:
         try:
             with self._uow() as uow:
                 now = AwareDatetime(self._clock.now().astimezone(UTC))
@@ -875,7 +919,7 @@ class MedicationHistoryService:
         """選択店舗の対象日（既定 JST 当日）のイベント一覧を 1 行 1 イベントで返す。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             if page < 1 or not (1 <= page_size <= 50):
                 raise ApplicationValidationError(
                     "page は 1 以上、page_size は 1〜50 の範囲で指定してください。"
@@ -911,8 +955,7 @@ class MedicationHistoryService:
             visible_stores = tuple(
                 row.store_id
                 for row in tenant_stores
-                if StoreAccessMode(uow.tenant_access.store_access_mode(row))
-                != StoreAccessMode.DENIED
+                if uow.tenant_access.store_access_mode(row) != "denied"
             )
             patient_ids = tuple({event.patient_id for event in page_events})
             profiles = repo.get_profiles(ctx.tenant_id, patient_ids)
@@ -954,16 +997,16 @@ class MedicationHistoryService:
                 )
 
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.READ,
+                    operation_type="read",
                     resource_type="daily_care_events",
                     resource_id=f"{store.value}:{resolved_date.isoformat()}",
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     after_summary={
                         "target_date": resolved_date.isoformat(),
                         "progress": progress,
@@ -972,9 +1015,7 @@ class MedicationHistoryService:
                         "returned_count": len(items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1025,7 +1066,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.SEARCH,
+                "search",
                 "patient_list",
                 None,
                 own_store,
@@ -1052,7 +1093,7 @@ class MedicationHistoryService:
     ) -> PatientIdentityView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             today = now.value.astimezone(JAPAN_TIME).date()
             if data.birth_date is not None and data.birth_date > today:
                 raise ApplicationValidationError("生年月日は今日以前の日付を指定してください。")
@@ -1080,7 +1121,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CREATE,
+                "create",
                 "care_patient",
                 None,
                 store,
@@ -1098,11 +1139,11 @@ class MedicationHistoryService:
     ) -> PatientSearchResultView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             scope_store: StoreId | None = None
             if data.scope_store_id is not None:
                 scope_store = StoreId.parse(data.scope_store_id)
-                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+                _require_store(uow, ctx, scope_store, "medication_history_read", now)
             query = PatientNameQuery.parse(data.query)
             sex_filter = PatientSex(data.sex) if data.sex is not None else None
 
@@ -1157,16 +1198,16 @@ class MedicationHistoryService:
             top_items = tuple(item for _, item in ranked[:50])
 
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.SEARCH,
+                    operation_type="search",
                     resource_type="patient_search",
                     resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     after_summary={
                         "scope_store_id": scope_store.value if scope_store else None,
                         "has_birth_date": data.birth_date is not None,
@@ -1175,9 +1216,7 @@ class MedicationHistoryService:
                         "total_count": total_count,
                         "has_more": has_more,
                     },
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1197,11 +1236,11 @@ class MedicationHistoryService:
     ) -> DrugSearchResultView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             scope_store: StoreId | None = None
             if data.scope_store_id is not None:
                 scope_store = StoreId.parse(data.scope_store_id)
-                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+                _require_store(uow, ctx, scope_store, "medication_history_read", now)
             if data.page < 1 or not (1 <= data.page_size <= 50):
                 raise ApplicationValidationError(
                     "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
@@ -1388,16 +1427,16 @@ class MedicationHistoryService:
             has_next = offset + len(page_items) < total_count
 
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.SEARCH,
+                    operation_type="search",
                     resource_type="drug_search",
                     resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     after_summary={
                         "scope_store_id": scope_store.value if scope_store else None,
                         "start_date": start_date.isoformat(),
@@ -1407,9 +1446,7 @@ class MedicationHistoryService:
                         "returned_count": len(page_items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1433,12 +1470,12 @@ class MedicationHistoryService:
     ) -> CareStatusFilterResultView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             scope_store = (
                 StoreId.parse(data.scope_store_id) if data.scope_store_id is not None else None
             )
             if scope_store is not None:
-                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+                _require_store(uow, ctx, scope_store, "medication_history_read", now)
             if (
                 not isinstance(data.page, int)
                 or isinstance(data.page, bool)
@@ -1537,7 +1574,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.SEARCH,
+                "search",
                 "care_status_filter",
                 f"{store.value}:{scope_store.value if scope_store else 'all'}",
                 store,
@@ -1569,12 +1606,12 @@ class MedicationHistoryService:
     ) -> TextSearchResultView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             scope_store = (
                 StoreId.parse(data.scope_store_id) if data.scope_store_id is not None else None
             )
             if scope_store is not None:
-                _require_store(uow, ctx, scope_store, TenantOperation.MEDICATION_HISTORY_READ, now)
+                _require_store(uow, ctx, scope_store, "medication_history_read", now)
             if data.page < 1 or not (1 <= data.page_size <= 50):
                 raise ApplicationValidationError(
                     "ページ番号は1以上、1ページ件数は1〜50の範囲で指定してください。"
@@ -1639,16 +1676,16 @@ class MedicationHistoryService:
                 )
 
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.SEARCH,
+                    operation_type="search",
                     resource_type="text_search",
                     resource_id=f"{store.value}:{scope_store.value if scope_store else 'all'}",
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     after_summary={
                         "scope_store_id": scope_store.value if scope_store else None,
                         "has_date_range": start_utc is not None or end_utc is not None,
@@ -1659,9 +1696,7 @@ class MedicationHistoryService:
                         "returned_count": len(items),
                         "total_count": total_count,
                     },
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1679,7 +1714,7 @@ class MedicationHistoryService:
     ) -> PatientHistoryView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             patient = CarePatientId.parse(patient_id)
             repo = uow.medication_history
             profile = repo.get_profile(ctx.tenant_id, patient)
@@ -1693,8 +1728,7 @@ class MedicationHistoryService:
             visible_stores = tuple(
                 row.store_id
                 for row in tenant_stores
-                if StoreAccessMode(uow.tenant_access.store_access_mode(row))
-                != StoreAccessMode.DENIED
+                if uow.tenant_access.store_access_mode(row) != "denied"
             )
             history_order = repo.get_personal_order(ctx.tenant_id, ctx.user.id)
             events = sorted(
@@ -1708,20 +1742,18 @@ class MedicationHistoryService:
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             identity = _patient_identity_view(profile, today_jst, _last_visit_date(events, now))
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
-                    operation_type=AuditOperationType.READ,
+                    operation_type="read",
                     resource_type="patient_history",
                     resource_id=profile.public_ref or patient.value,
                     store_id=store,
                     patient_id=patient.value,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     after_summary={"event_count": len(events)},
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -1760,7 +1792,7 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_tenant_store(uow, ctx, store)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             if page < 1 or not (1 <= page_size <= 50):
                 raise ApplicationValidationError(
                     "page は 1 以上、page_size は 1〜50 の範囲で指定してください。"
@@ -1822,7 +1854,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.READ,
+                "read",
                 "patient_detail",
                 profile.public_ref,
                 store,
@@ -1877,7 +1909,7 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_tenant_store(uow, ctx, store)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
@@ -1934,7 +1966,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.UPDATE,
+                "update",
                 "patient_profile",
                 profile.public_ref,
                 store,
@@ -1958,7 +1990,7 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_tenant_store(uow, ctx, store)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, _profile = _resolve_detail_patient(uow, ctx, patient_ref)
@@ -1987,7 +2019,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             patient = CarePatientId.parse(data.patient_id)
             self._require_registered_patient(uow, ctx, patient)
             event = self._create_event(uow, ctx, now, store, patient, data)
@@ -1999,7 +2031,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             received = self._parser.parse(payload)
             patient = CarePatientId.parse(patient_id)
             if received.patient_id is not None and received.patient_id != patient.value:
@@ -2022,7 +2054,7 @@ class MedicationHistoryService:
                     ctx,
                     self._ids,
                     now,
-                    AuditOperationType.CREATE,
+                    "create",
                     "care_event_nsips_import",
                     existing.id.value,
                     store,
@@ -2055,7 +2087,7 @@ class MedicationHistoryService:
     @staticmethod
     def _require_registered_patient(
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         patient: CarePatientId,
     ) -> None:
         if uow.medication_history.get_profile(ctx.tenant_id, patient) is None:
@@ -2064,7 +2096,7 @@ class MedicationHistoryService:
     def _create_event(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         now: AwareDatetime,
         store: StoreId,
         patient: CarePatientId,
@@ -2127,7 +2159,7 @@ class MedicationHistoryService:
             ctx,
             self._ids,
             now,
-            AuditOperationType.CREATE,
+            "create",
             "care_event" if source_receipt_id is None else "care_event_nsips_import",
             event.id.value,
             store,
@@ -2142,7 +2174,7 @@ class MedicationHistoryService:
         """NSIPSのCSV全文を検証し、受付単位で患者特定・薬歴作成/上書きを行う（一括確定）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             parsed = self._csv_parser.parse(payload)
             future_errors = [
                 CsvRowError(
@@ -2167,7 +2199,7 @@ class MedicationHistoryService:
     def _import_csv_receipt(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         now: AwareDatetime,
         store: StoreId,
         receipt: NsipsCsvReceipt,
@@ -2213,7 +2245,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CREATE,
+                "create",
                 "care_event_nsips_csv_import",
                 event.id.value,
                 store,
@@ -2253,7 +2285,7 @@ class MedicationHistoryService:
             ctx,
             self._ids,
             now,
-            AuditOperationType.UPDATE,
+            "update",
             "care_event_nsips_csv_import",
             overwritten.id.value,
             store,
@@ -2273,7 +2305,7 @@ class MedicationHistoryService:
     def _resolve_csv_patient(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         now: AwareDatetime,
         store: StoreId,
         receipt: NsipsCsvReceipt,
@@ -2352,7 +2384,7 @@ class MedicationHistoryService:
     def _sync_csv_patient_name(
         self,
         uow: MedicationHistoryUnitOfWork,
-        ctx: _ActorContext[MedicationHistoryUser],
+        ctx: MedicationHistoryActorContext,
         now: AwareDatetime,
         patient_id: CarePatientId,
         receipt: NsipsCsvReceipt,
@@ -2390,7 +2422,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             event = _require_event(uow, ctx, store, event_id)
             on_behalf_of_uid: UserId | None = None
             if data.on_behalf_of_user_id is not None:
@@ -2427,26 +2459,24 @@ class MedicationHistoryService:
             )
             uow.medication_history.update_event(event)
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
                     on_behalf_of_user_id=on_behalf_of_uid,
-                    operation_type=AuditOperationType.UPDATE,
+                    operation_type="update",
                     resource_type="care_event_draft",
                     resource_id=event.id.value,
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     before_summary=before_summary,
                     after_summary={
                         "version": event.version,
                         "entry_count": len(entries),
                         "is_proxy": on_behalf_of_uid is not None,
                     },
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -2464,7 +2494,7 @@ class MedicationHistoryService:
     ) -> EventVersion:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM, now)
+            _require_store(uow, ctx, store, "medication_history_confirm", now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             before_version = event.version
@@ -2480,22 +2510,20 @@ class MedicationHistoryService:
             )
             uow.medication_history.update_event(event)
             uow.tenant_access.add_comprehensive_audit_log(
-                AuditLog(
+                MedicationHistoryAuditEntry(
                     id=AuditLogId(self._ids.new_id()),
                     tenant_id=ctx.tenant_id,
                     actor_user_id=ctx.user.id,
                     on_behalf_of_user_id=proxy_uid if proxy_uid != ctx.user.id else None,
-                    operation_type=AuditOperationType.CONFIRM,
+                    operation_type="confirm",
                     resource_type="care_event",
                     resource_id=event.id.value,
                     store_id=store,
                     patient_id=None,
-                    outcome=AuditOutcome.SUCCESS,
+                    outcome="success",
                     before_summary={"version": before_version, "confirmed": False},
                     after_summary={"version": event.version, "confirmed": True},
-                    anomaly_flags=(
-                        (AuditAnomalyType.OFF_HOURS_ACCESS,) if is_off_hours_jst(now) else ()
-                    ),
+                    anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
                     occurred_at=now,
                 )
             )
@@ -2508,7 +2536,7 @@ class MedicationHistoryService:
         """確定済み薬歴への追記・訂正履歴を作成する（原記載は変更しない）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             _require_confirmed(event)
@@ -2540,7 +2568,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CREATE,
+                "create",
                 "medication_revision",
                 revision.id.value,
                 store,
@@ -2560,7 +2588,7 @@ class MedicationHistoryService:
         """追記・訂正履歴を実施薬剤師本人が確定する（確定済み行の上書きはしない）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_CONFIRM, now)
+            _require_store(uow, ctx, store, "medication_history_confirm", now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             revision = uow.medication_history.get_revision(
@@ -2581,7 +2609,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CONFIRM,
+                "confirm",
                 "medication_revision",
                 revision.id.value,
                 store,
@@ -2597,7 +2625,7 @@ class MedicationHistoryService:
     ) -> tuple[RevisionView, ...]:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             event = _require_visible_event(uow, ctx, event_id)
             revisions = uow.medication_history.list_revisions(ctx.tenant_id, event.id)
             _audit(
@@ -2605,7 +2633,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.READ,
+                "read",
                 "medication_revision",
                 event.id.value,
                 store,
@@ -2626,7 +2654,7 @@ class MedicationHistoryService:
         """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             before_version = event.version
@@ -2637,7 +2665,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.UPDATE,
+                "update",
                 "care_event_nsips",
                 event.id.value,
                 store,
@@ -2669,7 +2697,7 @@ class MedicationHistoryService:
         """差分確認のみで再完了する（記載修正は不要、記録元店舗の操作権限で実行できる）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             _require_insurance_pharmacist(uow, ctx, now)
             event = _require_event(uow, ctx, store, event_id)
             receipt = NsipsReceiptVersion(data.receipt_version)
@@ -2696,7 +2724,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CONFIRM,
+                "confirm",
                 "care_event_nsips",
                 event.id.value,
                 store,
@@ -2722,7 +2750,7 @@ class MedicationHistoryService:
         """同一テナント・同一患者のイベント間に関連を登録する（権限昇格なし）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, store, "medication_history_write", now)
             source = _require_visible_event(uow, ctx, data.source_event_id)
             target = _require_visible_event(uow, ctx, data.target_event_id)
             if source.patient_id != target.patient_id:
@@ -2754,7 +2782,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CREATE,
+                "create",
                 "care_event_link",
                 link.id.value,
                 store,
@@ -2773,7 +2801,7 @@ class MedicationHistoryService:
     ) -> tuple[EventLinkView, ...]:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             event = _require_visible_event(uow, ctx, event_id)
             return tuple(
                 map(_link_view, uow.medication_history.list_event_links(ctx.tenant_id, event.id))
@@ -2789,7 +2817,7 @@ class MedicationHistoryService:
         """フォローアップを別店舗へ引き継ぎ、引継ぎ先に新しい実施記録を作成する。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             receiving_store = StoreId.parse(receiving_store_id)
-            _require_store(uow, ctx, receiving_store, TenantOperation.MEDICATION_HISTORY_WRITE, now)
+            _require_store(uow, ctx, receiving_store, "medication_history_write", now)
             source = _require_visible_event(uow, ctx, data.source_event_id)
             if source.store_id == receiving_store:
                 raise ApplicationValidationError(
@@ -2843,7 +2871,7 @@ class MedicationHistoryService:
                 ctx,
                 self._ids,
                 now,
-                AuditOperationType.CREATE,
+                "create",
                 "follow_up_handover",
                 handover.record_id.value,
                 receiving_store,
@@ -2874,8 +2902,7 @@ class MedicationHistoryService:
                 if (
                     record is None
                     or record.tenant_id != ctx.tenant_id
-                    or StoreAccessMode(uow.tenant_access.store_access_mode(record))
-                    == StoreAccessMode.DENIED
+                    or uow.tenant_access.store_access_mode(record) == "denied"
                 ):
                     raise _deny()
             else:
@@ -2947,12 +2974,12 @@ class MedicationHistoryService:
         """閲覧権限を持つ店舗から、共通種別と停止済みを含む法人独自種別を返す。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
-            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            _require_store(uow, ctx, store, "medication_history_read", now)
             return _event_types(uow, ctx)
 
     def get_personal(self, actor_id: str, tenant_id: str) -> PersonalSettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
-            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
+            _require_permission(uow, ctx, "personal_settings_manage", None, now)
             return PersonalSettingsView(
                 uow.medication_history.get_personal_order(ctx.tenant_id, ctx.user.id).value
             )
@@ -2961,7 +2988,7 @@ class MedicationHistoryService:
         self, actor_id: str, tenant_id: str, order: PersonalOrder
     ) -> PersonalSettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
-            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
+            _require_permission(uow, ctx, "personal_settings_manage", None, now)
             uow.medication_history.set_personal_order(
                 ctx.tenant_id, ctx.user.id, HistoryOrder(order)
             )

@@ -26,10 +26,10 @@ from app.application.medication_history.reception import (
     ParsedNsipsCsv,
 )
 from app.application.medication_history.service import MedicationHistoryService
+from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.value_objects import AdminTier
 
 _TENANT = TenantId("tenant-1")
 _OTHER_TENANT = TenantId("tenant-2")
@@ -104,8 +104,8 @@ class _StubTenantAccessRepository:
     def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]:
         return dict(_STORE_NAMES)
 
-    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
-        return "enabled"
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral:
+        return "full"
 
     def get_active_permission(
         self,
@@ -247,7 +247,6 @@ def test_corp_admin_actor_resolves_from_declared_contract_only() -> None:
         assert ctx.is_corp_admin is True
         assert ctx.is_corp_viewer is False
         assert ctx.managed_store_ids == frozenset()
-        assert ctx.admin_tier == AdminTier.CORPORATION_ADMIN
 
 
 def test_store_admin_actor_gets_managed_store_ids() -> None:
@@ -261,7 +260,6 @@ def test_store_admin_actor_gets_managed_store_ids() -> None:
     with service._operation(_USER_ID.value, _TENANT.value) as (_uow, ctx, _now):
         assert ctx.is_corp_admin is False
         assert ctx.managed_store_ids == frozenset({_STORE.value})
-        assert ctx.admin_tier == AdminTier.STORE_ADMIN
 
 
 def test_plain_user_resolves_as_store_user() -> None:
@@ -276,7 +274,6 @@ def test_plain_user_resolves_as_store_user() -> None:
         assert ctx.is_corp_admin is False
         assert ctx.is_corp_viewer is False
         assert ctx.managed_store_ids == frozenset()
-        assert ctx.admin_tier == AdminTier.STORE_USER
 
 
 def test_inactive_actor_is_denied() -> None:
