@@ -363,7 +363,7 @@ def create_app(
             application.state.group_assessment_service = GroupAssessmentService(
                 uow_factory=SqlAlchemyGroupAssessmentUnitOfWorkFactory(engine),
                 query_gateway=SqlAlchemyGroupAssessmentQueryGateway(engine),
-                relation_gateway=SqlAlchemyCorporateRelationQueryPort(engine),
+                relation_gateway=application.state.corporate_relation_queries,
                 corporation_gateway=SqlAlchemyCorporationQueryPort(engine),
                 clock=clock,
                 id_generator=id_generator,
