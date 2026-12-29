@@ -13,6 +13,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryAuditLog,
     MedicationHistoryStoreRecord,
 )
+from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.application.tenant_access.ports import TenantAccessRole, TenantRoleAssignment
 from app.domain.auth.entities import RoleAssignment
 from app.domain.auth.identifiers import RoleAssignmentId, TenantId, UserId
@@ -373,13 +374,16 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
 class _MedicationHistoryTenantAccessAdapter(StaffTenantAccessRepositoryAdapter):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
 
-    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> str:
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral:
         """店舗アクセス記録からアクセスモードの値文字列を返す。"""
-        return evaluate_store_access_mode(
-            StoreBusinessState(record.business_status),
-            closed_view_option_enabled=record.closed_store_view_enabled,
-            system_input_status=StoreSystemInputState(record.system_input_status),
-        ).value
+        return cast(
+            StoreAccessModeLiteral,
+            evaluate_store_access_mode(
+                StoreBusinessState(record.business_status),
+                closed_view_option_enabled=record.closed_store_view_enabled,
+                system_input_status=StoreSystemInputState(record.system_input_status),
+            ).value,
+        )
 
     def get_active_permission(
         self,
