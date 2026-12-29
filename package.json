@@ -25,7 +25,7 @@
     "format:scripts": "cd scripts && node ../frontend/node_modules/@biomejs/biome/bin/biome check --write .",
     "format:file:frontend": "node scripts/shared/format-file.mts frontend",
     "format:file:backend": "node scripts/shared/format-file.mts backend",
-    "check": "pnpm -C backend exec ruff format --check . ../scripts",
+    "check": "pnpm lint:backend",
     "check:changed": "node scripts/shared/check-layers.mts changed",
     "check:deps": "node scripts/shared/check-dependencies.mts --config .agents/config/dependencies.config.json",
     "check:frontend-boundaries": "node scripts/frontend/check-source-boundaries.mts --config .agents/config/boundaries.config.json",
