@@ -417,9 +417,7 @@ class MedicationHistoryTenantAccessRepository(Protocol):
 
     def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]: ...
 
-    def store_access_mode(
-        self, record: MedicationHistoryStoreRecord
-    ) -> StoreAccessModeLiteral: ...
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral: ...
 
     def get_active_permission(
         self,

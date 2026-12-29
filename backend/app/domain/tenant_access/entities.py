@@ -7,11 +7,7 @@ from types import MappingProxyType
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import (
-    OFF_HOURS_END_HOUR_JST as OFF_HOURS_END_HOUR_JST,
-    OFF_HOURS_START_HOUR_JST as OFF_HOURS_START_HOUR_JST,
-    is_off_hours_jst as is_off_hours_jst,
-)
+from app.domain.foundation.value_objects import is_off_hours_jst as is_off_hours_jst
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.exceptions import InvalidPermissionTargetError
 from app.domain.tenant_access.identifiers import (

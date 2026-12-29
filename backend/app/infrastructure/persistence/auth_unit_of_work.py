@@ -299,9 +299,7 @@ class SqlAlchemyStaffUnitOfWork(SqlAlchemyAuthUnitOfWork):
 class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
 
-    def store_access_mode(
-        self, record: MedicationHistoryStoreRecord
-    ) -> StoreAccessModeLiteral:
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral:
         """店舗アクセス記録からアクセスモードの値文字列を返す。"""
         return cast(
             StoreAccessModeLiteral,

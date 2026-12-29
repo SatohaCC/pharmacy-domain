@@ -104,9 +104,7 @@ class _StubTenantAccessRepository:
     def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]:
         return dict(_STORE_NAMES)
 
-    def store_access_mode(
-        self, record: MedicationHistoryStoreRecord
-    ) -> StoreAccessModeLiteral:
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral:
         return "full"
 
     def get_active_permission(
