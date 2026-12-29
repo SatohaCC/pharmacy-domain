@@ -3,8 +3,13 @@
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from fractions import Fraction
 
 from app.domain.corporate.identifiers import CorporateRelationId, CorporationId
+from app.domain.facility_compliance.exceptions import (
+    InvalidFacilityStandardError,
+    InvalidPeriodicReportError,
+)
 from app.domain.foundation.primitives import AwareDatetime
 
 
@@ -40,3 +45,128 @@ class CorporateRelationEvidence:
         return self.valid_from <= basis_date and (
             self.valid_to is None or basis_date < self.valid_to
         )
+
+
+def _require_non_blank_report(value: str, *, label: str, field_name: str) -> str:
+    """定期行政報告・医療安全点検の文字列を検証する（`periodic.py` から逐語移設）。"""
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise InvalidPeriodicReportError(
+            f"{label}は空白を含まない文字列で指定してください。",
+            details={"field": field_name},
+        )
+    if len(value) > 512:
+        raise InvalidPeriodicReportError(
+            f"{label}は 512 文字以内で指定してください。",
+            details={"field": field_name},
+        )
+    return value
+
+
+class PeriodicReportKind(StrEnum):
+    """定期行政報告の種別。"""
+
+    G_MIS = "g_mis"
+    NARCOTICS_ANNUAL = "narcotics_annual"
+    JULY_PERIODIC = "july_periodic"
+
+
+class PeriodicReportStatus(StrEnum):
+    """定期行政報告の状態。preparing → submitted → accepted が基本遷移である。"""
+
+    PREPARING = "preparing"
+    SUBMITTED = "submitted"
+    ACCEPTED = "accepted"
+    RETURNED = "returned"
+
+
+class MedicalSafetyInspectionItemResult(StrEnum):
+    """医療安全点検の項目ごとの点検結果。"""
+
+    COMPLIANT = "compliant"
+    NON_COMPLIANT = "non_compliant"
+    NOT_APPLICABLE = "not_applicable"
+
+
+@dataclass(frozen=True, slots=True)
+class MedicalSafetyInspectionItem:
+    """医療安全管理指針・手順書に対応する点検項目と結果。"""
+
+    item_code: str
+    item_name: str
+    result: MedicalSafetyInspectionItemResult
+    note: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_non_blank_report(self.item_code, label="点検項目コード", field_name="item_code")
+        _require_non_blank_report(self.item_name, label="点検項目名", field_name="item_name")
+        if self.note is not None:
+            _require_non_blank_report(self.note, label="点検メモ", field_name="note")
+
+
+class ComplianceResult(StrEnum):
+    """要件×店舗×版ごとの適合性判定結果。"""
+
+    SATISFIED = "satisfied"
+    INSUFFICIENT = "insufficient"
+    INDETERMINATE = "indeterminate"
+
+
+class FacilityStandardNotificationKind(StrEnum):
+    """施設基準の行政届出の種別。"""
+
+    NEW = "new"
+    CHANGE = "change"
+    WITHDRAWAL = "withdrawal"
+
+
+class FacilityStandardNotificationStatus(StrEnum):
+    """届出の確認状態。preparing → submitted → confirmed が基本遷移である。"""
+
+    PREPARING = "preparing"
+    SUBMITTED = "submitted"
+    CONFIRMED = "confirmed"
+    CORRECTING = "correcting"
+    WITHDRAWN = "withdrawn"
+
+
+class SpecialDispensingBasicCategory(StrEnum):
+    """令和8年度改定の特別調剤基本料の区分。"""
+
+    SPECIAL_A = "special_a"
+    SPECIAL_B = "special_b"
+    OTHER = "other"
+
+
+class TargetAddOn(StrEnum):
+    """特別調剤基本料と連動する対象加算。"""
+
+    REGIONAL_SUPPORT_1 = "regional_support_1"
+    REGIONAL_SUPPORT_2 = "regional_support_2"
+    REGIONAL_SUPPORT_3 = "regional_support_3"
+    REGIONAL_SUPPORT_4 = "regional_support_4"
+    REGIONAL_SUPPORT_5 = "regional_support_5"
+    COLLABORATION_STRENGTHENING = "collaboration_strengthening"
+    BIOSIMILAR = "biosimilar"
+    HOME_CARE_1 = "home_care_1"
+    HOME_CARE_2 = "home_care_2"
+
+
+@dataclass(frozen=True, slots=True)
+class AddOnBillingDecision:
+    """対象加算の算定可否と所定点数に対する適用率。"""
+
+    add_on: TargetAddOn
+    billable: bool
+    rate: Fraction
+
+    def __post_init__(self) -> None:
+        if self.billable and self.rate == 0:
+            raise InvalidFacilityStandardError(
+                "算定可能な加算の適用率は正の値である必要があります。",
+                details={"field": "rate"},
+            )
+        if not self.billable and self.rate != 0:
+            raise InvalidFacilityStandardError(
+                "算定不可の加算の適用率は0である必要があります。",
+                details={"field": "rate"},
+            )

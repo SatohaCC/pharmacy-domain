@@ -16,6 +16,13 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.facility_compliance.entities import (
+    ComplianceAssessment,
+    ExternalPerformanceSummary,
+    FacilityStandardNotification,
+    FacilityStandardRequirementVersion,
+)
+from app.domain.facility_compliance.history import EvidenceReferenceSnapshot
 from app.domain.facility_compliance.identifiers import (
     ComplianceAssessmentId,
     ExternalPerformanceSummaryId,
@@ -24,15 +31,10 @@ from app.domain.facility_compliance.identifiers import (
     GroupAssessmentId,
 )
 from app.domain.facility_compliance.primitives import ReimbursementRegimeVersion
-from app.domain.facility_compliance.standards import (
-    ComplianceAssessment,
+from app.domain.facility_compliance.value_objects import (
     ComplianceResult,
-    EvidenceReferenceSnapshot,
-    ExternalPerformanceSummary,
-    FacilityStandardNotification,
     FacilityStandardNotificationKind,
     FacilityStandardNotificationStatus,
-    FacilityStandardRequirementVersion,
 )
 from app.domain.foundation.exceptions import DomainConflictError
 from app.domain.foundation.primitives import AwareDatetime
