@@ -489,7 +489,10 @@ def test_detects_ghost_business_contracts_with_non_application_source(tmp_path: 
     # allow-multi-any: 契約名重複の検出を独立に確認する。
     assert any("重複" in violation and "ghost" in violation for violation in violations)
     # allow-multi-any: 実在しないコンテキストの業務契約である検出を独立に確認する。
-    assert any("ghost" in violation for violation in violations)
+    assert any(
+        "実在しないコンテキストの業務契約が残っています" in violation and "ghost" in violation
+        for violation in violations
+    )
 
 
 def test_detects_underscore_prefixed_application_context_without_contract(tmp_path: Path) -> None:
