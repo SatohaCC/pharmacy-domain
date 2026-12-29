@@ -5,12 +5,12 @@ from datetime import datetime
 
 from sqlalchemy import Engine, select
 
+from app.application.auth.ports import AuthStoreAdminGrant
 from app.domain.auth.entities import RoleAssignment, User
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.auth.value_objects import AffiliationType
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
-from app.domain.tenant_access.entities import StoreAdminGrant
 from app.infrastructure.persistence.auth_role_assignment_repository import row_to_role_assignment
 from app.infrastructure.persistence.auth_user_repository import row_to_auth_user
 from app.infrastructure.persistence.database import (
@@ -130,7 +130,7 @@ class SqlAlchemyAuthorizationReadGateway:
 
     def get_active_store_admin(
         self, tenant_id: str, user_id: str, store_id: str
-    ) -> StoreAdminGrant | None:
+    ) -> AuthStoreAdminGrant | None:
         """指定ユーザー・店舗の有効な店舗管理者権限を返す。"""
         with self._engine.connect() as connection:
             return SqlAlchemyTenantAccessRepository(connection).get_active_store_admin(
@@ -139,7 +139,7 @@ class SqlAlchemyAuthorizationReadGateway:
 
     def list_active_store_admins_for_user(
         self, tenant_id: str, user_id: str
-    ) -> Sequence[StoreAdminGrant]:
+    ) -> Sequence[AuthStoreAdminGrant]:
         """指定ユーザーの有効な店舗管理者権限一覧を返す。"""
         with self._engine.connect() as connection:
             return SqlAlchemyTenantAccessRepository(connection).list_active_store_admins_for_user(
