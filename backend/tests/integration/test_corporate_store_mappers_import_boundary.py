@@ -272,9 +272,7 @@ def test_pyproject_removes_issue_860_exemption_without_adding_new_exemptions() -
         f"{store_application_exemptions}"
     )
 
-    unexpected_new_exemptions = sorted(
-        strict_exemptions - _PREEXISTING_OTHER_CORPORATE_EXEMPTIONS
-    )
+    unexpected_new_exemptions = sorted(strict_exemptions - _PREEXISTING_OTHER_CORPORATE_EXEMPTIONS)
     assert unexpected_new_exemptions == [], (
         f"corporate 契約に新しい直接 import 免除が追加されています: "
         f"{unexpected_new_exemptions}"
@@ -353,20 +351,12 @@ def test_next_recorded_at_is_shared_foundation_implementation() -> None:
 
     previous = AwareDatetime(datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC))
     # 時計が直前記録と同時刻・過去の場合は直前記録 + 1 マイクロ秒（単調増加を維持）。
-    assert next_recorded_at(previous, previous).value == previous.value + timedelta(
-        microseconds=1
-    )
+    assert next_recorded_at(previous, previous).value == previous.value + timedelta(microseconds=1)
     earlier = AwareDatetime(datetime(2026, 1, 1, 11, 59, 59, tzinfo=UTC))
-    assert next_recorded_at(earlier, previous).value == previous.value + timedelta(
-        microseconds=1
-    )
+    assert next_recorded_at(earlier, previous).value == previous.value + timedelta(microseconds=1)
     # 時計が進んでいる場合は UTC へ正規化した時計時刻をそのまま返す。
-    later_jst = AwareDatetime(
-        datetime(2026, 1, 1, 21, 0, 1, tzinfo=timezone(timedelta(hours=9)))
-    )
-    assert next_recorded_at(later_jst, previous).value == datetime(
-        2026, 1, 1, 12, 0, 1, tzinfo=UTC
-    )
+    later_jst = AwareDatetime(datetime(2026, 1, 1, 21, 0, 1, tzinfo=timezone(timedelta(hours=9))))
+    assert next_recorded_at(later_jst, previous).value == datetime(2026, 1, 1, 12, 0, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
