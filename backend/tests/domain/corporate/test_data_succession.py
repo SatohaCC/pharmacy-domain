@@ -5,20 +5,22 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.domain.auth.identifiers import UserId
-from app.domain.corporate.identifiers import CorporationId, DataSuccessionId
-from app.domain.corporate.succession import (
-    ConsentPolicy,
-    DataSuccession,
+from app.domain.corporate.entities import DataSuccession
+from app.domain.corporate.exceptions import (
     DuplicateSuccessionCopyError,
     InvalidSuccessionTransitionError,
     RetroactiveModificationError,
+)
+from app.domain.corporate.identifiers import CorporationId, DataSuccessionId
+from app.domain.corporate.primitives import SuccessionIdempotencyKey
+from app.domain.corporate.services import guard_no_retroactive_modification
+from app.domain.corporate.value_objects import (
+    ConsentPolicy,
     StoreIdContinuity,
-    SuccessionIdempotencyKey,
     SuccessionKind,
     SuccessionRecordType,
     SuccessionScope,
     SuccessionStatus,
-    guard_no_retroactive_modification,
 )
 from app.domain.foundation.exceptions import DomainError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime

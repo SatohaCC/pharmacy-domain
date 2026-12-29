@@ -394,14 +394,11 @@ def test_rollout_distribution_and_authorization(tmp_path: Path) -> None:
 
 def test_duplicate_rollout_insert_maps_to_conflict(tmp_path: Path) -> None:
     """AC-02/TC-02: 事前照合をすり抜けた重複登録でもDB一意制約で競合になる。"""
+    from app.domain.corporate.entities import ReimbursementMasterRollout
     from app.domain.corporate.exceptions import DomainConflictError
-    from app.domain.corporate.reimbursement_master import (
-        MasterRegion,
-        MasterVersion,
-        ReimbursementMasterKind,
-        ReimbursementMasterRollout,
-        ReimbursementMasterRolloutId,
-    )
+    from app.domain.corporate.identifiers import ReimbursementMasterRolloutId
+    from app.domain.corporate.primitives import MasterRegion, MasterVersion
+    from app.domain.corporate.value_objects import ReimbursementMasterKind
     from app.infrastructure.persistence.reimbursement_master_repository import (
         SqlAlchemyReimbursementMasterUnitOfWork,
     )

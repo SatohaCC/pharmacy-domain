@@ -9,19 +9,20 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.domain.auth.identifiers import UserId
+from app.domain.corporate.entities import RetentionExportJob
 from app.domain.corporate.exceptions import InvalidRetentionExportTransitionError
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.retention_export import (
+from app.domain.corporate.identifiers import CorporationId, RetentionExportId
+from app.domain.corporate.primitives import (
     CustodianName,
-    RetentionExportId,
     RetentionExportIdempotencyKey,
-    RetentionExportJob,
+)
+from app.domain.corporate.services import ensure_retention_not_destroyed
+from app.domain.corporate.value_objects import (
     RetentionExportManifest,
     RetentionExportStatus,
     RetentionRecordType,
     RetentionScope,
     default_manifest_builders,
-    ensure_retention_not_destroyed,
 )
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime

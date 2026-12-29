@@ -38,23 +38,22 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.auth.identifiers import UserId
-from app.domain.corporate.entities import CorporationStatus
+from app.domain.corporate.entities import CorporationStatus, DataSuccession
 from app.domain.corporate.exceptions import (
     CorporateRelationNotFoundError,
     CorporationNotFoundError,
     InvalidCorporationTransitionError,
 )
 from app.domain.corporate.identifiers import CorporationId, DataSuccessionId
-from app.domain.corporate.succession import (
+from app.domain.corporate.primitives import SuccessionIdempotencyKey
+from app.domain.corporate.services import guard_no_retroactive_modification
+from app.domain.corporate.value_objects import (
     ConsentPolicy,
-    DataSuccession,
     StoreIdContinuity,
-    SuccessionIdempotencyKey,
     SuccessionKind,
     SuccessionRecordType,
     SuccessionScope,
     SuccessionStatus,
-    guard_no_retroactive_modification,
 )
 from app.domain.foundation import AwareDatetime, DomainError, DomainValidationError
 from app.domain.store.exceptions import StoreNotFoundError

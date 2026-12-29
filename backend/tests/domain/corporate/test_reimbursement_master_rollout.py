@@ -5,19 +5,25 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.domain.corporate.entities import (
+    ReimbursementMasterRollout,
+    StoreMasterApplication,
+)
 from app.domain.corporate.exceptions import InvalidStoreMasterApplicationTransitionError
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.reimbursement_master import (
+from app.domain.corporate.identifiers import (
+    CorporationId,
+    ReimbursementMasterRolloutId,
+    StoreMasterApplicationId,
+)
+from app.domain.corporate.primitives import (
     MasterFailureReason,
     MasterRegion,
     MasterVersion,
+)
+from app.domain.corporate.services import validate_rollout_not_duplicated
+from app.domain.corporate.value_objects import (
     ReimbursementMasterKind,
-    ReimbursementMasterRollout,
-    ReimbursementMasterRolloutId,
-    StoreMasterApplication,
-    StoreMasterApplicationId,
     StoreMasterApplicationStatus,
-    validate_rollout_not_duplicated,
 )
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime

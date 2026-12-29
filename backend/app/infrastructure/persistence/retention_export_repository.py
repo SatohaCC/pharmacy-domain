@@ -9,12 +9,13 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import UserId
-from app.domain.corporate.identifiers import CorporationId
-from app.domain.corporate.retention_export import (
+from app.domain.corporate.entities import RetentionExportJob
+from app.domain.corporate.identifiers import CorporationId, RetentionExportId
+from app.domain.corporate.primitives import (
     CustodianName,
-    RetentionExportId,
     RetentionExportIdempotencyKey,
-    RetentionExportJob,
+)
+from app.domain.corporate.value_objects import (
     RetentionExportManifest,
     RetentionExportStatus,
     RetentionRecordType,
