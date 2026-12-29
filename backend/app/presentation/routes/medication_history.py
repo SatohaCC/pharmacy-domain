@@ -18,6 +18,7 @@ from app.application.medication_history.contracts import (
     CareStatusFilterResultView,
     DailyCareEventsView,
     DailyProgressFilter,
+    DisplaySettingsView,
     DraftInput,
     DrugSearchInput,
     DrugSearchResultView,
@@ -28,6 +29,9 @@ from app.application.medication_history.contracts import (
     EventView,
     FollowUpHandoverInput,
     FollowUpHandoverView,
+    FooterItemView,
+    FooterKey,
+    LabItemView,
     MedicationEntryInput,
     MedicationHistoryPort,
     NewEventInput,
@@ -56,6 +60,7 @@ from app.application.medication_history.contracts import (
     RevisionView,
     SettingsInput,
     SettingsView,
+    StoreMastersView,
     TextSearchInput,
     TextSearchResultView,
     UpdatePatientProfileInput,
@@ -64,15 +69,62 @@ from app.presentation.dependencies import require_tenant_user, verify_csrf_origi
 from app.presentation.dto.error import ErrorResponse
 
 
+class LabItemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=60)
+    unit: str = Field(default="", max_length=30)
+    low: str = Field(default="", max_length=30)
+    high: str = Field(default="", max_length=30)
+
+
+class StoreMastersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lab_items: tuple[LabItemRequest, ...] = Field(default=(), max_length=100)
+    questionnaire_items: tuple[str, ...] = Field(default=(), max_length=100)
+    current_entry_fields: tuple[str, ...] = Field(default=(), max_length=100)
+
+    def to_view(self) -> StoreMastersView:
+        return StoreMastersView(
+            tuple(LabItemView(i.name, i.unit, i.low, i.high) for i in self.lab_items),
+            self.questionnaire_items,
+            self.current_entry_fields,
+        )
+
+
+class FooterItemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: FooterKey
+    visible: bool
+
+
 class SettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: str | None
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
+    masters: StoreMastersRequest | None = None
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
 
     def to_input(self) -> SettingsInput:
-        return SettingsInput(self.version, self.checklists, self.nsips_change_policy)
+        return SettingsInput(
+            self.version,
+            self.checklists,
+            self.nsips_change_policy,
+            self.masters.to_view() if self.masters is not None else None,
+            tuple(FooterItemView(i.key, i.visible) for i in self.footer_display)
+            if self.footer_display is not None
+            else None,
+        )
+
+
+class PersonalFooterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
 
 
 class EventTypeRequest(BaseModel):
@@ -692,6 +744,27 @@ def set_store_settings(
     return service.set_settings(*_identity(actor), store_id, body.to_input())
 
 
+@router.get("/settings/stores/{store_id}/store-settings")
+def get_store_settings_screen(store_id: _StoreId, actor: _Actor, service: _Service) -> SettingsView:
+    """店舗設定画面（店舗管理者＋設定変更権限のみ、法人管理者単独は不可）。"""
+    return service.get_store_settings_screen(*_identity(actor), store_id)
+
+
+@router.put("/settings/stores/{store_id}/store-settings", dependencies=_CSRF)
+def set_store_settings_screen(
+    store_id: _StoreId, body: SettingsRequest, actor: _Actor, service: _Service
+) -> SettingsView:
+    return service.set_store_settings_screen(*_identity(actor), store_id, body.to_input())
+
+
+@router.get("/stores/{store_id}/display-settings")
+def get_display_settings(
+    store_id: _StoreId, actor: _Actor, service: _Service
+) -> DisplaySettingsView:
+    """薬歴記載画面へ反映する実効表示設定（個人＞店舗＞法人＞既定）。"""
+    return service.get_display_settings(*_identity(actor), store_id)
+
+
 @router.post("/settings/event-types", status_code=status.HTTP_201_CREATED, dependencies=_CSRF)
 def add_event_type(body: EventTypeRequest, actor: _Actor, service: _Service) -> EventTypeView:
     return service.add_event_type(*_identity(actor), body.name)
@@ -727,6 +800,18 @@ def set_personal_settings(
     body: PersonalSettingsRequest, actor: _Actor, service: _Service
 ) -> PersonalSettingsView:
     return service.set_personal(*_identity(actor), body.history_order)
+
+
+@router.put("/settings/personal/footer", dependencies=_CSRF)
+def set_personal_footer(
+    body: PersonalFooterRequest, actor: _Actor, service: _Service
+) -> PersonalSettingsView:
+    return service.set_personal_footer(
+        *_identity(actor),
+        tuple(FooterItemView(i.key, i.visible) for i in body.footer_display)
+        if body.footer_display is not None
+        else None,
+    )
 
 
 @router.post(

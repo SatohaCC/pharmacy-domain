@@ -213,6 +213,9 @@ from app.presentation.routes.staff import (
 )
 from app.presentation.routes.staff_appointments import router as staff_appointments_router
 from app.presentation.routes.staff_appointments import (
+    store_router as store_managing_pharmacist_router,
+)
+from app.presentation.routes.staff_appointments import (
     vendor_router as vendor_staff_appointments_router,
 )
 from app.presentation.routes.staff_attendance import router as staff_attendance_router
@@ -640,6 +643,7 @@ def create_app(
     application.include_router(vendor_staff_professional_development_router)
     application.include_router(staff_schedule_router)
     application.include_router(staff_appointments_router)
+    application.include_router(store_managing_pharmacist_router)
     application.include_router(vendor_staff_appointments_router)
     application.include_router(statutory_posts_router)
     application.include_router(vendor_statutory_posts_router)

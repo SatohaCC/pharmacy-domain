@@ -29,6 +29,7 @@ from app.application.medication_history.contracts import (
     DailyCareEventItemView,
     DailyCareEventsView,
     DailyProgressFilter,
+    DisplaySettingsView,
     DraftInput,
     DrugMatchCategoryLiteral,
     DrugSearchInput,
@@ -41,6 +42,8 @@ from app.application.medication_history.contracts import (
     EventView,
     FollowUpHandoverInput,
     FollowUpHandoverView,
+    FooterItemView,
+    LabItemView,
     MedicationEntryView,
     NewEventInput,
     NsipsChangeInput,
@@ -68,6 +71,7 @@ from app.application.medication_history.contracts import (
     RevisionView,
     SettingsInput,
     SettingsView,
+    StoreMastersView,
     TextSearchInput,
     TextSearchItemView,
     TextSearchResultView,
@@ -127,7 +131,9 @@ from app.domain.medication_history.value_objects import (
     DailyProgressStatus,
     DrugMatchCategory,
     DrugNameQuery,
+    FooterItem,
     HistoryOrder,
+    LabItem,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -136,11 +142,13 @@ from app.domain.medication_history.value_objects import (
     PatientNameQuery,
     PatientSex,
     RevisionKind,
+    StoreMasters,
     TextSearchQuery,
     is_concomitant_note_key,
     is_remaining_medication_note_key,
     matches_patient_list_query,
     normalize_patient_name_for_search,
+    validate_footer,
 )
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.entities import AuditLog, is_off_hours_jst
@@ -674,11 +682,31 @@ def _link_view(link: CareEventLink) -> EventLinkView:
     )
 
 
+def _masters_view(masters: StoreMasters | None) -> StoreMastersView | None:
+    if masters is None:
+        return None
+    return StoreMastersView(
+        tuple(LabItemView(i.name, i.unit, i.low, i.high) for i in masters.lab_items),
+        masters.questionnaire_items,
+        masters.current_entry_fields,
+    )
+
+
+def _footer_view(
+    footer: tuple[FooterItem, ...] | None,
+) -> tuple[FooterItemView, ...] | None:
+    if footer is None:
+        return None
+    return tuple(FooterItemView(item.key, item.visible) for item in footer)  # type: ignore[arg-type]
+
+
 def _settings_input(settings: CareSettings) -> SettingsInput:
     return SettingsInput(
         settings.version,
         {key: tuple(item.value for item in items) for key, items in settings.checklists.items()},
         settings.nsips_change_policy.value if settings.nsips_change_policy else None,
+        _masters_view(settings.masters),
+        _footer_view(settings.footer_display),
     )
 
 
@@ -717,6 +745,26 @@ def _require_settings_access(
         _require_corp_admin(ctx)
     else:
         _require_store(uow, ctx, store, TenantOperation.STORE_SETTINGS_MANAGE, now)
+
+
+def _require_store_settings_screen(
+    uow: MedicationHistoryUnitOfWork,
+    ctx: _ActorContext[MedicationHistoryUser],
+    store: StoreId,
+    now: AwareDatetime,
+) -> None:
+    """店舗設定画面は店舗管理者＋設定変更権限のみ。法人管理者単独は許可しない（#824 決定5）。
+
+    他法人・不存在店舗は隠蔽404、自法人だが権限なしは403。
+    """
+    record = uow.tenant_access.get_store_access_record(store)
+    if record is None or record.tenant_id != ctx.tenant_id:
+        raise ApplicationNotFoundError("対象の店舗が見つかりません。")
+    if StoreAccessMode(uow.tenant_access.store_access_mode(record)) != StoreAccessMode.FULL:
+        raise _deny()
+    if store.value not in ctx.managed_store_ids:
+        raise _deny()
+    _require_permission(uow, ctx, TenantOperation.STORE_SETTINGS_MANAGE, store, now)
 
 
 def _require_event(
@@ -2882,36 +2930,130 @@ class MedicationHistoryService:
                 _require_settings_access(uow, ctx, store, now)
             return _settings_view(uow, ctx, store)
 
+    def _save_settings(
+        self,
+        uow: MedicationHistoryUnitOfWork,
+        ctx: _ActorContext[MedicationHistoryUser],
+        now: AwareDatetime,
+        store: StoreId | None,
+        data: SettingsInput,
+    ) -> SettingsView:
+        current = uow.medication_history.get_settings(ctx.tenant_id, store)
+        if current.version != data.version:
+            raise ApplicationConflictError(
+                "設定が更新されています。再読込してから保存してください。"
+            )
+        known = {item.id for item in _event_types(uow, ctx)}
+        if not data.checklists.keys() <= known:
+            raise ApplicationValidationError("自法人で定義されたイベント種別を指定してください。")
+        # 未指定（None）のマスタ・フッターは既存値を保持し、旧画面の保存で消さない。
+        masters = (
+            current.masters
+            if data.masters is None
+            else StoreMasters(
+                tuple(
+                    LabItem(item.name, item.unit, item.low, item.high)
+                    for item in data.masters.lab_items
+                ),
+                tuple(data.masters.questionnaire_items),
+                tuple(data.masters.current_entry_fields),
+            )
+        )
+        footer = (
+            current.footer_display
+            if data.footer_display is None
+            else validate_footer(
+                tuple(FooterItem(item.key, item.visible) for item in data.footer_display)
+            )
+        )
+        settings = CareSettings(
+            self._ids.new_id(),
+            MappingProxyType(
+                {
+                    key: tuple(CheckItem.parse(item) for item in items)
+                    for key, items in data.checklists.items()
+                }
+            ),
+            NsipsChangePolicy(data.nsips_change_policy) if data.nsips_change_policy else None,
+            masters,
+            footer,
+        )
+        uow.medication_history.add_settings(ctx.tenant_id, store, settings, ctx.user.id, now)
+        if store is not None:
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                AuditOperationType.UPDATE,
+                "store_settings",
+                settings.version,
+                store,
+                None,
+                after={
+                    "lab_items": len(masters.lab_items) if masters else 0,
+                    "questionnaire_items": len(masters.questionnaire_items) if masters else 0,
+                    "current_entry_fields": len(masters.current_entry_fields) if masters else 0,
+                    "footer_keys": [item.key for item in footer] if footer else [],
+                },
+            )
+        view = _settings_view(uow, ctx, store)
+        uow.commit()
+        return view
+
     def set_settings(
         self, actor_id: str, tenant_id: str, store_id: str | None, data: SettingsInput
     ) -> SettingsView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id) if store_id is not None else None
             _require_settings_access(uow, ctx, store, now)
-            current = uow.medication_history.get_settings(ctx.tenant_id, store)
-            if current.version != data.version:
-                raise ApplicationConflictError(
-                    "設定が更新されています。再読込してから保存してください。"
-                )
-            known = {item.id for item in _event_types(uow, ctx)}
-            if not data.checklists.keys() <= known:
-                raise ApplicationValidationError(
-                    "自法人で定義されたイベント種別を指定してください。"
-                )
-            settings = CareSettings(
-                self._ids.new_id(),
-                MappingProxyType(
-                    {
-                        key: tuple(CheckItem.parse(item) for item in items)
-                        for key, items in data.checklists.items()
-                    }
-                ),
-                NsipsChangePolicy(data.nsips_change_policy) if data.nsips_change_policy else None,
+            return self._save_settings(uow, ctx, now, store, data)
+
+    def get_store_settings_screen(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> SettingsView:
+        """店舗設定画面用。店舗管理者＋設定変更権限のみ（法人管理者単独は不可）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store_settings_screen(uow, ctx, store, now)
+            return _settings_view(uow, ctx, store)
+
+    def set_store_settings_screen(
+        self, actor_id: str, tenant_id: str, store_id: str, data: SettingsInput
+    ) -> SettingsView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_store_settings_screen(uow, ctx, store, now)
+            return self._save_settings(uow, ctx, now, store, data)
+
+    def get_display_settings(
+        self, actor_id: str, tenant_id: str, store_id: str
+    ) -> DisplaySettingsView:
+        """薬歴記載画面へ反映する実効設定。フッターは個人＞店舗＞法人＞既定。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            record = uow.tenant_access.get_store_access_record(store)
+            if record is None or record.tenant_id != ctx.tenant_id:
+                raise ApplicationNotFoundError("対象の店舗が見つかりません。")
+            _require_store(uow, ctx, store, TenantOperation.MEDICATION_HISTORY_READ, now)
+            store_settings = uow.medication_history.get_settings(ctx.tenant_id, store)
+            corp_settings = uow.medication_history.get_settings(ctx.tenant_id, None)
+            personal = uow.medication_history.get_personal_footer(ctx.tenant_id, ctx.user.id)
+            if personal is not None:
+                footer, source = personal, "personal"
+            elif store_settings.footer_display is not None:
+                footer, source = store_settings.footer_display, "store"
+            elif corp_settings.footer_display is not None:
+                footer, source = corp_settings.footer_display, "corporation"
+            else:
+                footer = tuple(FooterItem(key, True) for key in ("timeline", "summary", "inquiry"))
+                source = "default"
+            masters = store_settings.masters or corp_settings.masters or StoreMasters()
+            return DisplaySettingsView(
+                _footer_view(footer) or (),
+                source,  # type: ignore[arg-type]
+                _masters_view(masters) or StoreMastersView((), (), ()),
             )
-            uow.medication_history.add_settings(ctx.tenant_id, store, settings, ctx.user.id, now)
-            view = _settings_view(uow, ctx, store)
-            uow.commit()
-            return view
 
     def add_event_type(self, actor_id: str, tenant_id: str, name: str) -> EventTypeView:
         with self._operation(actor_id, tenant_id) as (uow, ctx, _):
@@ -2954,7 +3096,30 @@ class MedicationHistoryService:
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
             return PersonalSettingsView(
-                uow.medication_history.get_personal_order(ctx.tenant_id, ctx.user.id).value
+                uow.medication_history.get_personal_order(ctx.tenant_id, ctx.user.id).value,
+                _footer_view(
+                    uow.medication_history.get_personal_footer(ctx.tenant_id, ctx.user.id)
+                ),
+            )
+
+    def set_personal_footer(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        footer: tuple[FooterItemView, ...] | None,
+    ) -> PersonalSettingsView:
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            _require_permission(uow, ctx, TenantOperation.PERSONAL_SETTINGS_MANAGE, None, now)
+            value = (
+                None
+                if footer is None
+                else validate_footer(tuple(FooterItem(item.key, item.visible) for item in footer))
+            )
+            uow.medication_history.set_personal_footer(ctx.tenant_id, ctx.user.id, value)
+            uow.commit()
+            return PersonalSettingsView(
+                uow.medication_history.get_personal_order(ctx.tenant_id, ctx.user.id).value,
+                _footer_view(value),
             )
 
     def set_personal(
@@ -2966,4 +3131,9 @@ class MedicationHistoryService:
                 ctx.tenant_id, ctx.user.id, HistoryOrder(order)
             )
             uow.commit()
-            return PersonalSettingsView(order)
+            return PersonalSettingsView(
+                order,
+                _footer_view(
+                    uow.medication_history.get_personal_footer(ctx.tenant_id, ctx.user.id)
+                ),
+            )

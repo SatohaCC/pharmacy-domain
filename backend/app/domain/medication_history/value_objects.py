@@ -164,6 +164,67 @@ COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
 )
 
 
+FOOTER_KEYS: tuple[str, ...] = ("timeline", "summary", "inquiry")
+
+
+@dataclass(frozen=True, slots=True)
+class LabItem:
+    """検査値マスタの1項目（名称・単位・基準範囲）。"""
+
+    name: str
+    unit: str = ""
+    low: str = ""
+    high: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.name.strip() or len(self.name) > 60:
+            raise DomainValidationError("検査値項目名は1〜60文字で指定してください。")
+        if any(len(value) > 30 for value in (self.unit, self.low, self.high)):
+            raise DomainValidationError("検査値の単位・基準値は30文字以内で指定してください。")
+
+
+@dataclass(frozen=True, slots=True)
+class StoreMasters:
+    """店舗設定のマスタ系（検査値・問診票・今回記載欄）。"""
+
+    lab_items: tuple[LabItem, ...] = ()
+    questionnaire_items: tuple[str, ...] = ()
+    current_entry_fields: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for label, items in (
+            ("問診票マスタ", self.questionnaire_items),
+            ("今回記載欄", self.current_entry_fields),
+        ):
+            if len(items) > 100 or len(items) != len(set(items)):
+                raise DomainValidationError(f"{label}は重複なく100件以内で設定してください。")
+            if any(not item.strip() or len(item) > 120 for item in items):
+                raise DomainValidationError(f"{label}の項目は1〜120文字で指定してください。")
+        names = [item.name for item in self.lab_items]
+        if len(names) > 100 or len(names) != len(set(names)):
+            raise DomainValidationError("検査値設定は重複なく100件以内で設定してください。")
+
+
+@dataclass(frozen=True, slots=True)
+class FooterItem:
+    """患者詳細フッターの表示可否。並び順は列挙順で表す。"""
+
+    key: str
+    visible: bool
+
+    def __post_init__(self) -> None:
+        if self.key not in FOOTER_KEYS:
+            raise DomainValidationError("フッター項目が不正です。")
+
+
+def validate_footer(items: tuple[FooterItem, ...]) -> tuple[FooterItem, ...]:
+    """フッター設定の重複・全非表示を拒否する。"""
+    keys = [item.key for item in items]
+    if len(keys) != len(set(keys)) or not any(item.visible for item in items):
+        raise DomainValidationError("フッターは重複なく、少なくとも1項目を表示してください。")
+    return items
+
+
 @dataclass(frozen=True, slots=True)
 class CareSettings:
     """設定された項目だけを保持し、未設定項目は上位から継承する。"""
@@ -171,6 +232,8 @@ class CareSettings:
     version: str | None
     checklists: Mapping[str, tuple[CheckItem, ...]]
     nsips_change_policy: NsipsChangePolicy | None
+    masters: StoreMasters | None = None
+    footer_display: tuple[FooterItem, ...] | None = None
 
     def __post_init__(self) -> None:
         for items in self.checklists.values():
@@ -178,6 +241,8 @@ class CareSettings:
                 raise DomainValidationError(
                     "記載チェック項目は種別ごとに重複なく40件以内で設定してください。"
                 )
+        if self.footer_display is not None:
+            validate_footer(self.footer_display)
 
     def resolve(self, override: CareSettings, event_type_id: str) -> ResolvedCareSettings:
         return ResolvedCareSettings(

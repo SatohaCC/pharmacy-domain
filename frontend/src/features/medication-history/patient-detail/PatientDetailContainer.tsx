@@ -5,6 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import {
+  displaySettingsKey,
+  fetchDisplaySettings,
+} from "@/features/tenant-home/store-settings-api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
@@ -115,6 +119,24 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const store =
     stores.find((candidate) => candidate.id === requestedStoreId) ?? recommended ?? stores[0];
 
+  const displaySettings = useAppQuery({
+    queryKey: [...displaySettingsKey, store?.id ?? ""],
+    queryFn: ({ signal }) => fetchDisplaySettings(store?.id ?? "", signal),
+    enabled: Boolean(store),
+    retry: false,
+  });
+  const visibleTabs = (() => {
+    const footer = displaySettings.data?.footer_display;
+    if (!footer) return TABS;
+    const ordered = footer
+      .filter((item) => item.visible)
+      .map((item) => TABS.find((tab) => tab.value === item.key))
+      .filter((tab) => tab !== undefined);
+    return ordered.length > 0 ? ordered : TABS;
+  })();
+  const effectiveTab = visibleTabs.some((tab) => tab.value === activeTab)
+    ? activeTab
+    : (visibleTabs[0]?.value ?? "timeline");
   const detail = usePatientDetail(store?.id ?? "", patientRef, receptionId, page, Boolean(store));
   const eventTypes = useStoreEventTypes(store?.id ?? "", Boolean(store));
   const recordDraft = useRecordDraft();
@@ -273,11 +295,33 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
           <div
             role="tabpanel"
             id="patient-detail-center-panel"
-            aria-labelledby={`patient-detail-tab-${activeTab}`}
+            aria-labelledby={`patient-detail-tab-${effectiveTab}`}
           >
+            {effectiveTab === "inquiry" && displaySettings.data && (
+              <section aria-label="店舗マスタ">
+                {displaySettings.data.masters.lab_items.length > 0 && (
+                  <p>
+                    検査値:{" "}
+                    {displaySettings.data.masters.lab_items
+                      .map((item) => {
+                        const unit = item.unit ? `（${item.unit}）` : "";
+                        const range = item.low || item.high ? ` ${item.low}〜${item.high}` : "";
+                        return `${item.name}${unit}${range}`;
+                      })
+                      .join("、")}
+                  </p>
+                )}
+                {displaySettings.data.masters.questionnaire_items.length > 0 && (
+                  <p>問診票: {displaySettings.data.masters.questionnaire_items.join("、")}</p>
+                )}
+                {displaySettings.data.masters.current_entry_fields.length > 0 && (
+                  <p>今回記載欄: {displaySettings.data.masters.current_entry_fields.join("、")}</p>
+                )}
+              </section>
+            )}
             <PatientHistoryPanel
               detail={patientDetail}
-              tab={activeTab}
+              tab={effectiveTab}
               canWrite={canWriteDraft}
               draftEntries={draftEntries}
               onDraftEntryChange={handleDraftEntryChange}
@@ -371,28 +415,30 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             if (tabElements.length === 0) return;
             const focusedIndex = tabElements.indexOf(document.activeElement as HTMLElement);
             const currentIndex =
-              focusedIndex !== -1 ? focusedIndex : TABS.findIndex((tab) => tab.value === activeTab);
+              focusedIndex !== -1
+                ? focusedIndex
+                : visibleTabs.findIndex((tab) => tab.value === effectiveTab);
             let nextIndex = currentIndex;
-            if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabElements.length;
+            if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % visibleTabs.length;
             else if (event.key === "ArrowLeft")
-              nextIndex = (currentIndex - 1 + tabElements.length) % tabElements.length;
+              nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
             else if (event.key === "Home") nextIndex = 0;
             else nextIndex = tabElements.length - 1;
-            const nextTab = TABS[nextIndex];
+            const nextTab = visibleTabs[nextIndex];
             if (!nextTab) return;
             event.preventDefault();
             setActiveTab(nextTab.value);
             tabElements[nextIndex]?.focus();
           }}
         >
-          {TABS.map((tab) => (
+          {visibleTabs.map((tab) => (
             <Button
               key={tab.value}
               id={`patient-detail-tab-${tab.value}`}
               role="tab"
-              aria-selected={activeTab === tab.value}
+              aria-selected={effectiveTab === tab.value}
               aria-controls="patient-detail-center-panel"
-              variant={activeTab === tab.value ? "filled" : "text"}
+              variant={effectiveTab === tab.value ? "filled" : "text"}
               style={styles.tab}
               onClick={() => setActiveTab(tab.value)}
             >
