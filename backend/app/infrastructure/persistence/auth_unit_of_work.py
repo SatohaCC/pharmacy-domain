@@ -1,9 +1,9 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
 from collections.abc import Mapping, Sequence
-from typing import cast
 from datetime import datetime
 from types import TracebackType
+from typing import cast
 
 from sqlalchemy import Connection, Engine, RootTransaction
 
@@ -341,7 +341,7 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """法人アクセス管理の変更を同一トランザクションで確定する。"""
 
     @property
-    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:  # type: ignore[override]
+    def role_assignments(self) -> _TenantAccessRoleAssignmentAdapter:
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return _TenantAccessRoleAssignmentAdapter(self._connection)
@@ -354,6 +354,7 @@ class SqlAlchemyTenantAccessUnitOfWork(SqlAlchemyStaffUnitOfWork):
     def __enter__(self) -> SqlAlchemyTenantAccessUnitOfWork:
         super().__enter__()
         return self
+
 
 class _MedicationHistoryTenantAccessAdapter(SqlAlchemyTenantAccessRepository):
     """薬歴コンテキスト向けに適合させた法人アクセス境界。"""
