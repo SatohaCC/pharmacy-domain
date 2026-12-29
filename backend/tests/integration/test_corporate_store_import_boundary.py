@@ -459,6 +459,52 @@ def _register_store(
     return cast(str, store.json()["id"])
 
 
+def _register_store_until_id_order(
+    client: TestClient,
+    corporation_id: str,
+    name: str,
+    *,
+    effective_from: str,
+    reference_store_id: str,
+    precede_reference: bool,
+    move_out_corporation_id: str,
+    move_out_effective_date: str,
+) -> str:
+    """店舗 ID 順（辞書順）の条件を満たす店舗を登録して ID を返す。
+
+    合併時の店舗切替は店舗 ID 順に処理されるため、失敗ケースで「切替可能な店舗が
+    失敗する店舗より先に処理される」ことを保証するには ID の順序を制御する必要がある。
+    店舗 ID は UUID で登録順と一致しないため、順序に合わない候補店舗は別法人へ
+    移管して合併対象から除外し、条件を満たす候補が得られるまで登録を繰り返す。
+    """
+    for attempt in range(100):
+        candidate_id = _register_store(
+            client,
+            corporation_id,
+            f"{name}-{attempt}",
+            effective_from=effective_from,
+        )
+        if (candidate_id < reference_store_id) == precede_reference:
+            return candidate_id
+        moved_out = client.patch(
+            f"/api/stores/{candidate_id}/corporation",
+            json={
+                "corporation_id": move_out_corporation_id,
+                "effective_date": move_out_effective_date,
+                "evidence": "ID順序不一致候補の除外",
+            },
+        )
+        assert moved_out.status_code == 200, moved_out.text
+    raise AssertionError(f"店舗 ID の順序条件を満たす店舗を登録できませんでした: {name}")
+
+
+def _store_corporation_periods(client: TestClient, store_id: str) -> list[dict[str, object]]:
+    """店舗の所属法人履歴を返す。"""
+    response = client.get(f"/api/stores/{store_id}/corporations")
+    assert response.status_code == 200, response.text
+    return cast(list[dict[str, object]], response.json())
+
+
 def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_contracts(
     tmp_path: Path,
 ) -> None:
@@ -469,7 +515,19 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         child_id = _register_corporation(client, "合併消滅法人")
         other_id = _register_corporation(client, "経由法人")
         store_early = _register_store(client, child_id, "先行店舗", effective_from="2025-06-01")
-        store_later = _register_store(client, child_id, "後発店舗", effective_from="2025-08-01")
+        # 合併時の店舗切替は店舗 ID 順に処理されるため、404 ケースでは切替可能な先行店舗が
+        # 失敗する後発店舗より先に処理されるよう ID 順序を保証する。
+        store_later = _register_store_until_id_order(
+            client,
+            child_id,
+            "後発店舗",
+            effective_from="2025-08-01",
+            reference_store_id=store_early,
+            precede_reference=False,
+            move_out_corporation_id=other_id,
+            move_out_effective_date="2025-08-02",
+        )
+        assert store_early < store_later
 
         # 認可境界: 法人管理者による合併確定は 403 で拒否され、状態は変わらない。
         app.dependency_overrides[get_current_auth_principal] = lambda: _tenant_principal(
@@ -487,6 +545,10 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         app.dependency_overrides[get_current_auth_principal] = _vendor_principal
 
         # 店舗の効力日不整合（get_at が None）は 404 STORE_NOT_FOUND かつ全体ロールバック。
+        # 先行店舗は後発店舗より ID 順で先に切替済みのはずのため、失敗後に所属と履歴が
+        # 試行前へ巻き戻ることを検証する（処理順を固定しないと巻き戻しを検出できない）。
+        early_periods_before_404 = _store_corporation_periods(client, store_early)
+        later_periods_before_404 = _store_corporation_periods(client, store_later)
         missing_at_date = client.post(
             f"/api/corporations/{child_id}/merge",
             json={
@@ -500,6 +562,8 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         assert client.get(f"/api/corporations/{child_id}").json()["status"] == "active"
         assert client.get(f"/api/stores/{store_early}").json()["corporation_id"] == child_id
         assert client.get(f"/api/stores/{store_later}").json()["corporation_id"] == child_id
+        assert _store_corporation_periods(client, store_early) == early_periods_before_404
+        assert _store_corporation_periods(client, store_later) == later_periods_before_404
 
         # 既存の所属法人切替より前の効力日は 422 で拒否され、全体ロールバックされる。
         moved_out = client.patch(
@@ -521,6 +585,23 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         )
         assert moved_back.status_code == 200, moved_back.text
 
+        # 422 ケースでは失敗する先行店舗より ID 順で先に切替可能な店舗を処理させるため、
+        # ID が先行店舗より小さい店舗を用意する。この店舗が先に切替済みのはずであり、
+        # 失敗後に所属と履歴が試行前へ巻き戻ることを検証する。
+        store_prior = _register_store_until_id_order(
+            client,
+            child_id,
+            "先行切替店舗",
+            effective_from="2025-08-01",
+            reference_store_id=store_early,
+            precede_reference=True,
+            move_out_corporation_id=other_id,
+            move_out_effective_date="2025-08-02",
+        )
+        assert store_prior < store_early
+        prior_periods_before_422 = _store_corporation_periods(client, store_prior)
+        early_periods_before_422 = _store_corporation_periods(client, store_early)
+
         retroactive_merge = client.post(
             f"/api/corporations/{child_id}/merge",
             json={
@@ -533,8 +614,11 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         assert client.get(f"/api/corporations/{child_id}").json()["status"] == "active"
         assert client.get(f"/api/stores/{store_early}").json()["corporation_id"] == child_id
         assert client.get(f"/api/stores/{store_later}").json()["corporation_id"] == child_id
+        assert client.get(f"/api/stores/{store_prior}").json()["corporation_id"] == child_id
+        assert _store_corporation_periods(client, store_prior) == prior_periods_before_422
+        assert _store_corporation_periods(client, store_early) == early_periods_before_422
 
-        # 正常系: 2 店舗とも存続法人へ切替わり、根拠と記録者が店舗所属法人履歴へ伝播する。
+        # 正常系: 全店舗とも存続法人へ切替わり、根拠と記録者が店舗所属法人履歴へ伝播する。
         merged = client.post(
             f"/api/corporations/{child_id}/merge",
             json={
@@ -546,7 +630,7 @@ def test_merge_corporation_preserves_store_transfer_audit_atomicity_and_error_co
         assert merged.status_code == 200, merged.text
         assert merged.json()["status"] == "merged_out"
 
-        for store_id in (store_early, store_later):
+        for store_id in (store_early, store_later, store_prior):
             store_resp = client.get(f"/api/stores/{store_id}")
             assert store_resp.status_code == 200, store_resp.text
             assert store_resp.json()["corporation_id"] == parent_id
