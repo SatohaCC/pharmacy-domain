@@ -3,13 +3,14 @@
 import itertools
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, date, time, timedelta, timezone
+from datetime import UTC, date, time
 from enum import StrEnum
 from typing import Literal, Self
 
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.foundation.value_objects import JAPAN_TIME as JAPAN_TIME
 from app.domain.foundation.value_objects import EffectiveDateRange
 from app.domain.store.exceptions import InvalidStoreTransitionError, InvalidStoreUpdateError
 from app.domain.store.identifiers import StoreId
@@ -376,8 +377,6 @@ class PharmacyRecognitionStatus(StrEnum):
         """認定として効力を持つ確認済み状態かを返す。申請中・失効は効力を持たない。"""
         return self is PharmacyRecognitionStatus.CONFIRMED
 
-
-JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 
 type DayExceptionKind = Literal["special_opening", "temporary_closure", "holiday"]
 type OpeningStatus = Literal[
