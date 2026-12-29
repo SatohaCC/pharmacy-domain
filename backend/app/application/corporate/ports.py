@@ -28,7 +28,7 @@ from app.domain.corporate.value_objects import (
     CorporateRelationType,
 )
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.repositories import StoreRepository
+from app.domain.store.identifiers import StoreId
 
 
 class TenantTemplateInitializer(Protocol):
@@ -205,9 +205,16 @@ class DataSuccessionUnitOfWork(Protocol):
         """同一トランザクション内の法人関係リポジトリを返す。"""
         ...
 
-    @property
-    def stores(self) -> StoreRepository:
-        """同一トランザクション内の店舗リポジトリを返す。"""
+    def transfer_store_corporation(
+        self,
+        store_id: StoreId,
+        *,
+        surviving_corporation_id: CorporationId,
+        effective_date: date,
+        recorded_at: AwareDatetime,
+        as_of_today: date,
+    ) -> None:
+        """同一トランザクション内で店舗の所属法人を切替日で切り替える。"""
         ...
 
     def list_active_relation_ids(

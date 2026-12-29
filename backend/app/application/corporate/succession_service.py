@@ -56,9 +56,7 @@ from app.domain.corporate.value_objects import (
     SuccessionStatus,
 )
 from app.domain.foundation import AwareDatetime, DomainError, DomainValidationError
-from app.domain.store.exceptions import StoreNotFoundError
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import StoreChangeKind
 
 _JAPAN_TIME = ZoneInfo("Asia/Tokyo")
 
@@ -637,27 +635,13 @@ class DataSuccessionService:
                     )
                     uow.relations.save(ended)
                 for raw_store_id in uow.list_store_ids_by_corporation(dissolved_id):
-                    target_store_id = StoreId(raw_store_id)
-                    store = uow.stores.get(target_store_id)
-                    if store is None:
-                        raise StoreNotFoundError(raw_store_id)
-                    store_now = AwareDatetime(clock_time.value)
-                    if store_now.value <= store.updated_at.value:
-                        store_now = AwareDatetime(
-                            store.updated_at.value + timedelta(microseconds=1)
-                        )
-                    effective_store = uow.stores.get_at(target_store_id, effective_date)
-                    if effective_store is None:
-                        raise StoreNotFoundError(raw_store_id)
-                    event = effective_store.transfer_corporation(
-                        surviving_id,
+                    uow.transfer_store_corporation(
+                        StoreId(raw_store_id),
+                        surviving_corporation_id=surviving_id,
                         effective_date=effective_date,
-                        recorded_at=store_now,
-                        latest_transfer_date=uow.stores.latest_effective_date(
-                            target_store_id, StoreChangeKind.CORPORATION_CHANGE
-                        ),
+                        recorded_at=clock_time,
+                        as_of_today=today,
                     )
-                    uow.stores.save(target_store_id, event, as_of_today=today)
                 uow.add_audit_log(
                     tenant_id=dissolved_id.value,
                     actor_user_id=actor_user_id,

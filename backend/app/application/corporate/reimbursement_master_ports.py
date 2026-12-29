@@ -9,12 +9,13 @@ from app.domain.corporate.entities import (
     StoreMasterApplication,
 )
 from app.domain.corporate.identifiers import (
+    CorporationId,
     ReimbursementMasterRolloutId,
     StoreMasterApplicationId,
 )
 from app.domain.corporate.value_objects import ReimbursementMasterKind
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.store.repositories import StoreRepository
+from app.domain.store.identifiers import StoreId
 
 type AuditedRollout = tuple[ReimbursementMasterRollout, str | None, str | None]
 type AuditedStoreApplication = tuple[StoreMasterApplication, str | None]
@@ -55,8 +56,7 @@ class ReimbursementMasterUnitOfWork(Protocol):
     @property
     def applications(self) -> StoreMasterApplicationRepository: ...
 
-    @property
-    def stores(self) -> StoreRepository: ...
+    def get_store_corporation_id(self, store_id: StoreId) -> CorporationId | None: ...
 
     @property
     def users(self) -> AuthUserRepository: ...
