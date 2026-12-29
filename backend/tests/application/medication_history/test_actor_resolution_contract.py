@@ -247,7 +247,6 @@ def test_corp_admin_actor_resolves_from_declared_contract_only() -> None:
         assert ctx.is_corp_admin is True
         assert ctx.is_corp_viewer is False
         assert ctx.managed_store_ids == frozenset()
-        assert ctx.admin_tier == "corporation_admin"
 
 
 def test_store_admin_actor_gets_managed_store_ids() -> None:
@@ -261,7 +260,6 @@ def test_store_admin_actor_gets_managed_store_ids() -> None:
     with service._operation(_USER_ID.value, _TENANT.value) as (_uow, ctx, _now):
         assert ctx.is_corp_admin is False
         assert ctx.managed_store_ids == frozenset({_STORE.value})
-        assert ctx.admin_tier == "store_admin"
 
 
 def test_plain_user_resolves_as_store_user() -> None:
@@ -276,7 +274,6 @@ def test_plain_user_resolves_as_store_user() -> None:
         assert ctx.is_corp_admin is False
         assert ctx.is_corp_viewer is False
         assert ctx.managed_store_ids == frozenset()
-        assert ctx.admin_tier == "store_user"
 
 
 def test_inactive_actor_is_denied() -> None:

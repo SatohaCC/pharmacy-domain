@@ -7,7 +7,6 @@ from types import TracebackType
 from typing import Protocol, Self
 
 from app.application.tenant_access.contracts import (
-    AdminTierLiteral,
     AuditAnomalyTypeLiteral,
     AuditOperationTypeLiteral,
     AuditOutcomeLiteral,
@@ -365,14 +364,13 @@ class MedicationHistoryUser(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class MedicationHistoryActorContext:
-    """薬歴操作の主体解決結果（法人・管理者区分・管理店舗）。"""
+    """薬歴操作の主体解決結果（法人・法人権限・管理店舗）。"""
 
     user: MedicationHistoryUser
     tenant_id: TenantId
     is_corp_admin: bool
     is_corp_viewer: bool
     managed_store_ids: frozenset[str]
-    admin_tier: AdminTierLiteral
 
 
 class MedicationHistoryRoleAssignment(Protocol):

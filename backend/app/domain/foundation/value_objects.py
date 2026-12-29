@@ -18,14 +18,14 @@ _DATE_FIELD_MESSAGES: dict[str, str] = {
 JAPAN_TIME = timezone(timedelta(hours=9), "JST")
 
 # 営業時間外アクセス判定の既定時間帯（日本標準時 22:00〜翌 05:59）。
-OFF_HOURS_START_HOUR_JST = 22
-OFF_HOURS_END_HOUR_JST = 6
+_OFF_HOURS_START_HOUR_JST = 22
+_OFF_HOURS_END_HOUR_JST = 6
 
 
 def is_off_hours_jst(at: AwareDatetime) -> bool:
     """指定日時が日本標準時の深夜帯（営業時間外）に該当するかを返す。"""
     jst_hour = at.value.astimezone(JAPAN_TIME).hour
-    return jst_hour >= OFF_HOURS_START_HOUR_JST or jst_hour < OFF_HOURS_END_HOUR_JST
+    return jst_hour >= _OFF_HOURS_START_HOUR_JST or jst_hour < _OFF_HOURS_END_HOUR_JST
 
 
 def _validate_date(value: date, *, field: str) -> date:

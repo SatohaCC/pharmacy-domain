@@ -89,7 +89,6 @@ from app.application.medication_history.reception import (
 )
 from app.application.store.contracts import format_pharmacy_name
 from app.application.tenant_access.contracts import (
-    AdminTierLiteral,
     AuditOperationTypeLiteral,
     TenantOperationLiteral,
     is_tenant_operation_allowed_in_store_mode,
@@ -233,22 +232,12 @@ def _resolve_actor(
     managed_store_ids = frozenset(
         grant.store_id.value for grant in grants if grant.store_id.value in store_names
     )
-    admin_tier: AdminTierLiteral
-    if is_corp_admin:
-        admin_tier = "corporation_admin"
-    elif is_corp_viewer:
-        admin_tier = "corporation_viewer"
-    elif managed_store_ids:
-        admin_tier = "store_admin"
-    else:
-        admin_tier = "store_user"
     return MedicationHistoryActorContext(
         user=actor,
         tenant_id=parsed_tenant,
         is_corp_admin=is_corp_admin,
         is_corp_viewer=is_corp_viewer,
         managed_store_ids=managed_store_ids,
-        admin_tier=admin_tier,
     )
 
 
