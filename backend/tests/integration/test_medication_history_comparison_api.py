@@ -171,11 +171,17 @@ def test_personal_order_is_reflected_in_history_without_settings_permission(
     assert [item["id"] for item in history["events"]] == [newest, oldest]
 
     assert _grant(care.admin, care.writer_id, "personal_settings_manage", None).status_code == 200
-    assert care.writer.get(personal).json() == {"history_order": "newest_first"}
+    assert care.writer.get(personal).json() == {
+        "history_order": "newest_first",
+        "footer_display": None,
+    }
     assert care.writer.put(personal, json={"history_order": "oldest_first"}).status_code == 200
     with TestClient(care.app, headers=_HEADERS) as later_session:
         _login(later_session, "corp-a", "writer")
-        assert later_session.get(personal).json() == {"history_order": "oldest_first"}
+        assert later_session.get(personal).json() == {
+            "history_order": "oldest_first",
+            "footer_display": None,
+        }
         history = _read(later_session, care.store_a).json()
         assert history["history_order"] == "oldest_first"
         assert [item["id"] for item in history["events"]] == [oldest, newest]

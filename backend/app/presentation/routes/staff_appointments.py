@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.application.auth.contracts import AuthPrincipal
 from app.application.staff.contracts import (
     FacilityNotificationStatus,
     ManagingPharmacistAssessment,
@@ -14,8 +15,10 @@ from app.application.staff.contracts import (
     StaffAppointmentInput,
     StaffAppointmentsPort,
     StaffAppointmentView,
+    StoreManagingPharmacistHistoryView,
+    StoreManagingPharmacistView,
 )
-from app.presentation.dependencies import verify_csrf_origin
+from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
 from app.presentation.routes.staff import _Admin, _AdminOrViewer, _tenant, _Vendor
 
@@ -137,4 +140,53 @@ def assess_appointment(
         as_of,
         notification_status,
         recorded_as_of,
+    )
+
+
+class StoreManagingPharmacistRequest(BaseModel):
+    """店舗設定画面からの任命要求。就任日必須・退任日任意。"""
+
+    model_config = ConfigDict(extra="forbid")
+    staff_id: str = Field(min_length=1, max_length=128)
+    valid_from: date
+    valid_to: date | None = None
+    tenure_from: date
+    weekly_hours: Decimal = Field(ge=0, le=168)
+
+
+_TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
+store_router = APIRouter(
+    prefix="/api/tenant/stores/{store_id}/managing-pharmacist",
+    tags=["staff"],
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+
+
+@store_router.get("")
+def get_store_managing_pharmacist(
+    store_id: str, actor: _TenantUser, service: _Service
+) -> StoreManagingPharmacistView:
+    """店舗所属薬剤師の候補と任命履歴（店舗管理者＋設定変更権限のみ）。"""
+    return service.get_store_managing_pharmacist(actor.user_id, _tenant(actor), store_id)
+
+
+@store_router.post(
+    "", status_code=status.HTTP_201_CREATED, dependencies=[Depends(verify_csrf_origin)]
+)
+def appoint_store_managing_pharmacist(
+    store_id: str,
+    body: StoreManagingPharmacistRequest,
+    actor: _TenantUser,
+    service: _Service,
+) -> StoreManagingPharmacistHistoryView:
+    """店舗所属薬剤師を管理薬剤師へ任命する。"""
+    return service.appoint_store_managing_pharmacist(
+        actor.user_id,
+        _tenant(actor),
+        store_id,
+        body.staff_id,
+        body.valid_from,
+        body.valid_to,
+        body.tenure_from,
+        body.weekly_hours,
     )

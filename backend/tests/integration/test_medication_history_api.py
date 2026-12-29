@@ -598,8 +598,14 @@ def test_delegated_store_settings_and_personal_settings(care: CareScenario) -> N
         == 422
     )
     assert care.writer.put(personal, json={"history_order": "oldest_first"}).status_code == 200
-    assert care.writer.get(personal).json() == {"history_order": "oldest_first"}
-    assert care.admin.get(personal).json() == {"history_order": "newest_first"}
+    assert care.writer.get(personal).json() == {
+        "history_order": "oldest_first",
+        "footer_display": None,
+    }
+    assert care.admin.get(personal).json() == {
+        "history_order": "newest_first",
+        "footer_display": None,
+    }
 
 
 @pytest.mark.parametrize("state", ["closed", "suspended"])

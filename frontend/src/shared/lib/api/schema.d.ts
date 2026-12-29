@@ -5034,7 +5034,133 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/settings/personal/footer": {
+    put: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PersonalFooterRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PersonalSettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/settings/stores/{store_id}": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SettingsRequest"];
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["SettingsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/settings/stores/{store_id}/store-settings": {
     get: {
       parameters: {
         path: {
@@ -5136,6 +5262,47 @@ export interface paths {
         200: {
           content: {
             "application/json": components["schemas"]["DailyCareEventsView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/display-settings": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["DisplaySettingsView"];
           };
         };
         401: {
@@ -9508,6 +9675,91 @@ export interface paths {
           };
         };
         404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/stores/{store_id}/managing-pharmacist": {
+    get: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["StoreManagingPharmacistView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StoreManagingPharmacistRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["StoreManagingPharmacistHistoryView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
           content: {
             "application/json": components["schemas"]["ErrorResponse"];
           };
@@ -14604,6 +14856,11 @@ export interface components {
       valid_to?: string | null;
       valid_to_set?: boolean;
     };
+    DisplaySettingsView: {
+      footer_display: Array<components["schemas"]["FooterItemView"]>;
+      footer_source: "personal" | "store" | "corporation" | "default";
+      masters: components["schemas"]["StoreMastersView"];
+    };
     DraftNotificationRequest: {
       applicable_from?: string | null;
       applicable_to?: string | null;
@@ -14835,6 +15092,15 @@ export interface components {
       source_event_id: string;
       source_store_id: string;
     };
+    FooterItemRequest: {
+      key: components["schemas"]["FooterKey"];
+      visible: boolean;
+    };
+    FooterItemView: {
+      key: components["schemas"]["FooterKey"];
+      visible: boolean;
+    };
+    FooterKey: "timeline" | "summary" | "inquiry";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -14953,6 +15219,18 @@ export interface components {
       system_key: "pharmacist" | "clerk" | "dietitian" | "dispensing_assistant" | null;
       updated_at: string;
     };
+    LabItemRequest: {
+      high?: string;
+      low?: string;
+      name: string;
+      unit?: string;
+    };
+    LabItemView: {
+      high: string;
+      low: string;
+      name: string;
+      unit: string;
+    };
     LandingEmptyStateKind: "none" | "corporation_admin_empty" | "store_user_no_stores";
     ManagedStoreSummary: {
       id: string;
@@ -14963,6 +15241,10 @@ export interface components {
       missing: Array<"appointment" | "pharmacy_experience" | "weekly_hours" | "continuous_tenure">;
       status: "not_applicable" | "compliant" | "non_compliant";
       store_id: string;
+    };
+    ManagingPharmacistCandidateView: {
+      name: string;
+      staff_id: string;
     };
     ManagingPharmacistRequirementWarning: "pharmacy_experience" | "weekly_hours" | "continuous_tenure";
     MarkStoreMasterApplicationAppliedRequest: {
@@ -15232,11 +15514,15 @@ export interface components {
       target_user_id: string;
     };
     PermissionTargetScopeLiteral: "corporation" | "store" | "self";
+    PersonalFooterRequest: {
+      footer_display?: Array<components["schemas"]["FooterItemRequest"]> | null;
+    };
     PersonalOrder: "newest_first" | "oldest_first";
     PersonalSettingsRequest: {
       history_order: components["schemas"]["PersonalOrder"];
     };
     PersonalSettingsView: {
+      footer_display?: Array<components["schemas"]["FooterItemView"]> | null;
       history_order: components["schemas"]["PersonalOrder"];
     };
     PharmacistNoticeListResponse: {
@@ -15590,6 +15876,8 @@ export interface components {
       checklists: {
         [key: string]: Array<string>;
       };
+      footer_display?: Array<components["schemas"]["FooterItemView"]> | null;
+      masters?: components["schemas"]["StoreMastersView"] | null;
       nsips_change_policy: components["schemas"]["NsipsPolicy"] | null;
       version: string | null;
     };
@@ -15597,6 +15885,8 @@ export interface components {
       checklists: {
         [key: string]: Array<string>;
       };
+      footer_display?: Array<components["schemas"]["FooterItemRequest"]> | null;
+      masters?: components["schemas"]["StoreMastersRequest"] | null;
       nsips_change_policy: components["schemas"]["NsipsPolicy"] | null;
       version: string | null;
     };
@@ -15981,6 +16271,25 @@ export interface components {
       longitude?: number | null;
       section?: string | null;
     };
+    StoreManagingPharmacistHistoryView: {
+      id: string;
+      name: string;
+      recorded_at: string;
+      staff_id: string;
+      valid_from: string;
+      valid_to: string | null;
+    };
+    StoreManagingPharmacistRequest: {
+      staff_id: string;
+      tenure_from: string;
+      valid_from: string;
+      valid_to?: string | null;
+      weekly_hours: number | string;
+    };
+    StoreManagingPharmacistView: {
+      candidates: Array<components["schemas"]["ManagingPharmacistCandidateView"]>;
+      history: Array<components["schemas"]["StoreManagingPharmacistHistoryView"]>;
+    };
     StoreMasterApplicationResponse: {
       applied_at?: string | null;
       corporation_id: string;
@@ -15991,6 +16300,16 @@ export interface components {
       rollout_id: string;
       status: string;
       store_id: string;
+    };
+    StoreMastersRequest: {
+      current_entry_fields?: Array<string>;
+      lab_items?: Array<components["schemas"]["LabItemRequest"]>;
+      questionnaire_items?: Array<string>;
+    };
+    StoreMastersView: {
+      current_entry_fields: Array<string>;
+      lab_items: Array<components["schemas"]["LabItemView"]>;
+      questionnaire_items: Array<string>;
     };
     StoreOperationalSnapshot: {
       as_of: string;

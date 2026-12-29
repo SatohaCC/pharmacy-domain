@@ -267,6 +267,17 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
                 </Link>
               </li>
             )}
+            {isFullAccess && (
+              <li {...stylex.props(s.actionCard)}>
+                <h3>店舗設定</h3>
+                <Link
+                  href={`/tenant/stores/${encodeURIComponent(storeId)}/settings`}
+                  {...stylex.props(s.navLink)}
+                >
+                  店舗設定を開く
+                </Link>
+              </li>
+            )}
             {(canChangeStoreSettings || canChangePersonalSettings) && (
               <li {...stylex.props(s.actionCard)}>
                 <h3>設定</h3>

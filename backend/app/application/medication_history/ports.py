@@ -30,6 +30,7 @@ from app.domain.medication_history.value_objects import (
     CareSettings,
     ClinicalProfile,
     DailyProgressStatus,
+    FooterItem,
     HistoryOrder,
     NsipsDifferenceConfirmation,
     PatientSex,
@@ -202,6 +203,12 @@ class MedicationHistoryRepository(Protocol):
     def get_personal_order(self, tenant_id: TenantId, user_id: UserId) -> HistoryOrder: ...
     def set_personal_order(
         self, tenant_id: TenantId, user_id: UserId, order: HistoryOrder
+    ) -> None: ...
+    def get_personal_footer(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[FooterItem, ...] | None: ...
+    def set_personal_footer(
+        self, tenant_id: TenantId, user_id: UserId, footer: tuple[FooterItem, ...] | None
     ) -> None: ...
 
     def get_event_any_store(
