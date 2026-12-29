@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC
 
-from app.application.auth.ports import AuthorizationReadGateway
 from app.application.facility_compliance.contracts import (
     AssessComplianceInput,
     ComplianceAssessmentItem,
@@ -16,11 +15,14 @@ from app.application.facility_compliance.contracts import (
     SubmitNotificationInput,
 )
 from app.application.facility_compliance.ports import (
+    FacilityAuthorizationReadGateway,
     FacilityComplianceUnitOfWork,
     FacilityComplianceUnitOfWorkFactory,
     FacilityStandardQueryGateway,
     FacilityStoreLookupPort,
+    FacilityTenantRole,
     GroupAssessmentQueryGateway,
+    is_tenant_scope,
 )
 from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
@@ -31,7 +33,6 @@ from app.application.foundation.errors import (
 )
 from app.application.foundation.ports import Clock, IdGenerator
 from app.domain.auth.identifiers import TenantId, UserId
-from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.facility_compliance.entities import (
     ComplianceAssessment,
     ExternalPerformanceSummary,
@@ -139,7 +140,7 @@ class FacilityStandardService:
         queries: FacilityStandardQueryGateway,
         group_queries: GroupAssessmentQueryGateway,
         store_queries: FacilityStoreLookupPort,
-        read_gateway: AuthorizationReadGateway,
+        read_gateway: FacilityAuthorizationReadGateway,
         clock: Clock,
         id_generator: IdGenerator,
     ) -> None:
@@ -180,23 +181,22 @@ class FacilityStandardService:
                 if scope_type != "tenant" or tenant_id is None:
                     raise ApplicationAuthorizationError("所属法人が必要です。")
                 parsed_tenant = TenantId.parse(tenant_id)
-                scope = AuthScope.tenant(parsed_tenant)
                 tenant_actor = uow.users.get_by_id(UserId.parse(actor_id))
                 if (
                     tenant_actor is None
                     or not tenant_actor.is_active_at(now)
-                    or tenant_actor.affiliation != scope
+                    or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
                 ):
                     raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
                 roles = {
                     role.role
                     for role in uow.role_assignments.list_active_for_user(tenant_actor.id, now)
-                    if role.scope == scope
+                    if is_tenant_scope(role.scope, parsed_tenant)
                 }
-                if RoleName.TENANT_ADMIN in roles:
+                if FacilityTenantRole.TENANT_ADMIN in roles:
                     yield uow, now, AuditMetadata(recorded_by=tenant_actor.id.value)
                     return
-                if RoleName.TENANT_VIEWER in roles:
+                if FacilityTenantRole.TENANT_VIEWER in roles:
                     if allow_write:
                         raise ApplicationAuthorizationError(
                             "閲覧専用アカウントは施設基準の更新操作を実行できません。"
@@ -801,22 +801,24 @@ class FacilityStandardService:
             if scope_type != "tenant" or tenant_id is None:
                 raise ApplicationAuthorizationError("所属法人が必要です。")
             parsed_tenant = TenantId.parse(tenant_id)
-            scope = AuthScope.tenant(parsed_tenant)
             now = AwareDatetime(self._clock.now().astimezone(UTC))
             actor_id_value = UserId.parse(actor_id).value
             tenant_actor = self._read_gateway.get_user(actor_id_value)
             if (
                 tenant_actor is None
                 or not tenant_actor.is_active_at(now)
-                or tenant_actor.affiliation != scope
+                or not is_tenant_scope(tenant_actor.affiliation, parsed_tenant)
             ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
                 for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
-                if role.scope == scope
+                if is_tenant_scope(role.scope, parsed_tenant)
             }
-            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+            if (
+                FacilityTenantRole.TENANT_ADMIN in roles
+                or FacilityTenantRole.TENANT_VIEWER in roles
+            ):
                 return
             if target_store_id is not None and (
                 self._read_gateway.get_active_store_admin(
@@ -847,17 +849,23 @@ class FacilityStandardService:
         try:
             now = AwareDatetime(self._clock.now().astimezone(UTC))
             parsed_tenant = TenantId.parse(tenant_id)
-            scope = AuthScope.tenant(parsed_tenant)
             actor_id_value = UserId.parse(actor_user_id).value
             actor = self._read_gateway.get_user(actor_id_value)
-            if actor is None or not actor.is_active_at(now) or actor.affiliation != scope:
+            if (
+                actor is None
+                or not actor.is_active_at(now)
+                or not is_tenant_scope(actor.affiliation, parsed_tenant)
+            ):
                 raise ApplicationAuthorizationError("所属法人の有効なアカウントが必要です。")
             roles = {
                 role.role
                 for role in self._read_gateway.list_active_roles_for_user(actor_id_value, now.value)
-                if role.scope == scope
+                if is_tenant_scope(role.scope, parsed_tenant)
             }
-            if RoleName.TENANT_ADMIN in roles or RoleName.TENANT_VIEWER in roles:
+            if (
+                FacilityTenantRole.TENANT_ADMIN in roles
+                or FacilityTenantRole.TENANT_VIEWER in roles
+            ):
                 return tenant_stores
             return {
                 sid

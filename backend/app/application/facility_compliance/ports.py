@@ -1,14 +1,15 @@
 """同一グループ判定・施設基準届出の保存・参照ポート。"""
 
-from datetime import date
+from collections.abc import Sequence
+from datetime import date, datetime
+from enum import StrEnum
 from types import TracebackType
 from typing import Protocol
 
 from app.application.corporate.contracts import CorporationItem
 from app.application.facility_compliance.contracts import FourPointSetView
 from app.application.store.contracts import StoreItem
-from app.application.tenant_access.ports import TenantAccessRepository
-from app.domain.auth.repositories import AuthUserRepository, RoleAssignmentRepository
+from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.facility_compliance.entities import (
     ComplianceAssessment,
@@ -44,6 +45,106 @@ from app.domain.facility_compliance.value_objects import (
 )
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.store.identifiers import StoreId
+
+
+class FacilityTenantRole(StrEnum):
+    """施設基準・定期報告の認可判定に必要な法人ロールの最小語彙。
+
+    auth コンテキストの RoleName と同じ文字列値を指す。共有認可語彙として
+    foundation へ昇格させる候補だが、並行する他コンテキスト是正との競合を
+    避けるため、本 Issue では facility_compliance 側の最小型として定義する。
+    """
+
+    TENANT_ADMIN = "tenant_admin"
+    TENANT_VIEWER = "tenant_viewer"
+
+
+class FacilityAuthScope(Protocol):
+    """認可判定に必要な所属スコープの最小契約。"""
+
+    @property
+    def scope_type(self) -> str: ...
+
+    @property
+    def tenant_id(self) -> TenantId | None: ...
+
+
+def is_tenant_scope(scope: FacilityAuthScope, tenant_id: TenantId) -> bool:
+    """所属スコープが指定法人テナントのスコープと一致するかを返す。"""
+    return scope.scope_type == "tenant" and scope.tenant_id == tenant_id
+
+
+class FacilityAuthUser(Protocol):
+    """認可判定に必要な利用者の最小契約。"""
+
+    @property
+    def id(self) -> UserId: ...
+
+    @property
+    def affiliation(self) -> FacilityAuthScope: ...
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool: ...
+
+
+class FacilityRoleAssignment(Protocol):
+    """認可判定に必要なロール付与の最小契約。"""
+
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def scope(self) -> FacilityAuthScope: ...
+
+
+class FacilityStoreAdminGrant(Protocol):
+    """店舗管理者権限の有無判定に必要な付与の最小契約。"""
+
+    @property
+    def store_id(self) -> StoreId: ...
+
+
+class FacilityAuthUserRepository(Protocol):
+    """書込経路の認可判定に必要な利用者参照の最小契約。"""
+
+    def get_by_id(self, user_id: UserId) -> FacilityAuthUser | None: ...
+
+
+class FacilityRoleAssignmentRepository(Protocol):
+    """書込経路の認可判定に必要なロール付与参照の最小契約。"""
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[FacilityRoleAssignment]: ...
+
+
+class FacilityTenantAccessRepository(Protocol):
+    """書込経路の認可判定に実際に使う店舗管理者参照だけの最小契約。"""
+
+    def get_active_store_admin(
+        self, tenant_id: TenantId, user_id: UserId, store_id: StoreId
+    ) -> FacilityStoreAdminGrant | None: ...
+
+
+class FacilityAuthorizationReadGateway(Protocol):
+    """参照系の認可検証に必要な読取ゲートウェイの最小契約。
+
+    書込用トランザクション（排他ロック）を取得せず、アカウントの有効性・
+    ロール・店舗管理権限を検証する。書込操作の認可には使わない。
+    """
+
+    def get_user(self, user_id: str) -> FacilityAuthUser | None: ...
+
+    def list_active_roles_for_user(
+        self, user_id: str, now: datetime
+    ) -> Sequence[FacilityRoleAssignment]: ...
+
+    def get_active_store_admin(
+        self, tenant_id: str, user_id: str, store_id: str
+    ) -> FacilityStoreAdminGrant | None: ...
+
+    def list_active_store_admins_for_user(
+        self, tenant_id: str, user_id: str
+    ) -> Sequence[FacilityStoreAdminGrant]: ...
 
 
 class GroupAssessmentUnitOfWork(Protocol):
@@ -144,17 +245,17 @@ class FacilityComplianceUnitOfWork(Protocol):
         ...
 
     @property
-    def users(self) -> AuthUserRepository:
+    def users(self) -> FacilityAuthUserRepository:
         """同一トランザクション内の利用者リポジトリを返す。"""
         ...
 
     @property
-    def role_assignments(self) -> RoleAssignmentRepository:
+    def role_assignments(self) -> FacilityRoleAssignmentRepository:
         """同一トランザクション内の権限割当リポジトリを返す。"""
         ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository:
+    def tenant_access(self) -> FacilityTenantAccessRepository:
         """同一トランザクション内のテナントアクセスリポジトリを返す。"""
         ...
 
@@ -305,17 +406,17 @@ class PeriodicReportUnitOfWork(Protocol):
         ...
 
     @property
-    def users(self) -> AuthUserRepository:
+    def users(self) -> FacilityAuthUserRepository:
         """同一トランザクション内の利用者リポジトリを返す。"""
         ...
 
     @property
-    def role_assignments(self) -> RoleAssignmentRepository:
+    def role_assignments(self) -> FacilityRoleAssignmentRepository:
         """同一トランザクション内の権限割当リポジトリを返す。"""
         ...
 
     @property
-    def tenant_access(self) -> TenantAccessRepository:
+    def tenant_access(self) -> FacilityTenantAccessRepository:
         """同一トランザクション内のテナントアクセスリポジトリを返す。"""
         ...
 
