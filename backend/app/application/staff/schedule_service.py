@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Protocol, Self
 
+from app.application.foundation.audit import AuditMetadata
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import ApplicationAuthorizationError
 from app.application.foundation.ports import Clock
@@ -14,11 +15,7 @@ from app.application.store.contracts import (
     StoreScheduleData,
 )
 from app.application.store.mappers import next_recorded_at, store_audit_metadata
-from app.application.store.operation_mappers import (
-    to_domain_operation,
-    to_revision_info,
-    to_schedule_data,
-)
+from app.application.store.operation_mappers import to_revision_info
 from app.application.store.operation_ports import AuditedStoreOperation, StoreOperationRepository
 from app.application.tenant_access.ports import TenantAccessRepository
 from app.domain.auth.identifiers import TenantId, UserId
@@ -26,9 +23,8 @@ from app.domain.auth.value_objects import AuthScope, RoleName
 from app.domain.corporate.identifiers import CorporationId
 from app.domain.foundation.exceptions import DomainError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.foundation.value_objects import EffectiveDateRange
+from app.domain.foundation.value_objects import EffectiveDateRange, JAPAN_TIME
 from app.domain.store.identifiers import StoreId
-from app.domain.store.value_objects import JAPAN_TIME, StoreOperationRevision, StoreSchedule
 from app.domain.tenant_access.value_objects import (
     StoreAccessMode,
     TenantOperation,
@@ -37,9 +33,26 @@ from app.domain.tenant_access.value_objects import (
 
 
 class StaffScheduleRepository(StoreOperationRepository, Protocol):
-    """店舗営業時間改訂を永続化する。"""
+    """店舗営業時間改訂を永続化する自コンテキストの Port。
 
-    def get_effective(self, store_id: StoreId, day: date) -> tuple[AuditedStoreOperation, ...]: ...
+    store Domain 型（営業時間の値オブジェクト・改訂）との変換は
+    Infrastructure 側の実装が担い、本 Port の入出力は公開契約型に限る。
+    """
+
+    def get_schedule(self, store_id: StoreId, day: date) -> StoreScheduleData | None:
+        """基準日時点で有効な営業時間を公開契約型で返す。未登録なら None。"""
+        ...
+
+    def add_schedule(
+        self,
+        store_id: StoreId,
+        effective: date,
+        recorded_at: AwareDatetime,
+        data: StoreScheduleData,
+        audit: AuditMetadata,
+    ) -> AuditedStoreOperation:
+        """営業時間の改訂を追記し、記録した改訂と監査メタデータを返す。"""
+        ...
 
 
 class StaffScheduleUnitOfWork(StaffRelationsUnitOfWork, Protocol):
@@ -190,10 +203,7 @@ class StaffScheduleService:
             _,
             _,
         ):
-            for operation in uow.schedule.get_effective(store, effective):
-                if isinstance(operation[0].data, StoreSchedule):
-                    return to_schedule_data(operation[0].data)
-            return None
+            return uow.schedule.get_schedule(store, effective)
 
     def save(
         self,
@@ -213,10 +223,12 @@ class StaffScheduleService:
             owner_recorded,
         ):
             previous = uow.schedule.latest_recorded_at(store) or owner_recorded
-            revision = StoreOperationRevision(
-                effective, next_recorded_at(now, previous), to_domain_operation(data)
+            operation = uow.schedule.add_schedule(
+                store,
+                effective,
+                next_recorded_at(now, previous),
+                data,
+                store_audit_metadata(evidence, actor_id),
             )
-            operation = revision, store_audit_metadata(evidence, actor_id)
-            uow.schedule.add(store, operation)
             uow.commit()
             return to_revision_info(operation)
