@@ -354,6 +354,8 @@ def test_detects_exemption_in_foundation_or_reinforcement_contract(
         "",
         "# #0 追跡する",
         "# #123abc 追跡する",
+        "# #832 親 Issue を追跡する",
+        "# #851 対象 Issue 自身を追跡する",
     ],
 )
 def test_detects_invalid_tracking_issue_comment(tmp_path: Path, comment: str) -> None:
@@ -363,6 +365,52 @@ def test_detects_invalid_tracking_issue_comment(tmp_path: Path, comment: str) ->
     )
     violations = _check(tmp_path, toml_text, _make_graph((_NORMAL_STRICT_EDGE,)))
     assert any("追跡 Issue 番号" in violation for violation in violations)
+
+
+def test_detects_single_quoted_exemption_without_tracking_comment(tmp_path: Path) -> None:
+    """AC-05 反証: TOML 単一引用符で書かれた追跡コメントなし免除も検出する。"""
+    toml_text = _normal_toml()
+    double_quoted_line = (
+        f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}", # #999 是正を追跡する'
+    )
+    single_quoted_line = f"    '{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}',"
+    assert double_quoted_line in toml_text
+    mutated = toml_text.replace(double_quoted_line, single_quoted_line)
+    violations = _check(tmp_path, mutated, _make_graph((_NORMAL_STRICT_EDGE,)))
+    assert any("追跡 Issue 番号" in violation for violation in violations)
+
+
+def test_detects_underscore_prefixed_application_context_without_contract(tmp_path: Path) -> None:
+    """AC-01 反証: `_` 始まりの Application コンテキストも契約未定義として検出する。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "_new_ctx"))
+    violations = checker.check_application_import_contracts(
+        _normal_toml(), application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+    assert any("_new_ctx" in violation for violation in violations)
+
+
+def test_detects_underscore_prefixed_domain_context_missing_from_forbidden(tmp_path: Path) -> None:
+    """AC-01 反証: `_` 始まりの Domain コンテキストが明示列挙から漏れていれば検出する。"""
+    checker = _load_checker_module()
+    application_dir = _make_application_dir(tmp_path)
+    domain_dir = application_dir.parent / "domain"
+    for context in ("foundation", "auth", "_new_ctx"):
+        package_dir = domain_dir / context
+        package_dir.mkdir(parents=True)
+        (package_dir / "__init__.py").write_text("", encoding="utf-8")
+    toml_text = _make_toml(
+        forbidden_override={
+            "store": ("app.domain.auth", "app.application.auth"),
+        },
+        strict_by_context={
+            "store": [(_NORMAL_STRICT_SRC, _NORMAL_STRICT_DST, "# #999 是正を追跡する")],
+        },
+    )
+    violations = checker.check_application_import_contracts(
+        toml_text, application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
+    )
+    assert any("forbidden_modules" in violation for violation in violations)
 
 
 def test_detects_unnecessary_exemption_to_allowed_destination(tmp_path: Path) -> None:

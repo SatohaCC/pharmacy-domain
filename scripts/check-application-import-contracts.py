@@ -103,7 +103,7 @@ _STRUCTURAL_IGNORES = frozenset(
     }
 )
 _STRUCTURAL_PATTERN = re.compile(
-    r"app\.(?:domain|application\.[a-z_]+)\.\*\* -> "
+    r"app\.(?:domain|application\.[a-z_]+)(?:\.\*\*)? -> "
     r"(?:app\.domain\.\*\.identifiers|app\.application\.\*\.contracts(?:\.\*\*)?)"
 )
 
@@ -121,7 +121,7 @@ def _discover_contexts(layer_dir: Path) -> set[str]:
     if not layer_dir.is_dir():
         return contexts
     for entry in layer_dir.iterdir():
-        if not entry.is_dir() or entry.name == "__pycache__" or entry.name.startswith("_"):
+        if not entry.is_dir() or entry.name == "__pycache__":
             continue
         if any(entry.rglob("*.py")):
             contexts.add(entry.name)
@@ -264,12 +264,31 @@ def _extract_contract_blocks(pyproject_text: str) -> list[str]:
     return blocks
 
 
+# 親 Issue と対象 Issue 自身は後続追跡として認めない。
+_NON_TRACKING_ISSUE_NUMBERS = frozenset({832, 851})
+
+_IGNORE_ENTRY_PATTERN = re.compile(r"""^(?:"([^"]+)"|'([^']+)')\s*,?\s*(?:#(.*))?$""")
+
+
+def _has_valid_tracking_issue(comment: str) -> bool:
+    """コメントに後続 Issue の有効な追跡番号があるか判定する。"""
+    return any(
+        int(match.group(0)[1:]) not in _NON_TRACKING_ISSUE_NUMBERS
+        for match in _TRACKING_ISSUE_PATTERN.finditer(comment)
+    )
+
+
 def _check_tracking_comments(
     pyproject_text: str,
     business_contexts: set[str],
     violations: list[str],
 ) -> None:
-    """厳密免除の各行に追跡 Issue 番号付きインラインコメントがあるか生テキストで検証する。"""
+    """厳密免除ごとに追跡 Issue 番号付きインラインコメントがあるか検証する。
+
+    免除式の一覧は TOML として取得した値を正本とし、生テキスト側では
+    単一引用符・二重引用符のいずれの文字列形式でもインラインコメントを
+    拾う。取得できない免除・有効な後続 Issue 番号のない免除は失敗させる。
+    """
     for block in _extract_contract_blocks(pyproject_text):
         try:
             parsed: object = tomllib.loads(block)
@@ -301,23 +320,34 @@ def _check_tracking_comments(
         strict_exprs = {
             expr for expr in raw_ignores if expr not in fixed and not _is_structural_allowance(expr)
         }
+        collected: dict[str, list[str]] = {}
         in_ignores = False
         for line in block.splitlines():
             stripped = line.strip()
             if not in_ignores:
-                if re.match(r"^ignore_imports\s*=\s*\[", stripped):
-                    in_ignores = True
+                opening = re.match(r"^ignore_imports\s*=\s*\[(.*)$", stripped)
+                if opening is None:
+                    continue
+                in_ignores = True
+                rest = opening.group(1).strip()
+                if rest.startswith("]"):
+                    break
+                if rest:
+                    entry = _IGNORE_ENTRY_PATTERN.match(rest)
+                    if entry is not None:
+                        expr = entry.group(1) or entry.group(2) or ""
+                        collected.setdefault(expr, []).append(entry.group(3) or "")
                 continue
             if stripped.startswith("]"):
                 break
-            entry_match = re.match(r'^"([^"]+)"\s*,?\s*(?:#(.*))?$', stripped)
-            if entry_match is None:
+            entry = _IGNORE_ENTRY_PATTERN.match(stripped)
+            if entry is None:
                 continue
-            expr = entry_match.group(1)
-            if expr not in strict_exprs:
-                continue
-            inline_comment = entry_match.group(2) or ""
-            if _TRACKING_ISSUE_PATTERN.search(inline_comment) is None:
+            expr = entry.group(1) or entry.group(2) or ""
+            collected.setdefault(expr, []).append(entry.group(3) or "")
+        for expr in sorted(strict_exprs):
+            comments = collected.get(expr)
+            if not comments or any(not _has_valid_tracking_issue(comment) for comment in comments):
                 violations.append(
                     f"追跡 Issue 番号付きコメントがありません: app.application.{context}: {expr}"
                 )
@@ -351,7 +381,7 @@ def check_application_import_contracts(
             )
     subpackages: set[str] = set()
     for entry in application_dir.iterdir():
-        if not entry.is_dir() or entry.name == "__pycache__" or entry.name.startswith("_"):
+        if not entry.is_dir() or entry.name == "__pycache__":
             continue
         if any(entry.rglob("*.py")):
             subpackages.add(entry.name)

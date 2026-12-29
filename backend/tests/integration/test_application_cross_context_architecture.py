@@ -1,16 +1,18 @@
 """Application 層コンテキスト間境界の import-linter 契約および設計ルール検証テスト。"""
 
 import copy
+import importlib.util
 import re
+import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import grimp
 import importlinter.configuration
 import pytest
 from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
-from importlinter.domain.helpers import MissingImport
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
@@ -114,6 +116,17 @@ def _load_importlinter_config() -> tuple[dict[str, object], list[dict[str, objec
     return session_options, contracts
 
 
+def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
+    """scripts/check-application-import-contracts.py を動的ロードする。"""
+    script_path = _REPO_ROOT / "scripts" / "check-application-import-contracts.py"
+    spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def _find_application_context_contract(
     contracts: list[dict[str, object]],
     context: str,
@@ -197,7 +210,7 @@ def _discover_layer_contexts(layer_name: str) -> set[str]:
     layer_dir = _BACKEND_ROOT / "app" / layer_name
     contexts: set[str] = set()
     for entry in layer_dir.iterdir():
-        if not entry.is_dir() or entry.name.startswith("_") or entry.name == "__pycache__":
+        if not entry.is_dir() or entry.name == "__pycache__":
             continue
         if any(entry.rglob("*.py")):
             contexts.add(entry.name)
@@ -288,7 +301,7 @@ def _is_structural_allowance(expr: str) -> bool:
         return True
     return bool(
         re.fullmatch(
-            r"app\.(?:domain|application\.[a-z_]+)\.\*\* -> "
+            r"app\.(?:domain|application\.[a-z_]+)(?:\.\*\*)? -> "
             r"(?:app\.domain\.\*\.identifiers|app\.application\.\*\.contracts(?:\.\*\*)?)",
             expr,
         )
@@ -484,6 +497,10 @@ def test_application_context_contract_allows_identifiers_contracts_foundation_an
     for importer, imported in (
         ("app.application.store.commands", "app.domain.auth.identifiers"),
         ("app.application.store.commands", "app.application.corporate.contracts"),
+        ("app.application.store", "app.domain.auth.identifiers"),
+        ("app.application.store", "app.application.corporate.contracts"),
+        ("app.application.store.commands", "app.application.corporate.contracts.submodule"),
+        ("app.application.store", "app.application.corporate.contracts.submodule"),
         ("app.application.store.commands", "app.domain.foundation"),
         ("app.application.store.commands", "app.domain.foundation.value_objects"),
         ("app.application.store.commands", "app.application.foundation"),
@@ -504,6 +521,31 @@ def test_application_context_contract_allows_identifiers_contracts_foundation_an
 
     assert store_result.kept is True, f"許可経路が拒否されました（store）: {store_result.metadata}"
     assert auth_result.kept is True, f"許可経路が拒否されました（auth）: {auth_result.metadata}"
+
+
+def test_application_context_contract_passes_when_structural_allowance_has_no_matches(
+    app_import_graph: grimp.ImportGraph,
+) -> None:
+    """AC-01/AC-06: 構造許可の一致がゼロでも MissingImport にならず通過する。"""
+    session_options, contracts = _load_importlinter_config()
+    auth_contract = _build_forbidden_contract(
+        session_options,
+        _find_application_context_contract(contracts, "auth"),
+    )
+    graph = copy.deepcopy(app_import_graph)
+    for importer in sorted(m for m in graph.modules if m.startswith("app.application.auth")):
+        for imported in sorted(graph.find_modules_directly_imported_by(importer)):
+            dst_parts = imported.split(".")
+            if (
+                len(dst_parts) >= 4
+                and dst_parts[1] == "application"
+                and dst_parts[3] == "contracts"
+            ):
+                graph.remove_import(importer=importer, imported=imported)
+
+    result = auth_contract.check(graph, verbose=False)
+
+    assert result.kept is True, f"構造許可の一致ゼロで拒否されました: {result.metadata}"
 
 
 def test_application_foundation_contract_allows_foundation_imports(
@@ -713,13 +755,13 @@ def test_application_exemption_groups_have_tracking_issue_comments_in_pyproject(
                     active_group_issues |= found
                 continue
 
-            entry_match = re.match(r'^"([^"]+)"\s*,?(?:\s*#(.*))?$', stripped)
+            entry_match = re.match(r"""^(?:"([^"]+)"|'([^']+)')\s*,?(?:\s*#(.*))?$""", stripped)
             if entry_match is None:
                 continue
-            expr = entry_match.group(1)
+            expr = entry_match.group(1) or entry_match.group(2) or ""
             if _is_structural_allowance(expr):
                 continue
-            inline_comment = entry_match.group(2) or ""
+            inline_comment = entry_match.group(3) or ""
             inline_issues = {
                 int(num)
                 for num in re.findall(r"#(\d+)", inline_comment)
@@ -749,39 +791,33 @@ def test_application_exemption_groups_have_tracking_issue_comments_in_pyproject(
         ),
     ],
 )
-def test_stale_exemption_fails_importlinter_with_missing_import(
+def test_stale_exemption_is_detected_by_checker_script(
     app_import_graph: grimp.ImportGraph,
     ctx: str,
     stale_importer: str,
     stale_imported: str,
 ) -> None:
-    """AC-06: 使われなくなった免除（stale exemption）が残ると MissingImport で検査が失敗する。"""
-    session_options, contracts = _load_importlinter_config()
-    for business_ctx in _CURRENT_BUSINESS_CONTEXTS:
-        business_config = _find_application_context_contract(contracts, business_ctx)
-        alerting = str(business_config.get("unmatched_ignore_imports_alerting", "error")).lower()
-        assert alerting == "error", (
-            f"app.application.{business_ctx} 契約の unmatched_ignore_imports_alerting が "
-            f"'error' ではありません: {alerting!r}"
-        )
+    """AC-06: 陳腐化した厳密免除は検査スクリプトが stale exemption として検出する。
 
-    target_config = copy.deepcopy(_find_application_context_contract(contracts, ctx))
+    構造許可は一致ゼロでも import-linter を通過するため、陳腐化検出は
+    import-linter の MissingImport ではなく検査スクリプトが担う。
+    """
+    checker = _load_application_import_checker()
+    pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
+    application_dir = _BACKEND_ROOT / "app" / "application"
     graph = copy.deepcopy(app_import_graph)
-    if graph.direct_import_exists(importer=stale_importer, imported=stale_imported):
-        graph.remove_import(importer=stale_importer, imported=stale_imported)
-    else:
-        # 将来この違反自体が是正・免除削除された後も、stale 検出機構が機能し続けることを検証する。
-        existing_ignores = target_config.get("ignore_imports")
-        raw_ignores: list[object] = (
-            list(existing_ignores) if isinstance(existing_ignores, list) else []
-        )
-        raw_ignores.append(f"{stale_importer} -> {stale_imported}")
-        target_config["ignore_imports"] = raw_ignores
+    assert graph.direct_import_exists(importer=stale_importer, imported=stale_imported), (
+        f"前提崩れ: app.application.{ctx} の {stale_importer} -> {stale_imported} は"
+        "現行の免除対象辺ではありません。"
+    )
+    graph.remove_import(importer=stale_importer, imported=stale_imported)
 
-    contract = _build_forbidden_contract(session_options, target_config)
+    violations = checker.check_application_import_contracts(pyproject_text, application_dir, graph)
 
-    with pytest.raises(MissingImport, match=re.escape(f"{stale_importer} -> {stale_imported}")):
-        contract.check(graph, verbose=False)
+    assert any(
+        "stale" in violation and stale_importer in violation and stale_imported in violation
+        for violation in violations
+    ), f"陳腐化した免除が検出されませんでした: {violations}"
 
 
 @pytest.mark.parametrize(
