@@ -6,8 +6,9 @@ from datetime import date
 import pytest
 
 from app.domain.foundation.exceptions import DomainValidationError
+from app.domain.staff.entities import StaffLeaveRecord
 from app.domain.staff.identifiers import StaffId, StaffLeaveId
-from app.domain.staff.leave import LeaveCategory, StaffLeaveRecord
+from app.domain.staff.value_objects import LeaveCategory
 from app.domain.store.identifiers import StoreId
 
 

@@ -3,12 +3,12 @@
 from typing import Protocol
 
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.staff.entities import PharmacistRegulatoryNotice
 from app.domain.staff.identifiers import PharmacistRegulatoryNoticeId, StaffId
-from app.domain.staff.regulatory_notices import (
+from app.domain.staff.value_objects import (
     PharmacistMovementKind,
     PharmacistNoticeRecipientKind,
     PharmacistNoticeStatus,
-    PharmacistRegulatoryNotice,
 )
 from app.domain.store.identifiers import StoreId
 

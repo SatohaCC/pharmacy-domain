@@ -6,8 +6,9 @@ from sqlalchemy import Connection, RowMapping, func, insert, select
 
 from app.application.foundation.audit import AuditedAggregate, AuditMetadata
 from app.domain.foundation.primitives import AwareDatetime
+from app.domain.staff.entities import StaffLeaveRecord
 from app.domain.staff.identifiers import StaffId, StaffLeaveId
-from app.domain.staff.leave import LeaveCategory, StaffLeaveRecord
+from app.domain.staff.value_objects import LeaveCategory
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.audit import AuditContext
 from app.infrastructure.persistence.database import (
