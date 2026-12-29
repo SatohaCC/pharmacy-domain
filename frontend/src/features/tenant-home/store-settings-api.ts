@@ -96,7 +96,10 @@ export function fetchStoreSettings(storeId: string, signal: AbortSignal) {
 
 export function saveStoreSettings(
   storeId: string,
-  body: StoreSettings["local"] & { masters: StoreMasters; footer_display: FooterItem[] },
+  body: StoreSettings["local"] & {
+    masters: StoreMasters | null;
+    footer_display: FooterItem[] | null;
+  },
 ) {
   return authApiRequest(
     "/api/tenant/medication-history/settings/stores/{store_id}/store-settings",
@@ -142,7 +145,13 @@ const personalFooterSchema = z.object({
 
 export function appointManagingPharmacist(
   storeId: string,
-  body: { staff_id: string; valid_from: string; valid_to: string | null },
+  body: {
+    staff_id: string;
+    valid_from: string;
+    valid_to: string | null;
+    tenure_from: string;
+    weekly_hours: string;
+  },
 ) {
   return authApiRequest("/api/tenant/stores/{store_id}/managing-pharmacist", {
     method: "post",

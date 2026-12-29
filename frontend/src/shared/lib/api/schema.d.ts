@@ -16281,8 +16281,10 @@ export interface components {
     };
     StoreManagingPharmacistRequest: {
       staff_id: string;
+      tenure_from: string;
       valid_from: string;
       valid_to?: string | null;
+      weekly_hours: number | string;
     };
     StoreManagingPharmacistView: {
       candidates: Array<components["schemas"]["ManagingPharmacistCandidateView"]>;

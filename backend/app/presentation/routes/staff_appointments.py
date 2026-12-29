@@ -150,6 +150,8 @@ class StoreManagingPharmacistRequest(BaseModel):
     staff_id: str = Field(min_length=1, max_length=128)
     valid_from: date
     valid_to: date | None = None
+    tenure_from: date
+    weekly_hours: Decimal = Field(ge=0, le=168)
 
 
 _TenantUser = Annotated[AuthPrincipal, Depends(require_tenant_user)]
@@ -179,5 +181,12 @@ def appoint_store_managing_pharmacist(
 ) -> StoreManagingPharmacistHistoryView:
     """店舗所属薬剤師を管理薬剤師へ任命する。"""
     return service.appoint_store_managing_pharmacist(
-        actor.user_id, _tenant(actor), store_id, body.staff_id, body.valid_from, body.valid_to
+        actor.user_id,
+        _tenant(actor),
+        store_id,
+        body.staff_id,
+        body.valid_from,
+        body.valid_to,
+        body.tenure_from,
+        body.weekly_hours,
     )

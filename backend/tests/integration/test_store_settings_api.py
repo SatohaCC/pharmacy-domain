@@ -159,13 +159,23 @@ def test_managing_pharmacist_appointment_from_store_settings(care: CareScenario)
 
     rejected = care.writer.post(
         url,
-        json={"staff_id": outsider_staff, "valid_from": today.isoformat()},
+        json={
+            "staff_id": outsider_staff,
+            "valid_from": today.isoformat(),
+            "tenure_from": today.isoformat(),
+            "weekly_hours": "40",
+        },
     )
     assert rejected.status_code in (403, 422), rejected.text
 
     created = care.writer.post(
         url,
-        json={"staff_id": candidate_staff, "valid_from": today.isoformat()},
+        json={
+            "staff_id": candidate_staff,
+            "valid_from": today.isoformat(),
+            "tenure_from": today.isoformat(),
+            "weekly_hours": "40",
+        },
     )
     assert created.status_code == 201, created.text
     history = care.writer.get(url).json()["history"]

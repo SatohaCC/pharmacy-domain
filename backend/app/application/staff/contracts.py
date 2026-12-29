@@ -478,6 +478,8 @@ class StaffAppointmentsPort(Protocol):
         staff_id: str,
         valid_from: date,
         valid_to: date | None,
+        tenure_from: date,
+        weekly_hours: Decimal,
     ) -> StoreManagingPharmacistHistoryView: ...
 
 

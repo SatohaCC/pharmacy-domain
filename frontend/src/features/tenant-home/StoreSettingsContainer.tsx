@@ -80,7 +80,7 @@ export function StoreSettingsContainer({ storeId }: { storeId: string }) {
 }
 
 function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSettings }) {
-  const initialMasters = data.local.masters ?? EMPTY_MASTERS;
+  const initialMasters = data.local.masters ?? data.inherited?.masters ?? EMPTY_MASTERS;
   const [labText, setLabText] = useState(
     initialMasters.lab_items
       .map((item) => [item.name, item.unit, item.low, item.high].join(","))
@@ -102,7 +102,11 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
     questionnaire_items: linesToItems(questionnaireText),
     current_entry_fields: linesToItems(currentEntryText),
   };
-  const [footer, setFooter] = useState<FooterItem[]>(data.local.footer_display ?? DEFAULT_FOOTER);
+  const [footer, setFooter] = useState<FooterItem[]>(
+    data.local.footer_display ?? data.inherited?.footer_display ?? DEFAULT_FOOTER,
+  );
+  const [mastersDirty, setMastersDirty] = useState(false);
+  const [footerDirty, setFooterDirty] = useState(false);
   const [checklists, setChecklists] = useState<Record<string, string>>(
     Object.fromEntries(
       Object.entries(data.local.checklists).map(([id, items]) => [id, items.join("\n")]),
@@ -118,8 +122,9 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
         checklists: Object.fromEntries(
           Object.entries(checklists).map(([id, text]) => [id, linesToItems(text)]),
         ),
-        masters,
-        footer_display: footer,
+        // 未編集のマスタ・フッターは法人継承を壊さないよう現行値をそのまま送る。
+        masters: mastersDirty ? masters : (data.local.masters ?? null),
+        footer_display: footerDirty ? footer : (data.local.footer_display ?? null),
       }),
     invalidateKeys: [storeSettingsKey],
     onSuccess: (result) => setVersion(result.local.version),
@@ -144,6 +149,7 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
     if (!current || !other) return;
     next[index] = other;
     next[target] = current;
+    setFooterDirty(true);
     setFooter(next);
   }
 
@@ -156,12 +162,14 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
           label: "薬局店舗基本設定",
           content: (
             <section {...stylex.props(s.section)}>
-              <p>基本情報・保険薬局指定・行政許可・掲示は既存の店舗詳細で管理します。</p>
+              <p>
+                基本情報・保険薬局指定・行政許可・掲示は既存の店舗詳細タブに残し、この画面では移設しません。
+              </p>
               <Link
-                href={`/tenant/manage/stores/${encodeURIComponent(storeId)}`}
+                href={`/tenant/stores/${encodeURIComponent(storeId)}`}
                 {...stylex.props(s.navLink)}
               >
-                店舗管理（基本情報・指定・許可）を開く
+                店舗画面を開く
               </Link>
               <ManagingPharmacistPanel storeId={storeId} />
             </section>
@@ -219,7 +227,10 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
                 description="1行に「項目名,単位,下限,上限」の形式で入力してください（単位・基準値は省略可）。"
                 rows={6}
                 value={labText}
-                onValueChange={setLabText}
+                onValueChange={(text) => {
+                  setMastersDirty(true);
+                  setLabText(text);
+                }}
               />
               {saveButton}
             </section>
@@ -235,7 +246,10 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
                 description="1行に1項目を入力してください。"
                 rows={6}
                 value={questionnaireText}
-                onValueChange={setQuestionnaireText}
+                onValueChange={(text) => {
+                  setMastersDirty(true);
+                  setQuestionnaireText(text);
+                }}
               />
               {saveButton}
             </section>
@@ -251,7 +265,10 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
                 description="1行に1項目を入力してください。"
                 rows={6}
                 value={currentEntryText}
-                onValueChange={setCurrentEntryText}
+                onValueChange={(text) => {
+                  setMastersDirty(true);
+                  setCurrentEntryText(text);
+                }}
               />
               {saveButton}
             </section>
@@ -270,15 +287,16 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
                     <Switch
                       label={`${FOOTER_LABELS[item.key]}を表示`}
                       checked={item.visible}
-                      onCheckedChange={(checked) =>
+                      onCheckedChange={(checked) => {
+                        setFooterDirty(true);
                         setFooter((current) =>
                           current.map((entry) =>
                             entry.key === item.key
                               ? { ...entry, visible: checked === true }
                               : entry,
                           ),
-                        )
-                      }
+                        );
+                      }}
                     />
                     <Button
                       type="button"
@@ -324,12 +342,16 @@ function ManagingPharmacistPanel({ storeId }: { storeId: string }) {
   const [staffId, setStaffId] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validTo, setValidTo] = useState("");
+  const [tenureFrom, setTenureFrom] = useState("");
+  const [weeklyHours, setWeeklyHours] = useState("");
   const appoint = useAppMutation({
     mutationFn: () =>
       appointManagingPharmacist(storeId, {
         staff_id: staffId,
         valid_from: validFrom,
         valid_to: validTo || null,
+        tenure_from: tenureFrom,
+        weekly_hours: weeklyHours,
       }),
     invalidateKeys: [storeSettingsKey],
   });
@@ -355,10 +377,24 @@ function ManagingPharmacistPanel({ storeId }: { storeId: string }) {
         onValueChange={setValidFrom}
       />
       <TextField label="退任日（任意）" type="date" value={validTo} onValueChange={setValidTo} />
+      <TextField
+        label="在籍開始日"
+        type="date"
+        required
+        value={tenureFrom}
+        onValueChange={setTenureFrom}
+      />
+      <TextField
+        label="週勤務時間"
+        type="number"
+        required
+        value={weeklyHours}
+        onValueChange={setWeeklyHours}
+      />
       <div>
         <Button
           type="button"
-          disabled={!staffId || !validFrom || appoint.isPending}
+          disabled={!staffId || !validFrom || !tenureFrom || !weeklyHours || appoint.isPending}
           onClick={() => appoint.mutate(undefined)}
         >
           管理薬剤師に任命

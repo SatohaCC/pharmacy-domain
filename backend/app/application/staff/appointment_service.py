@@ -675,6 +675,8 @@ class StaffAppointmentsService:
         staff_id: str,
         valid_from: date,
         valid_to: date | None,
+        tenure_from: date,
+        weekly_hours: Decimal,
     ) -> StoreManagingPharmacistHistoryView:
         """店舗所属薬剤師を管理薬剤師へ任命する。就任日必須・退任日任意。
 
@@ -708,9 +710,9 @@ class StaffAppointmentsService:
                         store.value,
                         valid_from,
                         valid_to,
-                        valid_from,
+                        tenure_from,
                         valid_to,
-                        Decimal(0),
+                        weekly_hours,
                         None,
                     ),
                     commit=False,
