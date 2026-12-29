@@ -213,11 +213,8 @@ def test_corporate_application_has_no_direct_store_non_contract_imports(
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """AC-01 / INV-C1: corporate から store 非契約モジュールへの直接 import が 0 件。"""
-    assert (
-        app_import_graph.direct_import_exists(
-            importer=_TARGET_IMPORTER, imported=_TARGET_IMPORTED
-        )
-        is False
+    assert not app_import_graph.direct_import_exists(
+        importer=_TARGET_IMPORTER, imported=_TARGET_IMPORTED
     ), f"Issue #860 対象の直接 import が残存しています: {_TARGET_EXEMPTION_EXPR}"
 
     cross_store_non_contract_imports: list[tuple[str, str]] = []
