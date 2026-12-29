@@ -4,6 +4,7 @@ from datetime import date
 from types import TracebackType
 from typing import Protocol
 
+from app.application.corporate.contracts import CorporationItem
 from app.application.facility_compliance.contracts import FourPointSetView
 from app.application.store.contracts import StoreItem
 from app.application.tenant_access.ports import TenantAccessRepository
@@ -203,6 +204,12 @@ class FacilityStoreLookupPort(Protocol):
     """対象店舗の所属法人を解決する。"""
 
     def get_store(self, store_id: str) -> StoreItem | None: ...
+
+
+class FacilityCorporationLookupPort(Protocol):
+    """同一グループ判定の対象法人の存在を確認する。"""
+
+    def get_corporation(self, corporation_id: str) -> CorporationItem | None: ...
 
 
 class FacilityStandardQueryGateway(Protocol):
