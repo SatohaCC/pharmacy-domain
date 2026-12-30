@@ -64,6 +64,7 @@ from app.application.medication_history.contracts import (
     PatientSearchResultView,
     PersonalOrder,
     PersonalSettingsView,
+    PrescriptionMatrixView,
     ReferenceTimeKind,
     RegisterPatientInput,
     ResolvedSettingsView,
@@ -1944,6 +1945,16 @@ class MedicationHistoryService:
                 has_next=(page - 1) * page_size + len(page_events) < total_count,
                 history_order="newest_first",
             )
+
+    def get_patient_prescription_matrix(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+    ) -> PrescriptionMatrixView:
+        """過去処方マトリクスを集約取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("過去処方マトリクスは未実装です。")
 
     def update_patient_profile(
         self,

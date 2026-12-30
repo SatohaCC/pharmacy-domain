@@ -353,6 +353,47 @@ class PatientDetailView:
 
 
 @dataclass(frozen=True, slots=True)
+class PrescriptionMatrixColumnView:
+    """過去処方マトリクスの1列（1確定済み実績イベント）。"""
+
+    event_ref: str
+    prescription_date: date
+    occurred_at: datetime
+    store_id: str
+    store_name: str
+    event_type_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionMatrixCellView:
+    """過去処方マトリクスの1セル（処方がある場合の用量・日数）。"""
+
+    dosage: str
+    dose_per_time: str
+    frequency_per_day: str
+    days: str
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionMatrixRowView:
+    """過去処方マトリクスの1行（同一表示名で集約した薬剤）。"""
+
+    medication_name: str
+    cells: tuple[PrescriptionMatrixCellView | None, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionMatrixView:
+    """過去処方マトリクスの集約応答（閲覧可能店舗横断・直近最大50列）。"""
+
+    patient_ref: str
+    columns: tuple[PrescriptionMatrixColumnView, ...]
+    rows: tuple[PrescriptionMatrixRowView, ...]
+    total_confirmed_count: int
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UpdatePatientProfileInput:
     """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
 
@@ -652,6 +693,13 @@ class MedicationHistoryPort(Protocol):
         page: int = 1,
         page_size: int = 50,
     ) -> PatientDetailView: ...
+    def get_patient_prescription_matrix(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+    ) -> PrescriptionMatrixView: ...
     def update_patient_profile(
         self,
         actor_id: str,
