@@ -70,7 +70,7 @@ it("マスタ系タブで検査値を保存できる", async () => {
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
 });
 
-it("既存3項目フッター設定に過去処方マトリクスを補完して表示切替と保存ができる", async () => {
+it("既存3項目フッター設定に過去処方マトリクスと使用薬剤履歴を補完して表示切替と保存ができる", async () => {
   const user = userEvent.setup();
   const existingFooter = [
     { key: "inquiry", visible: true },
@@ -109,11 +109,19 @@ it("既存3項目フッター設定に過去処方マトリクスを補完して
 
   await user.click(await screen.findByRole("tab", { name: "画面表示設定" }));
 
-  // 既存3項目の設定でも欠落キーが表示ONで補完され、表示切替できる。
+  // 表示用の欠落キー補完だけでは保存対象にしない。
   const matrixSwitch = await screen.findByRole("switch", { name: "過去処方マトリクスを表示" });
   expect(matrixSwitch).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "店舗設定を保存" }));
+  await waitFor(() => expect(savedFooter).toEqual(existingFooter));
+  savedFooter = null;
+
+  // 利用者が切替を操作した場合は補完された設定を保存する。
   await user.click(matrixSwitch);
   expect(matrixSwitch).not.toBeChecked();
+
+  const usageSwitch = await screen.findByRole("switch", { name: "使用薬剤履歴を表示" });
+  expect(usageSwitch).toBeChecked();
 
   await user.click(screen.getByRole("button", { name: "店舗設定を保存" }));
   await waitFor(() => {
@@ -122,6 +130,7 @@ it("既存3項目フッター設定に過去処方マトリクスを補完して
       { key: "timeline", visible: true },
       { key: "summary", visible: false },
       { key: "prescription_matrix", visible: false },
+      { key: "medication_usage_history", visible: true },
     ]);
   });
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
