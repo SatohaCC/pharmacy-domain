@@ -766,9 +766,9 @@ class SqlAlchemyMedicationHistoryRepository:
         visible_stores: tuple[StoreId, ...],
         *,
         actual_until: AwareDatetime,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> tuple[tuple[CareEvent, ...], int]:
-        """確定済み実績イベントを最新順に上限件だけ返し、総件数を併せて返す。"""
+        """確定済み実績イベントを最新順に上限件（None は全件）返し、総件数を併せて返す。"""
         if not visible_stores:
             return (), 0
         table = care_events_table
@@ -788,7 +788,7 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         if total_count == 0:
             return (), 0
-        rows = self._connection.execute(
+        query = (
             select(table)
             .where(*conditions)
             .order_by(
@@ -796,8 +796,10 @@ class SqlAlchemyMedicationHistoryRepository:
                 table.c.created_at_utc.desc(),
                 table.c.id.desc(),
             )
-            .limit(limit)
-        ).mappings()
+        )
+        if limit is not None:
+            query = query.limit(limit)
+        rows = self._connection.execute(query).mappings()
         return tuple(_event(row) for row in rows), total_count
 
     def count_all_events_for_patient(

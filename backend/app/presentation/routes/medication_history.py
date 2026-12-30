@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -109,7 +109,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=5)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -126,7 +126,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=5)
 
 
 class EventTypeRequest(BaseModel):
@@ -606,18 +606,15 @@ def get_patient_medication_usage_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=50),
 ) -> MedicationUsageHistoryView:
-    """使用薬剤履歴の集約取得エンドポイント契約骨格（Green 工程で501変換を除去）。"""
+    """使用薬剤履歴の集約取得エンドポイント（閲覧専用）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.get_patient_medication_usage_history(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            page=page,
-            page_size=page_size,
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from None
+    return service.get_patient_medication_usage_history(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)

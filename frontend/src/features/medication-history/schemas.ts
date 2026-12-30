@@ -442,5 +442,42 @@ export const prescriptionMatrixSchema = defineOpenApiSchema<"PrescriptionMatrixV
 );
 export type PrescriptionMatrix = z.infer<typeof prescriptionMatrixSchema>;
 
+const medicationUsageCategorySchema = z.enum(["dispensed", "concomitant", "otc"]);
+export type MedicationUsageCategory = z.infer<typeof medicationUsageCategorySchema>;
+
+const medicationUsageSourceSchema = z.enum(["dispensed", "profile_snapshot", "note"]);
+
+const medicationUsageHistoryItemSchema = defineOpenApiSchema<"MedicationUsageHistoryItemView">()(
+  z.object({
+    event_ref: z.string(),
+    recorded_date: z.string(),
+    occurred_at: z.string(),
+    store_id: z.string(),
+    store_name: z.string(),
+    event_type_name: z.string(),
+    category: medicationUsageCategorySchema,
+    source: medicationUsageSourceSchema,
+    medication_name: z.string(),
+    note_field_name: z.string().optional(),
+    dosage: z.string().optional(),
+    dose_per_time: z.string().optional(),
+    frequency_per_day: z.string().optional(),
+    days: z.string().optional(),
+  }),
+);
+export type MedicationUsageHistoryItem = z.infer<typeof medicationUsageHistoryItemSchema>;
+
+export const medicationUsageHistorySchema = defineOpenApiSchema<"MedicationUsageHistoryView">()(
+  z.object({
+    patient_ref: z.string(),
+    items: z.array(medicationUsageHistoryItemSchema),
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().min(1).max(50),
+    has_next: z.boolean(),
+  }),
+);
+export type MedicationUsageHistory = z.infer<typeof medicationUsageHistorySchema>;
+
 export type UpdatePatientProfileInput = components["schemas"]["PatientProfileUpdateRequest"];
 export type CreatePatientEventInput = components["schemas"]["PatientEventRequest"];

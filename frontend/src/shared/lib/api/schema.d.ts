@@ -6150,6 +6150,52 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/medication-usage-history": {
+    get: {
+      parameters: {
+        query: {
+          page?: number;
+          page_size?: number;
+        };
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["MedicationUsageHistoryView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-matrix": {
     get: {
       parameters: {
@@ -15142,7 +15188,7 @@ export interface components {
       key: components["schemas"]["FooterKey"];
       visible: boolean;
     };
-    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix";
+    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -15330,6 +15376,32 @@ export interface components {
       generic_name: string;
       ingredient_name: string;
     };
+    MedicationUsageCategoryLiteral: "dispensed" | "concomitant" | "otc";
+    MedicationUsageHistoryItemView: {
+      category: components["schemas"]["MedicationUsageCategoryLiteral"];
+      days?: string;
+      dosage?: string;
+      dose_per_time?: string;
+      event_ref: string;
+      event_type_name: string;
+      frequency_per_day?: string;
+      medication_name: string;
+      note_field_name?: string;
+      occurred_at: string;
+      recorded_date: string;
+      source: components["schemas"]["MedicationUsageSourceLiteral"];
+      store_id: string;
+      store_name: string;
+    };
+    MedicationUsageHistoryView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["MedicationUsageHistoryItemView"]>;
+      page: number;
+      page_size: number;
+      patient_ref: string;
+      total_count: number;
+    };
+    MedicationUsageSourceLiteral: "dispensed" | "profile_snapshot" | "note";
     MissingFamilyPharmacistPersonRequirementLiteral: "weekly_hours" | "store_tenure" | "pharmacy_experience" | "certified_pharmacist" | "community_activity";
     MissingFamilyPharmacistStoreRequirementLiteral: "full_time_average_tenure" | "managing_pharmacist_tenure";
     NarcoticsRetailLicenseCheck: {

@@ -13,6 +13,7 @@ import {
   fetchPatientDetail,
   fetchPatientHistory,
   fetchPatientList,
+  fetchPatientMedicationUsageHistory,
   fetchPatientPrescriptionMatrix,
   fetchPersonalSettings,
   fetchRevisions,
@@ -107,6 +108,8 @@ const historyKeys = {
     ] as const,
   prescriptionMatrix: (storeId: string, patientRef: string) =>
     ["medication-history", "prescription-matrix", storeId, patientRef] as const,
+  medicationUsageHistory: (storeId: string, patientRef: string, page: number) =>
+    ["medication-history", "medication-usage-history", storeId, patientRef, page] as const,
   revisions: (storeId: string, eventId: string) =>
     ["medication-history", "revisions", storeId, eventId] as const,
   links: (storeId: string, eventId: string) =>
@@ -305,6 +308,24 @@ export function usePatientPrescriptionMatrix(
   return useAppQuery({
     queryKey: historyKeys.prescriptionMatrix(storeId, patientRef),
     queryFn: ({ signal }) => fetchPatientPrescriptionMatrix(storeId, patientRef, signal),
+    enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** 使用薬剤履歴（閲覧権限のある店舗の確定済み実績）を取得する。 */
+export function usePatientMedicationUsageHistory(
+  storeId: string,
+  patientRef: string,
+  page: number,
+  enabled: boolean,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.medicationUsageHistory(storeId, patientRef, page),
+    queryFn: ({ signal }) =>
+      fetchPatientMedicationUsageHistory(storeId, patientRef, { page, page_size: 50 }, signal),
     enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
     retry: false,
     refetchOnWindowFocus: false,

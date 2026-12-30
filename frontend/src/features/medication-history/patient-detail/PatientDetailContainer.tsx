@@ -28,6 +28,7 @@ import {
   type PatientDetailTab,
   PatientHistoryPanel,
 } from "./PatientHistoryPanel";
+import { PatientMedicationUsageHistoryPanel } from "./PatientMedicationUsageHistoryPanel";
 import { PatientPrescriptionMatrixPanel } from "./PatientPrescriptionMatrixPanel";
 import { PatientProfilePanel } from "./PatientProfilePanel";
 import { PatientReceptionPanel } from "./PatientReceptionPanel";
@@ -37,6 +38,7 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "summary", label: "サマリー" },
   { value: "inquiry", label: "問診・薬歴入力" },
   { value: "prescription_matrix", label: "過去処方マトリクス" },
+  { value: "medication_usage_history", label: "使用薬剤履歴" },
 ];
 
 function canWriteStore(store: AccessibleStore): boolean {
@@ -321,7 +323,14 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 )}
               </section>
             )}
-            {effectiveTab === "prescription_matrix" ? (
+            {effectiveTab === "medication_usage_history" ? (
+              <PatientMedicationUsageHistoryPanel
+                key={`${store.id}:${patientRef}`}
+                storeId={store.id}
+                patientRef={patientRef}
+                enabled
+              />
+            ) : effectiveTab === "prescription_matrix" ? (
               <PatientPrescriptionMatrixPanel storeId={store.id} patientRef={patientRef} enabled />
             ) : (
               <PatientHistoryPanel
@@ -346,23 +355,27 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 draftError={recordDraft.errorMessage}
               />
             )}
-            {effectiveTab !== "prescription_matrix" && patientDetail.has_next && (
-              <div {...stylex.props(styles.actions)}>
-                <Button variant="text" onClick={() => setPage((current) => current + 1)}>
-                  次のページへ
-                </Button>
-              </div>
-            )}
-            {effectiveTab !== "prescription_matrix" && page > 1 && (
-              <div {...stylex.props(styles.actions)}>
-                <Button
-                  variant="text"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                >
-                  前のページへ
-                </Button>
-              </div>
-            )}
+            {effectiveTab !== "prescription_matrix" &&
+              effectiveTab !== "medication_usage_history" &&
+              patientDetail.has_next && (
+                <div {...stylex.props(styles.actions)}>
+                  <Button variant="text" onClick={() => setPage((current) => current + 1)}>
+                    次のページへ
+                  </Button>
+                </div>
+              )}
+            {effectiveTab !== "prescription_matrix" &&
+              effectiveTab !== "medication_usage_history" &&
+              page > 1 && (
+                <div {...stylex.props(styles.actions)}>
+                  <Button
+                    variant="text"
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  >
+                    前のページへ
+                  </Button>
+                </div>
+              )}
           </div>
         </section>
         <section {...stylex.props(styles.panel)} aria-label="今回処方・薬歴確認">

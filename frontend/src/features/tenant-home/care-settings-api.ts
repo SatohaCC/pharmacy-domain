@@ -5,7 +5,13 @@ import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse"
 
 export const nsipsChangePolicy = z.enum(["reopen", "keep_completed"]);
 const footerItemSchema = z.object({
-  key: z.enum(["timeline", "summary", "inquiry", "prescription_matrix"]),
+  key: z.enum([
+    "timeline",
+    "summary",
+    "inquiry",
+    "prescription_matrix",
+    "medication_usage_history",
+  ]),
   visible: z.boolean(),
 });
 const mastersSchema = z.object({

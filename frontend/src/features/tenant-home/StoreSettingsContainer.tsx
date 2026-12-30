@@ -34,6 +34,7 @@ const DEFAULT_FOOTER: FooterItem[] = [
   { key: "summary", visible: true },
   { key: "inquiry", visible: true },
   { key: "prescription_matrix", visible: true },
+  { key: "medication_usage_history", visible: true },
 ];
 const EMPTY_MASTERS: StoreMasters = {
   lab_items: [],
