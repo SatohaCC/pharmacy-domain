@@ -16,6 +16,7 @@ from app.application.medication_history.contracts import (
     CareStatusFilterInput,
     CareStatusFilterLiteral,
     CareStatusFilterResultView,
+    CorrectLabResultInput,
     DailyCareEventsView,
     DailyProgressFilter,
     DisplaySettingsView,
@@ -32,6 +33,8 @@ from app.application.medication_history.contracts import (
     FooterItemView,
     FooterKey,
     LabItemView,
+    LabResultItemView,
+    LabResultListView,
     MedicationEntryInput,
     MedicationHistoryPort,
     MedicationUsageHistoryView,
@@ -55,6 +58,7 @@ from app.application.medication_history.contracts import (
     PersonalOrder,
     PersonalSettingsView,
     PrescriptionMatrixView,
+    RegisterLabResultInput,
     RegisterPatientInput,
     RelationTypeInput,
     RevisionInput,
@@ -109,7 +113,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=5)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=6)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -126,7 +130,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=5)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=6)
 
 
 class EventTypeRequest(BaseModel):
@@ -365,6 +369,34 @@ class PatientEventRequest(BaseModel):
     )
 
 
+class RegisterLabResultRequest(BaseModel):
+    """検査値の新規登録要求。余分な項目は拒否する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_name: str = Field(min_length=1, max_length=60)
+    lab_item_name: str | None = Field(default=None, min_length=1, max_length=60)
+    measured_value: Decimal = Field(repr=False)
+    unit: str = Field(min_length=1, max_length=30)
+    measured_on: date
+    source: str = Field(min_length=1, max_length=120)
+
+
+class CorrectLabResultRequest(BaseModel):
+    """検査値の追記型訂正要求（物理上書き禁止）。余分な項目は拒否する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=1, strict=True)
+    item_name: str = Field(min_length=1, max_length=60)
+    lab_item_name: str | None = Field(default=None, min_length=1, max_length=60)
+    measured_value: Decimal = Field(repr=False)
+    unit: str = Field(min_length=1, max_length=30)
+    measured_on: date
+    source: str = Field(min_length=1, max_length=120)
+    reason: str = Field(min_length=1, max_length=500, repr=False)
+
+
 def _service(request: Request) -> MedicationHistoryPort:
     service: MedicationHistoryPort = request.app.state.medication_history_service
     return service
@@ -381,6 +413,7 @@ _Service = Annotated[MedicationHistoryPort, Depends(_service)]
 _StoreId = Annotated[str, Field(min_length=1, max_length=128)]
 _EventId = Annotated[str, Field(min_length=1, max_length=128)]
 _PatientRef = Annotated[str, Field(min_length=1, max_length=128)]
+_SeriesId = Annotated[str, Field(min_length=1, max_length=128)]
 _CSRF = [Depends(verify_csrf_origin)]
 
 router = APIRouter(
@@ -614,6 +647,91 @@ def get_patient_medication_usage_history(
         patient_ref,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}/lab-results")
+def list_patient_lab_results(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+) -> LabResultListView:
+    """検査値履歴の取得エンドポイント（閲覧可能店舗横断・有効値のみ）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.list_patient_lab_results(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/lab-results",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def register_patient_lab_result(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    body: RegisterLabResultRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> LabResultItemView:
+    """検査値の新規登録エンドポイント（記載権限必須・未来検査日422・重複409）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.register_patient_lab_result(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        RegisterLabResultInput(
+            item_name=body.item_name,
+            lab_item_name=body.lab_item_name,
+            measured_value=body.measured_value,
+            unit=body.unit,
+            measured_on=body.measured_on,
+            source=body.source,
+        ),
+    )
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/lab-results/{series_id}/corrections",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def correct_patient_lab_result(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    series_id: _SeriesId,
+    body: CorrectLabResultRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> LabResultItemView:
+    """検査値の追記型訂正エンドポイント（物理上書き禁止・記録元店舗のみ）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.correct_patient_lab_result(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        series_id,
+        CorrectLabResultInput(
+            expected_revision=body.expected_revision,
+            item_name=body.item_name,
+            lab_item_name=body.lab_item_name,
+            measured_value=body.measured_value,
+            unit=body.unit,
+            measured_on=body.measured_on,
+            source=body.source,
+            reason=body.reason,
+        ),
     )
 
 

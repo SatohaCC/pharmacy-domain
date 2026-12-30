@@ -70,7 +70,7 @@ it("マスタ系タブで検査値を保存できる", async () => {
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
 });
 
-it("既存3項目フッター設定に過去処方マトリクスと使用薬剤履歴を補完して表示切替と保存ができる", async () => {
+it("既存3項目フッター設定に過去処方マトリクス・使用薬剤履歴・検査値を補完して表示切替と保存ができる", async () => {
   const user = userEvent.setup();
   const existingFooter = [
     { key: "inquiry", visible: true },
@@ -122,6 +122,8 @@ it("既存3項目フッター設定に過去処方マトリクスと使用薬剤
 
   const usageSwitch = await screen.findByRole("switch", { name: "使用薬剤履歴を表示" });
   expect(usageSwitch).toBeChecked();
+  const labSwitch = await screen.findByRole("switch", { name: "検査値を表示" });
+  expect(labSwitch).toBeChecked();
 
   await user.click(screen.getByRole("button", { name: "店舗設定を保存" }));
   await waitFor(() => {
@@ -131,6 +133,7 @@ it("既存3項目フッター設定に過去処方マトリクスと使用薬剤
       { key: "summary", visible: false },
       { key: "prescription_matrix", visible: false },
       { key: "medication_usage_history", visible: true },
+      { key: "lab_result", visible: true },
     ]);
   });
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();

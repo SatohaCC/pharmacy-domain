@@ -199,7 +199,7 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await page.waitForURL("**/tenant", { timeout: 15_000 });
   });
 
-  await test.step("3カラムとフッター5機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
+  await test.step("3カラムとフッター6機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
     await page.goto(detailUrl(storeA));
     await expect(profileRegion).toContainText("詳細 太郎");
     await expect(profileRegion).toContainText("ショウサイ タロウ");
@@ -217,8 +217,9 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "問診・薬歴入力",
       "過去処方マトリクス",
       "使用薬剤履歴",
+      "検査値",
     ]);
-    for (const deferredFeature of ["検査値", "処方監査", "残薬確認"]) {
+    for (const deferredFeature of ["処方監査", "残薬確認"]) {
       await expect(page.getByRole("tab", { name: deferredFeature })).toHaveCount(0);
     }
     await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
@@ -255,6 +256,35 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "aria-selected",
       "true",
     );
+    await footerBar.getByRole("tab", { name: "タイムライン" }).click();
+    await expect(
+      historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
+    ).toBeVisible();
+  });
+
+  await test.step("検査値へ切り替えて登録・追記型訂正・有効値表示を確認する", async () => {
+    await footerBar.getByRole("tab", { name: "検査値" }).click();
+    await expect(page.getByRole("tab", { name: "検査値" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await historyRegion.getByRole("button", { name: "eGFR" }).click();
+    await historyRegion.getByRole("textbox", { name: "測定値" }).fill("58.2");
+    await historyRegion.getByLabel("検査日").fill("2026-01-02");
+    await historyRegion.getByRole("textbox", { name: "出典" }).fill("検査結果用紙");
+    await historyRegion.getByRole("button", { name: "検査値を登録" }).click();
+    const labTable = historyRegion.getByRole("table", { name: "検査値" });
+    await expect(labTable).toContainText("eGFR");
+    await expect(labTable).toContainText("58.2");
+    await expect(labTable).toContainText("検査結果用紙");
+    await labTable.getByRole("button", { name: "訂正" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "検査値を訂正" });
+    await dialog.getByRole("textbox", { name: "測定値" }).fill("61.4");
+    await dialog.getByRole("textbox", { name: "訂正理由" }).fill("転記誤りの訂正");
+    await dialog.getByRole("button", { name: "訂正を保存" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(labTable).toContainText("61.4");
+    await expect(labTable).not.toContainText("58.2");
     await footerBar.getByRole("tab", { name: "タイムライン" }).click();
     await expect(
       historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
@@ -323,6 +353,10 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     }
     await footerBar.getByRole("tab", { name: "問診・薬歴入力" }).click();
     await expect(page.getByRole("button", { name: "下書きを保存" })).toHaveCount(0);
+    await footerBar.getByRole("tab", { name: "検査値" }).click();
+    await expect(historyRegion.getByRole("table", { name: "検査値" })).toContainText("61.4");
+    await expect(historyRegion.getByRole("button", { name: "検査値を登録" })).toHaveCount(0);
+    await expect(historyRegion.getByRole("button", { name: "訂正" })).toHaveCount(0);
   });
 
   await test.step("他法人の患者は隠蔽エラーとなりプロフィールを表示しない", async () => {

@@ -26,6 +26,7 @@ from app.application.medication_history.contracts import (
     CareStatusFilterItemView,
     CareStatusFilterResultView,
     ClinicalProfileSnapshotView,
+    CorrectLabResultInput,
     DailyCareEventItemView,
     DailyCareEventsView,
     DailyProgressFilter,
@@ -44,6 +45,8 @@ from app.application.medication_history.contracts import (
     FollowUpHandoverView,
     FooterItemView,
     LabItemView,
+    LabResultItemView,
+    LabResultListView,
     MedicationEntryView,
     MedicationUsageCategoryLiteral,
     MedicationUsageHistoryItemView,
@@ -73,6 +76,7 @@ from app.application.medication_history.contracts import (
     PrescriptionMatrixRowView,
     PrescriptionMatrixView,
     ReferenceTimeKind,
+    RegisterLabResultInput,
     RegisterPatientInput,
     ResolvedSettingsView,
     RevisionInput,
@@ -114,6 +118,7 @@ from app.domain.medication_history.entities import (
     CareEventLink,
     CustomEventType,
     FollowUpHandover,
+    LabResult,
     MedicationRevision,
 )
 from app.domain.medication_history.identifiers import (
@@ -121,11 +126,16 @@ from app.domain.medication_history.identifiers import (
     CareEventLinkId,
     CarePatientId,
     FollowUpRecordId,
+    LabResultId,
+    LabResultSeriesId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
     EventTypeName,
+    LabItemName,
+    LabResultSource,
+    LabResultUnit,
     NsipsReceiptVersion,
     RevisionReason,
 )
@@ -144,6 +154,7 @@ from app.domain.medication_history.value_objects import (
     FooterItem,
     HistoryOrder,
     LabItem,
+    LabMeasuredValue,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -158,6 +169,7 @@ from app.domain.medication_history.value_objects import (
     is_concomitant_note_key,
     is_remaining_medication_note_key,
     matches_patient_list_query,
+    normalize_lab_item_name,
     normalize_patient_name_for_search,
     validate_footer,
 )
@@ -860,11 +872,103 @@ def _require_patient_visible(
     patient_id: CarePatientId,
     visible_stores: tuple[StoreId, ...],
 ) -> None:
-    """閲覧可能店舗に記録が1件もなく総記録が1件以上ある患者を隠蔽404にする。"""
-    if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) == 0 and (
-        repo.count_all_events_for_patient(tenant_id, patient_id) >= 1
+    """イベントと検査値を合わせて患者可視性を判定する（全経路で共通）。
+
+    閲覧可能店舗にイベントも検査値もなく権限外店舗に記録がある患者は隠蔽404にし、
+    記録が一切ない患者は可視として初回表示・初回登録を妨げない。
+    """
+    if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) >= 1:
+        return
+    if repo.count_lab_results_for_patient(tenant_id, patient_id, visible_stores) >= 1:
+        return
+    if repo.count_all_events_for_patient(tenant_id, patient_id) >= 1 or (
+        repo.count_lab_results_for_patient(tenant_id, patient_id) >= 1
     ):
         raise ApplicationNotFoundError("対象の患者が見つかりません。")
+
+
+def _lab_result_view(result: LabResult, store_names: Mapping[StoreId, str]) -> LabResultItemView:
+    """検査値1行を公開ビューへ変換する（禁止識別子は含めない）。"""
+    return LabResultItemView(
+        id=result.id.value,
+        series_id=result.series_id.value,
+        revision=result.revision,
+        store_id=result.store_id.value,
+        store_name=store_names.get(result.store_id, ""),
+        item_name=result.item_name.value,
+        lab_item_name=result.lab_item_name,
+        measured_value=result.measured_value.format_canonical(),
+        unit=result.unit.value,
+        measured_on=result.measured_on,
+        source=result.source.value,
+        correction_reason=(
+            result.correction_reason.value if result.correction_reason is not None else None
+        ),
+        created_at=result.origin_created_at.value,
+        recorded_at=result.recorded_at.value,
+    )
+
+
+def _tenant_store_names(
+    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext
+) -> dict[StoreId, str]:
+    """同一テナントの全店舗名を店舗IDキーで返す（単件ビューの表示名解決用）。"""
+    return {
+        row.store_id: format_pharmacy_name(row.brand_name, row.name)
+        for row in uow.tenant_access.list_tenant_stores(ctx.tenant_id)
+    }
+
+
+def _validate_lab_item_link(
+    uow: MedicationHistoryUnitOfWork,
+    ctx: MedicationHistoryActorContext,
+    store: StoreId,
+    lab_item_name: str | None,
+) -> str | None:
+    """店舗マスタへの任意紐付けを実効マスタで検証する（未登録名は422）。"""
+    if lab_item_name is None:
+        return None
+    linked = lab_item_name.strip()
+    store_settings = uow.medication_history.get_settings(ctx.tenant_id, store)
+    corp_settings = uow.medication_history.get_settings(ctx.tenant_id, None)
+    masters = store_settings.masters or corp_settings.masters or StoreMasters()
+    if linked not in {item.name for item in masters.lab_items}:
+        raise ApplicationValidationError("店舗マスタに登録されていない検査項目です。")
+    return linked
+
+
+def _resolve_correction_lab_item_link(
+    uow: MedicationHistoryUnitOfWork,
+    ctx: MedicationHistoryActorContext,
+    store: StoreId,
+    current_lab_item_name: str | None,
+    submitted_lab_item_name: str | None,
+) -> str | None:
+    """訂正時の紐付けを解決する（据置きはマスタ再検証をせず、解除・変更は検証する）。
+
+    店舗マスタから項目が削除・改名されても、保存済みの紐付けをそのまま据置いて
+    訂正できるようにする。紐付けの解除（None）と別名への変更は通常どおり検証する。
+    """
+    if submitted_lab_item_name is not None and submitted_lab_item_name.strip() == (
+        current_lab_item_name
+    ):
+        return current_lab_item_name
+    return _validate_lab_item_link(uow, ctx, store, submitted_lab_item_name)
+
+
+def _parse_lab_result_fields(
+    item_name: str,
+    measured_value: Decimal,
+    unit: str,
+    source: str,
+) -> tuple[LabItemName, LabMeasuredValue, LabResultUnit, LabResultSource]:
+    """検査値入力をドメイン値へ変換する（前後空白は除去し、不正値はドメイン例外とする）。"""
+    return (
+        LabItemName.parse(item_name),
+        LabMeasuredValue(measured_value),
+        LabResultUnit.parse(unit),
+        LabResultSource.parse(source),
+    )
 
 
 def _require_visible_event(
@@ -2252,6 +2356,230 @@ class MedicationHistoryService:
                     "has_next": view.has_next,
                 },
             )
+            uow.commit()
+            return view
+
+    def list_patient_lab_results(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> LabResultListView:
+        """検査値履歴を取得する（閲覧可能店舗横断・有効値のみ・新しい検査日順）。"""
+        if page < 1 or not 1 <= page_size <= 50:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_read", now)
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            results, total_count = repo.list_effective_lab_results_page(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                max_measured_on=today_jst,
+                page=page,
+                page_size=page_size,
+            )
+            has_next = ((page - 1) * page_size + len(results)) < total_count
+            view = LabResultListView(
+                patient_ref=profile.public_ref,
+                items=tuple(_lab_result_view(result, visible_names) for result in results),
+                total_count=total_count,
+                page=page,
+                page_size=page_size,
+                has_next=has_next,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "read",
+                "patient_lab_results",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "page": view.page,
+                    "page_size": view.page_size,
+                    "returned_count": len(view.items),
+                    "total_count": view.total_count,
+                    "has_next": view.has_next,
+                },
+            )
+            uow.commit()
+            return view
+
+    def register_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterLabResultInput,
+    ) -> LabResultItemView:
+        """検査値を新規登録する（未来検査日422・同一項目同日の重複409）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_write", now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            lab_item_name = _validate_lab_item_link(uow, ctx, store, data.lab_item_name)
+            item_name, measured_value, unit, source = _parse_lab_result_fields(
+                data.item_name, data.measured_value, data.unit, data.source
+            )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            new_id = LabResultId(self._ids.new_id())
+            candidate = LabResult(
+                id=new_id,
+                series_id=LabResultSeriesId(new_id.value),
+                revision=1,
+                supersedes_id=None,
+                tenant_id=ctx.tenant_id,
+                patient_id=patient_id,
+                store_id=store,
+                item_name=item_name,
+                lab_item_name=lab_item_name,
+                measured_value=measured_value,
+                unit=unit,
+                measured_on=data.measured_on,
+                source=source,
+                correction_reason=None,
+                origin_created_at=now,
+                recorded_by=ctx.user.id,
+                recorded_at=now,
+            )
+            candidate.validate_not_future(today_jst)
+            if repo.has_active_lab_result_for_item_on_date(
+                ctx.tenant_id,
+                patient_id,
+                store,
+                normalize_lab_item_name(item_name.value),
+                data.measured_on,
+            ):
+                raise ApplicationConflictError(
+                    "同一店舗・同一患者・同一項目・同検査日の検査値は登録済みです。",
+                    code="LAB_RESULT_DUPLICATE",
+                )
+            repo.add_lab_result(candidate)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "create",
+                "patient_lab_result",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "series_id": candidate.series_id.value,
+                    "revision": candidate.revision,
+                    "measured_on": candidate.measured_on.isoformat(),
+                    "has_lab_item_link": lab_item_name is not None,
+                },
+            )
+            view = _lab_result_view(candidate, _tenant_store_names(uow, ctx))
+            uow.commit()
+            return view
+
+    def correct_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        series_id: str,
+        data: CorrectLabResultInput,
+    ) -> LabResultItemView:
+        """検査値を追記型で訂正する（物理上書き禁止・記録元店舗のみ）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_write", now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            series = LabResultSeriesId.parse(series_id)
+            current = repo.get_latest_lab_result_by_series(ctx.tenant_id, patient_id, series)
+            if current is None or current.store_id not in visible_stores:
+                raise ApplicationNotFoundError("対象の患者が見つかりません。")
+            if current.store_id != store:
+                # 別店舗からの訂正は入力検証（422）より先に403で拒否する。
+                raise ApplicationAuthorizationError(
+                    "検査値を訂正できるのは記録元店舗のみです。",
+                    code="LAB_RESULT_STORE_MISMATCH",
+                )
+            lab_item_name = _resolve_correction_lab_item_link(
+                uow, ctx, store, current.lab_item_name, data.lab_item_name
+            )
+            item_name, measured_value, unit, source = _parse_lab_result_fields(
+                data.item_name, data.measured_value, data.unit, data.source
+            )
+            today_jst = now.value.astimezone(JAPAN_TIME).date()
+            corrected = current.correct(
+                new_id=LabResultId(self._ids.new_id()),
+                actor_store_id=store,
+                expected_revision=data.expected_revision,
+                item_name=item_name,
+                lab_item_name=lab_item_name,
+                measured_value=measured_value,
+                unit=unit,
+                measured_on=data.measured_on,
+                source=source,
+                reason=RevisionReason.parse(data.reason),
+                recorded_by=ctx.user.id,
+                recorded_at=now,
+                today_jst=today_jst,
+            )
+            if repo.has_active_lab_result_for_item_on_date(
+                ctx.tenant_id,
+                patient_id,
+                current.store_id,
+                normalize_lab_item_name(item_name.value),
+                data.measured_on,
+                exclude_series_id=series,
+            ):
+                raise ApplicationConflictError(
+                    "同一店舗・同一患者・同一項目・同検査日の検査値は登録済みです。",
+                    code="LAB_RESULT_DUPLICATE",
+                )
+            repo.add_lab_result(corrected)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "create",
+                "patient_lab_result_correction",
+                profile.public_ref,
+                store,
+                None,
+                before={
+                    "series_id": series.value,
+                    "revision": current.revision,
+                },
+                after={
+                    "series_id": series.value,
+                    "revision": corrected.revision,
+                    "measured_on": corrected.measured_on.isoformat(),
+                    "has_lab_item_link": lab_item_name is not None,
+                },
+            )
+            view = _lab_result_view(corrected, _tenant_store_names(uow, ctx))
             uow.commit()
             return view
 

@@ -9,7 +9,12 @@ import type { CareEvent, PatientDetail } from "../schemas";
 import { patientDetailStyles as styles } from "./PatientDetailContainer.styles";
 
 export type PatientDetailTab =
-  "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history";
+  | "timeline"
+  | "summary"
+  | "inquiry"
+  | "prescription_matrix"
+  | "medication_usage_history"
+  | "lab_result";
 
 /** イベントの有効記載テキスト（確定反映済みを優先）を取得する。 */
 export function eventEntries(event: CareEvent): Record<string, string> {

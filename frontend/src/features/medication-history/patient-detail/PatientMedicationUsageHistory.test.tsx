@@ -88,6 +88,7 @@ function defaultDisplaySettingsResponse() {
       { key: "inquiry", visible: true },
       { key: "prescription_matrix", visible: true },
       { key: "medication_usage_history", visible: true },
+      { key: "lab_result", visible: true },
     ],
     footer_source: "default",
     masters: {
@@ -314,13 +315,20 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
 
-    // AC-01: フッターに「使用薬剤履歴」が加わり、残る切り出し3機能は非表示のまま。
+    // AC-01: フッターに「検査値」が加わり、残る切り出し2機能は非表示のまま。
     expect(
       within(footerBar)
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力", "過去処方マトリクス", "使用薬剤履歴"]);
-    for (const deferredFeature of ["検査値", "処方監査", "残薬確認"]) {
+    ).toEqual([
+      "タイムライン",
+      "サマリー",
+      "問診・薬歴入力",
+      "過去処方マトリクス",
+      "使用薬剤履歴",
+      "検査値",
+    ]);
+    for (const deferredFeature of ["処方監査", "残薬確認"]) {
       expect(screen.queryByRole("tab", { name: deferredFeature })).toBeNull();
       expect(screen.queryByText(deferredFeature)).toBeNull();
     }

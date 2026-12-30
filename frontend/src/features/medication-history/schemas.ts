@@ -479,5 +479,39 @@ export const medicationUsageHistorySchema = defineOpenApiSchema<"MedicationUsage
 );
 export type MedicationUsageHistory = z.infer<typeof medicationUsageHistorySchema>;
 
+export const labResultItemSchema = defineOpenApiSchema<"LabResultItemView">()(
+  z.object({
+    id: z.string().min(1),
+    series_id: z.string().min(1),
+    revision: z.number().int().positive(),
+    store_id: z.string().min(1),
+    store_name: z.string(),
+    item_name: z.string(),
+    lab_item_name: z.string().nullable(),
+    measured_value: z.string(),
+    unit: z.string(),
+    measured_on: z.string(),
+    source: z.string(),
+    correction_reason: z.string().nullable(),
+    created_at: z.string(),
+    recorded_at: z.string(),
+  }),
+);
+export type LabResultItem = z.infer<typeof labResultItemSchema>;
+
+export const labResultListSchema = defineOpenApiSchema<"LabResultListView">()(
+  z.object({
+    patient_ref: z.string(),
+    items: z.array(labResultItemSchema),
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().min(1).max(50),
+    has_next: z.boolean(),
+  }),
+);
+export type LabResultList = z.infer<typeof labResultListSchema>;
+
+export type RegisterLabResultInput = components["schemas"]["RegisterLabResultRequest"];
+export type CorrectLabResultInput = components["schemas"]["CorrectLabResultRequest"];
 export type UpdatePatientProfileInput = components["schemas"]["PatientProfileUpdateRequest"];
 export type CreatePatientEventInput = components["schemas"]["PatientEventRequest"];

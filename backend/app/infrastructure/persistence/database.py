@@ -85,6 +85,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "nsips_difference_confirmations",
         "care_event_links",
         "follow_up_handover_records",
+        "care_lab_results",
     }
 )
 _SQL_COMMENT_OR_STRING_RE = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
@@ -1864,6 +1865,62 @@ follow_up_handover_records_table = Table(
     CheckConstraint("source_store_id <> receiving_store_id"),
     Index("idx_follow_up_handover_source", "tenant_id", "source_event_id"),
     Index("idx_follow_up_handover_receiving", "tenant_id", "receiving_event_id"),
+)
+
+care_lab_results_table = Table(
+    "care_lab_results",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("series_id", Text, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("supersedes_id", Text, nullable=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("item_name", Text, nullable=False),
+    Column("item_name_normalized", Text, nullable=False),
+    Column("lab_item_name", Text, nullable=True),
+    Column("measured_value", Text, nullable=False),
+    Column("unit", Text, nullable=False),
+    Column("measured_on", Date, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("correction_reason", Text, nullable=True),
+    Column("origin_created_at", Text, nullable=False),
+    Column("origin_created_at_utc", Text, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_at_utc", Text, nullable=False),
+    ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+        name="fk_care_lab_results_patient",
+    ),
+    UniqueConstraint(
+        "tenant_id",
+        "series_id",
+        "revision",
+        name="uq_care_lab_results_series_revision",
+    ),
+    CheckConstraint("revision >= 1", name="ck_care_lab_results_revision"),
+    CheckConstraint(
+        "(revision = 1 AND supersedes_id IS NULL AND correction_reason IS NULL) "
+        "OR (revision > 1 AND supersedes_id IS NOT NULL AND correction_reason IS NOT NULL)",
+        name="ck_care_lab_results_revision_fields",
+    ),
+    Index(
+        "idx_care_lab_results_patient_store",
+        "tenant_id",
+        "patient_id",
+        "store_id",
+        "measured_on",
+    ),
+    Index(
+        "idx_care_lab_results_series",
+        "tenant_id",
+        "patient_id",
+        "series_id",
+        "revision",
+    ),
 )
 
 

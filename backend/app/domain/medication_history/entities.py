@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 from types import MappingProxyType
 
 from app.domain.auth.identifiers import TenantId, UserId
@@ -17,13 +18,23 @@ from app.domain.medication_history.identifiers import (
     CareEventLinkId,
     CarePatientId,
     FollowUpRecordId,
+    LabResultId,
+    LabResultSeriesId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.primitives import CheckItem, EventTypeName, RevisionReason
+from app.domain.medication_history.primitives import (
+    CheckItem,
+    EventTypeName,
+    LabItemName,
+    LabResultSource,
+    LabResultUnit,
+    RevisionReason,
+)
 from app.domain.medication_history.value_objects import (
     CareEventRelationType,
     ClinicalProfileSnapshot,
     DailyProgressStatus,
+    LabMeasuredValue,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -446,3 +457,100 @@ class FollowUpHandover:
     def grants_source_revision_rights(self) -> bool:
         """引継ぎが元薬歴への追記・訂正権限を与えるかどうか（常に偽）。"""
         return False
+
+
+@dataclass(frozen=True, slots=True)
+class LabResult:
+    """患者の検査値1回分を表す追記専用エンティティ（物理上書き禁止）。"""
+
+    id: LabResultId
+    series_id: LabResultSeriesId
+    revision: int
+    supersedes_id: LabResultId | None
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    store_id: StoreId
+    item_name: LabItemName
+    lab_item_name: str | None
+    measured_value: LabMeasuredValue
+    unit: LabResultUnit
+    measured_on: date
+    source: LabResultSource
+    correction_reason: RevisionReason | None
+    origin_created_at: AwareDatetime
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        if self.revision < 1:
+            raise DomainValidationError("検査値の改訂番号は1以上で指定してください。")
+        if self.revision == 1:
+            if self.supersedes_id is not None or self.correction_reason is not None:
+                raise DomainValidationError("初回登録の検査値に訂正情報は指定できません。")
+            if self.series_id.value != self.id.value:
+                raise DomainValidationError(
+                    "初回登録の検査値シリーズIDは自身のIDと一致する必要があります。"
+                )
+        elif self.supersedes_id is None or self.correction_reason is None:
+            raise DomainValidationError("訂正行の検査値には置換元IDと訂正理由が必須です。")
+
+    def validate_not_future(self, today_jst: date) -> None:
+        """検査日が JST 当日以前であることを検証する。"""
+        if self.measured_on > today_jst:
+            raise DomainValidationError(
+                "未来日の検査値は登録できません。",
+                code="FUTURE_DATE_NOT_ALLOWED",
+            )
+
+    def correct(
+        self,
+        *,
+        new_id: LabResultId,
+        actor_store_id: StoreId,
+        expected_revision: int,
+        item_name: LabItemName,
+        lab_item_name: str | None,
+        measured_value: LabMeasuredValue,
+        unit: LabResultUnit,
+        measured_on: date,
+        source: LabResultSource,
+        reason: RevisionReason,
+        recorded_by: UserId,
+        recorded_at: AwareDatetime,
+        today_jst: date,
+    ) -> LabResult:
+        """追記型の訂正レコードを生成する（元の行は変更しない）。"""
+        if actor_store_id != self.store_id:
+            raise DomainAuthorizationError(
+                "検査値を訂正できるのは記録元店舗のみです。",
+                code="LAB_RESULT_STORE_MISMATCH",
+            )
+        if expected_revision != self.revision:
+            raise DomainConflictError(
+                "検査値が更新されています。再読み込みしてください。",
+                code="LAB_RESULT_REVISION_CONFLICT",
+            )
+        if measured_on > today_jst:
+            raise DomainValidationError(
+                "未来日の検査値は登録できません。",
+                code="FUTURE_DATE_NOT_ALLOWED",
+            )
+        return LabResult(
+            id=new_id,
+            series_id=self.series_id,
+            revision=self.revision + 1,
+            supersedes_id=self.id,
+            tenant_id=self.tenant_id,
+            patient_id=self.patient_id,
+            store_id=self.store_id,
+            item_name=item_name,
+            lab_item_name=lab_item_name,
+            measured_value=measured_value,
+            unit=unit,
+            measured_on=measured_on,
+            source=source,
+            correction_reason=reason,
+            origin_created_at=self.origin_created_at,
+            recorded_by=recorded_by,
+            recorded_at=recorded_at,
+        )

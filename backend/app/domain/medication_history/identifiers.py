@@ -28,3 +28,13 @@ class CareEventLinkId(EntityId):
 @dataclass(frozen=True, slots=True)
 class FollowUpRecordId(EntityId):
     """フォローアップ実施記録を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class LabResultId(EntityId):
+    """検査値の追記行 1 件を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class LabResultSeriesId(EntityId):
+    """初回登録と後続訂正を束ねる検査値シリーズ ID。"""

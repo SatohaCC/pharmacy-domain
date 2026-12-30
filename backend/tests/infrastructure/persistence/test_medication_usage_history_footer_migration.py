@@ -173,7 +173,7 @@ def test_migration_0064_to_0065_complements_existing_footer_settings(
     finally:
         engine.dispose()
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0065_medication_usage_history_footer")
 
     engine_after = create_app_engine(str(db_path))
     try:
@@ -272,7 +272,7 @@ def test_migration_0064_to_0065_complements_existing_footer_settings(
         engine_down.dispose()
 
     # 再適用しても補完が復元される。
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0065_medication_usage_history_footer")
     engine_again = create_app_engine(str(db_path))
     try:
         with engine_again.connect() as conn:

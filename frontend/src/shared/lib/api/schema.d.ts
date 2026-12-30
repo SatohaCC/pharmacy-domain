@@ -6150,6 +6150,145 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/lab-results": {
+    get: {
+      parameters: {
+        query: {
+          page?: number;
+          page_size?: number;
+        };
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["LabResultListView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterLabResultRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["LabResultItemView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/lab-results/{series_id}/corrections": {
+    post: {
+      parameters: {
+        path: {
+          patient_ref: string;
+          series_id: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CorrectLabResultRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["LabResultItemView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/medication-usage-history": {
     get: {
       parameters: {
@@ -14818,6 +14957,16 @@ export interface components {
     CorporationUsageStatusChangeRequest: {
       usage_status: "not_started" | "active" | "suspended";
     };
+    CorrectLabResultRequest: {
+      expected_revision: number;
+      item_name: string;
+      lab_item_name?: string | null;
+      measured_on: string;
+      measured_value: number | string;
+      reason: string;
+      source: string;
+      unit: string;
+    };
     CorrectStoreLocation: {
       data: components["schemas"]["StoreLocationUpdateRequest"];
       kind: "location_correct";
@@ -15188,7 +15337,7 @@ export interface components {
       key: components["schemas"]["FooterKey"];
       visible: boolean;
     };
-    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history";
+    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history" | "lab_result";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -15318,6 +15467,30 @@ export interface components {
       low: string;
       name: string;
       unit: string;
+    };
+    LabResultItemView: {
+      correction_reason: string | null;
+      created_at: string;
+      id: string;
+      item_name: string;
+      lab_item_name: string | null;
+      measured_on: string;
+      measured_value: string;
+      recorded_at: string;
+      revision: number;
+      series_id: string;
+      source: string;
+      store_id: string;
+      store_name: string;
+      unit: string;
+    };
+    LabResultListView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["LabResultItemView"]>;
+      page: number;
+      page_size: number;
+      patient_ref: string;
+      total_count: number;
     };
     LandingEmptyStateKind: "none" | "corporation_admin_empty" | "store_user_no_stores";
     ManagedStoreSummary: {
@@ -15828,6 +16001,14 @@ export interface components {
       summary_values?: Array<[string, number | string]>;
       target_period_end: string;
       target_period_start: string;
+    };
+    RegisterLabResultRequest: {
+      item_name: string;
+      lab_item_name?: string | null;
+      measured_on: string;
+      measured_value: number | string;
+      source: string;
+      unit: string;
     };
     RegisterPatientRequest: {
       address?: string;

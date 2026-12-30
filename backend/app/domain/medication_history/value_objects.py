@@ -176,6 +176,7 @@ FOOTER_KEYS: tuple[str, ...] = (
     "inquiry",
     "prescription_matrix",
     "medication_usage_history",
+    "lab_result",
 )
 
 
@@ -193,6 +194,32 @@ class LabItem:
             raise DomainValidationError("検査値項目名は1〜60文字で指定してください。")
         if any(len(value) > 30 for value in (self.unit, self.low, self.high)):
             raise DomainValidationError("検査値の単位・基準値は30文字以内で指定してください。")
+
+
+def normalize_lab_item_name(name: str) -> str:
+    """検査項目名の同一性判定キーへ正規化する（NFKC・空白除去・小文字化）。"""
+    return "".join(unicodedata.normalize("NFKC", name).split()).casefold()
+
+
+@dataclass(frozen=True, slots=True)
+class LabMeasuredValue:
+    """検査値の測定数値（有限 Decimal・0以上1,000,000以下・小数4桁以内）。"""
+
+    value: Decimal
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, Decimal):
+            raise DomainValidationError("測定値は数値で指定してください。")
+        if not self.value.is_finite():
+            raise DomainValidationError("測定値は有限の数値で指定してください。")
+        if self.value < 0 or self.value > Decimal("1000000"):
+            raise DomainValidationError("測定値は0以上1000000以下で指定してください。")
+        if self.value.as_tuple().exponent < -4:  # type: ignore[operator]
+            raise DomainValidationError("測定値は小数4桁以内で指定してください。")
+
+    def format_canonical(self) -> str:
+        """表示・永続化用の固定小数文字列を返す。"""
+        return format(self.value, "f")
 
 
 @dataclass(frozen=True, slots=True)

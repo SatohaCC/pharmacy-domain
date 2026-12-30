@@ -9,7 +9,7 @@ sources:
 ---
 # 患者・受給資格の用語集
 
-分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パスで、未実装の型は分類 **Planned**・モジュール `-` とし、実装と同じ PR で実際の分類へ昇格する。患者の臨床情報（アレルギー歴・副作用歴・併用薬・生活習慣・疾患・検査値等）は構造化した型を持たず、頭書きフリーテキスト（[薬歴・服薬ケアの用語集](../05-pharmaceutical-care/glossary.md) の `ClinicalProfile`）へ記載する。
+分類と共通基盤の型は [共通用語集](../glossary.md) を参照する。モジュール列は `backend/app/domain/` からの相対パスで、未実装の型は分類 **Planned**・モジュール `-` とし、実装と同じ PR で実際の分類へ昇格する。患者の臨床情報（アレルギー歴・副作用歴・併用薬・生活習慣・疾患等）は頭書き（[薬歴・服薬ケアの用語集](../05-pharmaceutical-care/glossary.md) の `ClinicalProfile`）へ記載し、構造化した検査値は同用語集の `LabResult`（`medication_history/entities.py`）で管理する。
 
 ## 患者
 
