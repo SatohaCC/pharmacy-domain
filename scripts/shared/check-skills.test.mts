@@ -1,0 +1,440 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+
+/**
+ * 最小設計メモ（Issue #936 / AC-01〜AC-04）:
+ * - 公開入口: `node scripts/shared/check-skills.mts [--root <dir>]`（`package.json` の `check:skills`）。
+ * - 検査対象: `.agents/skills/` 配下の `SKILL.md`（frontmatter 定義・重複・不一致）と全 `.md`（相対リンク・見出しアンカー・`scripts/` 参照・`pnpm` スクリプト参照）。
+ * - 到達性: `AGENTS.md` を起点に相対リンクを辿れない Skill はファイルパス付きで警告し、警告単独では終了コード 0 を返す。
+ *   frontmatter に `standalone: true` を持つ明示的な単独利用は警告対象外とし、自己参照だけでは到達可能とみなさない。
+ * - CI 経路: `package.json` に `check:skills` を定義し、`.github/workflows/ci.yml` の常時実行 `check` ジョブで実行する。
+ */
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const SCRIPT_PATH = fileURLToPath(new URL("./check-skills.mts", import.meta.url));
+
+function withTempRoot(run: (root: string) => void): void {
+  const root = mkdtempSync(path.join(os.tmpdir(), "skills-check-"));
+  try {
+    run(root);
+  } finally {
+    // 作成した専用の一時ディレクトリだけを削除する。
+    assert.equal(path.dirname(root), os.tmpdir());
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function writeText(root: string, relPath: string, content: string): void {
+  const fullPath = path.join(root, relPath);
+  mkdirSync(path.dirname(fullPath), { recursive: true });
+  writeFileSync(fullPath, content, "utf8");
+}
+
+function writePackageJson(root: string, scripts: Record<string, string> = {}): void {
+  writeText(
+    root,
+    "package.json",
+    `${JSON.stringify({ name: "fixture-repo", private: true, scripts }, null, 2)}\n`,
+  );
+}
+
+function runCli(args: readonly string[]) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, ...args], { encoding: "utf8" });
+}
+
+test("TC-01 (AC-01): frontmatter の欠落・不正 YAML を該当ファイルと原因付きで検出し、修正後に通る", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(
+      root,
+      "AGENTS.md",
+      [
+        "# 入口",
+        "- [missing-fm](.agents/skills/missing-fm/SKILL.md)",
+        "- [invalid-yaml](.agents/skills/invalid-yaml/SKILL.md)",
+        "",
+      ].join("\n"),
+    );
+    writeText(root, ".agents/skills/missing-fm/SKILL.md", "# frontmatter なしの Skill\n");
+    writeText(
+      root,
+      ".agents/skills/invalid-yaml/SKILL.md",
+      ["---", "name: [unclosed", "description: 不正な YAML", "---", "", "# 不正 YAML", ""].join(
+        "\n",
+      ),
+    );
+
+    const broken = runCli(["--root", root]);
+
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /\.agents\/skills\/missing-fm\/SKILL\.md/);
+    assert.match(broken.stderr, /frontmatter/i);
+    assert.match(broken.stderr, /\.agents\/skills\/invalid-yaml\/SKILL\.md/);
+    assert.match(broken.stderr, /frontmatter|yaml/i);
+
+    writeText(
+      root,
+      ".agents/skills/missing-fm/SKILL.md",
+      ["---", "name: missing-fm", "description: 正常な説明", "---", "", "# 修正後", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/invalid-yaml/SKILL.md",
+      ["---", "name: invalid-yaml", "description: 正常な説明", "---", "", "# 修正後", ""].join(
+        "\n",
+      ),
+    );
+
+    const fixed = runCli(["--root", root]);
+
+    assert.equal(fixed.status, 0, fixed.stderr);
+  });
+});
+
+test("TC-02 (AC-01): name とディレクトリの不一致、重複名、空の description を検出し、修正後に通る", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(
+      root,
+      "AGENTS.md",
+      [
+        "# 入口",
+        "- [alpha](.agents/skills/alpha/SKILL.md)",
+        "- [beta](.agents/skills/beta/SKILL.md)",
+        "- [mismatch-dir](.agents/skills/mismatch-dir/SKILL.md)",
+        "- [empty-desc](.agents/skills/empty-desc/SKILL.md)",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/alpha/SKILL.md",
+      ["---", "name: alpha", "description: アルファ", "---", "", "# alpha", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/beta/SKILL.md",
+      ["---", "name: alpha", "description: 重複する名前", "---", "", "# beta", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/mismatch-dir/SKILL.md",
+      [
+        "---",
+        "name: other-name",
+        "description: ディレクトリ不一致",
+        "---",
+        "",
+        "# mismatch",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/empty-desc/SKILL.md",
+      ["---", "name: empty-desc", 'description: "   "', "---", "", "# empty-desc", ""].join("\n"),
+    );
+
+    const broken = runCli(["--root", root]);
+
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /\.agents\/skills\/beta\/SKILL\.md/);
+    assert.match(broken.stderr, /重複|duplicate/i);
+    assert.match(broken.stderr, /\.agents\/skills\/mismatch-dir\/SKILL\.md/);
+    assert.match(broken.stderr, /不一致|一致|ディレクトリ|directory|name/i);
+    assert.match(broken.stderr, /\.agents\/skills\/empty-desc\/SKILL\.md/);
+    assert.match(broken.stderr, /description/i);
+
+    writeText(
+      root,
+      ".agents/skills/beta/SKILL.md",
+      ["---", "name: beta", "description: ベータ", "---", "", "# beta", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/mismatch-dir/SKILL.md",
+      ["---", "name: mismatch-dir", "description: 修正済み", "---", "", "# mismatch", ""].join(
+        "\n",
+      ),
+    );
+    writeText(
+      root,
+      ".agents/skills/empty-desc/SKILL.md",
+      ["---", "name: empty-desc", "description: 説明を補完", "---", "", "# empty-desc", ""].join(
+        "\n",
+      ),
+    );
+
+    const fixed = runCli(["--root", root]);
+
+    assert.equal(fixed.status, 0, fixed.stderr);
+  });
+});
+
+test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切れを検出し、外部 URL と説明用の例は誤検出しない", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(root, "AGENTS.md", "# 入口\n- [link-skill](.agents/skills/link-skill/SKILL.md)\n");
+    writeText(
+      root,
+      ".agents/skills/link-skill/references/guide.md",
+      ["# ガイド", "", "## 検証手順（確認）", "", "本文", ""].join("\n"),
+    );
+    const validBody = [
+      "---",
+      "name: link-skill",
+      "description: リンク検査用 Skill",
+      "---",
+      "",
+      "# link-skill",
+      "",
+      "- 正常な見出し参照: [ガイド](references/guide.md#検証手順確認)",
+      "- 外部 URL: [外部仕様](https://example.invalid/not-found#missing)",
+      "- インラインコード内の例: `[例](./inline-missing.md)`",
+      "",
+      "```markdown",
+      "[説明用の例](./fenced-missing.md#nope)",
+      "```",
+      "",
+    ];
+    writeText(
+      root,
+      ".agents/skills/link-skill/SKILL.md",
+      [
+        ...validBody,
+        "- 欠落ファイル: [欠落](references/missing.md)",
+        "- 見出し切れ: [アンカー切れ](references/guide.md#存在しない見出し)",
+        "",
+      ].join("\n"),
+    );
+
+    const broken = runCli(["--root", root]);
+
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /\.agents\/skills\/link-skill\/SKILL\.md/);
+    assert.match(broken.stderr, /references\/missing\.md/);
+    assert.match(broken.stderr, /存在しない見出し/);
+    assert.doesNotMatch(broken.stderr, /example\.invalid/);
+    assert.doesNotMatch(broken.stderr, /inline-missing\.md/);
+    assert.doesNotMatch(broken.stderr, /fenced-missing\.md/);
+    assert.doesNotMatch(broken.stderr, /検証手順確認/);
+
+    writeText(root, ".agents/skills/link-skill/SKILL.md", validBody.join("\n"));
+
+    const fixed = runCli(["--root", root]);
+
+    assert.equal(fixed.status, 0, fixed.stderr);
+  });
+});
+
+test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプトを検出し、組み込みコマンドや説明例は誤検出しない", () => {
+  withTempRoot((root) => {
+    writePackageJson(root, {
+      check: "node -v",
+      "test:scripts": "node -v",
+    });
+    writeText(root, "scripts/shared/existing.mts", "export const ok = true;\n");
+    writeText(root, "AGENTS.md", "# 入口\n- [cmd-skill](.agents/skills/cmd-skill/SKILL.md)\n");
+    const validBody = [
+      "---",
+      "name: cmd-skill",
+      "description: コマンドとスクリプト参照の検査用 Skill",
+      "---",
+      "",
+      "# cmd-skill",
+      "",
+      "- 実在スクリプト: `scripts/shared/existing.mts`",
+      "- 定義済み pnpm スクリプト: `pnpm check` と `pnpm test:scripts`",
+      "- 組み込みコマンド: `pnpm install --frozen-lockfile`, `pnpm exec vitest`, `pnpm run check`, `pnpm dlx biome`, `pnpm test`, `pnpm -C backend exec pytest`",
+      "- 説明用のプレースホルダ: `pnpm <command>`, `pnpm test:*`, `scripts/<layer>/<name>.mts`",
+      "",
+      "```sh",
+      "pnpm nonexistent:in-fence",
+      "node scripts/shared/fenced-example.mts",
+      "```",
+      "",
+    ];
+    writeText(
+      root,
+      ".agents/skills/cmd-skill/SKILL.md",
+      [
+        ...validBody,
+        "- 廃止スクリプト参照: `scripts/shared/removed-checker.mts`",
+        "- 未定義 pnpm スクリプト: `pnpm check:removed`",
+        "",
+      ].join("\n"),
+    );
+
+    const broken = runCli(["--root", root]);
+
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /\.agents\/skills\/cmd-skill\/SKILL\.md/);
+    assert.match(broken.stderr, /scripts\/shared\/removed-checker\.mts/);
+    assert.match(broken.stderr, /check:removed/);
+    assert.doesNotMatch(broken.stderr, /existing\.mts/);
+    assert.doesNotMatch(broken.stderr, /nonexistent:in-fence/);
+    assert.doesNotMatch(broken.stderr, /fenced-example\.mts/);
+    assert.doesNotMatch(broken.stderr, /<command>/);
+    assert.doesNotMatch(broken.stderr, /test:\*/);
+    assert.doesNotMatch(broken.stderr, /<layer>/);
+    assert.doesNotMatch(broken.stderr, /\b(install|exec|dlx)\b/);
+
+    writeText(root, ".agents/skills/cmd-skill/SKILL.md", validBody.join("\n"));
+
+    const fixed = runCli(["--root", root]);
+
+    assert.equal(fixed.status, 0, fixed.stderr);
+  });
+});
+
+test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して警告するが終了コード 0 を返し、自己参照を到達扱いせず単独利用は対象外とする", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(
+      root,
+      "AGENTS.md",
+      "# 入口\n- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/dev-workflow/SKILL.md",
+      [
+        "---",
+        "name: dev-workflow",
+        "description: 開発フローの入口",
+        "---",
+        "",
+        "- [child](../child/SKILL.md)",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/child/SKILL.md",
+      [
+        "---",
+        "name: child",
+        "description: 入口から到達可能な Skill",
+        "---",
+        "",
+        "# child",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/orphan/SKILL.md",
+      ["---", "name: orphan", "description: 孤立した Skill", "---", "", "# orphan", ""].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/self-ref/SKILL.md",
+      [
+        "---",
+        "name: self-ref",
+        "description: 自己参照のみの Skill",
+        "---",
+        "",
+        "- [自己参照](./SKILL.md)",
+        "- [自己参照2](../self-ref/SKILL.md)",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/standalone-tool/SKILL.md",
+      [
+        "---",
+        "name: standalone-tool",
+        "description: 明示的な単独利用 Skill",
+        "standalone: true",
+        "---",
+        "",
+        "# standalone-tool",
+        "",
+      ].join("\n"),
+    );
+
+    const warned = runCli(["--root", root]);
+    const warnedOutput = `${warned.stdout}\n${warned.stderr}`;
+
+    assert.equal(warned.status, 0, warned.stderr);
+    assert.match(warnedOutput, /\.agents\/skills\/orphan\/SKILL\.md/);
+    assert.match(warnedOutput, /\.agents\/skills\/self-ref\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/dev-workflow\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/child\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/standalone-tool\/SKILL\.md/);
+
+    // 入口から orphan へ導線を追加すると、orphan の警告が解消される。
+    writeText(
+      root,
+      ".agents/skills/dev-workflow/SKILL.md",
+      [
+        "---",
+        "name: dev-workflow",
+        "description: 開発フローの入口",
+        "---",
+        "",
+        "- [child](../child/SKILL.md)",
+        "- [orphan](../orphan/SKILL.md)",
+        "",
+      ].join("\n"),
+    );
+
+    const linked = runCli(["--root", root]);
+    const linkedOutput = `${linked.stdout}\n${linked.stderr}`;
+
+    assert.equal(linked.status, 0, linked.stderr);
+    assert.doesNotMatch(linkedOutput, /\.agents\/skills\/orphan\/SKILL\.md/);
+    assert.match(linkedOutput, /\.agents\/skills\/self-ref\/SKILL\.md/);
+  });
+});
+
+test("TC-06 (AC-04): 現行リポジトリの Skill 一式に対してエラー 0 件で通る", () => {
+  const result = runCli(["--root", REPO_ROOT]);
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("TC-07 (AC-04): package.json に check:skills が定義され、CI の常時実行チェックが Skill 本文だけの変更でも検査を実行する", () => {
+  const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as {
+    scripts?: Record<string, string>;
+  };
+  const scripts = pkg.scripts ?? {};
+  const ci = parseYaml(readFileSync(path.join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8")) as {
+    jobs?: {
+      check?: {
+        if?: string;
+        steps?: Array<{ run?: string }>;
+      };
+    };
+  };
+
+  const checkSkillsCmd = scripts["check:skills"];
+  assert.equal(typeof checkSkillsCmd, "string", "package.json に check:skills が必要です");
+  assert.match(checkSkillsCmd ?? "", /scripts\/shared\/check-skills\.mts/);
+
+  const checkJob = ci.jobs?.check;
+  assert.ok(checkJob, ".github/workflows/ci.yml に check ジョブが必要です");
+  assert.equal(
+    checkJob.if,
+    undefined,
+    "check ジョブは Skill 本文だけの変更でも常時実行される必要があります",
+  );
+
+  const checkSteps = (checkJob.steps ?? []).map((step) => step.run ?? "");
+  const runsCheckSkillsDirectly = checkSteps.some((run) => /\bpnpm\s+check:skills\b/.test(run));
+  const runsPnpmCheck = checkSteps.some((run) => /\bpnpm\s+check\b/.test(run));
+  const pnpmCheckIncludesSkills = /\bpnpm\s+check:skills\b/.test(scripts.check ?? "");
+
+  assert.ok(
+    runsCheckSkillsDirectly || (runsPnpmCheck && pnpmCheckIncludesSkills),
+    "CI の check ジョブが pnpm check:skills（直接または pnpm check 経由）を実行する必要があります",
+  );
+});
