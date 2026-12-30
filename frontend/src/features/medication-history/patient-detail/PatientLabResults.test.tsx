@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "@/features/auth/schemas";
@@ -734,5 +734,173 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
     });
     const table = await within(centerRegion).findByRole("table", { name: "検査値" });
     expect(table.textContent).toContain("25");
+  });
+
+  it("登録・訂正の送信中は全フィールドと項目選択を無効化し送信後の編集で入力を破棄しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    let releaseRegistration: (() => void) | null = null;
+    let releaseCorrection: (() => void) | null = null;
+    let rows: LabRowFixture[] = [
+      {
+        id: "lab-1",
+        series_id: "lab-1",
+        revision: 1,
+        store_id: "store-a",
+        store_name: "さくら本店",
+        item_name: "eGFR",
+        lab_item_name: null,
+        measured_value: "58.2",
+        unit: "mL/min/1.73m2",
+        measured_on: "2027-01-15",
+        source: "検査結果用紙",
+        correction_reason: null,
+        created_at: "2027-01-15T01:00:00Z",
+        recorded_at: "2027-01-15T01:00:00Z",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes("/lab-results/lab-1/corrections") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const current = rows[0];
+        if (!current) throw new Error("訂正対象行がありません。");
+        const updated: LabRowFixture = {
+          ...current,
+          id: "lab-1-rev2",
+          revision: 2,
+          measured_value: String(body.measured_value),
+          correction_reason: String(body.reason),
+          recorded_at: "2027-01-15T03:00:00Z",
+        };
+        rows = rows.map((row) => (row.series_id === "lab-1" ? updated : row));
+        return new Promise<Response>((resolve) => {
+          releaseCorrection = () => resolve(Response.json(updated, { status: 201 }));
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`) && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const created: LabRowFixture = {
+          id: "lab-3",
+          series_id: "lab-3",
+          revision: 1,
+          store_id: "store-a",
+          store_name: "さくら本店",
+          item_name: String(body.item_name),
+          lab_item_name: (body.lab_item_name as string | null) ?? null,
+          measured_value: String(body.measured_value),
+          unit: String(body.unit),
+          measured_on: String(body.measured_on),
+          source: String(body.source),
+          correction_reason: null,
+          created_at: "2027-01-15T02:00:00Z",
+          recorded_at: "2027-01-15T02:00:00Z",
+        };
+        const firstRow = rows[0];
+        rows = [...(firstRow ? [firstRow] : []), created];
+        return new Promise<Response>((resolve) => {
+          releaseRegistration = () => resolve(Response.json(created, { status: 201 }));
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`)) {
+        return labResultsResponse({ items: rows });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "検査値" }));
+    await within(centerRegion).findByRole("table", { name: "検査値" });
+
+    // 登録フォームを入力して送信し、サーバー応答を保留する。
+    const itemField = within(centerRegion).getByRole("textbox", { name: "検査項目" });
+    const valueField = within(centerRegion).getByRole("textbox", { name: "測定値" });
+    const unitField = within(centerRegion).getByRole("textbox", { name: "単位" });
+    const sourceField = within(centerRegion).getByRole("textbox", { name: "出典" });
+    const dateField = within(centerRegion).getByLabelText("検査日");
+    await user.type(itemField, "フェリチン");
+    await user.type(valueField, "85.5");
+    await user.type(unitField, "ng/mL");
+    await user.clear(dateField);
+    await user.type(dateField, "2027-01-15");
+    await user.type(sourceField, "他院紹介状");
+    await user.click(within(centerRegion).getByRole("button", { name: "検査値を登録" }));
+
+    await waitFor(() => {
+      expect(within(centerRegion).getByRole("button", { name: "検査値を登録" })).toBeDisabled();
+    });
+    // 送信中は全フィールドと初期項目・マスタ項目の選択ボタンを無効化する。
+    expect(itemField).toBeDisabled();
+    expect(valueField).toBeDisabled();
+    expect(unitField).toBeDisabled();
+    expect(dateField).toBeDisabled();
+    expect(sourceField).toBeDisabled();
+    for (const choice of ["eGFR", "Cr", "HbA1c", "AST"]) {
+      expect(within(centerRegion).getByRole("button", { name: choice })).toBeDisabled();
+    }
+    // 送信後の編集試行で値が変わらないこと（成功時のリセットで黙って破棄される入力を作らない）。
+    await user.click(within(centerRegion).getByRole("button", { name: "eGFR" }));
+    expect(itemField).toHaveValue("フェリチン");
+    expect(unitField).toHaveValue("ng/mL");
+    // 無効化中は型入力が拒否される（実装により例外となる場合があるため捕捉し、値不変で反証する）。
+    await user.type(valueField, "9").catch(() => undefined);
+    expect(valueField).toHaveValue("85.5");
+
+    await act(async () => {
+      releaseRegistration?.();
+    });
+    // 成功後はフォームがリセットされ再び編集できる。
+    await waitFor(() => {
+      expect(valueField).toHaveValue("");
+      expect(valueField).toBeEnabled();
+    });
+    await within(centerRegion).findByText("フェリチン");
+
+    // 訂正ダイアログも送信中は全フィールドとキャンセルを無効化する。
+    const correctionButton = within(centerRegion).getAllByRole("button", { name: "訂正" })[0];
+    if (!correctionButton) throw new Error("訂正ボタンが見つかりません。");
+    await user.click(correctionButton);
+    const dialog = await screen.findByRole("dialog", { name: "検査値を訂正" });
+    const dialogValueField = within(dialog).getByRole("textbox", { name: "測定値" });
+    await user.clear(dialogValueField);
+    await user.type(dialogValueField, "61.4");
+    await user.type(within(dialog).getByRole("textbox", { name: "訂正理由" }), "転記誤りの訂正");
+    await user.click(within(dialog).getByRole("button", { name: "訂正を保存" }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "訂正を保存" })).toBeDisabled();
+    });
+    expect(within(dialog).getByRole("textbox", { name: "検査項目" })).toBeDisabled();
+    expect(within(dialog).getByRole("textbox", { name: "店舗マスタ紐付け" })).toBeDisabled();
+    expect(dialogValueField).toBeDisabled();
+    expect(within(dialog).getByRole("textbox", { name: "単位" })).toBeDisabled();
+    expect(within(dialog).getByLabelText("検査日")).toBeDisabled();
+    expect(within(dialog).getByRole("textbox", { name: "出典" })).toBeDisabled();
+    expect(within(dialog).getByRole("textbox", { name: "訂正理由" })).toBeDisabled();
+    const cancelButton = within(dialog).getByRole("button", { name: "キャンセル" });
+    expect(cancelButton).toBeDisabled();
+    // 送信中のキャンセル試行ではダイアログが閉じず、送信後の編集も受け付けない。
+    await user.click(cancelButton);
+    expect(screen.getByRole("dialog", { name: "検査値を訂正" })).toBeInTheDocument();
+    await user.type(dialogValueField, "9").catch(() => undefined);
+    expect(dialogValueField).toHaveValue("61.4");
+
+    await act(async () => {
+      releaseCorrection?.();
+    });
+    const table = await within(centerRegion).findByRole("table", { name: "検査値" });
+    expect(table.textContent).toContain("61.4");
+    expect(table.textContent).not.toContain("58.2");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "検査値を訂正" })).toBeNull();
+    });
   });
 });

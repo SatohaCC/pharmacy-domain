@@ -123,6 +123,8 @@ export function PatientLabResultsPanel({
   }
 
   function closeCorrection() {
+    // 送信中はダイアログを閉じない（送信後の編集が成功時のクローズで黙って破棄されるため）。
+    if (correct.isPending) return;
     setCorrecting(null);
     correct.reset();
   }
@@ -182,6 +184,7 @@ export function PatientLabResultsPanel({
               <Button
                 key={item.name}
                 variant="text"
+                disabled={register.isPending}
                 onClick={() => {
                   setItemName(item.name);
                   setUnit(item.unit);
@@ -195,6 +198,7 @@ export function PatientLabResultsPanel({
               <Button
                 key={`master-${item.name}`}
                 variant="text"
+                disabled={register.isPending}
                 onClick={() => {
                   setItemName(item.name);
                   setUnit(item.unit);
@@ -208,15 +212,37 @@ export function PatientLabResultsPanel({
           <TextField
             label="検査項目"
             value={itemName}
+            disabled={register.isPending}
             onValueChange={(value) => {
               setItemName(value);
               setLabItemName(null);
             }}
           />
-          <TextField label="測定値" value={measuredValue} onValueChange={setMeasuredValue} />
-          <TextField label="単位" value={unit} onValueChange={setUnit} />
-          <TextField label="検査日" type="date" value={measuredOn} onValueChange={setMeasuredOn} />
-          <TextField label="出典" value={source} onValueChange={setSource} />
+          <TextField
+            label="測定値"
+            value={measuredValue}
+            disabled={register.isPending}
+            onValueChange={setMeasuredValue}
+          />
+          <TextField
+            label="単位"
+            value={unit}
+            disabled={register.isPending}
+            onValueChange={setUnit}
+          />
+          <TextField
+            label="検査日"
+            type="date"
+            value={measuredOn}
+            disabled={register.isPending}
+            onValueChange={setMeasuredOn}
+          />
+          <TextField
+            label="出典"
+            value={source}
+            disabled={register.isPending}
+            onValueChange={setSource}
+          />
           {register.error && (
             <Alert tone="error" role="alert">
               {labResultErrorMessage(register.error)}
@@ -315,7 +341,9 @@ export function PatientLabResultsPanel({
         closeLabel="ダイアログを閉じる"
         actions={
           <>
-            <DialogCloseButton variant="text">キャンセル</DialogCloseButton>
+            <DialogCloseButton variant="text" disabled={correct.isPending}>
+              キャンセル
+            </DialogCloseButton>
             <Button disabled={correct.isPending} onClick={submitCorrection}>
               訂正を保存
             </Button>
@@ -326,30 +354,45 @@ export function PatientLabResultsPanel({
           <TextField
             label="検査項目"
             value={correctionItemName}
+            disabled={correct.isPending}
             onValueChange={setCorrectionItemName}
           />
           <TextField
             label="店舗マスタ紐付け"
             description="店舗マスタの検査項目名で紐付け、空欄で紐付けを解除します（マスタから削除された項目も据置いて訂正できます）。"
             value={correctionLabItemName ?? ""}
+            disabled={correct.isPending}
             onValueChange={(value) => setCorrectionLabItemName(value.trim() === "" ? null : value)}
           />
           <TextField
             label="測定値"
             value={correctionMeasuredValue}
+            disabled={correct.isPending}
             onValueChange={setCorrectionMeasuredValue}
           />
-          <TextField label="単位" value={correctionUnit} onValueChange={setCorrectionUnit} />
+          <TextField
+            label="単位"
+            value={correctionUnit}
+            disabled={correct.isPending}
+            onValueChange={setCorrectionUnit}
+          />
           <TextField
             label="検査日"
             type="date"
             value={correctionMeasuredOn}
+            disabled={correct.isPending}
             onValueChange={setCorrectionMeasuredOn}
           />
-          <TextField label="出典" value={correctionSource} onValueChange={setCorrectionSource} />
+          <TextField
+            label="出典"
+            value={correctionSource}
+            disabled={correct.isPending}
+            onValueChange={setCorrectionSource}
+          />
           <TextField
             label="訂正理由"
             value={correctionReason}
+            disabled={correct.isPending}
             onValueChange={setCorrectionReason}
           />
           {correct.error && (
