@@ -245,14 +245,14 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   if (normalized.startsWith(".agents/")) {
     return NO_JOBS_IMPACT;
   }
-  if (normalized.endsWith(".md")) {
-    return NO_JOBS_IMPACT;
-  }
   if (normalized.startsWith("backend/")) {
     return BACKEND_APP_IMPACT;
   }
   if (normalized.startsWith("frontend/")) {
     return FRONTEND_APP_IMPACT;
+  }
+  if (normalized.endsWith(".md")) {
+    return NO_JOBS_IMPACT;
   }
   if (normalized === "compose.yaml") {
     return BACKEND_APP_IMPACT;
@@ -460,7 +460,7 @@ function buildStepSummary(
   return lines;
 }
 
-/** CLI 入口。失敗時も全体実行を出力して終了コード 0 で終わる。 */
+/** CLI 入口。判定不能時は全体実行を出力し、GITHUB_OUTPUT 追記失敗時は非ゼロ終了する。 */
 function runCli(): void {
   let result: CiJobSelectionResult;
   let changedFiles: string[] | null = null;
@@ -480,11 +480,7 @@ function runCli(): void {
 
   const githubOutput = process.env.GITHUB_OUTPUT;
   if (githubOutput) {
-    try {
-      appendFileSync(githubOutput, outputText, "utf8");
-    } catch {
-      // 出力ファイルへの追記に失敗しても標準出力の要約で継続する。
-    }
+    appendFileSync(githubOutput, outputText, "utf8");
   }
   const stepSummary = process.env.GITHUB_STEP_SUMMARY;
   if (stepSummary) {

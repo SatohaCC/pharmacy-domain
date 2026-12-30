@@ -709,3 +709,56 @@ test("TC-13 (AC-04): CLI が GITHUB_OUTPUT に全フラグと summary を出力�
     repo.cleanup();
   }
 });
+
+test("TC-14 (AC-03): GITHUB_OUTPUT への追記に失敗したとき CLI は非ゼロ終了する", () => {
+  const repo = createTempGitRepo();
+  try {
+    repo.git("checkout", "-b", "case-output-error", "main");
+    repo.writeRepoFile("scripts/docs-okf/check-docs.mts", "export const docs = 2;\n");
+    repo.git("add", "scripts/docs-okf/check-docs.mts");
+    repo.git("commit", "-m", "chore: update docs script");
+
+    // ディレクトリパスを GITHUB_OUTPUT に渡して appendFileSync を失敗させる
+    const badOutputPath = path.join(repo.cwd, "not-a-file");
+    mkdirSync(badOutputPath, { recursive: true });
+
+    const cliResult = spawnSync(
+      process.execPath,
+      [cliScriptPath, "--event", "pull_request", "--base-ref", "main"],
+      {
+        cwd: repo.cwd,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: badOutputPath,
+        },
+      },
+    );
+
+    assert.notEqual(
+      cliResult.status,
+      0,
+      "GITHUB_OUTPUT への追記失敗時に終了コード 0 で握り潰してはならない",
+    );
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("TC-15 (AC-03): アプリ配下の .md ファイル変更は文書扱いせず対象アプリのテストを実行する", () => {
+  const backendMd = selectCiJobs({
+    eventName: "pull_request",
+    changedFiles: ["backend/tests/fixtures/sample.md"],
+  });
+  assert.equal(backendMd.runTestBackend, true);
+  assert.equal(backendMd.runPostgres, true);
+  assert.equal(backendMd.runE2e, true);
+
+  const frontendMd = selectCiJobs({
+    eventName: "pull_request",
+    changedFiles: ["frontend/src/fixtures/sample.md"],
+  });
+  assert.equal(frontendMd.runTestFrontend, true);
+  assert.equal(frontendMd.runE2e, true);
+  assert.equal(frontendMd.runStorybook, true);
+});
