@@ -70,7 +70,7 @@ interface StagedEntries {
 function getStagedEntries(): StagedEntries | null {
   const result = spawnSync(
     "git",
-    ["-C", root, "diff", "--cached", "--name-status", "-z", "--diff-filter=ACMRD"],
+    ["-C", root, "diff", "--cached", "--name-status", "-z", "--diff-filter=ACMRDT"],
     { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
   if (result.status !== 0) {
@@ -246,12 +246,26 @@ function exportIndexFilesToSnapshot(dir: string): void {
   }
 }
 
+/** HEAD に追跡されているパスか（HEAD が無い初回コミットでは false）。ステージ削除されたファイルと未追跡の新規ファイルを区別する。 */
+function isTrackedInHead(relPath: string): boolean {
+  const result = spawnSync("git", ["-C", root, "cat-file", "-e", `HEAD:${relPath}`], {
+    encoding: "utf8",
+  });
+  return result.status === 0;
+}
+
 /**
  * コミット予定の内容（index の状態）を一時ディレクトリへ書き出す。
  * 作業ツリーと Git index には一切触れず、削除済みファイルは含まれない。
  * 文書検査が `git ls-files` を使うため、同じ index の複製も併せて配置する。
+ * `forDocs` のスナップショットは docs 検査専用に、OKF 設定や backend の Python 文脈など
+ * 作業ツリーからの補完が文書判定の入力（対象文書・設定・ドメイン型の走査結果）を変えないよう、
+ * データ入力は index だけに限定する。検査ツール本体が index に無い場合だけ作業ツリーから補う。
  */
-export function createStagedSnapshot(stagedFiles: readonly string[]): string | undefined {
+export function createStagedSnapshot(
+  stagedFiles: readonly string[],
+  options?: { forDocs?: boolean },
+): string | undefined {
   let dir: string | undefined;
   try {
     dir = mkdtempSync(path.join(os.tmpdir(), "precommit-snapshot-"));
@@ -288,34 +302,50 @@ export function createStagedSnapshot(stagedFiles: readonly string[]): string | u
       mkdirSync(path.dirname(destination), { recursive: true });
       writeFileSync(destination, shown.stdout);
     }
-    // index に無い検査ツール・設定は作業ツリーから補う（index の内容がある場合はそちらを優先する）。
-    if (existsSync(path.join(root, "scripts"))) {
-      copyTreeSkipExisting(path.join(root, "scripts"), path.join(dir, "scripts"));
-    }
-    if (existsSync(path.join(root, "frontend", "config"))) {
-      copyTreeSkipExisting(
-        path.join(root, "frontend", "config"),
-        path.join(dir, "frontend", "config"),
-      );
-    }
-    copyBackendPythonContext(root, dir, stagedFiles);
-    for (const rel of [
-      "package.json",
-      "ruff.toml",
-      "backend/pyproject.toml",
-      "frontend/biome.json",
-      "scripts/biome.json",
-      ".agents/config/assertions.config.json",
-      ".agents/config/okf.config.json",
-      ".agents/config/okf-migration-targets.json",
-    ]) {
-      const source = path.join(root, rel);
-      const destination = path.join(dir, rel);
-      if (!existsSync(source) || existsSync(destination)) {
-        continue;
+    if (options?.forDocs) {
+      // docs 専用スナップショット: データ入力は index に限定し、検査ツールの実行に必要な
+      // 本体（scripts・package.json）だけ作業ツリーから補う。OKF 設定・backend の Python 文脈は補わない。
+      if (existsSync(path.join(root, "scripts"))) {
+        copyTreeSkipExisting(path.join(root, "scripts"), path.join(dir, "scripts"));
       }
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, readFileSync(source));
+      const packageSource = path.join(root, "package.json");
+      const packageDestination = path.join(dir, "package.json");
+      if (
+        existsSync(packageSource) &&
+        !existsSync(packageDestination) &&
+        !isTrackedInHead("package.json")
+      ) {
+        writeFileSync(packageDestination, readFileSync(packageSource));
+      }
+    } else {
+      // index に無い検査ツール・設定は作業ツリーから補う（index の内容がある場合はそちらを優先する）。
+      // OKF 設定は docs 検査の入力のため補わない（docs 専用スナップショットでも index だけに限定する）。
+      if (existsSync(path.join(root, "scripts"))) {
+        copyTreeSkipExisting(path.join(root, "scripts"), path.join(dir, "scripts"));
+      }
+      if (existsSync(path.join(root, "frontend", "config"))) {
+        copyTreeSkipExisting(
+          path.join(root, "frontend", "config"),
+          path.join(dir, "frontend", "config"),
+        );
+      }
+      copyBackendPythonContext(root, dir, stagedFiles);
+      for (const rel of [
+        "package.json",
+        "ruff.toml",
+        "backend/pyproject.toml",
+        "frontend/biome.json",
+        "scripts/biome.json",
+        ".agents/config/assertions.config.json",
+      ]) {
+        const source = path.join(root, rel);
+        const destination = path.join(dir, rel);
+        if (!existsSync(source) || existsSync(destination)) {
+          continue;
+        }
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, readFileSync(source));
+      }
     }
     linkSnapshotDependency(
       path.join(root, "node_modules", "yaml"),
@@ -582,15 +612,31 @@ function executePreCommit(): boolean {
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
     return false;
   }
+  const steps = planPreCommitSteps(staged.planningFiles);
+  // docs 検査だけはデータ入力を index に限定した専用スナップショットで実行する。
+  // Ruff 用の Python 文脈や作業ツリーの設定補完が文書・用語集の判定に混入しないようにする。
+  const needsDocsSnapshot = steps.some((step) => step.id === "docs");
+  const docsSnapshotDir = needsDocsSnapshot
+    ? createStagedSnapshot(staged.contentFiles, { forDocs: true })
+    : undefined;
+  if (needsDocsSnapshot && !docsSnapshotDir) {
+    removeStagedSnapshot(snapshotDir);
+    console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
+    return false;
+  }
   let failed = false;
   try {
-    for (const step of planPreCommitSteps(staged.planningFiles)) {
-      if (executePreCommitStep(step, staged.contentFiles, snapshotDir) !== 0) {
+    for (const step of steps) {
+      const toolRoot = step.id === "docs" && docsSnapshotDir ? docsSnapshotDir : snapshotDir;
+      if (executePreCommitStep(step, staged.contentFiles, toolRoot) !== 0) {
         failed = true;
       }
     }
   } finally {
     removeStagedSnapshot(snapshotDir);
+    if (docsSnapshotDir) {
+      removeStagedSnapshot(docsSnapshotDir);
+    }
   }
   return !failed;
 }

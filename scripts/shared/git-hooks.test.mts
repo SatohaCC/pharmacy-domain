@@ -1302,3 +1302,173 @@ test("AC-04/INV-T1: 削除済みファイルを内容検査に渡さず、文書
     sandbox.cleanup();
   }
 });
+
+test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正常ファイルで補って通さない", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    const validConfig = readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8");
+
+    // 1. OKF 設定を index からだけ削除し作業ツリーに正常なファイルを残しても拒否されること。
+    sandbox.git("rm", "--cached", sandbox.configPath);
+    assert.equal(
+      readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
+      validConfig,
+      "前提: 作業ツリーの設定ファイルが残っていること",
+    );
+    assert.equal(
+      sandbox.git("ls-files", "--cached", sandbox.configPath),
+      "",
+      "前提: 設定が index から削除されていること",
+    );
+    const deleteBlocked = sandbox.commit("chore: OKF設定をindexから削除する");
+    assert.notEqual(
+      deleteBlocked.status,
+      0,
+      `必須設定の無いコミットが作業ツリーの設定補完ですり抜けた: ${deleteBlocked.output}`,
+    );
+    assert.match(
+      deleteBlocked.output,
+      /docs整合|okf\.config|見つかりません/,
+      `設定欠落の診断が出力されない: ${deleteBlocked.output}`,
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
+      validConfig,
+      "拒否後も作業ツリーの設定が保全されること",
+    );
+    assert.equal(
+      sandbox.git("ls-files", "--cached", sandbox.configPath),
+      "",
+      "拒否後も index の削除状態が保全されること",
+    );
+    sandbox.git("reset", "--hard", "HEAD");
+
+    // 2. OKF 設定の型変更（通常ファイル→シンボリックリンク）単独でも docs 検査で拒否されること。
+    const hashed = spawnSync("git", ["-C", sandbox.root, "hash-object", "-w", "--stdin"], {
+      input: "package.json\n",
+      encoding: "utf8",
+    });
+    assert.equal(hashed.status, 0, `シンボリックリンク先ブロブの作成に失敗した: ${hashed.stderr}`);
+    const blob = hashed.stdout.trim();
+    sandbox.git("update-index", "--add", "--cacheinfo", `120000,${blob},${sandbox.configPath}`);
+    assert.match(
+      sandbox.git("diff", "--cached", "--name-status"),
+      /T\s+\.agents\/config\/okf\.config\.json/,
+      "前提: 設定の型変更だけがステージされていること",
+    );
+    const symlinkBlocked = sandbox.commit("chore: OKF設定をシンボリックリンクに置き換える");
+    assert.notEqual(
+      symlinkBlocked.status,
+      0,
+      `型変更だけの設定変更が docs 検査を通ってしまった: ${symlinkBlocked.output}`,
+    );
+    assert.match(
+      symlinkBlocked.output,
+      /docs整合|okf\.config|通常ファイル|シンボリックリンク|JSON|見つかりません/,
+      `型変更の診断が出力されない: ${symlinkBlocked.output}`,
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
+      validConfig,
+      "拒否後も作業ツリーの設定が保全されること",
+    );
+    assert.match(
+      sandbox.git("ls-files", "--stage", sandbox.configPath),
+      /^120000 /,
+      "拒否後も index の型変更が保全されること",
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+test("AC-03: Pythonと文書を混在させてもRuff用の補完がdocs検査の判定を変えない", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    const keepPyRel = "backend/app/keep.py";
+    const consumerRel = "docs/pharmacy/01-core/consumer.md";
+    const foundationRel = "backend/app/domain/foundation/entities.py";
+    const appendConsumerBody = (line: string) => {
+      const consumerPath = path.join(sandbox.root, consumerRel);
+      writeSandboxFile(
+        sandbox.root,
+        consumerRel,
+        `${readFileSync(consumerPath, "utf8")}\n${line}\n`,
+      );
+    };
+
+    // 1. 未追跡のドメイン型が作業ツリーにあっても、ステージ済みのPythonと文書のコミットは通ること。
+    const untrackedType = "class UntrackedProbe:\n    pass\n";
+    writeSandboxFile(sandbox.root, foundationRel, untrackedType);
+    writeSandboxFile(sandbox.root, keepPyRel, "VALUE = 3\n");
+    sandbox.git("add", keepPyRel);
+    appendConsumerBody("未追跡型がある状態で追記した本文。");
+    sandbox.git("add", consumerRel);
+    const untrackedAllowed = sandbox.commit("test: 未追跡型がある状態でPythonと文書をコミットする");
+    assert.equal(
+      untrackedAllowed.status,
+      0,
+      `未追跡の型が docs 検査に混入して正常なコミットを拒否した: ${untrackedAllowed.output}`,
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, foundationRel), "utf8"),
+      untrackedType,
+      "コミット後も未追跡ファイルが保全されること",
+    );
+    rmSync(path.join(sandbox.root, foundationRel), { force: true });
+
+    // 2. 追跡中のドメイン型と用語集の登録行を用意する。
+    const trackedType = "class TrackedProbe:\n    pass\n";
+    const glossaryRel = "docs/pharmacy/glossary.md";
+    const glossaryPath = path.join(sandbox.root, glossaryRel);
+    writeSandboxFile(sandbox.root, foundationRel, trackedType);
+    writeSandboxFile(
+      sandbox.root,
+      glossaryRel,
+      readFileSync(glossaryPath, "utf8").replace(
+        EMPTY_GLOSSARY_TABLE,
+        `${EMPTY_GLOSSARY_TABLE}\n| プローブ用語 | TrackedProbe | Entity | foundation/entities.py | プローブ型を定義する。 | テスト用。 |`,
+      ),
+    );
+    sandbox.git("add", foundationRel, glossaryRel);
+    sandbox.git("commit", "--no-verify", "-m", "test: 追跡型と用語集登録を用意する");
+
+    // 3. 型のステージ削除に作業ツリー側のコピーがあっても、用語集行が残るコミットは拒否されること。
+    sandbox.git("rm", foundationRel);
+    writeSandboxFile(sandbox.root, foundationRel, trackedType);
+    assert.equal(
+      sandbox.git("ls-files", "--cached", foundationRel),
+      "",
+      "前提: 型ファイルが index から削除されていること",
+    );
+    writeSandboxFile(sandbox.root, keepPyRel, "VALUE = 5\n");
+    sandbox.git("add", keepPyRel);
+    appendConsumerBody("ステージ削除した型のコピーがある状態で追記した本文。");
+    sandbox.git("add", consumerRel);
+    const stagedDeleteBlocked = sandbox.commit(
+      "test: ステージ削除した型のコピーがある状態でコミットする",
+    );
+    assert.notEqual(
+      stagedDeleteBlocked.status,
+      0,
+      `ステージ削除した型の作業ツリー側コピーで docs 検査がすり抜けた: ${stagedDeleteBlocked.output}`,
+    );
+    assert.match(
+      stagedDeleteBlocked.output,
+      /docs整合|TrackedProbe|対象実装|用語集|foundation\/entities/,
+      `型欠落の診断が出力されない: ${stagedDeleteBlocked.output}`,
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, foundationRel), "utf8"),
+      trackedType,
+      "拒否後も作業ツリー側のコピーが保全されること",
+    );
+    assert.equal(
+      sandbox.git("ls-files", "--cached", foundationRel),
+      "",
+      "拒否後も index の削除状態が保全されること",
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
