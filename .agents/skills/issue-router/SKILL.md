@@ -1,11 +1,11 @@
 ---
 name: issue-router
-description: 対象プロジェクトの GitHub Issue を T3 Code の issue-router で起動・再実行し、進捗をチャットに報告する。「#123 を回して」「#123 を issue-router で起動して」「#123 を再実行して」「#123 の進捗は？」などで使う。
+description: T3 Code の Workflow 利用を明示された場合に、対象プロジェクトの GitHub Issue を T3 Code の issue-router で起動・再実行し、進捗をチャットに報告する。「#123 を回して」「#123 を issue-router で起動して」「#123 を再実行して」「#123 の進捗は？」などで使う。
 ---
 
 # issue-router
 
-対象リポジトリは、Issue URL の所有者とリポジトリ名、または番号指定時は現在の checkout の GitHub リモートから `<OWNER>/<REPO>` として特定する。T3 のプロジェクト設定および issue-router が受け付ける Issue URL と照合する。候補が曖昧な場合は対象を確認する。起動・再実行の依頼でワークフローを操作し、進捗確認だけなら読み取りで完結する。Issue の本文・タイトル・ラベルの変更、コメント投稿、クローズは行わない。ユーザーの明示的な許可なくロックを削除しない。
+対象リポジトリは、Issue URL の所有者とリポジトリ名、または番号指定時は現在の checkout の GitHub リモートから `<OWNER>/<REPO>` として特定する。T3 のプロジェクト設定および issue-router が受け付ける Issue URL と照合する。候補が曖昧な場合は対象を確認する。起動・再実行の依頼でワークフローを操作し、進捗確認だけなら読み取りで完結する。Issue の本文・タイトル・ラベルの変更、設計記録以外のコメント投稿、クローズは行わない。ユーザーの明示的な許可なくロックを削除しない。
 
 ## 既存実行の確認
 
@@ -18,7 +18,21 @@ description: 対象プロジェクトの GitHub Issue を T3 Code の issue-rout
 
 1. リポジトリの `.agents/skills/dev-workflow/SKILL.md` の着手承認と `.agents/project-context.md` の運用を確認する。
 2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state` で取得。OPEN、`ready`、難易度ラベルがちょうど1件（`complexity:trivial`、`complexity:low`、`complexity:mid`、`complexity:high`）であることを確認する。本文と GitHub の親子・依存関係を照合し、分割済みの親や着手条件が未達の Issue の起動は保留する。
-3. 現在の T3 データディレクトリにある `workflows/issue-router.ts` を読み、`worktreePath` と `lockPath` から対象 Issue のパスを確認する。ロックがあれば所有する実行を確認する。既存 worktree があれば `git -C <WORKTREE> status --short` とブランチの未公開コミットを確認する。router の準備・終了処理は worktree を強制削除できるため、所有者不明、未保存の作業あり、または先行実行との競合があれば保留し、理由を報告する。
+3. 導入済みの設定（project、repository、root、base）と対象を照合する。ベースは通常 main、依存 PR があれば先行ブランチを指定して導入する。対象リポジトリの隣の「リポジトリ名-issue-番号」ディレクトリと t3/issue-番号ブランチを確認する。既存の作業があれば新規起動を保留し、残差分と公開状況を報告する。旧版のロックがあれば所有者も確認する。
+
+## T3 専用設定の管理
+
+[ルート定義](routing.json) のモデル設定はモデル ID と推論レベルの組。各難易度の design が設計と Red、implementation が分担と統合、escalation が同一エラー2回後の引き継ぎ、review が別系列の候補、finalize が PR を担当する。通常修正は実装を完了した担当が reviewMaxRounds 回まで行い、残れば escalation に1回渡して最終確認する。
+
+信頼できる版の [導入スクリプト](scripts/install.mjs) と [実行器](scripts/workflow.mjs) を使う。対象の主 checkout で次を実行する。既存定義は先に退避し、旧版の実行と一時停止中の再開予定を確認する。変更時は版番号を上げて再導入する。
+
+    node .agents/skills/issue-router/scripts/install.mjs <T3プロジェクトID> <版番号> [ベースブランチ]
+
+`T3CODE_WORKFLOWS` があればそのディレクトリ、既定では T3 データディレクトリの workflows に導入する。主 checkout でのみ実行し、既存版に実行中・待機中・一時停止中の run があれば更新を中止する。旧版は同じ場所に `issue-router.ts.v<版>.bak` として退避する。設定は導入時に固定する。通常の dev-workflow からは導入も起動もしない。
+
+起動時にも GitHub で Issue の状態・難易度・子 Issue・依存を再確認する。競合時は停止理由を確認し、既存作業を保護する。PR 提出時には GitHub の対象ブランチ、ベースと head SHA を照合し、`verify-pr` の結果にある URL と CI 状況を報告する。未登録・実行中・失敗の場合はその旨を明記し、project-context の CI 確認手順に従う。
+
+上位担当は最小設計と AC 別 Red ケースをまとめ、high の場合のみ分担の有用性も検討する。一括なら空配列を返す。Router が本人名義の設計コメントを確認してから Red を依頼する。記録に失敗したら原因を解消して同じ run を再開する。引き継ぎでは作業ディレクトリと差分を保持する。マージ後に未保存の変更がないことを確認して専用 worktree を片付ける。
 
 ## 新規起動
 
@@ -29,6 +43,6 @@ description: 対象プロジェクトの GitHub Issue を T3 Code の issue-rout
 
 ## チャットでの進捗
 
-- 起動・再実行後は、起動元のチャットで最初の状態を報告し、そのターンで監視を続ける。`t3 workflow show <RUN_ID> --json` を間隔を空けて確認する。
+- 起動・再開・実行中の run への合流後は、起動元のチャットで最初の状態を報告し、そのターンで監視を続ける。`t3 workflow show <RUN_ID> --json` を30 秒ごとに確認する。タイトルが変わらなくても run.status を確認し、エージェントの実行中は waiting でも監視を続ける。起動確認だけで最終回答を返さない。
 - タイトルに出る工程・モデルが変わったら、新しい工程と担当モデルをチャットに短く投稿する。タイトルが更新される前は steps で確認し、実行結果を推測しない。待機中はエージェント実行中か承認・入力待ちかを detail と steps で判定する。
 - 完了・停止・一時停止・ユーザー入力が必要になった時点で、状態、理由、PR URL が確認できた場合はその URL を報告する。状態が変わらない間は同じ内容を繰り返さない。チャットのターン終了後はこの監視による報告も終了する。
