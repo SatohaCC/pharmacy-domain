@@ -17,6 +17,8 @@ type DrugMatchCategoryLiteral = Literal[
     "note_concomitant_otc",
     "profile_concomitant",
 ]
+type MedicationUsageCategoryLiteral = Literal["dispensed", "concomitant", "otc"]
+type MedicationUsageSourceLiteral = Literal["dispensed", "profile_snapshot", "note"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +396,38 @@ class PrescriptionMatrixView:
 
 
 @dataclass(frozen=True, slots=True)
+class MedicationUsageHistoryItemView:
+    """使用薬剤履歴の1行（薬剤1項目または薬歴併用薬・OTC欄1欄）。"""
+
+    event_ref: str
+    recorded_date: date
+    occurred_at: datetime
+    store_id: str
+    store_name: str
+    event_type_name: str
+    category: MedicationUsageCategoryLiteral
+    source: MedicationUsageSourceLiteral
+    medication_name: str
+    note_field_name: str = ""
+    dosage: str = ""
+    dose_per_time: str = ""
+    frequency_per_day: str = ""
+    days: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class MedicationUsageHistoryView:
+    """使用薬剤履歴の集約応答（閲覧可能店舗横断・項目単位ページング）。"""
+
+    patient_ref: str
+    items: tuple[MedicationUsageHistoryItemView, ...]
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UpdatePatientProfileInput:
     """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
 
@@ -700,6 +734,15 @@ class MedicationHistoryPort(Protocol):
         store_id: str,
         patient_ref: str,
     ) -> PrescriptionMatrixView: ...
+    def get_patient_medication_usage_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> MedicationUsageHistoryView: ...
     def update_patient_profile(
         self,
         actor_id: str,

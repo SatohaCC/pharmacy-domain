@@ -45,6 +45,7 @@ from app.application.medication_history.contracts import (
     FooterItemView,
     LabItemView,
     MedicationEntryView,
+    MedicationUsageHistoryView,
     NewEventInput,
     NsipsChangeInput,
     NsipsCsvImportView,
@@ -2072,6 +2073,18 @@ class MedicationHistoryService:
             )
             uow.commit()
             return view
+
+    def get_patient_medication_usage_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> MedicationUsageHistoryView:
+        """使用薬剤履歴を集約取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("使用薬剤履歴は未実装です。")
 
     def update_patient_profile(
         self,

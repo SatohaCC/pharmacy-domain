@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -34,6 +34,7 @@ from app.application.medication_history.contracts import (
     LabItemView,
     MedicationEntryInput,
     MedicationHistoryPort,
+    MedicationUsageHistoryView,
     NewEventInput,
     NsipsChangeInput,
     NsipsCsvImportView,
@@ -593,6 +594,30 @@ def get_patient_prescription_matrix(
     """過去処方マトリクスの集約取得エンドポイント（閲覧専用）。"""
     response.headers["Cache-Control"] = "private, no-store"
     return service.get_patient_prescription_matrix(*_identity(actor), store_id, patient_ref)
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}/medication-usage-history")
+def get_patient_medication_usage_history(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+) -> MedicationUsageHistoryView:
+    """使用薬剤履歴の集約取得エンドポイント契約骨格（Green 工程で501変換を除去）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return service.get_patient_medication_usage_history(
+            *_identity(actor),
+            store_id,
+            patient_ref,
+            page=page,
+            page_size=page_size,
+        )
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from None
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)
