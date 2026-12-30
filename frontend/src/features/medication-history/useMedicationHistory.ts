@@ -13,6 +13,7 @@ import {
   fetchPatientDetail,
   fetchPatientHistory,
   fetchPatientList,
+  fetchPatientPrescriptionMatrix,
   fetchPersonalSettings,
   fetchRevisions,
   fetchStoreEventTypes,
@@ -104,6 +105,8 @@ const historyKeys = {
       receptionRef ?? "",
       page,
     ] as const,
+  prescriptionMatrix: (storeId: string, patientRef: string) =>
+    ["medication-history", "prescription-matrix", storeId, patientRef] as const,
   revisions: (storeId: string, eventId: string) =>
     ["medication-history", "revisions", storeId, eventId] as const,
   links: (storeId: string, eventId: string) =>
@@ -290,6 +293,22 @@ export function usePatientDetail(
     // 前データ保持は同一患者・同一受付の再取得時のちらつき防止用。対象が違う前データは呼び出し側で表示しない。
     retainPreviousData: true,
     retry: false,
+  });
+}
+
+/** 過去処方マトリクス（閲覧権限のある店舗の確定済み実績）を取得する。 */
+export function usePatientPrescriptionMatrix(
+  storeId: string,
+  patientRef: string,
+  enabled: boolean,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.prescriptionMatrix(storeId, patientRef),
+    queryFn: ({ signal }) => fetchPatientPrescriptionMatrix(storeId, patientRef, signal),
+    enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

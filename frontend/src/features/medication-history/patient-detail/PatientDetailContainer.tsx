@@ -28,6 +28,7 @@ import {
   type PatientDetailTab,
   PatientHistoryPanel,
 } from "./PatientHistoryPanel";
+import { PatientPrescriptionMatrixPanel } from "./PatientPrescriptionMatrixPanel";
 import { PatientProfilePanel } from "./PatientProfilePanel";
 import { PatientReceptionPanel } from "./PatientReceptionPanel";
 
@@ -35,6 +36,7 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "timeline", label: "タイムライン" },
   { value: "summary", label: "サマリー" },
   { value: "inquiry", label: "問診・薬歴入力" },
+  { value: "prescription_matrix", label: "過去処方マトリクス" },
 ];
 
 function canWriteStore(store: AccessibleStore): boolean {
@@ -319,35 +321,39 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 )}
               </section>
             )}
-            <PatientHistoryPanel
-              detail={patientDetail}
-              tab={effectiveTab}
-              canWrite={canWriteDraft}
-              draftEntries={draftEntries}
-              onDraftEntryChange={handleDraftEntryChange}
-              onSelectReception={selectReception}
-              onSaveDraft={() => {
-                if (!selectedEvent || !canWriteDraft) return;
-                recordDraft.mutate({
-                  storeId: selectedEvent.store_id,
-                  eventId: selectedEvent.id,
-                  input: {
-                    version: selectedEvent.version,
-                    entries: { ...savedEntries, ...draftEntries },
-                  },
-                });
-              }}
-              isSavingDraft={recordDraft.isPending}
-              draftError={recordDraft.errorMessage}
-            />
-            {patientDetail.has_next && (
+            {effectiveTab === "prescription_matrix" ? (
+              <PatientPrescriptionMatrixPanel storeId={store.id} patientRef={patientRef} enabled />
+            ) : (
+              <PatientHistoryPanel
+                detail={patientDetail}
+                tab={effectiveTab}
+                canWrite={canWriteDraft}
+                draftEntries={draftEntries}
+                onDraftEntryChange={handleDraftEntryChange}
+                onSelectReception={selectReception}
+                onSaveDraft={() => {
+                  if (!selectedEvent || !canWriteDraft) return;
+                  recordDraft.mutate({
+                    storeId: selectedEvent.store_id,
+                    eventId: selectedEvent.id,
+                    input: {
+                      version: selectedEvent.version,
+                      entries: { ...savedEntries, ...draftEntries },
+                    },
+                  });
+                }}
+                isSavingDraft={recordDraft.isPending}
+                draftError={recordDraft.errorMessage}
+              />
+            )}
+            {effectiveTab !== "prescription_matrix" && patientDetail.has_next && (
               <div {...stylex.props(styles.actions)}>
                 <Button variant="text" onClick={() => setPage((current) => current + 1)}>
                   次のページへ
                 </Button>
               </div>
             )}
-            {page > 1 && (
+            {effectiveTab !== "prescription_matrix" && page > 1 && (
               <div {...stylex.props(styles.actions)}>
                 <Button
                   variant="text"
