@@ -29,6 +29,20 @@
         "persistent"
       ]
     },
+    "muse-wonder-1.0": {
+      "provider": "muse",
+      "label": "Muse Wonder 1.0",
+      "family": "muse",
+      "effortOption": "reasoningEffort",
+      "allowedEfforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
     "muse-ember-1.1": {
       "provider": "muse",
       "label": "Muse Ember 1.1",
@@ -80,28 +94,32 @@
       "prePlan": false,
       "design": ["gemini-4-neon", "low"],
       "review": [
-        ["gpt-6.2-sol", "low"]
+        ["gpt-6.2-sol", "low"],
+        ["muse-wonder-1.0", "high"]
       ]
     },
     "complexity:low": {
       "prePlan": false,
       "design": ["gpt-6.3-astra", "low"],
       "review": [
-        ["gpt-6.2-sol", "low"]
+        ["gpt-6.2-sol", "low"],
+        ["muse-wonder-1.0", "high"]
       ]
     },
     "complexity:mid": {
       "prePlan": false,
       "design": ["gemini-4-neon", "medium"],
       "review": [
-        ["gpt-6.2-sol", "low"]
+        ["gpt-6.2-sol", "low"],
+        ["muse-wonder-1.0", "high"]
       ]
     },
     "complexity:high": {
       "prePlan": true,
       "design": ["gemini-4-neon", "high"],
       "review": [
-        ["gpt-6.2-sol", "medium"]
+        ["gpt-6.2-sol", "medium"],
+        ["muse-wonder-1.0", "high"]
       ]
     }
   }
