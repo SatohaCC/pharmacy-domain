@@ -19,11 +19,13 @@ from app.domain.medication_history.entities import (
     CareEventLink,
     CustomEventType,
     FollowUpHandover,
+    LabResult,
     MedicationRevision,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CarePatientId,
+    LabResultSeriesId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.value_objects import (
@@ -245,6 +247,44 @@ class MedicationHistoryRepository(Protocol):
     ) -> tuple[CareEventLink, ...]: ...
 
     def add_follow_up_handover(self, handover: FollowUpHandover) -> None: ...
+
+    def add_lab_result(self, lab_result: LabResult) -> None: ...
+
+    def list_effective_lab_results_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        max_measured_on: date,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[LabResult, ...], int]: ...
+
+    def get_latest_lab_result_by_series(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        series_id: LabResultSeriesId,
+    ) -> LabResult | None: ...
+
+    def has_active_lab_result_for_item_on_date(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        store_id: StoreId,
+        item_name_normalized: str,
+        measured_on: date,
+        *,
+        exclude_series_id: LabResultSeriesId | None = None,
+    ) -> bool: ...
+
+    def count_lab_results_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int: ...
 
 
 class MedicationHistoryStoreRecord(Protocol):

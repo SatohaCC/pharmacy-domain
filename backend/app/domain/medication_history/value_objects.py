@@ -176,6 +176,7 @@ FOOTER_KEYS: tuple[str, ...] = (
     "inquiry",
     "prescription_matrix",
     "medication_usage_history",
+    "lab_result",
 )
 
 
@@ -193,6 +194,32 @@ class LabItem:
             raise DomainValidationError("検査値項目名は1〜60文字で指定してください。")
         if any(len(value) > 30 for value in (self.unit, self.low, self.high)):
             raise DomainValidationError("検査値の単位・基準値は30文字以内で指定してください。")
+
+
+INITIAL_LAB_ITEMS: tuple[LabItem, ...] = (
+    LabItem(name="eGFR", unit="mL/min/1.73m2"),
+    LabItem(name="Cr", unit="mg/dL"),
+    LabItem(name="HbA1c", unit="%"),
+)
+
+
+def normalize_lab_item_name(name: str) -> str:
+    """検査項目名の同一性判定キーへ正規化する契約骨格（Green 工程で本実装）。"""
+    raise NotImplementedError("normalize_lab_item_name は未実装です。")
+
+
+@dataclass(frozen=True, slots=True)
+class LabMeasuredValue:
+    """検査値の測定数値（有限 Decimal・0以上1,000,000以下・小数4桁以内）。"""
+
+    value: Decimal
+
+    def __post_init__(self) -> None:
+        """契約骨格（Green 工程で不変条件検証を本実装）。"""
+
+    def format_canonical(self) -> str:
+        """表示・永続化用の固定小数文字列を返す契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("LabMeasuredValue.format_canonical は未実装です。")
 
 
 @dataclass(frozen=True, slots=True)

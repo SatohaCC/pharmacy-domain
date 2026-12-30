@@ -15,12 +15,14 @@ from app.domain.medication_history.entities import (
     CareEventLink,
     CustomEventType,
     FollowUpHandover,
+    LabResult,
     MedicationRevision,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CareEventLinkId,
     CarePatientId,
+    LabResultSeriesId,
     MedicationRevisionId,
 )
 from app.domain.medication_history.primitives import CheckItem, EventTypeName, RevisionReason
@@ -1344,3 +1346,51 @@ class SqlAlchemyMedicationHistoryRepository:
                 implemented_at=handover.implemented_at.value.isoformat(),
             )
         )
+
+    def add_lab_result(self, lab_result: LabResult) -> None:
+        """検査値の追記行を保存する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値リポジトリは未実装です。")
+
+    def list_effective_lab_results_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        max_measured_on: date,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[LabResult, ...], int]:
+        """閲覧可能店舗の有効な検査値（最新改訂）をページング取得する契約骨格（Green で実装）。"""
+        raise NotImplementedError("検査値リポジトリは未実装です。")
+
+    def get_latest_lab_result_by_series(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        series_id: LabResultSeriesId,
+    ) -> LabResult | None:
+        """シリーズ ID の最新改訂検査値を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値リポジトリは未実装です。")
+
+    def has_active_lab_result_for_item_on_date(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        store_id: StoreId,
+        item_name_normalized: str,
+        measured_on: date,
+        *,
+        exclude_series_id: LabResultSeriesId | None = None,
+    ) -> bool:
+        """同一店舗・患者・正規化項目名・検査日の有効記録有無を確認する契約骨格（Green で実装）。"""
+        raise NotImplementedError("検査値リポジトリは未実装です。")
+
+    def count_lab_results_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int:
+        """患者に紐づく検査値件数を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値リポジトリは未実装です。")

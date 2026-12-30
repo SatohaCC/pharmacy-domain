@@ -26,6 +26,7 @@ from app.application.medication_history.contracts import (
     CareStatusFilterItemView,
     CareStatusFilterResultView,
     ClinicalProfileSnapshotView,
+    CorrectLabResultInput,
     DailyCareEventItemView,
     DailyCareEventsView,
     DailyProgressFilter,
@@ -44,6 +45,8 @@ from app.application.medication_history.contracts import (
     FollowUpHandoverView,
     FooterItemView,
     LabItemView,
+    LabResultItemView,
+    LabResultListView,
     MedicationEntryView,
     MedicationUsageCategoryLiteral,
     MedicationUsageHistoryItemView,
@@ -73,6 +76,7 @@ from app.application.medication_history.contracts import (
     PrescriptionMatrixRowView,
     PrescriptionMatrixView,
     ReferenceTimeKind,
+    RegisterLabResultInput,
     RegisterPatientInput,
     ResolvedSettingsView,
     RevisionInput,
@@ -2254,6 +2258,41 @@ class MedicationHistoryService:
             )
             uow.commit()
             return view
+
+    def list_patient_lab_results(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> LabResultListView:
+        """検査値履歴を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値一覧は未実装です。")
+
+    def register_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterLabResultInput,
+    ) -> LabResultItemView:
+        """検査値を新規登録する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値登録は未実装です。")
+
+    def correct_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        series_id: str,
+        data: CorrectLabResultInput,
+    ) -> LabResultItemView:
+        """検査値を追記型で訂正する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("検査値訂正は未実装です。")
 
     def update_patient_profile(
         self,

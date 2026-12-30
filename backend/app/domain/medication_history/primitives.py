@@ -44,3 +44,27 @@ class NsipsReceiptVersion(IntPrimitive):
         super().validate()
         if self.value < 1:
             raise DomainValidationError("NSIPS 受信版は1以上で指定してください。")
+
+
+class LabItemName(NonEmptyString):
+    """検査値の項目名（1〜60文字の表示可能文字）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
+        super().validate()
+
+
+class LabResultUnit(NonEmptyString):
+    """検査値の単位（1〜30文字の表示可能文字）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
+        super().validate()
+
+
+class LabResultSource(NonEmptyString):
+    """検査値の出典・根拠（1〜120文字の表示可能文字）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
+        super().validate()

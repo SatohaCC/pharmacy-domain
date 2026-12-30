@@ -11,6 +11,7 @@ const footerItemSchema = z.object({
     "inquiry",
     "prescription_matrix",
     "medication_usage_history",
+    "lab_result",
   ]),
   visible: z.boolean(),
 });

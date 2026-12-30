@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 from types import MappingProxyType
 
 from app.domain.auth.identifiers import TenantId, UserId
@@ -17,13 +18,23 @@ from app.domain.medication_history.identifiers import (
     CareEventLinkId,
     CarePatientId,
     FollowUpRecordId,
+    LabResultId,
+    LabResultSeriesId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.primitives import CheckItem, EventTypeName, RevisionReason
+from app.domain.medication_history.primitives import (
+    CheckItem,
+    EventTypeName,
+    LabItemName,
+    LabResultSource,
+    LabResultUnit,
+    RevisionReason,
+)
 from app.domain.medication_history.value_objects import (
     CareEventRelationType,
     ClinicalProfileSnapshot,
     DailyProgressStatus,
+    LabMeasuredValue,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -446,3 +457,53 @@ class FollowUpHandover:
     def grants_source_revision_rights(self) -> bool:
         """引継ぎが元薬歴への追記・訂正権限を与えるかどうか（常に偽）。"""
         return False
+
+
+@dataclass(frozen=True, slots=True)
+class LabResult:
+    """患者の検査値1回分を表す追記専用エンティティ（物理上書き禁止）。"""
+
+    id: LabResultId
+    series_id: LabResultSeriesId
+    revision: int
+    supersedes_id: LabResultId | None
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    store_id: StoreId
+    item_name: LabItemName
+    lab_item_name: str | None
+    measured_value: LabMeasuredValue
+    unit: LabResultUnit
+    measured_on: date
+    source: LabResultSource
+    correction_reason: RevisionReason | None
+    origin_created_at: AwareDatetime
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        """契約骨格（Green 工程で改訂整合・不変条件検証を本実装）。"""
+
+    def validate_not_future(self, today_jst: date) -> None:
+        """検査日が JST 当日以前であることを検証する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("LabResult.validate_not_future は未実装です。")
+
+    def correct(
+        self,
+        *,
+        new_id: LabResultId,
+        actor_store_id: StoreId,
+        expected_revision: int,
+        item_name: LabItemName,
+        lab_item_name: str | None,
+        measured_value: LabMeasuredValue,
+        unit: LabResultUnit,
+        measured_on: date,
+        source: LabResultSource,
+        reason: RevisionReason,
+        recorded_by: UserId,
+        recorded_at: AwareDatetime,
+        today_jst: date,
+    ) -> LabResult:
+        """追記型の訂正レコードを生成する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("LabResult.correct は未実装です。")

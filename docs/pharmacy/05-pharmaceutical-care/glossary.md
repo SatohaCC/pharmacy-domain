@@ -53,6 +53,13 @@ sources:
 | イベント関連種別 | `CareEventRelationType` | VO | `medication_history/value_objects.py` | イベント間関連の種別（関連・フォローアップ元）。 | — |
 | イベント間関連 | `CareEventLink` | Entity | `medication_history/entities.py` | 同一テナント・同一患者の範囲で張るイベント間関連。 | 関連で権限は変わらない |
 | フォローアップ引継ぎ | `FollowUpHandover` | Entity | `medication_history/entities.py` | フォローアップの店舗間引継ぎ。引継ぎ先の実施記録は別イベントとして残す。 | 引継ぎで元薬歴への権限は付与しない |
+| 検査値ID | `LabResultId` | Identifier | `medication_history/identifiers.py` | 検査値の追記行 1 件を一意に識別する ID。 | — |
+| 検査値シリーズID | `LabResultSeriesId` | Identifier | `medication_history/identifiers.py` | 初回登録と後続訂正を束ねる検査値シリーズ ID。 | 初回行は `series_id == id` とする |
+| 検査値項目名 | `LabItemName` | Primitive | `medication_history/primitives.py` | 検査値の項目名（1〜60文字の表示可能文字）。 | 初期項目 eGFR・Cr・HbA1c および汎用名称の自由入力に用いる |
+| 検査値単位 | `LabResultUnit` | Primitive | `medication_history/primitives.py` | 検査値の単位（1〜30文字の表示可能文字）。 | — |
+| 検査値出典 | `LabResultSource` | Primitive | `medication_history/primitives.py` | 検査値の出典・根拠（1〜120文字の表示可能文字。検査結果用紙・お薬手帳・医療機関連携等）。 | evidence として必須で永続化する |
+| 検査値測定値 | `LabMeasuredValue` | VO | `medication_history/value_objects.py` | 検査値の測定数値（有限 Decimal・0以上1,000,000以下・小数4桁以内）。 | 不正値・負値・NaN・無限大を拒否する |
+| 検査値 | `LabResult` | Entity | `medication_history/entities.py` | 患者の検査値1回分を表す追記専用エンティティ。未来検査日は登録・訂正を拒否し、訂正は追記型で行い物理上書きを禁止する。 | 店舗マスタ `LabItem` への紐付けは任意。一覧ではシリーズ最新改訂の有効値のみを表示する |
 
 ## 薬歴・服薬ケア（未実装）
 

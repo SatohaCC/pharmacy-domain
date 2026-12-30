@@ -42,7 +42,12 @@ class MedicationEntryView:
 
 
 type FooterKey = Literal[
-    "timeline", "summary", "inquiry", "prescription_matrix", "medication_usage_history"
+    "timeline",
+    "summary",
+    "inquiry",
+    "prescription_matrix",
+    "medication_usage_history",
+    "lab_result",
 ]
 
 
@@ -430,6 +435,64 @@ class MedicationUsageHistoryView:
 
 
 @dataclass(frozen=True, slots=True)
+class RegisterLabResultInput:
+    """検査値の新規登録入力。"""
+
+    item_name: str
+    measured_value: Decimal = field(repr=False)
+    unit: str
+    measured_on: date
+    source: str
+    lab_item_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CorrectLabResultInput:
+    """検査値の追記型訂正入力（物理上書き禁止）。"""
+
+    expected_revision: int
+    item_name: str
+    measured_value: Decimal = field(repr=False)
+    unit: str
+    measured_on: date
+    source: str
+    reason: str = field(repr=False)
+    lab_item_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LabResultItemView:
+    """検査値履歴の1行（有効な最新改訂のみ。禁止識別子は含まない）。"""
+
+    id: str
+    series_id: str
+    revision: int
+    store_id: str
+    store_name: str
+    item_name: str
+    lab_item_name: str | None
+    measured_value: str
+    unit: str
+    measured_on: date
+    source: str
+    correction_reason: str | None
+    created_at: datetime
+    recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LabResultListView:
+    """検査値履歴のページング応答（閲覧可能店舗横断・有効値のみ）。"""
+
+    patient_ref: str
+    items: tuple[LabResultItemView, ...]
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UpdatePatientProfileInput:
     """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
 
@@ -745,6 +808,32 @@ class MedicationHistoryPort(Protocol):
         page: int = 1,
         page_size: int = 50,
     ) -> MedicationUsageHistoryView: ...
+    def list_patient_lab_results(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> LabResultListView: ...
+    def register_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterLabResultInput,
+    ) -> LabResultItemView: ...
+    def correct_patient_lab_result(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        series_id: str,
+        data: CorrectLabResultInput,
+    ) -> LabResultItemView: ...
     def update_patient_profile(
         self,
         actor_id: str,

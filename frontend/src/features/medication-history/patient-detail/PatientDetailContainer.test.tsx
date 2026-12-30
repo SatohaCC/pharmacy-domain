@@ -284,13 +284,20 @@ describe("患者詳細（PatientDetailContainer）", () => {
       expect(screen.queryByText(forbiddenLabel)).toBeNull();
     }
 
-    // AC-06: フッターには既存4機能＋使用薬剤履歴を表示し、残る後続切り出し3機能は表示しない。
+    // AC-06: フッターには既存5機能＋検査値を表示し、残る後続切り出し2機能は表示しない。
     expect(
       within(footerBar)
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力", "過去処方マトリクス", "使用薬剤履歴"]);
-    for (const excludedFeature of ["検査値", "処方監査", "残薬確認"]) {
+    ).toEqual([
+      "タイムライン",
+      "サマリー",
+      "問診・薬歴入力",
+      "過去処方マトリクス",
+      "使用薬剤履歴",
+      "検査値",
+    ]);
+    for (const excludedFeature of ["処方監査", "残薬確認"]) {
       expect(screen.queryByRole("tab", { name: excludedFeature })).toBeNull();
       expect(screen.queryByText(excludedFeature)).toBeNull();
     }

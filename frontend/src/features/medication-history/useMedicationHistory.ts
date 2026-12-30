@@ -6,12 +6,14 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import {
   confirmCareEvent,
   confirmRevision,
+  correctPatientLabResult,
   createPatientEvent,
   createRevision,
   fetchDailyCareEvents,
   fetchEventLinks,
   fetchPatientDetail,
   fetchPatientHistory,
+  fetchPatientLabResults,
   fetchPatientList,
   fetchPatientMedicationUsageHistory,
   fetchPatientPrescriptionMatrix,
@@ -26,6 +28,7 @@ import {
   recordNsipsChange,
   registerEventLink,
   registerPatient,
+  registerPatientLabResult,
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
@@ -34,10 +37,12 @@ import {
 } from "./api";
 import type {
   CareStatusFilterCriteria,
+  CorrectLabResultInput,
   CreatePatientEventInput,
   DailyProgressFilter,
   PatientListInput,
   PatientSearchSexFilter,
+  RegisterLabResultInput,
   RegisterPatientInput,
   TextSearchCriteria,
   UpdatePatientProfileInput,
@@ -139,6 +144,22 @@ const historyKeys = {
     [
       "medication-history",
       "medication-usage-history",
+      userId,
+      sessionRevision,
+      storeId,
+      patientRef,
+      page,
+    ] as const,
+  labResults: (
+    storeId: string,
+    patientRef: string,
+    page: number,
+    userId: string,
+    sessionRevision: string,
+  ) =>
+    [
+      "medication-history",
+      "lab-results",
       userId,
       sessionRevision,
       storeId,
@@ -391,6 +412,61 @@ export function usePatientMedicationUsageHistory(
     ...query,
     data: query.data,
   };
+}
+
+/** 検査値履歴（閲覧権限のある店舗横断・有効値のみ）を取得する。 */
+export function usePatientLabResults(
+  storeId: string,
+  patientRef: string,
+  page: number,
+  enabled: boolean,
+  userId: string,
+  sessionRevision: string,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.labResults(storeId, patientRef, page, userId, sessionRevision),
+    queryFn: ({ signal }) =>
+      fetchPatientLabResults(storeId, patientRef, { page, page_size: 50 }, signal),
+    enabled:
+      enabled && userId.length > 0 && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** 検査値を新規登録する。 */
+export function useRegisterPatientLabResult() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      input: RegisterLabResultInput;
+    }) => registerPatientLabResult(storeId, patientRef, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 検査値を追記型で訂正する。 */
+export function useCorrectPatientLabResult() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      seriesId,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      seriesId: string;
+      input: CorrectLabResultInput;
+    }) => correctPatientLabResult(storeId, patientRef, seriesId, input),
+    invalidateKeys: [historyKeys.all],
+  });
 }
 
 /** 患者詳細の頭書きを更新する。 */

@@ -5,6 +5,7 @@ import {
   type CareEvent,
   type CareEventLink,
   type CareStatusFilterResult,
+  type CorrectLabResultInput,
   type CreatePatientEventInput,
   careEventSchema,
   careStatusFilterResultSchema,
@@ -21,6 +22,10 @@ import {
   type FollowUpHandover,
   type HistoryOrder,
   handoverSchema,
+  type LabResultItem,
+  type LabResultList,
+  labResultItemSchema,
+  labResultListSchema,
   type MedicationRevision,
   type MedicationUsageHistory,
   medicationUsageHistorySchema,
@@ -41,6 +46,7 @@ import {
   patientSearchResultSchema,
   personalSettingsSchema,
   prescriptionMatrixSchema,
+  type RegisterLabResultInput,
   type RegisterPatientInput,
   revisionSchema,
   type TextSearchResult,
@@ -395,6 +401,54 @@ export function fetchPatientMedicationUsageHistory(
       query: params,
       signal,
       parse: (data: unknown) => parseZodResponse(medicationUsageHistorySchema, data),
+    },
+  );
+}
+
+/** 検査値履歴（閲覧権限のある店舗横断・有効値のみ・ページング）を取得する。 */
+export function fetchPatientLabResults(
+  storeId: string,
+  patientRef: string,
+  params: { page?: number; page_size?: number },
+  signal?: AbortSignal,
+): Promise<LabResultList> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/lab-results`, {
+    method: "get",
+    params: { store_id: storeId, patient_ref: patientRef },
+    query: params,
+    signal,
+    parse: (data: unknown) => parseZodResponse(labResultListSchema, data),
+  });
+}
+
+/** 検査値を新規登録する（記載権限必須・未来検査日422・重複409）。 */
+export function registerPatientLabResult(
+  storeId: string,
+  patientRef: string,
+  input: RegisterLabResultInput,
+): Promise<LabResultItem> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/lab-results`, {
+    method: "post",
+    params: { store_id: storeId, patient_ref: patientRef },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(labResultItemSchema, data),
+  });
+}
+
+/** 検査値を追記型で訂正する（物理上書き禁止・記録元店舗のみ）。 */
+export function correctPatientLabResult(
+  storeId: string,
+  patientRef: string,
+  seriesId: string,
+  input: CorrectLabResultInput,
+): Promise<LabResultItem> {
+  return authApiRequest(
+    `${BASE}/stores/{store_id}/patients/{patient_ref}/lab-results/{series_id}/corrections`,
+    {
+      method: "post",
+      params: { store_id: storeId, patient_ref: patientRef, series_id: seriesId },
+      body: input,
+      parse: (data: unknown) => parseZodResponse(labResultItemSchema, data),
     },
   );
 }
