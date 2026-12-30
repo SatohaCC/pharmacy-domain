@@ -1370,7 +1370,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     );
     assert.match(
       symlinkBlocked.output,
-      /OKF 設定(?:ファイルが(?:見つかりません|通常ファイルではありません)| JSON の解析に失敗しました)/,
+      /(?:シンボリックリンクは許可されていません|OKF 設定(?:ファイルが(?:見つかりません|通常ファイルではありません)| JSON の解析に失敗しました))(?:: | \()/,
       `型変更の診断が出力されない: ${symlinkBlocked.output}`,
     );
     assert.match(symlinkBlocked.output, /\.agents\/config\/okf\.config\.json/);
