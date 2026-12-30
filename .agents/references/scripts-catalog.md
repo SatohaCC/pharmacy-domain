@@ -15,6 +15,7 @@
 | [check-glossary-sync.py](../../scripts/backend/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
 | [check-layers.mts](../../scripts/shared/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
 | [check-local-paths.mts](../../scripts/shared/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
+| [check-skills.mts](../../scripts/shared/check-skills.mts) | `pnpm check:skills` | CI（`pnpm check` 経由）、手動 | [参照](../verification.md) |
 | [check-source-boundaries.mts](../../scripts/frontend/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/config/boundaries.config.json`） | [参照](../verification.md) |
 | [check-store-domain-layout.mts](../../scripts/backend/check-store-domain-layout.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
 | [check-test-assertions.py](../../scripts/backend/check-test-assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック（設定: `.agents/config/assertions.config.json`） | [参照](../verification.md) |
