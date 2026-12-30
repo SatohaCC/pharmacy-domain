@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -71,11 +72,17 @@ function isBackendTestPython(relPath: string): boolean {
   return relPath.startsWith("backend/tests/") && relPath.endsWith(".py");
 }
 
-const formatStep = (): LayerStep => ({
-  id: "format",
-  label: "整形と安全なlint修正",
-  kind: "pnpm-script",
-  script: "format",
+/** 変更ファイルへの読み取り専用の Biome 検査（整形・lint を自動修正せず違反だけを報告する）。 */
+const biomeCheckStep = (): LayerStep => ({
+  id: "biome-check",
+  label: "Biome検査",
+  kind: "tool",
+});
+/** 変更ファイルへの読み取り専用の Ruff 検査（lint と整形を自動修正せず違反だけを報告する）。 */
+const ruffCheckStep = (): LayerStep => ({
+  id: "ruff-check",
+  label: "Ruff検査",
+  kind: "tool",
 });
 const typecheckStep = (): LayerStep => ({
   id: "typecheck",
@@ -156,14 +163,46 @@ function relatedTestSteps(changedFiles: readonly string[] | null): LayerStep[] {
   return steps;
 }
 
-/** 変更一式コマンドのステップ選択。changedFiles が null の場合は全テストを対象にする。 */
+/**
+ * 変更一式コマンドのステップ選択。changedFiles が null の場合は全テストを対象にする。
+ * 自動整形は含めず、変更ファイルの読み取り専用検査で整形・lint 違反を報告する。
+ */
 export function selectChangedSteps(changedFiles: readonly string[] | null): LayerStep[] {
-  return [formatStep(), typecheckStep(), ...relatedTestSteps(changedFiles), docsStep()];
+  const steps: LayerStep[] = [];
+  if (changedFiles === null || changedFiles.some(isBiomeFile)) {
+    steps.push(biomeCheckStep());
+  }
+  if (changedFiles === null || changedFiles.some(isRuffPythonFile)) {
+    steps.push(ruffCheckStep());
+  }
+  steps.push(typecheckStep(), ...relatedTestSteps(changedFiles), docsStep());
+  return steps;
 }
 
 /** pre-push のステップ選択。changedFiles が null の場合は全テストを対象にする。 */
 export function selectPrePushSteps(changedFiles: readonly string[] | null): LayerStep[] {
   return [typecheckStep(), ...relatedTestSteps(changedFiles)];
+}
+
+/** git status --porcelain -z の出力から変更パス一覧を取り出す（引用・改行区切りに依存しない）。 */
+export function parseGitStatusPathsZ(output: string): string[] {
+  const paths: string[] = [];
+  const entries = output.split("\0");
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i] ?? "";
+    if (entry.length < 4) {
+      continue;
+    }
+    const filePath = entry.slice(3);
+    if (filePath) {
+      paths.push(normalizeRelPath(filePath));
+    }
+    // リネーム/コピーは次エントリが元のパスになるため読み飛ばす。
+    if (entry[0] === "R" || entry[0] === "C" || entry[1] === "R" || entry[1] === "C") {
+      i += 1;
+    }
+  }
+  return paths;
 }
 
 /** git status --porcelain の出力から変更パス一覧を取り出す。 */
@@ -282,6 +321,8 @@ export function extractDiagnosticSnippet(output: string, root: string): string |
       /^[^\s:]+:\d+:\d+:\s+[A-Z]{1,4}\d{3,4}\b/.test(line) ||
       RUFF_HEADER_RE.test(line) ||
       /^Would reformat:\s+\S/.test(line) ||
+      /\bFile would be reformatted\b/.test(line) ||
+      /^\s*-->\s+\S+:\d+:\d+/.test(line) ||
       /^[^\s:]+:\d+(?::\d+)?:\s+error:\s+/.test(line) ||
       /\bBROKEN\b/.test(line) ||
       /^Contracts:\s+\d+\s+kept,\s+[1-9]\d*\s+broken\b/.test(line) ||
@@ -375,30 +416,118 @@ export function runPnpmScript(root: string, script: string): CommandResult {
   return { status: result.status, output };
 }
 
-/** HEAD に対する変更ファイル一覧を返す。取得できない場合は null（全対象）を表す。 */
+/**
+ * HEAD に対する変更ファイル一覧を返す。取得できない場合は null（全対象）を表す。
+ * index を書き戻さないよう optional locks を無効化し、未追跡ファイルも個別に列挙する。
+ * `git diff HEAD` は optional locks 無効時も index を更新するため収集には使わない。
+ */
 export function collectChangedFiles(root: string): string[] | null {
-  const diff = spawnSync("git", ["-C", root, "diff", "HEAD", "--name-only", "-z"], {
-    encoding: "utf8",
-  });
-  const status = spawnSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" });
-  if (diff.status !== 0 && status.status !== 0) {
+  const status = spawnSync(
+    "git",
+    ["--no-optional-locks", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all"],
+    { encoding: "utf8" },
+  );
+  if (status.status !== 0) {
     return null;
   }
-  const files = new Set<string>();
-  if (diff.status === 0) {
-    for (const line of diff.stdout.split("\0")) {
-      const trimmed = line.trim();
-      if (trimmed) {
-        files.add(normalizeRelPath(trimmed));
+  return [...new Set(parseGitStatusPathsZ(status.stdout))];
+}
+
+/** Biome の位置引数として確実に渡すため、ハイフン始まりの相対パスに `./` を付ける。 */
+function biomePositionalPath(relPath: string): string {
+  return relPath.startsWith("-") ? `./${relPath}` : relPath;
+}
+
+/**
+ * 変更一式コマンドの読み取り専用ツール検査を実行する。
+ * 作業ツリーの変更ファイルだけを対象にし、ソースと Git index を変更しない。
+ * changedFiles が null（判定不能）の場合は対象ディレクトリ全体を検査する。
+ */
+function runChangedToolStep(
+  root: string,
+  stepId: string,
+  changedFiles: readonly string[] | null,
+): CommandResult {
+  if (stepId === "biome-check") {
+    const targets: Array<{ args: string[]; cwd: string }> = [];
+    if (changedFiles === null) {
+      targets.push(
+        { args: ["check", "."], cwd: path.join(root, "frontend") },
+        {
+          args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
+          cwd: path.join(root, "scripts"),
+        },
+      );
+    } else {
+      const existing = changedFiles.filter((file) => existsSync(path.join(root, file)));
+      const frontendFiles = existing
+        .filter(isFrontendBiomeFile)
+        .map((file) =>
+          biomePositionalPath(path.posix.relative("frontend", normalizeRelPath(file))),
+        );
+      const scriptsFiles = existing
+        .filter(isScriptsBiomeFile)
+        .map((file) => biomePositionalPath(path.posix.relative("scripts", normalizeRelPath(file))));
+      if (frontendFiles.length > 0) {
+        targets.push({
+          args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
+          cwd: path.join(root, "frontend"),
+        });
+      }
+      if (scriptsFiles.length > 0) {
+        targets.push({
+          args: [
+            "check",
+            "--no-errors-on-unmatched",
+            "--config-path",
+            path.join(root, "scripts", "biome.json"),
+            ...scriptsFiles,
+          ],
+          cwd: path.join(root, "scripts"),
+        });
       }
     }
-  }
-  if (status.status === 0) {
-    for (const file of parseGitStatusPaths(status.stdout)) {
-      files.add(file);
+    const outputs: string[] = [];
+    let failed = false;
+    for (const target of targets) {
+      const result = runBiome(root, target.args, target.cwd);
+      if (!result) {
+        return { status: 1, output: "Biomeが見つかりません（依存をインストールしてください）" };
+      }
+      if (result.status !== 0) {
+        failed = true;
+      }
+      outputs.push(result.output);
     }
+    return { status: failed ? 1 : 0, output: outputs.join("\n") };
   }
-  return [...files];
+
+  if (stepId === "ruff-check") {
+    const ruff = resolveRuffExe(root);
+    if (!ruff) {
+      return { status: 1, output: "Ruffが見つかりません（依存をインストールしてください）" };
+    }
+    const targets =
+      changedFiles === null
+        ? [".", "../scripts"]
+        : changedFiles
+            .filter(isRuffPythonFile)
+            .filter((file) => existsSync(path.join(root, file)))
+            .map((file) => path.posix.relative("backend", normalizeRelPath(file)));
+    if (targets.length === 0) {
+      return { status: 0, output: "" };
+    }
+    const backendDir = path.join(root, "backend");
+    const lint = runCaptured(ruff, ["check", ...targets], backendDir);
+    const formatting = runCaptured(ruff, ["format", "--check", ...targets], backendDir);
+    const failed = lint.status !== 0 || formatting.status !== 0;
+    return {
+      status: failed ? 1 : 0,
+      output: [lint.output, formatting.output].filter(Boolean).join("\n"),
+    };
+  }
+
+  return { status: 1, output: `未対応の検査ステップです: ${stepId}` };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -408,19 +537,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   const root = scriptRepoRoot();
-  const steps = selectChangedSteps(collectChangedFiles(root));
+  const changedFiles = collectChangedFiles(root);
+  const steps = selectChangedSteps(changedFiles);
   let failed = false;
   for (const step of steps) {
-    const script = step.script ?? step.id;
-    const result = runPnpmScript(root, script);
-    if (script === "format") {
-      const fixes = result.output.matchAll(
-        /\b(?:Fixed [1-9]\d* files?|[1-9]\d* files? reformatted|Found \d+ errors? \([1-9]\d* fixed, \d+ remaining\))/gi,
-      );
-      for (const match of fixes) {
-        console.log(`[check:changed] ${step.label}: ${match[0]}`);
-      }
-    }
+    const result =
+      step.kind === "tool"
+        ? runChangedToolStep(root, step.id, changedFiles)
+        : runPnpmScript(root, step.script ?? step.id);
     if (result.status !== 0) {
       const summary = summarizeStepOutput(result.output, root);
       console.error(`[check:changed] ${step.label}: 失敗${summary ? `（${summary}）` : ""}`);

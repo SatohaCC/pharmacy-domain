@@ -50,12 +50,14 @@ Skill の選択、停止や委譲の判断を確認するときは、[固定8題
 
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |
-| check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向。出力されたファイルと依存先を確認する。 |
+| check-layers（変更一式） | `pnpm check:changed` | 変更ファイルに対する読み取り専用の検査（型検査・変更領域に応じたテスト・docs整合・変更ファイルへの整形/lint検査）。自動修正はせず、ソース内容とGit indexを変更しない。整形違反があれば対象ファイルと原因を示して非ゼロで失敗するので、直すときは `pnpm format` を明示的に実行する。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
 | check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |
 | check-backend-dead-code | `pnpm lint:backend` | バックエンドの未使用コード。出力された定義と参照元を確認する。 |
 | check-test-assertions | `pnpm check:test-assertions` | バックエンドテストのアサーション。出力されたテストを開き、期待する動作を検証している箇所を確認する。 |
 | check-source-boundaries | `pnpm check:frontend-boundaries` | フロントエンドのソース境界。出力された import 元と参照先を確認する。 |
+
+依存方向の検査は `pnpm check:changed` ではなく `pnpm check` が入口である。Backend は `pnpm lint:backend`（import-linterを含む）、Frontend は `pnpm check:frontend-boundaries` で検査する。
 
 API 契約を変更したら `pnpm gen:api-types` で型を再生成する。生成済みの型の鮮度だけを確認するときは `pnpm check:api-types` を実行する。差分が報告されたら生成コマンドを実行し、変更した API と型の差分を照合する。
