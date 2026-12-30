@@ -172,8 +172,13 @@ function extractLinkDestinations(text: string): string[] {
 
   // 参照形式リンク（[ガイド][guide] / [guide][]）の定義を集め、実際に参照されているものだけを加える。
   const definitions = new Map<string, string>();
+  const definitionRanges: Array<{ start: number; end: number }> = [];
   const definitionPattern = /^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)/gm;
   for (const match of text.matchAll(definitionPattern)) {
+    definitionRanges.push({
+      start: match.index ?? 0,
+      end: (match.index ?? 0) + match[0].length,
+    });
     const label = match[1] ?? "";
     if (label.startsWith("^")) continue;
     let destination = match[2] ?? "";
@@ -190,11 +195,15 @@ function extractLinkDestinations(text: string): string[] {
     if (destination !== undefined) destinations.push(destination);
   }
   // 短縮参照リンク（[guide]）も、定義があれば宛先として解決する。
-  // 直後に `(` / `[` / `:` が続く場合はインラインリンク・完全参照・定義そのものなので対象外とする。
+  // 直後に `(` / `[` が続く場合はインラインリンク・完全参照なので対象外とする。
+  // 定義自体（`[guide]: ...` のラベル部分）は、コロン直後の一律除外ではなく実際の定義位置だけで除外する。
+  // 本文中の「[guide]: 詳細」のような有効な短縮参照まで除外すると、欠落の見逃しになるため。
   const shortcutPattern = /!?\[([^\]\n]+)\]/g;
   for (const match of text.matchAll(shortcutPattern)) {
-    const following = text[(match.index ?? 0) + match[0].length];
-    if (following === "(" || following === "[" || following === ":") continue;
+    const index = match.index ?? 0;
+    const following = text[index + match[0].length];
+    if (following === "(" || following === "[") continue;
+    if (definitionRanges.some((range) => index >= range.start && index < range.end)) continue;
     const label = match[1] ?? "";
     if (label.trim().startsWith("^")) continue;
     const destination = definitions.get(normalizeLinkLabel(label));
@@ -408,10 +417,33 @@ function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] 
 }
 
 // 外部 URL（scheme://...）の範囲を空白に置き換える。URL 内の scripts/ をローカル参照と誤認しないため。
+// 有効な外部リンクの宛先はリンク宛先の文法で全体をマスクする（裸の宛先に使える `'` を含む場合も途切れない）。
 // 角括弧の宛先（<https://...v(1)>）は閉じ括弧まで、裸の URL は丸括弧を含めて全範囲を対象とする。
 function maskExternalUrls(text: string): string {
   const mask = (matched: string): string => matched.replace(/[^\n]/g, " ");
+  // 定義側の正規表現は捕獲が2つのため、第4引数が文字列のときだけ接尾辞として復元する（数値の場合はオフセット）。
+  const maskDestination = (
+    _matched: string,
+    prefix: string,
+    destination: string,
+    suffixOrOffset: string | number,
+  ): string =>
+    `${prefix}${mask(destination)}${typeof suffixOrOffset === "string" ? suffixOrOffset : ""}`;
+  // 裸の宛先は一段の均衡丸括弧まで含める。`(...)` の途中の `)` をリンク終端と誤認して
+  // 部分マスクすると、残りの `?p=scripts/...` が露出して誤検出になるため。
+  const bareExternalDestination = String.raw`[a-z][a-z0-9+.-]*:\/\/(?:\([^)\s]*\)|[^\s()])+`;
   return text
+    .replace(
+      new RegExp(
+        String.raw`(!?\[[^\]]*\]\(\s*)(<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>|${bareExternalDestination})((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*\))`,
+        "gi",
+      ),
+      maskDestination,
+    )
+    .replace(
+      /(^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?)(<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>|[a-z][a-z0-9+.-]*:\/\/\S+)/gim,
+      maskDestination,
+    )
     .replace(/<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>/gi, mask)
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s`'"[\]<>|]+/gi, mask);
 }

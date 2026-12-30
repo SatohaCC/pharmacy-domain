@@ -200,6 +200,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       "- インラインコードを含む見出し参照: [実行手順](references/guide.md#run-checkskills)",
       "- 参照形式の正常なリンク: [ガイド][guide]",
       "- 短縮参照の正常なリンク: [guide]",
+      "- コロン付き本文の短縮参照: [guide]: 詳細",
       "",
       "[guide]: references/guide.md#検証手順確認",
       "- 外部 URL: [外部仕様](https://example.invalid/not-found#missing)",
@@ -219,9 +220,11 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
         "- 見出し切れ: [アンカー切れ](references/guide.md#存在しない見出し)",
         "- 参照形式の欠落: [欠落ガイド][missing-ref]",
         "- 短縮参照の欠落: [missing-shortcut]",
+        "- 短縮参照（コロン付き本文）の欠落: [colon-missing]: 詳細",
         "",
         "[missing-ref]: references/missing-ref.md",
         "[missing-shortcut]: references/missing-shortcut.md",
+        "[colon-missing]: references/colon-missing.md",
         "",
       ].join("\n"),
     );
@@ -233,6 +236,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
     assert.match(broken.stderr, /references\/missing\.md/);
     assert.match(broken.stderr, /references\/missing-ref\.md/);
     assert.match(broken.stderr, /references\/missing-shortcut\.md/);
+    assert.match(broken.stderr, /references\/colon-missing\.md/);
     assert.match(broken.stderr, /存在しない見出し/);
     assert.doesNotMatch(broken.stderr, /run-checkskills/);
     assert.doesNotMatch(broken.stderr, /example\.invalid/);
@@ -269,6 +273,10 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       "- 外部 URL のクエリ内の scripts/: [仕様2](https://example.invalid/guide?p=scripts/guide.mts)",
       "- 外部 URL（角括弧の宛先）のクエリ内 scripts/: [仕様3](<https://example.invalid/v(1)?p=scripts/guide.mts>)",
       "- 外部 URL（丸括弧を含む宛先）のクエリ内 scripts/: [仕様4](https://example.invalid/v(1)?p=scripts/guide.mts)",
+      "- 外部 URL（アポストロフィを含む宛先）のクエリ内 scripts/: [仕様5](https://example.invalid/it's?p=scripts/guide.mts)",
+      "- 外部 URL（参照定義のアポストロフィ宛先）のクエリ内 scripts/: [仕様6][ext-apos]",
+      "",
+      "[ext-apos]: https://example.invalid/it's?p=scripts/guide.mts",
       "- 定義済み pnpm スクリプト: `pnpm check` と `pnpm test:scripts`",
       "- 組み込みコマンド: `pnpm install --frozen-lockfile`, `pnpm exec vitest`, `pnpm run check`, `pnpm dlx biome`, `pnpm test`, `pnpm -C backend exec pytest`",
       "- 説明用のプレースホルダ: `pnpm <command>`, `pnpm test:*`, `scripts/<layer>/<name>.mts`",
@@ -327,9 +335,11 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
         "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
         "- [ref-reached][ref-link]",
         "- [shortcut-reached]",
+        "- [colon-reached]: 詳細",
         "",
         "[ref-link]: .agents/skills/ref-reached/SKILL.md",
         "[shortcut-reached]: .agents/skills/shortcut-reached/SKILL.md",
+        "[colon-reached]: .agents/skills/colon-reached/SKILL.md",
         "",
       ].join("\n"),
     );
@@ -356,6 +366,19 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
         "---",
         "",
         "# shortcut-reached",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/colon-reached/SKILL.md",
+      [
+        "---",
+        "name: colon-reached",
+        "description: コロン付き本文の短縮参照から到達可能な Skill",
+        "---",
+        "",
+        "# colon-reached",
         "",
       ].join("\n"),
     );
@@ -428,6 +451,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/dev-workflow\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/ref-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/shortcut-reached\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/colon-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/child\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/standalone-tool\/SKILL\.md/);
 
