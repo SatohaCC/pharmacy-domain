@@ -568,20 +568,27 @@ test("TC-07 (AC-04): package.json に check:skills が定義され、CI の常�
 
   const checkJob = ci.jobs?.check;
   assert.ok(checkJob, ".github/workflows/ci.yml に check ジョブが必要です");
+  // AC-01 の選別では needs: changes と if: always() の組み合わせで常時実行を保証する。
+  // if なしの旧契約は廃止。Skill 本文だけの変更は light 経路で skills 検査が実行される。
   assert.equal(
     checkJob.if,
-    undefined,
-    "check ジョブは Skill 本文だけの変更でも常時実行される必要があります",
+    "always()",
+    "check ジョブは changes の成否にかかわらず常時実行される必要があります",
   );
 
   const checkSteps = (checkJob.steps ?? []).map((step) => step.run ?? "");
   const runsCheckSkillsDirectly = checkSteps.some((run) => /\bpnpm\s+check:skills\b/.test(run));
-  const runsPnpmCheck = checkSteps.some((run) => /\bpnpm\s+check\b/.test(run));
+  const runsPnpmCheck = checkSteps.some((run) => /^\s*pnpm\s+check\s*$/.test(run));
   const pnpmCheckIncludesSkills = /\bpnpm\s+check:skills\b/.test(scripts.check ?? "");
+  const runsCheckLight = checkSteps.some((run) => /\bpnpm\s+check:light\b/.test(run));
+  const pnpmCheckLightIncludesSkills = /\bpnpm\s+check:skills\b/.test(scripts["check:light"] ?? "");
 
+  // full 経路の必須性（full/light 両分岐の存在）は TC-12（select-ci-jobs.test.mts）が担保する。
   assert.ok(
-    runsCheckSkillsDirectly || (runsPnpmCheck && pnpmCheckIncludesSkills),
-    "CI の check ジョブが pnpm check:skills（直接または pnpm check 経由）を実行する必要があります",
+    runsCheckSkillsDirectly ||
+      (runsPnpmCheck && pnpmCheckIncludesSkills) ||
+      (runsCheckLight && pnpmCheckLightIncludesSkills),
+    "CI の check ジョブが pnpm check:skills（直接・pnpm check 経由・pnpm check:light 経由のいずれか）を実行する必要があります",
   );
 });
 

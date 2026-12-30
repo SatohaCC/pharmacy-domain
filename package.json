@@ -30,6 +30,7 @@
     "format:file:backend": "node scripts/shared/format-file.mts backend",
     "check": "pnpm check:deps && pnpm check:paths && pnpm check:skills && concurrently --group -n fe-lint,fe-type,scripts,be-lint,be-type,api-types,docs \"pnpm lint:frontend && pnpm check:frontend-boundaries\" \"pnpm --filter frontend typecheck\" \"pnpm typecheck:scripts && pnpm lint:scripts\" \"pnpm lint:backend && pnpm -C backend exec ruff format --check . ../scripts\" \"pnpm -C backend exec mypy .\" \"pnpm check:api-types\" \"pnpm check:docs\"",
     "check:changed": "node scripts/shared/check-layers.mts changed",
+    "check:light": "pnpm check:deps && pnpm check:paths && pnpm check:skills && pnpm check:docs",
     "check:deps": "node scripts/shared/check-dependencies.mts --config scripts/config/dependencies.config.json",
     "check:frontend-boundaries": "node .agents/skills/frontend-development/scripts/check-source-boundaries.mts --config .agents/project/config/boundaries.config.json",
     "check:paths": "node scripts/shared/check-local-paths.mts",
