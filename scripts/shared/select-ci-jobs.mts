@@ -244,16 +244,12 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
     return AGENT_CONFIG_IMPACT;
   }
-  const bundleImpact = SCRIPT_CI_IMPACT_TABLE[normalized];
-  if (bundleImpact) {
-    return bundleImpact;
-  }
-  if (
-    normalized.startsWith(".agents/skills/") &&
-    normalized.includes("/scripts/") &&
-    normalized.endsWith(".test.mts")
-  ) {
-    return SCRIPTS_ONLY_IMPACT;
+  if (normalized.startsWith(".agents/skills/") && normalized.includes("/scripts/")) {
+    if (normalized.endsWith(".test.mts")) {
+      return SCRIPTS_ONLY_IMPACT;
+    }
+    // 束の未知 Script は scripts/ 配下と同じく全体実行へフォールバックする。
+    return SCRIPT_CI_IMPACT_TABLE[normalized] ?? null;
   }
   if (normalized.startsWith(".agents/")) {
     return NO_JOBS_IMPACT;

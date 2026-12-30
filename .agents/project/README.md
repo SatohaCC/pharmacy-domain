@@ -27,3 +27,11 @@
 - `docs/pharmacy/` 一式と `docs/reference/manifest.yaml` の登録内容
 - 用語の分類結果（どの薬局用語が Entity／VO／Primitive／Identifier か）
 - ドメインモデルのコード自体
+
+## 切り出すときに一緒に運ぶもの（AC-05）
+
+束の Script は単体で完結していない。切り出して持ち出すときは次も一緒に運ぶ。
+
+- 共通ヘルパー: `scripts/shared/tool-runner.mts`（`check-docs.mts`・`check-store-domain-layout.mts` などが import）、`scripts/shared/mask-code.mts`（`check-usecase-e2e-coverage.mts` が import）。束の `package.json` の `files` には含めていない
+- 設定値: 上の「設定値」表のうち束が読むもの
+- 手順本文: 対応する `SKILL.md` と `references/`

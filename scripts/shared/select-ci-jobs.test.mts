@@ -500,6 +500,12 @@ test("TC-11 (AC-03): 差分取得失敗・空差分・未知パス・非 PR イ�
       expectedReason: "unknown_path",
     },
     {
+      label: "束の未知 Script",
+      eventName: "pull_request",
+      changedFiles: [".agents/skills/docs-maintenance/scripts/new-check.mts"],
+      expectedReason: "unknown_path",
+    },
+    {
       label: "未知のルートファイル",
       eventName: "pull_request",
       changedFiles: ["unknown-root.conf"],
