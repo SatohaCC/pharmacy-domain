@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   type Dirent,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -74,6 +75,7 @@ function getStagedEntries(): StagedEntries | null {
     { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
   if (result.status !== 0) {
+    console.error(result.stderr || result.error?.message);
     return null;
   }
   const planningFiles: string[] = [];
@@ -215,35 +217,67 @@ function summarizeResult(output: string): string {
   return summarizeStepOutput(output, root);
 }
 
-/** スナップショットへ実ツリーの実行時依存をリンクする（文書検査の yaml と Python 仮想環境）。 */
-function linkSnapshotDependency(source: string, destination: string): void {
-  if (!existsSync(source) || existsSync(destination)) {
-    return;
+// 補完先の親をルートから確認し、ステージ済みのリンクやファイルをたどらない。
+function ensureSnapshotDirectory(root: string, directory: string): boolean {
+  const relative = path.relative(root, directory);
+  let current = root;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    const entry = lstatSync(current, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) return false;
+    if (!entry) mkdirSync(current);
   }
-  mkdirSync(path.dirname(destination), { recursive: true });
-  symlinkSync(source, destination, process.platform === "win32" ? "junction" : "dir");
+  return true;
 }
 
-/** index の全ファイルをスナップショットへ書き出す（checkout-index が使えない場合の代替手段）。 */
-function exportIndexFilesToSnapshot(dir: string): void {
-  const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached"], {
-    encoding: "utf8",
+function canSupplement(root: string, destination: string): boolean {
+  return (
+    ensureSnapshotDirectory(root, path.dirname(destination)) &&
+    !lstatSync(destination, { throwIfNoEntry: false })
+  );
+}
+
+/** スナップショットへ実ツリーの実行時依存をリンクする。 */
+function linkSnapshotDependency(root: string, source: string, destination: string): void {
+  if (existsSync(source) && canSupplement(root, destination)) {
+    symlinkSync(source, destination, process.platform === "win32" ? "junction" : "dir");
+  }
+}
+
+/** コミット元の Git コンテキストをスナップショット側に引き継がない。 */
+function snapshotGitEnv(): NodeJS.ProcessEnv {
+  const listed = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
+  if (listed.status !== 0) throw new Error("Git のローカル環境変数を取得できませんでした。");
+  const env = { ...process.env };
+  for (const key of listed.stdout.trim().split(/\s+/)) delete env[key];
+  return env;
+}
+
+/** split index も含め、コミット予定のエントリを独立した index に展開する。 */
+function materializeSnapshotIndex(indexFile: string): NodeJS.ProcessEnv {
+  const entries = spawnSync("git", ["-C", root, "ls-files", "--stage", "-z"], {
     maxBuffer: 16 * 1024 * 1024,
   });
-  if (listed.status !== 0) {
-    throw new Error("ステージ済みファイル一覧を取得できませんでした。");
-  }
-  for (const file of listed.stdout.split("\0").filter(Boolean)) {
-    const shown = spawnSync("git", ["-C", root, "show", `:${file}`], {
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    if (shown.status !== 0 || !shown.stdout) {
-      continue;
-    }
-    const destination = path.join(dir, file);
-    mkdirSync(path.dirname(destination), { recursive: true });
-    writeFileSync(destination, shown.stdout);
-  }
+  if (entries.status !== 0) throw new Error("Git index のエントリを取得できませんでした。");
+
+  const env = { ...process.env, GIT_INDEX_FILE: indexFile };
+  const populated = spawnSync(
+    "git",
+    [
+      "-C",
+      root,
+      "-c",
+      "core.splitIndex=false",
+      "-c",
+      "core.fsmonitor=false",
+      "update-index",
+      "-z",
+      "--index-info",
+    ],
+    { env, input: entries.stdout },
+  );
+  if (populated.status !== 0) throw new Error("検査用 Git index を作成できませんでした。");
+  return env;
 }
 
 /** HEAD に追跡されているパスか（HEAD が無い初回コミットでは false）。ステージ削除されたファイルと未追跡の新規ファイルを区別する。 */
@@ -260,7 +294,7 @@ function isTrackedInHead(relPath: string): boolean {
  * 文書検査が `git ls-files` を使うため、同じ index の複製も併せて配置する。
  * `forDocs` のスナップショットは docs 検査専用に、OKF 設定や backend の Python 文脈など
  * 作業ツリーからの補完が文書判定の入力（対象文書・設定・ドメイン型の走査結果）を変えないよう、
- * データ入力は index だけに限定する。検査ツール本体が index に無い場合だけ作業ツリーから補う。
+ * 文書検査のデータとスクリプトは index に限定する。
  */
 export function createStagedSnapshot(
   stagedFiles: readonly string[],
@@ -269,6 +303,25 @@ export function createStagedSnapshot(
   let dir: string | undefined;
   try {
     dir = mkdtempSync(path.join(os.tmpdir(), "precommit-snapshot-"));
+    const gitDir = path.join(dir, ".git");
+    if (options?.forDocs) {
+      const format = spawnSync("git", ["-C", root, "rev-parse", "--show-object-format"], {
+        encoding: "utf8",
+      });
+      if (format.status !== 0) throw new Error("Git オブジェクトの形式を取得できませんでした。");
+      const initialized = spawnSync(
+        "git",
+        ["init", "--quiet", `--object-format=${format.stdout.trim()}`, dir],
+        { env: snapshotGitEnv() },
+      );
+      if (initialized.status !== 0)
+        throw new Error("検査用 Git リポジトリを作成できませんでした。");
+    } else {
+      mkdirSync(gitDir);
+    }
+    const indexFile = path.join(gitDir, "index");
+    const env = materializeSnapshotIndex(indexFile);
+    const prefix = process.platform === "win32" ? dir.replaceAll(path.sep, "/") : dir;
     const exported = spawnSync(
       "git",
       [
@@ -277,43 +330,28 @@ export function createStagedSnapshot(
         root,
         "-c",
         "core.autocrlf=false",
+        "-c",
+        "core.fsmonitor=false",
         "checkout-index",
         "-a",
         "-f",
-        `--prefix=${dir}${path.sep}`,
+        `--prefix=${prefix}/`,
       ],
-      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      { env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     );
     if (exported.status !== 0) {
-      exportIndexFilesToSnapshot(dir);
-    }
-    // ステージ済みの内容ファイルが欠けていれば index から補う（削除済みは対象外として読み飛ばす）。
-    for (const file of stagedFiles) {
-      const destination = path.join(dir, file);
-      if (existsSync(destination)) {
-        continue;
-      }
-      const shown = spawnSync("git", ["-C", root, "show", `:${file}`], {
-        maxBuffer: 64 * 1024 * 1024,
-      });
-      if (shown.status !== 0 || !shown.stdout) {
-        continue;
-      }
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, shown.stdout);
+      throw new Error(
+        `Git index を検査用ディレクトリに展開できませんでした: ${exported.stderr?.split(/\r?\n/, 1)[0] ?? ""}`,
+      );
     }
     if (options?.forDocs) {
-      // docs 専用スナップショット: データ入力は index に限定し、検査ツールの実行に必要な
-      // 本体（scripts・package.json）だけ作業ツリーから補う。OKF 設定・backend の Python 文脈は補わない。
-      if (existsSync(path.join(root, "scripts"))) {
-        copyTreeSkipExisting(path.join(root, "scripts"), path.join(dir, "scripts"));
-      }
+      // 文書検査の入力とスクリプトは index の内容を使う。
       const packageSource = path.join(root, "package.json");
       const packageDestination = path.join(dir, "package.json");
       if (
         existsSync(packageSource) &&
-        !existsSync(packageDestination) &&
-        !isTrackedInHead("package.json")
+        !isTrackedInHead("package.json") &&
+        canSupplement(dir, packageDestination)
       ) {
         writeFileSync(packageDestination, readFileSync(packageSource));
       }
@@ -321,10 +359,11 @@ export function createStagedSnapshot(
       // index に無い検査ツール・設定は作業ツリーから補う（index の内容がある場合はそちらを優先する）。
       // OKF 設定は docs 検査の入力のため補わない（docs 専用スナップショットでも index だけに限定する）。
       if (existsSync(path.join(root, "scripts"))) {
-        copyTreeSkipExisting(path.join(root, "scripts"), path.join(dir, "scripts"));
+        copyTreeSkipExisting(dir, path.join(root, "scripts"), path.join(dir, "scripts"));
       }
       if (existsSync(path.join(root, "frontend", "config"))) {
         copyTreeSkipExisting(
+          dir,
           path.join(root, "frontend", "config"),
           path.join(dir, "frontend", "config"),
         );
@@ -340,49 +379,31 @@ export function createStagedSnapshot(
       ]) {
         const source = path.join(root, rel);
         const destination = path.join(dir, rel);
-        if (!existsSync(source) || existsSync(destination)) {
+        if (!existsSync(source) || !canSupplement(dir, destination)) {
           continue;
         }
-        mkdirSync(path.dirname(destination), { recursive: true });
         writeFileSync(destination, readFileSync(source));
       }
     }
     linkSnapshotDependency(
+      dir,
       path.join(root, "node_modules", "yaml"),
       path.join(dir, "node_modules", "yaml"),
     );
-    linkSnapshotDependency(path.join(root, "backend", ".venv"), path.join(dir, "backend", ".venv"));
-    const initialized = spawnSync("git", ["init", "--quiet", dir], { encoding: "utf8" });
-    if (initialized.status === 0) {
-      const indexPath = spawnSync(
-        "git",
-        ["-C", root, "rev-parse", "--path-format=absolute", "--git-path", "index"],
-        { encoding: "utf8" },
-      );
-      const sourceIndex = indexPath.stdout.trim();
-      if (indexPath.status === 0 && sourceIndex && existsSync(sourceIndex)) {
-        writeFileSync(path.join(dir, ".git", "index"), readFileSync(sourceIndex));
-      }
-    }
+    linkSnapshotDependency(
+      dir,
+      path.join(root, "backend", ".venv"),
+      path.join(dir, "backend", ".venv"),
+    );
+    if (!options?.forDocs) rmSync(gitDir, { recursive: true, force: true });
     return dir;
-  } catch {
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     if (dir) {
-      removeStagedSnapshot(dir);
+      rmSync(dir, { recursive: true, force: true });
     }
     return undefined;
   }
-}
-
-/** スナップショットのリンクを先に外してから一時ディレクトリを削除する（リンク先を消さないため）。 */
-function removeStagedSnapshot(dir: string): void {
-  for (const link of [path.join(dir, "node_modules", "yaml"), path.join(dir, "backend", ".venv")]) {
-    try {
-      rmSync(link, { recursive: false, force: true });
-    } catch {
-      // リンクが存在しない場合はそのまま進む。
-    }
-  }
-  rmSync(dir, { recursive: true, force: true });
 }
 
 /** Ruff の import 解決に使う backend 配下の .py をスナップショットへ補う。判定対象のステージ済み分は先に複製されており、ここでは上書きしない。 */
@@ -418,8 +439,7 @@ export function copyBackendPythonContext(
         if (!BACKEND_CONTEXT_EXCLUDE.has(entry.name)) pending.push(full);
       } else if (entry.isFile() && entry.name.endsWith(".py")) {
         const destination = path.join(snapshotDir, path.relative(sourceRoot, full));
-        if (!existsSync(destination)) {
-          mkdirSync(path.dirname(destination), { recursive: true });
+        if (canSupplement(snapshotDir, destination)) {
           writeFileSync(destination, readFileSync(full));
         }
       }
@@ -428,14 +448,14 @@ export function copyBackendPythonContext(
 }
 
 /** 既存の宛先ファイルを上書きせずにツリーを複製する（ステージ済み側を優先する）。 */
-function copyTreeSkipExisting(sourceDir: string, destinationDir: string): void {
-  mkdirSync(destinationDir, { recursive: true });
+function copyTreeSkipExisting(root: string, sourceDir: string, destinationDir: string): void {
+  if (!ensureSnapshotDirectory(root, destinationDir)) return;
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const source = path.join(sourceDir, entry.name);
     const destination = path.join(destinationDir, entry.name);
     if (entry.isDirectory()) {
-      copyTreeSkipExisting(source, destination);
-    } else if (entry.isFile() && !existsSync(destination)) {
+      copyTreeSkipExisting(root, source, destination);
+    } else if (entry.isFile() && !lstatSync(destination, { throwIfNoEntry: false })) {
       writeFileSync(destination, readFileSync(source));
     }
   }
@@ -588,7 +608,7 @@ function executePreCommitStep(
 
   if (step.id === "docs") {
     // コミット予定の状態（スナップショット）で検査し、作業ツリーの未ステージ編集に左右されない。
-    const result = runPnpmScript(toolRoot, "check:docs");
+    const result = runPnpmScript(toolRoot, "check:docs", snapshotGitEnv());
     printStepResult(
       "pre-commit",
       step,
@@ -607,35 +627,35 @@ function executePreCommit(): boolean {
     console.error("ステージ済みファイル一覧を取得できませんでした。");
     return false;
   }
-  const snapshotDir = createStagedSnapshot(staged.contentFiles);
-  if (!snapshotDir) {
+  const steps = planPreCommitSteps(staged.planningFiles);
+  const needsToolSnapshot = steps.some((step) => step.id !== "local-paths" && step.id !== "docs");
+  const snapshotDir = needsToolSnapshot ? createStagedSnapshot(staged.contentFiles) : undefined;
+  if (needsToolSnapshot && !snapshotDir) {
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
     return false;
   }
-  const steps = planPreCommitSteps(staged.planningFiles);
-  // docs 検査だけはデータ入力を index に限定した専用スナップショットで実行する。
-  // Ruff 用の Python 文脈や作業ツリーの設定補完が文書・用語集の判定に混入しないようにする。
+  // Ruff 用の補完が文書の判定に混入しないよう、docs は専用スナップショットで検査する。
   const needsDocsSnapshot = steps.some((step) => step.id === "docs");
   const docsSnapshotDir = needsDocsSnapshot
     ? createStagedSnapshot(staged.contentFiles, { forDocs: true })
     : undefined;
   if (needsDocsSnapshot && !docsSnapshotDir) {
-    removeStagedSnapshot(snapshotDir);
+    if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
     return false;
   }
   let failed = false;
   try {
     for (const step of steps) {
-      const toolRoot = step.id === "docs" && docsSnapshotDir ? docsSnapshotDir : snapshotDir;
+      const toolRoot = (step.id === "docs" ? docsSnapshotDir : snapshotDir) ?? root;
       if (executePreCommitStep(step, staged.contentFiles, toolRoot) !== 0) {
         failed = true;
       }
     }
   } finally {
-    removeStagedSnapshot(snapshotDir);
+    if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
     if (docsSnapshotDir) {
-      removeStagedSnapshot(docsSnapshotDir);
+      rmSync(docsSnapshotDir, { recursive: true, force: true });
     }
   }
   return !failed;

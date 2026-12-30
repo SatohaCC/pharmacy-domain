@@ -4,6 +4,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -640,7 +641,7 @@ function createDocsPreCommitSandbox() {
         2,
       )}\n`,
     );
-    writeSandboxFile(root, ".gitignore", "node_modules/\nfrontend/node_modules/\nbackend/.venv/\n");
+    writeSandboxFile(root, ".gitignore", "node_modules/\nfrontend/node_modules/\n/backend/.venv\n");
     writeSandboxFile(root, "backend/app/domain/__init__.py", "");
     writeSandboxFile(root, "backend/app/removable.py", "VALUE = 1\n");
     writeSandboxFile(root, "backend/app/keep.py", "VALUE = 2\n");
@@ -1369,9 +1370,10 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     );
     assert.match(
       symlinkBlocked.output,
-      /docs整合|okf\.config|通常ファイル|シンボリックリンク|JSON|見つかりません/,
+      /OKF 設定(?:ファイルが(?:見つかりません|通常ファイルではありません)| JSON の解析に失敗しました)/,
       `型変更の診断が出力されない: ${symlinkBlocked.output}`,
     );
+    assert.match(symlinkBlocked.output, /\.agents\/config\/okf\.config\.json/);
     assert.equal(
       readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
       validConfig,
@@ -1475,5 +1477,90 @@ test("AC-03: Pythonと文書を混在させてもRuff用の補完がdocs検査�
     );
   } finally {
     sandbox.cleanup();
+  }
+});
+
+test("リンク済み worktree の split index で実フックが文書を検査できる", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  const linkedRoot = mkdtempSync(path.join(os.tmpdir(), "git-hook-linked-docs-"));
+  const gitArgs = [
+    "-C",
+    linkedRoot,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "core.hooksPath=.githooks",
+  ];
+  const git = (...args: string[]): string =>
+    execFileSync("git", [...gitArgs, ...args], { encoding: "utf8" }).trim();
+  try {
+    sandbox.git("config", "core.fsmonitor", "false");
+    sandbox.git("config", "index.skipHash", "false");
+    sandbox.git("worktree", "add", "--detach", linkedRoot);
+    for (const relative of ["backend/.venv", "node_modules/yaml"]) {
+      const target = path.join(linkedRoot, relative);
+      mkdirSync(path.dirname(target), { recursive: true });
+      symlinkSync(
+        path.join(sandbox.root, relative),
+        target,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+    }
+    const doc = "docs/pharmacy/01-core/model.md";
+    const original = readFileSync(path.join(linkedRoot, doc), "utf8");
+    writeSandboxFile(linkedRoot, doc, `${original}\n<!-- hook regression -->\n`);
+    git("add", doc);
+    sandbox.git("config", "core.splitIndex", "true");
+    git("update-index", "--split-index");
+    assert.notEqual(git("rev-parse", "--shared-index-path"), "");
+
+    const committed = spawnSync(
+      "git",
+      [...gitArgs, "commit", "-m", "docs: モデルの注記を更新する"],
+      {
+        cwd: linkedRoot,
+        encoding: "utf8",
+        timeout: 60_000,
+      },
+    );
+    assert.equal(sandbox.git("config", "--bool", "core.bare"), "false");
+    assert.equal(committed.status, 0, `${committed.stdout}${committed.stderr}`);
+    assert.match(committed.stderr, /docs整合: 成功/);
+    assert.equal(sandbox.git("status", "--porcelain"), "");
+  } finally {
+    rmSync(linkedRoot, { recursive: true, force: true });
+    sandbox.cleanup();
+  }
+});
+
+test("Python 文脈の補完はスナップショットのリンクをたどらない", () => {
+  const fixture = mkdtempSync(path.join(os.tmpdir(), "hook-context-links-"));
+  try {
+    const source = path.join(fixture, "source");
+    const snapshot = path.join(fixture, "snapshot");
+    const sibling = path.join(fixture, "sibling");
+    mkdirSync(sibling);
+    mkdirSync(path.join(snapshot, "backend"), { recursive: true });
+    writeSandboxFile(source, "backend/app/__init__.py", "# package\n");
+    symlinkSync(
+      sibling,
+      path.join(snapshot, "backend", "app"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const stagedLink = path.join(snapshot, "backend", "linked.py");
+    if (process.platform !== "win32") {
+      writeSandboxFile(source, "backend/linked.py", "# context\n");
+      symlinkSync("missing.py", stagedLink);
+    }
+    copyBackendPythonContext(source, snapshot, ["backend/tests/test_example.py"]);
+    assert.deepEqual(readdirSync(sibling), []);
+    if (process.platform !== "win32") {
+      assert.equal(lstatSync(stagedLink).isSymbolicLink(), true);
+      assert.equal(existsSync(path.join(snapshot, "backend", "missing.py")), false);
+    }
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
   }
 });

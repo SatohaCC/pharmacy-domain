@@ -407,7 +407,11 @@ export function scriptRepoRoot(): string {
 }
 
 /** 既存の pnpm Script を単一の定義として実行する（引数は固定の Script 名のみ）。 */
-export function runPnpmScript(root: string, script: string): CommandResult {
+export function runPnpmScript(
+  root: string,
+  script: string,
+  env?: NodeJS.ProcessEnv,
+): CommandResult {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/.test(script)) {
     throw new Error(`不正な pnpm script 名です: ${script}`);
   }
@@ -416,11 +420,13 @@ export function runPnpmScript(root: string, script: string): CommandResult {
     process.platform === "win32"
       ? spawnSync("cmd.exe", ["/d", "/s", "/c", `pnpm ${script}`], {
           cwd: root,
+          env,
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
         })
       : spawnSync("pnpm", [script], {
           cwd: root,
+          env,
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
         });
