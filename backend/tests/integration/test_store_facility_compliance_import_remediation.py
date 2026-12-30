@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from pathlib import Path
-from typing import Any
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -17,7 +15,6 @@ from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 
 _STORE_SOURCE_MODULE = "app.application.store"
@@ -226,24 +223,6 @@ def _ensure_store_exemptions(
     return "".join(lines)
 
 
-def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
-    """check-application-import-contracts.py を動的ロードする。"""
-    script_path = (
-        _REPO_ROOT
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="module")
 def app_import_graph() -> grimp.ImportGraph:
     """実アプリの grimp import グラフを構築する。"""
@@ -375,7 +354,6 @@ def test_checker_script_detects_reintroduced_879_exemptions_as_stale_and_passes_
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """AC-02 / INV-T1: 現行設定が検査を通過し、#879 免除を残すと stale exemption で失敗する。"""
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     application_dir = _BACKEND_ROOT / "app" / "application"
 

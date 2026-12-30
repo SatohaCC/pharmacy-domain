@@ -493,7 +493,6 @@ function runChangedToolStep(
             "--config-path",
             path.join(root, "scripts", "biome.json"),
             ".agents/skills/docs-maintenance/scripts",
-            ".agents/skills/domain-glossary-sync/scripts",
             ".agents/skills/frontend-development/scripts",
           ],
           cwd: root,
@@ -565,7 +564,7 @@ function runChangedToolStep(
     }
     const targets =
       changedFiles === null
-        ? [".", "../scripts", "../.agents/skills"]
+        ? [".", "../scripts"]
         : changedFiles
             .filter(isRuffPythonFile)
             .filter((file) => existsSync(path.join(root, file)))

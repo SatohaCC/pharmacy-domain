@@ -391,7 +391,7 @@ export function createStagedSnapshot(
         "backend/pyproject.toml",
         "frontend/biome.json",
         "scripts/biome.json",
-        ".agents/project/config/assertions.config.json",
+        "scripts/config/assertions.config.json",
       ]) {
         const source = path.join(root, rel);
         const destination = path.join(dir, rel);
@@ -618,9 +618,9 @@ function executePreCommitStep(
       return 1;
     }
     const configArgs = existsSync(
-      path.join(toolRoot, ".agents", "project", "config", "assertions.config.json"),
+      path.join(toolRoot, "scripts", "config", "assertions.config.json"),
     )
-      ? ["--config", ".agents/project/config/assertions.config.json"]
+      ? ["--config", "scripts/config/assertions.config.json"]
       : [];
     const result = runCaptured(
       python,
@@ -628,14 +628,7 @@ function executePreCommitStep(
         "-B",
         "-X",
         "utf8",
-        path.join(
-          toolRoot,
-          ".agents",
-          "skills",
-          "test-design",
-          "scripts",
-          "check-test-assertions.py",
-        ),
+        path.join(toolRoot, "scripts", "backend", "check_test_assertions.py"),
         ...configArgs,
         "--files",
         ...files,

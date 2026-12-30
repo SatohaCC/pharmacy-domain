@@ -1,19 +1,17 @@
-"""弱いテストアサーション検査スクリプト（check-test-assertions.py）の単体・統合テスト。"""
+"""弱いテストアサーション検査スクリプト（scripts/backend/check_test_assertions.py）の単体・統合テスト。"""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
+import check_test_assertions as checker
 import pytest
 
 
 def test_cli_checks_only_selected_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """指定対象だけを検査し、未指定時は全体を検査する。"""
-    checker = _load_checker_module()
     tests = tmp_path / "backend" / "tests"
     tests.mkdir(parents=True)
     (tests / "test_clean.py").write_text("assert len(audit_logs) == 1\n", encoding="utf-8")
@@ -30,7 +28,6 @@ def test_cli_checks_only_selected_files(tmp_path: Path, capsys: pytest.CaptureFi
 
 def test_cli_rejects_invalid_selected_files(tmp_path: Path) -> None:
     """--files の不正なパスは argparse のエラーとして失敗すること。"""
-    checker = _load_checker_module()
     tests = tmp_path / "backend" / "tests"
     tests.mkdir(parents=True)
     invalid = tmp_path / "outside.txt"
@@ -44,7 +41,6 @@ def test_cli_rejects_invalid_selected_files(tmp_path: Path) -> None:
 
 def test_cli_summarizes_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """選択されたテストファイルの構文エラーを要約して失敗すること。"""
-    checker = _load_checker_module()
     test_file = tmp_path / "backend" / "tests" / "test_broken.py"
     test_file.parent.mkdir(parents=True)
     test_file.write_text("def test_broken(:\n    pass\n", encoding="utf-8")
@@ -53,26 +49,8 @@ def test_cli_summarizes_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "[syntax-error]" in capsys.readouterr().err
 
 
-def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
-    script_path = (
-        Path(__file__).resolve().parents[3]
-        / ".agents"
-        / "skills"
-        / "test-design"
-        / "scripts"
-        / "check-test-assertions.py"
-    )
-    spec = importlib.util.spec_from_file_location("check_test_assertions", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_detects_audit_count_gte_variants() -> None:
     """監査件数の `>=`・`>`・`!= 0`・真偽値断定・逆向き比較を漏れなく検出すること。"""
-    checker = _load_checker_module()
     source = """
 def test_variants(db, audit_logs, payload, stats, audit_before) -> None:
     assert _audit_count(db, "action") >= 1
@@ -97,7 +75,6 @@ def test_variants(db, audit_logs, payload, stats, audit_before) -> None:
 
 def test_allows_exact_audit_count_messages_and_strings() -> None:
     """厳密件数、0件否定、上限・時刻比較、失敗メッセージ・文字列・docstring を誤検知しないこと。"""
-    checker = _load_checker_module()
     source = '''
 def test_safe(db, row, audit_log, audit_logs, start_at, audit_summary) -> None:
     """
@@ -124,7 +101,6 @@ assert _audit_count(db, "x") >= 1
 
 def test_audit_suppression_comment_rules_and_non_leak() -> None:
     """理由付き抑制のみ許可し、空理由と前行末尾コメントの次行漏洩を拒否すること。"""
-    checker = _load_checker_module()
     source = """
 def test_suppression(db, audit_logs) -> None:
     assert _audit_count(db, "ok_inline") >= 1  # allow-weak-audit-count: 並行ワーカーの別監査あり
@@ -144,7 +120,6 @@ def test_suppression(db, audit_logs) -> None:
 
 def test_detects_multi_any_same_iterable_variants() -> None:
     """#529 型・3 回以上の重複・複数行・複合式・ネスト内包表記を検出すること。"""
-    checker = _load_checker_module()
     source = """
 def test_classic_and_third(rows) -> None:
     assert any(r["id"] == "1" for r in rows)
@@ -196,7 +171,6 @@ def test_wrapped_any_expressions(rows) -> None:
 
 def test_allows_safe_any_patterns_distinct_scopes_and_suppression() -> None:
     """`not any()`、異なる引数、別関数・別クラスメソッド、理由付き抑制を正しく区別すること。"""
-    checker = _load_checker_module()
     source = """
 def test_positive_and_negative(rows) -> None:
     assert any(r["ok"] for r in rows)
@@ -251,7 +225,6 @@ def test_redefined(rows) -> None:
 
 def test_ratchet_enforces_audit_gte_and_multi_any_limits(tmp_path: Path) -> None:
     """`audit_gte_limits` と `multi_any_limits` の双方で上限一致は通過・上限超過は失敗すること。"""
-    checker = _load_checker_module()
     test_file = tmp_path / "backend" / "tests" / "test_ratchet.py"
     test_file.parent.mkdir(parents=True)
     rel = "backend/tests/test_ratchet.py"
@@ -304,7 +277,6 @@ def test_base(db, rows) -> None:
 
 def test_hidden_ancestor_directory_is_not_skipped_and_missing_root_fails(tmp_path: Path) -> None:
     """`.worktree` 等の隠し親ディレクトリ配下も検出し、不在ルートは CLI 失敗すること。"""
-    checker = _load_checker_module()
     repo_root = tmp_path / ".worktree" / "repo"
     target = repo_root / "backend" / "tests" / "test_in_worktree.py"
     target.parent.mkdir(parents=True)
@@ -329,7 +301,6 @@ def test_hidden_ancestor_directory_is_not_skipped_and_missing_root_fails(tmp_pat
 
 def test_real_repository_passes_assertion_checker() -> None:
     """現在のリポジトリ全体（本テストファイル自身を含む）がラチェット付き検査を通過すること。"""
-    checker = _load_checker_module()
     repo_root = Path(__file__).resolve().parents[3]
     assert checker.check_test_assertions(repo_root) == []
 
@@ -338,7 +309,6 @@ def test_assertions_config_ratchet_and_invalid_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """TC-05: カスタム設定のラチェット上限を反映し、上限超過・不正・欠落設定を拒否すること。"""
-    checker = _load_checker_module()
     tests_dir = tmp_path / "pkg" / "tests"
     tests_dir.mkdir(parents=True)
     target = tests_dir / "test_legacy.py"
@@ -347,7 +317,7 @@ def test_assertions_config_ratchet_and_invalid_config(
         encoding="utf-8",
     )
 
-    cfg_dir = tmp_path / ".agents" / "project" / "config"
+    cfg_dir = tmp_path / "scripts" / "config"
     cfg_dir.mkdir(parents=True)
     ok_cfg = cfg_dir / "assertions.config.json"
     ok_cfg.write_text(
@@ -360,10 +330,7 @@ def test_assertions_config_ratchet_and_invalid_config(
         ),
         encoding="utf-8",
     )
-    assert (
-        checker.main([str(tmp_path), "--config", ".agents/project/config/assertions.config.json"])
-        == 0
-    )
+    assert checker.main([str(tmp_path), "--config", "scripts/config/assertions.config.json"]) == 0
 
     # 違反増加は上限超過として拒否される
     target.write_text(
@@ -372,31 +339,28 @@ def test_assertions_config_ratchet_and_invalid_config(
         "    assert len(audit_logs) > 0\n",
         encoding="utf-8",
     )
-    assert (
-        checker.main([str(tmp_path), "--config", ".agents/project/config/assertions.config.json"])
-        == 1
-    )
+    assert checker.main([str(tmp_path), "--config", "scripts/config/assertions.config.json"]) == 1
     assert "audit-count-gte" in capsys.readouterr().err
 
     # 欠落・不正 JSON・負の上限・パストラバーサルは非ゼロ終了
-    assert checker.main([str(tmp_path), "--config", ".agents/project/config/missing.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", "scripts/config/missing.json"]) == 1
     broken_cfg = cfg_dir / "broken.json"
     broken_cfg.write_text("{ broken", encoding="utf-8")
-    assert checker.main([str(tmp_path), "--config", ".agents/project/config/broken.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", "scripts/config/broken.json"]) == 1
     neg_cfg = cfg_dir / "neg.json"
     neg_cfg.write_text(
         json.dumps({"legacyAuditGteLimits": {"pkg/tests/test_legacy.py": -1}}),
         encoding="utf-8",
     )
-    assert checker.main([str(tmp_path), "--config", ".agents/project/config/neg.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", "scripts/config/neg.json"]) == 1
     escape_cfg = cfg_dir / "escape.json"
     escape_cfg.write_text(json.dumps({"defaultTarget": "../outside"}), encoding="utf-8")
-    assert checker.main([str(tmp_path), "--config", ".agents/project/config/escape.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", "scripts/config/escape.json"]) == 1
     assert checker.main([str(tmp_path), "--config", "../outside.json"]) == 1
 
     # 設定内パス（defaultTarget / ラチェットキー）のシンボリックリンク経由ルート外参照を拒否する
     repo_root = tmp_path / "repo"
-    (repo_root / ".agents" / "project" / "config").mkdir(parents=True)
+    (repo_root / "scripts" / "config").mkdir(parents=True)
     (repo_root / "pkg" / "tests").mkdir(parents=True)
     outside_dir = tmp_path / "outside"
     outside_dir.mkdir()
@@ -411,12 +375,12 @@ def test_assertions_config_ratchet_and_invalid_config(
 
         _winapi.CreateJunction(str(outside_dir), str(link_path))
 
-    sym_target_cfg = repo_root / ".agents" / "project" / "config" / "sym-target.json"
+    sym_target_cfg = repo_root / "scripts" / "config" / "sym-target.json"
     sym_target_cfg.write_text(json.dumps({"defaultTarget": "ext_tests"}), encoding="utf-8")
-    assert checker.main([str(repo_root), "--config", ".agents/project/config/sym-target.json"]) == 1
+    assert checker.main([str(repo_root), "--config", "scripts/config/sym-target.json"]) == 1
     assert capsys.readouterr().err != ""
 
-    sym_key_cfg = repo_root / ".agents" / "project" / "config" / "sym-key.json"
+    sym_key_cfg = repo_root / "scripts" / "config" / "sym-key.json"
     sym_key_cfg.write_text(
         json.dumps(
             {
@@ -426,5 +390,5 @@ def test_assertions_config_ratchet_and_invalid_config(
         ),
         encoding="utf-8",
     )
-    assert checker.main([str(repo_root), "--config", ".agents/project/config/sym-key.json"]) == 1
+    assert checker.main([str(repo_root), "--config", "scripts/config/sym-key.json"]) == 1
     assert capsys.readouterr().err != ""

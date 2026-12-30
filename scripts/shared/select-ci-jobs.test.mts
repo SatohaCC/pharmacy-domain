@@ -86,10 +86,7 @@ function createTempGitRepo(): {
   git("config", "--local", "commit.gpgSign", "false");
 
   writeRepoFile("scripts/backend/e2e-db.mts", "export const e2eDb = 1;\n");
-  writeRepoFile(
-    ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
-    '"""dummy"""\n',
-  );
+  writeRepoFile("scripts/backend/check_glossary_sync.py", '"""dummy"""\n');
   writeRepoFile(
     ".agents/skills/docs-maintenance/scripts/check-docs.mts",
     "export const docs = 1;\n",
@@ -195,10 +192,10 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
 
 test("TC-03 (AC-02): Python 検査器・ランナーの変更では test:scripts と test:backend のみ実行する", () => {
   const pythonScripts = [
-    ".agents/skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py",
+    "scripts/backend/check_application_import_contracts.py",
     "scripts/backend/check-backend-dead-code.py",
-    ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
-    ".agents/skills/test-design/scripts/check-test-assertions.py",
+    "scripts/backend/check_glossary_sync.py",
+    "scripts/backend/check_test_assertions.py",
     "scripts/backend/run-backend-mutation.py",
   ];
 
@@ -275,10 +272,7 @@ test("TC-06 (AC-02): 共通ツール tool-runner.mts の変更では Postgres �
 test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テスト Script と 1 対 1 一致し、backend/tests が参照する Python 検査器がすべて testBackend=true である", () => {
   const bundleScriptDirs = [
     ".agents/skills/docs-maintenance/scripts",
-    ".agents/skills/domain-glossary-sync/scripts",
     ".agents/skills/frontend-development/scripts",
-    ".agents/skills/test-design/scripts",
-    ".agents/skills/ddd-onion-bestpractices/scripts",
   ];
   const actualScripts = [
     ...collectNonTestScriptPaths(path.join(repoRoot, "scripts")),
@@ -358,7 +352,7 @@ test("TC-08 (AC-03): アプリや複数種別 Script が混在する PR では�
   const mixedScripts = selectCiJobs({
     eventName: "pull_request",
     changedFiles: [
-      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+      "scripts/backend/check_glossary_sync.py",
       "scripts/backend/e2e-db.mts",
     ],
   });
@@ -390,19 +384,15 @@ test("TC-09 (AC-03): 一時 Git リポジトリでの削除・改名（--no-rena
     assert.equal(deleteResult.runPostgres, false);
     assert.equal(deleteResult.runStorybook, false);
 
-    // (b) .agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py -> scripts/shared/renamed-helper.py へ改名
+    // (b) scripts/backend/check_glossary_sync.py -> scripts/shared/renamed-helper.py へ改名
     repo.git("checkout", "-b", "case-rename-script", "main");
     mkdirSync(path.join(repo.cwd, "scripts", "shared"), { recursive: true });
-    repo.git(
-      "mv",
-      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
-      "scripts/shared/renamed-helper.py",
-    );
+    repo.git("mv", "scripts/backend/check_glossary_sync.py", "scripts/shared/renamed-helper.py");
     repo.git("commit", "-m", "chore: rename script");
 
     const renamedScriptFiles = collectPrChangedFiles({ cwd: repo.cwd, baseRef: "main" });
     assert.deepEqual(renamedScriptFiles?.slice().sort(), [
-      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+      "scripts/backend/check_glossary_sync.py",
       "scripts/shared/renamed-helper.py",
     ]);
     const renameScriptResult = selectCiJobs({

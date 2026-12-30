@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -35,7 +33,6 @@ from app.main import create_app
 from tests.sqlite_template import prepare_head_sqlite_db
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
 
@@ -138,26 +135,6 @@ def _extract_invalid_edges(result: ContractCheck) -> set[tuple[str, str]]:
                 if isinstance(importer, str) and isinstance(imported, str):
                     edges.add((importer, imported))
     return edges
-
-
-def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードする検査スクリプトに静的型がないため。
-    """check-application-import-contracts.py を動的ロードする。"""
-    script_path = (
-        _REPO_ROOT
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location(
-        "check_application_import_contracts_873", script_path
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def _extract_staff_contract_block(pyproject_text: str) -> str:
@@ -411,7 +388,6 @@ def test_falsification_leftover_issue_873_exemption_fails_checker_as_stale(
     forbidden_module: str,
 ) -> None:
     """AC-02 / INV-T1: 対象 3 対の免除を残すと契約検査が stale exemption を検出する。"""
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     mutated_text = _ensure_staff_exemption_in_pyproject(
         pyproject_text,

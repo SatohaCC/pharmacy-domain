@@ -49,7 +49,7 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
   assert.deepEqual(
     stepIds(
       planPreCommitSteps([
-        ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+        "scripts/backend/check_glossary_sync.py",
         "scripts/shared/check-layers.mts",
       ]),
     ),
@@ -168,7 +168,7 @@ test("CI・変更一式が単一定義を参照し廃止済みフック設定が
   };
   assert.match(packageJson.scripts.check ?? "", /pnpm lint:backend/);
   assert.match(packageJson.scripts["lint:backend"] ?? "", /scripts\/backend\/lint-backend\.mts/);
-  assert.match(read("scripts/backend/lint-backend.mts"), /check-test-assertions\.py/);
+  assert.match(read("scripts/backend/lint-backend.mts"), /check_test_assertions\.py/);
 
   // 変更一式コマンドはツール名を直接持たず、既存 Script へ委譲する単一の定義である。
   assert.match(packageJson.scripts["check:changed"] ?? "", /check-layers\.mts changed/);

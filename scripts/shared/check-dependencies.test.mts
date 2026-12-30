@@ -30,7 +30,7 @@ function runCli(args: readonly string[]) {
 
 test("TC-03: カスタム設定のワークスペース不足依存・Biome不一致を検出し、解消後に成功する", () => {
   withTempRoot((root) => {
-    writeJson(root, ".agents/project/config/dependencies.config.json", {
+    writeJson(root, "scripts/config/dependencies.config.json", {
       workspaces: [".", "packages/app"],
       biomeChecks: [{ configPath: "packages/app/biome.json", packageDir: "packages/app" }],
     });
@@ -45,7 +45,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       "--root",
       root,
       "--config",
-      ".agents/project/config/dependencies.config.json",
+      "scripts/config/dependencies.config.json",
     ]);
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^package\.json: concurrently が未インストールです。$/m);
@@ -69,7 +69,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       "--root",
       root,
       "--config",
-      ".agents/project/config/dependencies.config.json",
+      "scripts/config/dependencies.config.json",
     ]);
     assert.equal(installed.status, 0, installed.stderr);
 
@@ -82,7 +82,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       "--root",
       root,
       "--config",
-      ".agents/project/config/dependencies.config.json",
+      "scripts/config/dependencies.config.json",
     ]);
     assert.equal(mismatched.status, 1);
     assert.match(mismatched.stderr, /packages\/app\/biome\.json の \$schema \(2\.6\.7\)/);
@@ -94,7 +94,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       "--root",
       root,
       "--config",
-      ".agents/project/config/dependencies.config.json",
+      "scripts/config/dependencies.config.json",
     ]);
     assert.equal(aligned.status, 0, aligned.stderr);
   });
@@ -102,18 +102,18 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
 
 test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終了で拒否する", () => {
   withTempRoot((root) => {
-    const missingCfg = runCli(["--root", root, "--config", ".agents/project/config/missing.json"]);
+    const missingCfg = runCli(["--root", root, "--config", "scripts/config/missing.json"]);
     assert.equal(missingCfg.status, 1);
     assert.ok(missingCfg.stderr.length > 0);
 
-    mkdirSync(path.join(root, ".agents/project/config"), { recursive: true });
-    writeFileSync(path.join(root, ".agents/project/config/broken.json"), "{ invalid", "utf8");
-    const broken = runCli(["--root", root, "--config", ".agents/project/config/broken.json"]);
+    mkdirSync(path.join(root, "scripts/config"), { recursive: true });
+    writeFileSync(path.join(root, "scripts/config/broken.json"), "{ invalid", "utf8");
+    const broken = runCli(["--root", root, "--config", "scripts/config/broken.json"]);
     assert.equal(broken.status, 1);
     assert.ok(broken.stderr.length > 0);
 
-    writeJson(root, ".agents/project/config/escape.json", { workspaces: ["../outside"] });
-    const escaped = runCli(["--root", root, "--config", ".agents/project/config/escape.json"]);
+    writeJson(root, "scripts/config/escape.json", { workspaces: ["../outside"] });
+    const escaped = runCli(["--root", root, "--config", "scripts/config/escape.json"]);
     assert.equal(escaped.status, 1);
     assert.ok(escaped.stderr.length > 0);
 
@@ -125,12 +125,12 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
     try {
       const linkType = process.platform === "win32" ? "junction" : "dir";
       symlinkSync(outsideDir, path.join(root, "ext-ws"), linkType);
-      writeJson(root, ".agents/project/config/sym-ws.json", { workspaces: ["ext-ws"] });
-      const symWs = runCli(["--root", root, "--config", ".agents/project/config/sym-ws.json"]);
+      writeJson(root, "scripts/config/sym-ws.json", { workspaces: ["ext-ws"] });
+      const symWs = runCli(["--root", root, "--config", "scripts/config/sym-ws.json"]);
       assert.equal(symWs.status, 1);
       assert.ok(symWs.stderr.length > 0);
 
-      writeJson(root, ".agents/project/config/sym-biome-cfg.json", {
+      writeJson(root, "scripts/config/sym-biome-cfg.json", {
         workspaces: ["."],
         biomeChecks: [{ configPath: "ext-ws/biome.json", packageDir: "." }],
       });
@@ -138,12 +138,12 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
         "--root",
         root,
         "--config",
-        ".agents/project/config/sym-biome-cfg.json",
+        "scripts/config/sym-biome-cfg.json",
       ]);
       assert.equal(symBiomeCfg.status, 1);
       assert.ok(symBiomeCfg.stderr.length > 0);
 
-      writeJson(root, ".agents/project/config/sym-biome-pkg.json", {
+      writeJson(root, "scripts/config/sym-biome-pkg.json", {
         workspaces: ["."],
         biomeChecks: [{ configPath: "biome.json", packageDir: "ext-ws" }],
       });
@@ -151,7 +151,7 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
         "--root",
         root,
         "--config",
-        ".agents/project/config/sym-biome-pkg.json",
+        "scripts/config/sym-biome-pkg.json",
       ]);
       assert.equal(symBiomePkg.status, 1);
       assert.ok(symBiomePkg.stderr.length > 0);
@@ -161,8 +161,8 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
     }
 
     // AC-03: ディレクトリ指定・バックスラッシュ・絶対パス・途中 ".."・非オブジェクト JSON を拒否する
-    mkdirSync(path.join(root, ".agents/project/config/dir-cfg"), { recursive: true });
-    const dirCfg = runCli(["--root", root, "--config", ".agents/project/config/dir-cfg"]);
+    mkdirSync(path.join(root, "scripts/config/dir-cfg"), { recursive: true });
+    const dirCfg = runCli(["--root", root, "--config", "scripts/config/dir-cfg"]);
     assert.equal(dirCfg.status, 1);
     assert.ok(dirCfg.stderr.length > 0);
 
@@ -173,7 +173,7 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
       [],
       null,
     ].entries()) {
-      const rel = `.agents/project/config/invalid-${idx}.json`;
+      const rel = `scripts/config/invalid-${idx}.json`;
       writeJson(root, rel, badConfig);
       const res = runCli(["--root", root, "--config", rel]);
       assert.equal(res.status, 1, rel);

@@ -10,9 +10,9 @@
 | [config/okf.config.json](config/okf.config.json) | spec-glossary-domain-sync（OKF 検査・索引・カタログ生成） |
 | [config/okf-migration-targets.json](config/okf-migration-targets.json) | spec-glossary-domain-sync（移行進捗） |
 | [config/boundaries.config.json](config/boundaries.config.json) | フロント境界（`check:frontend-boundaries`） |
-| [config/assertions.config.json](config/assertions.config.json) | テスト保証（弱いアサーション検査） |
-| [config/dependencies.config.json](config/dependencies.config.json) | harness（依存検査） |
-| [config/dead-code.config.json](config/dead-code.config.json) | harness（未使用コード検査） |
+| [scripts/config/assertions.config.json](../../scripts/config/assertions.config.json) | テスト保証（弱いアサーション検査） |
+| [scripts/config/dependencies.config.json](../../scripts/config/dependencies.config.json) | harness（依存検査） |
+| [scripts/config/dead-code.config.json](../../scripts/config/dead-code.config.json) | harness（未使用コード検査） |
 
 ## 規約と結線（固有のまま残す）
 

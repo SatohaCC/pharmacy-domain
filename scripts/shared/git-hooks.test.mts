@@ -50,24 +50,10 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       "shared/check-local-paths.mts",
     ])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
-    const assertionsDest = path.join(
-      root,
-      ".agents",
-      "skills",
-      "test-design",
-      "scripts",
-      "check-test-assertions.py",
-    );
+    const assertionsDest = path.join(root, "scripts", "backend", "check_test_assertions.py");
     mkdirSync(path.dirname(assertionsDest), { recursive: true });
     cpSync(
-      path.join(
-        sourceRoot,
-        ".agents",
-        "skills",
-        "test-design",
-        "scripts",
-        "check-test-assertions.py",
-      ),
+      path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"),
       assertionsDest,
     );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
@@ -235,24 +221,10 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "shared/check-local-paths.mts",
     ])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
-    const assertionsDest = path.join(
-      root,
-      ".agents",
-      "skills",
-      "test-design",
-      "scripts",
-      "check-test-assertions.py",
-    );
+    const assertionsDest = path.join(root, "scripts", "backend", "check_test_assertions.py");
     mkdirSync(path.dirname(assertionsDest), { recursive: true });
     cpSync(
-      path.join(
-        sourceRoot,
-        ".agents",
-        "skills",
-        "test-design",
-        "scripts",
-        "check-test-assertions.py",
-      ),
+      path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"),
       assertionsDest,
     );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
@@ -616,8 +588,8 @@ function createDocsPreCommitSandbox() {
       "scripts/shared/tool-runner.mts",
       "scripts/shared/check-local-paths.mts",
       "scripts/shared/mask-code.mts",
-      ".agents/skills/test-design/scripts/check-test-assertions.py",
-      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+      "scripts/backend/check_test_assertions.py",
+      "scripts/backend/check_glossary_sync.py",
       "ruff.toml",
       "backend/pyproject.toml",
       "frontend/biome.json",

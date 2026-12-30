@@ -128,8 +128,8 @@ const NO_JOBS_IMPACT: CiJobImpact = {
   storybook: false,
 };
 
-/** .agents/project/config/*.json のジョブ集合。 */
-const AGENT_CONFIG_IMPACT: CiJobImpact = {
+/** 共有設定 JSON（.agents/project/config/*.json、scripts/config/*.json）のジョブ集合。 */
+const SHARED_CONFIG_IMPACT: CiJobImpact = {
   testScripts: true,
   testFrontend: true,
   testBackend: true,
@@ -180,12 +180,11 @@ const FULL_RUN_PATHS: ReadonlySet<string> = new Set([
  * 表にない scripts/ 配下のファイルは未知パスとして全体実行にフォールバックする。
  */
 export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
-  ".agents/skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py":
-    BACKEND_PYTHON_IMPACT,
+  "scripts/backend/check_application_import_contracts.py": BACKEND_PYTHON_IMPACT,
   "scripts/backend/check-backend-dead-code.py": BACKEND_PYTHON_IMPACT,
-  ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py": BACKEND_PYTHON_IMPACT,
-  ".agents/skills/domain-glossary-sync/scripts/check-store-domain-layout.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/test-design/scripts/check-test-assertions.py": BACKEND_PYTHON_IMPACT,
+  "scripts/backend/check_glossary_sync.py": BACKEND_PYTHON_IMPACT,
+  "scripts/backend/check-store-domain-layout.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/backend/check_test_assertions.py": BACKEND_PYTHON_IMPACT,
   "scripts/backend/e2e-db.mts": E2E_SCRIPT_IMPACT,
   "scripts/backend/format-backend.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/backend/lint-backend.mts": SCRIPTS_ONLY_IMPACT,
@@ -193,6 +192,9 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   "scripts/backend/run-dev-backend.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/backend/start-e2e-backend.mts": E2E_SCRIPT_IMPACT,
   "scripts/biome.json": SCRIPTS_ONLY_IMPACT,
+  "scripts/config/assertions.config.json": SHARED_CONFIG_IMPACT,
+  "scripts/config/dead-code.config.json": SHARED_CONFIG_IMPACT,
+  "scripts/config/dependencies.config.json": SHARED_CONFIG_IMPACT,
   ".agents/skills/docs-maintenance/scripts/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
   ".agents/skills/docs-maintenance/scripts/check-docs.mts": SCRIPTS_ONLY_IMPACT,
   ".agents/skills/docs-maintenance/scripts/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
@@ -241,8 +243,12 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   if (FULL_RUN_PATHS.has(normalized) || normalized.startsWith(".github/workflows/")) {
     return ALL_JOBS_IMPACT;
   }
-  if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
-    return AGENT_CONFIG_IMPACT;
+  if (
+    (normalized.startsWith(".agents/project/config/") ||
+      normalized.startsWith("scripts/config/")) &&
+    normalized.endsWith(".json")
+  ) {
+    return SHARED_CONFIG_IMPACT;
   }
   if (normalized.startsWith(".agents/skills/") && normalized.includes("/scripts/")) {
     if (normalized.endsWith(".test.mts")) {
