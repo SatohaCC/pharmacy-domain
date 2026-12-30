@@ -38,6 +38,7 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 - アクセシビリティに関わる場合は `accessibility`、追加情報が必要なら `question` など、補助ラベルは必要時のみ追加する。
 - `.github/ISSUE_TEMPLATE/*.yml` に `labels:` が設定されている場合はそれを必ず付与する。
 - **精査状態ラベル（`refining` / `ready`）**: 遷移条件と差し戻し手順は [issue-refinement](skills/issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とする。
+- **調査・分割判定済み（`split:checked`）**: `complexity:high` の実装単位 Issue で、refining 中の事前調査・分割判定が完了し `ready` へ進める状態を示す。付与条件は [issue-refinement](skills/issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とし、`issue-router` の起動前チェックで確認する。
 - **実装対象 Issue の選定**: [github-issue-workflow](skills/github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) に従い、難易度ラベルが付いた実装単位の Issue で依存解決・着手承認済みのものを作業対象にする。
 
 ## 2. コードレビュー時に渡すリポジトリ規約
