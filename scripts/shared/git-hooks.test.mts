@@ -1328,8 +1328,13 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     );
     assert.match(
       deleteBlocked.output,
-      /docs整合|okf\.config|見つかりません/,
-      `設定欠落の診断が出力されない: ${deleteBlocked.output}`,
+      /OKF 設定ファイルが見つかりません/,
+      `OKF 設定欠落の診断文言が出力されない: ${deleteBlocked.output}`,
+    );
+    assert.match(
+      deleteBlocked.output,
+      /\.agents\/config\/okf\.config\.json/,
+      `OKF 設定パスを含む診断が出力されない: ${deleteBlocked.output}`,
     );
     assert.equal(
       readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
