@@ -241,7 +241,7 @@ afterEach(() => {
 });
 
 describe("患者詳細（PatientDetailContainer）", () => {
-  it("AC-01 / AC-02 / AC-06: 3カラムとフッター3機能のみを表示し、8項目表示と禁止識別子非露出および中央切替を検証する", async () => {
+  it("AC-01 / AC-02 / AC-06: 3カラムとフッター4機能（既存3機能＋過去処方マトリクス）を表示し、8項目表示と禁止識別子非露出および中央切替を検証する", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

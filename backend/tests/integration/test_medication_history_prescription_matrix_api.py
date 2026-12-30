@@ -1,4 +1,4 @@
-"""#827 患者詳細フッター「過去処方マトリクス」集約 API の HTTP 統合テスト（TDD Red）。"""
+"""#827 患者詳細フッター「過去処方マトリクス」集約 API の HTTP 統合テスト。"""
 
 from datetime import date
 from typing import cast
@@ -872,3 +872,74 @@ def test_prescription_matrix_hides_forbidden_identifiers_and_records_safe_audit_
         "監査検証薬",
     ):
         assert audit_secret not in str(audit_row)
+
+
+def test_prescription_matrix_joins_duplicate_drugs_within_same_reception_in_appearance_order(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """設計メモ (c) / INV-T1: 同一受付内の同一行キー薬剤を「 / 」で結合し空値を除く。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000008"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-mat-dupcell",
+        public_ref=patient_ref,
+        full_name="重複 明細子",
+        full_name_kana="チョウフク メイサイコ",
+    )
+
+    # 同一受付に、正規化で同一行キーになる表記差異の薬剤を出現順に3件投入する。
+    # 2件目は全角英数字と前後空白、3件目はひらがな表記で、いずれも1件目と同一キーに寄る。
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-dup-01",
+        public_ref="cev_827d00000001",
+        tenant_id="corp-a",
+        patient_id="p-mat-dupcell",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:05:00+09:00",
+        dispensed_medications=[
+            _med(
+                brand_name="アムロジピン錠5mg",
+                dosage="朝食後",
+                dose_per_time="1錠",
+                frequency_per_day="1回",
+                days="30日",
+            ),
+            _med(
+                brand_name="  アムロジピン錠５ｍｇ ",
+                dosage="夕食後",
+                dose_per_time="0.5錠",
+                frequency_per_day="",
+                days="14日",
+            ),
+            _med(
+                brand_name="あむろじぴん錠５ｍｇ",
+                dosage="",
+                dose_per_time="2錠",
+                frequency_per_day="2回",
+                days="",
+            ),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["patient_ref"] == patient_ref
+    assert body["total_confirmed_count"] == 1
+    assert [col["event_ref"] for col in body["columns"]] == ["cev_827d00000001"]
+
+    # 代表名は最初に現れた1件目の表示名となり、セルは出現順に結合され空フィールドは除かれる。
+    assert [row["medication_name"] for row in body["rows"]] == ["アムロジピン錠5mg"]
+    assert body["rows"][0]["cells"] == [
+        {
+            "dosage": "朝食後 / 夕食後",
+            "dose_per_time": "1錠 / 0.5錠 / 2錠",
+            "frequency_per_day": "1回 / 2回",
+            "days": "30日 / 14日",
+        }
+    ]
