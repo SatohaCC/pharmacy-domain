@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import MappingProxyType
 
-from sqlalchemy import Connection, RowMapping, exists, func, insert, or_, select, update
+from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
@@ -22,10 +22,18 @@ from app.domain.medication_history.identifiers import (
     CareEventId,
     CareEventLinkId,
     CarePatientId,
+    LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
 )
-from app.domain.medication_history.primitives import CheckItem, EventTypeName, RevisionReason
+from app.domain.medication_history.primitives import (
+    CheckItem,
+    EventTypeName,
+    LabItemName,
+    LabResultSource,
+    LabResultUnit,
+    RevisionReason,
+)
 from app.domain.medication_history.value_objects import (
     CareEventRelationType,
     CareSettings,
@@ -35,6 +43,7 @@ from app.domain.medication_history.value_objects import (
     FooterItem,
     HistoryOrder,
     LabItem,
+    LabMeasuredValue,
     MedicationDraft,
     MedicationEntry,
     NsipsChangePolicy,
@@ -43,12 +52,14 @@ from app.domain.medication_history.value_objects import (
     ResolvedCareSettings,
     RevisionKind,
     StoreMasters,
+    normalize_lab_item_name,
 )
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,
     care_event_links_table,
     care_events_table,
+    care_lab_results_table,
     care_patient_external_ids_table,
     care_patient_profiles_table,
     care_personal_settings_table,
@@ -341,6 +352,31 @@ def _revision(row: RowMapping) -> MedicationRevision:
         confirmed_at=AwareDatetime(datetime.fromisoformat(row.confirmed_at))
         if row.confirmed_at is not None
         else None,
+    )
+
+
+def _lab_result(row: RowMapping) -> LabResult:
+    """検査値の追記行からドメインエンティティを復元する。"""
+    return LabResult(
+        id=LabResultId(row.id),
+        series_id=LabResultSeriesId(row.series_id),
+        revision=row.revision,
+        supersedes_id=LabResultId(row.supersedes_id) if row.supersedes_id is not None else None,
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        store_id=StoreId(row.store_id),
+        item_name=LabItemName(row.item_name),
+        lab_item_name=row.lab_item_name,
+        measured_value=LabMeasuredValue(Decimal(row.measured_value)),
+        unit=LabResultUnit(row.unit),
+        measured_on=row.measured_on,
+        source=LabResultSource(row.source),
+        correction_reason=RevisionReason(row.correction_reason)
+        if row.correction_reason is not None
+        else None,
+        origin_created_at=AwareDatetime(datetime.fromisoformat(row.origin_created_at)),
+        recorded_by=UserId(row.recorded_by),
+        recorded_at=AwareDatetime(datetime.fromisoformat(row.recorded_at)),
     )
 
 
@@ -1347,9 +1383,59 @@ class SqlAlchemyMedicationHistoryRepository:
             )
         )
 
+    def _effective_lab_results_query(self, tenant_id: TenantId, patient_id: CarePatientId):
+        """各シリーズ最新改訂（有効値）のみの検査値行を返す結合クエリを組み立てる。"""
+        table = care_lab_results_table
+        latest = (
+            select(
+                table.c.series_id.label("series_id"),
+                func.max(table.c.revision).label("max_revision"),
+            )
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+            )
+            .group_by(table.c.series_id)
+            .subquery()
+        )
+        return select(table).join(
+            latest,
+            and_(
+                table.c.series_id == latest.c.series_id,
+                table.c.revision == latest.c.max_revision,
+            ),
+        )
+
     def add_lab_result(self, lab_result: LabResult) -> None:
-        """検査値の追記行を保存する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("検査値リポジトリは未実装です。")
+        """検査値の追記行を保存する（既存行の上書きは行わない）。"""
+        self._connection.execute(
+            insert(care_lab_results_table).values(
+                id=lab_result.id.value,
+                series_id=lab_result.series_id.value,
+                revision=lab_result.revision,
+                supersedes_id=lab_result.supersedes_id.value
+                if lab_result.supersedes_id is not None
+                else None,
+                tenant_id=lab_result.tenant_id.value,
+                patient_id=lab_result.patient_id.value,
+                store_id=lab_result.store_id.value,
+                item_name=lab_result.item_name.value,
+                item_name_normalized=normalize_lab_item_name(lab_result.item_name.value),
+                lab_item_name=lab_result.lab_item_name,
+                measured_value=lab_result.measured_value.format_canonical(),
+                unit=lab_result.unit.value,
+                measured_on=lab_result.measured_on,
+                source=lab_result.source.value,
+                correction_reason=lab_result.correction_reason.value
+                if lab_result.correction_reason is not None
+                else None,
+                origin_created_at=lab_result.origin_created_at.value.isoformat(),
+                origin_created_at_utc=_canonical_utc(lab_result.origin_created_at.value),
+                recorded_by=lab_result.recorded_by.value,
+                recorded_at=lab_result.recorded_at.value.isoformat(),
+                recorded_at_utc=_canonical_utc(lab_result.recorded_at.value),
+            )
+        )
 
     def list_effective_lab_results_page(
         self,
@@ -1361,8 +1447,34 @@ class SqlAlchemyMedicationHistoryRepository:
         page: int,
         page_size: int,
     ) -> tuple[tuple[LabResult, ...], int]:
-        """閲覧可能店舗の有効な検査値（最新改訂）をページング取得する契約骨格（Green で実装）。"""
-        raise NotImplementedError("検査値リポジトリは未実装です。")
+        """閲覧可能店舗の有効な検査値を新しい検査日順（同日は初回登録順）でページング取得する。"""
+        if not visible_stores:
+            return (), 0
+        table = care_lab_results_table
+        base_query = self._effective_lab_results_query(tenant_id, patient_id).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.measured_on <= max_measured_on,
+        )
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(base_query.subquery())
+            ).scalar_one()
+        )
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
+        rows = self._connection.execute(
+            base_query.order_by(
+                table.c.measured_on.desc(),
+                table.c.origin_created_at_utc.asc(),
+                table.c.series_id.asc(),
+            )
+            .limit(page_size)
+            .offset(offset)
+        ).mappings()
+        return tuple(_lab_result(row) for row in rows), total_count
 
     def get_latest_lab_result_by_series(
         self,
@@ -1370,8 +1482,23 @@ class SqlAlchemyMedicationHistoryRepository:
         patient_id: CarePatientId,
         series_id: LabResultSeriesId,
     ) -> LabResult | None:
-        """シリーズ ID の最新改訂検査値を取得する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("検査値リポジトリは未実装です。")
+        """シリーズ ID の最新改訂検査値を取得する。"""
+        table = care_lab_results_table
+        row = (
+            self._connection.execute(
+                select(table)
+                .where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.patient_id == patient_id.value,
+                    table.c.series_id == series_id.value,
+                )
+                .order_by(table.c.revision.desc())
+                .limit(1)
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _lab_result(row) if row is not None else None
 
     def has_active_lab_result_for_item_on_date(
         self,
@@ -1383,8 +1510,23 @@ class SqlAlchemyMedicationHistoryRepository:
         *,
         exclude_series_id: LabResultSeriesId | None = None,
     ) -> bool:
-        """同一店舗・患者・正規化項目名・検査日の有効記録有無を確認する契約骨格（Green で実装）。"""
-        raise NotImplementedError("検査値リポジトリは未実装です。")
+        """同一店舗・患者・正規化項目名・検査日の有効記録があるか確認する。"""
+        table = care_lab_results_table
+        query = self._effective_lab_results_query(tenant_id, patient_id).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id == store_id.value,
+            table.c.item_name_normalized == item_name_normalized,
+            table.c.measured_on == measured_on,
+        )
+        if exclude_series_id is not None:
+            query = query.where(table.c.series_id != exclude_series_id.value)
+        return (
+            self._connection.execute(
+                select(func.count()).select_from(query.subquery())
+            ).scalar_one()
+            > 0
+        )
 
     def count_lab_results_for_patient(
         self,
@@ -1392,5 +1534,18 @@ class SqlAlchemyMedicationHistoryRepository:
         patient_id: CarePatientId,
         visible_stores: tuple[StoreId, ...] | None = None,
     ) -> int:
-        """患者に紐づく検査値件数を取得する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("検査値リポジトリは未実装です。")
+        """患者の有効な検査値件数を返す。店舗集合を渡した場合はその範囲内の件数。"""
+        table = care_lab_results_table
+        query = self._effective_lab_results_query(tenant_id, patient_id).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+        )
+        if visible_stores is not None:
+            if not visible_stores:
+                return 0
+            query = query.where(table.c.store_id.in_([store.value for store in visible_stores]))
+        return int(
+            self._connection.execute(
+                select(func.count()).select_from(query.subquery())
+            ).scalar_one()
+        )

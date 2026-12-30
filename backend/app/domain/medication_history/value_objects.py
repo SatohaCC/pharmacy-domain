@@ -204,8 +204,8 @@ INITIAL_LAB_ITEMS: tuple[LabItem, ...] = (
 
 
 def normalize_lab_item_name(name: str) -> str:
-    """検査項目名の同一性判定キーへ正規化する契約骨格（Green 工程で本実装）。"""
-    raise NotImplementedError("normalize_lab_item_name は未実装です。")
+    """検査項目名の同一性判定キーへ正規化する（NFKC・空白除去・小文字化）。"""
+    return "".join(unicodedata.normalize("NFKC", name).split()).casefold()
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,11 +215,18 @@ class LabMeasuredValue:
     value: Decimal
 
     def __post_init__(self) -> None:
-        """契約骨格（Green 工程で不変条件検証を本実装）。"""
+        if not isinstance(self.value, Decimal):
+            raise DomainValidationError("測定値は数値で指定してください。")
+        if not self.value.is_finite():
+            raise DomainValidationError("測定値は有限の数値で指定してください。")
+        if self.value < 0 or self.value > Decimal("1000000"):
+            raise DomainValidationError("測定値は0以上1000000以下で指定してください。")
+        if self.value.as_tuple().exponent < -4:  # type: ignore[operator]
+            raise DomainValidationError("測定値は小数4桁以内で指定してください。")
 
     def format_canonical(self) -> str:
-        """表示・永続化用の固定小数文字列を返す契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("LabMeasuredValue.format_canonical は未実装です。")
+        """表示・永続化用の固定小数文字列を返す。"""
+        return format(self.value, "f")
 
 
 @dataclass(frozen=True, slots=True)

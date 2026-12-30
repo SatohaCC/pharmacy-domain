@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -662,19 +662,13 @@ def list_patient_lab_results(
 ) -> LabResultListView:
     """検査値履歴の取得エンドポイント（閲覧可能店舗横断・有効値のみ）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.list_patient_lab_results(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            page=page,
-            page_size=page_size,
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+    return service.list_patient_lab_results(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
@@ -692,25 +686,19 @@ def register_patient_lab_result(
 ) -> LabResultItemView:
     """検査値の新規登録エンドポイント（記載権限必須・未来検査日422・重複409）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.register_patient_lab_result(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            RegisterLabResultInput(
-                item_name=body.item_name,
-                lab_item_name=body.lab_item_name,
-                measured_value=body.measured_value,
-                unit=body.unit,
-                measured_on=body.measured_on,
-                source=body.source,
-            ),
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+    return service.register_patient_lab_result(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        RegisterLabResultInput(
+            item_name=body.item_name,
+            lab_item_name=body.lab_item_name,
+            measured_value=body.measured_value,
+            unit=body.unit,
+            measured_on=body.measured_on,
+            source=body.source,
+        ),
+    )
 
 
 @router.post(
@@ -729,28 +717,22 @@ def correct_patient_lab_result(
 ) -> LabResultItemView:
     """検査値の追記型訂正エンドポイント（物理上書き禁止・記録元店舗のみ）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.correct_patient_lab_result(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            series_id,
-            CorrectLabResultInput(
-                expected_revision=body.expected_revision,
-                item_name=body.item_name,
-                lab_item_name=body.lab_item_name,
-                measured_value=body.measured_value,
-                unit=body.unit,
-                measured_on=body.measured_on,
-                source=body.source,
-                reason=body.reason,
-            ),
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+    return service.correct_patient_lab_result(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        series_id,
+        CorrectLabResultInput(
+            expected_revision=body.expected_revision,
+            item_name=body.item_name,
+            lab_item_name=body.lab_item_name,
+            measured_value=body.measured_value,
+            unit=body.unit,
+            measured_on=body.measured_on,
+            source=body.source,
+            reason=body.reason,
+        ),
+    )
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)

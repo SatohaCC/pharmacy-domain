@@ -593,4 +593,146 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
     await user.click(within(centerRegion).getByRole("button", { name: "前のページへ" }));
     expect(await within(centerRegion).findByText("全51件中 50件を表示しています。")).toBeVisible();
   });
+
+  it("AC-05: 0件の場合は空表示を行いテーブルを表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`)) {
+        return labResultsResponse({ items: [], totalCount: 0 });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "検査値" }));
+
+    expect(await within(centerRegion).findByText("検査値は登録されていません。")).toBeVisible();
+    expect(within(centerRegion).queryByRole("table", { name: "検査値" })).toBeNull();
+    expect(within(centerRegion).queryByRole("button", { name: "次のページへ" })).toBeNull();
+  });
+
+  it("AC-05: 取得失敗時はエラー表示と再試行ボタンを行いテーブルを表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`)) {
+        return Response.json(
+          { error: { code: "INTERNAL_ERROR", message: "検査値の取得に失敗しました。" } },
+          { status: 500 },
+        );
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "検査値" }));
+
+    const alert = await within(centerRegion).findByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent("HTTP 500");
+    expect(within(centerRegion).getByRole("button", { name: "再試行" })).toBeVisible();
+    expect(within(centerRegion).queryByRole("table", { name: "検査値" })).toBeNull();
+  });
+
+  it("AC-02 / AC-03: 訂正ダイアログで店舗マスタ紐付けを解除して訂正できる", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const correctionBodies: Record<string, unknown>[] = [];
+    let rows: LabRowFixture[] = [
+      {
+        id: "lab-linked-1",
+        series_id: "lab-linked-1",
+        revision: 1,
+        store_id: "store-a",
+        store_name: "さくら本店",
+        item_name: "AST",
+        lab_item_name: "旧マスタ項目",
+        measured_value: "24",
+        unit: "U/L",
+        measured_on: "2027-01-15",
+        source: "検査結果用紙",
+        correction_reason: null,
+        created_at: "2027-01-15T01:00:00Z",
+        recorded_at: "2027-01-15T01:00:00Z",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes("/lab-results/lab-linked-1/corrections") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        correctionBodies.push(body);
+        const current = rows[0];
+        if (!current) throw new Error("訂正対象行がありません。");
+        const updated: LabRowFixture = {
+          ...current,
+          id: "lab-linked-1-rev2",
+          revision: 2,
+          lab_item_name: (body.lab_item_name as string | null) ?? null,
+          measured_value: String(body.measured_value),
+          correction_reason: String(body.reason),
+          recorded_at: "2027-01-15T03:00:00Z",
+        };
+        rows = [updated];
+        return Response.json(updated, { status: 201 });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`)) {
+        return labResultsResponse({ items: rows });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "検査値" }));
+
+    await within(centerRegion).findByRole("table", { name: "検査値" });
+    await user.click(within(centerRegion).getByRole("button", { name: "訂正" }));
+    const dialog = await screen.findByRole("dialog", { name: "検査値を訂正" });
+
+    // 保存済みの旧紐付けが初期表示され、空欄化で解除（null送信）できる。
+    const linkField = within(dialog).getByRole("textbox", { name: "店舗マスタ紐付け" });
+    expect(linkField).toHaveValue("旧マスタ項目");
+    await user.clear(linkField);
+    const valueField = within(dialog).getByRole("textbox", { name: "測定値" });
+    await user.clear(valueField);
+    await user.type(valueField, "25");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "訂正理由" }),
+      "紐付け解除を含む訂正",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "訂正を保存" }));
+
+    await waitFor(() => expect(correctionBodies).toHaveLength(1));
+    expect(correctionBodies[0]).toMatchObject({
+      expected_revision: 1,
+      lab_item_name: null,
+      measured_value: "25",
+    });
+    const table = await within(centerRegion).findByRole("table", { name: "検査値" });
+    expect(table.textContent).toContain("25");
+  });
 });

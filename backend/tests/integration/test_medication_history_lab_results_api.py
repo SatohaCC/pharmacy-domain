@@ -1,6 +1,7 @@
 """#829 患者詳細フッター「検査値（LabResult）」API の HTTP 統合テスト。"""
 
-from collections.abc import Mapping
+import threading
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -34,6 +35,35 @@ from tests.integration.test_medication_history_patient_detail_api import (
     detail_scenario as detail_scenario,
 )
 from tests.integration.test_tenant_store_access_api import store_access_db as store_access_db
+
+
+@pytest.fixture(autouse=True)
+def _lab_result_clock_advances_per_call(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """登録ごとに操作時計を進め、同一検査日の登録順を決定的にする。"""
+    # detail_scenario は操作時計を固定値に凍結するため、全登録の
+    # origin_created_at が同一になり、同日順がランダムな series_id で決まる。
+    # そのため detail_scenario 利用時のみ時計を差し替え、呼び出しごとに1µs進める。
+    if "detail_scenario" not in request.fixturenames:
+        yield
+        return
+    request.getfixturevalue("detail_scenario")
+    original_now = SystemClock.now
+    lock = threading.Lock()
+    next_now: dict[str, datetime | None] = {"value": None}
+
+    def advancing_now(clock: SystemClock) -> datetime:
+        with lock:
+            base = next_now["value"]
+            if base is None:
+                base = original_now(clock)
+            advanced = base + timedelta(microseconds=1)
+            next_now["value"] = advanced
+            return advanced
+
+    monkeypatch.setattr(SystemClock, "now", advancing_now)
+    yield
 
 
 def _list_lab_results(
@@ -1294,3 +1324,572 @@ def test_footer_settings_accepts_six_items_including_lab_result_and_rejects_seve
     assert personal_saved.status_code == 200, personal_saved.text
     assert personal_saved.json()["footer_display"] == six_items
     assert s.pharmacist.put(personal_url, json={"footer_display": seven_items}).status_code == 422
+
+
+def test_lab_results_patient_visibility_consistent_between_detail_and_lab_list(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-04 / INV-A1 / INV-X1: 患者詳細と検査値一覧で同じ患者可視性（404/200）を返す。"""
+    s = detail_scenario
+
+    def detail_status(patient_ref: str) -> int:
+        return int(
+            s.pharmacist.get(f"{_API}/stores/{s.store_a}/patients/{patient_ref}").status_code
+        )
+
+    def lab_list_status(patient_ref: str) -> int:
+        return _list_lab_results(s.pharmacist, s.store_a, patient_ref).status_code
+
+    # 1. 権限外店舗に検査値のみある患者は、患者詳細・検査値一覧とも隠蔽404にする。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-1",
+        public_ref="pat_829000000011",
+        full_name="可視性 検査値のみ",
+        full_name_kana="カシセイ ケンサチ",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-vis-1",
+        series_id="lab-vis-1",
+        patient_id="p-lab-vis-1",
+        store_id=s.ungranted_store,
+        item_name="eGFR",
+        measured_value="40.0",
+        unit="mL/min/1.73m2",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+    assert detail_status("pat_829000000011") == 404
+    assert lab_list_status("pat_829000000011") == 404
+
+    # 2. 権限外店舗にイベントのみある患者も、両経路とも隠蔽404にする。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-2",
+        public_ref="pat_829000000012",
+        full_name="可視性 イベントのみ",
+        full_name_kana="カシセイ イベント",
+    )
+    _insert_detail_event(
+        s.db_path,
+        event_id="ev-vis-829",
+        public_ref="cev_829000000012",
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-2",
+        store_id=s.ungranted_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-14T10:00:00+09:00",
+    )
+    assert detail_status("pat_829000000012") == 404
+    assert lab_list_status("pat_829000000012") == 404
+
+    # 3. 閲覧可能店舗に検査値のみある患者（イベントなし）は、両経路とも200にする。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-3",
+        public_ref="pat_829000000013",
+        full_name="可視性 閲覧可能検査値",
+        full_name_kana="カシセイ ケンサチ ノミ",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-vis-3",
+        series_id="lab-vis-3",
+        patient_id="p-lab-vis-3",
+        store_id=s.store_a,
+        item_name="eGFR",
+        measured_value="55.0",
+        unit="mL/min/1.73m2",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+    assert detail_status("pat_829000000013") == 200
+    assert lab_list_status("pat_829000000013") == 200
+
+    # 4. 権限外店舗イベント＋閲覧可能店舗検査値の患者は、検査値により両経路とも可視（200）にする。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-4",
+        public_ref="pat_829000000014",
+        full_name="可視性 混在記録",
+        full_name_kana="カシセイ コンザイ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        event_id="ev-vis-mixed-829",
+        public_ref="cev_829000000014",
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-4",
+        store_id=s.ungranted_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-14T10:00:00+09:00",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-vis-4",
+        series_id="lab-vis-4",
+        patient_id="p-lab-vis-4",
+        store_id=s.store_a,
+        item_name="Cr",
+        measured_value="0.88",
+        unit="mg/dL",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+    assert detail_status("pat_829000000014") == 200
+    assert lab_list_status("pat_829000000014") == 200
+
+    # 5. 記録が一切ない患者は両経路とも200にし、初回登録前の表示・登録を妨げない。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-vis-5",
+        public_ref="pat_829000000015",
+        full_name="可視性 記録なし",
+        full_name_kana="カシセイ キロクナシ",
+    )
+    assert detail_status("pat_829000000015") == 200
+    assert lab_list_status("pat_829000000015") == 200
+
+
+def test_lab_results_correction_after_master_item_removed_keeps_or_unlinks_link(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-02 / AC-03 / INV-C1: マスタ削除後も訂正時に紐付け据置・解除・変更できる。"""
+    s = detail_scenario
+    patient_id = "p-lab-07"
+    patient_ref = "pat_829000000016"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="紐付け 訂正",
+        full_name_kana="ヒモツケ テイセイ",
+    )
+
+    # 店舗マスタへ AST を登録し、紐付け付きで検査値を登録する。
+    assert (
+        s.admin.put(
+            f"/api/tenant/access/accounts/{s.pharmacist_id}/store-admins/{s.store_a}"
+        ).status_code
+        == 200
+    )
+    assert _grant(s.admin, s.pharmacist_id, "store_settings_manage", s.store_a).status_code == 200
+    store_settings_url = f"{_API}/settings/stores/{s.store_a}/store-settings"
+    cur = s.pharmacist.get(store_settings_url)
+    assert cur.status_code == 200, cur.text
+    saved_master = s.pharmacist.put(
+        store_settings_url,
+        json={
+            "version": cur.json()["local"]["version"],
+            "checklists": cur.json()["local"]["checklists"],
+            "nsips_change_policy": cur.json()["local"]["nsips_change_policy"],
+            "masters": {
+                "lab_items": [{"name": "AST", "unit": "U/L", "low": "10", "high": "40"}],
+                "questionnaire_items": [],
+                "current_entry_fields": [],
+            },
+        },
+    )
+    assert saved_master.status_code == 200, saved_master.text
+
+    first = _register_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        {
+            "item_name": "AST",
+            "lab_item_name": "AST",
+            "measured_value": "24",
+            "unit": "U/L",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+        },
+    )
+    assert first.status_code == 201, first.text
+    assert first.json()["lab_item_name"] == "AST"
+    series_id = first.json()["series_id"]
+
+    # 店舗マスタから AST を削除する（削除・改名後の状態を再現する）。
+    cur_after_add = s.pharmacist.get(store_settings_url)
+    assert cur_after_add.status_code == 200, cur_after_add.text
+    removed = s.pharmacist.put(
+        store_settings_url,
+        json={
+            "version": cur_after_add.json()["local"]["version"],
+            "checklists": cur_after_add.json()["local"]["checklists"],
+            "nsips_change_policy": cur_after_add.json()["local"]["nsips_change_policy"],
+            "masters": {
+                "lab_items": [],
+                "questionnaire_items": [],
+                "current_entry_fields": [],
+            },
+        },
+    )
+    assert removed.status_code == 200, removed.text
+
+    # マスタ削除後も紐付け据置き（同一 lab_item_name）で訂正でき、再検証422にならない。
+    kept = _correct_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        series_id,
+        {
+            "expected_revision": 1,
+            "item_name": "AST",
+            "lab_item_name": "AST",
+            "measured_value": "25",
+            "unit": "U/L",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+            "reason": "数値の訂正",
+        },
+    )
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["revision"] == 2
+    assert kept.json()["lab_item_name"] == "AST"
+
+    # 未登録名への紐付け変更は訂正でも422拒否する。
+    invalid_change = _correct_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        series_id,
+        {
+            "expected_revision": 2,
+            "item_name": "AST",
+            "lab_item_name": "未登録項目",
+            "measured_value": "26",
+            "unit": "U/L",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+            "reason": "不正な紐付け変更",
+        },
+    )
+    assert invalid_change.status_code == 422, invalid_change.text
+
+    # 紐付け解除（lab_item_name 省略）で訂正でき、有効値の紐付けが外れる。
+    unlinked = _correct_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        series_id,
+        {
+            "expected_revision": 2,
+            "item_name": "AST",
+            "measured_value": "26",
+            "unit": "U/L",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+            "reason": "マスタ削除に伴う紐付け解除",
+        },
+    )
+    assert unlinked.status_code == 201, unlinked.text
+    assert unlinked.json()["revision"] == 3
+    assert unlinked.json()["lab_item_name"] is None
+
+    listed = _list_lab_results(s.pharmacist, s.store_a, patient_ref)
+    assert listed.status_code == 200, listed.text
+    [effective] = listed.json()["items"]
+    assert effective["revision"] == 3
+    assert effective["measured_value"] == "26"
+    assert effective["lab_item_name"] is None
+
+    # 新規登録時のマスタ検証は維持し、削除済み名の指定は422拒否する。
+    reregister = _register_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        {
+            "item_name": "ALT",
+            "lab_item_name": "AST",
+            "measured_value": "21",
+            "unit": "U/L",
+            "measured_on": "2027-01-14",
+            "source": "検査結果用紙",
+        },
+    )
+    assert reregister.status_code == 422, reregister.text
+
+
+def test_lab_results_correction_colliding_with_other_series_conflict_409_keeps_both_values(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-01 / AC-03 / INV-S1 / INV-T1: 別シリーズと同一項目・同日訂正で409となり両値を維持する。"""
+    s = detail_scenario
+    patient_id = "p-lab-08"
+    patient_ref = "pat_829000000017"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="重複 訂正",
+        full_name_kana="ジュウフク テイセイ",
+    )
+
+    first_a = _register_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        {
+            "item_name": "eGFR",
+            "measured_value": "58.2",
+            "unit": "mL/min/1.73m2",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+        },
+    )
+    assert first_a.status_code == 201, first_a.text
+    series_a = first_a.json()["series_id"]
+
+    first_b = _register_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        {
+            "item_name": "Cr",
+            "measured_value": "0.92",
+            "unit": "mg/dL",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+        },
+    )
+    assert first_b.status_code == 201, first_b.text
+    series_b = first_b.json()["series_id"]
+
+    # シリーズAを別シリーズBと同一項目・同検査日に訂正する試みは409で拒否する。
+    colliding = _correct_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        series_a,
+        {
+            "expected_revision": 1,
+            "item_name": "Cr",
+            "measured_value": "9.9",
+            "unit": "mg/dL",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+            "reason": "別シリーズとの重複訂正",
+        },
+    )
+    assert colliding.status_code == 409, colliding.text
+
+    # 両シリーズの有効値が訂正前のまま維持される。
+    listed = _list_lab_results(s.pharmacist, s.store_a, patient_ref)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["total_count"] == 2
+    by_series = {item["series_id"]: item for item in listed.json()["items"]}
+    assert by_series[series_a]["item_name"] == "eGFR"
+    assert by_series[series_a]["measured_value"] == "58.2"
+    assert by_series[series_a]["revision"] == 1
+    assert by_series[series_b]["item_name"] == "Cr"
+    assert by_series[series_b]["measured_value"] == "0.92"
+    assert by_series[series_b]["revision"] == 1
+
+    # DB にもシリーズAの訂正前行のみが残る。
+    with _database(s.db_path) as connection:
+        revisions_a = (
+            connection.execute(
+                select(care_lab_results_table.c.revision)
+                .where(care_lab_results_table.c.series_id == series_a)
+                .order_by(care_lab_results_table.c.revision)
+            )
+            .scalars()
+            .all()
+        )
+    assert revisions_a == [1]
+
+    # 陽性対照: 検査日を変えた同一項目への訂正は201で受理され、別シリーズは不変である。
+    moved = _correct_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        series_a,
+        {
+            "expected_revision": 1,
+            "item_name": "Cr",
+            "measured_value": "9.9",
+            "unit": "mg/dL",
+            "measured_on": "2027-01-14",
+            "source": "検査結果用紙",
+            "reason": "検査日の訂正",
+        },
+    )
+    assert moved.status_code == 201, moved.text
+    assert moved.json()["revision"] == 2
+
+    listed_after = _list_lab_results(s.pharmacist, s.store_a, patient_ref)
+    assert listed_after.status_code == 200, listed_after.text
+    by_series_after = {item["series_id"]: item for item in listed_after.json()["items"]}
+    assert by_series_after[series_a]["item_name"] == "Cr"
+    assert by_series_after[series_a]["revision"] == 2
+    assert by_series_after[series_b]["item_name"] == "Cr"
+    assert by_series_after[series_b]["measured_value"] == "0.92"
+    assert by_series_after[series_b]["revision"] == 1
+
+
+def test_lab_results_correction_from_other_store_prefers_403_over_422_for_invalid_link(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-03 / INV-X1 / INV-T1: 別店舗からの訂正は入力不備があっても422より先に403で拒否する。"""
+    s = detail_scenario
+    patient_id = "p-lab-09"
+    patient_ref = "pat_829000000018"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="順序 優先",
+        full_name_kana="ジュンジョ ユウセン",
+    )
+    first = _register_lab_result(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        {
+            "item_name": "eGFR",
+            "measured_value": "58.2",
+            "unit": "mL/min/1.73m2",
+            "measured_on": "2027-01-15",
+            "source": "検査結果用紙",
+        },
+    )
+    assert first.status_code == 201, first.text
+    series_id = first.json()["series_id"]
+    assert (
+        _grant(s.admin, s.pharmacist_id, "medication_history_write", s.store_b).status_code == 200
+    )
+
+    # 未登録マスタ名を含む訂正を別店舗から送っても、紐付け検証422より先に403で拒否する。
+    invalid_payload = {
+        "expected_revision": 1,
+        "item_name": "eGFR",
+        "lab_item_name": "未登録マスタ項目",
+        "measured_value": "63.0",
+        "unit": "mL/min/1.73m2",
+        "measured_on": "2027-01-15",
+        "source": "医療機関連携",
+        "reason": "他店舗からの訂正試み",
+    }
+    other_store = _correct_lab_result(
+        s.pharmacist, s.store_b, patient_ref, series_id, invalid_payload
+    )
+    assert other_store.status_code == 403, other_store.text
+
+    # 対照: 同一ペイロードを記録元店舗から送ると422（紐付け検証自体は生きている）。
+    same_store = _correct_lab_result(
+        s.pharmacist, s.store_a, patient_ref, series_id, invalid_payload
+    )
+    assert same_store.status_code == 422, same_store.text
+
+
+def test_lab_results_out_of_range_pages_return_empty_without_500(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-05 / INV-E5 / INV-T1: 範囲外ページは空の一覧200で返し巨大ページ番号でも500にしない。"""
+    s = detail_scenario
+    patient_id = "p-lab-10"
+    patient_ref = "pat_829000000019"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="範囲外 ページ",
+        full_name_kana="ハンイガイ ページ",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-range-1",
+        series_id="lab-range-1",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        item_name="eGFR",
+        measured_value="55.0",
+        unit="mL/min/1.73m2",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+
+    beyond = _list_lab_results(s.pharmacist, s.store_a, patient_ref, page=3, page_size=50)
+    assert beyond.status_code == 200, beyond.text
+    beyond_body = beyond.json()
+    assert beyond_body["total_count"] == 1
+    assert beyond_body["page"] == 3
+    assert beyond_body["items"] == []
+    assert beyond_body["has_next"] is False
+
+    huge = _list_lab_results(s.pharmacist, s.store_a, patient_ref, page=10**18, page_size=50)
+    assert huge.status_code == 200, huge.text
+    huge_body = huge.json()
+    assert huge_body["total_count"] == 1
+    assert huge_body["page"] == 10**18
+    assert huge_body["items"] == []
+    assert huge_body["has_next"] is False
+
+
+def test_lab_results_register_view_failure_leaves_no_row_and_no_success_audit(
+    detail_scenario: PatientDetailScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-01 / INV-E1 / INV-E6 / INV-T1: ビュー組立の失敗時は検査値行と成功監査を残さない。"""
+    s = detail_scenario
+    patient_id = "p-lab-11"
+    patient_ref = "pat_829000000020"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="原子性 確認",
+        full_name_kana="ゲンシセイ カクニン",
+    )
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("ビュー組立の失敗注入")
+
+    # ビュー組立は commit 前に行う順序が仕様であり、失敗時は追記行も監査も残さない。
+    monkeypatch.setattr("app.application.medication_history.service._lab_result_view", _boom)
+    with pytest.raises(RuntimeError, match="ビュー組立の失敗注入"):
+        _register_lab_result(
+            s.pharmacist,
+            s.store_a,
+            patient_ref,
+            {
+                "item_name": "eGFR",
+                "measured_value": "58.2",
+                "unit": "mL/min/1.73m2",
+                "measured_on": "2027-01-15",
+                "source": "検査結果用紙",
+            },
+        )
+
+    with _database(s.db_path) as connection:
+        lab_rows = (
+            connection.execute(
+                select(care_lab_results_table).where(
+                    care_lab_results_table.c.patient_id == patient_id
+                )
+            )
+            .mappings()
+            .all()
+        )
+        audit_rows = (
+            connection.execute(
+                select(tenant_audit_logs_table).where(
+                    tenant_audit_logs_table.c.resource_type == "patient_lab_result"
+                )
+            )
+            .mappings()
+            .all()
+        )
+    assert lab_rows == []
+    assert audit_rows == []

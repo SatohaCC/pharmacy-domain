@@ -482,11 +482,25 @@ class LabResult:
     recorded_at: AwareDatetime
 
     def __post_init__(self) -> None:
-        """契約骨格（Green 工程で改訂整合・不変条件検証を本実装）。"""
+        if self.revision < 1:
+            raise DomainValidationError("検査値の改訂番号は1以上で指定してください。")
+        if self.revision == 1:
+            if self.supersedes_id is not None or self.correction_reason is not None:
+                raise DomainValidationError("初回登録の検査値に訂正情報は指定できません。")
+            if self.series_id.value != self.id.value:
+                raise DomainValidationError(
+                    "初回登録の検査値シリーズIDは自身のIDと一致する必要があります。"
+                )
+        elif self.supersedes_id is None or self.correction_reason is None:
+            raise DomainValidationError("訂正行の検査値には置換元IDと訂正理由が必須です。")
 
     def validate_not_future(self, today_jst: date) -> None:
-        """検査日が JST 当日以前であることを検証する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("LabResult.validate_not_future は未実装です。")
+        """検査日が JST 当日以前であることを検証する。"""
+        if self.measured_on > today_jst:
+            raise DomainValidationError(
+                "未来日の検査値は登録できません。",
+                code="FUTURE_DATE_NOT_ALLOWED",
+            )
 
     def correct(
         self,
@@ -505,5 +519,38 @@ class LabResult:
         recorded_at: AwareDatetime,
         today_jst: date,
     ) -> LabResult:
-        """追記型の訂正レコードを生成する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("LabResult.correct は未実装です。")
+        """追記型の訂正レコードを生成する（元の行は変更しない）。"""
+        if actor_store_id != self.store_id:
+            raise DomainAuthorizationError(
+                "検査値を訂正できるのは記録元店舗のみです。",
+                code="LAB_RESULT_STORE_MISMATCH",
+            )
+        if expected_revision != self.revision:
+            raise DomainConflictError(
+                "検査値が更新されています。再読み込みしてください。",
+                code="LAB_RESULT_REVISION_CONFLICT",
+            )
+        if measured_on > today_jst:
+            raise DomainValidationError(
+                "未来日の検査値は登録できません。",
+                code="FUTURE_DATE_NOT_ALLOWED",
+            )
+        return LabResult(
+            id=new_id,
+            series_id=self.series_id,
+            revision=self.revision + 1,
+            supersedes_id=self.id,
+            tenant_id=self.tenant_id,
+            patient_id=self.patient_id,
+            store_id=self.store_id,
+            item_name=item_name,
+            lab_item_name=lab_item_name,
+            measured_value=measured_value,
+            unit=unit,
+            measured_on=measured_on,
+            source=source,
+            correction_reason=reason,
+            origin_created_at=self.origin_created_at,
+            recorded_by=recorded_by,
+            recorded_at=recorded_at,
+        )

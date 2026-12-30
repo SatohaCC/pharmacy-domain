@@ -50,21 +50,30 @@ class LabItemName(NonEmptyString):
     """検査値の項目名（1〜60文字の表示可能文字）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
         super().validate()
+        if len(self.value) > 60 or not self.value.isprintable():
+            raise DomainValidationError(
+                "検査項目名は60文字以内の表示可能な文字で指定してください。"
+            )
 
 
 class LabResultUnit(NonEmptyString):
     """検査値の単位（1〜30文字の表示可能文字）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
         super().validate()
+        if len(self.value) > 30 or not self.value.isprintable():
+            raise DomainValidationError(
+                "検査値の単位は30文字以内の表示可能な文字で指定してください。"
+            )
 
 
 class LabResultSource(NonEmptyString):
     """検査値の出典・根拠（1〜120文字の表示可能文字）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数・表示可能文字の詳細検証を本実装）。"""
         super().validate()
+        if len(self.value) > 120 or not self.value.isprintable():
+            raise DomainValidationError(
+                "検査値の出典は120文字以内の表示可能な文字で指定してください。"
+            )
