@@ -42,8 +42,9 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
    - 同一エラーが 2 回続いた場合や詰まった場合は `escalation` 担当へ 1 回引き継ぐ。
 5. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
    - **フォールバック**: 第一候補モデル（例: `gpt-6.2-sol`）が使用量上限・エラー等で実行できない場合は、`review` 配列の次の候補（例: `["muse-wonder-1.0", "high"]`、別モデル・独立コンテキスト）へ切り替える。
-   - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。PR 提出後のレビュー指摘などの小修正は、「修正〜検証〜コミット・push」を別サブエージェントに分けず 1 回で完結させ、複数指摘がある場合は **1 回にまとめて push** する。
+   - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。
 6. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` でステージ内容を確認し、Conventional Commits 1.0.0（日本語）でコミット・push 前に `checkCommand` を確認したうえで `origin t3/issue-<番号>` へ push して PR を作成する。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
+7. **PR 提出後のレビュー対応（小修正）**: 初回 PR 提出後のレビュー指摘などの小修正は、`finalize` を別途起動せず `implementation` 担当の 1 回の `delegate_task` で「修正〜検証〜コミット・push」を完結させ、複数指摘がある場合は **1 回にまとめて push** する。大きな修正や設計変更を伴う場合は通常の工程 5〜6 に戻す。
 
 ## チャットでの可視化・引き継ぎ
 
