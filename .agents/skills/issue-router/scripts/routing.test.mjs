@@ -75,6 +75,8 @@ test("旧 t3 workflow 用スクリプトが削除されている", () => {
 test("SKILL.md が delegate_task を使用し、旧 t3 workflow 実行コマンドを含まない", () => {
   const skillMd = readFileSync(path.join(skillDir, "SKILL.md"), "utf8");
   assert.match(skillMd, /delegate_task/);
+  assert.match(skillMd, /prePlan/, "SKILL.md に prePlan 工程の記載があること");
+  assert.match(skillMd, /split:checked/, "SKILL.md に split:checked 運用の記載があること");
   for (const legacy of [
     "t3 workflow start",
     "t3 workflow list",
