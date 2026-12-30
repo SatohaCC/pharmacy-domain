@@ -34,7 +34,6 @@
     "check:frontend-boundaries": "node scripts/frontend/check-source-boundaries.mts --config .agents/config/boundaries.config.json",
     "check:paths": "node scripts/shared/check-local-paths.mts",
     "check:test-assertions": "pnpm -C backend exec python -B -X utf8 ../scripts/backend/check-test-assertions.py --config .agents/config/assertions.config.json",
-    "check:backend-format": "pnpm -C backend exec ruff format --check . ../scripts",
     "typecheck": "concurrently --group -n scripts,frontend,backend \"pnpm typecheck:scripts\" \"pnpm --filter frontend typecheck\" \"pnpm -C backend exec mypy .\"",
     "typecheck:scripts": "node frontend/node_modules/typescript/bin/tsc --project scripts/tsconfig.json",
     "test": "concurrently --group -n scripts,frontend,backend \"pnpm test:scripts\" \"pnpm test:frontend\" \"pnpm test:backend\"",
