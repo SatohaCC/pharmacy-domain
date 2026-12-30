@@ -44,6 +44,7 @@
     "test:backend": "pnpm -C backend exec python -B -m pytest",
     "test:mutation": "pnpm -C backend exec python -B ../scripts/backend/run-backend-mutation.py",
     "test:e2e": "pnpm --filter frontend test:e2e",
+    "test:e2e:smoke": "pnpm --filter frontend test:e2e:smoke",
     "storybook": "pnpm --filter frontend storybook",
     "build-storybook": "pnpm --filter frontend build-storybook",
     "test:storybook": "pnpm --filter frontend test:storybook",

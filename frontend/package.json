@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:changed": "vitest run --changed",
     "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test health.spec.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build -o ../.cache/storybook-static",
     "test:storybook": "pnpm build-storybook && playwright test --config playwright.storybook.config.ts",
