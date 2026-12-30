@@ -159,8 +159,16 @@ def test_migration_0064_to_0065_complements_existing_footer_settings(
                 sa.text(
                     "INSERT INTO care_personal_settings "
                     "(tenant_id, user_id, history_order, footer_display) "
-                    "VALUES ('corp-1', 'user-2', 'newest_first', NULL)"
-                )
+                    "VALUES ('corp-1', 'user-2', 'newest_first', :footer_display)"
+                ),
+                {
+                    "footer_display": json.dumps(
+                        [
+                            {"key": "timeline", "visible": False},
+                            {"key": "medication_usage_history", "visible": True},
+                        ]
+                    )
+                },
             )
     finally:
         engine.dispose()
@@ -187,7 +195,10 @@ def test_migration_0064_to_0065_complements_existing_footer_settings(
                     "WHERE tenant_id = 'corp-1' AND user_id = 'user-2'"
                 )
             ).scalar_one()
-            assert _as_list(personal_user2) is None
+            assert _as_list(personal_user2) == [
+                {"key": "timeline", "visible": False},
+                {"key": "medication_usage_history", "visible": True},
+            ]
 
             # 店舗スコープ: 最新改訂の追記複製へ末尾補完され、旧改訂は不変。
             latest_store1 = _latest_revision(conn, "corp-1", "store-1")
@@ -244,6 +255,13 @@ def test_migration_0064_to_0065_complements_existing_footer_settings(
                 )
             ).scalar_one()
             assert _as_list(personal_user1) == _OLD_FOUR_ITEMS
+            personal_user2 = conn.execute(
+                sa.text(
+                    "SELECT footer_display FROM care_personal_settings "
+                    "WHERE tenant_id = 'corp-1' AND user_id = 'user-2'"
+                )
+            ).scalar_one()
+            assert _as_list(personal_user2) is None
             latest_store1 = _latest_revision(conn, "corp-1", "store-1")
             assert latest_store1 is not None
             assert _as_list(latest_store1["footer_display"]) == _OLD_THREE_ITEMS

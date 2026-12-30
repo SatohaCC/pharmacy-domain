@@ -25,14 +25,25 @@ function dosageText(item: MedicationUsageHistoryItem): string {
 export function PatientMedicationUsageHistoryPanel({
   storeId,
   patientRef,
+  userId,
+  sessionRevision,
   enabled,
 }: {
   storeId: string;
   patientRef: string;
+  userId: string;
+  sessionRevision: string;
   enabled: boolean;
 }) {
   const [page, setPage] = useState(1);
-  const query = usePatientMedicationUsageHistory(storeId, patientRef, page, enabled);
+  const query = usePatientMedicationUsageHistory(
+    storeId,
+    patientRef,
+    page,
+    enabled,
+    userId,
+    sessionRevision,
+  );
   const data = query.data;
 
   if (query.isLoading || (enabled && data === undefined)) {
@@ -40,9 +51,18 @@ export function PatientMedicationUsageHistoryPanel({
   }
   if (query.error || !data) {
     return (
-      <Alert tone="error" role="alert">
-        {query.errorMessage ?? "使用薬剤履歴を取得できませんでした。"}
-      </Alert>
+      <>
+        <Alert tone="error" role="alert" action={<Button onClick={query.refetch}>再試行</Button>}>
+          {query.errorMessage ?? "使用薬剤履歴を取得できませんでした。"}
+        </Alert>
+        {page > 1 && (
+          <div {...stylex.props(styles.actions)}>
+            <Button variant="text" onClick={() => setPage((current) => Math.max(1, current - 1))}>
+              前のページへ
+            </Button>
+          </div>
+        )}
+      </>
     );
   }
   if (data.total_count === 0) {
@@ -50,6 +70,13 @@ export function PatientMedicationUsageHistoryPanel({
       <>
         <h2 {...stylex.props(styles.panelTitle)}>使用薬剤履歴</h2>
         <p {...stylex.props(styles.mutedText)}>使用薬剤履歴はありません。</p>
+        {page > 1 && (
+          <div {...stylex.props(styles.actions)}>
+            <Button variant="text" onClick={() => setPage((current) => Math.max(1, current - 1))}>
+              前のページへ
+            </Button>
+          </div>
+        )}
       </>
     );
   }

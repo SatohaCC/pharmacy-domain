@@ -39,6 +39,12 @@ def _lacks_new_key(items: list[dict[str, object]]) -> bool:
     return all(item.get("key") != _NEW_KEY for item in items)
 
 
+def _remove_new_key(items: list[dict[str, object]]) -> list[dict[str, object]] | None:
+    """旧版で有効な項目が残らない場合は設定継承へ戻す。"""
+    updated = [item for item in items if item.get("key") != _NEW_KEY]
+    return updated if any(item.get("visible") is True for item in updated) else None
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
@@ -55,7 +61,7 @@ def _update_personal(connection: sa.Connection, table: sa.Table, *, remove_new_k
         if remove_new_key:
             if _lacks_new_key(items):
                 continue
-            updated = [item for item in items if item.get("key") != _NEW_KEY] or None
+            updated = _remove_new_key(items)
         else:
             if not _lacks_new_key(items):
                 continue
@@ -86,7 +92,7 @@ def _revise_latest_revisions(
         if remove_new_key:
             if _lacks_new_key(items):
                 continue
-            updated = [item for item in items if item.get("key") != _NEW_KEY] or None
+            updated = _remove_new_key(items)
         else:
             if not _lacks_new_key(items):
                 continue

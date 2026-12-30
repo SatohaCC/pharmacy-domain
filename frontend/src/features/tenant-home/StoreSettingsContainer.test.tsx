@@ -109,9 +109,14 @@ it("既存3項目フッター設定に過去処方マトリクスと使用薬剤
 
   await user.click(await screen.findByRole("tab", { name: "画面表示設定" }));
 
-  // 既存3項目の設定でも欠落キーが表示ONで補完され、表示切替できる。
+  // 表示用の欠落キー補完だけでは保存対象にしない。
   const matrixSwitch = await screen.findByRole("switch", { name: "過去処方マトリクスを表示" });
   expect(matrixSwitch).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "店舗設定を保存" }));
+  await waitFor(() => expect(savedFooter).toEqual(existingFooter));
+  savedFooter = null;
+
+  // 利用者が切替を操作した場合は補完された設定を保存する。
   await user.click(matrixSwitch);
   expect(matrixSwitch).not.toBeChecked();
 

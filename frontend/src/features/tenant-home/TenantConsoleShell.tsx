@@ -279,6 +279,7 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     !isLoggingOut &&
     (sessionExpired ||
       currentUserQuery.isLoading ||
+      currentUserQuery.isFetching ||
       hasAuthError ||
       isNonTenantUser ||
       unauthenticated ||

@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
+import { useAuthSessionRevision } from "@/features/auth/useAuth";
 import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
 import {
   displaySettingsKey,
@@ -70,6 +71,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   });
   const latestSyncedRef = useRef(false);
   const userId = tenantConsole?.currentUser.id ?? "";
+  const sessionRevision = useAuthSessionRevision();
 
   // URL を単一の真実とし、リンク遷移で検索文字列が変わったら描画前に状態へ反映する。
   // receptionId 省略遷移では最新受付への再同期を解除する。
@@ -141,7 +143,15 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const effectiveTab = visibleTabs.some((tab) => tab.value === activeTab)
     ? activeTab
     : (visibleTabs[0]?.value ?? "timeline");
-  const detail = usePatientDetail(store?.id ?? "", patientRef, receptionId, page, Boolean(store));
+  const detail = usePatientDetail(
+    store?.id ?? "",
+    patientRef,
+    receptionId,
+    page,
+    Boolean(store),
+    userId,
+    sessionRevision,
+  );
   const eventTypes = useStoreEventTypes(store?.id ?? "", Boolean(store));
   const recordDraft = useRecordDraft();
   const confirmEvent = useConfirmCareEvent();
@@ -325,13 +335,21 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             )}
             {effectiveTab === "medication_usage_history" ? (
               <PatientMedicationUsageHistoryPanel
-                key={`${store.id}:${patientRef}`}
+                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
                 storeId={store.id}
                 patientRef={patientRef}
+                userId={userId}
+                sessionRevision={sessionRevision}
                 enabled
               />
             ) : effectiveTab === "prescription_matrix" ? (
-              <PatientPrescriptionMatrixPanel storeId={store.id} patientRef={patientRef} enabled />
+              <PatientPrescriptionMatrixPanel
+                storeId={store.id}
+                patientRef={patientRef}
+                userId={userId}
+                sessionRevision={sessionRevision}
+                enabled
+              />
             ) : (
               <PatientHistoryPanel
                 detail={patientDetail}

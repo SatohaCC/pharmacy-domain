@@ -1,6 +1,9 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthUser } from "@/features/auth/schemas";
+import { TenantConsoleContext } from "@/features/auth/TenantConsoleContext";
+import { AUTH_SESSION_CHANGED_KEY } from "@/features/auth/useAuth";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { PatientDetailContainer } from "./PatientDetailContainer";
 
@@ -15,19 +18,38 @@ vi.mock("next/navigation", () => ({
 
 const PATIENT_REF = "pat_828000000001";
 
-const tenantAuthUser = {
+const tenantAuthUser: AuthUser = {
   id: "user-pharmacist-1",
   email: null,
   login_id: "pharmacist1",
   display_name: "担当 薬剤師",
   affiliation_type: "tenant" as const,
   tenant_id: "corp-a",
-  roles: ["store_staff"],
+  roles: ["tenant_viewer"],
   status: "active" as const,
   must_change_password: false,
   created_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
 };
+
+function renderPatientDetail() {
+  return render(
+    <QueryProvider>
+      <TenantConsoleContext.Provider
+        value={{
+          currentUser: tenantAuthUser,
+          adminTier: "store_user",
+          hasAccessibleStores: true,
+          isLoggingOut: false,
+          onLogout: vi.fn(),
+          handleSessionExpired: vi.fn(),
+        }}
+      >
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </TenantConsoleContext.Provider>
+    </QueryProvider>,
+  );
+}
 
 function storeLandingResponse() {
   return Response.json({
@@ -218,6 +240,7 @@ function usageHistoryResponse({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  globalThis.localStorage.removeItem(AUTH_SESSION_CHANGED_KEY);
   window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}`);
 });
 
@@ -286,14 +309,10 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
       return Response.json([]);
     });
 
-    const { container } = render(
-      <QueryProvider>
-        <PatientDetailContainer patientRef={PATIENT_REF} />
-      </QueryProvider>,
-    );
+    const { container } = renderPatientDetail();
 
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
-    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
 
     // AC-01: フッターに「使用薬剤履歴」が加わり、残る切り出し3機能は非表示のまま。
     expect(
@@ -422,16 +441,12 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
       return Response.json([]);
     });
 
-    render(
-      <QueryProvider>
-        <PatientDetailContainer patientRef={PATIENT_REF} />
-      </QueryProvider>,
-    );
+    renderPatientDetail();
 
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
 
-    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
     expect(await within(centerRegion).findByText("1ページ目薬剤A")).toBeVisible();
     expect(within(centerRegion).getByText(/52件/)).toBeVisible();
     expect(within(centerRegion).queryByRole("button", { name: "前のページへ" })).toBeNull();
@@ -461,16 +476,12 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
       return Response.json([]);
     });
 
-    render(
-      <QueryProvider>
-        <PatientDetailContainer patientRef={PATIENT_REF} />
-      </QueryProvider>,
-    );
+    renderPatientDetail();
 
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
 
-    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
     expect(
       await within(centerRegion).findByText(/使用薬剤履歴.*ありません|履歴はありません/),
     ).toBeVisible();
@@ -493,17 +504,147 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
       return Response.json([]);
     });
 
-    render(
-      <QueryProvider>
-        <PatientDetailContainer patientRef={PATIENT_REF} />
-      </QueryProvider>,
-    );
+    renderPatientDetail();
 
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
 
-    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
     expect(await within(centerRegion).findByRole("alert")).toBeVisible();
+    expect(within(centerRegion).getByRole("button", { name: "再試行" })).toBeVisible();
     expect(within(centerRegion).queryByRole("table", { name: "使用薬剤履歴" })).toBeNull();
+  });
+
+  it("別タブのアカウント切替後は旧職員の履歴を隠して新職員の履歴を読み直す", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const secondHistory = Promise.withResolvers<Response>();
+    let historyCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/medication-usage-history`)) {
+        historyCalls += 1;
+        if (historyCalls > 1) return secondHistory.promise;
+        return usageHistoryResponse({
+          items: [
+            {
+              event_ref: `cev_00000000000${historyCalls}`,
+              recorded_date: "2027-01-15",
+              occurred_at: "2027-01-15T10:00:00+09:00",
+              store_id: "store-a",
+              store_name: "さくら薬局",
+              event_type_name: "処方箋受付",
+              category: "dispensed",
+              source: "dispensed",
+              medication_name: historyCalls === 1 ? "旧職員の履歴" : "新職員の履歴",
+            },
+          ],
+          totalCount: 1,
+          page: 1,
+          hasNext: false,
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    expect(await within(centerRegion).findByText("旧職員の履歴")).toBeVisible();
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: AUTH_SESSION_CHANGED_KEY,
+        oldValue: "session-1",
+        newValue: "session-2",
+      }),
+    );
+    expect(within(centerRegion).queryByText("旧職員の履歴")).toBeNull();
+    expect(await within(centerRegion).findByRole("status")).toBeVisible();
+    secondHistory.resolve(
+      usageHistoryResponse({
+        items: [
+          {
+            event_ref: "cev_000000000002",
+            recorded_date: "2027-01-16",
+            occurred_at: "2027-01-16T10:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら薬局",
+            event_type_name: "処方箋受付",
+            category: "dispensed",
+            source: "dispensed",
+            medication_name: "新職員の履歴",
+          },
+        ],
+        totalCount: 1,
+        page: 1,
+        hasNext: false,
+      }),
+    );
+    expect(await within(centerRegion).findByText("新職員の履歴")).toBeVisible();
+  });
+
+  it("ページ2の取得失敗時も前ページへ戻れて再試行できる", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    let pageTwoAttempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/medication-usage-history`)) {
+        const parsed = new URL(url, window.location.origin);
+        if (parsed.searchParams.get("page") === "2") {
+          pageTwoAttempts += 1;
+          if (pageTwoAttempts === 1) throw new Error("temporary network failure");
+          return usageHistoryResponse({
+            items: [],
+            totalCount: 0,
+            page: 2,
+            hasNext: false,
+          });
+        }
+        return usageHistoryResponse({
+          items: [
+            {
+              event_ref: "cev_000000000001",
+              recorded_date: "2027-01-15",
+              occurred_at: "2027-01-15T10:00:00+09:00",
+              store_id: "store-a",
+              store_name: "さくら薬局",
+              event_type_name: "処方箋受付",
+              category: "dispensed",
+              source: "dispensed",
+              medication_name: "1ページ目薬剤",
+            },
+          ],
+          totalCount: 51,
+          page: 1,
+          hasNext: true,
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(await within(centerRegion).findByRole("button", { name: "次のページへ" }));
+    expect(await within(centerRegion).findByRole("alert")).toBeVisible();
+    expect(within(centerRegion).getByRole("button", { name: "前のページへ" })).toBeVisible();
+    await user.click(within(centerRegion).getByRole("button", { name: "再試行" }));
+    expect(await within(centerRegion).findByText("使用薬剤履歴はありません。")).toBeVisible();
+    await user.click(within(centerRegion).getByRole("button", { name: "前のページへ" }));
+    expect(await within(centerRegion).findByText("1ページ目薬剤")).toBeVisible();
   });
 });
