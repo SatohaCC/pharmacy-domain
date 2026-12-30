@@ -48,7 +48,7 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   const backendSteps = selectChangedSteps(["backend/app/domain/model.py"]);
   assert.deepEqual(
     backendSteps.map((step) => step.script ?? step.id),
-    ["format", "typecheck", "test:backend", "check:docs"],
+    ["lint", "typecheck", "test:backend", "check:docs"],
   );
   assert.equal(backendSteps[2]?.id, "test-backend");
   assert.ok(backendSteps.every((step) => step.kind === "pnpm-script"));
@@ -61,11 +61,11 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   assert.equal(stepIds(scriptsSteps).includes("test-scripts"), true);
 
   const docsOnly = selectChangedSteps(["docs/pharmacy/README.md"]);
-  assert.deepEqual(stepIds(docsOnly), ["format", "typecheck", "docs"]);
+  assert.deepEqual(stepIds(docsOnly), ["typecheck", "docs"]);
 
   const unknown = selectChangedSteps(null);
   assert.deepEqual(stepIds(unknown), [
-    "format",
+    "format-check",
     "typecheck",
     "test-scripts",
     "test-backend",
@@ -191,6 +191,33 @@ test("extractDiagnosticSnippet は Ruff 接頭辞の誤マッチで TAP ヘッ�
     root,
   );
   assert.equal(ruffSnippet, "F401 [*] `os` imported but unused | TID251 Banned import");
+});
+
+test("check:changed計画は自動修正を起動せず読取専用の検査だけを選ぶ(#934)", () => {
+  const toScripts = (files: readonly string[] | null): string[] =>
+    selectChangedSteps(files).map((step) => step.script ?? step.id);
+
+  // AC-01/AC-02: 自動修正スクリプト(format系)を計画に含まない。
+  for (const files of [
+    ["backend/app/domain/model.py"],
+    ["frontend/src/app/page.tsx"],
+    ["scripts/shared/check-layers.mts"],
+    ["pnpm-lock.yaml"],
+    null,
+  ] as const) {
+    const scripts = toScripts(files);
+    assert.ok(
+      !scripts.some((script) => script === "format" || script.startsWith("format:")),
+      `自動修正を含まないこと: ${scripts.join(",")}`,
+    );
+  }
+
+  // AC-02: 差分なし・文書のみでは全体整形を起動しない（docs検査は既存どおり常時）。
+  assert.deepEqual(toScripts([]), ["typecheck", "check:docs"]);
+  assert.deepEqual(toScripts(["docs/pharmacy/README.md"]), ["typecheck", "check:docs"]);
+
+  // AC-03: 判定不能時は読取専用の全体検査に戻る。
+  assert.ok(toScripts(null).includes("lint"));
 });
 
 test("pre-commitプランは削除のみの変更で内容ステップを計画しない", () => {

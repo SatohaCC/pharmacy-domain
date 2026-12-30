@@ -71,11 +71,11 @@ function isBackendTestPython(relPath: string): boolean {
   return relPath.startsWith("backend/tests/") && relPath.endsWith(".py");
 }
 
-const formatStep = (): LayerStep => ({
-  id: "format",
-  label: "整形と安全なlint修正",
+const formatCheckStep = (): LayerStep => ({
+  id: "format-check",
+  label: "lint検査",
   kind: "pnpm-script",
-  script: "format",
+  script: "lint",
 });
 const typecheckStep = (): LayerStep => ({
   id: "typecheck",
@@ -156,9 +156,20 @@ function relatedTestSteps(changedFiles: readonly string[] | null): LayerStep[] {
   return steps;
 }
 
+/** 整形検査の対象ファイルか（Biome・Ruff の検査対象）。 */
+function shouldRunFormatCheck(changedFiles: readonly string[] | null): boolean {
+  if (changedFiles === null) {
+    return true;
+  }
+  return changedFiles
+    .map(normalizeRelPath)
+    .some((file) => isBiomeFile(file) || isRuffPythonFile(file));
+}
+
 /** 変更一式コマンドのステップ選択。changedFiles が null の場合は全テストを対象にする。 */
 export function selectChangedSteps(changedFiles: readonly string[] | null): LayerStep[] {
-  return [formatStep(), typecheckStep(), ...relatedTestSteps(changedFiles), docsStep()];
+  const formatCheck = shouldRunFormatCheck(changedFiles) ? [formatCheckStep()] : [];
+  return [...formatCheck, typecheckStep(), ...relatedTestSteps(changedFiles), docsStep()];
 }
 
 /** pre-push のステップ選択。changedFiles が null の場合は全テストを対象にする。 */
@@ -413,14 +424,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const step of steps) {
     const script = step.script ?? step.id;
     const result = runPnpmScript(root, script);
-    if (script === "format") {
-      const fixes = result.output.matchAll(
-        /\b(?:Fixed [1-9]\d* files?|[1-9]\d* files? reformatted|Found \d+ errors? \([1-9]\d* fixed, \d+ remaining\))/gi,
-      );
-      for (const match of fixes) {
-        console.log(`[check:changed] ${step.label}: ${match[0]}`);
-      }
-    }
     if (result.status !== 0) {
       const summary = summarizeStepOutput(result.output, root);
       console.error(`[check:changed] ${step.label}: 失敗${summary ? `（${summary}）` : ""}`);
