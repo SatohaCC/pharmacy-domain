@@ -45,6 +45,10 @@ from app.application.medication_history.contracts import (
     FooterItemView,
     LabItemView,
     MedicationEntryView,
+    MedicationUsageCategoryLiteral,
+    MedicationUsageHistoryItemView,
+    MedicationUsageHistoryView,
+    MedicationUsageSourceLiteral,
     NewEventInput,
     NsipsChangeInput,
     NsipsCsvImportView,
@@ -150,6 +154,7 @@ from app.domain.medication_history.value_objects import (
     RevisionKind,
     StoreMasters,
     TextSearchQuery,
+    classify_concomitant_note_category,
     is_concomitant_note_key,
     is_remaining_medication_note_key,
     matches_patient_list_query,
@@ -998,6 +1003,119 @@ def _build_prescription_matrix(
         rows=tuple(rows),
         total_confirmed_count=total_confirmed_count,
         has_more=total_confirmed_count > limit,
+    )
+
+
+def _medication_usage_item(
+    event: CareEvent,
+    recorded_date: date,
+    store_name: str,
+    category: MedicationUsageCategoryLiteral,
+    source: MedicationUsageSourceLiteral,
+    medication_name: str,
+    *,
+    note_field_name: str = "",
+    dosage: str = "",
+    dose_per_time: str = "",
+    frequency_per_day: str = "",
+    days: str = "",
+) -> MedicationUsageHistoryItemView:
+    """受付の共通項目と項目固有の内容から使用薬剤履歴の1行を組み立てる。"""
+    return MedicationUsageHistoryItemView(
+        event_ref=event.public_ref,
+        recorded_date=recorded_date,
+        occurred_at=event.occurred_at.value,
+        store_id=event.store_id.value,
+        store_name=store_name,
+        event_type_name=event.event_type_name,
+        category=category,
+        source=source,
+        medication_name=medication_name,
+        note_field_name=note_field_name,
+        dosage=dosage,
+        dose_per_time=dose_per_time,
+        frequency_per_day=frequency_per_day,
+        days=days,
+    )
+
+
+def _build_medication_usage_history(
+    patient_ref: str,
+    events: tuple[CareEvent, ...],
+    revisions_by_event: Mapping[CareEventId, tuple[MedicationRevision, ...]],
+    store_names: Mapping[StoreId, str],
+    page: int,
+    page_size: int,
+) -> MedicationUsageHistoryView:
+    """確定済み実績イベント群を調剤薬・確定時スナップショット・薬歴併用薬欄の3ソースで展開しページングする。"""
+    # 発生日時の新しい順を主とし、同一日時は受付公開参照キーの昇順で安定させる。
+    by_ref = sorted(events, key=lambda event: event.public_ref or event.id.value)
+    ordered = sorted(by_ref, key=lambda event: event.occurred_at.value, reverse=True)
+    all_items: list[MedicationUsageHistoryItemView] = []
+    for event in ordered:
+        recorded_date = event.occurred_at.value.astimezone(JAPAN_TIME).date()
+        store_name = store_names.get(event.store_id, "")
+        for entry in event.dispensed_medications:
+            if not entry.display_name:
+                continue
+            all_items.append(
+                _medication_usage_item(
+                    event,
+                    recorded_date,
+                    store_name,
+                    "dispensed",
+                    "dispensed",
+                    entry.display_name,
+                    dosage=entry.dosage,
+                    dose_per_time=entry.dose_per_time,
+                    frequency_per_day=entry.frequency_per_day,
+                    days=entry.days,
+                )
+            )
+        snapshot = event.clinical_profile_snapshot
+        if snapshot is not None:
+            for entry in snapshot.concomitant_medications:
+                if not entry.display_name:
+                    continue
+                all_items.append(
+                    _medication_usage_item(
+                        event,
+                        recorded_date,
+                        store_name,
+                        "concomitant",
+                        "profile_snapshot",
+                        entry.display_name,
+                        dosage=entry.dosage,
+                        dose_per_time=entry.dose_per_time,
+                        frequency_per_day=entry.frequency_per_day,
+                        days=entry.days,
+                    )
+                )
+        effective = resolve_effective_entries(event, revisions_by_event.get(event.id, ()))
+        for key in sorted(effective):
+            if not is_concomitant_note_key(key):
+                continue
+            text = effective[key]
+            if not text.strip():
+                continue
+            category: MedicationUsageCategoryLiteral = (
+                "otc" if classify_concomitant_note_category(key) == "otc" else "concomitant"
+            )
+            all_items.append(
+                _medication_usage_item(
+                    event, recorded_date, store_name, category, "note", text, note_field_name=key
+                )
+            )
+    total_count = len(all_items)
+    offset = (page - 1) * page_size
+    page_items = tuple(all_items[offset : offset + page_size])
+    return MedicationUsageHistoryView(
+        patient_ref=patient_ref,
+        items=page_items,
+        total_count=total_count,
+        page=page,
+        page_size=page_size,
+        has_next=offset + len(page_items) < total_count,
     )
 
 
@@ -2068,6 +2186,70 @@ class MedicationHistoryService:
                     "row_count": len(view.rows),
                     "total_confirmed_count": view.total_confirmed_count,
                     "has_more": view.has_more,
+                },
+            )
+            uow.commit()
+            return view
+
+    def get_patient_medication_usage_history(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> MedicationUsageHistoryView:
+        """使用薬剤履歴を集約取得する（閲覧権限のある店舗の確定済み実績のみ・現在の頭書きは対象外）。"""
+        if page < 1 or not 1 <= page_size <= 50:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_read", now)
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            events, _total = repo.list_confirmed_actual_events(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                limit=None,
+            )
+            revisions_by_event: dict[CareEventId, tuple[MedicationRevision, ...]] = {}
+            for batch in batched(events, 500, strict=False):
+                revisions_by_event.update(
+                    repo.list_confirmed_revisions_for_events(
+                        ctx.tenant_id, [event.id for event in batch]
+                    )
+                )
+            view = _build_medication_usage_history(
+                profile.public_ref,
+                events,
+                revisions_by_event,
+                visible_names,
+                page,
+                page_size,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "read",
+                "patient_medication_usage_history",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "page": view.page,
+                    "page_size": view.page_size,
+                    "returned_count": len(view.items),
+                    "total_count": view.total_count,
+                    "has_next": view.has_next,
                 },
             )
             uow.commit()

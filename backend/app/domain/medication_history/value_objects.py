@@ -147,6 +147,12 @@ def is_concomitant_note_key(key: str) -> bool:
     return "併用薬" in normalized or "市販薬" in normalized or "otc" in normalized
 
 
+def classify_concomitant_note_category(key: str) -> str:
+    """薬歴の併用薬欄キーを OTC／併用薬の区分へ判定する。"""
+    normalized = unicodedata.normalize("NFKC", key).lower()
+    return "otc" if "市販薬" in normalized or "otc" in normalized else "concomitant"
+
+
 def is_remaining_medication_note_key(key: str) -> bool:
     """薬歴記載項目のキーが残薬メモの記載区分かを判定する。"""
     return "残薬" in unicodedata.normalize("NFKC", key)
@@ -164,7 +170,13 @@ COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
 )
 
 
-FOOTER_KEYS: tuple[str, ...] = ("timeline", "summary", "inquiry", "prescription_matrix")
+FOOTER_KEYS: tuple[str, ...] = (
+    "timeline",
+    "summary",
+    "inquiry",
+    "prescription_matrix",
+    "medication_usage_history",
+)
 
 
 @dataclass(frozen=True, slots=True)

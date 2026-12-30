@@ -3,13 +3,20 @@ import { authApiRequest } from "@/features/auth/api";
 import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
 import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 
-export const footerKey = z.enum(["timeline", "summary", "inquiry", "prescription_matrix"]);
+export const footerKey = z.enum([
+  "timeline",
+  "summary",
+  "inquiry",
+  "prescription_matrix",
+  "medication_usage_history",
+]);
 export type FooterKey = z.infer<typeof footerKey>;
 export const FOOTER_LABELS: Record<FooterKey, string> = {
   timeline: "タイムライン",
   summary: "サマリー",
   inquiry: "問診・薬歴入力",
   prescription_matrix: "過去処方マトリクス",
+  medication_usage_history: "使用薬剤履歴",
 };
 
 const footerItemSchema = z.object({ key: footerKey, visible: z.boolean() });
@@ -79,7 +86,13 @@ export type StoreMasters = z.infer<typeof mastersSchema>;
 export type FooterItem = z.infer<typeof footerItemSchema>;
 
 /** 現行のフッター項目キー（既定フッターの並び順）。 */
-const ALL_FOOTER_KEYS: FooterKey[] = ["timeline", "summary", "inquiry", "prescription_matrix"];
+const ALL_FOOTER_KEYS: FooterKey[] = [
+  "timeline",
+  "summary",
+  "inquiry",
+  "prescription_matrix",
+  "medication_usage_history",
+];
 
 /** 保存済みフッター設定に欠落した現行キーを表示ONで末尾補完する。既存項目の順序と表示可否は保持する。 */
 export function completeFooterItems(footer: FooterItem[]): FooterItem[] {

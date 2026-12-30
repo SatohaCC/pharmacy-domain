@@ -13,6 +13,7 @@ import {
   fetchPatientDetail,
   fetchPatientHistory,
   fetchPatientList,
+  fetchPatientMedicationUsageHistory,
   fetchPatientPrescriptionMatrix,
   fetchPersonalSettings,
   fetchRevisions,
@@ -96,17 +97,54 @@ const historyKeys = {
   eventTypes: (storeId: string) => ["medication-history", "event-types", storeId] as const,
   patient: (storeId: string, patientId: string) =>
     ["medication-history", "patient", storeId, patientId] as const,
-  patientDetail: (storeId: string, patientRef: string, receptionRef: string | null, page: number) =>
+  patientDetail: (
+    storeId: string,
+    patientRef: string,
+    receptionRef: string | null,
+    page: number,
+    userId: string,
+    sessionRevision: string,
+  ) =>
     [
       "medication-history",
       "patient-detail",
+      userId,
+      sessionRevision,
       storeId,
       patientRef,
       receptionRef ?? "",
       page,
     ] as const,
-  prescriptionMatrix: (storeId: string, patientRef: string) =>
-    ["medication-history", "prescription-matrix", storeId, patientRef] as const,
+  prescriptionMatrix: (
+    storeId: string,
+    patientRef: string,
+    userId: string,
+    sessionRevision: string,
+  ) =>
+    [
+      "medication-history",
+      "prescription-matrix",
+      userId,
+      sessionRevision,
+      storeId,
+      patientRef,
+    ] as const,
+  medicationUsageHistory: (
+    storeId: string,
+    patientRef: string,
+    page: number,
+    userId: string,
+    sessionRevision: string,
+  ) =>
+    [
+      "medication-history",
+      "medication-usage-history",
+      userId,
+      sessionRevision,
+      storeId,
+      patientRef,
+      page,
+    ] as const,
   revisions: (storeId: string, eventId: string) =>
     ["medication-history", "revisions", storeId, eventId] as const,
   links: (storeId: string, eventId: string) =>
@@ -275,9 +313,18 @@ export function usePatientDetail(
   receptionRef: string | null,
   page: number,
   enabled: boolean,
+  userId: string,
+  sessionRevision: string,
 ) {
   return useAppQuery({
-    queryKey: historyKeys.patientDetail(storeId, patientRef, receptionRef, page),
+    queryKey: historyKeys.patientDetail(
+      storeId,
+      patientRef,
+      receptionRef,
+      page,
+      userId,
+      sessionRevision,
+    ),
     queryFn: ({ signal }) =>
       fetchPatientDetail(
         storeId,
@@ -291,6 +338,7 @@ export function usePatientDetail(
       ),
     enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
     // 前データ保持は同一患者・同一受付の再取得時のちらつき防止用。対象が違う前データは呼び出し側で表示しない。
+    // 認証主体の切替時はクエリキーの userId・sessionRevision が変わり、認証確認中は上位シェルが内容を隠す。
     retainPreviousData: true,
     retry: false,
   });
@@ -301,15 +349,48 @@ export function usePatientPrescriptionMatrix(
   storeId: string,
   patientRef: string,
   enabled: boolean,
+  userId: string,
+  sessionRevision: string,
 ) {
   return useAppQuery({
-    queryKey: historyKeys.prescriptionMatrix(storeId, patientRef),
+    queryKey: historyKeys.prescriptionMatrix(storeId, patientRef, userId, sessionRevision),
     queryFn: ({ signal }) => fetchPatientPrescriptionMatrix(storeId, patientRef, signal),
     enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+}
+
+/** 使用薬剤履歴（閲覧権限のある店舗の確定済み実績）を取得する。 */
+export function usePatientMedicationUsageHistory(
+  storeId: string,
+  patientRef: string,
+  page: number,
+  enabled: boolean,
+  userId: string,
+  sessionRevision: string,
+) {
+  const query = useAppQuery({
+    queryKey: historyKeys.medicationUsageHistory(
+      storeId,
+      patientRef,
+      page,
+      userId,
+      sessionRevision,
+    ),
+    queryFn: ({ signal }) =>
+      fetchPatientMedicationUsageHistory(storeId, patientRef, { page, page_size: 50 }, signal),
+    enabled:
+      enabled && userId.length > 0 && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  return {
+    ...query,
+    data: query.data,
+  };
 }
 
 /** 患者詳細の頭書きを更新する。 */

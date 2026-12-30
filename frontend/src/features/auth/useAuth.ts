@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAppMutation } from "@/shared/lib/query/useAppMutation";
-import { type AppQueryOptions, useAppQuery } from "@/shared/lib/query/useAppQuery";
+import {
+  type AppQueryOptions,
+  useAppQuery,
+  useInvalidateAppQueries,
+} from "@/shared/lib/query/useAppQuery";
 import { useRemoveQueries } from "@/shared/lib/query/useRemoveQueries";
 import {
   type AuthLoginPayload,
@@ -25,6 +30,25 @@ const authKeys = {
   vendorUsers: ["auth", "vendor-users"] as const,
 };
 
+const sensitiveMedicationHistoryKey = ["medication-history"] as const;
+export const AUTH_SESSION_CHANGED_KEY = "auth_session_changed_at";
+
+function readAuthSessionRevision(): string {
+  try {
+    return globalThis.localStorage?.getItem(AUTH_SESSION_CHANGED_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function notifyAuthSessionChanged(): void {
+  try {
+    globalThis.localStorage?.setItem(AUTH_SESSION_CHANGED_KEY, `${Date.now()}-${Math.random()}`);
+  } catch {
+    // localStorage が使えない環境では同一タブ内のキャッシュ削除だけを行う。
+  }
+}
+
 /** 現在ログイン中のユーザー情報を取得する（認証失効時はキャッシュを隠蔽する）。 */
 export function useCurrentAuthUser(
   options: Pick<
@@ -32,12 +56,27 @@ export function useCurrentAuthUser(
     "enabled" | "refetchOnWindowFocus" | "refetchOnReconnect"
   > = {},
 ) {
+  const removeQueries = useRemoveQueries();
+  const invalidateQueries = useInvalidateAppQueries();
   const query = useAppQuery({
     queryKey: authKeys.me,
     queryFn: ({ signal }) => fetchCurrentAuthUser(signal),
     retry: false,
+    // 認証主体の再取得はフォーカス復帰・再接続では行わず、明示的な無効化（別タブ切替・認証操作）に限定する。
+    // TenantConsoleShell の再取得中ガードが意図せず全画面化しないようにする。
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     ...options,
   });
+  useEffect(() => {
+    const handleSessionChange = (event: StorageEvent) => {
+      if (event.key !== AUTH_SESSION_CHANGED_KEY) return;
+      void invalidateQueries(authKeys.me);
+      removeQueries(sensitiveMedicationHistoryKey);
+    };
+    window.addEventListener("storage", handleSessionChange);
+    return () => window.removeEventListener("storage", handleSessionChange);
+  }, [invalidateQueries, removeQueries]);
   const isAuthError = isAuthenticationError(query.error);
 
   return {
@@ -47,11 +86,27 @@ export function useCurrentAuthUser(
   };
 }
 
+/** 別タブで認証主体・権限が切り替わったときにクエリキーを分離する版番号。 */
+export function useAuthSessionRevision(): string {
+  const [revision, setRevision] = useState(readAuthSessionRevision);
+  useEffect(() => {
+    const handleSessionChange = (event: StorageEvent) => {
+      if (event.key !== AUTH_SESSION_CHANGED_KEY) return;
+      // アカウント切替後の描画で旧主体の患者情報が残らないよう、版番号を同期で反映する。
+      flushSync(() => setRevision(event.newValue ?? ""));
+    };
+    window.addEventListener("storage", handleSessionChange);
+    return () => window.removeEventListener("storage", handleSessionChange);
+  }, []);
+  return revision;
+}
+
 /** 認証キャッシュ（auth）をすべて削除するコールバックを返す。 */
 export function useClearAuthCache() {
   const removeQueries = useRemoveQueries();
   return useCallback(() => {
     removeQueries(authKeys.all);
+    removeQueries(sensitiveMedicationHistoryKey);
   }, [removeQueries]);
 }
 
@@ -59,8 +114,11 @@ export function useClearAuthCache() {
 export function useAuthLogin(onSuccess?: (session: AuthSession) => void) {
   return useAppMutation({
     mutationFn: (input: AuthLoginPayload) => loginAuthUser(input),
-    removeKeys: [authKeys.all],
-    onSuccess: (session) => onSuccess?.(session),
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    onSuccess: (session) => {
+      notifyAuthSessionChanged();
+      onSuccess?.(session);
+    },
   });
 }
 
@@ -69,8 +127,11 @@ export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
   return useAppMutation({
     mutationFn: (input: { current_password: string; new_password: string }) =>
       changeAuthPassword(input),
-    removeKeys: [authKeys.all],
-    onSuccess: (session) => onSuccess?.(session),
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    onSuccess: (session) => {
+      notifyAuthSessionChanged();
+      onSuccess?.(session);
+    },
   });
 }
 
@@ -78,8 +139,11 @@ export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
 export function useAuthLogout(onSuccess?: () => void, onError?: (error: Error) => void) {
   return useAppMutation({
     mutationFn: () => logoutAuthUser(),
-    removeKeys: [authKeys.all],
-    onSuccess: () => onSuccess?.(),
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    onSuccess: () => {
+      notifyAuthSessionChanged();
+      onSuccess?.();
+    },
     onError,
   });
 }

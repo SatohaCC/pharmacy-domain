@@ -34,6 +34,7 @@ const DEFAULT_FOOTER: FooterItem[] = [
   { key: "summary", visible: true },
   { key: "inquiry", visible: true },
   { key: "prescription_matrix", visible: true },
+  { key: "medication_usage_history", visible: true },
 ];
 const EMPTY_MASTERS: StoreMasters = {
   lab_items: [],
@@ -107,15 +108,13 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
   // 既存の店舗設定に欠落した現行フッター項目（過去処方マトリクス等）を表示ONで補完する。
   // 店舗側に保存済み設定がある場合のみ補完分を保存対象とし、法人継承そのものは壊さない。
   const localFooter = data.local.footer_display ?? null;
-  const localFooterCompleted =
-    localFooter !== null && completeFooterItems(localFooter).length !== localFooter.length;
   const [footer, setFooter] = useState<FooterItem[]>(
     localFooter !== null
       ? completeFooterItems(localFooter)
       : completeFooterItems(data.inherited?.footer_display ?? DEFAULT_FOOTER),
   );
   const [mastersDirty, setMastersDirty] = useState(false);
-  const [footerDirty, setFooterDirty] = useState(localFooterCompleted);
+  const [footerDirty, setFooterDirty] = useState(false);
   const [checklists, setChecklists] = useState<Record<string, string>>(
     Object.fromEntries(
       Object.entries(data.local.checklists).map(([id, items]) => [id, items.join("\n")]),

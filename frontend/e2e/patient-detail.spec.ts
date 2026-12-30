@@ -199,7 +199,7 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await page.waitForURL("**/tenant", { timeout: 15_000 });
   });
 
-  await test.step("3カラムとフッター4機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
+  await test.step("3カラムとフッター5機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
     await page.goto(detailUrl(storeA));
     await expect(profileRegion).toContainText("詳細 太郎");
     await expect(profileRegion).toContainText("ショウサイ タロウ");
@@ -216,8 +216,9 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "サマリー",
       "問診・薬歴入力",
       "過去処方マトリクス",
+      "使用薬剤履歴",
     ]);
-    for (const deferredFeature of ["使用薬剤履歴", "検査値", "処方監査", "残薬確認"]) {
+    for (const deferredFeature of ["検査値", "処方監査", "残薬確認"]) {
       await expect(page.getByRole("tab", { name: deferredFeature })).toHaveCount(0);
     }
     await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
@@ -235,6 +236,22 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await expect(matrixTable.getByRole("columnheader").first()).toContainText("薬剤名");
     await expect(matrixTable.getByRole("rowheader", { name: "アムロジピン錠5mg" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "過去処方マトリクス" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await footerBar.getByRole("tab", { name: "タイムライン" }).click();
+    await expect(
+      historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
+    ).toBeVisible();
+  });
+
+  await test.step("使用薬剤履歴へ切り替わり確定済み調剤薬が表示される", async () => {
+    await footerBar.getByRole("tab", { name: "使用薬剤履歴" }).click();
+    const usageTable = historyRegion.getByRole("table", { name: "使用薬剤履歴" });
+    await expect(usageTable).toBeVisible();
+    await expect(usageTable).toContainText("アムロジピン錠5mg");
+    await expect(usageTable).toContainText("調剤薬");
+    await expect(page.getByRole("tab", { name: "使用薬剤履歴" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

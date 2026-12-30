@@ -65,6 +65,7 @@ function defaultDisplaySettingsResponse() {
       { key: "summary", visible: true },
       { key: "inquiry", visible: true },
       { key: "prescription_matrix", visible: true },
+      { key: "medication_usage_history", visible: true },
     ],
     footer_source: "default",
     masters: {
@@ -252,7 +253,7 @@ afterEach(() => {
 });
 
 describe("患者詳細フッター「過去処方マトリクス」（Issue #827）", () => {
-  it("AC-01 / AC-02 / AC-06: フッターに過去処方マトリクスが表示され選択でマトリクスへ切替わり後続切り出し4機能は非表示のままにする", async () => {
+  it("AC-01 / AC-02 / AC-06: フッターに過去処方マトリクスと使用薬剤履歴が表示され選択でマトリクスへ切替わり後続切り出し3機能は非表示のままにする", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     const matrixUrls: string[] = [];
@@ -280,13 +281,13 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     const centerRegion = screen.getByRole("region", { name: "履歴表示" });
 
-    // AC-01 / AC-06: 既存3機能に「過去処方マトリクス」が加わり、残る切り出し4機能は非表示のまま。
+    // AC-01 / AC-06: 既存4機能に「使用薬剤履歴」が加わり、残る切り出し3機能は非表示のまま。
     expect(
       within(footerBar)
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力", "過去処方マトリクス"]);
-    for (const deferredFeature of ["使用薬剤履歴", "検査値", "処方監査", "残薬確認"]) {
+    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力", "過去処方マトリクス", "使用薬剤履歴"]);
+    for (const deferredFeature of ["検査値", "処方監査", "残薬確認"]) {
       expect(screen.queryByRole("tab", { name: deferredFeature })).toBeNull();
       expect(screen.queryByText(deferredFeature)).toBeNull();
     }
