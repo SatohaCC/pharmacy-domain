@@ -1,13 +1,11 @@
 """Issue #866: medication_history → staff（Application 非契約）の import 是正検証テスト。"""
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from pathlib import Path
-from typing import Protocol, cast
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -15,17 +13,8 @@ from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = (
-    _REPO_ROOT
-    / ".agents"
-    / "skills"
-    / "ddd-onion-bestpractices"
-    / "scripts"
-    / "check-application-import-contracts.py"
-)
 
 _MH_CONTRACT_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (
@@ -56,17 +45,6 @@ _ALLOWED_STRUCTURAL_IGNORES = frozenset(
         "app.** -> app.application.*.contracts.**",
     }
 )
-
-
-class _ApplicationImportCheckerModule(Protocol):
-    """動的ロードした Application import 契約検査スクリプトの最小型契約。"""
-
-    def check_application_import_contracts(
-        self,
-        pyproject_text: str,
-        application_dir: Path,
-        graph: grimp.ImportGraph,
-    ) -> list[str]: ...
 
 
 def _normalize_option_value(value: object) -> object:
@@ -251,18 +229,6 @@ def _inject_target_exemption_if_absent(pyproject_text: str) -> str:
     return "".join(lines)
 
 
-def _load_application_import_checker() -> _ApplicationImportCheckerModule:
-    """check-application-import-contracts.py を動的ロードする。"""
-    spec = importlib.util.spec_from_file_location(
-        "check_application_import_contracts_for_issue_866", _CHECKER_SCRIPT_PATH
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return cast(_ApplicationImportCheckerModule, module)
-
-
 @pytest.fixture(scope="module")
 def app_import_graph() -> grimp.ImportGraph:
     """import-linter 実行環境を初期化し、実アプリの grimp グラフを構築する。"""
@@ -437,7 +403,6 @@ def test_checker_script_flags_reintroduced_issue_866_exemption_as_stale(
 ) -> None:
     """AC-02 / INV-T1: 検査スクリプトが現行構成を通過し、#866 免除の残存を stale 検出する。"""
     # Arrange
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     text_with_target_exemption = _inject_target_exemption_if_absent(pyproject_text)
 

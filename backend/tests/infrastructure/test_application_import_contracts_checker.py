@@ -1,33 +1,16 @@
-"""Application import 契約検査スクリプト（check-application-import-contracts.py）のテスト。"""
+"""Application import 契約検査スクリプトのテスト。
+
+検査対象: scripts/backend/check_application_import_contracts.py。
+"""
 
 from __future__ import annotations
 
-import importlib.util
-import sys
 import tomllib
 from pathlib import Path
-from typing import Any
 
+import check_application_import_contracts as checker
 import grimp
 import pytest
-
-
-def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
-    script_path = (
-        Path(__file__).resolve().parents[3]
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
 
 _EXISTING_NINE_NAMES = (
     "Domain layer must remain pure",
@@ -243,7 +226,6 @@ def _normal_toml() -> str:
 
 def _check(tmp_path: Path, toml_text: str, graph: grimp.ImportGraph) -> list[str]:
     """最小構成の application ディレクトリで検査を実行する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path)
     violations: list[str] = checker.check_application_import_contracts(
         toml_text, application_dir, graph
@@ -259,7 +241,6 @@ def test_valid_minimal_configuration_has_no_violations(tmp_path: Path) -> None:
 
 def test_detects_contract_missing_for_new_context(tmp_path: Path) -> None:
     """AC-01 反証: 新規コンテキストのディレクトリだけ追加されると契約漏れを検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "clinic"))
     violations = checker.check_application_import_contracts(
         _normal_toml(), application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
@@ -281,7 +262,6 @@ def test_detects_leftover_contract_for_deleted_context(tmp_path: Path) -> None:
 
 def test_detects_direct_python_file_under_application(tmp_path: Path) -> None:
     """AC-01 反証: application 直下に __init__.py 以外の .py があると検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, direct_files=("stray.py",))
     violations = checker.check_application_import_contracts(
         _normal_toml(), application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
@@ -447,7 +427,6 @@ def test_detects_untracked_exemption_when_contract_block_cannot_be_extracted(
     有効だが生テキストのブロック抽出では拾えない。設定全体からの照合を戻すと
     ブロック側の厳密免除だけを見るようになり検出できなくなるため固定する。
     """
-    checker = _load_checker_module()
     normal = _normal_toml()
     mutated = _replace_store_contract_header(normal, "[[ tool.importlinter.contracts ]]\n")
     with_comment = f'    "{_NORMAL_STRICT_SRC} -> {_NORMAL_STRICT_DST}", # #999 是正を追跡する'
@@ -502,7 +481,6 @@ def test_detects_ghost_business_contracts_with_non_application_source(tmp_path: 
 
 def test_detects_underscore_prefixed_application_context_without_contract(tmp_path: Path) -> None:
     """AC-01 反証: `_` 始まりの Application コンテキストも契約未定義として検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "_new_ctx"))
     violations = checker.check_application_import_contracts(
         _normal_toml(), application_dir, _make_graph((_NORMAL_STRICT_EDGE,))
@@ -512,7 +490,6 @@ def test_detects_underscore_prefixed_application_context_without_contract(tmp_pa
 
 def test_detects_underscore_prefixed_domain_context_missing_from_forbidden(tmp_path: Path) -> None:
     """AC-01 反証: `_` 始まりの Domain コンテキストが明示列挙から漏れていれば検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path)
     domain_dir = application_dir.parent / "domain"
     for context in ("foundation", "auth", "_new_ctx"):
@@ -576,7 +553,6 @@ def test_main_returns_zero_for_valid_and_one_for_invalid(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """CLI: 正常構成では 0、追跡コメントなしの厳密免除では 1 を返す。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path)
     assert application_dir.is_dir()
     pyproject_path = tmp_path / "backend" / "pyproject.toml"
@@ -596,7 +572,6 @@ def test_contract_name_and_structural_matching_do_not_depend_on_regex_patterns(
     tmp_path: Path,
 ) -> None:
     """AC-01: 契約名照合・構造許可判定が正規表現定数に依存せず実ディレクトリ名で突合される。"""
-    checker = _load_checker_module()
     assert not hasattr(checker, "_BUSINESS_CONTRACT_NAME_PATTERN")
     assert not hasattr(checker, "_STRUCTURAL_PATTERN")
 
@@ -621,7 +596,6 @@ def test_contract_name_and_structural_matching_do_not_depend_on_regex_patterns(
 
 def test_detects_allow_indirect_imports_enabled_for_numeric_context(tmp_path: Path) -> None:
     """AC-02/INV-T1 反証: 数字入りコンテキスト（oauth2）の allow_indirect_imports を検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
     toml_text = _make_toml(
         business_contexts=("auth", "store", "oauth2"),
@@ -642,7 +616,6 @@ def test_detects_allow_indirect_imports_enabled_for_numeric_context(tmp_path: Pa
 
 def test_detects_duplicate_contract_name_for_numeric_context(tmp_path: Path) -> None:
     """AC-02/AC-05 反証: 数字入りコンテキスト（oauth2）の契約名重複を検出する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
     base_toml = _make_toml(
         business_contexts=("auth", "store", "oauth2"),
@@ -677,7 +650,6 @@ def test_allows_structural_allowance_for_numeric_context(
     tmp_path: Path, structural_expr: str
 ) -> None:
     """AC-03/INV-T1 正常系: 実在する数字入りコンテキストの公開境界構造許可を許可する。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
     toml_text = _make_toml(
         business_contexts=("auth", "store", "oauth2"),
@@ -696,7 +668,6 @@ def test_allows_structural_allowance_for_numeric_context(
 
 def test_rejects_structural_allowance_for_nonexistent_context(tmp_path: Path) -> None:
     """AC-03/INV-T1 反証: 実ディレクトリに存在しないコンテキスト名の構造許可は許可しない。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store"))
     toml_text = _make_toml(
         business_contexts=("auth", "store"),
@@ -727,7 +698,6 @@ def test_rejects_non_public_boundary_expression_for_numeric_context(
     tmp_path: Path, invalid_expr: str
 ) -> None:
     """AC-03 反証: 数字入りコンテキストでも公開境界外の表現は構造許可しない。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "oauth2"))
     toml_text = _make_toml(
         business_contexts=("auth", "store", "oauth2"),
@@ -748,7 +718,6 @@ def test_underscore_prefixed_context_with_digits_is_matched_for_contract_checks(
     tmp_path: Path,
 ) -> None:
     """AC-04: `_` 始まりかつ数字入りのコンテキストでも実在すれば契約名照合の対象になる。"""
-    checker = _load_checker_module()
     application_dir = _make_application_dir(tmp_path, ("foundation", "auth", "store", "_v2_ctx"))
     valid_toml = _make_toml(
         business_contexts=("auth", "store", "_v2_ctx"),

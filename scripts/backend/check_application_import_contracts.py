@@ -613,7 +613,7 @@ def main(argv: Sequence[str] | None = None, graph: grimp.ImportGraph | None = No
     parser.add_argument(
         "--root",
         type=Path,
-        default=Path(__file__).resolve().parents[4],
+        default=Path(__file__).resolve().parents[2],
         help="リポジトリルートディレクトリ",
     )
     args = parser.parse_args(argv)

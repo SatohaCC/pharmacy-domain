@@ -1,14 +1,12 @@
 """Issue #867: medication_history -> store（Domain 非ID）import 境界是正の検証テスト。"""
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from datetime import timedelta, timezone
 from pathlib import Path
-from typing import Protocol, cast
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -19,17 +17,8 @@ import app.domain.foundation.value_objects as foundation_vo
 import app.domain.store.value_objects as store_vo
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = (
-    _REPO_ROOT
-    / ".agents"
-    / "skills"
-    / "ddd-onion-bestpractices"
-    / "scripts"
-    / "check-application-import-contracts.py"
-)
 
 _MH_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (
@@ -41,17 +30,6 @@ _TARGET_IMPORTED = "app.domain.store.value_objects"
 _TARGET_EXEMPTION_EXPR = f"{_TARGET_IMPORTER} -> {_TARGET_IMPORTED}"
 _STORE_DOMAIN_ROOT = "app.domain.store"
 _ALLOWED_STORE_DOMAIN_MODULE = "app.domain.store.identifiers"
-
-
-class _ApplicationImportChecker(Protocol):
-    """Application import 契約検査スクリプトの公開関数プロトコル。"""
-
-    def check_application_import_contracts(
-        self,
-        pyproject_text: str,
-        application_dir: Path,
-        graph: grimp.ImportGraph,
-    ) -> list[str]: ...
 
 
 def _normalize_option_value(value: object) -> object:
@@ -243,22 +221,6 @@ def _ensure_issue_867_exemption_in_pyproject(pyproject_text: str) -> str:
     return "".join(lines)
 
 
-def _load_application_import_checker() -> _ApplicationImportChecker:
-    """check-application-import-contracts.py を動的ロードする。"""
-    module_name = "check_application_import_contracts_issue_867"
-    spec = importlib.util.spec_from_file_location(module_name, _CHECKER_SCRIPT_PATH)
-    assert spec is not None and spec.loader is not None, (
-        f"検査スクリプトを読み込めません: {_CHECKER_SCRIPT_PATH}"
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    assert callable(getattr(module, "check_application_import_contracts", None)), (
-        "検査スクリプトに check_application_import_contracts 関数が見つかりません。"
-    )
-    return cast(_ApplicationImportChecker, module)
-
-
 @pytest.fixture(scope="module")
 def app_import_graph() -> grimp.ImportGraph:
     """import-linter 実行環境を初期化し、実アプリの grimp グラフを構築する。"""
@@ -364,7 +326,6 @@ def test_checker_script_detects_stale_exemption_if_issue_867_exemption_is_left_b
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """TC-05 (AC-02 / INV-T1): import 解消後に #867 免除を残すと検査器が stale 検出する。"""
-    checker = _load_application_import_checker()
     actual_pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     pyproject_with_867 = _ensure_issue_867_exemption_in_pyproject(actual_pyproject_text)
 

@@ -19,7 +19,6 @@
   "include": [
     "**/*.mts",
     "../.agents/skills/docs-maintenance/scripts/**/*.mts",
-    "../.agents/skills/domain-glossary-sync/scripts/**/*.mts",
     "../.agents/skills/frontend-development/scripts/**/*.mts"
   ]
 }

@@ -79,6 +79,7 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["../scripts/backend"]
 addopts = "-p no:cacheprovider -n auto --dist loadgroup"
 markers = [
     "real_scrypt: 本番相当の scrypt パラメータでパスワードハッシュを検証するテスト",
@@ -87,7 +88,7 @@ markers = [
 
 [tool.mypy]
 cache_dir = "../.cache/mypy"
-mypy_path = [".", "backend"]
+mypy_path = [".", "backend", "../scripts/backend"]
 explicit_package_bases = true
 warn_unused_ignores = true
 strict_equality = true

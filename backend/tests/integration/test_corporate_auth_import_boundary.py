@@ -3,22 +3,18 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
-from collections.abc import Callable
 from pathlib import Path
-from typing import cast
 
 import grimp
 import importlinter.configuration
 import pytest
+from check_application_import_contracts import check_application_import_contracts as checker
 from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _CORPORATE_CONTRACT_NAME = (
     "Application corporate context may only import identifiers and public contracts "
@@ -151,28 +147,6 @@ def _extract_corporate_contract_raw_block(pyproject_text: str) -> str:
         if f'name = "{_CORPORATE_CONTRACT_NAME}"' in chunk:
             return chunk
     raise AssertionError("pyproject.toml から corporate 契約ブロックを抽出できませんでした。")
-
-
-def _load_checker_function() -> Callable[[str, Path, grimp.ImportGraph], list[str]]:
-    """check-application-import-contracts.py の検査関数を動的ロードする。"""
-    script_path = (
-        _REPO_ROOT
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location(
-        "check_application_import_contracts_905", script_path
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    checker_fn = getattr(module, "check_application_import_contracts", None)
-    assert callable(checker_fn)
-    return cast(Callable[[str, Path, grimp.ImportGraph], list[str]], checker_fn)
 
 
 def _with_retained_corporate_exemption(
@@ -360,7 +334,6 @@ def test_falsification_retaining_issue_905_exemption_is_detected_as_stale_by_che
     imported: str,
 ) -> None:
     """AC-02 / INV-T1: 対象 3 対の免除を pyproject.toml に残すと検査スクリプトが stale 検出する。"""
-    checker = _load_checker_function()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     mutated_text = _with_retained_corporate_exemption(pyproject_text, importer, imported)
     application_dir = _BACKEND_ROOT / "app" / "application"

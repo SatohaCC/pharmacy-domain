@@ -1,13 +1,11 @@
 """Application 層コンテキスト間境界の import-linter 契約および設計ルール検証テスト。"""
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from pathlib import Path
-from typing import Any
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -114,24 +112,6 @@ def _load_importlinter_config() -> tuple[dict[str, object], list[dict[str, objec
         session_options["root_packages"] = [root_package]
 
     return session_options, contracts
-
-
-def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
-    """check-application-import-contracts.py を動的ロードする。"""
-    script_path = (
-        _REPO_ROOT
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def _find_application_context_contract(
@@ -894,7 +874,6 @@ def test_stale_exemption_is_detected_by_checker_script(
     現行辺の存在を前提にすると、import と免除を正しく同時に削除した際に
     前提崩れで失敗し、陳腐化検出自体を検証できなくなるためである。
     """
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     application_dir = _BACKEND_ROOT / "app" / "application"
     graph = copy.deepcopy(app_import_graph)

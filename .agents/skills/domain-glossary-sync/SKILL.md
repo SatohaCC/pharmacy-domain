@@ -15,8 +15,8 @@ description: 薬局ドメインの業務用語や型を追加・改名・削除�
 
 配置と同期の違反は CI（層6）と回帰テスト（層3）で自動検出する。
 
-- ファイル名と階層は [配置検査](../../../.agents/skills/domain-glossary-sync/scripts/check-store-domain-layout.mts) が `backend/app/domain` 配下の Python ファイルを再帰走査し、`ALLOWED_DOMAIN_FILES` に基づいて標準外の配置を違反にする。回帰テストは [配置検査のテスト](../../../.agents/skills/domain-glossary-sync/scripts/check-store-domain-layout.test.mts) にあり、[CI](../../../.github/workflows/ci.yml) の `pnpm test` から `pnpm test:scripts` 経由で実行される。
-- 用語集の実装済み分類は [同期検査](../../../.agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py) が型名・モジュール・分類を実装と突合する。実行コマンドは `pnpm check:docs-glossary`、回帰テストは [同期検査のテスト](../../../backend/tests/test_check_glossary_sync.py) を参照する。
+- ファイル名と階層は [配置検査](../../../scripts/backend/check-store-domain-layout.mts) が `backend/app/domain` 配下の Python ファイルを再帰走査し、`ALLOWED_DOMAIN_FILES` に基づいて標準外の配置を違反にする。回帰テストは [配置検査のテスト](../../../scripts/backend/check-store-domain-layout.test.mts) にあり、[CI](../../../.github/workflows/ci.yml) の `pnpm test` から `pnpm test:scripts` 経由で実行される。
+- 用語集の実装済み分類は [同期検査](../../../scripts/backend/check_glossary_sync.py) が型名・モジュール・分類を実装と突合する。実行コマンドは `pnpm check:docs-glossary`、回帰テストは [同期検査のテスト](../../../backend/tests/test_check_glossary_sync.py) を参照する。
 
 ## 禁止事項
 

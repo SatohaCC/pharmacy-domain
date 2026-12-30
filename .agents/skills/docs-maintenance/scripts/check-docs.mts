@@ -40,7 +40,7 @@ function defaultGlossaryRunner(root: string): CommandResult {
   }
   return runCaptured(
     python,
-    ["-B", "-X", "utf8", "../.agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py"],
+    ["-B", "-X", "utf8", "../scripts/backend/check_glossary_sync.py"],
     path.join(root, "backend"),
   );
 }

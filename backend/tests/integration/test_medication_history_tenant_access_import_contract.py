@@ -1,14 +1,12 @@
 """Issue #907: medication_history → tenant_access（計3対）の import 是正検証テスト。"""
 
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Protocol, cast
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -24,17 +22,8 @@ from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import is_off_hours_jst
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = (
-    _REPO_ROOT
-    / ".agents"
-    / "skills"
-    / "ddd-onion-bestpractices"
-    / "scripts"
-    / "check-application-import-contracts.py"
-)
 
 _MH_CONTRACT_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (
@@ -50,17 +39,6 @@ _TARGET_EXEMPTIONS = frozenset(f"{importer} -> {imported}" for importer, importe
 
 # #907 是正後の全業務コンテキスト個別免除総数の上限（是正前 53 件から 3 件削減）。
 _MAX_TOTAL_EXEMPTIONS_AFTER_907 = 50
-
-
-class _ApplicationImportCheckerModule(Protocol):
-    """動的ロードした Application import 契約検査スクリプトの最小型契約。"""
-
-    def check_application_import_contracts(
-        self,
-        pyproject_text: str,
-        application_dir: Path,
-        graph: grimp.ImportGraph,
-    ) -> list[str]: ...
 
 
 def _normalize_option_value(value: object) -> object:
@@ -221,19 +199,6 @@ def _inject_target_exemptions(pyproject_text: str) -> str:
     return "".join(lines)
 
 
-def _load_application_import_checker() -> _ApplicationImportCheckerModule:
-    spec = importlib.util.spec_from_file_location(
-        "check_application_import_contracts_for_issue_907", _CHECKER_SCRIPT_PATH
-    )
-    assert spec is not None
-    loader = spec.loader
-    assert loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    loader.exec_module(module)
-    return cast(_ApplicationImportCheckerModule, module)
-
-
 @pytest.fixture(scope="module")
 def app_import_graph() -> grimp.ImportGraph:
     importlinter.configuration.configure()
@@ -338,7 +303,6 @@ def test_checker_script_flags_reintroduced_issue_907_exemptions_as_stale(
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """AC-02 / INV-T1: 検査スクリプトが現行構成を通過し、免除残存を stale 検出する。"""
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     current_violations = checker.check_application_import_contracts(
         pyproject_text, _APPLICATION_DIR, app_import_graph

@@ -2,18 +2,22 @@
 
 `scripts/` 配下にある非テストファイルを記載する。テストファイル（`*.test.mts`）は `pnpm test:scripts` で自動実行されるため、本表では省略する。検査器や補助ファイルを追加・移動・削除するときは対応する行も更新する（`scripts/shared/scripts-catalog.test.mts` で 1 対 1 一致を検証する）。コマンドはリポジトリルートから実行する。OKF 文書生成・検査設定は `.agents/project/config/okf.config.json` / `.agents/project/config/okf-migration-targets.json`、手順は [docs-maintenance](../skills/docs-maintenance/SKILL.md) にある。
 
-`scripts/backend/` には Python・バックエンドの検査、開発、E2E 起動用のスクリプトを置く。`scripts/frontend/` にはフロントエンドの境界検査と、フロントエンドで使う API 型の生成を置く。`scripts/shared/` にはレーン横断の検査、ファイル整形、Git フック、共通ヘルパーを置く。
+`scripts/backend/` には Python・バックエンドの検査、開発、E2E 起動用のスクリプトを置く。`scripts/frontend/` にはフロントエンドの境界検査と、フロントエンドで使う API 型の生成を置く。`scripts/shared/` にはレーン横断の検査、ファイル整形、Git フック、共通ヘルパーを置く。`scripts/config/` にはスクリプト用の共有設定 JSON を置く。
 
 ## 開発・検査・フック スクリプト
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック | [参照](../verification.md) |
-| [check-backend-dead-code.py](../../scripts/backend/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `.agents/project/config/dead-code.config.json`） | [参照](../verification.md) |
-| [check-dependencies.mts](../../scripts/shared/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `.agents/project/config/dependencies.config.json`） | [参照](../verification.md) |
+| [check-backend-dead-code.py](../../scripts/backend/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `scripts/config/dead-code.config.json`） | [参照](../verification.md) |
+| [check-dependencies.mts](../../scripts/shared/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `scripts/config/dependencies.config.json`） | [参照](../verification.md) |
 | [check-layers.mts](../../scripts/shared/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
 | [check-local-paths.mts](../../scripts/shared/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
 | [check-skills.mts](../../scripts/shared/check-skills.mts) | `pnpm check:skills` | CI（`pnpm check` 経由）、手動 | [参照](../verification.md) |
+| [check-store-domain-layout.mts](../../scripts/backend/check-store-domain-layout.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
+| [check_application_import_contracts.py](../../scripts/backend/check_application_import_contracts.py) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
+| [check_glossary_sync.py](../../scripts/backend/check_glossary_sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
+| [check_test_assertions.py](../../scripts/backend/check_test_assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック | [参照](../verification.md) |
 | [e2e-db.mts](../../scripts/backend/e2e-db.mts) | `pnpm test:e2e` | Playwright のバックエンド起動 | [参照](../verification.md) |
 | [format-backend.mts](../../scripts/backend/format-backend.mts) | `pnpm format:backend` | 手動 | [参照](../verification.md) |
 | [format-file.mts](../../scripts/shared/format-file.mts) | `pnpm format:file:frontend / pnpm format:file:backend` | 手動 | [参照](../verification.md) |
@@ -29,17 +33,21 @@
 | [tool-runner.mts](../../scripts/shared/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `.agents/skills/docs-maintenance/scripts/check-docs.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |
 
+## 共有設定（`scripts/config/`）
+
+| ファイル | 入口コマンド | 呼び出し元 | 手順 |
+| --- | --- | --- | --- |
+| [assertions.config.json](../../scripts/config/assertions.config.json) | `pnpm lint:backend / pnpm check:test-assertions` | 弱いアサーション検査の設定 | [参照](../verification.md) |
+| [dead-code.config.json](../../scripts/config/dead-code.config.json) | `pnpm lint:backend` | 未使用コード検査の設定 | [参照](../verification.md) |
+| [dependencies.config.json](../../scripts/config/dependencies.config.json) | `pnpm check:deps` | 依存検査の設定 | [参照](../verification.md) |
+
 ## 束に同梱した Script（Skill 配下）
 
 束単位で Skill へ移した Script は `scripts/` の 1 対 1 検査の対象外とし、ここに記録する。
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [check-application-import-contracts.py](../skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py) | `pnpm lint:backend` | CI、手動（`scripts/backend/lint-backend.mts` 経由） | [参照](../verification.md) |
-| [check-glossary-sync.py](../skills/domain-glossary-sync/scripts/check-glossary-sync.py) | `pnpm check:docs-glossary` | CI、手動、バックエンドテスト | [参照](../../docs/INDEX.md) |
-| [check-store-domain-layout.mts](../skills/domain-glossary-sync/scripts/check-store-domain-layout.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
 | [check-source-boundaries.mts](../skills/frontend-development/scripts/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/project/config/boundaries.config.json`） | [参照](../verification.md) |
-| [check-test-assertions.py](../skills/test-design/scripts/check-test-assertions.py) | `pnpm lint:backend / pnpm check:test-assertions` | CI、手動、Git フック（設定: `.agents/project/config/assertions.config.json`） | [参照](../verification.md) |
 
 ## OKF 文書保守スクリプト（`.agents/skills/docs-maintenance/scripts/`）
 

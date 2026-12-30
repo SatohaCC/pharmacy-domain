@@ -2,13 +2,11 @@
 
 import ast
 import copy
-import importlib.util
 import re
-import sys
 import tomllib
 from pathlib import Path
-from typing import Protocol, cast
 
+import check_application_import_contracts as checker
 import grimp
 import importlinter.configuration
 import pytest
@@ -16,7 +14,6 @@ from importlinter.contracts.forbidden import ForbiddenContract
 from importlinter.domain.contract import ContractCheck
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _SERVICE_FILE_PATH = _BACKEND_ROOT / "app" / "application" / "facility_compliance" / "service.py"
 
@@ -36,17 +33,6 @@ _ALLOWED_STRUCTURAL_IGNORES = frozenset(
         "app.** -> app.application.*.contracts.**",
     }
 )
-
-
-class _ApplicationImportChecker(Protocol):
-    """検査スクリプト check_application_import_contracts の公開関数契約。"""
-
-    def check_application_import_contracts(
-        self,
-        pyproject_text: str,
-        application_dir: Path,
-        graph: grimp.ImportGraph,
-    ) -> list[str]: ...
 
 
 def _normalize_option_value(value: object) -> object:
@@ -260,26 +246,6 @@ def _ensure_864_exemption_present(pyproject_text: str) -> str:
     return "".join(lines)
 
 
-def _load_application_import_checker() -> _ApplicationImportChecker:
-    """check-application-import-contracts.py を動的ロードする。"""
-    script_path = (
-        _REPO_ROOT
-        / ".agents"
-        / "skills"
-        / "ddd-onion-bestpractices"
-        / "scripts"
-        / "check-application-import-contracts.py"
-    )
-    spec = importlib.util.spec_from_file_location(
-        "check_application_import_contracts_864", script_path
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return cast(_ApplicationImportChecker, module)
-
-
 def _collect_service_corporate_ports_ast_imports() -> list[tuple[int, str]]:
     """facility_compliance/service.py の AST から corporate.ports への import 文を列挙する。"""
     source = _SERVICE_FILE_PATH.read_text(encoding="utf-8")
@@ -457,7 +423,6 @@ def test_checker_script_reports_stale_exemption_if_864_exemption_remains(
     app_import_graph: grimp.ImportGraph,
 ) -> None:
     """AC-02 / INV-T1: 864 免除が残存すると検査スクリプトが stale exemption として検出する。"""
-    checker = _load_application_import_checker()
     pyproject_text = _PYPROJECT_PATH.read_text(encoding="utf-8")
     application_dir = _BACKEND_ROOT / "app" / "application"
     text_with_exemption = _ensure_864_exemption_present(pyproject_text)

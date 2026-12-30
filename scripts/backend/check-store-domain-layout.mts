@@ -3,10 +3,10 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { resolvePythonExe } from "../../../../scripts/shared/tool-runner.mts";
+import { resolvePythonExe } from "../shared/tool-runner.mts";
 
 const DOMAIN_ROOT = "backend/app/domain";
-const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
+const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../../");
 
 export const ALLOWED_DOMAIN_FILES = new Set([
   "__init__.py",
@@ -753,7 +753,7 @@ const isMain =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const repoRoot = path.resolve(import.meta.dirname, "../../../../");
+  const repoRoot = path.resolve(import.meta.dirname, "../../");
   const violations = checkDomainLayout(repoRoot);
   for (const violation of violations) {
     console.error(`${violation.file}: ${violation.reason}`);
