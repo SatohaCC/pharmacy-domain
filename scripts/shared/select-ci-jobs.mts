@@ -243,11 +243,8 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   if (FULL_RUN_PATHS.has(normalized) || normalized.startsWith(".github/workflows/")) {
     return ALL_JOBS_IMPACT;
   }
-  if (
-    (normalized.startsWith(".agents/project/config/") ||
-      normalized.startsWith("scripts/config/")) &&
-    normalized.endsWith(".json")
-  ) {
+  // scripts/config/*.json は先行する scripts/ 分岐の表引きで処理する（未登録は全体実行へフォールバック）。
+  if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
     return SHARED_CONFIG_IMPACT;
   }
   if (normalized.startsWith(".agents/skills/") && normalized.includes("/scripts/")) {
