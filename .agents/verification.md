@@ -50,7 +50,7 @@ Skill の選択、停止や委譲の判断を確認するときは、[固定8題
 
 | 検査器 | コマンド | 対象と失敗時の確認箇所 |
 | --- | --- | --- |
-| check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向（読取専用。成功・失敗ともソースとGit indexを変更しない。整形・lint違反は対象と原因を示して非ゼロ終了し、差分なし・文書のみでは全体検査を起動しない）。整形の適用は `pnpm format` で明示的に行う。出力されたファイルと依存先を確認する。 |
+| check-layers | `pnpm check:changed` | 変更ファイルの所属レイヤーと依存方向（読取専用。成功・失敗ともソースとGit indexを変更しない。整形・lint違反は対象と原因を示して非ゼロ終了し、差分なし・文書のみでは全体検査を起動しない。backend・scriptsのPython変更時はRuff整形検査 `pnpm check:backend-format` も選ぶ）。整形の適用は `pnpm format` で明示的に行う。出力されたファイルと依存先を確認する。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
 | check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |

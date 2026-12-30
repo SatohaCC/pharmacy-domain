@@ -77,6 +77,12 @@ const formatCheckStep = (): LayerStep => ({
   kind: "pnpm-script",
   script: "lint",
 });
+const backendFormatCheckStep = (): LayerStep => ({
+  id: "backend-format-check",
+  label: "Ruff整形検査",
+  kind: "pnpm-script",
+  script: "check:backend-format",
+});
 const typecheckStep = (): LayerStep => ({
   id: "typecheck",
   label: "型検査",
@@ -166,10 +172,27 @@ function shouldRunFormatCheck(changedFiles: readonly string[] | null): boolean {
     .some((file) => isBiomeFile(file) || isRuffPythonFile(file));
 }
 
+/** Ruff整形検査の対象ファイルか（backend・scripts 配下の Python）。 */
+function shouldRunBackendFormatCheck(changedFiles: readonly string[] | null): boolean {
+  if (changedFiles === null) {
+    return true;
+  }
+  return changedFiles.map(normalizeRelPath).some((file) => isRuffPythonFile(file));
+}
+
 /** 変更一式コマンドのステップ選択。changedFiles が null の場合は全テストを対象にする。 */
 export function selectChangedSteps(changedFiles: readonly string[] | null): LayerStep[] {
   const formatCheck = shouldRunFormatCheck(changedFiles) ? [formatCheckStep()] : [];
-  return [...formatCheck, typecheckStep(), ...relatedTestSteps(changedFiles), docsStep()];
+  const backendFormatCheck = shouldRunBackendFormatCheck(changedFiles)
+    ? [backendFormatCheckStep()]
+    : [];
+  return [
+    ...formatCheck,
+    ...backendFormatCheck,
+    typecheckStep(),
+    ...relatedTestSteps(changedFiles),
+    docsStep(),
+  ];
 }
 
 /** pre-push のステップ選択。changedFiles が null の場合は全テストを対象にする。 */

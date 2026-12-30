@@ -48,9 +48,9 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   const backendSteps = selectChangedSteps(["backend/app/domain/model.py"]);
   assert.deepEqual(
     backendSteps.map((step) => step.script ?? step.id),
-    ["lint", "typecheck", "test:backend", "check:docs"],
+    ["lint", "check:backend-format", "typecheck", "test:backend", "check:docs"],
   );
-  assert.equal(backendSteps[2]?.id, "test-backend");
+  assert.equal(backendSteps[3]?.id, "test-backend");
   assert.ok(backendSteps.every((step) => step.kind === "pnpm-script"));
 
   const frontendSteps = selectChangedSteps(["frontend/src/app/page.tsx"]);
@@ -66,6 +66,7 @@ test("変更一式コマンドは既存Scriptへの委譲と変更領域に応�
   const unknown = selectChangedSteps(null);
   assert.deepEqual(stepIds(unknown), [
     "format-check",
+    "backend-format-check",
     "typecheck",
     "test-scripts",
     "test-backend",
@@ -218,6 +219,19 @@ test("check:changed計画は自動修正を起動せず読取専用の検査だ�
 
   // AC-03: 判定不能時は読取専用の全体検査に戻る。
   assert.ok(toScripts(null).includes("lint"));
+});
+
+test("check:changed計画はbackend Python変更で読取専用のRuff整形検査を選ぶ(#934 P2)", () => {
+  const toIds = (files: readonly string[] | null): string[] => stepIds(selectChangedSteps(files));
+
+  // Ruff整形だけの違反も検出するため、backend Python変更・判定不能時は含める。
+  assert.ok(toIds(["backend/app/domain/model.py"]).includes("backend-format-check"));
+  assert.ok(toIds(null).includes("backend-format-check"));
+  // 対象外の変更では起動しない。
+  assert.ok(!toIds(["frontend/src/app/page.tsx"]).includes("backend-format-check"));
+  assert.ok(!toIds(["scripts/shared/tool-runner.mts"]).includes("backend-format-check"));
+  assert.ok(!toIds(["docs/pharmacy/README.md"]).includes("backend-format-check"));
+  assert.ok(!toIds([]).includes("backend-format-check"));
 });
 
 test("pre-commitプランは削除のみの変更で内容ステップを計画しない", () => {
