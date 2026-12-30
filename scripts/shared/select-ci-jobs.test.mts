@@ -368,6 +368,7 @@ test("TC-09 (AC-03): 一時 Git リポジトリでの削除・改名（--no-rena
 
     // (b) scripts/backend/check-glossary-sync.py -> scripts/shared/renamed-helper.py へ改名
     repo.git("checkout", "-b", "case-rename-script", "main");
+    mkdirSync(path.join(repo.cwd, "scripts", "shared"), { recursive: true });
     repo.git("mv", "scripts/backend/check-glossary-sync.py", "scripts/shared/renamed-helper.py");
     repo.git("commit", "-m", "chore: rename script");
 

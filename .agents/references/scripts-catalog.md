@@ -29,6 +29,7 @@
 | [run-backend-mutation.py](../../scripts/backend/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
 | [run-dev-backend.mts](../../scripts/backend/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
 | [run-git-hook.mts](../../scripts/shared/run-git-hook.mts) | Git フック（自動設定または `pnpm hooks:coexist`） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
+| [select-ci-jobs.mts](../../scripts/shared/select-ci-jobs.mts) | —（CI の `changes` ジョブから実行） | `.github/workflows/ci.yml`（`changes` ジョブ） | [参照](../verification.md) |
 | [start-e2e-backend.mts](../../scripts/backend/start-e2e-backend.mts) | `pnpm test:e2e` | Playwright の webServer | [参照](../verification.md) |
 | [tool-runner.mts](../../scripts/shared/tool-runner.mts) | —（内部共通ヘルパー） | `check-layers.mts` / `format-backend.mts` / `format-file.mts` / `generate-api-types.mts` / `lint-backend.mts` / `run-dev-backend.mts` / `start-e2e-backend.mts` / `docs-okf/check-docs.mts` | [参照](../verification.md) |
 | [tsconfig.json](../../scripts/tsconfig.json) | `pnpm typecheck:scripts` | CI、手動 | [参照](../verification.md) |

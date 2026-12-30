@@ -21,54 +21,24 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_heavy: ${{ steps.filter.outputs.run_heavy }}
+      run_all_unit_tests: ${{ steps.filter.outputs.run_all_unit_tests }}
+      run_test_scripts: ${{ steps.filter.outputs.run_test_scripts }}
+      run_test_frontend: ${{ steps.filter.outputs.run_test_frontend }}
+      run_test_backend: ${{ steps.filter.outputs.run_test_backend }}
       run_postgres: ${{ steps.filter.outputs.run_postgres }}
       run_e2e: ${{ steps.filter.outputs.run_e2e }}
       run_storybook: ${{ steps.filter.outputs.run_storybook }}
+      summary: ${{ steps.filter.outputs.summary }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check if code/config files changed
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Select CI jobs from changed files
         id: filter
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
-            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
-            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
-            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          CHANGED=$(git diff --no-renames --name-only "origin/${{ github.base_ref }}...HEAD")
-          if [ -z "$CHANGED" ]; then
-            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
-            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
-            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
-            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          NON_DOCS=$(echo "$CHANGED" | grep -vE '(\.md$|^\.agents/)' || true)
-          SKILL_CONFIG=$(echo "$CHANGED" | grep -E '^\.agents/config/.*\.json$' || true)
-          if [ -n "$NON_DOCS" ] || [ -n "$SKILL_CONFIG" ]; then
-            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_heavy=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^(backend/|compose\.yaml$|ruff\.toml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
-            echo "run_postgres=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_postgres=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^(frontend/|backend/|compose\.yaml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|scripts/(backend/(e2e-db|start-e2e-backend)|frontend/generate-api-types|shared/tool-runner)\.mts$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
-            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_e2e=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^(frontend/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|scripts/(frontend/generate-api-types|shared/tool-runner)\.mts$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
-            echo "run_storybook=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_storybook=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/shared/select-ci-jobs.mts --event "${{ github.event_name }}" --base-ref "${{ github.base_ref }}"
 
   check:
     name: Check
@@ -154,8 +124,21 @@ jobs:
       - name: Install dependencies (Frontend & Backend)
         run: pnpm install --frozen-lockfile
 
-      - name: Run unit and SQLite integration tests
+      - name: Run unit and SQLite integration tests (all)
+        if: needs.changes.outputs.run_all_unit_tests == 'true'
         run: pnpm test
+
+      - name: Run script tests only
+        if: needs.changes.outputs.run_all_unit_tests != 'true' && needs.changes.outputs.run_test_scripts == 'true'
+        run: pnpm test:scripts
+
+      - name: Run frontend tests only
+        if: needs.changes.outputs.run_all_unit_tests != 'true' && needs.changes.outputs.run_test_frontend == 'true'
+        run: pnpm test:frontend
+
+      - name: Run backend tests only
+        if: needs.changes.outputs.run_all_unit_tests != 'true' && needs.changes.outputs.run_test_backend == 'true'
+        run: pnpm test:backend
 
   postgres-integration:
     name: PostgreSQL Integration Test
