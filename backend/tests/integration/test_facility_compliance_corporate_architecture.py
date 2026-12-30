@@ -261,8 +261,15 @@ def _ensure_864_exemption_present(pyproject_text: str) -> str:
 
 
 def _load_application_import_checker() -> _ApplicationImportChecker:
-    """scripts/backend/check-application-import-contracts.py を動的ロードする。"""
-    script_path = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+    """check-application-import-contracts.py を動的ロードする。"""
+    script_path = (
+        _REPO_ROOT
+        / ".agents"
+        / "skills"
+        / "ddd-onion-bestpractices"
+        / "scripts"
+        / "check-application-import-contracts.py"
+    )
     spec = importlib.util.spec_from_file_location(
         "check_application_import_contracts_864", script_path
     )

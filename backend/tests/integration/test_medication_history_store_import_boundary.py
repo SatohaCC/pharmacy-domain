@@ -22,7 +22,14 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+_CHECKER_SCRIPT_PATH = (
+    _REPO_ROOT
+    / ".agents"
+    / "skills"
+    / "ddd-onion-bestpractices"
+    / "scripts"
+    / "check-application-import-contracts.py"
+)
 
 _MH_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (
@@ -237,7 +244,7 @@ def _ensure_issue_867_exemption_in_pyproject(pyproject_text: str) -> str:
 
 
 def _load_application_import_checker() -> _ApplicationImportChecker:
-    """scripts/backend/check-application-import-contracts.py を動的ロードする。"""
+    """check-application-import-contracts.py を動的ロードする。"""
     module_name = "check_application_import_contracts_issue_867"
     spec = importlib.util.spec_from_file_location(module_name, _CHECKER_SCRIPT_PATH)
     assert spec is not None and spec.loader is not None, (

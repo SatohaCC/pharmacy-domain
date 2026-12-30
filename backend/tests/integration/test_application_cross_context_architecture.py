@@ -117,8 +117,15 @@ def _load_importlinter_config() -> tuple[dict[str, object], list[dict[str, objec
 
 
 def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため。
-    """scripts/backend/check-application-import-contracts.py を動的ロードする。"""
-    script_path = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+    """check-application-import-contracts.py を動的ロードする。"""
+    script_path = (
+        _REPO_ROOT
+        / ".agents"
+        / "skills"
+        / "ddd-onion-bestpractices"
+        / "scripts"
+        / "check-application-import-contracts.py"
+    )
     spec = importlib.util.spec_from_file_location("check_application_import_contracts", script_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

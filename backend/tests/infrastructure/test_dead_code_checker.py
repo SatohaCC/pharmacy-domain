@@ -60,7 +60,7 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
         encoding="utf-8",
     )
 
-    config_dir = tmp_path / ".agents" / "config"
+    config_dir = tmp_path / ".agents" / "project" / "config"
     config_dir.mkdir(parents=True)
     config_file = config_dir / "dead-code.config.json"
     config_file.write_text(
@@ -76,31 +76,45 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
         encoding="utf-8",
     )
     assert (
-        checker.main(["--root", str(tmp_path), "--config", ".agents/config/dead-code.config.json"])
+        checker.main(
+            ["--root", str(tmp_path), "--config", ".agents/project/config/dead-code.config.json"]
+        )
         == 0
     )
 
     # 除外なしでは検出される
     empty_cfg = config_dir / "empty.json"
     empty_cfg.write_text(json.dumps({"defaultTargets": ["pkg"]}), encoding="utf-8")
-    assert checker.main(["--root", str(tmp_path), "--config", ".agents/config/empty.json"]) == 1
+    assert (
+        checker.main(["--root", str(tmp_path), "--config", ".agents/project/config/empty.json"])
+        == 1
+    )
 
     # 欠落・不正 JSON・パストラバーサルは非ゼロ終了
-    assert checker.main(["--root", str(tmp_path), "--config", ".agents/config/missing.json"]) == 1
+    assert (
+        checker.main(["--root", str(tmp_path), "--config", ".agents/project/config/missing.json"])
+        == 1
+    )
     assert capsys.readouterr().err != ""
 
     broken_cfg = config_dir / "broken.json"
     broken_cfg.write_text("{ invalid", encoding="utf-8")
-    assert checker.main(["--root", str(tmp_path), "--config", ".agents/config/broken.json"]) == 1
+    assert (
+        checker.main(["--root", str(tmp_path), "--config", ".agents/project/config/broken.json"])
+        == 1
+    )
 
     escape_cfg = config_dir / "escape.json"
     escape_cfg.write_text(json.dumps({"defaultTargets": ["../outside"]}), encoding="utf-8")
-    assert checker.main(["--root", str(tmp_path), "--config", ".agents/config/escape.json"]) == 1
+    assert (
+        checker.main(["--root", str(tmp_path), "--config", ".agents/project/config/escape.json"])
+        == 1
+    )
     assert checker.main(["--root", str(tmp_path), "--config", "../escape.json"]) == 1
 
     # 設定内 defaultTargets のシンボリックリンク経由ルート外参照を拒否する
     repo_root = tmp_path / "repo"
-    (repo_root / ".agents" / "config").mkdir(parents=True)
+    (repo_root / ".agents" / "project" / "config").mkdir(parents=True)
     outside_dir = tmp_path / "outside"
     outside_dir.mkdir()
     (outside_dir / "ext_dead.py").write_text(
@@ -116,7 +130,9 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
 
         _winapi.CreateJunction(str(outside_dir), str(link_path))
 
-    sym_cfg = repo_root / ".agents" / "config" / "sym.json"
+    sym_cfg = repo_root / ".agents" / "project" / "config" / "sym.json"
     sym_cfg.write_text(json.dumps({"defaultTargets": ["ext_pkg"]}), encoding="utf-8")
-    assert checker.main(["--root", str(repo_root), "--config", ".agents/config/sym.json"]) == 1
+    assert (
+        checker.main(["--root", str(repo_root), "--config", ".agents/project/config/sym.json"]) == 1
+    )
     assert capsys.readouterr().err != ""

@@ -11,7 +11,7 @@ import {
   renderDocsIndexes,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
 const TARGET_DOCS = loadOkfConfig(REPO_ROOT).targetDocs;
 const GENERATE_SCRIPT = path.join(import.meta.dirname, "generate-docs-index.mts");
 
@@ -125,8 +125,8 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   }
   writeFixtureFile(
     root,
-    ".agents/config/okf.config.json",
-    readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
+    ".agents/project/config/okf.config.json",
+    readFileSync(path.join(REPO_ROOT, ".agents/project/config/okf.config.json"), "utf8"),
   );
   for (const name of [
     "care-event",

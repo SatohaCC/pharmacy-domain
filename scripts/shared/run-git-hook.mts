@@ -361,6 +361,22 @@ export function createStagedSnapshot(
       if (existsSync(path.join(root, "scripts"))) {
         copyTreeSkipExisting(dir, path.join(root, "scripts"), path.join(dir, "scripts"));
       }
+      for (const bundle of [
+        "docs-maintenance",
+        "domain-glossary-sync",
+        "frontend-development",
+        "test-design",
+        "ddd-onion-bestpractices",
+      ]) {
+        const bundleScripts = path.join(root, ".agents", "skills", bundle, "scripts");
+        if (existsSync(bundleScripts)) {
+          copyTreeSkipExisting(
+            dir,
+            bundleScripts,
+            path.join(dir, ".agents", "skills", bundle, "scripts"),
+          );
+        }
+      }
       if (existsSync(path.join(root, "frontend", "config"))) {
         copyTreeSkipExisting(
           dir,
@@ -375,7 +391,7 @@ export function createStagedSnapshot(
         "backend/pyproject.toml",
         "frontend/biome.json",
         "scripts/biome.json",
-        ".agents/config/assertions.config.json",
+        ".agents/project/config/assertions.config.json",
       ]) {
         const source = path.join(root, rel);
         const destination = path.join(dir, rel);
@@ -484,8 +500,18 @@ function executePreCommitStep(
       .filter(isFrontendBiomeFile)
       .map((file) => path.posix.relative("frontend", file.replaceAll("\\", "/")));
     const scriptsFiles = stagedFiles
-      .filter(isScriptsBiomeFile)
+      .filter(
+        (file) => isScriptsBiomeFile(file) && file.replaceAll("\\", "/").startsWith("scripts/"),
+      )
       .map((file) => path.posix.relative("scripts", file.replaceAll("\\", "/")));
+    const bundleFiles = stagedFiles
+      .filter(
+        (file) =>
+          isScriptsBiomeFile(file) &&
+          file.replaceAll("\\", "/").startsWith(".agents/skills/") &&
+          file.replaceAll("\\", "/").includes("/scripts/"),
+      )
+      .map((file) => file.replaceAll("\\", "/"));
     const targets: Array<{ args: string[]; cwd: string }> = [];
     if (frontendFiles.length > 0) {
       targets.push({
@@ -503,6 +529,18 @@ function executePreCommitStep(
           ...scriptsFiles,
         ],
         cwd: path.join(toolRoot, "scripts"),
+      });
+    }
+    if (bundleFiles.length > 0) {
+      targets.push({
+        args: [
+          "check",
+          "--no-errors-on-unmatched",
+          "--config-path",
+          path.join(toolRoot, "scripts", "biome.json"),
+          ...bundleFiles,
+        ],
+        cwd: toolRoot,
       });
     }
     let failed = false;
@@ -580,9 +618,9 @@ function executePreCommitStep(
       return 1;
     }
     const configArgs = existsSync(
-      path.join(toolRoot, ".agents", "config", "assertions.config.json"),
+      path.join(toolRoot, ".agents", "project", "config", "assertions.config.json"),
     )
-      ? ["--config", ".agents/config/assertions.config.json"]
+      ? ["--config", ".agents/project/config/assertions.config.json"]
       : [];
     const result = runCaptured(
       python,
@@ -590,7 +628,14 @@ function executePreCommitStep(
         "-B",
         "-X",
         "utf8",
-        path.join(toolRoot, "scripts", "backend", "check-test-assertions.py"),
+        path.join(
+          toolRoot,
+          ".agents",
+          "skills",
+          "test-design",
+          "scripts",
+          "check-test-assertions.py",
+        ),
         ...configArgs,
         "--files",
         ...files,

@@ -128,7 +128,7 @@ const NO_JOBS_IMPACT: CiJobImpact = {
   storybook: false,
 };
 
-/** .agents/config/*.json のジョブ集合。 */
+/** .agents/project/config/*.json のジョブ集合。 */
 const AGENT_CONFIG_IMPACT: CiJobImpact = {
   testScripts: true,
   testFrontend: true,
@@ -180,11 +180,12 @@ const FULL_RUN_PATHS: ReadonlySet<string> = new Set([
  * 表にない scripts/ 配下のファイルは未知パスとして全体実行にフォールバックする。
  */
 export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
-  "scripts/backend/check-application-import-contracts.py": BACKEND_PYTHON_IMPACT,
+  ".agents/skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py":
+    BACKEND_PYTHON_IMPACT,
   "scripts/backend/check-backend-dead-code.py": BACKEND_PYTHON_IMPACT,
-  "scripts/backend/check-glossary-sync.py": BACKEND_PYTHON_IMPACT,
-  "scripts/backend/check-store-domain-layout.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/backend/check-test-assertions.py": BACKEND_PYTHON_IMPACT,
+  ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py": BACKEND_PYTHON_IMPACT,
+  ".agents/skills/domain-glossary-sync/scripts/check-store-domain-layout.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/test-design/scripts/check-test-assertions.py": BACKEND_PYTHON_IMPACT,
   "scripts/backend/e2e-db.mts": E2E_SCRIPT_IMPACT,
   "scripts/backend/format-backend.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/backend/lint-backend.mts": SCRIPTS_ONLY_IMPACT,
@@ -192,19 +193,20 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   "scripts/backend/run-dev-backend.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/backend/start-e2e-backend.mts": E2E_SCRIPT_IMPACT,
   "scripts/biome.json": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/check-docs.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/check-usecase-e2e-coverage.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/docs-okf.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/generate-docs-index.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/generate-okf-migration-progress.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/generate-usecase-catalog.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/okf-config.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/okf-frontmatter.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/okf-index.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/docs-okf/okf-validate.mts": SCRIPTS_ONLY_IMPACT,
-  "scripts/frontend/check-source-boundaries.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/check-docs.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/check-usecase-e2e-coverage.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/docs-okf.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/generate-docs-index.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts":
+    SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/okf-config.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/okf-frontmatter.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/okf-index.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/docs-maintenance/scripts/okf-validate.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/frontend-development/scripts/check-source-boundaries.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/frontend/generate-api-types.mts": API_TYPES_IMPACT,
   "scripts/shared/check-dependencies.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/check-layers.mts": SCRIPTS_ONLY_IMPACT,
@@ -239,8 +241,19 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   if (FULL_RUN_PATHS.has(normalized) || normalized.startsWith(".github/workflows/")) {
     return ALL_JOBS_IMPACT;
   }
-  if (normalized.startsWith(".agents/config/") && normalized.endsWith(".json")) {
+  if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
     return AGENT_CONFIG_IMPACT;
+  }
+  const bundleImpact = SCRIPT_CI_IMPACT_TABLE[normalized];
+  if (bundleImpact) {
+    return bundleImpact;
+  }
+  if (
+    normalized.startsWith(".agents/skills/") &&
+    normalized.includes("/scripts/") &&
+    normalized.endsWith(".test.mts")
+  ) {
+    return SCRIPTS_ONLY_IMPACT;
   }
   if (normalized.startsWith(".agents/")) {
     return NO_JOBS_IMPACT;

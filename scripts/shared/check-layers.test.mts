@@ -49,7 +49,7 @@ test("pre-commitプランは対象領域だけを高速に検査しdocs検査は
   assert.deepEqual(
     stepIds(
       planPreCommitSteps([
-        "scripts/backend/check-glossary-sync.py",
+        ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
         "scripts/shared/check-layers.mts",
       ]),
     ),
@@ -236,12 +236,14 @@ test("pre-commitプランは削除のみの変更で内容ステップを計画�
 
 test("AC-03: pre-commitプランはOKF設定ファイルの変更のみでもdocs検査を含む", () => {
   assert.equal(
-    stepIds(planPreCommitSteps([".agents/config/okf.config.json"])).includes("docs"),
+    stepIds(planPreCommitSteps([".agents/project/config/okf.config.json"])).includes("docs"),
     true,
     "okf.config.json の変更のみで docs ステップが計画されること",
   );
   assert.equal(
-    stepIds(planPreCommitSteps([".agents/config/okf-migration-targets.json"])).includes("docs"),
+    stepIds(planPreCommitSteps([".agents/project/config/okf-migration-targets.json"])).includes(
+      "docs",
+    ),
     true,
     "okf-migration-targets.json の変更のみで docs ステップが計画されること",
   );

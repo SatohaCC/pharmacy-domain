@@ -18,7 +18,14 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+_CHECKER_SCRIPT_PATH = (
+    _REPO_ROOT
+    / ".agents"
+    / "skills"
+    / "ddd-onion-bestpractices"
+    / "scripts"
+    / "check-application-import-contracts.py"
+)
 
 _MH_CONTRACT_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (
@@ -245,7 +252,7 @@ def _inject_target_exemption_if_absent(pyproject_text: str) -> str:
 
 
 def _load_application_import_checker() -> _ApplicationImportCheckerModule:
-    """scripts/backend/check-application-import-contracts.py を動的ロードする。"""
+    """check-application-import-contracts.py を動的ロードする。"""
     spec = importlib.util.spec_from_file_location(
         "check_application_import_contracts_for_issue_866", _CHECKER_SCRIPT_PATH
     )

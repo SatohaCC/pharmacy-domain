@@ -213,7 +213,7 @@ export function renderProgress(areas: AreaProgress[]): string {
   const lines: string[] = [
     "# OKF移行の進捗",
     "",
-    "この文書は `scripts/docs-okf/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
+    "この文書は `.agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
     "",
     "## 完了条件",
     "",
@@ -331,7 +331,7 @@ export function checkOkfMigrationProgress(rootDir: string, config?: OkfConfig): 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fallbackRoot = resolve(import.meta.dirname, "../..");
+  const fallbackRoot = resolve(import.meta.dirname, "../../../../");
   let rootDir: string;
   let config: OkfConfig;
   let flags: Set<string>;

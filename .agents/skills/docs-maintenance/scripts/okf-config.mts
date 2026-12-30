@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from "n
 import path from "node:path";
 
 /** 既定の OKF 設定ファイルパス（リポジトリルート相対）。 */
-export const DEFAULT_OKF_CONFIG_PATH = ".agents/config/okf.config.json";
+export const DEFAULT_OKF_CONFIG_PATH = ".agents/project/config/okf.config.json";
 
 const DRIVE_LETTER_RE = /^[A-Za-z]:/;
 
@@ -285,7 +285,7 @@ export function loadOkfConfig(
   }
   const migrationTargetsPath =
     raw.migrationTargetsPath === undefined
-      ? ".agents/config/okf-migration-targets.json"
+      ? ".agents/project/config/okf-migration-targets.json"
       : validateOkfRelativePath(raw.migrationTargetsPath, "migrationTargetsPath");
   const migrationProgressPath =
     raw.migrationProgressPath === undefined

@@ -27,7 +27,14 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _PYPROJECT_PATH = _BACKEND_ROOT / "pyproject.toml"
 _APPLICATION_DIR = _BACKEND_ROOT / "app" / "application"
-_CHECKER_SCRIPT_PATH = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+_CHECKER_SCRIPT_PATH = (
+    _REPO_ROOT
+    / ".agents"
+    / "skills"
+    / "ddd-onion-bestpractices"
+    / "scripts"
+    / "check-application-import-contracts.py"
+)
 
 _MH_CONTRACT_SOURCE = "app.application.medication_history"
 _MH_CONTRACT_NAME = (

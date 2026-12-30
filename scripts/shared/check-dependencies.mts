@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_CONFIG_PATH = ".agents/config/dependencies.config.json";
+const DEFAULT_CONFIG_PATH = ".agents/project/config/dependencies.config.json";
 const DRIVE_LETTER_RE = /^[A-Za-z]:/;
 
 type PackageManifest = {

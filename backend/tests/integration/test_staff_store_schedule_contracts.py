@@ -141,8 +141,15 @@ def _extract_invalid_edges(result: ContractCheck) -> set[tuple[str, str]]:
 
 
 def _load_application_import_checker() -> Any:  # noqa: ANN401 - 動的ロードする検査スクリプトに静的型がないため。
-    """scripts/backend/check-application-import-contracts.py を動的ロードする。"""
-    script_path = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+    """check-application-import-contracts.py を動的ロードする。"""
+    script_path = (
+        _REPO_ROOT
+        / ".agents"
+        / "skills"
+        / "ddd-onion-bestpractices"
+        / "scripts"
+        / "check-application-import-contracts.py"
+    )
     spec = importlib.util.spec_from_file_location(
         "check_application_import_contracts_873", script_path
     )

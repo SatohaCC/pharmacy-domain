@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from vulture import Vulture  # type: ignore[import-untyped]
 
-DEFAULT_CONFIG_PATH = ".agents/config/dead-code.config.json"
+DEFAULT_CONFIG_PATH = ".agents/project/config/dead-code.config.json"
 
 # 設定ファイル未指定・未存在時の汎用デフォルト（フレームワーク固有除外を持たない）。
 DEFAULT_IGNORE_DECORATORS: tuple[str, ...] = ()
