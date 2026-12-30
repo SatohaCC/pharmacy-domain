@@ -1,4 +1,5 @@
 .githooks/* text eol=lf
 frontend/** text=auto eol=lf
+backend/** text=auto eol=lf
 .agents/skills/** text=auto eol=lf
 scripts/** text=auto eol=lf
