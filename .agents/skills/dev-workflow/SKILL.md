@@ -44,6 +44,8 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 | PR レビュー指摘の確認・対応・返信 | [github-pr-review-response](../github-pr-review-response/SKILL.md) | 対象 PR 番号・リポジトリ |
 | PR のマージ（単独・複数・依存あり） | [github-pr-review-response](../github-pr-review-response/SKILL.md)（未解決指摘がある場合） | 通常 PR は [project-context.md](../../project-context.md) の「PR 提出・Stacked PR・CI 確認の手順」、依存 PR は [stacked-pr.md](../../references/stacked-pr.md) |
 
+T3 Code で issue-router Workflow の利用を明示された場合のみ、[issue-router](../issue-router/SKILL.md) に起動・監視を委ねる。Workflow 内の担当は以下の標準工程のうち指定された範囲を実行する。
+
 ## 標準開発フロー（着手〜PR）
 
 モデル分担と工程間の引き継ぎは [agent-delegation.md](../../references/agent-delegation.md) に従う。
