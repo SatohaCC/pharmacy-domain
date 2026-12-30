@@ -1,4 +1,12 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -181,6 +189,17 @@ function extractLinkDestinations(text: string): string[] {
     const destination = definitions.get(normalizeLinkLabel(label));
     if (destination !== undefined) destinations.push(destination);
   }
+  // 短縮参照リンク（[guide]）も、定義があれば宛先として解決する。
+  // 直後に `(` / `[` / `:` が続く場合はインラインリンク・完全参照・定義そのものなので対象外とする。
+  const shortcutPattern = /!?\[([^\]\n]+)\]/g;
+  for (const match of text.matchAll(shortcutPattern)) {
+    const following = text[(match.index ?? 0) + match[0].length];
+    if (following === "(" || following === "[" || following === ":") continue;
+    const label = match[1] ?? "";
+    if (label.trim().startsWith("^")) continue;
+    const destination = definitions.get(normalizeLinkLabel(label));
+    if (destination !== undefined) destinations.push(destination);
+  }
   return destinations;
 }
 
@@ -224,27 +243,61 @@ function rootRealPath(root: string): string {
   }
 }
 
+function isWithin(base: string, target: string): boolean {
+  const rel = path.relative(base, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
 // 存在しない末尾を含むパスも、実在する祖先の実パス経由で解決し、シンボリックリンク越しの脱出も判定する。
-function resolvedRealPath(absolute: string): string {
+// リンク自体は lstatSync で辿るため、実在しない外部ターゲットへの壊れたリンクも宛先を解決できる。
+function resolvedRealPath(absolute: string, depth = 0): string {
   let current = path.resolve(absolute);
   const tail: string[] = [];
-  while (!existsSync(current)) {
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    tail.unshift(path.basename(current));
-    current = parent;
+  for (;;) {
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      tail.unshift(path.basename(current));
+      current = parent;
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      try {
+        const real = realpathSync(current);
+        return tail.length > 0 ? path.join(real, ...tail) : real;
+      } catch {
+        // 壊れたリンクは実パス解決できないため、リンク先自体を解決する。
+        if (depth >= 40) return path.resolve(absolute);
+        let target: string;
+        try {
+          target = readlinkSync(current);
+        } catch {
+          return path.resolve(absolute);
+        }
+        const targetText = target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+        const targetAbsolute = path.resolve(path.dirname(current), targetText);
+        const joined = tail.length > 0 ? path.join(targetAbsolute, ...tail) : targetAbsolute;
+        return resolvedRealPath(joined, depth + 1);
+      }
+    }
+    try {
+      const real = realpathSync(current);
+      return tail.length > 0 ? path.join(real, ...tail) : real;
+    } catch {
+      return path.resolve(absolute);
+    }
   }
-  try {
-    const real = realpathSync(current);
-    return tail.length > 0 ? path.join(real, ...tail) : real;
-  } catch {
-    return path.resolve(absolute);
-  }
+  return path.resolve(absolute);
 }
 
 function isInsideRoot(root: string, absolute: string): boolean {
-  const rel = path.relative(rootRealPath(root), resolvedRealPath(absolute));
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  const rootAbsolute = path.resolve(root);
+  // 字面（`..` を正規化済み）で範囲外と分かるパスは、ファイルシステムに触れる前に拒否する。
+  if (!isWithin(rootAbsolute, path.resolve(absolute))) return false;
+  return isWithin(rootRealPath(rootAbsolute), resolvedRealPath(absolute));
 }
 
 // ディレクトリへのリンクは配下の入口文書（SKILL.md / README.md）への導線とみなす。
@@ -355,10 +408,12 @@ function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] 
 }
 
 // 外部 URL（scheme://...）の範囲を空白に置き換える。URL 内の scripts/ をローカル参照と誤認しないため。
+// 角括弧の宛先（<https://...v(1)>）は閉じ括弧まで、裸の URL は丸括弧を含めて全範囲を対象とする。
 function maskExternalUrls(text: string): string {
-  return text.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s`'"()[\]<>|]+/gi, (matched) =>
-    matched.replace(/[^\n]/g, " "),
-  );
+  const mask = (matched: string): string => matched.replace(/[^\n]/g, " ");
+  return text
+    .replace(/<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>/gi, mask)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s`'"[\]<>|]+/gi, mask);
 }
 
 // フェンスを除いた本文から、実在しない scripts/ 参照を重複なく集める。
