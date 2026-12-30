@@ -33,15 +33,14 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## 実行手順（親スレッドが順次制御）
 
 1. **worktree 準備**: 1 Issue＝1 worktree。リポジトリ外に `<リポジトリ名>-issue-<番号>` を `origin/<base>`（通常 `main`、依存 PR がある場合は先行ブランチ）から `t3/issue-<番号>` ブランチで作成する。以降の全工程は同一 worktree 内で順次進め、書き込み工程を重ねない。
-2. **設計（`design`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で最小設計と AC 別 Red ケース（`complexity:high` のみ分担の有用性も含む）を作成させる。親は成果物を **対象 Issue のコメント** に記録し、その参照 URL を次工程へ渡す。
-3. **Red テスト（`design` モデル）**: 設計とは別の独立した `delegate_task`（新規コンテキスト）で、Issue コメントの設計メモを読んで契約骨格と Red テストを作成・失敗確認・ローカルコミットさせる。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ。
-4. **Green 実装（`implementation`）**: 独立した `delegate_task` で Red を再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。
+2. **設計・Red テスト（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で、最小設計と AC 別 Red ケース（`complexity:high` のみ分担の有用性も含む）を作成し、**対象 Issue のコメントへ最小設計メモを直接記録**したうえで、続けて契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（設計記録・Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
+3. **Green 実装（`implementation`）**: 独立した `delegate_task` で Issue コメントの設計メモと Red テストを確認・再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。
    - Red の仕様不備・fixture 不備で停止した場合は、上位担当へ返して対応 Issue に **Red 変更記録** を残してから修正する。
    - 同一エラーが 2 回続いた場合や詰まった場合は `escalation` 担当へ 1 回引き継ぐ。
-5. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
+4. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
    - **フォールバック**: 第一候補モデル（例: `gpt-6.2-sol`）が使用量上限・エラー等で実行できない場合は、`review` 配列の次の候補（例: `["muse-wonder-1.0", "high"]`、別モデル・独立コンテキスト）へ切り替える。
    - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。
-6. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` でステージ内容を確認し、Conventional Commits 1.0.0（日本語）でコミット・push 前に `checkCommand` を確認したうえで `origin t3/issue-<番号>` へ push して PR を作成する。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
+5. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` でステージ内容を確認し、Conventional Commits 1.0.0（日本語）でコミット・push 前に `checkCommand` を確認したうえで `origin t3/issue-<番号>` へ push して PR を作成する。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
 
 ## チャットでの可視化・引き継ぎ
 
