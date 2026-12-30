@@ -16,7 +16,7 @@ import {
   validateUseCaseDocument,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
 const REPO_OKF_CONFIG = loadOkfConfig(REPO_ROOT);
 const TARGET_DOCS = REPO_OKF_CONFIG.targetDocs;
 const CHECK_SCRIPT = path.join(import.meta.dirname, "check-docs-okf.mts");
@@ -187,8 +187,8 @@ function makeFixture(t: { after: (fn: () => void) => void }): string {
   );
   writeFixtureFile(
     root,
-    ".agents/config/okf.config.json",
-    readFileSync(path.join(REPO_ROOT, ".agents/config/okf.config.json"), "utf8"),
+    ".agents/project/config/okf.config.json",
+    readFileSync(path.join(REPO_ROOT, ".agents/project/config/okf.config.json"), "utf8"),
   );
   for (const name of ["coverage", "patient"]) {
     writeFixtureFile(

@@ -14,11 +14,11 @@
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
-検査・フック・開発・OKF 文書保守スクリプトと対応するテストは用途に応じて `scripts/backend/`、`scripts/frontend/`、`scripts/shared/`、`scripts/docs-okf/` に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
+検査・フック・開発・文書保守スクリプトと対応するテストは用途に応じて `scripts/backend/`、`scripts/frontend/`、`scripts/shared/`、`.agents/skills/*/scripts/`（束に同梱した検査 Script）に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
 
 ## CI の変更パス別テスト選択
 
-PR では `scripts/shared/select-ci-jobs.mts` が変更パスから実行するテストを選びます（対応表 `SCRIPT_CI_IMPACT_TABLE`）。影響を限定できる Script のみの変更では `pnpm test:scripts` のみを実行し、文書のみの変更では重いジョブを省略します。分類できないパス・差分取得失敗・空差分・非 PR では全体を実行します。判定は `node --test scripts/shared/select-ci-jobs.test.mts` で確認できます。新しい非テストスクリプトを追加したときは対応表への登録が必要です（未登録の `scripts/` 配下ファイルは全体実行にフォールバックします）。
+PR では `scripts/shared/select-ci-jobs.mts` が変更パスから実行するテストを選びます（対応表 `SCRIPT_CI_IMPACT_TABLE`）。影響を限定できる Script のみの変更では `pnpm test:scripts` のみを実行し、文書のみの変更では重いジョブを省略します。分類できないパス・差分取得失敗・空差分・非 PR では全体を実行します。判定は `node --test scripts/shared/select-ci-jobs.test.mts` で確認できます。新しい非テストスクリプトを追加したときは対応表への登録が必要です（未登録の `scripts/` 配下ファイルと束の未知 Script は全体実行にフォールバックします）。
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。

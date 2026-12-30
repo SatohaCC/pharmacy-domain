@@ -24,7 +24,9 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     ],
   );
   assert.equal(steps[0]?.command, "node-bin");
-  assert.deepEqual(steps[0]?.args, ["scripts/backend/check-store-domain-layout.mts"]);
+  assert.deepEqual(steps[0]?.args, [
+    ".agents/skills/domain-glossary-sync/scripts/check-store-domain-layout.mts",
+  ]);
   assert.equal(steps[0]?.cwd, root);
 
   assert.equal(steps[1]?.command, "python-bin");
@@ -32,9 +34,9 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/backend/check-test-assertions.py",
+    "../.agents/skills/test-design/scripts/check-test-assertions.py",
     "--config",
-    ".agents/config/assertions.config.json",
+    ".agents/project/config/assertions.config.json",
   ]);
   assert.equal(steps[1]?.cwd, backendDir);
 
@@ -45,12 +47,12 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "utf8",
     "../scripts/backend/check-backend-dead-code.py",
     "--config",
-    ".agents/config/dead-code.config.json",
+    ".agents/project/config/dead-code.config.json",
   ]);
   assert.equal(steps[2]?.cwd, backendDir);
 
   assert.equal(steps[3]?.command, "ruff-bin");
-  assert.deepEqual(steps[3]?.args, ["check", ".", "../scripts"]);
+  assert.deepEqual(steps[3]?.args, ["check", ".", "../scripts", "../.agents/skills"]);
   assert.equal(steps[3]?.cwd, backendDir);
 
   assert.equal(steps[4]?.command, "python-bin");
@@ -70,7 +72,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/backend/check-application-import-contracts.py",
+    "../.agents/skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py",
   ]);
   assert.equal(steps[5]?.cwd, backendDir);
 });

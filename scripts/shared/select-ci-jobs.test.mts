@@ -86,8 +86,14 @@ function createTempGitRepo(): {
   git("config", "--local", "commit.gpgSign", "false");
 
   writeRepoFile("scripts/backend/e2e-db.mts", "export const e2eDb = 1;\n");
-  writeRepoFile("scripts/backend/check-glossary-sync.py", '"""dummy"""\n');
-  writeRepoFile("scripts/docs-okf/check-docs.mts", "export const docs = 1;\n");
+  writeRepoFile(
+    ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+    '"""dummy"""\n',
+  );
+  writeRepoFile(
+    ".agents/skills/docs-maintenance/scripts/check-docs.mts",
+    "export const docs = 1;\n",
+  );
   writeRepoFile("backend/app/sample.py", '"""sample"""\n');
   writeRepoFile("docs/README.md", "# docs\n");
 
@@ -121,11 +127,11 @@ function parseGithubOutput(content: string): Map<string, string> {
 
 test("TC-01 (AC-01): 影響を限定できる Script のみの PR では test:scripts のみ実行しアプリテストを省略する", () => {
   const cases: readonly (readonly string[])[] = [
-    ["scripts/docs-okf/check-docs.mts"],
+    [".agents/skills/docs-maintenance/scripts/check-docs.mts"],
     ["scripts/shared/check-local-paths.mts", ".agents/verification.md"],
     ["scripts/shared/check-layers.test.mts"],
     ["scripts/backend/lint-backend.mts"],
-    ["scripts/frontend/check-source-boundaries.mts"],
+    [".agents/skills/frontend-development/scripts/check-source-boundaries.mts"],
   ];
 
   for (const changedFiles of cases) {
@@ -156,7 +162,7 @@ test("TC-01 (AC-01): 影響を限定できる Script のみの PR では test:sc
   }
 });
 
-test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重いジョブをすべて省略し、.agents/config/*.json は単体テストを実行する", () => {
+test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重いジョブをすべて省略し、.agents/project/config/*.json は単体テストを実行する", () => {
   const docsOnly = selectCiJobs({
     eventName: "pull_request",
     changedFiles: ["docs/INDEX.md", ".agents/verification.md"],
@@ -174,7 +180,7 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
 
   const skillConfig = selectCiJobs({
     eventName: "pull_request",
-    changedFiles: ["docs/INDEX.md", ".agents/config/okf.config.json"],
+    changedFiles: ["docs/INDEX.md", ".agents/project/config/okf.config.json"],
   });
 
   assert.equal(skillConfig.runHeavy, true);
@@ -189,10 +195,10 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
 
 test("TC-03 (AC-02): Python 検査器・ランナーの変更では test:scripts と test:backend のみ実行する", () => {
   const pythonScripts = [
-    "scripts/backend/check-application-import-contracts.py",
+    ".agents/skills/ddd-onion-bestpractices/scripts/check-application-import-contracts.py",
     "scripts/backend/check-backend-dead-code.py",
-    "scripts/backend/check-glossary-sync.py",
-    "scripts/backend/check-test-assertions.py",
+    ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+    ".agents/skills/test-design/scripts/check-test-assertions.py",
     "scripts/backend/run-backend-mutation.py",
   ];
 
@@ -267,13 +273,28 @@ test("TC-06 (AC-02): 共通ツール tool-runner.mts の変更では Postgres �
 });
 
 test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テスト Script と 1 対 1 一致し、backend/tests が参照する Python 検査器がすべて testBackend=true である", () => {
-  const actualScripts = collectNonTestScriptPaths(path.join(repoRoot, "scripts"));
+  const bundleScriptDirs = [
+    ".agents/skills/docs-maintenance/scripts",
+    ".agents/skills/domain-glossary-sync/scripts",
+    ".agents/skills/frontend-development/scripts",
+    ".agents/skills/test-design/scripts",
+    ".agents/skills/ddd-onion-bestpractices/scripts",
+  ];
+  const actualScripts = [
+    ...collectNonTestScriptPaths(path.join(repoRoot, "scripts")),
+    ...bundleScriptDirs.flatMap((dir) =>
+      collectNonTestScriptPaths(path.join(repoRoot, dir), dir).filter(
+        (file) => !file.endsWith("package.json"),
+      ),
+    ),
+  ].sort();
   const tableKeys = Object.keys(SCRIPT_CI_IMPACT_TABLE).sort();
 
   assert.deepEqual(tableKeys, actualScripts);
 
   const backendPythonScripts = actualScripts.filter(
-    (file) => file.startsWith("scripts/backend/") && file.endsWith(".py"),
+    (file) =>
+      (file.startsWith("scripts/backend/") || file.includes("/scripts/")) && file.endsWith(".py"),
   );
   const backendTestContents = collectPythonFiles(path.join(repoRoot, "backend", "tests")).map(
     (file) => readFileSync(file, "utf8"),
@@ -336,7 +357,10 @@ test("TC-08 (AC-03): アプリや複数種別 Script が混在する PR では�
 
   const mixedScripts = selectCiJobs({
     eventName: "pull_request",
-    changedFiles: ["scripts/backend/check-glossary-sync.py", "scripts/backend/e2e-db.mts"],
+    changedFiles: [
+      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+      "scripts/backend/e2e-db.mts",
+    ],
   });
   assert.equal(mixedScripts.runHeavy, true);
   assert.equal(mixedScripts.runAllUnitTests, false);
@@ -366,15 +390,19 @@ test("TC-09 (AC-03): 一時 Git リポジトリでの削除・改名（--no-rena
     assert.equal(deleteResult.runPostgres, false);
     assert.equal(deleteResult.runStorybook, false);
 
-    // (b) scripts/backend/check-glossary-sync.py -> scripts/shared/renamed-helper.py へ改名
+    // (b) .agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py -> scripts/shared/renamed-helper.py へ改名
     repo.git("checkout", "-b", "case-rename-script", "main");
     mkdirSync(path.join(repo.cwd, "scripts", "shared"), { recursive: true });
-    repo.git("mv", "scripts/backend/check-glossary-sync.py", "scripts/shared/renamed-helper.py");
+    repo.git(
+      "mv",
+      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
+      "scripts/shared/renamed-helper.py",
+    );
     repo.git("commit", "-m", "chore: rename script");
 
     const renamedScriptFiles = collectPrChangedFiles({ cwd: repo.cwd, baseRef: "main" });
     assert.deepEqual(renamedScriptFiles?.slice().sort(), [
-      "scripts/backend/check-glossary-sync.py",
+      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
       "scripts/shared/renamed-helper.py",
     ]);
     const renameScriptResult = selectCiJobs({
@@ -469,6 +497,12 @@ test("TC-11 (AC-03): 差分取得失敗・空差分・未知パス・非 PR イ�
       label: "未知の Script",
       eventName: "pull_request",
       changedFiles: ["scripts/shared/unclassified-new-tool.mts"],
+      expectedReason: "unknown_path",
+    },
+    {
+      label: "束の未知 Script",
+      eventName: "pull_request",
+      changedFiles: [".agents/skills/docs-maintenance/scripts/new-check.mts"],
       expectedReason: "unknown_path",
     },
     {
@@ -657,8 +691,11 @@ test("TC-13 (AC-04): CLI が GITHUB_OUTPUT に全フラグと summary を出力�
   const repo = createTempGitRepo();
   try {
     repo.git("checkout", "-b", "case-scripts-only", "main");
-    repo.writeRepoFile("scripts/docs-okf/check-docs.mts", "export const docs = 2;\n");
-    repo.git("add", "scripts/docs-okf/check-docs.mts");
+    repo.writeRepoFile(
+      ".agents/skills/docs-maintenance/scripts/check-docs.mts",
+      "export const docs = 2;\n",
+    );
+    repo.git("add", ".agents/skills/docs-maintenance/scripts/check-docs.mts");
     repo.git("commit", "-m", "chore: update docs script");
 
     const githubOutputPath = path.join(repo.cwd, "github_output.txt");
@@ -714,8 +751,11 @@ test("TC-14 (AC-03): GITHUB_OUTPUT への追記に失敗したとき CLI は非�
   const repo = createTempGitRepo();
   try {
     repo.git("checkout", "-b", "case-output-error", "main");
-    repo.writeRepoFile("scripts/docs-okf/check-docs.mts", "export const docs = 2;\n");
-    repo.git("add", "scripts/docs-okf/check-docs.mts");
+    repo.writeRepoFile(
+      ".agents/skills/docs-maintenance/scripts/check-docs.mts",
+      "export const docs = 2;\n",
+    );
+    repo.git("add", ".agents/skills/docs-maintenance/scripts/check-docs.mts");
     repo.git("commit", "-m", "chore: update docs script");
 
     // ディレクトリパスを GITHUB_OUTPUT に渡して appendFileSync を失敗させる

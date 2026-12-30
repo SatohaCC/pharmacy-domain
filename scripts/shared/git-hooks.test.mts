@@ -17,12 +17,15 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { generateDocsIndex, loadOkfConfig } from "../docs-okf/docs-okf.mts";
+import {
+  generateDocsIndex,
+  loadOkfConfig,
+} from "../../.agents/skills/docs-maintenance/scripts/docs-okf.mts";
 import {
   computeProgressFrom,
   renderProgress,
-} from "../docs-okf/generate-okf-migration-progress.mts";
-import { renderUsecaseCatalog } from "../docs-okf/generate-usecase-catalog.mts";
+} from "../../.agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts";
+import { renderUsecaseCatalog } from "../../.agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import { copyBackendPythonContext, getPrePushChangedFiles } from "./run-git-hook.mts";
 
@@ -45,9 +48,28 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       "shared/check-layers.mts",
       "shared/tool-runner.mts",
       "shared/check-local-paths.mts",
-      "backend/check-test-assertions.py",
     ])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    const assertionsDest = path.join(
+      root,
+      ".agents",
+      "skills",
+      "test-design",
+      "scripts",
+      "check-test-assertions.py",
+    );
+    mkdirSync(path.dirname(assertionsDest), { recursive: true });
+    cpSync(
+      path.join(
+        sourceRoot,
+        ".agents",
+        "skills",
+        "test-design",
+        "scripts",
+        "check-test-assertions.py",
+      ),
+      assertionsDest,
+    );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     const previousPush = path.join(root, ".git", "hooks", "pre-push");
     writeFileSync(previousPush, "#!/bin/sh\nexit 23\n");
@@ -211,9 +233,28 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       "shared/check-layers.mts",
       "shared/tool-runner.mts",
       "shared/check-local-paths.mts",
-      "backend/check-test-assertions.py",
     ])
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
+    const assertionsDest = path.join(
+      root,
+      ".agents",
+      "skills",
+      "test-design",
+      "scripts",
+      "check-test-assertions.py",
+    );
+    mkdirSync(path.dirname(assertionsDest), { recursive: true });
+    cpSync(
+      path.join(
+        sourceRoot,
+        ".agents",
+        "skills",
+        "test-design",
+        "scripts",
+        "check-test-assertions.py",
+      ),
+      assertionsDest,
+    );
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     cpSync(path.join(sourceRoot, "ruff.toml"), path.join(root, "ruff.toml"));
     cpSync(
@@ -305,25 +346,17 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
     // CI が実行する pnpm check の be-lint と同じ検査エントリで同じ違反が落ちる。
     const ciEntry = spawnSync(
       python,
-      [
-        path.join(root, "scripts", "backend", "check-test-assertions.py"),
-        "--files",
-        "backend/tests/test_probe_violation.py",
-      ],
+      [assertionsDest, "--files", "backend/tests/test_probe_violation.py"],
       { cwd: root, encoding: "utf8" },
     );
     assert.notEqual(ciEntry.status, 0);
     assert.match(`${ciEntry.stdout ?? ""}${ciEntry.stderr ?? ""}`, /audit-count-gte/);
 
     // CI の既定モード（全体走査）でも同じ違反が落ちる。
-    const ciDefault = spawnSync(
-      python,
-      [path.join(root, "scripts", "backend", "check-test-assertions.py")],
-      {
-        cwd: root,
-        encoding: "utf8",
-      },
-    );
+    const ciDefault = spawnSync(python, [assertionsDest], {
+      cwd: root,
+      encoding: "utf8",
+    });
     assert.notEqual(ciDefault.status, 0);
     assert.match(`${ciDefault.stdout ?? ""}${ciDefault.stderr ?? ""}`, /audit-count-gte/);
 
@@ -539,7 +572,7 @@ function writeSandboxFile(root: string, rel: string, content: string): void {
 function createDocsPreCommitSandbox() {
   const sourceRoot = path.resolve(import.meta.dirname, "../..");
   const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-docs-935-"));
-  const configPath = ".agents/config/okf.config.json";
+  const configPath = ".agents/project/config/okf.config.json";
   const venvLink = path.join(root, "backend", ".venv");
   const biomeLink = path.join(root, "frontend", "node_modules", "@biomejs", "biome");
   const yamlLink = path.join(root, "node_modules", "yaml");
@@ -583,8 +616,8 @@ function createDocsPreCommitSandbox() {
       "scripts/shared/tool-runner.mts",
       "scripts/shared/check-local-paths.mts",
       "scripts/shared/mask-code.mts",
-      "scripts/backend/check-test-assertions.py",
-      "scripts/backend/check-glossary-sync.py",
+      ".agents/skills/test-design/scripts/check-test-assertions.py",
+      ".agents/skills/domain-glossary-sync/scripts/check-glossary-sync.py",
       "ruff.toml",
       "backend/pyproject.toml",
       "frontend/biome.json",
@@ -599,12 +632,13 @@ function createDocsPreCommitSandbox() {
       recursive: true,
     });
 
-    // scripts/docs-okf の本体スクリプト群を複製する（テストファイルは除外）。
-    const docsOkfDir = path.join(sourceRoot, "scripts", "docs-okf");
-    mkdirSync(path.join(root, "scripts", "docs-okf"), { recursive: true });
+    // 束（docs-maintenance）の本体スクリプト群を複製する（テストファイルは除外）。
+    const docsOkfDir = path.join(sourceRoot, ".agents", "skills", "docs-maintenance", "scripts");
+    const docsOkfDest = path.join(root, ".agents", "skills", "docs-maintenance", "scripts");
+    mkdirSync(docsOkfDest, { recursive: true });
     for (const entry of readdirSync(docsOkfDir)) {
       if (entry.endsWith(".mts") && !entry.endsWith(".test.mts")) {
-        cpSync(path.join(docsOkfDir, entry), path.join(root, "scripts", "docs-okf", entry));
+        cpSync(path.join(docsOkfDir, entry), path.join(docsOkfDest, entry));
       }
     }
 
@@ -634,7 +668,7 @@ function createDocsPreCommitSandbox() {
           private: true,
           scripts: {
             "check:docs":
-              "node scripts/docs-okf/check-docs.mts --config .agents/config/okf.config.json",
+              "node .agents/skills/docs-maintenance/scripts/check-docs.mts --config .agents/project/config/okf.config.json",
           },
         },
         null,
@@ -750,7 +784,7 @@ function createDocsPreCommitSandbox() {
     );
     writeSandboxFile(
       root,
-      ".agents/config/okf-migration-targets.json",
+      ".agents/project/config/okf-migration-targets.json",
       JSON.stringify({ areas: [] }),
     );
 
@@ -785,7 +819,7 @@ function createDocsPreCommitSandbox() {
       e2eExcludedSpecs: [],
       usecaseCatalogPath: "docs/usecase-catalog.md",
       usecaseCatalogIntro: "テスト用のユースケース一覧。",
-      migrationTargetsPath: ".agents/config/okf-migration-targets.json",
+      migrationTargetsPath: ".agents/project/config/okf-migration-targets.json",
       migrationProgressPath: "docs/okf-migration-progress.md",
     };
 
@@ -821,7 +855,11 @@ function createDocsPreCommitSandbox() {
     // 初期サンドボックス自体が実 check:docs を通過することを前提検証する。
     const initialDocsCheck = spawnSync(
       process.execPath,
-      [path.join(root, "scripts", "docs-okf", "check-docs.mts"), "--config", configPath],
+      [
+        path.join(root, ".agents", "skills", "docs-maintenance", "scripts", "check-docs.mts"),
+        "--config",
+        configPath,
+      ],
       { cwd: root, encoding: "utf8", timeout: 60_000 },
     );
     assert.equal(
@@ -1334,7 +1372,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     );
     assert.match(
       deleteBlocked.output,
-      /\.agents\/config\/okf\.config\.json/,
+      /\.agents\/project\/config\/okf\.config\.json/,
       `OKF 設定パスを含む診断が出力されない: ${deleteBlocked.output}`,
     );
     assert.equal(
@@ -1359,7 +1397,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
     sandbox.git("update-index", "--add", "--cacheinfo", `120000,${blob},${sandbox.configPath}`);
     assert.match(
       sandbox.git("diff", "--cached", "--name-status"),
-      /T\s+\.agents\/config\/okf\.config\.json/,
+      /T\s+\.agents\/project\/config\/okf\.config\.json/,
       "前提: 設定の型変更だけがステージされていること",
     );
     const symlinkBlocked = sandbox.commit("chore: OKF設定をシンボリックリンクに置き換える");
@@ -1373,7 +1411,7 @@ test("AC-03: OKF設定のステージ削除と型変更を作業ツリーの正�
       /(?:シンボリックリンクは許可されていません|OKF 設定(?:ファイルが(?:見つかりません|通常ファイルではありません)| JSON の解析に失敗しました))(?:: | \()/,
       `型変更の診断が出力されない: ${symlinkBlocked.output}`,
     );
-    assert.match(symlinkBlocked.output, /\.agents\/config\/okf\.config\.json/);
+    assert.match(symlinkBlocked.output, /\.agents\/project\/config\/okf\.config\.json/);
     assert.equal(
       readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
       validConfig,

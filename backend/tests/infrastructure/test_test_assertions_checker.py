@@ -55,7 +55,12 @@ def test_cli_summarizes_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixt
 
 def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
     script_path = (
-        Path(__file__).resolve().parents[3] / "scripts" / "backend" / "check-test-assertions.py"
+        Path(__file__).resolve().parents[3]
+        / ".agents"
+        / "skills"
+        / "test-design"
+        / "scripts"
+        / "check-test-assertions.py"
     )
     spec = importlib.util.spec_from_file_location("check_test_assertions", script_path)
     assert spec is not None and spec.loader is not None
@@ -342,7 +347,7 @@ def test_assertions_config_ratchet_and_invalid_config(
         encoding="utf-8",
     )
 
-    cfg_dir = tmp_path / ".agents" / "config"
+    cfg_dir = tmp_path / ".agents" / "project" / "config"
     cfg_dir.mkdir(parents=True)
     ok_cfg = cfg_dir / "assertions.config.json"
     ok_cfg.write_text(
@@ -355,7 +360,10 @@ def test_assertions_config_ratchet_and_invalid_config(
         ),
         encoding="utf-8",
     )
-    assert checker.main([str(tmp_path), "--config", ".agents/config/assertions.config.json"]) == 0
+    assert (
+        checker.main([str(tmp_path), "--config", ".agents/project/config/assertions.config.json"])
+        == 0
+    )
 
     # 違反増加は上限超過として拒否される
     target.write_text(
@@ -364,28 +372,31 @@ def test_assertions_config_ratchet_and_invalid_config(
         "    assert len(audit_logs) > 0\n",
         encoding="utf-8",
     )
-    assert checker.main([str(tmp_path), "--config", ".agents/config/assertions.config.json"]) == 1
+    assert (
+        checker.main([str(tmp_path), "--config", ".agents/project/config/assertions.config.json"])
+        == 1
+    )
     assert "audit-count-gte" in capsys.readouterr().err
 
     # 欠落・不正 JSON・負の上限・パストラバーサルは非ゼロ終了
-    assert checker.main([str(tmp_path), "--config", ".agents/config/missing.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", ".agents/project/config/missing.json"]) == 1
     broken_cfg = cfg_dir / "broken.json"
     broken_cfg.write_text("{ broken", encoding="utf-8")
-    assert checker.main([str(tmp_path), "--config", ".agents/config/broken.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", ".agents/project/config/broken.json"]) == 1
     neg_cfg = cfg_dir / "neg.json"
     neg_cfg.write_text(
         json.dumps({"legacyAuditGteLimits": {"pkg/tests/test_legacy.py": -1}}),
         encoding="utf-8",
     )
-    assert checker.main([str(tmp_path), "--config", ".agents/config/neg.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", ".agents/project/config/neg.json"]) == 1
     escape_cfg = cfg_dir / "escape.json"
     escape_cfg.write_text(json.dumps({"defaultTarget": "../outside"}), encoding="utf-8")
-    assert checker.main([str(tmp_path), "--config", ".agents/config/escape.json"]) == 1
+    assert checker.main([str(tmp_path), "--config", ".agents/project/config/escape.json"]) == 1
     assert checker.main([str(tmp_path), "--config", "../outside.json"]) == 1
 
     # 設定内パス（defaultTarget / ラチェットキー）のシンボリックリンク経由ルート外参照を拒否する
     repo_root = tmp_path / "repo"
-    (repo_root / ".agents" / "config").mkdir(parents=True)
+    (repo_root / ".agents" / "project" / "config").mkdir(parents=True)
     (repo_root / "pkg" / "tests").mkdir(parents=True)
     outside_dir = tmp_path / "outside"
     outside_dir.mkdir()
@@ -400,12 +411,12 @@ def test_assertions_config_ratchet_and_invalid_config(
 
         _winapi.CreateJunction(str(outside_dir), str(link_path))
 
-    sym_target_cfg = repo_root / ".agents" / "config" / "sym-target.json"
+    sym_target_cfg = repo_root / ".agents" / "project" / "config" / "sym-target.json"
     sym_target_cfg.write_text(json.dumps({"defaultTarget": "ext_tests"}), encoding="utf-8")
-    assert checker.main([str(repo_root), "--config", ".agents/config/sym-target.json"]) == 1
+    assert checker.main([str(repo_root), "--config", ".agents/project/config/sym-target.json"]) == 1
     assert capsys.readouterr().err != ""
 
-    sym_key_cfg = repo_root / ".agents" / "config" / "sym-key.json"
+    sym_key_cfg = repo_root / ".agents" / "project" / "config" / "sym-key.json"
     sym_key_cfg.write_text(
         json.dumps(
             {
@@ -415,5 +426,5 @@ def test_assertions_config_ratchet_and_invalid_config(
         ),
         encoding="utf-8",
     )
-    assert checker.main([str(repo_root), "--config", ".agents/config/sym-key.json"]) == 1
+    assert checker.main([str(repo_root), "--config", ".agents/project/config/sym-key.json"]) == 1
     assert capsys.readouterr().err != ""

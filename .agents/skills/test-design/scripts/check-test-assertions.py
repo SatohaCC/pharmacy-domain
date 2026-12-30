@@ -34,7 +34,7 @@ class AssertionProblem:
     message: str
 
 
-DEFAULT_CONFIG_PATH = ".agents/config/assertions.config.json"
+DEFAULT_CONFIG_PATH = ".agents/project/config/assertions.config.json"
 DEFAULT_TESTS_DIR = "backend/tests"
 
 # 設定ファイル未指定・未存在時の汎用デフォルト（プロジェクト固有ラチェットを持たない）。
@@ -553,7 +553,7 @@ def check_test_assertions(
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI エントリポイント。既定でリポジトリルートの設定に従いテストを検査する。"""
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parents[4])
     parser.add_argument(
         "--config", type=str, default=None, help="設定 JSON ファイル（ルート相対パス）"
     )

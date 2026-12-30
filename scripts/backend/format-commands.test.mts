@@ -42,8 +42,8 @@ test("Ruff formatter runs after a lint failure and the combined command still fa
   });
 
   assert.deepEqual(calls, [
-    ["check", "--fix", "--output-format", "concise", ".", "../scripts"],
-    ["format", ".", "../scripts"],
+    ["check", "--fix", "--output-format", "concise", ".", "../scripts", "../.agents/skills"],
+    ["format", ".", "../scripts", "../.agents/skills"],
   ]);
   assert.equal(result.exitCode, 1);
   assert.equal(result.output, "lint diagnostic\nformatted files\n");

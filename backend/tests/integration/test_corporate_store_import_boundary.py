@@ -176,8 +176,15 @@ def _extract_corporate_contract_raw_block(pyproject_text: str) -> str:
 
 
 def _load_checker_function() -> Callable[[str, Path, grimp.ImportGraph], list[str]]:
-    """scripts/backend/check-application-import-contracts.py の検査関数を動的ロードする。"""
-    script_path = _REPO_ROOT / "scripts" / "backend" / "check-application-import-contracts.py"
+    """check-application-import-contracts.py の検査関数を動的ロードする。"""
+    script_path = (
+        _REPO_ROOT
+        / ".agents"
+        / "skills"
+        / "ddd-onion-bestpractices"
+        / "scripts"
+        / "check-application-import-contracts.py"
+    )
     spec = importlib.util.spec_from_file_location(
         "check_application_import_contracts_861", script_path
     )
