@@ -69,3 +69,60 @@ it("マスタ系タブで検査値を保存できる", async () => {
   });
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
 });
+
+it("既存3項目フッター設定に過去処方マトリクスを補完して表示切替と保存ができる", async () => {
+  const user = userEvent.setup();
+  const existingFooter = [
+    { key: "inquiry", visible: true },
+    { key: "timeline", visible: true },
+    { key: "summary", visible: false },
+  ];
+  let local = {
+    version: "v1",
+    checklists: { prescription: ["SOAP"] },
+    nsips_change_policy: null,
+    masters: { lab_items: [], questionnaire_items: [], current_entry_fields: [] },
+    footer_display: existingFooter,
+  };
+  let savedFooter: typeof existingFooter | { key: string; visible: boolean }[] | null = null;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes("managing-pharmacist")) {
+      return Response.json({ candidates: [], history: [] });
+    }
+    if (init?.method?.toLowerCase() === "put" && typeof init.body === "string") {
+      const body = JSON.parse(init.body) as typeof local;
+      savedFooter = body.footer_display;
+      local = { ...body, version: "v2" };
+    }
+    return Response.json({
+      local,
+      inherited: null,
+      event_types: [{ id: "prescription", name: "処方箋受付", custom: false, active: true }],
+    });
+  });
+  render(
+    <QueryProvider>
+      <StoreSettingsContainer storeId="store-a" />
+    </QueryProvider>,
+  );
+
+  await user.click(await screen.findByRole("tab", { name: "画面表示設定" }));
+
+  // 既存3項目の設定でも欠落キーが表示ONで補完され、表示切替できる。
+  const matrixSwitch = await screen.findByRole("switch", { name: "過去処方マトリクスを表示" });
+  expect(matrixSwitch).toBeChecked();
+  await user.click(matrixSwitch);
+  expect(matrixSwitch).not.toBeChecked();
+
+  await user.click(screen.getByRole("button", { name: "店舗設定を保存" }));
+  await waitFor(() => {
+    expect(savedFooter).toEqual([
+      { key: "inquiry", visible: true },
+      { key: "timeline", visible: true },
+      { key: "summary", visible: false },
+      { key: "prescription_matrix", visible: false },
+    ]);
+  });
+  expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
+});

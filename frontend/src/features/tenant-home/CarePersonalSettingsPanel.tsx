@@ -15,7 +15,12 @@ import {
   type PersonalSettings,
   saveCarePersonalSettings,
 } from "./care-settings-api";
-import { FOOTER_LABELS, type FooterItem, savePersonalFooter } from "./store-settings-api";
+import {
+  completeFooterItems,
+  FOOTER_LABELS,
+  type FooterItem,
+  savePersonalFooter,
+} from "./store-settings-api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 
 const key = [...careSettingsKey, "personal"] as const;
@@ -96,7 +101,10 @@ const DEFAULT_FOOTER: FooterItem[] = [
 
 /** 患者詳細フッターの個人設定。未設定時は店舗既定が使われる（#824 決定7）。 */
 function PersonalFooterEditor({ initial }: { initial: FooterItem[] | null }) {
-  const [footer, setFooter] = useState<FooterItem[]>(initial ?? DEFAULT_FOOTER);
+  // 既存の個人設定に欠落した現行フッター項目（過去処方マトリクス等）を表示ONで補完する。
+  const [footer, setFooter] = useState<FooterItem[]>(() =>
+    completeFooterItems(initial ?? DEFAULT_FOOTER),
+  );
   const save = useAppMutation({
     mutationFn: (value: FooterItem[] | null) => savePersonalFooter(value),
     invalidateKeys: [key],

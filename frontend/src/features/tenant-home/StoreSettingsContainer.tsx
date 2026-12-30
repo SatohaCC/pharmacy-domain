@@ -15,6 +15,7 @@ import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
 import {
   appointManagingPharmacist,
+  completeFooterItems,
   FOOTER_LABELS,
   type FooterItem,
   type FooterKey,
@@ -103,11 +104,18 @@ function StoreSettingsEditor({ storeId, data }: { storeId: string; data: StoreSe
     questionnaire_items: linesToItems(questionnaireText),
     current_entry_fields: linesToItems(currentEntryText),
   };
+  // 既存の店舗設定に欠落した現行フッター項目（過去処方マトリクス等）を表示ONで補完する。
+  // 店舗側に保存済み設定がある場合のみ補完分を保存対象とし、法人継承そのものは壊さない。
+  const localFooter = data.local.footer_display ?? null;
+  const localFooterCompleted =
+    localFooter !== null && completeFooterItems(localFooter).length !== localFooter.length;
   const [footer, setFooter] = useState<FooterItem[]>(
-    data.local.footer_display ?? data.inherited?.footer_display ?? DEFAULT_FOOTER,
+    localFooter !== null
+      ? completeFooterItems(localFooter)
+      : completeFooterItems(data.inherited?.footer_display ?? DEFAULT_FOOTER),
   );
   const [mastersDirty, setMastersDirty] = useState(false);
-  const [footerDirty, setFooterDirty] = useState(false);
+  const [footerDirty, setFooterDirty] = useState(localFooterCompleted);
   const [checklists, setChecklists] = useState<Record<string, string>>(
     Object.fromEntries(
       Object.entries(data.local.checklists).map(([id, items]) => [id, items.join("\n")]),

@@ -37,7 +37,7 @@ export function PatientPrescriptionMatrixPanel({
       </Alert>
     );
   }
-  if (data.columns.length === 0) {
+  if (data.columns.length === 0 || data.rows.length === 0) {
     return (
       <>
         <h2 {...stylex.props(styles.panelTitle)}>過去処方マトリクス</h2>

@@ -145,7 +145,13 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     async function createEvent(occurredAt: string, memo: string) {
       const created = await post(
         `${api}/stores/${storeA}/events`,
-        { patient_id: patientId, event_type_id: "prescription", occurred_at: occurredAt },
+        {
+          patient_id: patientId,
+          event_type_id: "prescription",
+          occurred_at: occurredAt,
+          // 過去処方マトリクスに行が表示されるよう、確定済み受付の調剤薬も持たせる。
+          dispensed_medications: [{ brand_name: "アムロジピン錠5mg" }],
+        },
         201,
       );
       const { id } = (await created.json()) as { id: string };
@@ -227,6 +233,7 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     const matrixTable = historyRegion.getByRole("table", { name: "過去処方マトリクス" });
     await expect(matrixTable).toBeVisible();
     await expect(matrixTable.getByRole("columnheader").first()).toContainText("薬剤名");
+    await expect(matrixTable.getByRole("rowheader", { name: "アムロジピン錠5mg" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "過去処方マトリクス" })).toHaveAttribute(
       "aria-selected",
       "true",

@@ -421,4 +421,81 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       await within(centerRegion).findByText(/確定済み.*処方.*ありません|過去処方がありません/),
     ).toBeVisible();
   });
+
+  it("AC-01: 過去処方マトリクスの取得に失敗した場合はエラー表示し表を表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
+        throw new Error("network failure");
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
+
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    expect(await within(centerRegion).findByRole("alert")).toBeVisible();
+    expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
+  });
+
+  it("AC-01: 列はあるが薬剤が0件の場合は空状態メッセージを表示し行のない表を表示しない", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          columns: [
+            {
+              event_ref: "cev_827000000003",
+              prescription_date: "2027-01-15",
+              occurred_at: "2027-01-15T11:00:00+09:00",
+              store_id: "store-a",
+              store_name: "さくら本店",
+              event_type_name: "処方箋受付",
+            },
+          ],
+          rows: [],
+          total_confirmed_count: 1,
+          has_more: false,
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
+
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    expect(
+      await within(centerRegion).findByText(/確定済み.*処方.*ありません|過去処方がありません/),
+    ).toBeVisible();
+    expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
+  });
 });
