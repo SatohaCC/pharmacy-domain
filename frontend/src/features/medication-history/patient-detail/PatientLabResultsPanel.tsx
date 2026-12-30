@@ -23,12 +23,13 @@ const INITIAL_LAB_ITEMS = [
   { name: "HbA1c", unit: "%" },
 ] as const;
 
-/** 検査値 API の失敗をフォーム向け文言へ変換する（構造化エラーはサーバー文言を優先する）。 */
+/** 検査値 API の失敗をフォーム向け文言へ変換する（構造化エラーはサーバー文言を優先し、detail の無い422はエラーコードで判別する）。 */
 function labResultErrorMessage(error: Error | null): string | null {
   if (!error) return null;
   if (error instanceof ApiError) {
     if (error.detail) return error.detail;
-    if (error.status === 422) return "未来日の検査値は登録できません。";
+    if (error.errorCode === "FUTURE_DATE_NOT_ALLOWED") return "未来日の検査値は登録できません。";
+    if (error.status === 422) return "入力内容を確認してください。";
   }
   return error.message;
 }

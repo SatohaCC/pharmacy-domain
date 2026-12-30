@@ -459,7 +459,8 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
       if (url.includes(`/patients/${PATIENT_REF}/lab-results`) && init?.method === "POST") {
         return Response.json(
           {
-            error: { code: "FUTURE_DATE_NOT_ALLOWED", message: "未来日の検査値は登録できません。" },
+            code: "FUTURE_DATE_NOT_ALLOWED",
+            detail: "未来日の検査値は登録できません。",
           },
           { status: 422 },
         );
@@ -902,5 +903,75 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "検査値を訂正" })).toBeNull();
     });
+  });
+
+  it("detail の無い422はエラーコードで未来日かどうかを判別して表示する", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    // POST のたびに返す検証エラー。detail を含めず errorCode だけで判別させる。
+    let errorKind: "future" | "validation" = "future";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`) && init?.method === "POST") {
+        if (errorKind === "future") {
+          return Response.json({ code: "FUTURE_DATE_NOT_ALLOWED" }, { status: 422 });
+        }
+        return Response.json(
+          {
+            code: "VALIDATION_ERROR",
+            errors: [
+              {
+                loc: ["body", "measured_value"],
+                msg: "必須項目が入力されていません。",
+                type: "missing",
+              },
+            ],
+          },
+          { status: 422 },
+        );
+      }
+      if (url.includes(`/patients/${PATIENT_REF}/lab-results`)) {
+        return labResultsResponse({ items: [], totalCount: 0 });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "検査値" }));
+    await within(centerRegion).findByText("検査値は登録されていません。");
+
+    await user.type(within(centerRegion).getByRole("textbox", { name: "検査項目" }), "Cr");
+    await user.type(within(centerRegion).getByRole("textbox", { name: "測定値" }), "1.0");
+    await user.type(within(centerRegion).getByRole("textbox", { name: "単位" }), "mg/dL");
+    const dateInput = within(centerRegion).getByLabelText("検査日");
+    await user.clear(dateInput);
+    await user.type(dateInput, "2027-01-16");
+    await user.type(within(centerRegion).getByRole("textbox", { name: "出典" }), "検査結果用紙");
+
+    // 未来日422（FUTURE_DATE_NOT_ALLOWED）は未来日文言を表示する。
+    await user.click(within(centerRegion).getByRole("button", { name: "検査値を登録" }));
+    const futureAlert = await within(centerRegion).findByRole("alert");
+    expect(futureAlert).toHaveTextContent("未来日の検査値は登録できません。");
+    expect(futureAlert.textContent).not.toContain("入力内容を確認してください。");
+
+    // 非未来日422（VALIDATION_ERROR）は未来日文言ではなく入力確認の汎用文言を表示する。
+    errorKind = "validation";
+    await user.click(within(centerRegion).getByRole("button", { name: "検査値を登録" }));
+    await waitFor(() => {
+      expect(within(centerRegion).getByRole("alert")).toHaveTextContent(
+        "入力内容を確認してください。",
+      );
+    });
+    expect(within(centerRegion).getByRole("alert").textContent).not.toContain(
+      "未来日の検査値は登録できません。",
+    );
   });
 });
