@@ -76,40 +76,26 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
         encoding="utf-8",
     )
     assert (
-        checker.main(
-            ["--root", str(tmp_path), "--config", "scripts/config/dead-code.config.json"]
-        )
+        checker.main(["--root", str(tmp_path), "--config", "scripts/config/dead-code.config.json"])
         == 0
     )
 
     # 除外なしでは検出される
     empty_cfg = config_dir / "empty.json"
     empty_cfg.write_text(json.dumps({"defaultTargets": ["pkg"]}), encoding="utf-8")
-    assert (
-        checker.main(["--root", str(tmp_path), "--config", "scripts/config/empty.json"])
-        == 1
-    )
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/empty.json"]) == 1
 
     # 欠落・不正 JSON・パストラバーサルは非ゼロ終了
-    assert (
-        checker.main(["--root", str(tmp_path), "--config", "scripts/config/missing.json"])
-        == 1
-    )
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/missing.json"]) == 1
     assert capsys.readouterr().err != ""
 
     broken_cfg = config_dir / "broken.json"
     broken_cfg.write_text("{ invalid", encoding="utf-8")
-    assert (
-        checker.main(["--root", str(tmp_path), "--config", "scripts/config/broken.json"])
-        == 1
-    )
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/broken.json"]) == 1
 
     escape_cfg = config_dir / "escape.json"
     escape_cfg.write_text(json.dumps({"defaultTargets": ["../outside"]}), encoding="utf-8")
-    assert (
-        checker.main(["--root", str(tmp_path), "--config", "scripts/config/escape.json"])
-        == 1
-    )
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/escape.json"]) == 1
     assert checker.main(["--root", str(tmp_path), "--config", "../escape.json"]) == 1
 
     # 設定内 defaultTargets のシンボリックリンク経由ルート外参照を拒否する
@@ -132,7 +118,5 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
 
     sym_cfg = repo_root / "scripts" / "config" / "sym.json"
     sym_cfg.write_text(json.dumps({"defaultTargets": ["ext_pkg"]}), encoding="utf-8")
-    assert (
-        checker.main(["--root", str(repo_root), "--config", "scripts/config/sym.json"]) == 1
-    )
+    assert checker.main(["--root", str(repo_root), "--config", "scripts/config/sym.json"]) == 1
     assert capsys.readouterr().err != ""
