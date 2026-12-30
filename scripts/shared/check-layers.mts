@@ -115,6 +115,18 @@ const testFrontendStep = (): LayerStep => ({
   script: "test:frontend",
 });
 
+/** docs 検査の対象になる OKF 設定ファイル（設定だけの変更でも文書整合に影響する）。 */
+const DOCS_CONFIG_FILES = new Set([
+  ".agents/config/okf.config.json",
+  ".agents/config/okf-migration-targets.json",
+]);
+
+/** docs 配下か docs 検査に影響する OKF 設定ファイルか。 */
+export function isDocsRelatedFile(relPath: string): boolean {
+  const rel = normalizeRelPath(relPath);
+  return rel.startsWith("docs/") || DOCS_CONFIG_FILES.has(rel);
+}
+
 /** ステージ済みファイルに対する pre-commit の検査計画。 */
 export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] {
   const files = stagedFiles.map(normalizeRelPath);
@@ -128,7 +140,7 @@ export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] 
   if (files.some(isBackendTestPython)) {
     steps.push({ id: "weak-assertions", label: "弱いアサーション検査", kind: "tool" });
   }
-  if (files.some((file) => file.startsWith("docs/"))) {
+  if (files.some(isDocsRelatedFile)) {
     steps.push(docsStep());
   }
   return steps;
