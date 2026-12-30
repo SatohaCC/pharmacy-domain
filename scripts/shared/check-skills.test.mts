@@ -177,6 +177,24 @@ test("TC-02 (AC-01): name とディレクトリの不一致、重複名、空の
   });
 });
 
+test("TC-02 (AC-01): 直下の Skill に大文字の実ファイル SKILL.md を要求する", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(root, "AGENTS.md", "# 入口\n");
+    writeText(root, ".agents/skills/lowercase/skill.md", "# lowercase\n");
+    writeText(root, ".agents/skills/missing/README.md", "# missing\n");
+    writeText(root, "outside/SKILL.md", "# outside\n");
+    symlinkSync(path.join(root, "outside"), path.join(root, ".agents/skills/alias"), "junction");
+    mkdirSync(path.join(root, ".agents/skills/directory-entry/SKILL.md"), { recursive: true });
+
+    const result = runCli(["--root", root]);
+    assert.equal(result.status, 1);
+    for (const name of ["lowercase", "missing", "alias", "directory-entry"]) {
+      assert.ok(result.stderr.includes(".agents/skills/" + name), result.stderr);
+    }
+  });
+});
+
 test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切れを検出し、外部 URL と説明用の例は誤検出しない", () => {
   withTempRoot((root) => {
     writePackageJson(root);
@@ -189,6 +207,11 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       ),
     );
     writeText(root, ".agents/skills/link-skill/references/guide(v(1)).md", "# ガイド\n");
+    writeText(
+      root,
+      ".agents/skills/link-skill/references/identifiers.md",
+      "## store_id\n\n## `staff_id`\n",
+    );
     const validBody = [
       "---",
       "name: link-skill",
@@ -197,6 +220,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       "",
       "# link-skill",
       "",
+      "- 識別子: [store](references/identifiers.md#store_id) と [staff](references/identifiers.md#staff_id)",
       "- 入れ子の括弧を含む宛先: [ガイド](references/guide(v(1)).md)",
       "- 正常な見出し参照: [ガイド](references/guide.md#検証手順確認)",
       "- インラインコードを含む見出し参照: [実行手順](references/guide.md#run-checkskills)",
@@ -219,6 +243,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       [
         ...validBody,
         "- 欠落ファイル: [欠落](references/missing.md)",
+        "- アンダースコアの欠落: [store](references/identifiers.md#storeid)",
         "- 入れ子のラベルと欠落先: [ガイド [補足]](references/nested-missing.md)",
         "- 見出し切れ: [アンカー切れ](references/guide.md#存在しない見出し)",
         "- 参照形式の欠落: [欠落ガイド][missing-ref]",
@@ -241,6 +266,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /\.agents\/skills\/link-skill\/SKILL\.md/);
     assert.match(broken.stderr, /references\/missing\.md/);
+    assert.match(broken.stderr, /references\/identifiers\.md#storeid/);
     assert.match(broken.stderr, /references\/nested-missing\.md/);
     assert.match(broken.stderr, /references\/missing-ref\.md/);
     assert.match(broken.stderr, /references\/missing-shortcut\.md/);
@@ -268,6 +294,12 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       "test:scripts": "node -v",
     });
     writeText(root, "scripts/shared/existing.mts", "export const ok = true;\n");
+    writeText(root, "pnpm-workspace.yaml", "packages:\n  - frontend\n");
+    writeText(
+      root,
+      "frontend/package.json",
+      '{"name":"frontend","scripts":{"check:dead-code":"node -v"}}',
+    );
     writeText(root, "AGENTS.md", "# 入口\n- [cmd-skill](.agents/skills/cmd-skill/SKILL.md)\n");
     const validBody = [
       "---",
@@ -278,6 +310,9 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       "# cmd-skill",
       "",
       "- 実在スクリプト: `scripts/shared/existing.mts`",
+      "- 相対参照: `../../../scripts/shared/existing.mts`",
+      "- ワークスペース: `pnpm --filter frontend check:dead-code`、`pnpm run --filter=frontend check:dead-code`、`pnpm -C frontend check:dead-code`",
+      "- 組み込みと別名: `pnpm i`、`pnpm config get registry`、`pnpm sbom`、`pnpm patch-remove foo`、`pnpm uninstall foo`",
       "- 外部 URL 内の scripts/: [仕様](https://example.invalid/scripts/guide.mts)",
       "- 外部 URL のクエリ内の scripts/: [仕様2](https://example.invalid/guide?p=scripts/guide.mts)",
       "- 外部 URL（角括弧の宛先）のクエリ内 scripts/: [仕様3](<https://example.invalid/v(1)?p=scripts/guide.mts>)",
@@ -305,6 +340,8 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       [
         ...validBody,
         "- 廃止スクリプト参照: `scripts/shared/removed-checker.mts`",
+        "- 相対参照先の欠落: `../../../scripts/shared/removed-relative.mts`",
+        "- 選択パッケージで未定義: `pnpm --filter frontend run test:scripts`",
         "- 未定義 pnpm スクリプト: `pnpm check:removed`",
         "- 明示実行の未定義 pnpm スクリプト: `pnpm run removed:via-run`",
         "",
@@ -316,6 +353,9 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /\.agents\/skills\/cmd-skill\/SKILL\.md/);
     assert.match(broken.stderr, /scripts\/shared\/removed-checker\.mts/);
+    assert.match(broken.stderr, /\.\.\/\.\.\/\.\.\/scripts\/shared\/removed-relative\.mts/);
+    assert.match(broken.stderr, /未定義の pnpm スクリプトです: pnpm test:scripts/);
+    assert.doesNotMatch(broken.stderr, /check:dead-code/);
     assert.match(broken.stderr, /check:removed/);
     assert.match(broken.stderr, /removed:via-run/);
     assert.doesNotMatch(broken.stderr, /example\.invalid/);

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  globSync,
   lstatSync,
   readdirSync,
   readFileSync,
@@ -15,59 +16,142 @@ import { parse as parseYaml } from "yaml";
 // 切れ、廃止した Script 参照、未定義の pnpm スクリプト）を機械検出する。
 // 入口（AGENTS.md）から辿れない Skill は警告のみとし、検査は失敗させない。
 
+// pnpm 12 のヘルプに掲載されるコマンドと別名。run を明示した場合はスクリプトとして検査する。
 const PNPM_BUILTINS = new Set([
+  "access",
   "add",
+  "adduser",
+  "approve",
   "approve-builds",
   "audit",
   "bin",
+  "bugs",
+  "c",
+  "cache",
   "cat-file",
   "cat-index",
+  "change",
+  "ci",
+  "clean",
+  "clean-install",
+  "completion",
+  "config",
   "create",
   "dedupe",
   "deploy",
+  "deprecate",
+  "dislink",
+  "dist-tag",
+  "dist-tags",
   "dlx",
+  "docs",
   "doctor",
+  "edit",
   "env",
   "exec",
   "fetch",
+  "find",
+  "find-hash",
   "get",
   "help",
+  "home",
+  "i",
+  "ic",
   "ignored-builds",
   "import",
+  "info",
   "init",
   "install",
+  "install-clean",
   "install-test",
+  "issues",
+  "it",
+  "la",
+  "lane",
+  "licences",
   "licenses",
   "link",
   "list",
+  "ll",
+  "ln",
+  "login",
+  "logout",
   "ls",
+  "m",
   "multi",
   "outdated",
+  "owner",
+  "owners",
   "pack",
+  "pack-app",
   "patch",
   "patch-commit",
+  "patch-remove",
   "peer",
+  "peers",
+  "permissions",
+  "ping",
+  "pipeline",
+  "pkg",
+  "pm",
+  "prefix",
+  "profile",
   "prune",
   "publish",
+  "purge",
+  "rb",
   "rebuild",
   "recursive",
   "remove",
+  "repo",
   "restart",
   "rm",
   "root",
+  "rt",
   "run",
+  "run-script",
+  "runtime",
+  "s",
+  "sbom",
+  "se",
+  "search",
   "self-update",
   "server",
+  "set",
+  "set-script",
   "setup",
+  "shim",
+  "show",
+  "ss",
+  "stage",
+  "star",
+  "stars",
   "start",
   "stop",
   "store",
+  "t",
+  "tasks",
+  "team",
   "test",
+  "token",
   "tst",
+  "un",
+  "undeprecate",
+  "uni",
+  "uninstall",
   "unlink",
-  "update",
+  "unpublish",
+  "unstar",
   "up",
+  "update",
+  "upgrade",
+  "v",
+  "version",
+  "view",
+  "whoami",
   "why",
+  "with",
+  "xmas",
 ]);
 
 // 後続の値を取る pnpm のグローバルオプション（サブコマンドの前に置かれる）。
@@ -134,7 +218,11 @@ function slugifyHeading(text: string): string {
     .replace(/<[^>]*>/g, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_~]/g, "")
+    .replace(
+      /(\x60+)(.*?)\1|(?<![\p{L}\p{N}_])(__?)(?![\s_])(\S(?:.*?\S)?)\3(?![\p{L}\p{N}_])/gu,
+      "$2$4",
+    )
+    .replace(/[\x60*~]/g, "")
     .replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, "")
     .replace(/ /g, "-");
 }
@@ -389,64 +477,116 @@ function parseSkillFrontmatter(content: string): FrontmatterResult {
   };
 }
 
-function readDefinedScriptNames(root: string): Set<string> {
-  const packageJsonPath = path.join(root, "package.json");
-  if (!existsSync(packageJsonPath)) return new Set();
+interface PnpmPackage {
+  directory: string;
+  name: string;
+  scripts: Set<string>;
+}
+
+function readPnpmPackage(root: string, directory: string): PnpmPackage {
+  const packageJsonPath = path.join(root, directory, "package.json");
   try {
     const parsed = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+      name?: string;
       scripts?: Record<string, string>;
     };
-    return new Set(Object.keys(parsed.scripts ?? {}));
+    return {
+      directory,
+      name: parsed.name ?? "",
+      scripts: new Set(Object.keys(parsed.scripts ?? {})),
+    };
   } catch {
-    return new Set();
+    return { directory, name: "", scripts: new Set() };
   }
 }
 
+function readPnpmWorkspace(root: string): PnpmPackage[] {
+  const workspaceFile = path.join(root, "pnpm-workspace.yaml");
+  const packages = [readPnpmPackage(root, ".")];
+  if (!existsSync(workspaceFile)) return packages;
+  const config = parseYaml(readFileSync(workspaceFile, "utf8")) as { packages?: string[] } | null;
+  const patterns = config?.packages ?? ["**"];
+  const exclude = [
+    "**/node_modules/**",
+    "**/.git/**",
+    ...patterns
+      .filter((pattern) => pattern.startsWith("!"))
+      .map((pattern) => path.posix.join(pattern.slice(1), "package.json")),
+  ];
+  for (const manifest of globSync(
+    patterns
+      .filter((pattern) => !pattern.startsWith("!"))
+      .map((pattern) => path.posix.join(pattern, "package.json")),
+    { cwd: root, exclude },
+  )) {
+    const directory = path.dirname(manifest).split(path.sep).join("/");
+    if (directory !== "." && isInsideRoot(root, path.resolve(root, manifest))) {
+      packages.push(readPnpmPackage(root, directory));
+    }
+  }
+  return packages;
+}
+
+function matchesPnpmFilter(pkg: PnpmPackage, filter: string, packages: PnpmPackage[]): boolean {
+  if (filter.startsWith("./")) return path.posix.matchesGlob(pkg.directory, filter.slice(2));
+  if (path.posix.matchesGlob(pkg.name, filter)) return true;
+  return (
+    !filter.includes("/") &&
+    !filter.includes("*") &&
+    pkg.name.endsWith("/" + filter) &&
+    packages.filter(
+      (candidate) => candidate.name === filter || candidate.name.endsWith("/" + filter),
+    ).length === 1
+  );
+}
+
 // フェンスを除いた本文から、未定義の pnpm スクリプト参照を重複なく集める。
-function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] {
+function findUndefinedPnpmScripts(text: string, packages: PnpmPackage[], root: string): string[] {
   const missing: string[] = [];
   for (const match of text.matchAll(/\bpnpm[ \t]+/g)) {
     // 出現ごとにバッククォートまたは行末までで評価する（行末までの貪欲な
     // マッチだと、同じ行の後続の参照を取りこぼすため）。
     const rest = text.slice((match.index ?? 0) + match[0].length);
     const segment = (rest.split("\n", 1)[0] ?? "").split("`")[0] ?? "";
-    const tokens = segment.split(/\s+/).filter(Boolean);
-    let command: string | undefined;
-    let commandIndex = -1;
+    const tokens = segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    let command = "";
+    let viaRun = false;
+    const filters: string[] = [];
+    let directory = ".";
     for (let index = 0; index < tokens.length; index++) {
       const token = tokens[index]!;
       if (token === "--") break;
       if (token.startsWith("-")) {
-        if (PNPM_VALUE_FLAGS.has(token) && !token.includes("=")) index++;
+        const [flag, inlineValue] = token.split(/=(.*)/s, 2);
+        if (flag && PNPM_VALUE_FLAGS.has(flag)) {
+          const value = (inlineValue ?? tokens[++index] ?? "").replace(/^["']|["']$/g, "");
+          if (flag === "--filter" || flag === "-F") filters.push(value);
+          else directory = path.posix.normalize(value.replaceAll("\\", "/")).replace(/\/$/, "");
+        }
         continue;
       }
-      command = token;
-      commandIndex = index;
-      break;
-    }
-    if (!command) continue;
-    // `pnpm run <script>` の明示実行は、後続のスクリプト名を定義済みかで判定する（組み込み名でも未定義なら欠落）。
-    let viaRun = false;
-    if (command.replace(/^["'(]+/, "").replace(/[.,;:!?)\]}>"'、。]+$/, "") === "run") {
-      viaRun = true;
-      let script: string | undefined;
-      for (let index = commandIndex + 1; index < tokens.length; index++) {
-        const token = tokens[index]!;
-        if (token === "--") break;
-        if (token.startsWith("-")) {
-          if (PNPM_VALUE_FLAGS.has(token) && !token.includes("=")) index++;
-          continue;
-        }
-        script = token;
+      const name = token.replace(/^["'(]+/, "").replace(/[.,;:!?)\]}>"'、。]+$/, "");
+      if (!viaRun && (name === "run" || name === "run-script")) {
+        viaRun = true;
+      } else {
+        command = name;
         break;
       }
-      if (!script) continue;
-      command = script;
     }
-    const cleaned = command.replace(/^["'(]+/, "").replace(/[.,;:!?)\]}>"'、。]+$/, "");
-    if (!PNPM_SCRIPT_NAME.test(cleaned)) continue;
-    if (!viaRun && PNPM_BUILTINS.has(cleaned)) continue;
-    if (!defined.has(cleaned) && !missing.includes(cleaned)) missing.push(cleaned);
+    if (!PNPM_SCRIPT_NAME.test(command) || (!viaRun && PNPM_BUILTINS.has(command))) continue;
+    const positive = filters.filter((filter) => !filter.startsWith("!"));
+    const negative = filters.filter((filter) => filter.startsWith("!"));
+    const selected = filters.length
+      ? packages.filter(
+          (pkg) =>
+            (!positive.length ||
+              positive.some((filter) => matchesPnpmFilter(pkg, filter, packages))) &&
+            !negative.some((filter) => matchesPnpmFilter(pkg, filter.slice(1), packages)),
+        )
+      : [packages.find((pkg) => pkg.directory === directory) ?? readPnpmPackage(root, directory)];
+    if (!selected.some((pkg) => pkg.scripts.has(command)) && !missing.includes(command)) {
+      missing.push(command);
+    }
   }
   return missing;
 }
@@ -478,13 +618,14 @@ function maskExternalUrls(text: string): string {
 function findMissingScriptReferences(text: string, root: string, fromFile: string): string[] {
   const missing: string[] = [];
   for (const match of maskExternalUrls(text).matchAll(
-    /(?<![\w./-])(scripts\/[^\s`'"()[\]<>|]+)/g,
+    /(?<![\w./-])((?:\.\.?\/)*scripts\/[^\s`'"()[\]<>|]+)/g,
   )) {
     if (!match[1]) continue;
     const ref = match[1].replace(/[.,;:、。]+$/, "").replace(/:\d+$/, "");
     if (/[*?{]/.test(ref)) continue;
     const fromRoot = path.join(root, ref);
-    if (existsSync(fromRoot) && isInsideRoot(root, fromRoot)) continue;
+    if (ref.startsWith("scripts/") && existsSync(fromRoot) && isInsideRoot(root, fromRoot))
+      continue;
     const fromFileDir = path.resolve(path.dirname(fromFile), ref);
     if (existsSync(fromFileDir) && isInsideRoot(root, fromFileDir)) continue;
     if (!missing.includes(ref)) missing.push(ref);
@@ -506,8 +647,20 @@ export function checkSkills(root: string): SkillCheckResult {
     return { errors: [...errors], warnings };
   }
 
+  for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+    const skillDirectory = path.join(skillsDir, entry.name);
+    const expected = toPosixRelative(root, path.join(skillDirectory, "SKILL.md"));
+    if (entry.isSymbolicLink()) {
+      errors.add(`${expected}: Skill ディレクトリはシンボリックリンクにできません`);
+    } else if (entry.isDirectory()) {
+      const definition = readdirSync(skillDirectory, { withFileTypes: true }).find(
+        (file) => file.name === "SKILL.md",
+      );
+      if (!definition?.isFile()) errors.add(`${expected}: 実ファイルの SKILL.md が必要です`);
+    }
+  }
   const markdownFiles = collectMarkdownFiles(skillsDir);
-  const definedScripts = readDefinedScriptNames(root);
+  const packages = readPnpmWorkspace(root);
 
   // 検査対象本文（SKILL.md は frontmatter を除く）をファイルごとに用意する。
   const scanTextCache = new Map<string, string>();
@@ -609,7 +762,7 @@ export function checkSkills(root: string): SkillCheckResult {
     for (const ref of findMissingScriptReferences(withoutFences, root, file)) {
       errors.add(`${rel}: 存在しない Script 参照です: ${ref}`);
     }
-    for (const command of findUndefinedPnpmScripts(withoutFences, definedScripts)) {
+    for (const command of findUndefinedPnpmScripts(withoutFences, packages, root)) {
       errors.add(`${rel}: package.json に未定義の pnpm スクリプトです: pnpm ${command}`);
     }
   }
