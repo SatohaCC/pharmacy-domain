@@ -234,6 +234,19 @@ test("pre-commitプランは削除のみの変更で内容ステップを計画�
   );
 });
 
+test("AC-03: pre-commitプランはOKF設定ファイルの変更のみでもdocs検査を含む", () => {
+  assert.equal(
+    stepIds(planPreCommitSteps([".agents/config/okf.config.json"])).includes("docs"),
+    true,
+    "okf.config.json の変更のみで docs ステップが計画されること",
+  );
+  assert.equal(
+    stepIds(planPreCommitSteps([".agents/config/okf-migration-targets.json"])).includes("docs"),
+    true,
+    "okf-migration-targets.json の変更のみで docs ステップが計画されること",
+  );
+});
+
 /** LF に正規化してファイルを複製する（Windows の CRLF による無関係な Biome 違反を防ぐ）。 */
 function copyFileAsLf(src: string, dest: string): void {
   mkdirSync(path.dirname(dest), { recursive: true });

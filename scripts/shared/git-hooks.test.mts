@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmdirSync,
   rmSync,
@@ -15,6 +16,12 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { generateDocsIndex, loadOkfConfig } from "../docs-okf/docs-okf.mts";
+import {
+  computeProgressFrom,
+  renderProgress,
+} from "../docs-okf/generate-okf-migration-progress.mts";
+import { renderUsecaseCatalog } from "../docs-okf/generate-usecase-catalog.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import { copyBackendPythonContext, getPrePushChangedFiles } from "./run-git-hook.mts";
 
@@ -500,5 +507,798 @@ test("AC-02: 別サブツリーでもステージ済みを優先し対象外で�
   } finally {
     rmSync(source, { recursive: true, force: true });
     rmSync(snapshot, { recursive: true, force: true });
+  }
+});
+
+const EMPTY_GLOSSARY_TABLE = [
+  "| 業務語 | 型名 | 分類 | モジュール | 定義・不変条件（1行） | 備考・混同注意 |",
+  "| --- | --- | --- | --- | --- | --- |",
+].join("\n");
+
+const SUB_GLOSSARY_PATHS = [
+  "docs/pharmacy/01-organization/glossary.md",
+  "docs/pharmacy/02-reference/glossary.md",
+  "docs/pharmacy/03-patient-coverage/glossary.md",
+  "docs/pharmacy/04-prescription-dispensing/glossary.md",
+  "docs/pharmacy/05-pharmaceutical-care/glossary.md",
+  "docs/pharmacy/06-home-care/glossary.md",
+  "docs/pharmacy/07-reimbursement-billing/glossary.md",
+  "docs/pharmacy/08-inventory-retail/glossary.md",
+] as const;
+
+function writeSandboxFile(root: string, rel: string, content: string): void {
+  const full = path.join(root, rel);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, content, "utf8");
+}
+
+/**
+ * Issue #935（pre-commit での文書削除・改名・部分ステージ検査）を実フックと実 check:docs で検証する一時 Git リポジトリを作成する。
+ */
+function createDocsPreCommitSandbox() {
+  const sourceRoot = path.resolve(import.meta.dirname, "../..");
+  const root = mkdtempSync(path.join(os.tmpdir(), "git-hook-docs-935-"));
+  const configPath = ".agents/config/okf.config.json";
+  const venvLink = path.join(root, "backend", ".venv");
+  const biomeLink = path.join(root, "frontend", "node_modules", "@biomejs", "biome");
+  const yamlLink = path.join(root, "node_modules", "yaml");
+  const gitBaseArgs = ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+
+  const git = (...args: string[]): string =>
+    execFileSync("git", [...gitBaseArgs, ...args], { encoding: "utf8" }).trim();
+
+  const commit = (message: string) => {
+    const result = spawnSync("git", [...gitBaseArgs, "commit", "-m", message], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `\n${result.error.message}` : ""}`;
+    return { status: result.status, output };
+  };
+
+  const cleanup = () => {
+    assert.equal(path.dirname(root), os.tmpdir());
+    for (const link of [venvLink, biomeLink, yamlLink]) {
+      try {
+        rmdirSync(link);
+      } catch {
+        // リンクが存在しない場合はそのまま進む。
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  };
+
+  try {
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "--local", "core.autocrlf", "false");
+    git("config", "--local", "core.hooksPath", ".git/hooks");
+    git("config", "--local", "commit.gpgSign", "false");
+
+    // フック実行スクリプト・docs-okf・リンター設定を複製する。
+    for (const rel of [
+      "scripts/shared/run-git-hook.mts",
+      "scripts/shared/check-layers.mts",
+      "scripts/shared/tool-runner.mts",
+      "scripts/shared/check-local-paths.mts",
+      "scripts/shared/mask-code.mts",
+      "scripts/backend/check-test-assertions.py",
+      "scripts/backend/check-glossary-sync.py",
+      "ruff.toml",
+      "backend/pyproject.toml",
+      "frontend/biome.json",
+      "scripts/biome.json",
+    ]) {
+      const dest = path.join(root, rel);
+      mkdirSync(path.dirname(dest), { recursive: true });
+      cpSync(path.join(sourceRoot, rel), dest);
+    }
+    cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
+    cpSync(path.join(sourceRoot, "frontend", "config"), path.join(root, "frontend", "config"), {
+      recursive: true,
+    });
+
+    // scripts/docs-okf の本体スクリプト群を複製する（テストファイルは除外）。
+    const docsOkfDir = path.join(sourceRoot, "scripts", "docs-okf");
+    mkdirSync(path.join(root, "scripts", "docs-okf"), { recursive: true });
+    for (const entry of readdirSync(docsOkfDir)) {
+      if (entry.endsWith(".mts") && !entry.endsWith(".test.mts")) {
+        cpSync(path.join(docsOkfDir, entry), path.join(root, "scripts", "docs-okf", entry));
+      }
+    }
+
+    // 実行に必要な依存（Python 仮想環境・Biome・yaml）をリンクする。
+    const realVenv = path.join(sourceRoot, "backend", ".venv");
+    assert.equal(existsSync(realVenv), true, "backend の仮想環境が存在すること");
+    mkdirSync(path.dirname(venvLink), { recursive: true });
+    symlinkSync(realVenv, venvLink, process.platform === "win32" ? "junction" : "dir");
+
+    const realBiome = path.join(sourceRoot, "frontend", "node_modules", "@biomejs", "biome");
+    assert.equal(existsSync(realBiome), true, "Biome パッケージが存在すること");
+    mkdirSync(path.dirname(biomeLink), { recursive: true });
+    symlinkSync(realBiome, biomeLink, process.platform === "win32" ? "junction" : "dir");
+
+    const realYaml = path.join(sourceRoot, "node_modules", "yaml");
+    assert.equal(existsSync(realYaml), true, "yaml パッケージが存在すること");
+    mkdirSync(path.dirname(yamlLink), { recursive: true });
+    symlinkSync(realYaml, yamlLink, process.platform === "win32" ? "junction" : "dir");
+
+    // 最小の package.json とバックエンド・フロントエンド・文書の初期構造を配置する。
+    writeSandboxFile(
+      root,
+      "package.json",
+      `${JSON.stringify(
+        {
+          name: "git-hook-docs-935-sandbox",
+          private: true,
+          scripts: {
+            "check:docs":
+              "node scripts/docs-okf/check-docs.mts --config .agents/config/okf.config.json",
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeSandboxFile(root, ".gitignore", "node_modules/\nfrontend/node_modules/\nbackend/.venv/\n");
+    writeSandboxFile(root, "backend/app/domain/__init__.py", "");
+    writeSandboxFile(root, "backend/app/removable.py", "VALUE = 1\n");
+    writeSandboxFile(root, "backend/app/keep.py", "VALUE = 2\n");
+    writeSandboxFile(
+      root,
+      "backend/tests/test_removable.py",
+      "def test_ok() -> None:\n    assert 1 == 1\n",
+    );
+    writeSandboxFile(root, "frontend/src/removable.ts", "export const removable = 1;\n");
+    writeSandboxFile(root, "frontend/src/keep.ts", "export const keep = 2;\n");
+    writeSandboxFile(root, "scripts/shared/removable.mts", "export const removable = 1;\n");
+
+    // OKF 対象文書と用語集を配置する。
+    writeSandboxFile(
+      root,
+      "docs/pharmacy/glossary.md",
+      [
+        "---",
+        "type: Glossary",
+        "title: 共通用語",
+        "description: 共通の用語を定義する。",
+        "status: stable",
+        "---",
+        "",
+        "# 共通用語",
+        "",
+        EMPTY_GLOSSARY_TABLE,
+        "",
+      ].join("\n"),
+    );
+    for (const rel of SUB_GLOSSARY_PATHS) {
+      writeSandboxFile(root, rel, `# 用語集\n\n${EMPTY_GLOSSARY_TABLE}\n`);
+    }
+    writeSandboxFile(
+      root,
+      "docs/pharmacy/01-core/model.md",
+      [
+        "---",
+        "type: DomainModel",
+        "title: サンプルモデル",
+        "description: サンプルのモデルを定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: /glossary.md",
+        "---",
+        "",
+        "# サンプルモデル",
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(
+      root,
+      "docs/pharmacy/01-core/consumer.md",
+      [
+        "---",
+        "type: DomainModel",
+        "title: 利用側モデル",
+        "description: サンプルモデルを参照するモデルを定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ./model.md",
+        "---",
+        "",
+        "# 利用側モデル",
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(
+      root,
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+      [
+        "---",
+        "type: UseCase",
+        "title: サンプル操作",
+        "description: サンプルの操作を定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ../model.md",
+        "---",
+        "",
+        "# サンプル操作",
+        "",
+        "## 事前条件・認可境界",
+        "- ログイン済み。",
+        "",
+        "## 基本フロー",
+        "1. 操作する。",
+        "",
+        "## 例外・拒否フロー",
+        "- 不正入力は拒否する。",
+        "",
+        "## 受入条件",
+        "- 成功すること。",
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(root, "docs/reference/manifest.yaml", "sources: []\n");
+    writeSandboxFile(
+      root,
+      "tests/e2e/sample.spec.ts",
+      [
+        "/** 対応ユースケース: docs/pharmacy/01-core/use-cases/sample-case.md */",
+        'test("サンプル操作が成功する", async () => {});',
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(
+      root,
+      ".agents/config/okf-migration-targets.json",
+      JSON.stringify({ areas: [] }),
+    );
+
+    const baseConfig = {
+      bundleDir: "docs/pharmacy",
+      rootIndexPath: "docs/pharmacy/index.md",
+      commonGlossaryPath: "docs/pharmacy/glossary.md",
+      targetDocs: [
+        "docs/pharmacy/glossary.md",
+        "docs/pharmacy/01-core/model.md",
+        "docs/pharmacy/01-core/consumer.md",
+        "docs/pharmacy/01-core/use-cases/sample-case.md",
+      ],
+      strictScopeDir: "docs/pharmacy/01-core",
+      excludedDocs: [],
+      nonMigratedDirs: [],
+      allowedContextDependencies: { "01-core": [] },
+      directionScopePrefix: "docs/pharmacy/01-core",
+      dirTitles: {
+        "docs/pharmacy": "サンプル薬局",
+        "docs/pharmacy/01-core": "コア領域",
+        "docs/pharmacy/01-core/use-cases": "コアのユースケース",
+      },
+      defaultRootFrontmatter: {
+        okfVersion: "0.3",
+        title: "サンプル索引",
+        description: "サンプルの索引を示す。",
+      },
+      referenceManifestPath: "docs/reference/manifest.yaml",
+      referenceDir: "docs/reference",
+      e2eDir: "tests/e2e",
+      e2eExcludedSpecs: [],
+      usecaseCatalogPath: "docs/usecase-catalog.md",
+      usecaseCatalogIntro: "テスト用のユースケース一覧。",
+      migrationTargetsPath: ".agents/config/okf-migration-targets.json",
+      migrationProgressPath: "docs/okf-migration-progress.md",
+    };
+
+    const writeConfig = (targetDocs: readonly string[]) => {
+      writeSandboxFile(
+        root,
+        configPath,
+        `${JSON.stringify({ ...baseConfig, targetDocs }, null, 2)}\n`,
+      );
+    };
+
+    const regenerateDocsIndexes = () => {
+      generateDocsIndex({ root, configPath });
+      const cfg = loadOkfConfig(root, configPath);
+      writeSandboxFile(root, cfg.usecaseCatalogPath, renderUsecaseCatalog(root, cfg));
+      writeSandboxFile(
+        root,
+        cfg.migrationProgressPath,
+        renderProgress(
+          computeProgressFrom(
+            { areas: [] },
+            new Map(),
+            { covered: new Set(), referencedOnly: new Set() },
+            () => null,
+          ),
+        ),
+      );
+    };
+
+    writeConfig(baseConfig.targetDocs);
+    regenerateDocsIndexes();
+
+    // 初期サンドボックス自体が実 check:docs を通過することを前提検証する。
+    const initialDocsCheck = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts", "docs-okf", "check-docs.mts"), "--config", configPath],
+      { cwd: root, encoding: "utf8", timeout: 60_000 },
+    );
+    assert.equal(
+      initialDocsCheck.status,
+      0,
+      `初期サンドボックスの check:docs が失敗した: ${initialDocsCheck.stdout}${initialDocsCheck.stderr}`,
+    );
+
+    installGitHooks(root);
+    git("add", ".");
+    git("commit", "--no-verify", "-m", "chore: 初期サンドボックスを作成する");
+
+    return {
+      root,
+      configPath,
+      git,
+      commit,
+      writeConfig,
+      regenerateDocsIndexes,
+      cleanup,
+    };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+test("AC-01/INV-T1: 参照中ドキュメントの削除・改名で参照切れを拒否し、参照先と索引を整えた削除・改名は通す", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    // 1. 参照中ドキュメントの削除のみをステージすると拒否されること。
+    sandbox.git("rm", "docs/pharmacy/01-core/model.md");
+    const deleteBlocked = sandbox.commit("docs: 参照中モデルを削除する");
+    assert.notEqual(
+      deleteBlocked.status,
+      0,
+      `参照切れを残した削除コミットが通ってしまった: ${deleteBlocked.output}`,
+    );
+    assert.match(
+      deleteBlocked.output,
+      /docs整合|model\.md|存在しません/,
+      `削除による文書不整合の診断が出力されない: ${deleteBlocked.output}`,
+    );
+    sandbox.git("reset", "--hard", "HEAD");
+
+    // 2. 参照中ドキュメントの改名のみをステージすると拒否されること。
+    sandbox.git("mv", "docs/pharmacy/01-core/model.md", "docs/pharmacy/01-core/model-renamed.md");
+    const renameBlocked = sandbox.commit("docs: 参照中モデルを改名する");
+    assert.notEqual(
+      renameBlocked.status,
+      0,
+      `参照切れを残した改名コミットが通ってしまった: ${renameBlocked.output}`,
+    );
+    assert.match(
+      renameBlocked.output,
+      /docs整合|model\.md|存在しません/,
+      `改名による文書不整合の診断が出力されない: ${renameBlocked.output}`,
+    );
+
+    // 3. 参照先・設定・索引を整えた改名コミットは通ること。
+    writeSandboxFile(
+      sandbox.root,
+      "docs/pharmacy/01-core/consumer.md",
+      [
+        "---",
+        "type: DomainModel",
+        "title: 利用側モデル",
+        "description: 改名後のモデルを参照するモデルを定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ./model-renamed.md",
+        "---",
+        "",
+        "# 利用側モデル",
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(
+      sandbox.root,
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+      [
+        "---",
+        "type: UseCase",
+        "title: サンプル操作",
+        "description: サンプルの操作を定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ../model-renamed.md",
+        "---",
+        "",
+        "# サンプル操作",
+        "",
+        "## 事前条件・認可境界",
+        "- ログイン済み。",
+        "",
+        "## 基本フロー",
+        "1. 操作する。",
+        "",
+        "## 例外・拒否フロー",
+        "- 不正入力は拒否する。",
+        "",
+        "## 受入条件",
+        "- 成功すること。",
+        "",
+      ].join("\n"),
+    );
+    sandbox.writeConfig([
+      "docs/pharmacy/glossary.md",
+      "docs/pharmacy/01-core/model-renamed.md",
+      "docs/pharmacy/01-core/consumer.md",
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+    ]);
+    sandbox.regenerateDocsIndexes();
+    sandbox.git("add", "-A");
+    const renameAllowed = sandbox.commit("docs: 参照先と索引を整えてモデルを改名する");
+    assert.equal(
+      renameAllowed.status,
+      0,
+      `整合した改名コミットが失敗した: ${renameAllowed.output}`,
+    );
+
+    // 4. 参照先・設定・索引を整えた削除コミットは通ること。
+    writeSandboxFile(
+      sandbox.root,
+      "docs/pharmacy/01-core/consumer.md",
+      [
+        "---",
+        "type: DomainModel",
+        "title: 利用側モデル",
+        "description: 共通用語を参照するモデルを定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: /glossary.md",
+        "---",
+        "",
+        "# 利用側モデル",
+        "",
+      ].join("\n"),
+    );
+    writeSandboxFile(
+      sandbox.root,
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+      [
+        "---",
+        "type: UseCase",
+        "title: サンプル操作",
+        "description: サンプルの操作を定義する。",
+        "status: stable",
+        "sources:",
+        "  - resource: ../consumer.md",
+        "---",
+        "",
+        "# サンプル操作",
+        "",
+        "## 事前条件・認可境界",
+        "- ログイン済み。",
+        "",
+        "## 基本フロー",
+        "1. 操作する。",
+        "",
+        "## 例外・拒否フロー",
+        "- 不正入力は拒否する。",
+        "",
+        "## 受入条件",
+        "- 成功すること。",
+        "",
+      ].join("\n"),
+    );
+    sandbox.writeConfig([
+      "docs/pharmacy/glossary.md",
+      "docs/pharmacy/01-core/consumer.md",
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+    ]);
+    sandbox.git("rm", "docs/pharmacy/01-core/model-renamed.md");
+    sandbox.regenerateDocsIndexes();
+    sandbox.git("add", "-A");
+    const deleteAllowed = sandbox.commit("docs: 参照先と索引を整えてモデルを削除する");
+    assert.equal(
+      deleteAllowed.status,
+      0,
+      `整合した削除コミットが失敗した: ${deleteAllowed.output}`,
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+test("AC-02/INV-T1: 部分ステージした文書をステージ済み内容で検査し、未ステージ側の状態に左右されない", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    const consumerRel = "docs/pharmacy/01-core/consumer.md";
+    const consumerPath = path.join(sandbox.root, consumerRel);
+    const brokenContent = [
+      "---",
+      "type: DomainModel",
+      "title: 利用側モデル",
+      "description: サンプルモデルを参照するモデルを定義する。",
+      "status: stable",
+      "sources:",
+      "  - resource: ./missing-target.md",
+      "---",
+      "",
+      "# 利用側モデル",
+      "",
+    ].join("\n");
+    const validUpdatedContent = [
+      "---",
+      "type: DomainModel",
+      "title: 利用側モデル",
+      "description: サンプルモデルを参照するモデルを定義する。",
+      "status: stable",
+      "sources:",
+      "  - resource: ./model.md",
+      "---",
+      "",
+      "# 利用側モデル",
+      "",
+      "本文だけを更新した。",
+      "",
+    ].join("\n");
+
+    // 1. 不正な文書をステージ後、作業ツリーだけ修正しても拒否されること。
+    writeSandboxFile(sandbox.root, consumerRel, brokenContent);
+    sandbox.git("add", consumerRel);
+    writeSandboxFile(sandbox.root, consumerRel, validUpdatedContent);
+
+    const blocked = sandbox.commit("docs: 不正なステージ内容でコミットを試みる");
+    assert.notEqual(
+      blocked.status,
+      0,
+      `ステージ済みが不正なのに作業ツリー修正ですり抜けた: ${blocked.output}`,
+    );
+    assert.equal(
+      readFileSync(consumerPath, "utf8"),
+      validUpdatedContent,
+      "拒否後も作業ツリーの修正内容が保全されること",
+    );
+
+    // 2. ステージ済みが正しく未ステージ側だけ不正なら許可されること。
+    sandbox.git("add", consumerRel);
+    writeSandboxFile(sandbox.root, consumerRel, brokenContent);
+
+    const allowed = sandbox.commit("docs: 正常なステージ内容でコミットする");
+    assert.equal(
+      allowed.status,
+      0,
+      `ステージ済みが正常なのに未ステージ側の不正で拒否された: ${allowed.output}`,
+    );
+    assert.equal(
+      readFileSync(consumerPath, "utf8"),
+      brokenContent,
+      "許可後も作業ツリーの未ステージ編集が保全されること",
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+test("AC-03/INV-T1: 索引・設定・用語集の関連入力もコミット予定の状態で検査し、検査後のindexと作業中ファイルを保全する", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    const untrackedRel = "docs/pharmacy/untracked-note.md";
+    const untrackedContent = "# 未追跡の作業メモ\n";
+    writeSandboxFile(sandbox.root, untrackedRel, untrackedContent);
+
+    // 1. 索引: ステージ済み索引が古いまま作業ツリー側だけ再生成しても拒否され、index と作業中ファイルが保全されること。
+    const modelRel = "docs/pharmacy/01-core/model.md";
+    const updatedModel = [
+      "---",
+      "type: DomainModel",
+      "title: サンプルモデル",
+      "description: 説明を更新したサンプルモデルを定義する。",
+      "status: stable",
+      "sources:",
+      "  - resource: /glossary.md",
+      "---",
+      "",
+      "# サンプルモデル",
+      "",
+    ].join("\n");
+    writeSandboxFile(sandbox.root, modelRel, updatedModel);
+    sandbox.git("add", modelRel);
+    sandbox.regenerateDocsIndexes();
+
+    const indexPath = path.join(sandbox.root, "docs/pharmacy/index.md");
+    const regeneratedIndex = readFileSync(indexPath, "utf8");
+    const stageBefore = sandbox.git("ls-files", "--stage");
+    const cachedDiffBefore = sandbox.git("diff", "--cached");
+
+    const staleIndexBlocked = sandbox.commit("docs: 索引未ステージのままモデル説明を更新する");
+    assert.notEqual(
+      staleIndexBlocked.status,
+      0,
+      `ステージ済み索引が古いのに作業ツリーの索引ですり抜けた: ${staleIndexBlocked.output}`,
+    );
+    assert.equal(
+      sandbox.git("ls-files", "--stage"),
+      stageBefore,
+      "拒否後も index が変化しないこと",
+    );
+    assert.equal(
+      sandbox.git("diff", "--cached"),
+      cachedDiffBefore,
+      "拒否後もステージ差分が変化しないこと",
+    );
+    assert.equal(
+      readFileSync(indexPath, "utf8"),
+      regeneratedIndex,
+      "拒否後も作業ツリーの索引ファイルが保全されること",
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, untrackedRel), "utf8"),
+      untrackedContent,
+      "拒否後も未追跡ファイルが保全されること",
+    );
+
+    // 索引もステージし、作業ツリーの索引だけを破損させても許可されること。
+    sandbox.git("add", "docs/pharmacy/index.md", "docs/pharmacy/01-core/index.md");
+    const brokenIndex = "# 破損した未ステージ索引\n";
+    writeSandboxFile(sandbox.root, "docs/pharmacy/index.md", brokenIndex);
+    const stagedIndexAllowed = sandbox.commit("docs: 索引をステージしてモデル説明を更新する");
+    assert.equal(
+      stagedIndexAllowed.status,
+      0,
+      `ステージ済み索引が正常なのに作業ツリーの破損で拒否された: ${stagedIndexAllowed.output}`,
+    );
+    assert.equal(
+      readFileSync(indexPath, "utf8"),
+      brokenIndex,
+      "許可後も作業ツリーの未ステージ編集が保全されること",
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, untrackedRel), "utf8"),
+      untrackedContent,
+      "許可後も未追跡ファイルが保全されること",
+    );
+    // 後続テストのため作業ツリーの索引を HEAD へ戻す。
+    sandbox.git("checkout", "--", "docs/pharmacy/index.md");
+
+    // 2. 設定: okf.config.json の不正をステージ後、作業ツリーだけ修復しても拒否されること。
+    const validConfig = readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8");
+    sandbox.writeConfig([
+      "docs/pharmacy/glossary.md",
+      "docs/pharmacy/01-core/model.md",
+      "docs/pharmacy/01-core/consumer.md",
+      "docs/pharmacy/01-core/use-cases/sample-case.md",
+      "docs/pharmacy/01-core/not-found.md",
+    ]);
+    sandbox.git("add", sandbox.configPath);
+    writeSandboxFile(sandbox.root, sandbox.configPath, validConfig);
+    const configStageBefore = sandbox.git("ls-files", "--stage");
+    const configBlocked = sandbox.commit("chore: 不正なOKF設定をステージする");
+    assert.notEqual(
+      configBlocked.status,
+      0,
+      `ステージ済み okf.config.json が不正なのに作業ツリー修復ですり抜けた: ${configBlocked.output}`,
+    );
+    assert.equal(
+      sandbox.git("ls-files", "--stage"),
+      configStageBefore,
+      "設定検査の拒否後も index が変化しないこと",
+    );
+    assert.equal(
+      readFileSync(path.join(sandbox.root, sandbox.configPath), "utf8"),
+      validConfig,
+      "設定検査の拒否後も作業ツリーの設定が保全されること",
+    );
+    sandbox.git("reset", "HEAD", sandbox.configPath);
+
+    // 3. 用語集: 不正な用語集をステージ後、作業ツリーだけ修復しても拒否され、逆方向は許可されること。
+    const glossaryRel = "docs/pharmacy/glossary.md";
+    const glossaryPath = path.join(sandbox.root, glossaryRel);
+    const brokenGlossary = [
+      "---",
+      "type: Glossary",
+      "title: 共通用語",
+      "description: 共通の用語を定義する。",
+      "status: stable",
+      "---",
+      "",
+      "# 共通用語",
+      "",
+      "用語表を削除した不正状態。",
+      "",
+    ].join("\n");
+    const validUpdatedGlossary = [
+      "---",
+      "type: Glossary",
+      "title: 共通用語",
+      "description: 更新済みの共通の用語を定義する。",
+      "status: stable",
+      "---",
+      "",
+      "# 共通用語",
+      "",
+      EMPTY_GLOSSARY_TABLE,
+      "",
+    ].join("\n");
+
+    writeSandboxFile(sandbox.root, glossaryRel, brokenGlossary);
+    sandbox.git("add", glossaryRel);
+    writeSandboxFile(sandbox.root, glossaryRel, validUpdatedGlossary);
+    const glossaryBlocked = sandbox.commit("docs: 不正な用語集をステージする");
+    assert.notEqual(
+      glossaryBlocked.status,
+      0,
+      `ステージ済み用語集が不正なのに作業ツリー修復ですり抜けた: ${glossaryBlocked.output}`,
+    );
+
+    // 正常な用語集と再生成済み索引をステージし、作業ツリー側だけ用語集を破損させても許可されること。
+    sandbox.regenerateDocsIndexes();
+    sandbox.git("add", glossaryRel, "docs/pharmacy/index.md");
+    writeSandboxFile(sandbox.root, glossaryRel, brokenGlossary);
+    const glossaryAllowed = sandbox.commit("docs: 正常な用語集と索引をステージしてコミットする");
+    assert.equal(
+      glossaryAllowed.status,
+      0,
+      `ステージ済み用語集が正常なのに作業ツリー破損で拒否された: ${glossaryAllowed.output}`,
+    );
+    assert.equal(
+      readFileSync(glossaryPath, "utf8"),
+      brokenGlossary,
+      "用語集コミット後も作業ツリーの未ステージ編集が保全されること",
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+test("AC-04/INV-T1: 削除済みファイルを内容検査に渡さず、文書以外の既存の部分ステージ検査も通る", () => {
+  const sandbox = createDocsPreCommitSandbox();
+  try {
+    // 1. 文書以外の各領域ファイルを削除するだけのコミットが内容検査で失敗しないこと。
+    sandbox.git(
+      "rm",
+      "frontend/src/removable.ts",
+      "backend/app/removable.py",
+      "backend/tests/test_removable.py",
+      "scripts/shared/removable.mts",
+    );
+    const deleteOnlyCommit = sandbox.commit("chore: 不要なソースとテストを削除する");
+    assert.equal(
+      deleteOnlyCommit.status,
+      0,
+      `削除のみのコミットが内容検査で失敗した: ${deleteOnlyCommit.output}`,
+    );
+
+    // 2. ファイル削除と同時に文書以外の部分ステージ検査がステージ済み内容で判定されること。
+    const keepPyRel = "backend/app/keep.py";
+    const keepPyPath = path.join(sandbox.root, keepPyRel);
+    sandbox.git("rm", "frontend/src/keep.ts");
+    writeSandboxFile(sandbox.root, keepPyRel, "VALUE = 3\n");
+    sandbox.git("add", keepPyRel);
+    writeSandboxFile(sandbox.root, keepPyRel, "import os\n\nVALUE = 3\n");
+
+    const partialCleanWithDelete = sandbox.commit("chore: 削除と正常なPython変更をコミットする");
+    assert.equal(
+      partialCleanWithDelete.status,
+      0,
+      `削除併用かつステージ済み正常のコミットが失敗した: ${partialCleanWithDelete.output}`,
+    );
+    assert.equal(
+      readFileSync(keepPyPath, "utf8"),
+      "import os\n\nVALUE = 3\n",
+      "コミット後も未ステージの編集が保全されること",
+    );
+
+    // 逆方向: 違反をステージし作業ツリーだけ直した場合は拒否されること。
+    sandbox.git("add", keepPyRel);
+    writeSandboxFile(sandbox.root, keepPyRel, "VALUE = 4\n");
+    const partialDirtyBlocked = sandbox.commit("chore: 違反Python変更をステージする");
+    assert.notEqual(
+      partialDirtyBlocked.status,
+      0,
+      `ステージ済み Python 違反が作業ツリー修復ですり抜けた: ${partialDirtyBlocked.output}`,
+    );
+    assert.match(partialDirtyBlocked.output, /F401/);
+  } finally {
+    sandbox.cleanup();
   }
 });
