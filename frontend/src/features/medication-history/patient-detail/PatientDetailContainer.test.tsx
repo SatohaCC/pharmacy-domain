@@ -241,7 +241,7 @@ afterEach(() => {
 });
 
 describe("患者詳細（PatientDetailContainer）", () => {
-  it("AC-01 / AC-02 / AC-06: 3カラムとフッター3機能のみを表示し、8項目表示と禁止識別子非露出および中央切替を検証する", async () => {
+  it("AC-01 / AC-02 / AC-06: 3カラムとフッター4機能（既存3機能＋過去処方マトリクス）を表示し、8項目表示と禁止識別子非露出および中央切替を検証する", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -284,19 +284,13 @@ describe("患者詳細（PatientDetailContainer）", () => {
       expect(screen.queryByText(forbiddenLabel)).toBeNull();
     }
 
-    // AC-06: フッターには既存実装で賄える 3 機能のみ表示し、後続切り出し 5 機能は表示しない。
+    // AC-06: フッターには既存3機能＋過去処方マトリクスを表示し、残る後続切り出し4機能は表示しない。
     expect(
       within(footerBar)
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力"]);
-    for (const excludedFeature of [
-      "過去処方マトリクス",
-      "使用薬剤履歴",
-      "検査値",
-      "処方監査",
-      "残薬確認",
-    ]) {
+    ).toEqual(["タイムライン", "サマリー", "問診・薬歴入力", "過去処方マトリクス"]);
+    for (const excludedFeature of ["使用薬剤履歴", "検査値", "処方監査", "残薬確認"]) {
       expect(screen.queryByRole("tab", { name: excludedFeature })).toBeNull();
       expect(screen.queryByText(excludedFeature)).toBeNull();
     }

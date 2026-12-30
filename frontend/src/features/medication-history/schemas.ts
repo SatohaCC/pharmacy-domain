@@ -403,5 +403,44 @@ export const patientDetailSchema = defineOpenApiSchema<"PatientDetailView">()(
 );
 export type PatientDetail = z.infer<typeof patientDetailSchema>;
 
+const prescriptionMatrixColumnSchema = defineOpenApiSchema<"PrescriptionMatrixColumnView">()(
+  z.object({
+    event_ref: z.string(),
+    prescription_date: z.string(),
+    occurred_at: z.string(),
+    store_id: z.string(),
+    store_name: z.string(),
+    event_type_name: z.string(),
+  }),
+);
+
+const prescriptionMatrixCellSchema = defineOpenApiSchema<"PrescriptionMatrixCellView">()(
+  z.object({
+    dosage: z.string(),
+    dose_per_time: z.string(),
+    frequency_per_day: z.string(),
+    days: z.string(),
+  }),
+);
+export type PrescriptionMatrixCell = z.infer<typeof prescriptionMatrixCellSchema>;
+
+const prescriptionMatrixRowSchema = defineOpenApiSchema<"PrescriptionMatrixRowView">()(
+  z.object({
+    medication_name: z.string(),
+    cells: z.array(prescriptionMatrixCellSchema.nullable()),
+  }),
+);
+
+export const prescriptionMatrixSchema = defineOpenApiSchema<"PrescriptionMatrixView">()(
+  z.object({
+    patient_ref: z.string(),
+    columns: z.array(prescriptionMatrixColumnSchema),
+    rows: z.array(prescriptionMatrixRowSchema),
+    total_confirmed_count: z.number().int().nonnegative(),
+    has_more: z.boolean(),
+  }),
+);
+export type PrescriptionMatrix = z.infer<typeof prescriptionMatrixSchema>;
+
 export type UpdatePatientProfileInput = components["schemas"]["PatientProfileUpdateRequest"];
 export type CreatePatientEventInput = components["schemas"]["PatientEventRequest"];

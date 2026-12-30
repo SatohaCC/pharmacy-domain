@@ -53,6 +53,7 @@ from app.application.medication_history.contracts import (
     PatientSexLiteral,
     PersonalOrder,
     PersonalSettingsView,
+    PrescriptionMatrixView,
     RegisterPatientInput,
     RelationTypeInput,
     RevisionInput,
@@ -107,7 +108,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -124,7 +125,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
 
 
 class EventTypeRequest(BaseModel):
@@ -579,6 +580,19 @@ def get_patient_detail(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}/prescription-matrix")
+def get_patient_prescription_matrix(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PrescriptionMatrixView:
+    """過去処方マトリクスの集約取得エンドポイント（閲覧専用）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.get_patient_prescription_matrix(*_identity(actor), store_id, patient_ref)
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)

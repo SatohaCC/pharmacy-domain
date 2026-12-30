@@ -145,6 +145,16 @@ class MedicationHistoryRepository(Protocol):
         page_size: int,
     ) -> tuple[tuple[CareEvent, ...], int]: ...
 
+    def list_confirmed_actual_events(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        limit: int = 50,
+    ) -> tuple[tuple[CareEvent, ...], int]: ...
+
     def count_all_events_for_patient(
         self,
         tenant_id: TenantId,

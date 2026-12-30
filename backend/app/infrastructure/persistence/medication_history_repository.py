@@ -759,6 +759,47 @@ class SqlAlchemyMedicationHistoryRepository:
         ).mappings()
         return tuple(_event(row) for row in rows), total_count
 
+    def list_confirmed_actual_events(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        limit: int = 50,
+    ) -> tuple[tuple[CareEvent, ...], int]:
+        """確定済み実績イベントを最新順に上限件だけ返し、総件数を併せて返す。"""
+        if not visible_stores:
+            return (), 0
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.is_scheduled_only.is_(False),
+            table.c.confirmed_at.is_not(None),
+            table.c.reopen_pending.is_(False),
+            table.c.reference_at_utc <= _canonical_utc(actual_until.value),
+        ]
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(table).where(*conditions)
+            ).scalar_one()
+        )
+        if total_count == 0:
+            return (), 0
+        rows = self._connection.execute(
+            select(table)
+            .where(*conditions)
+            .order_by(
+                table.c.reference_at_utc.desc(),
+                table.c.created_at_utc.desc(),
+                table.c.id.desc(),
+            )
+            .limit(limit)
+        ).mappings()
+        return tuple(_event(row) for row in rows), total_count
+
     def count_all_events_for_patient(
         self,
         tenant_id: TenantId,

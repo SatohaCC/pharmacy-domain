@@ -115,3 +115,48 @@ it("再取得で保存済み設定の版が変わっても入力を保ち、古�
   await user.click(screen.getByRole("button", { name: "編集を破棄して再読込" }));
   await waitFor(() => expect(checklist).toHaveValue("他の管理者が保存した項目"));
 });
+
+it("既存3項目の個人フッター設定に過去処方マトリクスを補完して保存できる", async () => {
+  const user = userEvent.setup();
+  let footerDisplay: { key: string; visible: boolean }[] = [
+    { key: "timeline", visible: true },
+    { key: "summary", visible: true },
+    { key: "inquiry", visible: false },
+  ];
+  let savedBody: { footer_display: { key: string; visible: boolean }[] | null } | null = null;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes("/settings/personal/footer")) {
+      const body = JSON.parse(String(init?.body)) as typeof savedBody;
+      savedBody = body;
+      if (body?.footer_display) footerDisplay = body.footer_display;
+      return Response.json({ history_order: "newest_first", footer_display: footerDisplay });
+    }
+    return Response.json({ history_order: "newest_first", footer_display: footerDisplay });
+  });
+
+  render(
+    <QueryProvider>
+      <CarePersonalSettingsPanel />
+    </QueryProvider>,
+  );
+
+  await user.click(screen.getByText("薬歴の個人設定"));
+
+  // 既存3項目の設定でも欠落キーが表示ONで補完される。
+  const matrixSwitch = await screen.findByRole("switch", { name: "過去処方マトリクスを表示" });
+  expect(matrixSwitch).toBeChecked();
+
+  await user.click(screen.getByRole("button", { name: "フッター個人設定を保存" }));
+  await waitFor(() => {
+    expect(savedBody).toEqual({
+      footer_display: [
+        { key: "timeline", visible: true },
+        { key: "summary", visible: true },
+        { key: "inquiry", visible: false },
+        { key: "prescription_matrix", visible: true },
+      ],
+    });
+  });
+  expect(await screen.findByText("フッター個人設定を保存しました。")).toBeVisible();
+});

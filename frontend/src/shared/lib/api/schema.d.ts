@@ -6150,6 +6150,48 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-matrix": {
+    get: {
+      parameters: {
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PrescriptionMatrixView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/profile": {
     put: {
       parameters: {
@@ -15100,7 +15142,7 @@ export interface components {
       key: components["schemas"]["FooterKey"];
       visible: boolean;
     };
-    FooterKey: "timeline" | "summary" | "inquiry";
+    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -15576,6 +15618,31 @@ export interface components {
       website_confirmed: boolean;
     };
     PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
+    PrescriptionMatrixCellView: {
+      days: string;
+      dosage: string;
+      dose_per_time: string;
+      frequency_per_day: string;
+    };
+    PrescriptionMatrixColumnView: {
+      event_ref: string;
+      event_type_name: string;
+      occurred_at: string;
+      prescription_date: string;
+      store_id: string;
+      store_name: string;
+    };
+    PrescriptionMatrixRowView: {
+      cells: Array<components["schemas"]["PrescriptionMatrixCellView"] | null>;
+      medication_name: string;
+    };
+    PrescriptionMatrixView: {
+      columns: Array<components["schemas"]["PrescriptionMatrixColumnView"]>;
+      has_more: boolean;
+      patient_ref: string;
+      rows: Array<components["schemas"]["PrescriptionMatrixRowView"]>;
+      total_confirmed_count: number;
+    };
     ProfessionalDevelopmentRequest: {
       category: "certification_renewal" | "training" | "community_activity";
       evaluation_framework: string;
