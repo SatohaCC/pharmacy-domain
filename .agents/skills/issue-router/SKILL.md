@@ -23,7 +23,7 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## ルーティング設定（`routing.json`）
 
 - `models`: 利用するモデル ID・`provider`・`label`・`family`・`effortOption`・`allowedEfforts` の対応表。
-- `routes["complexity:*"]`: 難易度ごとの `prePlan`・`design`・`review`（優先順の候補配列）。
+- `routes["complexity:*"]`: 難易度ごとの `prePlan`（`false` または `[モデル, 推論レベル]` の事前調査指定）・`design`・`review`（優先順の候補配列）。
 - `implementation` / `escalation` / `finalize`: 実装・引き継ぎ・PR 提出のモデルと推論レベル。
 - `reviewMaxRounds`: 通常修正と再レビューの最大回数。
 - `checkCommand`: 検証コマンド（既定 `pnpm check`）。
@@ -33,20 +33,21 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## 実行手順（親スレッドが順次制御）
 
 1. **worktree 準備**: 1 Issue＝1 worktree。リポジトリ外に `<リポジトリ名>-issue-<番号>` を `origin/<base>`（通常 `main`、依存 PR がある場合は先行ブランチ）から `t3/issue-<番号>` ブランチで作成する。以降の全工程は同一 worktree 内で順次進め、書き込み工程を重ねない。
-2. **設計・Red テスト（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で、最小設計と AC 別 Red ケース（`complexity:high` のみ分担の有用性も含む）を作成し、**対象 Issue のコメントへ最小設計メモを直接記録**したうえで、続けて契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（設計記録・Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
-3. **Green 実装（`implementation`）**: 独立した `delegate_task` で Issue コメントの設計メモと Red テストを確認・再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。
+2. **事前調査（`prePlan`）**: `route.prePlan` が `false` 以外の場合（現行は `complexity:high` のみ）に限り、独立した `delegate_task`（読み取り専用・新規コンテキスト）を `prePlan` のモデル・推論レベルで起動する。[pre-impl-research](../pre-impl-research/SKILL.md) に沿い、必要と思われる範囲の関連ファイル・類似実装・横断呼び出し元・AC とのギャップを調査パックにまとめ、**対象 Issue のコメントへ直接記録**する。判断（分割要否の決定・設計方針の確定）は行わず、後続の設計工程に委ねる。親スレッドは記録を確認して `split:checked` ラベルを付与し、設計へ進む（調査記録以外の Issue 編集・コメント投稿は禁止）。
+3. **設計・Red テスト（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で、最小設計と AC 別 Red ケース（`complexity:high` のみ分担の有用性も含む）を作成し、**対象 Issue のコメントへ最小設計メモを直接記録**したうえで、続けて契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（設計記録・Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
+4. **Green 実装（`implementation`）**: 独立した `delegate_task` で Issue コメントの設計メモと Red テストを確認・再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。
    - Red の仕様不備・fixture 不備で停止した場合は、上位担当へ返して対応 Issue に **Red 変更記録** を残してから修正する。
    - 同一エラーが 2 回続いた場合や詰まった場合は `escalation` 担当へ 1 回引き継ぐ。
-4. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
+5. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
    - **フォールバック**: 第一候補モデル（例: `gpt-6.2-sol`）が使用量上限・エラー等で実行できない場合は、`review` 配列の次の候補（例: `["muse-wonder-1.0", "high"]`、別モデル・独立コンテキスト）へ切り替える。
    - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。
-5. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` でステージ内容を確認し、Conventional Commits 1.0.0（日本語）でコミット・push 前に `checkCommand` を確認したうえで `origin t3/issue-<番号>` へ push して PR を作成する。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
+6. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` でステージ内容を確認し、Conventional Commits 1.0.0（日本語）でコミット・push 前に `checkCommand` を確認したうえで `origin t3/issue-<番号>` へ push して PR を作成する。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
 
 ## チャットでの可視化・引き継ぎ
 
 - **子スレッドリンクの常時表示**: 各工程で `delegate_task` を起動した直後に、返却された `link`（例: `[Independent review #939 (Muse Wonder 1.0)](t3-thread://...)`）をそのままチャットに出す。
 - **完了待ち**: `delegate_task` は完了時に親を自動 wakeup する。`task_status` やスリープによるポーリングはしない。
-- **成果物の引き継ぎ**: `delegate_task` は親の会話履歴を引き継がないため、必要な文脈はすべて **Issue コメント（設計メモ・Red 変更記録）** と **Git（ブランチ／コミット／差分）** の参照先で渡す。
+- **成果物の引き継ぎ**: `delegate_task` は親の会話履歴を引き継がないため、必要な文脈はすべて **Issue コメント（調査パック・設計メモ・Red 変更記録）** と **Git（ブランチ／コミット／差分）** の参照先で渡す。
 - **エラー・停止時**: 失敗した工程・モデル・エラー理由をそのまま報告し、フォールバック候補への切り替えまたは手動対応の選択肢を提示する。
 
 ## 旧 `t3 workflow` 定義の扱い

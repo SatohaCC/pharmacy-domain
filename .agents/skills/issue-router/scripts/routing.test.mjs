@@ -23,11 +23,24 @@ test("routing.json の全モデル参照が有効で allowedEfforts を満たす
   assertValidModelRef(routing.escalation, "escalation");
   assertValidModelRef(routing.finalize, "finalize");
   for (const [complexity, route] of Object.entries(routing.routes)) {
+    if (route.prePlan !== false) {
+      assertValidModelRef(route.prePlan, `${complexity}.prePlan`);
+    }
     assertValidModelRef(route.design, `${complexity}.design`);
     assert.ok(Array.isArray(route.review) && route.review.length >= 2, `${complexity}.review はフォールバック候補を含むこと`);
     for (const [index, candidate] of route.review.entries()) {
       assertValidModelRef(candidate, `${complexity}.review[${index}]`);
     }
+  }
+});
+
+test("complexity:high のみ prePlan が muse-spark-1.3/high で、他は false である", () => {
+  assert.deepEqual(
+    routing.routes["complexity:high"].prePlan,
+    ["muse-spark-1.3", "high"],
+  );
+  for (const complexity of ["complexity:trivial", "complexity:low", "complexity:mid"]) {
+    assert.equal(routing.routes[complexity].prePlan, false, `${complexity}.prePlan は false であること`);
   }
 });
 
