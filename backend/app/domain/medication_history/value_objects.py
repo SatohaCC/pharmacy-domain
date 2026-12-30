@@ -196,13 +196,6 @@ class LabItem:
             raise DomainValidationError("検査値の単位・基準値は30文字以内で指定してください。")
 
 
-INITIAL_LAB_ITEMS: tuple[LabItem, ...] = (
-    LabItem(name="eGFR", unit="mL/min/1.73m2"),
-    LabItem(name="Cr", unit="mg/dL"),
-    LabItem(name="HbA1c", unit="%"),
-)
-
-
 def normalize_lab_item_name(name: str) -> str:
     """検査項目名の同一性判定キーへ正規化する（NFKC・空白除去・小文字化）。"""
     return "".join(unicodedata.normalize("NFKC", name).split()).casefold()

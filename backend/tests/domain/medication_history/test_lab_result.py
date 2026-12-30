@@ -25,7 +25,6 @@ from app.domain.medication_history.primitives import (
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
-    INITIAL_LAB_ITEMS,
     LabMeasuredValue,
     normalize_lab_item_name,
 )
@@ -56,12 +55,6 @@ def _initial_lab_result(*, measured_on: date = date(2027, 1, 15)) -> LabResult:
         recorded_by=UserId("user-1"),
         recorded_at=_CREATED_AT,
     )
-
-
-def test_initial_lab_items_contain_egfr_cr_hba1c() -> None:
-    """AC-02: 初期検査値項目として eGFR・Cr・HbA1c が定義されている。"""
-    assert [item.name for item in INITIAL_LAB_ITEMS] == ["eGFR", "Cr", "HbA1c"]
-    assert all(item.unit for item in INITIAL_LAB_ITEMS)
 
 
 @pytest.mark.parametrize(
