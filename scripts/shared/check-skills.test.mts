@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -184,7 +184,9 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
     writeText(
       root,
       ".agents/skills/link-skill/references/guide.md",
-      ["# ガイド", "", "## 検証手順（確認）", "", "本文", ""].join("\n"),
+      ["# ガイド", "", "## 検証手順（確認）", "", "## Run `check:skills`", "", "本文", ""].join(
+        "\n",
+      ),
     );
     const validBody = [
       "---",
@@ -195,6 +197,10 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       "# link-skill",
       "",
       "- 正常な見出し参照: [ガイド](references/guide.md#検証手順確認)",
+      "- インラインコードを含む見出し参照: [実行手順](references/guide.md#run-checkskills)",
+      "- 参照形式の正常なリンク: [ガイド][guide]",
+      "",
+      "[guide]: references/guide.md#検証手順確認",
       "- 外部 URL: [外部仕様](https://example.invalid/not-found#missing)",
       "- インラインコード内の例: `[例](./inline-missing.md)`",
       "",
@@ -210,6 +216,9 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
         ...validBody,
         "- 欠落ファイル: [欠落](references/missing.md)",
         "- 見出し切れ: [アンカー切れ](references/guide.md#存在しない見出し)",
+        "- 参照形式の欠落: [欠落ガイド][missing-ref]",
+        "",
+        "[missing-ref]: references/missing-ref.md",
         "",
       ].join("\n"),
     );
@@ -219,7 +228,9 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /\.agents\/skills\/link-skill\/SKILL\.md/);
     assert.match(broken.stderr, /references\/missing\.md/);
+    assert.match(broken.stderr, /references\/missing-ref\.md/);
     assert.match(broken.stderr, /存在しない見出し/);
+    assert.doesNotMatch(broken.stderr, /run-checkskills/);
     assert.doesNotMatch(broken.stderr, /example\.invalid/);
     assert.doesNotMatch(broken.stderr, /inline-missing\.md/);
     assert.doesNotMatch(broken.stderr, /fenced-missing\.md/);
@@ -250,6 +261,8 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       "# cmd-skill",
       "",
       "- 実在スクリプト: `scripts/shared/existing.mts`",
+      "- 外部 URL 内の scripts/: [仕様](https://example.invalid/scripts/guide.mts)",
+      "- 外部 URL のクエリ内の scripts/: [仕様2](https://example.invalid/guide?p=scripts/guide.mts)",
       "- 定義済み pnpm スクリプト: `pnpm check` と `pnpm test:scripts`",
       "- 組み込みコマンド: `pnpm install --frozen-lockfile`, `pnpm exec vitest`, `pnpm run check`, `pnpm dlx biome`, `pnpm test`, `pnpm -C backend exec pytest`",
       "- 説明用のプレースホルダ: `pnpm <command>`, `pnpm test:*`, `scripts/<layer>/<name>.mts`",
@@ -267,6 +280,7 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
         ...validBody,
         "- 廃止スクリプト参照: `scripts/shared/removed-checker.mts`",
         "- 未定義 pnpm スクリプト: `pnpm check:removed`",
+        "- 明示実行の未定義 pnpm スクリプト: `pnpm run removed:via-run`",
         "",
       ].join("\n"),
     );
@@ -277,6 +291,9 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
     assert.match(broken.stderr, /\.agents\/skills\/cmd-skill\/SKILL\.md/);
     assert.match(broken.stderr, /scripts\/shared\/removed-checker\.mts/);
     assert.match(broken.stderr, /check:removed/);
+    assert.match(broken.stderr, /removed:via-run/);
+    assert.doesNotMatch(broken.stderr, /example\.invalid/);
+    assert.doesNotMatch(broken.stderr, /scripts\/guide\.mts/);
     assert.doesNotMatch(broken.stderr, /existing\.mts/);
     assert.doesNotMatch(broken.stderr, /nonexistent:in-fence/);
     assert.doesNotMatch(broken.stderr, /fenced-example\.mts/);
@@ -299,7 +316,27 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     writeText(
       root,
       "AGENTS.md",
-      "# 入口\n- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)\n",
+      [
+        "# 入口",
+        "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
+        "- [ref-reached][ref-link]",
+        "",
+        "[ref-link]: .agents/skills/ref-reached/SKILL.md",
+        "",
+      ].join("\n"),
+    );
+    writeText(
+      root,
+      ".agents/skills/ref-reached/SKILL.md",
+      [
+        "---",
+        "name: ref-reached",
+        "description: 参照形式リンクから到達可能な Skill",
+        "---",
+        "",
+        "# ref-reached",
+        "",
+      ].join("\n"),
     );
     writeText(
       root,
@@ -368,6 +405,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     assert.match(warnedOutput, /\.agents\/skills\/orphan\/SKILL\.md/);
     assert.match(warnedOutput, /\.agents\/skills\/self-ref\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/dev-workflow\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/ref-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/child\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/standalone-tool\/SKILL\.md/);
 
@@ -437,4 +475,83 @@ test("TC-07 (AC-04): package.json に check:skills が定義され、CI の常�
     runsCheckSkillsDirectly || (runsPnpmCheck && pnpmCheckIncludesSkills),
     "CI の check ジョブが pnpm check:skills（直接または pnpm check 経由）を実行する必要があります",
   );
+});
+
+test("TC-08 (AC-02): リポジトリ外を指すリンクは親参照・リンク経由でも出典付きでエラーにし、外部を到達扱いしない", () => {
+  const outsideRoot = mkdtempSync(path.join(os.tmpdir(), "skills-check-outside-"));
+  try {
+    withTempRoot((root) => {
+      writePackageJson(root);
+      writeText(outsideRoot, "secret.md", "# 外部文書\n");
+      writeText(
+        outsideRoot,
+        "linked-skill/SKILL.md",
+        [
+          "---",
+          "name: linked-skill",
+          "description: リポジトリ外の Skill",
+          "---",
+          "",
+          "# 外部 Skill",
+          "",
+          "## 外部の見出し",
+          "",
+        ].join("\n"),
+      );
+
+      const skillDir = path.join(root, ".agents/skills/escape-skill");
+      mkdirSync(skillDir, { recursive: true });
+      const junctionPath = path.join(skillDir, "outside-link");
+      let junctionCreated = false;
+      try {
+        symlinkSync(path.join(outsideRoot, "linked-skill"), junctionPath, "junction");
+        junctionCreated = true;
+      } catch {
+        junctionCreated = false;
+      }
+
+      try {
+        const secretRel = path
+          .relative(skillDir, path.join(outsideRoot, "secret.md"))
+          .split(path.sep)
+          .join("/");
+        const body = [
+          "---",
+          "name: escape-skill",
+          "description: リポジトリ境界の検査用 Skill",
+          "---",
+          "",
+          "# escape-skill",
+          "",
+          `- 親ディレクトリ参照で外部: [外部文書](${secretRel})`,
+        ];
+        if (junctionCreated) {
+          body.push("- リンク経由で外部: [外部 Skill](outside-link/SKILL.md#外部の見出し)");
+        }
+        body.push("");
+        writeText(root, ".agents/skills/escape-skill/SKILL.md", body.join("\n"));
+        writeText(
+          root,
+          "AGENTS.md",
+          "# 入口\n- [escape-skill](.agents/skills/escape-skill/SKILL.md)\n",
+        );
+
+        const result = runCli(["--root", root]);
+
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, /\.agents\/skills\/escape-skill\/SKILL\.md/);
+        assert.match(result.stderr, /リポジトリ外/);
+        assert.match(result.stderr, /secret\.md/);
+        if (junctionCreated) {
+          assert.match(result.stderr, /outside-link\/SKILL\.md/);
+        }
+      } finally {
+        if (junctionCreated) {
+          rmSync(junctionPath, { recursive: true, force: true });
+        }
+      }
+    });
+  } finally {
+    rmSync(outsideRoot, { recursive: true, force: true });
+  }
 });

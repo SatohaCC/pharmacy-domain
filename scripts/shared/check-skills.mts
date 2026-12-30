@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -146,6 +146,10 @@ function headingAnchors(text: string): Set<string> {
   return anchors;
 }
 
+function normalizeLinkLabel(label: string): string {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function extractLinkDestinations(text: string): string[] {
   const destinations: string[] = [];
   const pattern =
@@ -156,6 +160,26 @@ function extractLinkDestinations(text: string): string[] {
       destination = destination.slice(1, -1);
     }
     destinations.push(destination);
+  }
+
+  // 参照形式リンク（[ガイド][guide] / [guide][]）の定義を集め、実際に参照されているものだけを加える。
+  const definitions = new Map<string, string>();
+  const definitionPattern = /^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)/gm;
+  for (const match of text.matchAll(definitionPattern)) {
+    const label = match[1] ?? "";
+    if (label.startsWith("^")) continue;
+    let destination = match[2] ?? "";
+    if (destination.startsWith("<") && destination.endsWith(">")) {
+      destination = destination.slice(1, -1);
+    }
+    const key = normalizeLinkLabel(label);
+    if (key && !definitions.has(key)) definitions.set(key, destination);
+  }
+  const usagePattern = /!?\[([^\]\n]*)\]\[([^\]\n]*)\]/g;
+  for (const match of text.matchAll(usagePattern)) {
+    const label = (match[2] ?? "").trim() ? (match[2] ?? "") : (match[1] ?? "");
+    const destination = definitions.get(normalizeLinkLabel(label));
+    if (destination !== undefined) destinations.push(destination);
   }
   return destinations;
 }
@@ -191,8 +215,41 @@ function resolveDestination(fromFile: string, pathPart: string, root: string): s
   return path.resolve(path.dirname(fromFile), decoded);
 }
 
+function rootRealPath(root: string): string {
+  const resolved = path.resolve(root);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+// 存在しない末尾を含むパスも、実在する祖先の実パス経由で解決し、シンボリックリンク越しの脱出も判定する。
+function resolvedRealPath(absolute: string): string {
+  let current = path.resolve(absolute);
+  const tail: string[] = [];
+  while (!existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    tail.unshift(path.basename(current));
+    current = parent;
+  }
+  try {
+    const real = realpathSync(current);
+    return tail.length > 0 ? path.join(real, ...tail) : real;
+  } catch {
+    return path.resolve(absolute);
+  }
+}
+
+function isInsideRoot(root: string, absolute: string): boolean {
+  const rel = path.relative(rootRealPath(root), resolvedRealPath(absolute));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
 // ディレクトリへのリンクは配下の入口文書（SKILL.md / README.md）への導線とみなす。
-function markdownCandidates(resolved: string): string[] {
+function markdownCandidates(resolved: string, root: string): string[] {
+  if (!isInsideRoot(root, resolved)) return [];
   if (!existsSync(resolved)) return [];
   const stat = statSync(resolved);
   if (stat.isFile()) {
@@ -202,7 +259,7 @@ function markdownCandidates(resolved: string): string[] {
     const candidates: string[] = [];
     for (const name of ["SKILL.md", "README.md"]) {
       const candidate = path.join(resolved, name);
-      if (existsSync(candidate)) candidates.push(candidate);
+      if (existsSync(candidate) && isInsideRoot(root, candidate)) candidates.push(candidate);
     }
     return candidates;
   }
@@ -258,6 +315,7 @@ function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] 
     const segment = (rest.split("\n", 1)[0] ?? "").split("`")[0] ?? "";
     const tokens = segment.split(/\s+/).filter(Boolean);
     let command: string | undefined;
+    let commandIndex = -1;
     for (let index = 0; index < tokens.length; index++) {
       const token = tokens[index]!;
       if (token === "--") break;
@@ -266,26 +324,56 @@ function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] 
         continue;
       }
       command = token;
+      commandIndex = index;
       break;
     }
     if (!command) continue;
+    // `pnpm run <script>` の明示実行は、後続のスクリプト名を定義済みかで判定する（組み込み名でも未定義なら欠落）。
+    let viaRun = false;
+    if (command.replace(/^["'(]+/, "").replace(/[.,;:!?)\]}>"'、。]+$/, "") === "run") {
+      viaRun = true;
+      let script: string | undefined;
+      for (let index = commandIndex + 1; index < tokens.length; index++) {
+        const token = tokens[index]!;
+        if (token === "--") break;
+        if (token.startsWith("-")) {
+          if (PNPM_VALUE_FLAGS.has(token) && !token.includes("=")) index++;
+          continue;
+        }
+        script = token;
+        break;
+      }
+      if (!script) continue;
+      command = script;
+    }
     const cleaned = command.replace(/^["'(]+/, "").replace(/[.,;:!?)\]}>"'、。]+$/, "");
     if (!PNPM_SCRIPT_NAME.test(cleaned)) continue;
-    if (PNPM_BUILTINS.has(cleaned)) continue;
+    if (!viaRun && PNPM_BUILTINS.has(cleaned)) continue;
     if (!defined.has(cleaned) && !missing.includes(cleaned)) missing.push(cleaned);
   }
   return missing;
 }
 
+// 外部 URL（scheme://...）の範囲を空白に置き換える。URL 内の scripts/ をローカル参照と誤認しないため。
+function maskExternalUrls(text: string): string {
+  return text.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s`'"()[\]<>|]+/gi, (matched) =>
+    matched.replace(/[^\n]/g, " "),
+  );
+}
+
 // フェンスを除いた本文から、実在しない scripts/ 参照を重複なく集める。
 function findMissingScriptReferences(text: string, root: string, fromFile: string): string[] {
   const missing: string[] = [];
-  for (const match of text.matchAll(/(?<![\w./-])(scripts\/[^\s`'"()[\]<>|]+)/g)) {
+  for (const match of maskExternalUrls(text).matchAll(
+    /(?<![\w./-])(scripts\/[^\s`'"()[\]<>|]+)/g,
+  )) {
     if (!match[1]) continue;
     const ref = match[1].replace(/[.,;:、。]+$/, "").replace(/:\d+$/, "");
     if (/[*?{]/.test(ref)) continue;
-    if (existsSync(path.join(root, ref))) continue;
-    if (existsSync(path.resolve(path.dirname(fromFile), ref))) continue;
+    const fromRoot = path.join(root, ref);
+    if (existsSync(fromRoot) && isInsideRoot(root, fromRoot)) continue;
+    const fromFileDir = path.resolve(path.dirname(fromFile), ref);
+    if (existsSync(fromFileDir) && isInsideRoot(root, fromFileDir)) continue;
     if (!missing.includes(ref)) missing.push(ref);
   }
   return missing;
@@ -327,7 +415,8 @@ export function checkSkills(root: string): SkillCheckResult {
   const anchorsOf = (absolute: string): Set<string> => {
     const cached = anchorCache.get(absolute);
     if (cached) return cached;
-    const anchors = headingAnchors(stripInlineCode(stripFencedCode(scanTextOf(absolute))));
+    // 見出し中のインラインコードは GitHub のアンカー生成に含まれるため、ここでは除去しない。
+    const anchors = headingAnchors(stripFencedCode(scanTextOf(absolute)));
     anchorCache.set(absolute, anchors);
     return anchors;
   };
@@ -389,6 +478,10 @@ export function checkSkills(root: string): SkillCheckResult {
       reportedDestinations.add(destination);
       const { pathPart, fragment } = splitDestination(destination);
       const resolved = pathPart ? resolveDestination(file, pathPart, root) : file;
+      if (!isInsideRoot(root, resolved)) {
+        errors.add(`${rel}: リンク先がリポジトリ外を指しています: ${destination}`);
+        continue;
+      }
       if (!existsSync(resolved)) {
         errors.add(`${rel}: リンク先が存在しません: ${destination}`);
         continue;
@@ -423,7 +516,13 @@ export function checkSkills(root: string): SkillCheckResult {
         const { pathPart } = splitDestination(destination);
         if (!pathPart) continue;
         const resolved = resolveDestination(current, pathPart, root);
-        for (const candidate of markdownCandidates(resolved)) {
+        if (!isInsideRoot(root, resolved)) {
+          errors.add(
+            `${toPosixRelative(root, current)}: リンク先がリポジトリ外を指しています: ${destination}`,
+          );
+          continue;
+        }
+        for (const candidate of markdownCandidates(resolved, root)) {
           const resolvedCandidate = path.resolve(candidate);
           if (!visited.has(resolvedCandidate)) {
             visited.add(resolvedCandidate);
