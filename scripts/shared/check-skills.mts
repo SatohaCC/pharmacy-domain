@@ -158,22 +158,57 @@ function normalizeLinkLabel(label: string): string {
   return label.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function extractLinkDestinations(text: string): string[] {
-  const destinations: string[] = [];
-  const pattern =
-    /!?\[[^\]]*\]\(\s*(<[^>\n]*>|[^\s)]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*\)/g;
-  for (const match of text.matchAll(pattern)) {
-    let destination = match[1] ?? "";
-    if (destination.startsWith("<") && destination.endsWith(">")) {
-      destination = destination.slice(1, -1);
+function* inlineLinkDestinations(
+  text: string,
+): Generator<{ destination: string; start: number; end: number }> {
+  const bracket = /\\[^\n]|\[|\](?:\(\s*)?|\n[ \t]*\n/g;
+  const angleDestination = /<([^<>\n]*)>/y;
+  const linkEnd = /(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*\)/y;
+  let labels = 0;
+  for (let match = bracket.exec(text); match; match = bracket.exec(text)) {
+    const token = match[0];
+    if (token.startsWith("\n")) {
+      labels = 0;
+    } else if (token === "[") {
+      labels++;
+    } else if (labels > 0 && token.startsWith("]")) {
+      labels--;
+      if (token === "]") continue;
+      const start = bracket.lastIndex;
+      angleDestination.lastIndex = start;
+      const angle = angleDestination.exec(text);
+      let end = angle ? angleDestination.lastIndex : start;
+      if (!angle) {
+        let depth = 0;
+        for (; end < text.length; end++) {
+          const char = text.charAt(end);
+          if (/\s/.test(char) || (char === ")" && depth === 0)) break;
+          if (char === "\\" && /[()\\]/.test(text.charAt(end + 1))) {
+            end++;
+          } else if (char === "(") {
+            depth++;
+          } else if (char === ")") {
+            depth--;
+          }
+        }
+        if (depth !== 0 || end === start || text[start] === "<") continue;
+      }
+      linkEnd.lastIndex = end;
+      if (!linkEnd.test(text)) continue;
+      bracket.lastIndex = linkEnd.lastIndex;
+      yield { destination: angle?.[1] ?? text.slice(start, end), start, end };
     }
-    destinations.push(destination);
   }
+}
+
+function extractLinkDestinations(text: string): string[] {
+  const destinations = Array.from(inlineLinkDestinations(text), ({ destination }) => destination);
 
   // 参照形式リンク（[ガイド][guide] / [guide][]）の定義を集め、実際に参照されているものだけを加える。
   const definitions = new Map<string, string>();
   const definitionRanges: Array<{ start: number; end: number }> = [];
-  const definitionPattern = /^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)/gm;
+  const definitionPattern =
+    /^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|[^\s<>]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
   for (const match of text.matchAll(definitionPattern)) {
     definitionRanges.push({
       start: match.index ?? 0,
@@ -421,28 +456,19 @@ function findUndefinedPnpmScripts(text: string, defined: Set<string>): string[] 
 // 角括弧の宛先（<https://...v(1)>）は閉じ括弧まで、裸の URL は丸括弧を含めて全範囲を対象とする。
 function maskExternalUrls(text: string): string {
   const mask = (matched: string): string => matched.replace(/[^\n]/g, " ");
-  // 定義側の正規表現は捕獲が2つのため、第4引数が文字列のときだけ接尾辞として復元する（数値の場合はオフセット）。
-  const maskDestination = (
-    _matched: string,
-    prefix: string,
-    destination: string,
-    suffixOrOffset: string | number,
-  ): string =>
-    `${prefix}${mask(destination)}${typeof suffixOrOffset === "string" ? suffixOrOffset : ""}`;
-  // 裸の宛先は一段の均衡丸括弧まで含める。`(...)` の途中の `)` をリンク終端と誤認して
-  // 部分マスクすると、残りの `?p=scripts/...` が露出して誤検出になるため。
-  const bareExternalDestination = String.raw`[a-z][a-z0-9+.-]*:\/\/(?:\([^)\s]*\)|[^\s()])+`;
-  return text
-    .replace(
-      new RegExp(
-        String.raw`(!?\[[^\]]*\]\(\s*)(<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>|${bareExternalDestination})((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*\))`,
-        "gi",
-      ),
-      maskDestination,
-    )
+  const parts: string[] = [];
+  let offset = 0;
+  for (const { destination, start, end } of inlineLinkDestinations(text)) {
+    if (!isExternalDestination(destination)) continue;
+    parts.push(text.slice(offset, start), mask(text.slice(start, end)));
+    offset = end;
+  }
+  parts.push(text.slice(offset));
+  return parts
+    .join("")
     .replace(
       /(^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?)(<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>|[a-z][a-z0-9+.-]*:\/\/\S+)/gim,
-      maskDestination,
+      (_matched, prefix: string, destination: string) => prefix + mask(destination),
     )
     .replace(/<[a-z][a-z0-9+.-]*:\/\/[^>\n]*>/gi, mask)
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s`'"[\]<>|]+/gi, mask);

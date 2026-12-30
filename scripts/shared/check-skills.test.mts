@@ -188,6 +188,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
         "\n",
       ),
     );
+    writeText(root, ".agents/skills/link-skill/references/guide(v(1)).md", "# ガイド\n");
     const validBody = [
       "---",
       "name: link-skill",
@@ -196,6 +197,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       "",
       "# link-skill",
       "",
+      "- 入れ子の括弧を含む宛先: [ガイド](references/guide(v(1)).md)",
       "- 正常な見出し参照: [ガイド](references/guide.md#検証手順確認)",
       "- インラインコードを含む見出し参照: [実行手順](references/guide.md#run-checkskills)",
       "- 参照形式の正常なリンク: [ガイド][guide]",
@@ -217,6 +219,7 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
       [
         ...validBody,
         "- 欠落ファイル: [欠落](references/missing.md)",
+        "- 入れ子のラベルと欠落先: [ガイド [補足]](references/nested-missing.md)",
         "- 見出し切れ: [アンカー切れ](references/guide.md#存在しない見出し)",
         "- 参照形式の欠落: [欠落ガイド][missing-ref]",
         "- 短縮参照の欠落: [missing-shortcut]",
@@ -226,6 +229,10 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
         "[missing-shortcut]: references/missing-shortcut.md",
         "[colon-missing]: references/colon-missing.md",
         "",
+        "[paragraph-missing]: 詳細 を読む",
+        "",
+        "[paragraph-missing]: references/paragraph-missing.md",
+        "",
       ].join("\n"),
     );
 
@@ -234,9 +241,11 @@ test("TC-03 (AC-02): 相対リンクのファイル・見出しアンカー切�
     assert.equal(broken.status, 1);
     assert.match(broken.stderr, /\.agents\/skills\/link-skill\/SKILL\.md/);
     assert.match(broken.stderr, /references\/missing\.md/);
+    assert.match(broken.stderr, /references\/nested-missing\.md/);
     assert.match(broken.stderr, /references\/missing-ref\.md/);
     assert.match(broken.stderr, /references\/missing-shortcut\.md/);
     assert.match(broken.stderr, /references\/colon-missing\.md/);
+    assert.match(broken.stderr, /references\/paragraph-missing\.md/);
     assert.match(broken.stderr, /存在しない見出し/);
     assert.doesNotMatch(broken.stderr, /run-checkskills/);
     assert.doesNotMatch(broken.stderr, /example\.invalid/);
@@ -274,6 +283,9 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
       "- 外部 URL（角括弧の宛先）のクエリ内 scripts/: [仕様3](<https://example.invalid/v(1)?p=scripts/guide.mts>)",
       "- 外部 URL（丸括弧を含む宛先）のクエリ内 scripts/: [仕様4](https://example.invalid/v(1)?p=scripts/guide.mts)",
       "- 外部 URL（アポストロフィを含む宛先）のクエリ内 scripts/: [仕様5](https://example.invalid/it's?p=scripts/guide.mts)",
+      "- 入れ子のラベル: [a [b]](https://example.invalid/it's?p=scripts/nested-label.mts)",
+      "- 入れ子の丸括弧: [a](https://example.invalid/it's(v(1))?p=scripts/nested-parens.mts)",
+      "- 隣り合うリンク: [a](https://example.invalid/it's?p=scripts/first.mts)[b](https://example.invalid/it's?p=scripts/second.mts)",
       "- 外部 URL（参照定義のアポストロフィ宛先）のクエリ内 scripts/: [仕様6][ext-apos]",
       "",
       "[ext-apos]: https://example.invalid/it's?p=scripts/guide.mts",
@@ -336,6 +348,10 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
         "- [ref-reached][ref-link]",
         "- [shortcut-reached]",
         "- [colon-reached]: 詳細",
+        "",
+        "[paragraph-reached]: 詳細 を読む",
+        "",
+        "[paragraph-reached]: .agents/skills/paragraph-reached/SKILL.md",
         "",
         "[ref-link]: .agents/skills/ref-reached/SKILL.md",
         "[shortcut-reached]: .agents/skills/shortcut-reached/SKILL.md",
@@ -442,6 +458,11 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
       ].join("\n"),
     );
 
+    writeText(
+      root,
+      ".agents/skills/paragraph-reached/SKILL.md",
+      "---\nname: paragraph-reached\ndescription: 段落内の短縮参照先\n---\n",
+    );
     const warned = runCli(["--root", root]);
     const warnedOutput = `${warned.stdout}\n${warned.stderr}`;
 
@@ -452,6 +473,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/ref-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/shortcut-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/colon-reached\/SKILL\.md/);
+    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/paragraph-reached\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/child\/SKILL\.md/);
     assert.doesNotMatch(warnedOutput, /\.agents\/skills\/standalone-tool\/SKILL\.md/);
 
