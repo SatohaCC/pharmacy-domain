@@ -12,7 +12,10 @@ description: T3 Code の Workflow 利用を明示された場合に、対象プ�
 - `t3 workflow list --json --limit 100` で一覧を取得する。必要なら `--before <RUN_ID>` で続きを確認する。workflow が `issue-router` で、`subject.url` または `subject.address` が対象 Issue と一致する実行を探す。subject 設定前の実行は直近の起動結果と起動キーも照合する。
 - `t3 workflow show <RUN_ID> --json` で `run.status`、`run.detail`、`steps` を確認する。実行中や待機中の実行があれば、同じ Issue の新規実行を作らずその実行を追う。
 - `paused` は失敗工程と原因を確認し、解消済みで再実行依頼があれば `t3 workflow resume <RUN_ID> --json` で再試行する。旧バージョンが未登録の場合はエラーを報告し、残作業を確認する前に新規起動や旧実行の取消をしない。
-- 停止・終了済みから新規実行する場合は停止原因の解消を確認してから起動前チェックへ進む。既に提出された PR があれば、その状態も確認する。
+- 停止・終了済み（`stopped` など）は `resume` できない。停止原因の解消と、既に提出された PR の状態を確認したうえで起動前チェックへ進む。
+- 停止・終了済みの run に加えて既存の作業（worktree・ブランチ・残差分）が残っている場合は、チャット内で単一モデルによる手動引き継ぎを既定にせず、次の選択肢を提示してユーザーと続行方法を決める。
+  1. **新規実行で引き継ぐ（推奨）**: 残差分を保護・確認し、起動前チェックの競合条件を解消したうえで `issue-router` を新規起動する。
+  2. **チャットで手動引き継ぐ（例外）**: Workflow 外では [routing.json](routing.json) のモデル分担が自動で効かないことを明示する。続行時は各工程を [routing.json](routing.json) の指定モデルへ別スレッドで委譲して再現する（単一モデルで進める場合はユーザーの明示承認を得て、レビューは [agent-delegation.md](../../references/agent-delegation.md) に従い別主体へ依頼する）。旧 run は `stopped` のまま残り、旧 worktree・ロックは別途確認して片付ける。
 
 ## 起動前チェック
 
