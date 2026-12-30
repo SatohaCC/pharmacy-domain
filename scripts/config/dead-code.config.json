@@ -1,10 +1,6 @@
 {
   "defaultTargets": ["backend/app"],
-  "ignoreDecorators": [
-    "@*router.*",
-    "@*.exception_handler",
-    "@event.listens_for*"
-  ],
+  "ignoreDecorators": ["@*router.*", "@*.exception_handler", "@event.listens_for*"],
   "ignoreNames": [
     "exc_val",
     "exc_tb",

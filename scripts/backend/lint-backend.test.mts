@@ -24,9 +24,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     ],
   );
   assert.equal(steps[0]?.command, "node-bin");
-  assert.deepEqual(steps[0]?.args, [
-    "scripts/backend/check-store-domain-layout.mts",
-  ]);
+  assert.deepEqual(steps[0]?.args, ["scripts/backend/check-store-domain-layout.mts"]);
   assert.equal(steps[0]?.cwd, root);
 
   assert.equal(steps[1]?.command, "python-bin");

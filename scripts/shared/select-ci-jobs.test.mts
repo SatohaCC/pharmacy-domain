@@ -351,10 +351,7 @@ test("TC-08 (AC-03): アプリや複数種別 Script が混在する PR では�
 
   const mixedScripts = selectCiJobs({
     eventName: "pull_request",
-    changedFiles: [
-      "scripts/backend/check_glossary_sync.py",
-      "scripts/backend/e2e-db.mts",
-    ],
+    changedFiles: ["scripts/backend/check_glossary_sync.py", "scripts/backend/e2e-db.mts"],
   });
   assert.equal(mixedScripts.runHeavy, true);
   assert.equal(mixedScripts.runAllUnitTests, false);

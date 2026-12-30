@@ -52,10 +52,7 @@ test("コミットを遮断し、正常なコミットと既存pushフックを�
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     const assertionsDest = path.join(root, "scripts", "backend", "check_test_assertions.py");
     mkdirSync(path.dirname(assertionsDest), { recursive: true });
-    cpSync(
-      path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"),
-      assertionsDest,
-    );
+    cpSync(path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"), assertionsDest);
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     const previousPush = path.join(root, ".git", "hooks", "pre-push");
     writeFileSync(previousPush, "#!/bin/sh\nexit 23\n");
@@ -223,10 +220,7 @@ test("AC-04: hookを飛ばした違反コミットもCIと同じ検査エント�
       cpSync(path.join(sourceRoot, "scripts", name), path.join(root, "scripts", name));
     const assertionsDest = path.join(root, "scripts", "backend", "check_test_assertions.py");
     mkdirSync(path.dirname(assertionsDest), { recursive: true });
-    cpSync(
-      path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"),
-      assertionsDest,
-    );
+    cpSync(path.join(sourceRoot, "scripts", "backend", "check_test_assertions.py"), assertionsDest);
     cpSync(path.join(sourceRoot, ".githooks"), path.join(root, ".githooks"), { recursive: true });
     cpSync(path.join(sourceRoot, "ruff.toml"), path.join(root, "ruff.toml"));
     cpSync(

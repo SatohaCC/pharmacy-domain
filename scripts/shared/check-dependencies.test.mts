@@ -41,12 +41,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
       optionalDependencies: { optional: "*" },
     });
 
-    const missing = runCli([
-      "--root",
-      root,
-      "--config",
-      "scripts/config/dependencies.config.json",
-    ]);
+    const missing = runCli(["--root", root, "--config", "scripts/config/dependencies.config.json"]);
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^package\.json: concurrently が未インストールです。$/m);
     assert.match(
@@ -90,12 +85,7 @@ test("TC-03: カスタム設定のワークスペース不足依存・Biome不�
     writeJson(root, "packages/app/biome.json", {
       $schema: "https://biomejs.dev/schemas/2.6.8/schema.json",
     });
-    const aligned = runCli([
-      "--root",
-      root,
-      "--config",
-      "scripts/config/dependencies.config.json",
-    ]);
+    const aligned = runCli(["--root", root, "--config", "scripts/config/dependencies.config.json"]);
     assert.equal(aligned.status, 0, aligned.stderr);
   });
 });
@@ -134,12 +124,7 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
         workspaces: ["."],
         biomeChecks: [{ configPath: "ext-ws/biome.json", packageDir: "." }],
       });
-      const symBiomeCfg = runCli([
-        "--root",
-        root,
-        "--config",
-        "scripts/config/sym-biome-cfg.json",
-      ]);
+      const symBiomeCfg = runCli(["--root", root, "--config", "scripts/config/sym-biome-cfg.json"]);
       assert.equal(symBiomeCfg.status, 1);
       assert.ok(symBiomeCfg.stderr.length > 0);
 
@@ -147,12 +132,7 @@ test("TC-03: 設定欠落・不正JSON・パストラバーサルを非ゼロ終
         workspaces: ["."],
         biomeChecks: [{ configPath: "biome.json", packageDir: "ext-ws" }],
       });
-      const symBiomePkg = runCli([
-        "--root",
-        root,
-        "--config",
-        "scripts/config/sym-biome-pkg.json",
-      ]);
+      const symBiomePkg = runCli(["--root", root, "--config", "scripts/config/sym-biome-pkg.json"]);
       assert.equal(symBiomePkg.status, 1);
       assert.ok(symBiomePkg.stderr.length > 0);
     } finally {

@@ -25,14 +25,7 @@ export function runBackendFormatting(run: RuffCommandRunner = runRuff): {
   exitCode: number;
   output: string;
 } {
-  const lint = run([
-    "check",
-    "--fix",
-    "--output-format",
-    "concise",
-    ".",
-    "../scripts",
-  ]);
+  const lint = run(["check", "--fix", "--output-format", "concise", ".", "../scripts"]);
   const formatting = run(["format", ".", "../scripts"]);
 
   return {

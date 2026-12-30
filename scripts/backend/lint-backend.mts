@@ -82,12 +82,7 @@ export function buildBackendLintSteps(
       id: "application-import-contracts",
       label: "Application import 契約検査",
       command: tools.python,
-      args: [
-        "-B",
-        "-X",
-        "utf8",
-        "../scripts/backend/check_application_import_contracts.py",
-      ],
+      args: ["-B", "-X", "utf8", "../scripts/backend/check_application_import_contracts.py"],
       cwd: backendDir,
     },
   ];
