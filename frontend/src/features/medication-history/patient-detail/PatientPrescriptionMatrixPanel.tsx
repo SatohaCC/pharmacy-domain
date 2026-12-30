@@ -18,13 +18,17 @@ function cellText(cell: PrescriptionMatrixCell | null): string {
 export function PatientPrescriptionMatrixPanel({
   storeId,
   patientRef,
+  userId,
+  sessionRevision,
   enabled,
 }: {
   storeId: string;
   patientRef: string;
+  userId: string;
+  sessionRevision: string;
   enabled: boolean;
 }) {
-  const query = usePatientPrescriptionMatrix(storeId, patientRef, enabled);
+  const query = usePatientPrescriptionMatrix(storeId, patientRef, enabled, userId, sessionRevision);
   const data = query.data;
 
   if (query.isLoading || (enabled && data === undefined)) {

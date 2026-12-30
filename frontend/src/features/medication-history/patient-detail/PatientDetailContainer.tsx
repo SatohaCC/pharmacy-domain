@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
+import { useAuthSessionRevision } from "@/features/auth/useAuth";
 import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
 import {
   displaySettingsKey,
@@ -28,6 +29,7 @@ import {
   type PatientDetailTab,
   PatientHistoryPanel,
 } from "./PatientHistoryPanel";
+import { PatientMedicationUsageHistoryPanel } from "./PatientMedicationUsageHistoryPanel";
 import { PatientPrescriptionMatrixPanel } from "./PatientPrescriptionMatrixPanel";
 import { PatientProfilePanel } from "./PatientProfilePanel";
 import { PatientReceptionPanel } from "./PatientReceptionPanel";
@@ -37,6 +39,7 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "summary", label: "サマリー" },
   { value: "inquiry", label: "問診・薬歴入力" },
   { value: "prescription_matrix", label: "過去処方マトリクス" },
+  { value: "medication_usage_history", label: "使用薬剤履歴" },
 ];
 
 function canWriteStore(store: AccessibleStore): boolean {
@@ -68,6 +71,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   });
   const latestSyncedRef = useRef(false);
   const userId = tenantConsole?.currentUser.id ?? "";
+  const sessionRevision = useAuthSessionRevision();
 
   // URL を単一の真実とし、リンク遷移で検索文字列が変わったら描画前に状態へ反映する。
   // receptionId 省略遷移では最新受付への再同期を解除する。
@@ -139,7 +143,15 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const effectiveTab = visibleTabs.some((tab) => tab.value === activeTab)
     ? activeTab
     : (visibleTabs[0]?.value ?? "timeline");
-  const detail = usePatientDetail(store?.id ?? "", patientRef, receptionId, page, Boolean(store));
+  const detail = usePatientDetail(
+    store?.id ?? "",
+    patientRef,
+    receptionId,
+    page,
+    Boolean(store),
+    userId,
+    sessionRevision,
+  );
   const eventTypes = useStoreEventTypes(store?.id ?? "", Boolean(store));
   const recordDraft = useRecordDraft();
   const confirmEvent = useConfirmCareEvent();
@@ -321,8 +333,23 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 )}
               </section>
             )}
-            {effectiveTab === "prescription_matrix" ? (
-              <PatientPrescriptionMatrixPanel storeId={store.id} patientRef={patientRef} enabled />
+            {effectiveTab === "medication_usage_history" ? (
+              <PatientMedicationUsageHistoryPanel
+                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
+                storeId={store.id}
+                patientRef={patientRef}
+                userId={userId}
+                sessionRevision={sessionRevision}
+                enabled
+              />
+            ) : effectiveTab === "prescription_matrix" ? (
+              <PatientPrescriptionMatrixPanel
+                storeId={store.id}
+                patientRef={patientRef}
+                userId={userId}
+                sessionRevision={sessionRevision}
+                enabled
+              />
             ) : (
               <PatientHistoryPanel
                 detail={patientDetail}
@@ -346,23 +373,27 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 draftError={recordDraft.errorMessage}
               />
             )}
-            {effectiveTab !== "prescription_matrix" && patientDetail.has_next && (
-              <div {...stylex.props(styles.actions)}>
-                <Button variant="text" onClick={() => setPage((current) => current + 1)}>
-                  次のページへ
-                </Button>
-              </div>
-            )}
-            {effectiveTab !== "prescription_matrix" && page > 1 && (
-              <div {...stylex.props(styles.actions)}>
-                <Button
-                  variant="text"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                >
-                  前のページへ
-                </Button>
-              </div>
-            )}
+            {effectiveTab !== "prescription_matrix" &&
+              effectiveTab !== "medication_usage_history" &&
+              patientDetail.has_next && (
+                <div {...stylex.props(styles.actions)}>
+                  <Button variant="text" onClick={() => setPage((current) => current + 1)}>
+                    次のページへ
+                  </Button>
+                </div>
+              )}
+            {effectiveTab !== "prescription_matrix" &&
+              effectiveTab !== "medication_usage_history" &&
+              page > 1 && (
+                <div {...stylex.props(styles.actions)}>
+                  <Button
+                    variant="text"
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  >
+                    前のページへ
+                  </Button>
+                </div>
+              )}
           </div>
         </section>
         <section {...stylex.props(styles.panel)} aria-label="今回処方・薬歴確認">

@@ -22,6 +22,8 @@ import {
   type HistoryOrder,
   handoverSchema,
   type MedicationRevision,
+  type MedicationUsageHistory,
+  medicationUsageHistorySchema,
   type NsipsState,
   nsipsStateSchema,
   type PatientDetail,
@@ -376,6 +378,25 @@ export function fetchPatientPrescriptionMatrix(
     signal,
     parse: (data: unknown) => parseZodResponse(prescriptionMatrixSchema, data),
   });
+}
+
+/** 使用薬剤履歴（閲覧権限のある店舗の確定済み実績・項目単位ページング）を取得する。 */
+export function fetchPatientMedicationUsageHistory(
+  storeId: string,
+  patientRef: string,
+  params: { page?: number; page_size?: number },
+  signal?: AbortSignal,
+): Promise<MedicationUsageHistory> {
+  return authApiRequest(
+    `${BASE}/stores/{store_id}/patients/{patient_ref}/medication-usage-history`,
+    {
+      method: "get",
+      params: { store_id: storeId, patient_ref: patientRef },
+      query: params,
+      signal,
+      parse: (data: unknown) => parseZodResponse(medicationUsageHistorySchema, data),
+    },
+  );
 }
 
 /** 患者詳細の頭書きを更新する。 */
