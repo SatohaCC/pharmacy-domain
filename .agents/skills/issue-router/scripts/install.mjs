@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -12,6 +12,9 @@ function git(...args) {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 const root = git("rev-parse", "--show-toplevel");
+if (git("rev-parse", "--absolute-git-dir") !== git("rev-parse", "--path-format=absolute", "--git-common-dir")) {
+  throw new Error("主 checkout で導入してください");
+}
 git("check-ref-format", "--branch", base);
 const remote = git("remote", "get-url", "origin");
 const repository = remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
@@ -38,10 +41,42 @@ for (const level of ["trivial", "low", "mid", "high"]) {
 }
 const settings = { project, version, base, root, repository, policy };
 const output = read("./workflow.mjs").replace("/* SETTINGS */ null", () => JSON.stringify(settings, null, 2));
-const directory = resolve(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflows");
+const directory = resolve(process.env.T3CODE_WORKFLOWS ||
+  join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflows"));
 mkdirSync(directory, { recursive: true });
 const destination = join(directory, "issue-router.ts");
-const temporary = destination + "." + process.pid + ".tmp";
+const temporary = destination + ".tmp";
 writeFileSync(temporary, output, { flag: "wx" });
-renameSync(temporary, destination);
+try {
+  if (existsSync(destination)) {
+    const previous = readFileSync(destination, "utf8");
+    const installed = Number(previous.match(/^\s*"?version"?\s*:\s*(\d+)\s*,/m)?.[1]);
+    if (!Number.isSafeInteger(installed) || installed >= version) {
+      throw new Error("導入済みの版を確認し、より新しい版を指定してください");
+    }
+    for (const status of ["running", "waiting", "paused"]) {
+      let before;
+      do {
+        const args = ["workflow", "list", "--json", "--status", status, "--limit", "500"];
+        if (before) args.push("--before", before);
+        const runs = JSON.parse(execFileSync("t3", args, {
+          encoding: "utf8", shell: process.platform === "win32", windowsHide: true,
+          maxBuffer: 32 * 1024 * 1024,
+        }));
+        if (runs.some(run => run.workflow === "issue-router" && Number(run.version) === installed)) {
+          throw new Error("導入済みの版に未終了の実行があります " + status);
+        }
+        before = runs.length === 500 ? runs.at(-1).runId : undefined;
+        if (before && !/^[a-f0-9]+$/i.test(before)) throw new Error("実行 ID を確認してください");
+      } while (before);
+    }
+    const backup = destination + ".v" + installed + ".bak";
+    if (!existsSync(backup)) writeFileSync(backup, previous, { flag: "wx" });
+    if (readFileSync(backup, "utf8") !== previous) throw new Error("既存の退避内容が異なります");
+  }
+  renameSync(temporary, destination);
+} catch (error) {
+  if (existsSync(temporary)) unlinkSync(temporary);
+  throw error;
+}
 console.log(destination);

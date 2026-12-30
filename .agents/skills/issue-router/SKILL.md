@@ -28,7 +28,9 @@ description: T3 Code の Workflow 利用を明示された場合に、対象プ�
 
     node .agents/skills/issue-router/scripts/install.mjs <T3プロジェクトID> <版番号> [ベースブランチ]
 
-T3 データディレクトリの workflows/issue-router.ts を置き換える。設定は導入時に固定する。通常の dev-workflow からは導入も起動もしない。
+`T3CODE_WORKFLOWS` があればそのディレクトリ、既定では T3 データディレクトリの workflows に導入する。主 checkout でのみ実行し、既存版に実行中・待機中・一時停止中の run があれば更新を中止する。旧版は同じ場所に `issue-router.ts.v<版>.bak` として退避する。設定は導入時に固定する。通常の dev-workflow からは導入も起動もしない。
+
+起動時にも GitHub で Issue の状態・難易度・子 Issue・依存を再確認する。競合時は停止理由を確認し、既存作業を保護する。PR 提出時には GitHub の対象ブランチ、ベースと head SHA を照合し、`verify-pr` の結果にある URL と CI 状況を報告する。未登録・実行中・失敗の場合はその旨を明記し、project-context の CI 確認手順に従う。
 
 上位担当は最小設計と AC 別 Red ケースをまとめ、high の場合のみ分担の有用性も検討する。一括なら空配列を返す。Router が本人名義の設計コメントを確認してから Red を依頼する。記録に失敗したら原因を解消して同じ run を再開する。引き継ぎでは作業ディレクトリと差分を保持する。マージ後に未保存の変更がないことを確認して専用 worktree を片付ける。
 

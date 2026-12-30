@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 // 導入時に設定を固定し、作業中の編集が実行中のルートに影響しないようにする。
@@ -28,14 +28,53 @@ function command(program, args, input) {
   }).trim();
 }
 
-function prepare(tree, branch, base) {
+function prepare(tree, branch, base, number, level) {
+  const endpoint = "repos/" + repository + "/issues/" + number;
+  const current = JSON.parse(command("gh", ["api", endpoint]));
+  const labels = current.labels.map(label => label.name);
+  if (current.html_url !== "https://github.com/" + repository + "/issues/" + number ||
+      current.state !== "open" || current.pull_request || !labels.includes("ready") ||
+      labels.includes("refining") || !labels.includes(level) ||
+      labels.filter(name => name.startsWith("complexity:")).length !== 1) {
+    return "GitHub の状態または難易度が変わりました";
+  }
+  const children = JSON.parse(command("gh", ["api", endpoint + "/sub_issues"]));
+  const blockers = JSON.parse(command("gh", ["api", endpoint + "/dependencies/blocked_by", "--paginate", "--slurp"]));
+  if (children.length || blockers.flat().some(item => item.state !== "closed")) {
+    return "分割済みの親または未解決の依存があります";
+  }
   // 同名ディレクトリを排他的に確保する。中断時も他の実行から再利用させない。
   command("git", ["fetch", "origin", "refs/heads/" + base + ":refs/remotes/origin/" + base]);
   const remote = command("git", ["ls-remote", "--heads", "origin", "refs/heads/" + branch]);
-  if (remote) throw new Error("既存ブランチを確認してください " + branch);
-  mkdirSync(tree);
-  command("git", ["worktree", "add", "-b", branch, tree, "origin/" + base]);
-  return tree;
+  const local = command("git", ["branch", "--list", branch]);
+  if (remote || local) return "既存ブランチを確認してください " + branch;
+  try {
+    mkdirSync(tree);
+  } catch (error) {
+    if (error.code === "EEXIST") return "作業場所が使用中です " + tree;
+    throw error;
+  }
+  try {
+    command("git", ["worktree", "add", "-b", branch, tree, "origin/" + base]);
+  } catch (error) {
+    // この実行で確保した空ディレクトリだけを解放する。
+    try { rmdirSync(tree); } catch { /* 作業ファイルが残る場合は保持する。 */ }
+    return "worktree 作成失敗 " + error.message;
+  }
+  return "";
+}
+
+function inspectPullRequest(tree, branch, base) {
+  const head = command("git", ["-C", tree, "rev-parse", "HEAD"]);
+  const fields = "url,state,headRefOid,headRefName,baseRefName,statusCheckRollup";
+  const pr = JSON.parse(command("gh", ["pr", "view", branch, "--repo", repository, "--json", fields]));
+  if (!pr.url || pr.state !== "OPEN" || pr.headRefName !== branch ||
+      pr.baseRefName !== base || pr.headRefOid !== head) {
+    return { ok: false, detail: "対象 PR の状態・ブランチ・head SHA が一致しません" };
+  }
+  const checks = pr.statusCheckRollup.map(check =>
+    (check.name || check.context) + " " + (check.conclusion || check.status || check.state));
+  return { ok: true, detail: [pr.url, head, "CI " + (checks.join(", ") || "未登録")].join("\n") };
 }
 
 function recordDesign(number, plan, branch) {
@@ -102,7 +141,9 @@ export default workflow("issue-router", {
     return result.value;
   });
 
-  yield* step("prepare-worktree", { returns: text }, Effect.sync(() => prepare(tree, branch, base)));
+  const reason = yield* step("prepare-worktree", { returns: text },
+    Effect.sync(() => prepare(tree, branch, base, number, levels[0])));
+  if (reason) return yield* stop(reason);
   const plan = yield* run("design-tests", route.design, planSchema, [
     "読み取り専用。requirements-management と test-design に従い、Issue と実コードを確認。",
     "design に変更境界と方針、redCases に AC ごとの条件・操作・期待結果と失敗理由を書く。Red 適用外なら理由と代替検証を書く。",
@@ -171,6 +212,10 @@ export default workflow("issue-router", {
     ...evidence, report.summary,
   ].join("\n"));
   if (!pr.completed) return yield* stop(pr.summary);
-  yield* title("#" + number + " [完了] " + issue.title);
-  return pr.summary;
+  const verified = yield* step("verify-pr", {
+    returns: Schema.Struct({ ok: Schema.Boolean, detail: text }),
+  }, Effect.sync(() => inspectPullRequest(tree, branch, base)));
+  if (!verified.ok) return yield* stop(verified.detail);
+  yield* title("#" + number + " [PR 提出済み] " + issue.title);
+  return verified.detail;
 }));

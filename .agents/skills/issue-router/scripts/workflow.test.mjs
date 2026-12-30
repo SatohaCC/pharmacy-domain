@@ -10,7 +10,8 @@ const source = readFileSync(new URL("workflow.mjs", import.meta.url), "utf8")
   .replace("export default workflow", "workflow");
 
 // T3 の逐次実行と外部コマンドをメモリ内で代替する。
-function simulate(level, { tasks = [], failPost = false, occupied = false, escalateAt, blocked = false, retry = false } = {}) {
+function simulate(level, { tasks = [], failPost = false, occupied = false, escalateAt, blocked = false, retry = false,
+  closed = false, local = false, mismatch = false, dependency = false, children = false, moved = false } = {}) {
   const events = [];
   const repository = "example/repo";
   const pass = function* (value) { return value; };
@@ -19,7 +20,7 @@ function simulate(level, { tasks = [], failPost = false, occupied = false, escal
     workflow: (name, options, run) => run,
     subject: pass, title: pass,
     step: (name, options, value) => pass(value),
-    stop: reason => { throw Error(reason); },
+    stop: reason => { events.push(["stop", reason]); throw Error(reason); },
     agent(name, { model }) {
       events.push([name, model.model, model.options[0].value]);
       return pass({ value: {
@@ -33,10 +34,23 @@ function simulate(level, { tasks = [], failPost = false, occupied = false, escal
     config, T3, Schema: { Struct: Object, Array: Array },
     Effect: { fn: fn => fn, sync: fn => fn() },
     resolve: () => "tree",
-    mkdirSync() { if (occupied) throw Error("EEXIST"); },
+    mkdirSync() { if (occupied) throw Object.assign(Error("EEXIST"), { code: "EEXIST" }); },
     execFileSync(program, args) {
       events.push([program, ...args]);
-      if (program === "git") return "";
+      if (program === "git") {
+        if (args.includes("rev-parse")) return "abc";
+        return local && args.includes("--list") ? "t3/issue-1" : "";
+      }
+      if (args[0] === "pr") return JSON.stringify({
+        url: "pr", state: "OPEN", headRefOid: mismatch ? "other" : "abc", headRefName: "t3/issue-1",
+        baseRefName: "main", statusCheckRollup: [{ name: "Check", status: "IN_PROGRESS" }],
+      });
+      if (args[1].endsWith("/issues/1")) return JSON.stringify({
+        html_url: "https://github.com/" + (moved ? "other/repo" : repository) + "/issues/1",
+        state: closed ? "closed" : "open", labels: [{ name: "ready" }, { name: "complexity:" + level }],
+      });
+      if (args[1].endsWith("/sub_issues")) return children ? "[{}]" : "[]";
+      if (args[1].endsWith("/blocked_by")) return dependency ? '[[{"state":"open"}]]' : "[]";
       if (args.includes("--slurp")) return retry ? JSON.stringify([[{
         user: { login: "author" }, html_url: "comment",
         body: "<!-- issue-router:design:t3/issue-1 -->\n\n## 最小設計\n\n方針\n\n## Red テスト設計\n\nAC-01\n\n## 実装の分担\n\n一括実装",
@@ -52,7 +66,7 @@ function simulate(level, { tasks = [], failPost = false, occupied = false, escal
     key: "1", projectId: config.project, url: "https://github.com/example/repo/issues/1",
     state: { category: "open" }, labels: [{ name: "ready" }, { name: "complexity:" + level }],
   });
-  try { result.next(); } catch (error) { events.push([error.message]); }
+  try { events.push(["result", result.next().value]); } catch (error) { events.push([error.message]); }
   return events;
 }
 
@@ -65,7 +79,8 @@ test("難易度ごとの設計、記録、Red、実装、独立レビュー", ()
     assert.ok(names.indexOf("write-red") > post);
     assert.equal(names.includes("subtask-1"), false);
     assert.equal(events.find(e => e[0] === "design-tests")[1], level === "low" ? "gpt-6.3-astra" : "gemini-4-neon");
-    assert.deepEqual(events.slice(-3), [
+    assert.match(events.at(-1)[1], /CI Check IN_PROGRESS/);
+    assert.deepEqual(events.filter(e => !["gh", "git", "result"].includes(e[0])).slice(-3), [
       ["work-on-issue", "muse-ember-1.1", "max"],
       ["independent-review", "gpt-6.2-sol", level === "high" ? "medium" : "low"],
       ["finalize-pr", "muse-ember-1.1", "max"],
@@ -101,6 +116,21 @@ test("作業場所の競合や設計投稿失敗時は Red に進まない", () 
   for (const options of [{ occupied: true }, { failPost: true }]) {
     const events = simulate("mid", options);
     assert.equal(events.some(e => e[0] === "write-red"), false);
-    assert.equal(events.at(-1)[0], options.occupied ? "EEXIST" : "投稿失敗");
+    if (options.occupied) assert.equal(events.at(-2)[0], "stop");
+    else assert.equal(events.at(-1)[0], "投稿失敗");
   }
+});
+
+test("最新の Issue・依存・既存ブランチが不適格なら設計前に停止する", () => {
+  for (const options of [{ closed: true }, { local: true }, { dependency: true }, { children: true }, { moved: true }]) {
+    const events = simulate("mid", options);
+    assert.equal(events.at(-2)[0], "stop");
+    assert.equal(events.some(e => e.includes("worktree") || e.includes("design-tests")), false);
+  }
+});
+
+test("提出報告が成功でも head が違えば停止する", () => {
+  const events = simulate("mid", { mismatch: true });
+  assert.equal(events.at(-2)[0], "stop");
+  assert.match(events.at(-1)[0], /head SHA/);
 });
