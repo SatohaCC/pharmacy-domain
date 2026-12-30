@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process";
 import {
   type Dirent,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -57,16 +59,57 @@ function normalizePaths(lines: readonly string[]): string[] {
     .map((line) => line.replaceAll("\\", "/"));
 }
 
-function getStagedFiles(): string[] | null {
+/**
+ * ステージ済み変更の一覧。planningFiles は削除・改名元も含む検査計画用の一覧、
+ * contentFiles はコミット予定の内容が存在するファイルだけの一覧（内容検査用）。
+ */
+interface StagedEntries {
+  planningFiles: string[];
+  contentFiles: string[];
+}
+
+function getStagedEntries(): StagedEntries | null {
   const result = spawnSync(
     "git",
-    ["-C", root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
-    { encoding: "utf8" },
+    ["-C", root, "diff", "--cached", "--name-status", "-z", "--diff-filter=ACMRDT"],
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
   if (result.status !== 0) {
+    console.error(result.stderr || result.error?.message);
     return null;
   }
-  return result.stdout.split("\0").filter(Boolean);
+  const planningFiles: string[] = [];
+  const contentFiles: string[] = [];
+  const tokens = result.stdout.split("\0");
+  let index = 0;
+  while (index < tokens.length) {
+    const status = tokens[index++]?.replaceAll("\\", "/");
+    if (!status) {
+      continue;
+    }
+    if (status.startsWith("R") || status.startsWith("C")) {
+      // -z 形式の改名・コピーは「状態 <NUL> 改名元 <NUL> 改名先」の順で並ぶ。
+      const oldPath = tokens[index++]?.replaceAll("\\", "/");
+      const newPath = tokens[index++]?.replaceAll("\\", "/");
+      if (oldPath) {
+        planningFiles.push(oldPath);
+      }
+      if (newPath) {
+        planningFiles.push(newPath);
+        contentFiles.push(newPath);
+      }
+    } else {
+      const file = tokens[index++]?.replaceAll("\\", "/");
+      if (!file) {
+        continue;
+      }
+      planningFiles.push(file);
+      if (!status.startsWith("D")) {
+        contentFiles.push(file);
+      }
+    }
+  }
+  return { planningFiles, contentFiles };
 }
 
 function diffNameOnly(range: string): string[] | null {
@@ -174,52 +217,188 @@ function summarizeResult(output: string): string {
   return summarizeStepOutput(output, root);
 }
 
+// 補完先の親をルートから確認し、ステージ済みのリンクやファイルをたどらない。
+function ensureSnapshotDirectory(root: string, directory: string): boolean {
+  const relative = path.relative(root, directory);
+  let current = root;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    const entry = lstatSync(current, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) return false;
+    if (!entry) mkdirSync(current);
+  }
+  return true;
+}
+
+function canSupplement(root: string, destination: string): boolean {
+  return (
+    ensureSnapshotDirectory(root, path.dirname(destination)) &&
+    !lstatSync(destination, { throwIfNoEntry: false })
+  );
+}
+
+/** スナップショットへ実ツリーの実行時依存をリンクする。 */
+function linkSnapshotDependency(root: string, source: string, destination: string): void {
+  if (existsSync(source) && canSupplement(root, destination)) {
+    symlinkSync(source, destination, process.platform === "win32" ? "junction" : "dir");
+  }
+}
+
+/** コミット元の Git コンテキストをスナップショット側に引き継がない。 */
+function snapshotGitEnv(): NodeJS.ProcessEnv {
+  const listed = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
+  if (listed.status !== 0) throw new Error("Git のローカル環境変数を取得できませんでした。");
+  const env = { ...process.env };
+  for (const key of listed.stdout.trim().split(/\s+/)) delete env[key];
+  return env;
+}
+
+/** split index も含め、コミット予定のエントリを独立した index に展開する。 */
+function materializeSnapshotIndex(indexFile: string): NodeJS.ProcessEnv {
+  const entries = spawnSync("git", ["-C", root, "ls-files", "--stage", "-z"], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (entries.status !== 0) throw new Error("Git index のエントリを取得できませんでした。");
+
+  const env = { ...process.env, GIT_INDEX_FILE: indexFile };
+  const populated = spawnSync(
+    "git",
+    [
+      "-C",
+      root,
+      "-c",
+      "core.splitIndex=false",
+      "-c",
+      "core.fsmonitor=false",
+      "update-index",
+      "-z",
+      "--index-info",
+    ],
+    { env, input: entries.stdout },
+  );
+  if (populated.status !== 0) throw new Error("検査用 Git index を作成できませんでした。");
+  return env;
+}
+
+/** HEAD に追跡されているパスか（HEAD が無い初回コミットでは false）。ステージ削除されたファイルと未追跡の新規ファイルを区別する。 */
+function isTrackedInHead(relPath: string): boolean {
+  const result = spawnSync("git", ["-C", root, "cat-file", "-e", `HEAD:${relPath}`], {
+    encoding: "utf8",
+  });
+  return result.status === 0;
+}
+
 /**
- * ステージ済み内容だけを一時ディレクトリへ書き出す（部分ステージ時の取りこぼし防止）。
- * 設定ファイルと検査スクリプトも同じ相対位置へ複製し、ツールが実ツリーと同じ設定で判定できるようにする。
+ * コミット予定の内容（index の状態）を一時ディレクトリへ書き出す。
+ * 作業ツリーと Git index には一切触れず、削除済みファイルは含まれない。
+ * 文書検査が `git ls-files` を使うため、同じ index の複製も併せて配置する。
+ * `forDocs` のスナップショットは docs 検査専用に、OKF 設定や backend の Python 文脈など
+ * 作業ツリーからの補完が文書判定の入力（対象文書・設定・ドメイン型の走査結果）を変えないよう、
+ * 文書検査のデータとスクリプトは index に限定する。
  */
-export function createStagedSnapshot(stagedFiles: readonly string[]): string | undefined {
+export function createStagedSnapshot(
+  stagedFiles: readonly string[],
+  options?: { forDocs?: boolean },
+): string | undefined {
   let dir: string | undefined;
   try {
     dir = mkdtempSync(path.join(os.tmpdir(), "precommit-snapshot-"));
-    for (const file of stagedFiles) {
-      const shown = spawnSync("git", ["-C", root, "show", `:${file}`], {
-        maxBuffer: 64 * 1024 * 1024,
+    const gitDir = path.join(dir, ".git");
+    if (options?.forDocs) {
+      const format = spawnSync("git", ["-C", root, "rev-parse", "--show-object-format"], {
+        encoding: "utf8",
       });
-      if (shown.status !== 0 || !shown.stdout) {
-        throw new Error(`ステージ済みファイルを読み取れませんでした: ${file}`);
-      }
-      const destination = path.join(dir, file);
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, shown.stdout);
+      if (format.status !== 0) throw new Error("Git オブジェクトの形式を取得できませんでした。");
+      const initialized = spawnSync(
+        "git",
+        ["init", "--quiet", `--object-format=${format.stdout.trim()}`, dir],
+        { env: snapshotGitEnv() },
+      );
+      if (initialized.status !== 0)
+        throw new Error("検査用 Git リポジトリを作成できませんでした。");
+    } else {
+      mkdirSync(gitDir);
     }
-    copyBackendPythonContext(root, dir, stagedFiles);
-    // Biome の Grit プラグイン群も同じ相対位置へ複製する（biome.json の plugins が参照する）。
-    const frontendConfigSource = path.join(root, "frontend", "config");
-    if (existsSync(frontendConfigSource)) {
-      copyTreeSkipExisting(frontendConfigSource, path.join(dir, "frontend", "config"));
+    const indexFile = path.join(gitDir, "index");
+    const env = materializeSnapshotIndex(indexFile);
+    const prefix = process.platform === "win32" ? dir.replaceAll(path.sep, "/") : dir;
+    const exported = spawnSync(
+      "git",
+      [
+        "--no-optional-locks",
+        "-C",
+        root,
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.fsmonitor=false",
+        "checkout-index",
+        "-a",
+        "-f",
+        `--prefix=${prefix}/`,
+      ],
+      { env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+    if (exported.status !== 0) {
+      throw new Error(
+        `Git index を検査用ディレクトリに展開できませんでした: ${exported.stderr?.split(/\r?\n/, 1)[0] ?? ""}`,
+      );
     }
-    for (const rel of [
-      "ruff.toml",
-      "backend/pyproject.toml",
-      "frontend/biome.json",
-      "scripts/biome.json",
-      "scripts/backend/check-test-assertions.py",
-      ".agents/config/assertions.config.json",
-    ]) {
-      const source = path.join(root, rel);
-      if (!existsSync(source)) {
-        continue;
+    if (options?.forDocs) {
+      // 文書検査の入力とスクリプトは index の内容を使う。
+      const packageSource = path.join(root, "package.json");
+      const packageDestination = path.join(dir, "package.json");
+      if (
+        existsSync(packageSource) &&
+        !isTrackedInHead("package.json") &&
+        canSupplement(dir, packageDestination)
+      ) {
+        writeFileSync(packageDestination, readFileSync(packageSource));
       }
-      const destination = path.join(dir, rel);
-      if (existsSync(destination)) {
-        continue;
+    } else {
+      // index に無い検査ツール・設定は作業ツリーから補う（index の内容がある場合はそちらを優先する）。
+      // OKF 設定は docs 検査の入力のため補わない（docs 専用スナップショットでも index だけに限定する）。
+      if (existsSync(path.join(root, "scripts"))) {
+        copyTreeSkipExisting(dir, path.join(root, "scripts"), path.join(dir, "scripts"));
       }
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(destination, readFileSync(source));
+      if (existsSync(path.join(root, "frontend", "config"))) {
+        copyTreeSkipExisting(
+          dir,
+          path.join(root, "frontend", "config"),
+          path.join(dir, "frontend", "config"),
+        );
+      }
+      copyBackendPythonContext(root, dir, stagedFiles);
+      for (const rel of [
+        "package.json",
+        "ruff.toml",
+        "backend/pyproject.toml",
+        "frontend/biome.json",
+        "scripts/biome.json",
+        ".agents/config/assertions.config.json",
+      ]) {
+        const source = path.join(root, rel);
+        const destination = path.join(dir, rel);
+        if (!existsSync(source) || !canSupplement(dir, destination)) {
+          continue;
+        }
+        writeFileSync(destination, readFileSync(source));
+      }
     }
+    linkSnapshotDependency(
+      dir,
+      path.join(root, "node_modules", "yaml"),
+      path.join(dir, "node_modules", "yaml"),
+    );
+    linkSnapshotDependency(
+      dir,
+      path.join(root, "backend", ".venv"),
+      path.join(dir, "backend", ".venv"),
+    );
+    if (!options?.forDocs) rmSync(gitDir, { recursive: true, force: true });
     return dir;
-  } catch {
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     if (dir) {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -260,8 +439,7 @@ export function copyBackendPythonContext(
         if (!BACKEND_CONTEXT_EXCLUDE.has(entry.name)) pending.push(full);
       } else if (entry.isFile() && entry.name.endsWith(".py")) {
         const destination = path.join(snapshotDir, path.relative(sourceRoot, full));
-        if (!existsSync(destination)) {
-          mkdirSync(path.dirname(destination), { recursive: true });
+        if (canSupplement(snapshotDir, destination)) {
           writeFileSync(destination, readFileSync(full));
         }
       }
@@ -270,14 +448,14 @@ export function copyBackendPythonContext(
 }
 
 /** 既存の宛先ファイルを上書きせずにツリーを複製する（ステージ済み側を優先する）。 */
-function copyTreeSkipExisting(sourceDir: string, destinationDir: string): void {
-  mkdirSync(destinationDir, { recursive: true });
+function copyTreeSkipExisting(root: string, sourceDir: string, destinationDir: string): void {
+  if (!ensureSnapshotDirectory(root, destinationDir)) return;
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const source = path.join(sourceDir, entry.name);
     const destination = path.join(destinationDir, entry.name);
     if (entry.isDirectory()) {
-      copyTreeSkipExisting(source, destination);
-    } else if (entry.isFile() && !existsSync(destination)) {
+      copyTreeSkipExisting(root, source, destination);
+    } else if (entry.isFile() && !lstatSync(destination, { throwIfNoEntry: false })) {
       writeFileSync(destination, readFileSync(source));
     }
   }
@@ -359,6 +537,10 @@ function executePreCommitStep(
     const files = stagedFiles
       .filter(isRuffPythonFile)
       .map((file) => path.posix.relative("backend", file.replaceAll("\\", "/")));
+    if (files.length === 0) {
+      printStepResult("pre-commit", step, 0, "問題なし");
+      return 0;
+    }
     const ruff = resolveRuffExe(root);
     if (!ruff) {
       printStepResult(
@@ -383,6 +565,10 @@ function executePreCommitStep(
     const files = stagedFiles.filter(
       (file) => file.startsWith("backend/tests/") && file.endsWith(".py"),
     );
+    if (files.length === 0) {
+      printStepResult("pre-commit", step, 0, "問題なし");
+      return 0;
+    }
     const python = resolvePythonExe(root);
     if (!python) {
       printStepResult(
@@ -421,12 +607,13 @@ function executePreCommitStep(
   }
 
   if (step.id === "docs") {
-    const result = runPnpmScript(root, "check:docs");
+    // コミット予定の状態（スナップショット）で検査し、作業ツリーの未ステージ編集に左右されない。
+    const result = runPnpmScript(toolRoot, "check:docs", snapshotGitEnv());
     printStepResult(
       "pre-commit",
       step,
       result.status,
-      result.status === 0 ? "問題なし" : summarizeResult(result.output),
+      result.status === 0 ? "問題なし" : summarizeStepOutput(result.output, toolRoot),
     );
     return result.status ?? 1;
   }
@@ -435,26 +622,40 @@ function executePreCommitStep(
 }
 
 function executePreCommit(): boolean {
-  const stagedFiles = getStagedFiles();
-  if (!stagedFiles) {
+  const staged = getStagedEntries();
+  if (!staged) {
     console.error("ステージ済みファイル一覧を取得できませんでした。");
     return false;
   }
-  const snapshotDir = createStagedSnapshot(stagedFiles);
-  if (!snapshotDir) {
+  const steps = planPreCommitSteps(staged.planningFiles);
+  const needsToolSnapshot = steps.some((step) => step.id !== "local-paths" && step.id !== "docs");
+  const snapshotDir = needsToolSnapshot ? createStagedSnapshot(staged.contentFiles) : undefined;
+  if (needsToolSnapshot && !snapshotDir) {
+    console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
+    return false;
+  }
+  // Ruff 用の補完が文書の判定に混入しないよう、docs は専用スナップショットで検査する。
+  const needsDocsSnapshot = steps.some((step) => step.id === "docs");
+  const docsSnapshotDir = needsDocsSnapshot
+    ? createStagedSnapshot(staged.contentFiles, { forDocs: true })
+    : undefined;
+  if (needsDocsSnapshot && !docsSnapshotDir) {
+    if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
     console.error("ステージ済みファイルの検査用スナップショットを作成できませんでした。");
     return false;
   }
   let failed = false;
   try {
-    for (const step of planPreCommitSteps(stagedFiles)) {
-      if (executePreCommitStep(step, stagedFiles, snapshotDir) !== 0) {
+    for (const step of steps) {
+      const toolRoot = (step.id === "docs" ? docsSnapshotDir : snapshotDir) ?? root;
+      if (executePreCommitStep(step, staged.contentFiles, toolRoot) !== 0) {
         failed = true;
       }
     }
   } finally {
-    if (snapshotDir) {
-      rmSync(snapshotDir, { recursive: true, force: true });
+    if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
+    if (docsSnapshotDir) {
+      rmSync(docsSnapshotDir, { recursive: true, force: true });
     }
   }
   return !failed;

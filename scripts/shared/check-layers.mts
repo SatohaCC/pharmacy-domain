@@ -115,6 +115,18 @@ const testFrontendStep = (): LayerStep => ({
   script: "test:frontend",
 });
 
+/** docs 検査の対象になる OKF 設定ファイル（設定だけの変更でも文書整合に影響する）。 */
+const DOCS_CONFIG_FILES = new Set([
+  ".agents/config/okf.config.json",
+  ".agents/config/okf-migration-targets.json",
+]);
+
+/** docs 配下か docs 検査に影響する OKF 設定ファイルか。 */
+export function isDocsRelatedFile(relPath: string): boolean {
+  const rel = normalizeRelPath(relPath);
+  return rel.startsWith("docs/") || DOCS_CONFIG_FILES.has(rel);
+}
+
 /** ステージ済みファイルに対する pre-commit の検査計画。 */
 export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] {
   const files = stagedFiles.map(normalizeRelPath);
@@ -128,7 +140,7 @@ export function planPreCommitSteps(stagedFiles: readonly string[]): LayerStep[] 
   if (files.some(isBackendTestPython)) {
     steps.push({ id: "weak-assertions", label: "弱いアサーション検査", kind: "tool" });
   }
-  if (files.some((file) => file.startsWith("docs/"))) {
+  if (files.some(isDocsRelatedFile)) {
     steps.push(docsStep());
   }
   return steps;
@@ -395,7 +407,11 @@ export function scriptRepoRoot(): string {
 }
 
 /** 既存の pnpm Script を単一の定義として実行する（引数は固定の Script 名のみ）。 */
-export function runPnpmScript(root: string, script: string): CommandResult {
+export function runPnpmScript(
+  root: string,
+  script: string,
+  env?: NodeJS.ProcessEnv,
+): CommandResult {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/.test(script)) {
     throw new Error(`不正な pnpm script 名です: ${script}`);
   }
@@ -404,11 +420,13 @@ export function runPnpmScript(root: string, script: string): CommandResult {
     process.platform === "win32"
       ? spawnSync("cmd.exe", ["/d", "/s", "/c", `pnpm ${script}`], {
           cwd: root,
+          env,
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
         })
       : spawnSync("pnpm", [script], {
           cwd: root,
+          env,
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
         });
