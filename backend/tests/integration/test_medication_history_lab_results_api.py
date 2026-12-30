@@ -1457,6 +1457,126 @@ def test_lab_results_patient_visibility_consistent_between_detail_and_lab_list(
     assert lab_list_status("pat_829000000015") == 200
 
 
+def test_patient_list_and_search_hide_lab_only_patient_in_ungranted_store(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-04 / INV-A1 / INV-X1: 権限外検査値のみの患者を一覧・検索にも露出させない。"""
+    s = detail_scenario
+
+    def list_patients(**filters: object) -> Response:
+        return cast(Response, s.pharmacist.post(f"{_API}/patients/list", json=filters))
+
+    def search_patients(query: str) -> Response:
+        return cast(
+            Response,
+            s.pharmacist.post(f"{_API}/stores/{s.store_a}/patients/search", json={"query": query}),
+        )
+
+    # 1. 権限外店舗に検査値のみある患者は、詳細が隠蔽404になる前提で一覧・検索にも出さない。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-list-hidden",
+        public_ref="pat_829000000021",
+        full_name="一覧隠蔽 検査値",
+        full_name_kana="イチランインペイ ケンサチ",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-list-hidden",
+        series_id="lab-list-hidden",
+        patient_id="p-lab-list-hidden",
+        store_id=s.ungranted_store,
+        item_name="eGFR",
+        measured_value="40.0",
+        unit="mL/min/1.73m2",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+    assert (
+        s.pharmacist.get(f"{_API}/stores/{s.store_a}/patients/pat_829000000021").status_code == 404
+    )
+
+    # 2. 閲覧可能店舗に検査値のみある患者（イベントなし）は一覧・検索に含める。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-list-visible-lab",
+        public_ref="pat_829000000022",
+        full_name="一覧可視 検査値",
+        full_name_kana="イチランカシ ケンサチ",
+    )
+    _insert_lab_row(
+        s.db_path,
+        row_id="lab-list-visible",
+        series_id="lab-list-visible",
+        patient_id="p-lab-list-visible-lab",
+        store_id=s.store_a,
+        item_name="eGFR",
+        measured_value="55.0",
+        unit="mL/min/1.73m2",
+        measured_on=date(2027, 1, 15),
+        recorded_by=s.pharmacist_id,
+    )
+
+    # 3. 閲覧可能店舗にイベントがある患者は一覧・検索に含める（従来表示の維持）。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-list-visible-event",
+        public_ref="pat_829000000023",
+        full_name="一覧可視 イベント",
+        full_name_kana="イチランカシ イベント",
+    )
+    _insert_detail_event(
+        s.db_path,
+        event_id="ev-lab-list-visible",
+        public_ref="cev_829000000023",
+        tenant_id="corp-a",
+        patient_id="p-lab-list-visible-event",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-14T10:00:00+09:00",
+    )
+
+    # 4. 記録が一切ない患者は一覧・検索に含める（初回登録前の従来表示の維持）。
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-lab-list-norecord",
+        public_ref="pat_829000000024",
+        full_name="一覧可視 記録なし",
+        full_name_kana="イチランカシ キロクナシ",
+    )
+
+    hidden_list = list_patients(patient_query="インペイ")
+    assert hidden_list.status_code == 200, hidden_list.text
+    assert hidden_list.json()["total_count"] == 0
+    hidden_search = search_patients("インペイ")
+    assert hidden_search.status_code == 200, hidden_search.text
+    assert hidden_search.json()["total_count"] == 0
+    assert hidden_search.json()["items"] == []
+
+    visible_ids = {
+        "p-lab-list-visible-lab",
+        "p-lab-list-visible-event",
+        "p-lab-list-norecord",
+    }
+    visible_list = list_patients(patient_query="イチランカシ")
+    assert visible_list.status_code == 200, visible_list.text
+    assert visible_list.json()["total_count"] == 3
+    assert {item["patient_id"] for item in visible_list.json()["items"]} == visible_ids
+    visible_search = search_patients("イチランカシ")
+    assert visible_search.status_code == 200, visible_search.text
+    assert visible_search.json()["total_count"] == 3
+    assert {item["patient_id"] for item in visible_search.json()["items"]} == visible_ids
+
+    # 全件一覧でも隠蔽対象患者の氏名・属性は露出させない。
+    all_list = list_patients()
+    assert all_list.status_code == 200, all_list.text
+    assert "p-lab-list-hidden" not in {item["patient_id"] for item in all_list.json()["items"]}
+
+
 def test_lab_results_correction_after_master_item_removed_keeps_or_unlinks_link(
     detail_scenario: PatientDetailScenario,
 ) -> None:

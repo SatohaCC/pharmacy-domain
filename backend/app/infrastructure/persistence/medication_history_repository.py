@@ -456,7 +456,11 @@ class SqlAlchemyMedicationHistoryRepository:
         birth_date: date | None,
         sex: PatientSex | None,
     ) -> dict[CarePatientId, ClinicalProfile]:
-        """テナント・補助条件・閲覧可能店舗範囲で検索候補プロファイルを SQL 抽出する。"""
+        """テナント・補助条件・閲覧可能店舗範囲で検索候補プロファイルを SQL 抽出する。
+
+        店舗未指定時は詳細画面と同じ患者可視性境界を用い、閲覧可能店舗に
+        イベントも検査値もなく権限外店舗にのみ記録がある患者を除外する。
+        """
         profiles = care_patient_profiles_table
         events = care_events_table
         conditions = [profiles.c.tenant_id == tenant_id.value]
@@ -475,23 +479,39 @@ class SqlAlchemyMedicationHistoryRepository:
                 )
             )
         else:
+            # 検査値は訂正しても記録店舗が変わらないため、行の存在で可視性を判定できる。
+            labs = care_lab_results_table
             no_events = ~exists(
                 select(1).where(
                     events.c.tenant_id == profiles.c.tenant_id,
                     events.c.patient_id == profiles.c.patient_id,
                 )
             )
+            no_labs = ~exists(
+                select(1).where(
+                    labs.c.tenant_id == profiles.c.tenant_id,
+                    labs.c.patient_id == profiles.c.patient_id,
+                )
+            )
             if visible_stores:
-                in_visible = exists(
+                visible_values = [store.value for store in visible_stores]
+                in_visible_event = exists(
                     select(1).where(
                         events.c.tenant_id == profiles.c.tenant_id,
                         events.c.patient_id == profiles.c.patient_id,
-                        events.c.store_id.in_([store.value for store in visible_stores]),
+                        events.c.store_id.in_(visible_values),
                     )
                 )
-                conditions.append(or_(in_visible, no_events))
+                in_visible_lab = exists(
+                    select(1).where(
+                        labs.c.tenant_id == profiles.c.tenant_id,
+                        labs.c.patient_id == profiles.c.patient_id,
+                        labs.c.store_id.in_(visible_values),
+                    )
+                )
+                conditions.append(or_(in_visible_event, in_visible_lab, and_(no_events, no_labs)))
             else:
-                conditions.append(no_events)
+                conditions.append(and_(no_events, no_labs))
         rows = self._connection.execute(select(profiles).where(*conditions)).mappings()
         return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
 
