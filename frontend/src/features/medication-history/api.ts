@@ -30,6 +30,7 @@ import {
   type PatientListInput,
   type PatientSearchResult,
   type PatientSex,
+  type PrescriptionMatrix,
   patientDetailProfileSchema,
   patientDetailSchema,
   patientHistorySchema,
@@ -37,6 +38,7 @@ import {
   patientListResultSchema,
   patientSearchResultSchema,
   personalSettingsSchema,
+  prescriptionMatrixSchema,
   type RegisterPatientInput,
   revisionSchema,
   type TextSearchResult,
@@ -359,6 +361,20 @@ export function fetchPatientDetail(
     query: params,
     signal,
     parse: (data: unknown) => parseZodResponse(patientDetailSchema, data),
+  });
+}
+
+/** 過去処方マトリクス（閲覧権限のある店舗の確定済み実績・直近50件）を取得する。 */
+export function fetchPatientPrescriptionMatrix(
+  storeId: string,
+  patientRef: string,
+  signal?: AbortSignal,
+): Promise<PrescriptionMatrix> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/prescription-matrix`, {
+    method: "get",
+    params: { store_id: storeId, patient_ref: patientRef },
+    signal,
+    parse: (data: unknown) => parseZodResponse(prescriptionMatrixSchema, data),
   });
 }
 

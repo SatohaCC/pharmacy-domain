@@ -91,6 +91,7 @@ const DEFAULT_FOOTER: FooterItem[] = [
   { key: "timeline", visible: true },
   { key: "summary", visible: true },
   { key: "inquiry", visible: true },
+  { key: "prescription_matrix", visible: true },
 ];
 
 /** 患者詳細フッターの個人設定。未設定時は店舗既定が使われる（#824 決定7）。 */

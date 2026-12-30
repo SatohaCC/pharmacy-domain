@@ -164,7 +164,7 @@ COMMON_EVENT_TYPES: Mapping[str, str] = MappingProxyType(
 )
 
 
-FOOTER_KEYS: tuple[str, ...] = ("timeline", "summary", "inquiry")
+FOOTER_KEYS: tuple[str, ...] = ("timeline", "summary", "inquiry", "prescription_matrix")
 
 
 @dataclass(frozen=True, slots=True)

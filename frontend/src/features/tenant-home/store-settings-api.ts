@@ -3,12 +3,13 @@ import { authApiRequest } from "@/features/auth/api";
 import type { ApiJsonResponse } from "@/shared/lib/api/apiClient";
 import { defineApiSchema, parseZodResponse } from "@/shared/lib/api/zodResponse";
 
-export const footerKey = z.enum(["timeline", "summary", "inquiry"]);
+export const footerKey = z.enum(["timeline", "summary", "inquiry", "prescription_matrix"]);
 export type FooterKey = z.infer<typeof footerKey>;
 export const FOOTER_LABELS: Record<FooterKey, string> = {
   timeline: "タイムライン",
   summary: "サマリー",
   inquiry: "問診・薬歴入力",
+  prescription_matrix: "過去処方マトリクス",
 };
 
 const footerItemSchema = z.object({ key: footerKey, visible: z.boolean() });

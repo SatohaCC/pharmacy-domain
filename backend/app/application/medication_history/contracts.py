@@ -39,7 +39,7 @@ class MedicationEntryView:
     dispensed_quantity: str = ""
 
 
-type FooterKey = Literal["timeline", "summary", "inquiry"]
+type FooterKey = Literal["timeline", "summary", "inquiry", "prescription_matrix"]
 
 
 @dataclass(frozen=True, slots=True)

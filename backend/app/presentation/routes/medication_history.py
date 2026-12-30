@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -108,7 +108,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -125,7 +125,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=3)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=4)
 
 
 class EventTypeRequest(BaseModel):
@@ -590,12 +590,9 @@ def get_patient_prescription_matrix(
     service: _Service,
     response: Response,
 ) -> PrescriptionMatrixView:
-    """過去処方マトリクスの集約取得エンドポイント契約骨格（Green 工程で501変換を除去）。"""
+    """過去処方マトリクスの集約取得エンドポイント（閲覧専用）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.get_patient_prescription_matrix(*_identity(actor), store_id, patient_ref)
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from None
+    return service.get_patient_prescription_matrix(*_identity(actor), store_id, patient_ref)
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)

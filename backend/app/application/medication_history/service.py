@@ -64,6 +64,9 @@ from app.application.medication_history.contracts import (
     PatientSearchResultView,
     PersonalOrder,
     PersonalSettingsView,
+    PrescriptionMatrixCellView,
+    PrescriptionMatrixColumnView,
+    PrescriptionMatrixRowView,
     PrescriptionMatrixView,
     ReferenceTimeKind,
     RegisterPatientInput,
@@ -125,6 +128,7 @@ from app.domain.medication_history.primitives import (
 from app.domain.medication_history.services import resolve_effective_entries
 from app.domain.medication_history.value_objects import (
     COMMON_EVENT_TYPES,
+    FOOTER_KEYS,
     CareEventRelationType,
     CareSettings,
     CareStatusFilter,
@@ -921,6 +925,79 @@ def _audit(
             anomaly_flags=("off_hours_access",) if is_off_hours_jst(now) else (),
             occurred_at=now,
         )
+    )
+
+
+def _join_cell_values(values: list[str]) -> str:
+    """同一受付・同一薬剤の重複明細を出現順に結合する。"""
+    return " / ".join(value for value in values if value)
+
+
+def _build_prescription_matrix(
+    patient_ref: str,
+    events: tuple[CareEvent, ...],
+    total_confirmed_count: int,
+    store_names: Mapping[StoreId, str],
+) -> PrescriptionMatrixView:
+    """確定済み実績イベント群を処方日×薬剤マトリクスへ集約する。"""
+    columns = tuple(
+        PrescriptionMatrixColumnView(
+            event_ref=event.public_ref,
+            prescription_date=event.occurred_at.value.astimezone(JAPAN_TIME).date(),
+            occurred_at=event.occurred_at.value,
+            store_id=event.store_id.value,
+            store_name=store_names.get(event.store_id, ""),
+            event_type_name=event.event_type_name,
+        )
+        for event in events
+    )
+    representatives: dict[str, str] = {}
+    # 列を最新順（左→右）に走査し、最初に現れた表示名を代表とする。
+    cell_parts: dict[str, dict[int, dict[str, list[str]]]] = {}
+    for column_index, event in enumerate(events):
+        for entry in event.dispensed_medications:
+            display_name = entry.display_name
+            if not display_name:
+                continue
+            row_key = normalize_patient_name_for_search(display_name)
+            representatives.setdefault(row_key, display_name)
+            parts = cell_parts.setdefault(row_key, {}).setdefault(
+                column_index,
+                {"dosage": [], "dose_per_time": [], "frequency_per_day": [], "days": []},
+            )
+            parts["dosage"].append(entry.dosage)
+            parts["dose_per_time"].append(entry.dose_per_time)
+            parts["frequency_per_day"].append(entry.frequency_per_day)
+            parts["days"].append(entry.days)
+    rows: list[PrescriptionMatrixRowView] = []
+    for row_key in sorted(representatives, key=lambda key: (key, representatives[key])):
+        cells: list[PrescriptionMatrixCellView | None] = []
+        for column_index in range(len(events)):
+            column_parts = cell_parts.get(row_key, {}).get(column_index)
+            if column_parts is None:
+                cells.append(None)
+            else:
+                cells.append(
+                    PrescriptionMatrixCellView(
+                        dosage=_join_cell_values(column_parts["dosage"]),
+                        dose_per_time=_join_cell_values(column_parts["dose_per_time"]),
+                        frequency_per_day=_join_cell_values(column_parts["frequency_per_day"]),
+                        days=_join_cell_values(column_parts["days"]),
+                    )
+                )
+        rows.append(
+            PrescriptionMatrixRowView(
+                medication_name=representatives[row_key],
+                cells=tuple(cells),
+            )
+        )
+    limit = 50
+    return PrescriptionMatrixView(
+        patient_ref=patient_ref,
+        columns=columns,
+        rows=tuple(rows),
+        total_confirmed_count=total_confirmed_count,
+        has_more=total_confirmed_count > limit,
     )
 
 
@@ -1953,8 +2030,48 @@ class MedicationHistoryService:
         store_id: str,
         patient_ref: str,
     ) -> PrescriptionMatrixView:
-        """過去処方マトリクスを集約取得する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("過去処方マトリクスは未実装です。")
+        """過去処方マトリクスを集約取得する（閲覧権限のある店舗の確定済み実績のみ）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_read", now)
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            events, total_confirmed_count = repo.list_confirmed_actual_events(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                limit=50,
+            )
+            view = _build_prescription_matrix(
+                profile.public_ref,
+                events,
+                total_confirmed_count,
+                visible_names,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "read",
+                "patient_prescription_matrix",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "column_count": len(view.columns),
+                    "row_count": len(view.rows),
+                    "total_confirmed_count": view.total_confirmed_count,
+                    "has_more": view.has_more,
+                },
+            )
+            uow.commit()
+            return view
 
     def update_patient_profile(
         self,
@@ -3084,7 +3201,7 @@ class MedicationHistoryService:
             elif corp_settings.footer_display is not None:
                 footer, source = corp_settings.footer_display, "corporation"
             else:
-                footer = tuple(FooterItem(key, True) for key in ("timeline", "summary", "inquiry"))
+                footer = tuple(FooterItem(key, True) for key in FOOTER_KEYS)
                 source = "default"
             masters = store_settings.masters or corp_settings.masters or StoreMasters()
             return DisplaySettingsView(
