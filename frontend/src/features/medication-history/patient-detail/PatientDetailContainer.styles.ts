@@ -148,6 +148,9 @@ export const patientDetailStyles = stylex.create({
     minWidth: 120,
     overflowWrap: "anywhere",
   },
+  matrixHeaderLine: {
+    display: "block",
+  },
   matrixHeaderCellLatest: {
     backgroundColor: tokens.primaryContainer,
     color: tokens.onPrimaryContainer,

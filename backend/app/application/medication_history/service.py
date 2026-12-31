@@ -1272,7 +1272,7 @@ def _build_prescription_matrix(
 
     イベントの添字は最新順（0 が最新）。display_indices は左（古い順）から右（最新）への表示順。
     各セルの previous には表示列の左隣ではなく、その回の真の直前回（添字+1）の同行の値を入れる。
-    行は表示列に一度も登場した薬剤のみとし、最新回から走査した初出順に並べる。
+    行は表示列に一度も登場した薬剤のみとし、グループ内は薬剤名昇順（正規化キー→代表表示名）に並べる。
     """
     columns = tuple(
         PrescriptionMatrixColumnView(
@@ -1318,7 +1318,8 @@ def _build_prescription_matrix(
         row_order, key=lambda label: (label == _UNSPECIFIED_USAGE_LABEL, label)
     ):
         rows: list[PrescriptionMatrixRowView] = []
-        for row_key in row_order[usage_label]:
+        # グループ内の行順は薬剤名昇順（正規化キー→代表表示名）。投入・初出順には依存しない。
+        for row_key in sorted(row_order[usage_label], key=lambda key: (key, representatives[key])):
             cells: list[PrescriptionMatrixCellView | None] = []
             parts_by_index = cell_parts.get(row_key, {})
             for index in display_indices:

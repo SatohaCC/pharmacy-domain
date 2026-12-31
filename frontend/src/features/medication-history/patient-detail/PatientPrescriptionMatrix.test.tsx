@@ -463,8 +463,15 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     expect(within(latestHeader).getByText("2027-01-15")).not.toBe(
       within(latestHeader).getByText("さくら支店"),
     );
+    // AC-03: 日付と店舗名は2段（別行要素）で表示され、間隔の空白テキストで分けられていない。
+    const headerLines = latestHeader.querySelectorAll("[data-matrix-header-line='true']");
+    expect(Array.from(headerLines).map((line) => line.textContent)).toEqual([
+      "2027-01-15",
+      "さくら支店",
+    ]);
+    expect(latestHeader.textContent).toBe("2027-01-15さくら支店");
 
-    // AC-02: 用法グループ見出し行が表示され、グループ内は最新回から走査した初出順で並ぶ。
+    // AC-02: 用法グループ見出し行が表示され、グループ内の行は薬剤名昇順に並ぶ（バックエンドの返却順どおり）。
     const groupHeaderRows = matrixTable.querySelectorAll("tr[data-matrix-group-header='true']");
     expect(Array.from(groupHeaderRows).map((row) => row.textContent?.trim())).toEqual([
       "夕食後",
@@ -759,6 +766,78 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       await within(centerRegion).findByText(/確定済み.*処方.*ありません|過去処方がありません/),
     ).toBeVisible();
     expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
+  });
+
+  it("AC-01/AC-07: 表示窓に薬剤がなくても「前へ」「次へ」で遡行・復帰できる", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const matrixUrls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
+        matrixUrls.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const offset = Number(parsed.searchParams.get("offset") ?? "0");
+        // 表示窓の列はあるが薬剤が0件の空状態でも、遡行可否に応じてナビゲーションが使えること。
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          columns: [
+            {
+              event_ref: "cev_827000000004",
+              prescription_date: "2027-01-15",
+              occurred_at: "2027-01-15T11:00:00+09:00",
+              store_id: "store-b",
+              store_name: "さくら支店",
+              event_type_name: "処方箋受付",
+              is_latest: true,
+            },
+          ],
+          groups: [],
+          total_confirmed_count: 4,
+          offset,
+          has_older: offset === 0,
+          has_newer: offset > 0,
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
+
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    expect(
+      await within(centerRegion).findByText(/確定済み.*処方.*ありません|過去処方がありません/),
+    ).toBeVisible();
+    expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
+    expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeEnabled();
+    expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeDisabled();
+
+    // 空状態でも「前へ」で過去へ遡れ、遡行先では「次へ」で戻れる。
+    await user.click(within(centerRegion).getByRole("button", { name: "前へ" }));
+    await waitFor(() => {
+      expect(matrixUrls.some((url) => url.includes("offset=1"))).toBe(true);
+      expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeDisabled();
+      expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeEnabled();
+    });
+
+    await user.click(within(centerRegion).getByRole("button", { name: "次へ" }));
+    await waitFor(() => {
+      expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeEnabled();
+      expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeDisabled();
+    });
   });
 
   it("AC-01: 店舗を切り替えると遡行位置が初期位置へ戻る", async () => {

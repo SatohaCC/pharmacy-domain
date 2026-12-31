@@ -56,11 +56,31 @@ export function PatientPrescriptionMatrixPanel({
       </Alert>
     );
   }
+  // 空状態でも遡行可否（has_older / has_newer）に応じてナビゲーションを使えるようにする。
+  const navigation = (
+    <div {...stylex.props(styles.actions)}>
+      <Button
+        variant="text"
+        disabled={!data.has_older}
+        onClick={() => setOffset((current) => current + 1)}
+      >
+        前へ
+      </Button>
+      <Button
+        variant="text"
+        disabled={!data.has_newer}
+        onClick={() => setOffset((current) => Math.max(0, current - 1))}
+      >
+        次へ
+      </Button>
+    </div>
+  );
   const rowCount = data.groups.reduce((total, group) => total + group.rows.length, 0);
   if (data.columns.length === 0 || rowCount === 0) {
     return (
       <>
         <h2 {...stylex.props(styles.panelTitle)}>過去処方マトリクス</h2>
+        {navigation}
         <p {...stylex.props(styles.mutedText)}>確定済みの処方はありません。</p>
       </>
     );
@@ -77,22 +97,7 @@ export function PatientPrescriptionMatrixPanel({
   return (
     <>
       <h2 {...stylex.props(styles.panelTitle)}>過去処方マトリクス</h2>
-      <div {...stylex.props(styles.actions)}>
-        <Button
-          variant="text"
-          disabled={!data.has_older}
-          onClick={() => setOffset((current) => current + 1)}
-        >
-          前へ
-        </Button>
-        <Button
-          variant="text"
-          disabled={!data.has_newer}
-          onClick={() => setOffset((current) => Math.max(0, current - 1))}
-        >
-          次へ
-        </Button>
-      </div>
+      {navigation}
       <div {...stylex.props(styles.matrixScroller)}>
         <table {...stylex.props(styles.matrixTable)} aria-label="過去処方マトリクス">
           <thead>
@@ -110,7 +115,12 @@ export function PatientPrescriptionMatrixPanel({
                   )}
                   scope="col"
                 >
-                  <span>{column.prescription_date}</span> <span>{column.store_name}</span>
+                  <span data-matrix-header-line="true" {...stylex.props(styles.matrixHeaderLine)}>
+                    {column.prescription_date}
+                  </span>
+                  <span data-matrix-header-line="true" {...stylex.props(styles.matrixHeaderLine)}>
+                    {column.store_name}
+                  </span>
                 </th>
               ))}
             </tr>

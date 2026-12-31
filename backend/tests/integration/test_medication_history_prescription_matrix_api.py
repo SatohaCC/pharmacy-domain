@@ -1,7 +1,7 @@
 """#827 / #974 患者詳細フッター「過去処方マトリクス」集約 API の HTTP 統合テスト。"""
 
 from datetime import date
-from typing import cast
+from typing import Any, cast
 
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -537,9 +537,10 @@ def test_prescription_matrix_fewer_than_3_receptions_and_unspecified_usage_group
     ]
     assert [col["is_latest"] for col in body["columns"]] == [False, True]
     assert [group["usage_label"] for group in body["groups"]] == ["朝食後", "用法未設定"]
+    # グループ内は薬剤名昇順（投入・初出順は空白用法薬Cが先だが、並びは薬剤名昇順で固定する）。
     assert [row["medication_name"] for row in body["groups"][1]["rows"]] == [
-        "空白用法薬C",
         "空用法薬B",
+        "空白用法薬C",
     ]
 
 
@@ -710,6 +711,230 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
     assert _get_matrix(s.store_admin, s.store_a, shared_ref).status_code == 403
     assert _get_matrix(s.pharmacist, s.ungranted_store, shared_ref).status_code == 403
     assert _get_matrix(s.pharmacist, closed_denied_store, shared_ref).status_code == 403
+
+
+def test_prescription_matrix_authorization_offset_pagination_skips_hidden_records_between_visible(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-02/AC-08 / INV-A1 / INV-T1: 可視5件の遡行へ非可視記録が混入しないことを検証する。
+
+    列・行・件数・直前回比較のいずれにも権限外・閉店非公開記録を含めない。
+    """
+    s = detail_scenario
+    patient_ref = "pat_827000000012"
+    closed_denied_store = _register_store(s.app, "閉店非公開店2", "corp-a")
+    s.app.state.store_commands.change_business_status(
+        closed_denied_store,
+        ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15)),
+    )
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        public_ref=patient_ref,
+        full_name="遡行 認可子",
+        full_name_kana="ソコウ ニンカコ",
+    )
+
+    def insert_visible(
+        suffix: str,
+        ref_suffix: str,
+        store_id: str,
+        occurred_at: str,
+        meds: list[dict[str, str]],
+    ) -> None:
+        _insert_matrix_event(
+            s.db_path,
+            event_id=f"ev-ap-{suffix}",
+            public_ref=f"cev_827a1{ref_suffix}",
+            tenant_id="corp-a",
+            patient_id="p-mat-auth-page",
+            store_id=store_id,
+            created_by=s.pharmacist_id,
+            occurred_at=occurred_at,
+            confirmed_at=occurred_at[:11] + "10:10:00+09:00",
+            dispensed_medications=meds,
+        )
+
+    def common(dose: str, days: str) -> dict[str, str]:
+        return _med(
+            brand_name="アム薬A",
+            dosage="朝食後",
+            dose_per_time=dose,
+            frequency_per_day="1回",
+            days=days,
+        )
+
+    # 可視 V0（最新）。メト薬Mを先に投入する逆順入力でも行順は薬剤名昇順で固定する。
+    insert_visible(
+        "00",
+        "0000000",
+        s.store_a,
+        "2027-01-15T10:00:00+09:00",
+        [
+            _med(
+                brand_name="メト薬M",
+                dosage="朝食後",
+                dose_per_time="2錠",
+                frequency_per_day="1回",
+                days="14日",
+            ),
+            common("5錠", "30日"),
+        ],
+    )
+    # 権限外店舗の記録を可視 V0 と V1 の間へ挟む（同名薬の直前回比較に混入させない）。
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-ap-h1",
+        public_ref="cev_827a10000001",
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        store_id=s.ungranted_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T09:00:00+09:00",
+        confirmed_at="2027-01-15T09:10:00+09:00",
+        dispensed_medications=[
+            common("99錠", "99日"),
+            _med(brand_name="権限外薬X", dosage="朝食後", dose_per_time="9錠", days="9日"),
+        ],
+    )
+    insert_visible("02", "0000002", s.store_b, "2027-01-15T08:00:00+09:00", [common("4錠", "28日")])
+    # 閲覧不可の閉店店舗の記録を可視 V1 と V2 の間へ挟む。
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-ap-h2",
+        public_ref="cev_827a10000003",
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        store_id=closed_denied_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-14T11:00:00+09:00",
+        confirmed_at="2027-01-14T11:10:00+09:00",
+        dispensed_medications=[
+            common("98錠", "98日"),
+            _med(brand_name="閉店非公開薬C", dosage="朝食後", dose_per_time="8錠", days="8日"),
+        ],
+    )
+    insert_visible("04", "0000004", s.store_a, "2027-01-14T10:00:00+09:00", [common("3錠", "21日")])
+    insert_visible("05", "0000005", s.store_b, "2027-01-13T10:00:00+09:00", [common("2錠", "14日")])
+    insert_visible("06", "0000006", s.store_a, "2027-01-12T10:00:00+09:00", [common("1錠", "7日")])
+
+    def previous(dose: str, days: str) -> dict[str, str]:
+        return {
+            "dosage": "朝食後",
+            "dose_per_time": dose,
+            "frequency_per_day": "1回",
+            "days": days,
+        }
+
+    def amlodipine_cells(body: dict[str, Any]) -> list[Any]:
+        assert [group["usage_label"] for group in body["groups"]] == ["朝食後"]
+        rows = body["groups"][0]["rows"]
+        assert [row["medication_name"] for row in rows] == ["アム薬A", "メト薬M"]
+        return cast(list[Any], rows[0]["cells"])
+
+    def assert_hidden_absent(res: Response) -> None:
+        for token in (
+            "cev_827a10000001",
+            "cev_827a10000003",
+            "権限外薬X",
+            "閉店非公開薬C",
+            "99錠",
+            "98錠",
+        ):
+            assert token not in res.text
+
+    # offset=0: 可視5件中、右端最新＋左2列。直前回比較は非可視記録を飛ばして可視の直前回を解決する。
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_confirmed_count"] == 5
+    assert body["offset"] == 0
+    assert body["has_older"] is True
+    assert body["has_newer"] is False
+    assert [col["event_ref"] for col in body["columns"]] == [
+        "cev_827a10000004",
+        "cev_827a10000002",
+        "cev_827a10000000",
+    ]
+    assert [col["store_name"] for col in body["columns"]] == [
+        "さくら本店",
+        "さくら支店",
+        "さくら本店",
+    ]
+    assert [col["is_latest"] for col in body["columns"]] == [False, False, True]
+    cells = amlodipine_cells(body)
+    assert [cell["dose_per_time"] for cell in cells] == ["3錠", "4錠", "5錠"]
+    assert cells[0]["previous"] == previous("2錠", "14日")
+    assert cells[1]["previous"] == previous("3錠", "21日")
+    assert cells[2]["previous"] == previous("4錠", "28日")
+    met_rows = body["groups"][0]["rows"][1]["cells"]
+    assert met_rows[0] is None and met_rows[1] is None
+    assert met_rows[2]["dose_per_time"] == "2錠"
+    assert met_rows[2]["previous"] is None
+    assert_hidden_absent(res)
+
+    # offset=1: 左2列が過去へ遡り、最左列の previous は表示外の可視最古回（1錠）を解決する。
+    older = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
+    assert older.status_code == 200, older.text
+    older_body = older.json()
+    assert older_body["total_confirmed_count"] == 5
+    assert older_body["offset"] == 1
+    assert older_body["has_older"] is True
+    assert older_body["has_newer"] is True
+    assert [col["event_ref"] for col in older_body["columns"]] == [
+        "cev_827a10000005",
+        "cev_827a10000004",
+        "cev_827a10000000",
+    ]
+    older_cells = amlodipine_cells(older_body)
+    assert [cell["dose_per_time"] for cell in older_cells] == ["2錠", "3錠", "5錠"]
+    assert older_cells[0]["previous"] == previous("1錠", "7日")
+    assert older_cells[1]["previous"] == previous("2錠", "14日")
+    assert older_cells[2]["previous"] == previous("4錠", "28日")
+    assert_hidden_absent(older)
+
+    # offset=2（最大）: 最古回が最左列に現れ、範囲外は最大へクランプされる。
+    oldest = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=2)
+    assert oldest.status_code == 200, oldest.text
+    oldest_body = oldest.json()
+    assert oldest_body["offset"] == 2
+    assert oldest_body["has_older"] is False
+    assert oldest_body["has_newer"] is True
+    assert [col["event_ref"] for col in oldest_body["columns"]] == [
+        "cev_827a10000006",
+        "cev_827a10000005",
+        "cev_827a10000000",
+    ]
+    oldest_cells = amlodipine_cells(oldest_body)
+    assert oldest_cells[0]["previous"] is None
+    assert oldest_cells[1]["previous"] == previous("1錠", "7日")
+    assert oldest_cells[2]["previous"] == previous("4錠", "28日")
+    assert_hidden_absent(oldest)
+    clamped = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=99)
+    assert clamped.status_code == 200, clamped.text
+    assert clamped.json()["offset"] == 2
+    assert_hidden_absent(clamped)
+
+    # 単一店舗（store_a のみ許可）の職員では可視は3件となり、store_b の回も除外される。
+    single = _get_matrix(s.read_only_staff, s.store_a, patient_ref)
+    assert single.status_code == 200, single.text
+    single_body = single.json()
+    assert single_body["total_confirmed_count"] == 3
+    assert single_body["has_older"] is False
+    assert single_body["has_newer"] is False
+    assert [col["event_ref"] for col in single_body["columns"]] == [
+        "cev_827a10000006",
+        "cev_827a10000004",
+        "cev_827a10000000",
+    ]
+    single_cells = amlodipine_cells(single_body)
+    assert [cell["dose_per_time"] for cell in single_cells] == ["1錠", "3錠", "5錠"]
+    assert single_cells[0]["previous"] is None
+    assert single_cells[1]["previous"] == previous("1錠", "7日")
+    assert single_cells[2]["previous"] == previous("3錠", "21日")
+    assert "4錠" not in single.text
+    assert_hidden_absent(single)
 
 
 def test_prescription_matrix_excludes_draft_scheduled_future_and_fixes_jst_date(
