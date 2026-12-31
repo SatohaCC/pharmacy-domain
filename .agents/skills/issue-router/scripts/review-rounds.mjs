@@ -6,14 +6,12 @@ import { pathToFileURL } from "node:url";
 
 const KINDS = new Set(["initial-review", "fix", "re-review", "escalation", "escalation-review"]);
 
-function sameBlocking(a, b) {
-  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
-}
-
 function normalize(history) {
-  // 同じ委譲IDの重複通知は1回だけ反映し、開始→完了の進展は完了で置き換える。
+  // 重複通知は1回だけ反映するが、開始と完了は発生順のまま保持し、時系列の矛盾を隠さない。
+  // 完了後に開始通知が再生された場合は、完了を巻き戻さずに無視する。
+  const seenSignatures = new Set();
   const byId = new Map();
-  const order = [];
+  const events = [];
   for (const event of history) {
     if (!event || typeof event !== "object" || typeof event.id !== "string" || !event.id.trim()) {
       return { error: "履歴の各項目に委譲IDが必要です" };
@@ -21,29 +19,29 @@ function normalize(history) {
     if (!KINDS.has(event.kind) || !["started", "completed"].includes(event.status)) {
       return { error: `履歴の種別または状態が不正です: ${event.id}` };
     }
+    const signature = JSON.stringify([event.id, event.kind, event.status, event.result ?? null, event.blocking ?? null]);
+    if (seenSignatures.has(signature)) continue;
     const previous = byId.get(event.id);
-    if (!previous) {
-      byId.set(event.id, event);
-      order.push(event.id);
-      continue;
+    if (previous) {
+      if (previous.kind !== event.kind) {
+        return { error: `同じ委譲IDで内容が食い違います: ${event.id}` };
+      }
+      if (event.status === "started" && previous.hasCompleted) {
+        seenSignatures.add(signature);
+        continue;
+      }
+      if (event.status === "completed" && previous.hasCompleted) {
+        return { error: `同じ委譲IDで内容が食い違います: ${event.id}` };
+      }
     }
-    const identical =
-      previous.kind === event.kind &&
-      previous.status === event.status &&
-      previous.result === event.result &&
-      sameBlocking(previous.blocking, event.blocking);
-    if (identical) continue;
-    const progressed =
-      previous.kind === event.kind &&
-      previous.status === "started" &&
-      event.status === "completed";
-    if (progressed) {
-      byId.set(event.id, event);
-      continue;
-    }
-    return { error: `同じ委譲IDで内容が食い違います: ${event.id}` };
+    seenSignatures.add(signature);
+    byId.set(event.id, {
+      kind: event.kind,
+      hasCompleted: (previous?.hasCompleted ?? false) || event.status === "completed",
+    });
+    events.push(event);
   }
-  return { events: order.map((id) => byId.get(id)) };
+  return { events };
 }
 
 function reviewOutcome(event) {
@@ -106,16 +104,41 @@ export function decideReviewRound(reviewMaxRounds, history) {
 
   let consumedRounds = 0;
   let state = "await-initial";
+  let pending = null;
 
   for (const event of events) {
-    const inProgress = state.startsWith("in-");
-    if (inProgress) return stop(`実行中の工程があるのに別の工程が始まっています: ${event.id}`);
+    if (pending) {
+      // 実行中の工程は、同じ委譲IDの完了だけで終えられる。他の工程が先に進んだ履歴は矛盾とする。
+      if (event.id !== pending.id || event.kind !== pending.kind || event.status !== "completed") {
+        return stop(`実行中の工程より先に別の工程が進んでいます: ${event.id}`);
+      }
+      const kind = pending.kind;
+      pending = null;
+      if (kind === "fix") { state = "await-re-review"; continue; }
+      if (kind === "escalation") { state = "await-escalation-review"; continue; }
+      const outcome = reviewOutcome(event);
+      if (outcome.error) return stop(outcome.error);
+      if (kind === "initial-review") {
+        if (event.result === "passed") state = "done";
+        else { lastBlocking = event.blocking; state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation"; }
+      } else if (kind === "re-review") {
+        if (event.result === "passed") state = "done";
+        else {
+          lastBlocking = event.blocking;
+          state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation";
+        }
+      } else {
+        if (event.result === "passed") state = "done";
+        else { lastBlocking = event.blocking; state = "escalated-failed"; }
+      }
+      continue;
+    }
     if (state === "done") return stop(`合格後に追加の工程があります: ${event.id}`);
     if (state === "escalated-failed") return stop(`上位対応後も未解決なのに追加の工程があります: ${event.id}`);
 
     if (state === "await-initial") {
       if (event.kind !== "initial-review") return stop(`初回レビューより前に工程があります: ${event.id}`);
-      if (event.status === "started") { state = "in-initial"; continue; }
+      if (event.status === "started") { pending = { id: event.id, kind: event.kind }; state = "in-progress"; continue; }
       const outcome = reviewOutcome(event);
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";
@@ -126,12 +149,12 @@ export function decideReviewRound(reviewMaxRounds, history) {
       if (event.kind !== "fix") return stop(`修正より前に想定外の工程があります: ${event.id}`);
       consumedRounds += 1;
       if (consumedRounds > reviewMaxRounds) return stop(`上限を超えた通常修正があります: ${event.id}`);
-      state = event.status === "started" ? "in-fix" : "await-re-review";
+      if (event.status === "started") { pending = { id: event.id, kind: event.kind }; state = "in-progress"; } else state = "await-re-review";
       continue;
     }
     if (state === "await-re-review") {
       if (event.kind !== "re-review") return stop(`再確認より前に想定外の工程があります: ${event.id}`);
-      if (event.status === "started") { state = "in-re-review"; continue; }
+      if (event.status === "started") { pending = { id: event.id, kind: event.kind }; state = "in-progress"; continue; }
       const outcome = reviewOutcome(event);
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";
@@ -143,12 +166,12 @@ export function decideReviewRound(reviewMaxRounds, history) {
     }
     if (state === "await-escalation") {
       if (event.kind !== "escalation") return stop(`エスカレーションより前に想定外の工程があります: ${event.id}`);
-      state = event.status === "started" ? "in-escalation" : "await-escalation-review";
+      if (event.status === "started") { pending = { id: event.id, kind: event.kind }; state = "in-progress"; } else state = "await-escalation-review";
       continue;
     }
     if (state === "await-escalation-review") {
       if (event.kind !== "escalation-review") return stop(`上位対応後の再確認より前に想定外の工程があります: ${event.id}`);
-      if (event.status === "started") { state = "in-escalation-review"; continue; }
+      if (event.status === "started") { pending = { id: event.id, kind: event.kind }; state = "in-progress"; continue; }
       const outcome = reviewOutcome(event);
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";

@@ -250,6 +250,33 @@ test("AC-03 履歴が配列でなければ停止判定を返す", () => {
   assert.equal(d.reasonCode, "history-inconsistent");
 });
 
+test("AC-03 修正完了前に再確認が終わった履歴は時系列の矛盾として停止する", () => {
+  const d = decideReviewRound(2, [
+    init("blocking", ["a"]),
+    { id: "fix-1", kind: "fix", status: "started" },
+    { id: "review-1", kind: "re-review", status: "started" },
+    reReview(1, "passed"),
+    fix(1),
+  ]);
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "history-inconsistent");
+});
+
+test("AC-03 開始と完了を含む履歴をそのまま再生しても二重計上しない", () => {
+  const history = [
+    init("blocking", ["a"]),
+    { id: "fix-1", kind: "fix", status: "started" },
+    fix(1),
+    { id: "review-1", kind: "re-review", status: "started" },
+    reReview(1, "passed"),
+  ];
+  const single = decideReviewRound(2, history);
+  const replayed = decideReviewRound(2, [...history, ...history]);
+  assert.deepEqual(replayed, single);
+  assert.equal(replayed.action, "proceed");
+  assert.equal(replayed.consumedRounds, 1);
+});
+
 test("reviewMaxRounds が不正なら例外で停止する", () => {
   assert.throws(() => decideReviewRound(-1, []), /reviewMaxRounds/);
   assert.throws(() => decideReviewRound(1.5, []), /reviewMaxRounds/);
