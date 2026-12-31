@@ -92,7 +92,7 @@ def test_parse_reports_file_row_numbers() -> None:
         parse_nsips_csv(_csv(_ROW_A, bad))
     except ApplicationValidationError as exc:
         assert exc.details["error_count"] == 1
-        from app.application.medication_history.reception import NsipsCsvValidationError
+        from app.application.nsips.reception import NsipsCsvValidationError
 
         assert isinstance(exc, NsipsCsvValidationError)
         assert [(err.row, err.column) for err in exc.row_errors] == [(3, "birth_date")]

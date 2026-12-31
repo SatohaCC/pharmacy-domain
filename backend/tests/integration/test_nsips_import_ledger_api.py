@@ -414,7 +414,7 @@ def test_ac04_missing_target_for_update_or_delete_records_failed_ledger_and_supp
     assert reg.status_code == 200, reg.text
     reg_event_id = reg.json()["results"][0]["event_id"]
 
-    reprocessed = care.app.state.medication_history_service.reprocess_nsips_import_file(
+    reprocessed = care.app.state.nsips_import_service.reprocess_nsips_import_file(
         care.writer_id, "corp-a", care.store_a, failed_u_id
     )
     assert reprocessed.status == "applied"
@@ -838,7 +838,7 @@ def test_reprocess_uses_stored_format_and_patient_and_strips_raw_without_read_pe
     care: CareScenario,
 ) -> None:
     """Blocking6: 再処理は保持した形式・患者を使い、生データは閲覧権限ありのみ公開する。"""
-    service = care.app.state.medication_history_service
+    service = care.app.state.nsips_import_service
 
     # JSON: 本文に患者IDが無くても、初回受信時の患者パラメータで再処理できる
     json_payload = json.dumps(

@@ -19,7 +19,6 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
-    NsipsImportFile,
     PrescriptionAudit,
     PrescriptionInquiry,
     RemainingMedicationStatus,
@@ -31,7 +30,6 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
-    NsipsImportFileId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
     RemainingMedicationStatusId,
@@ -43,9 +41,6 @@ from app.domain.medication_history.primitives import (
     LabResultSource,
     LabResultUnit,
     NextConfirmationPlan,
-    NsipsFailureReason,
-    NsipsFileId,
-    NsipsFileName,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
@@ -68,14 +63,16 @@ from app.domain.medication_history.value_objects import (
     MedicationEntry,
     NsipsChangePolicy,
     NsipsDifferenceConfirmation,
-    NsipsImportStatus,
-    NsipsOperation,
     PatientSex,
     ResolvedCareSettings,
     RevisionKind,
     StoreMasters,
     normalize_lab_item_name,
 )
+from app.domain.nsips.entities import NsipsImportFile
+from app.domain.nsips.identifiers import NsipsImportFileId
+from app.domain.nsips.primitives import NsipsFailureReason, NsipsFileId, NsipsFileName
+from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
 from app.infrastructure.persistence.database import (
     care_custom_event_types_table,

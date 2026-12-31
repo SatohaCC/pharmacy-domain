@@ -26,7 +26,7 @@ GLOSSARIES = {
     "docs/pharmacy/04-prescription-dispensing/glossary.md": frozenset(
         {"reception_entry", "prescription", "prescription_review", "dispensing"}
     ),
-    "docs/pharmacy/05-pharmaceutical-care/glossary.md": frozenset({"medication_history"}),
+    "docs/pharmacy/05-pharmaceutical-care/glossary.md": frozenset({"medication_history", "nsips"}),
     "docs/pharmacy/06-home-care/glossary.md": frozenset({"home_care"}),
     "docs/pharmacy/07-reimbursement-billing/glossary.md": frozenset(
         {"reimbursement", "payment", "billing_claim"}

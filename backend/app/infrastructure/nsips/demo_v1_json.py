@@ -1,6 +1,6 @@
 """NSIPS JSON の仮構造 v1（demo形式）変換。既存 demo パーサへ委譲する。"""
 
-from app.application.medication_history.reception import ImportedReception
+from app.application.nsips.reception import ImportedReception
 from app.infrastructure.demo_nsips_parser import DemoNsipsParser
 
 

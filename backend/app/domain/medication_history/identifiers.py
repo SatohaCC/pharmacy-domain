@@ -53,8 +53,3 @@ class PrescriptionInquiryId(EntityId):
 @dataclass(frozen=True, slots=True)
 class RemainingMedicationStatusId(EntityId):
     """残薬確認記録 1 件を一意に識別する ID。"""
-
-
-@dataclass(frozen=True, slots=True)
-class NsipsImportFileId(EntityId):
-    """NSIPS 取込台帳レコード 1 件を一意に識別する ID。"""

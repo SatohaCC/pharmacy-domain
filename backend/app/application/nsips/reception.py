@@ -5,8 +5,6 @@ from datetime import date, datetime
 from typing import Literal, Protocol
 
 from app.application.foundation.errors import ApplicationValidationError
-from app.domain.foundation.exceptions import DomainValidationError
-from app.domain.medication_history.primitives import NsipsFileId, NsipsFileName
 
 
 @dataclass(frozen=True)
@@ -22,54 +20,6 @@ class NsipsFileNameParser(Protocol):
     """NSIPS ファイル名先頭 1 文字から操作と file_id を判定する境界。"""
 
     def parse(self, file_name: str) -> ParsedNsipsFileName: ...
-
-
-_OPERATION_BY_PREFIX: dict[str, Literal["register", "update", "delete", "bulk"]] = {
-    "A": "register",
-    "U": "update",
-    "D": "delete",
-    "B": "bulk",
-}
-
-
-def parse_nsips_file_name(file_name: str) -> ParsedNsipsFileName:
-    """ファイル名先頭 1 文字で操作を判定し、拡張子を除いた残りを file_id とする。
-
-    未知の操作文字・不正な命名は ``NSIPS_INVALID_FILENAME`` で拒否し、登録と誤認しない。
-    """
-    operation = _OPERATION_BY_PREFIX.get(file_name[:1])
-    if operation is None:
-        raise ApplicationValidationError(
-            "NSIPSファイル名の形式が正しくありません。", code="NSIPS_INVALID_FILENAME"
-        )
-    remainder = file_name[1:]
-    if "." in remainder:
-        file_id, extension = remainder.rsplit(".", 1)
-        if not extension:
-            raise ApplicationValidationError(
-                "NSIPSファイル名の形式が正しくありません。", code="NSIPS_INVALID_FILENAME"
-            )
-    else:
-        file_id = remainder
-    try:
-        NsipsFileName(file_name)
-        NsipsFileId(file_id)
-    except DomainValidationError:
-        raise ApplicationValidationError(
-            "NSIPSファイル名の形式が正しくありません。", code="NSIPS_INVALID_FILENAME"
-        ) from None
-    return ParsedNsipsFileName(
-        file_name=file_name,
-        operation=operation,
-        file_id=file_id,
-    )
-
-
-class ReceptionFileNameParser:
-    """application 層の既定ファイル名パーサ（注入なしの場合に service が使う）。"""
-
-    def parse(self, file_name: str) -> ParsedNsipsFileName:
-        return parse_nsips_file_name(file_name)
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,7 @@
 import csv
 import io
 
-from app.application.medication_history.reception import ParsedNsipsCsv
+from app.application.nsips.reception import ParsedNsipsCsv
 from app.infrastructure.demo_nsips_csv_parser import DemoNsipsCsvParser
 
 
