@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -585,6 +594,413 @@ function runChangedToolStep(
   return { status: 1, output: `未対応の検査ステップです: ${stepId}` };
 }
 
+/** 再利用可能な検査結果（check:changed と pre-push で共通）。 */
+export interface StepExecutionResult extends CommandResult {
+  reused: boolean;
+}
+
+interface CheckCacheEntry {
+  fingerprint: string;
+  status: 0;
+}
+
+interface CheckCacheFile {
+  version: 1;
+  steps: Record<string, CheckCacheEntry>;
+}
+
+const CACHEABLE_SCRIPTS = new Set(["typecheck", "test:scripts", "test:frontend", "test:backend"]);
+const CHECK_CACHE_FILENAME = "pharmacy-check-cache.json";
+const ZERO_SHA_RE = /^0+$/;
+const ENV_KEY_AFFECTING_RE = /^(?:PYTHON|PYTEST|VITEST|MYPY_|NEXT_|PLAYWRIGHT|UV_)/i;
+const ENV_KEYS_EXACT = new Set([
+  "PATH",
+  "PATHEXT",
+  "NODE_ENV",
+  "CI",
+  "TZ",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "VIRTUAL_ENV",
+  "DATABASE_URL",
+  "APP_ENV",
+  "LC_ALL",
+  "LANG",
+  "FORCE_COLOR",
+  "NO_COLOR",
+]);
+
+function runGitReadOnly(root: string, args: readonly string[], input?: string) {
+  return spawnSync("git", ["--no-optional-locks", "-C", root, ...args], {
+    encoding: "utf8",
+    input,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/** worktree ごとの検査キャッシュ保存先（Git 管理ディレクトリ配下・作業ツリー外）。 */
+export function getCheckCachePath(root: string): string | null {
+  const result = runGitReadOnly(root, ["rev-parse", "--absolute-git-dir"]);
+  if (result.status !== 0) {
+    return null;
+  }
+  const gitDir = result.stdout.trim();
+  if (!gitDir) {
+    return null;
+  }
+  return path.join(gitDir, CHECK_CACHE_FILENAME);
+}
+
+function parseDirtyPathsZ(output: string): { updates: string[]; deletes: string[] } | null {
+  const updates = new Set<string>();
+  const deletes = new Set<string>();
+  const entries = output.split("\0");
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i] ?? "";
+    if (entry.length === 0) {
+      continue;
+    }
+    if (entry.length < 4) {
+      return null;
+    }
+    const xy = entry.slice(0, 2);
+    const filePath = normalizeRelPath(entry.slice(3));
+    if (!filePath) {
+      continue;
+    }
+    if (xy.includes("U") || xy === "AA" || xy === "DD") {
+      return null;
+    }
+    if (xy.includes("R") || xy.includes("C")) {
+      const oldEntry = entries[i + 1];
+      if (!oldEntry) {
+        return null;
+      }
+      i += 1;
+      if (xy.includes("R")) {
+        deletes.add(normalizeRelPath(oldEntry));
+      }
+      updates.add(filePath);
+      continue;
+    }
+    if (xy[1] === "D" || (xy[0] === "D" && xy[1] === " ")) {
+      deletes.add(filePath);
+    } else {
+      updates.add(filePath);
+    }
+  }
+  return { updates: [...updates], deletes: [...deletes] };
+}
+
+function computeContentDigest(root: string): string | null {
+  const lsTree = runGitReadOnly(root, ["ls-tree", "-r", "-z", "HEAD"]);
+  if (lsTree.status !== 0) {
+    return null;
+  }
+  const treeMap = new Map<string, string>();
+  for (const record of lsTree.stdout.split("\0")) {
+    if (!record) {
+      continue;
+    }
+    const tabIndex = record.indexOf("\t");
+    if (tabIndex === -1) {
+      return null;
+    }
+    const meta = record.slice(0, tabIndex).split(" ");
+    const mode = meta[0];
+    const oid = meta[2];
+    const rel = normalizeRelPath(record.slice(tabIndex + 1));
+    if (!mode || !oid || !rel) {
+      return null;
+    }
+    treeMap.set(rel, `${mode}:${oid}`);
+  }
+
+  const status = runGitReadOnly(root, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+  if (status.status !== 0) {
+    return null;
+  }
+  const dirty = parseDirtyPathsZ(status.stdout);
+  if (dirty === null) {
+    return null;
+  }
+  for (const delPath of dirty.deletes) {
+    treeMap.delete(delPath);
+  }
+
+  const regularPaths: string[] = [];
+  for (const rel of dirty.updates) {
+    const abs = path.join(root, rel);
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+      stat = lstatSync(abs);
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        (error as { code?: unknown }).code === "ENOENT"
+      ) {
+        treeMap.delete(rel);
+        continue;
+      }
+      // ENOENT 以外（権限・一時ロック等）は削除済み扱いせず安全側でキャッシュしない。
+      return null;
+    }
+    if (stat.isSymbolicLink()) {
+      try {
+        treeMap.set(rel, `120000:symlink:${readlinkSync(abs)}`);
+      } catch {
+        return null;
+      }
+      continue;
+    }
+    if (stat.isFile()) {
+      if (rel.includes("\n") || rel.includes("\r") || rel.startsWith('"')) {
+        return null;
+      }
+      regularPaths.push(rel);
+      continue;
+    }
+    // 想定外のディレクトリ・特殊ファイルが混ざる場合は安全側でキャッシュしない。
+    return null;
+  }
+
+  if (regularPaths.length > 0) {
+    const hashed = runGitReadOnly(
+      root,
+      ["hash-object", "--stdin-paths"],
+      `${regularPaths.join("\n")}\n`,
+    );
+    if (hashed.status !== 0) {
+      return null;
+    }
+    const oids = hashed.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (oids.length !== regularPaths.length) {
+      return null;
+    }
+    for (let i = 0; i < regularPaths.length; i += 1) {
+      const rel = regularPaths[i] as string;
+      const oid = oids[i] as string;
+      const previousMode = treeMap.get(rel)?.split(":")[0];
+      let mode = previousMode ?? "100644";
+      if (process.platform !== "win32") {
+        try {
+          mode = (lstatSync(path.join(root, rel)).mode & 0o111) !== 0 ? "100755" : "100644";
+        } catch {
+          return null;
+        }
+      }
+      treeMap.set(rel, `${mode}:${oid}`);
+    }
+  }
+
+  const hash = createHash("sha256");
+  const sortedKeys = [...treeMap.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const key of sortedKeys) {
+    hash.update(key);
+    hash.update("\0");
+    hash.update(treeMap.get(key) ?? "");
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+function hashFileIfExists(hash: ReturnType<typeof createHash>, root: string, rel: string): void {
+  const abs = path.join(root, rel);
+  hash.update(`marker:${rel}\0`);
+  if (!existsSync(abs)) {
+    hash.update("MISSING\n");
+    return;
+  }
+  try {
+    const fileHash = createHash("sha256").update(readFileSync(abs)).digest("hex");
+    hash.update(`${fileHash}\n`);
+  } catch {
+    hash.update("UNREADABLE\n");
+  }
+}
+
+function normalizePathForDigest(rawPath: string, root: string): string {
+  const canonical = (p: string): string => {
+    const resolved = path.resolve(p).replace(/[\\/]+$/, "");
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  const pnpmInjectedDirs = new Set([
+    canonical(path.join(root, "node_modules", ".bin")),
+    canonical(path.join(root, ".venv", "Scripts")),
+    canonical(path.join(root, ".venv", "bin")),
+  ]);
+  return rawPath
+    .split(path.delimiter)
+    .filter((entry) => entry.length > 0 && !pnpmInjectedDirs.has(canonical(entry)))
+    .join(path.delimiter);
+}
+
+function computeEnvDigest(root: string, env: NodeJS.ProcessEnv): string {
+  const hash = createHash("sha256");
+  hash.update(
+    `platform:${process.platform}\narch:${process.arch}\nnode:${process.version}\nexec:${process.execPath}\n`,
+  );
+  hashFileIfExists(hash, root, "node_modules/.modules.yaml");
+  hashFileIfExists(hash, root, "frontend/node_modules/.modules.yaml");
+  hashFileIfExists(hash, root, "backend/.venv/pyvenv.cfg");
+  const relevantKeys = Object.keys(env)
+    .filter((key) => ENV_KEYS_EXACT.has(key.toUpperCase()) || ENV_KEY_AFFECTING_RE.test(key))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const key of relevantKeys) {
+    const upper = key.toUpperCase();
+    const rawValue = env[key] ?? "";
+    const value = upper === "PATH" ? normalizePathForDigest(rawValue, root) : rawValue;
+    hash.update(`env:${upper}=${value}\n`);
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * 検査ステップの入力・依存関係・設定・実行環境の完全一致フィンガープリントを返す。
+ * 取得できない場合は null を返し、呼び出し元が安全側で通常実行する。
+ */
+export function computeReusableStepFingerprint(
+  root: string,
+  script: string,
+  options?: { env?: NodeJS.ProcessEnv },
+): string | null {
+  if (!CACHEABLE_SCRIPTS.has(script)) {
+    return null;
+  }
+  const contentDigest = computeContentDigest(root);
+  if (contentDigest === null) {
+    return null;
+  }
+  const envDigest = computeEnvDigest(root, options?.env ?? process.env);
+  return createHash("sha256")
+    .update(`v1\0${script}\0${contentDigest}\0${envDigest}\n`)
+    .digest("hex");
+}
+
+function readCheckCache(cachePath: string): CheckCacheFile {
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, "utf8")) as Partial<CheckCacheFile>;
+    if (
+      parsed.version === 1 &&
+      parsed.steps &&
+      typeof parsed.steps === "object" &&
+      !Array.isArray(parsed.steps)
+    ) {
+      return { version: 1, steps: { ...parsed.steps } };
+    }
+  } catch {
+    // 欠損・破損時はキャッシュなしとして扱う。
+  }
+  return { version: 1, steps: {} };
+}
+
+function writeCheckCache(cachePath: string, cache: CheckCacheFile): void {
+  const tempPath = `${cachePath}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tempPath, `${JSON.stringify(cache, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    renameSync(tempPath, cachePath);
+  } catch {
+    try {
+      rmSync(tempPath, { force: true });
+    } catch {
+      // 一時ファイルの片付け失敗は無視し、検査結果の返却を優先する。
+    }
+  }
+}
+
+/**
+ * pre-push 時に先行成功済みの検査キャッシュを再利用してよいか判定する。
+ * 差分不明、別コミットの push、作業ツリーに未コミット・未追跡変更がある場合は拒否する。
+ */
+export function canReusePrePushCache(
+  root: string,
+  stdinText: string,
+  changedFiles: readonly string[] | null,
+): boolean {
+  if (changedFiles === null) {
+    return false;
+  }
+  const head = runGitReadOnly(root, ["rev-parse", "--verify", "HEAD"]);
+  if (head.status !== 0) {
+    return false;
+  }
+  const headSha = head.stdout.trim();
+  if (!headSha) {
+    return false;
+  }
+  for (const line of stdinText.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 4) {
+      continue;
+    }
+    const localSha = parts[1];
+    if (!localSha || ZERO_SHA_RE.test(localSha)) {
+      continue;
+    }
+    if (localSha !== headSha) {
+      return false;
+    }
+  }
+  const status = runGitReadOnly(root, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+  if (status.status !== 0 || status.stdout.length > 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 同一内容・同一条件で成功済みの検査ステップだけを再利用し、それ以外は実行して結果を更新する。
+ * キャッシュにはフィンガープリントと成功状態（status: 0）のみを記録し、秘密値や生出力は保存しない。
+ */
+export function runCachedPnpmScript(
+  root: string,
+  script: string,
+  options?: {
+    canReuse?: boolean;
+    env?: NodeJS.ProcessEnv;
+    runner?: (root: string, script: string, env?: NodeJS.ProcessEnv) => CommandResult;
+  },
+): StepExecutionResult {
+  const canReuse = options?.canReuse ?? true;
+  const env = options?.env;
+  const runner = options?.runner ?? runPnpmScript;
+  if (!CACHEABLE_SCRIPTS.has(script)) {
+    return { ...runner(root, script, env), reused: false };
+  }
+  const cachePath = getCheckCachePath(root);
+  const fingerprint = cachePath ? computeReusableStepFingerprint(root, script, { env }) : null;
+  if (canReuse && cachePath && fingerprint) {
+    const cache = readCheckCache(cachePath);
+    const entry = cache.steps[script];
+    if (entry && entry.status === 0 && entry.fingerprint === fingerprint) {
+      return { status: 0, output: "", reused: true };
+    }
+  }
+  const result = runner(root, script, env);
+  if (cachePath) {
+    if (result.status === 0 && fingerprint) {
+      const cache = readCheckCache(cachePath);
+      cache.steps[script] = { fingerprint, status: 0 };
+      writeCheckCache(cachePath, cache);
+    } else if (result.status !== 0) {
+      const cache = readCheckCache(cachePath);
+      if (script in cache.steps) {
+        delete cache.steps[script];
+        writeCheckCache(cachePath, cache);
+      }
+    }
+  }
+  return { ...result, reused: false };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "changed") {
@@ -596,17 +1012,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const steps = selectChangedSteps(changedFiles);
   let failed = false;
   for (const step of steps) {
-    const result =
+    const result: StepExecutionResult =
       step.kind === "tool"
-        ? runChangedToolStep(root, step.id, changedFiles)
-        : runPnpmScript(root, step.script ?? step.id);
+        ? { ...runChangedToolStep(root, step.id, changedFiles), reused: false }
+        : runCachedPnpmScript(root, step.script ?? step.id);
     if (result.status !== 0) {
       const summary = summarizeStepOutput(result.output, root);
       console.error(`[check:changed] ${step.label}: 失敗${summary ? `（${summary}）` : ""}`);
       failed = true;
       break;
     }
-    console.log(`[check:changed] ${step.label}: 成功`);
+    console.log(
+      result.reused
+        ? `[check:changed] ${step.label}: 再利用（同一内容・同一条件で成功済み）`
+        : `[check:changed] ${step.label}: 成功（実行）`,
+    );
   }
   process.exit(failed ? 1 : 0);
 }
