@@ -477,7 +477,18 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       "夕食後",
       "朝食後",
     ]);
-    const rowHeaders = within(matrixTable).getAllByRole("rowheader");
+    // 用法グループ見出しは行グループの見出しとして支援技術へ公開される。
+    const groupHeaderCells = Array.from(groupHeaderRows).map((row) =>
+      within(row as HTMLElement).getByRole("rowheader"),
+    );
+    expect(groupHeaderCells.map((cell) => cell.textContent?.trim())).toEqual(["夕食後", "朝食後"]);
+    for (const groupHeaderCell of groupHeaderCells) {
+      expect(groupHeaderCell).toHaveAttribute("scope", "rowgroup");
+    }
+    const dataRows = Array.from(matrixTable.querySelectorAll("tbody tr")).filter(
+      (row) => row.getAttribute("data-matrix-group-header") !== "true",
+    );
+    const rowHeaders = dataRows.map((row) => within(row as HTMLElement).getByRole("rowheader"));
     expect(rowHeaders.map((header) => header.textContent?.trim())).toEqual([
       "ロスバスタチン",
       "アムロジピン錠5mg",
@@ -485,9 +496,6 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     ]);
 
     // AC-04: データ行に縞模様が適用され、最新列セルがハイライトされる。
-    const dataRows = Array.from(matrixTable.querySelectorAll("tbody tr")).filter(
-      (row) => row.getAttribute("data-matrix-group-header") !== "true",
-    );
     expect(dataRows).toHaveLength(3);
     expect(dataRows[0]).toHaveAttribute("data-striped", "false");
     expect(dataRows[1]).toHaveAttribute("data-striped", "true");

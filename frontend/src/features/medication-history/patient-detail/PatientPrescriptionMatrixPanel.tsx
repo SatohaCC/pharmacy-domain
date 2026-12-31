@@ -125,12 +125,13 @@ export function PatientPrescriptionMatrixPanel({
           <tbody>
             {data.groups.flatMap((group, groupIndex) => [
               <tr key={`group-${group.usage_label}`} data-matrix-group-header="true">
-                <td
+                <th
                   colSpan={data.columns.length + 1}
                   {...stylex.props(styles.matrixGroupHeaderCell)}
+                  scope="rowgroup"
                 >
                   {group.usage_label}
-                </td>
+                </th>
               </tr>,
               ...group.rows.map((row, rowIndex) => {
                 const striped = ((groupRowStarts[groupIndex] ?? 0) + rowIndex) % 2 === 1;
