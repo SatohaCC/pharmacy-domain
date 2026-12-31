@@ -649,6 +649,27 @@ test("TC-12 (AC-01/AC-04): ci.yml で必須チェック Check が常時実行・
     true,
     "jobs.check に docs-only 時の pnpm check:light 分岐ステップがあること",
   );
+  // ソース由来の増分キャッシュはローリング方式（実行ごとのユニークキー＋restore-keys）で
+  // 保存を継続し、初回スナップショットへの凍結を防ぐ。lock ハッシュのみのキー（exact hit で
+  // 保存スキップ）は禁止。依存内容で一意に定まる pnpm store 等は対象外。
+  for (const [jobName, cachePrefix] of [
+    ["check", "check-cache-"],
+    ["storybook", "storybook-cache-"],
+  ] as const) {
+    const cacheStep = (ciYaml.jobs[jobName]?.steps ?? []).find((step) =>
+      String(step.with?.["key"] ?? "").includes(cachePrefix),
+    );
+    assert.ok(cacheStep, `jobs.${jobName} に ${cachePrefix} の復元ステップがあること`);
+    assert.match(
+      String(cacheStep?.with?.["key"] ?? ""),
+      /github\.sha/,
+      `jobs.${jobName} の増分キャッシュキーは実行ごとに変わる必要がある`,
+    );
+    assert.ok(
+      String(cacheStep?.with?.["restore-keys"] ?? "").includes(cachePrefix),
+      `jobs.${jobName} の増分キャッシュは restore-keys で前方一致復元する必要がある`,
+    );
+  }
 
   // 2. changes ジョブが select-ci-jobs.mts を呼び出し、必要な出力をすべて公開すること。
   const changesJob = ciYaml.jobs.changes;
