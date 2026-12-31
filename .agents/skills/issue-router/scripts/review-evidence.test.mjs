@@ -89,6 +89,27 @@ test("AC-01 モデル名が違っても修正者本人なら自己承認とし�
   assert.equal(d.reasonCode, "self-approval");
 });
 
+test("AC-01 担当ID・確認者IDに前後空白があっても同一人物なら自己承認として拒否する", () => {
+  const d = decideReviewEvidence(input({
+    contributors: [{ actorId: "impl", role: "implementation" }],
+    reviews: [fullReview({ reviewerId: " impl " })],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "self-approval");
+});
+
+test("AC-02 分岐点SHA・ツリーID・連結ツリーIDの前後空白は正規化して照合する", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: " base-1 ", treeId: " tree-2 " },
+    reviews: [
+      fullReview({ baseSha: "base-1", treeId: " tree-1 " }),
+      incrementalReview({ baseSha: "base-1 ", treeId: "tree-2", linkedPreviousTreeId: " tree-1" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-2");
+});
+
 test("AC-01 読み取り専用でも独立コンテキストでなければ確認として数えない", () => {
   const d = decideReviewEvidence(input({
     reviews: [fullReview({ independentContext: false })],
@@ -314,6 +335,82 @@ test("AC-03 Blocking の後に同じツリーを適格な full 合格で確認�
   }));
   assert.equal(d.action, "allow");
   assert.equal(d.approvedTreeId, "tree-1");
+});
+
+test("AC-03 Blocking 後の修正ツリーを適格な full 累計合格で確認すれば解消できる", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-2" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘"] }),
+      fullReview({ reviewerId: "reviewer-2", recordRef: "thread:review-2", treeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-2");
+});
+
+test("AC-03 Blocking 後の修正ツリーで Red を含まない full 合格では解消しない", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-2" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘"] }),
+      fullReview({ reviewerId: "reviewer-2", recordRef: "thread:review-2", treeId: "tree-2", includesRed: false }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "unresolved-blocking");
+});
+
+test("AC-02 連結切れの増分再確認は後続の増分確認の起点にしない", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview(),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-unknown" }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "stale-approval");
+});
+
+test("AC-02 影響範囲未確認の増分再確認は後続の増分確認の起点にしない", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview(),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-1", coversImpact: false }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "stale-approval");
+});
+
+test("AC-03 連結切れの増分再確認を挟んでも未解消 Blocking は解除しない", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘"] }),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-unknown" }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "unresolved-blocking");
+});
+
+test("AC-02 適格な増分再確認の連鎖のあとに分岐点が変わっても再確認で通過できる", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-2", treeId: "tree-3" },
+    reviews: [
+      fullReview(),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-1" }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", baseSha: "base-2", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-3");
 });
 
 test("AC-03 レビュー要否が不明なら通さない", () => {

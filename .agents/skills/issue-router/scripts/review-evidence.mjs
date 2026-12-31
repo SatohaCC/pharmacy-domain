@@ -61,7 +61,9 @@ export function decideReviewEvidence(input) {
     }
   }
 
-  const contributorIds = new Set(input.contributors.map((c) => c.actorId));
+  const currentBaseSha = current.baseSha.trim();
+  const currentTreeId = current.treeId.trim();
+  const contributorIds = new Set(input.contributors.map((c) => c.actorId.trim()));
   let approvedTreeId = null;
   let lastReviewedTreeId = null;
   let fullWithRedSeen = false;
@@ -71,8 +73,13 @@ export function decideReviewEvidence(input) {
   let sawRedScopeMissing = false;
 
   for (const review of input.reviews) {
+    const reviewerId = review.reviewerId.trim();
+    const reviewBaseSha = review.baseSha.trim();
+    const reviewTreeId = review.treeId.trim();
+    const linkedPreviousTreeId =
+      typeof review.linkedPreviousTreeId === "string" ? review.linkedPreviousTreeId.trim() : null;
     const previousReviewedTreeId = lastReviewedTreeId;
-    const independentActor = !contributorIds.has(review.reviewerId);
+    const independentActor = !contributorIds.has(reviewerId);
     if (!independentActor) sawSelfApproval = true;
     const independentFlags = review.readOnly && review.independentContext;
     if (!independentFlags) sawNonIndependent = true;
@@ -80,37 +87,46 @@ export function decideReviewEvidence(input) {
     if (!independentActor || !independentFlags) continue;
     if (review.scope === "full" && review.includesRed === true) fullWithRedSeen = true;
     if (review.result === "blocking") {
-      unresolvedBlocking = review;
-      lastReviewedTreeId = review.treeId;
+      unresolvedBlocking = { ...review, treeId: reviewTreeId };
+      lastReviewedTreeId = reviewTreeId;
       continue;
     }
     {
+      let chainValid = false;
       let approved = false;
       if (review.scope === "full") {
         if (review.includesRed !== true) {
           sawRedScopeMissing = true;
-        } else if (review.baseSha === current.baseSha) {
-          approvedTreeId = review.treeId;
-          approved = true;
+        } else {
+          chainValid = true;
+          if (reviewBaseSha === currentBaseSha) {
+            approvedTreeId = reviewTreeId;
+            approved = true;
+          }
         }
       } else if (
-        review.baseSha === current.baseSha &&
         previousReviewedTreeId !== null &&
-        review.linkedPreviousTreeId === previousReviewedTreeId &&
+        linkedPreviousTreeId === previousReviewedTreeId &&
         review.coversImpact === true &&
         fullWithRedSeen
       ) {
-        // 増分再確認は、前回確認したツリー（合格・Blocking・旧分岐点の対象を含む）への連結で成立する。
-        approvedTreeId = review.treeId;
-        approved = true;
+        // 増分再確認は、前回確認した適格なツリー（合格・Blocking・旧分岐点の対象を含む）への連結で成立する。
+        chainValid = true;
+        if (reviewBaseSha === currentBaseSha) {
+          approvedTreeId = reviewTreeId;
+          approved = true;
+        }
       }
       if (approved && unresolvedBlocking &&
-          (review.treeId === unresolvedBlocking.treeId ||
-            (review.scope === "incremental" && review.linkedPreviousTreeId === unresolvedBlocking.treeId))) {
+          (review.scope === "full" ||
+            reviewTreeId === unresolvedBlocking.treeId ||
+            (review.scope === "incremental" && linkedPreviousTreeId === unresolvedBlocking.treeId))) {
         unresolvedBlocking = null;
       }
+      if (chainValid) {
+        lastReviewedTreeId = reviewTreeId;
+      }
     }
-    lastReviewedTreeId = review.treeId;
   }
 
   if (unresolvedBlocking) {
@@ -119,7 +135,7 @@ export function decideReviewEvidence(input) {
       approvedTreeId,
     };
   }
-  if (approvedTreeId === current.treeId) {
+  if (approvedTreeId === currentTreeId) {
     if (!fullWithRedSeen) {
       return stop("red-scope-missing", "初回確認が Red・契約骨格を含む累計差分を対象としていないため停止します。");
     }
