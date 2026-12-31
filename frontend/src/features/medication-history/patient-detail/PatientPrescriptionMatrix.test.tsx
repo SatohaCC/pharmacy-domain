@@ -896,4 +896,70 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       matrixUrls.some((url) => url.includes("/stores/store-b/") && url.includes("offset=1")),
     ).toBe(false);
   });
+
+  it("AC-01: APIがoffsetをクランプした場合はレスポンスのoffsetを基準に「次へ」で戻る", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const matrixUrls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
+        matrixUrls.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const requestedOffset = Number(parsed.searchParams.get("offset") ?? "0");
+        // 総件数が減って最大offsetが1になった場面を模し、要求3は1へクランプされる。
+        const effectiveOffset = requestedOffset === 3 ? 1 : requestedOffset;
+        return prescriptionMatrixResponse({
+          offset: effectiveOffset,
+          totalConfirmedCount: 4,
+          hasOlder: requestedOffset < 3,
+          hasNewer: effectiveOffset > 0,
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    await within(centerRegion).findByRole("table", { name: "過去処方マトリクス" });
+
+    // 要求offset=3まで「前へ」で遡り、APIが1へクランプした表示になる。
+    for (const requestedOffset of [1, 2, 3]) {
+      await user.click(within(centerRegion).getByRole("button", { name: "前へ" }));
+      await waitFor(() => {
+        expect(matrixUrls.some((url) => url.includes(`offset=${requestedOffset}`))).toBe(true);
+      });
+    }
+    await waitFor(() => {
+      expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeDisabled();
+      expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeEnabled();
+    });
+
+    // レスポンスのoffset=1を基準に「次へ」を要求するため、同じ表示を繰り返さずoffset=0へ戻る。
+    const urlsBeforeNext = matrixUrls.length;
+    await user.click(within(centerRegion).getByRole("button", { name: "次へ" }));
+    await waitFor(() => {
+      expect(matrixUrls.length).toBeGreaterThan(urlsBeforeNext);
+      expect(matrixUrls[matrixUrls.length - 1]).toContain("offset=0");
+    });
+    await waitFor(() => {
+      const table = within(centerRegion).getByRole("table", { name: "過去処方マトリクス" });
+      expect(within(table).getAllByRole("columnheader")[1]?.textContent).toContain("2027-01-10");
+      expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeDisabled();
+      expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeEnabled();
+    });
+  });
 });

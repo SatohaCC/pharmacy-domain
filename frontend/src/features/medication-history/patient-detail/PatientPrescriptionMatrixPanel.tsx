@@ -57,19 +57,16 @@ export function PatientPrescriptionMatrixPanel({
     );
   }
   // 空状態でも遡行可否（has_older / has_newer）に応じてナビゲーションを使えるようにする。
+  // APIは範囲外のoffsetをクランプするため、要求値ではなくレスポンスのdata.offsetを基準に遷移先を決める。
   const navigation = (
     <div {...stylex.props(styles.actions)}>
-      <Button
-        variant="text"
-        disabled={!data.has_older}
-        onClick={() => setOffset((current) => current + 1)}
-      >
+      <Button variant="text" disabled={!data.has_older} onClick={() => setOffset(data.offset + 1)}>
         前へ
       </Button>
       <Button
         variant="text"
         disabled={!data.has_newer}
-        onClick={() => setOffset((current) => Math.max(0, current - 1))}
+        onClick={() => setOffset(Math.max(0, data.offset - 1))}
       >
         次へ
       </Button>
