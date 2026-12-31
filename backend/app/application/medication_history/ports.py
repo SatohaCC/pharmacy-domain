@@ -1,6 +1,7 @@
 """薬歴と設定の保存境界。"""
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date
 from types import TracebackType
@@ -21,6 +22,7 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    NsipsImportFile,
     PrescriptionAudit,
     PrescriptionInquiry,
     RemainingMedicationStatus,
@@ -30,8 +32,10 @@ from app.domain.medication_history.identifiers import (
     CarePatientId,
     LabResultSeriesId,
     MedicationRevisionId,
+    NsipsImportFileId,
     PrescriptionAuditId,
 )
+from app.domain.medication_history.primitives import NsipsFileId
 from app.domain.medication_history.value_objects import (
     CareSettings,
     ClinicalProfile,
@@ -39,6 +43,7 @@ from app.domain.medication_history.value_objects import (
     FooterItem,
     HistoryOrder,
     NsipsDifferenceConfirmation,
+    NsipsOperation,
     PatientSex,
 )
 from app.domain.store.identifiers import StoreId
@@ -363,6 +368,43 @@ class MedicationHistoryRepository(Protocol):
         actual_until: AwareDatetime,
     ) -> int: ...
 
+    def add_nsips_import_file(self, record: NsipsImportFile) -> None: ...
+
+    def update_nsips_import_file(self, record: NsipsImportFile) -> None: ...
+
+    def get_nsips_import_file(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        import_file_id: NsipsImportFileId,
+    ) -> NsipsImportFile | None: ...
+
+    def get_nsips_import_file_by_key(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_id: NsipsFileId,
+        operation: NsipsOperation,
+    ) -> NsipsImportFile | None: ...
+
+    def find_active_applied_nsips_registration(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_id: NsipsFileId,
+    ) -> NsipsImportFile | None: ...
+
+    def unlink_event_nsips_source(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        event_id: CareEventId,
+    ) -> None: ...
+
+    def get_event_source_receipt_id(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> str | None: ...
+
 
 class MedicationHistoryStoreRecord(Protocol):
     """薬歴の認可判定に必要な店舗アクセス記録の最小契約。"""
@@ -590,6 +632,8 @@ class MedicationHistoryUnitOfWork(Protocol):
     ) -> bool: ...
 
     def commit(self) -> None: ...
+
+    def nested_transaction(self) -> AbstractContextManager[None]: ...
 
     def __enter__(self) -> Self: ...
 

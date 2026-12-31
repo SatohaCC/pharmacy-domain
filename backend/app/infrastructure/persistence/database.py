@@ -1836,6 +1836,52 @@ nsips_difference_confirmations_table = Table(
     Index("idx_nsips_confirmation_event", "tenant_id", "event_id", "receipt_version"),
 )
 
+nsips_import_files_table = Table(
+    "nsips_import_files",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("file_id", Text, nullable=False),
+    Column("operation", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("received_at", Text, nullable=False),
+    Column("received_at_utc", Text, nullable=False),
+    Column("raw_payload", Text, nullable=False),
+    Column("target_event_id", Text, ForeignKey("care_events.id")),
+    Column("target_event_ids", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
+    Column("processed_at", Text),
+    Column("failure_reason", Text),
+    Column("failure_code", Text),
+    Column("failure_details", sa.JSON),
+    Column("result_receipts", sa.JSON),
+    Column("retention_until", Text),
+    Column("payload_format", Text),
+    Column("patient_id", Text),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    UniqueConstraint(
+        "tenant_id",
+        "store_id",
+        "file_id",
+        "operation",
+        name="uq_nsips_import_files_idempotency",
+    ),
+    CheckConstraint(
+        "payload_format IS NULL OR payload_format IN ('json', 'csv')",
+        name="ck_nsips_import_files_payload_format",
+    ),
+    CheckConstraint(
+        "operation IN ('register', 'update', 'delete', 'bulk')",
+        name="ck_nsips_import_files_operation",
+    ),
+    CheckConstraint(
+        "status IN ('received', 'applied', 'failed')",
+        name="ck_nsips_import_files_status",
+    ),
+    Index("idx_nsips_import_files_file", "tenant_id", "store_id", "file_id", "received_at_utc"),
+)
+
 care_event_links_table = Table(
     "care_event_links",
     metadata,

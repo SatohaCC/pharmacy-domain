@@ -65,13 +65,14 @@ from app.application.store.queries import StoreQueryService
 from app.application.tenant_access.service import TenantAccessService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
-from app.infrastructure.demo_nsips_csv_parser import DemoNsipsCsvParser
-from app.infrastructure.demo_nsips_parser import DemoNsipsParser
 from app.infrastructure.logging import (
     configure_logging,
     contains_database_error,
     request_id_context,
 )
+from app.infrastructure.nsips.csv_parser import VersionedNsipsCsvParser
+from app.infrastructure.nsips.demo_v1_json import DemoV1JsonParser
+from app.infrastructure.nsips.filename import DefaultNsipsFileNameParser
 from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
@@ -152,7 +153,11 @@ from app.infrastructure.telemetry import (
     instrument_sqlalchemy_engine,
 )
 from app.presentation.error_handlers import REQUEST_ID_HEADER, register_exception_handlers
-from app.presentation.middleware import AccessLogMiddleware, RequestIdMiddleware
+from app.presentation.middleware import (
+    AccessLogMiddleware,
+    NsipsImportFileNoStoreMiddleware,
+    RequestIdMiddleware,
+)
 from app.presentation.routes import corporations_router, health_router
 from app.presentation.routes.auth import router as auth_router
 from app.presentation.routes.corporate_relations import router as corporate_relations_router
@@ -513,8 +518,9 @@ def create_app(
                 lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine),
                 clock,
                 id_generator,
-                DemoNsipsParser(),
-                DemoNsipsCsvParser(),
+                DemoV1JsonParser(),
+                VersionedNsipsCsvParser(),
+                DefaultNsipsFileNameParser(),
             )
             application.state.tenant_access_service = tenant_access_service
             application.state.statutory_post_service = StatutoryPostService(
@@ -595,6 +601,7 @@ def create_app(
     )
     application.add_middleware(AccessLogMiddleware, logger=logger)
     application.add_middleware(RequestIdMiddleware, request_id_context=request_id_context)
+    application.add_middleware(NsipsImportFileNoStoreMiddleware)
     if tracer_provider is not None:
         FastAPIInstrumentor.instrument_app(
             application,

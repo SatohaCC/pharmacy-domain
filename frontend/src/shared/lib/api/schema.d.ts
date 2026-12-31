@@ -5964,6 +5964,90 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/nsips-imports/{import_file_id}": {
+    get: {
+      parameters: {
+        path: {
+          import_file_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NsipsImportFileView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/nsips-imports/{import_file_id}/reprocess": {
+    post: {
+      parameters: {
+        path: {
+          import_file_id: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["NsipsImportFileView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patient-history": {
     post: {
       parameters: {
@@ -15236,6 +15320,7 @@ export interface components {
       valid_until?: string | null;
     };
     CsvImportRequest: {
+      file_name?: string | null;
       payload: string;
     };
     DailyCareEventItemView: {
@@ -15849,6 +15934,23 @@ export interface components {
       receipt_id: string;
       version: number;
     };
+    NsipsImportFileView: {
+      failure_reason: string | null;
+      file_id: string;
+      file_name: string;
+      id: string;
+      operation: components["schemas"]["NsipsOperationLiteral"];
+      processed_at: string | null;
+      raw_payload: string;
+      received_at: string;
+      retention_until: string | null;
+      status: components["schemas"]["NsipsImportStatusLiteral"];
+      store_id: string;
+      target_event_id: string | null;
+      target_event_ids: Array<string>;
+    };
+    NsipsImportStatusLiteral: "received" | "applied" | "failed";
+    NsipsOperationLiteral: "register" | "update" | "delete" | "bulk";
     NsipsPolicy: "reopen" | "keep_completed";
     NsipsRecompleteRequest: {
       base_version: number;
@@ -16220,6 +16322,7 @@ export interface components {
       valid_to: string | null;
     };
     ReceptionImportRequest: {
+      file_name?: string | null;
       patient_id: string;
       payload: string;
     };

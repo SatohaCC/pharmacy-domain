@@ -31,6 +31,7 @@ class DeadCodeConfig:
     ignore_names: tuple[str, ...]
     min_confidence: int
     non_structural_min_confidence: int
+    ignore_names_by_path: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,12 +148,44 @@ def load_dead_code_config(root: str | Path, config_path: str | None = None) -> D
         if "nonStructuralMinConfidence" not in raw
         else _read_confidence(raw["nonStructuralMinConfidence"], "nonStructuralMinConfidence")
     )
+    ignore_names_by_path: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    if "ignoreNamesByPath" in raw:
+        raw_scoped = raw["ignoreNamesByPath"]
+        if not isinstance(raw_scoped, dict) or not all(
+            isinstance(path, str) and isinstance(names, list) for path, names in raw_scoped.items()
+        ):
+            raise ValueError("ignoreNamesByPath はパス->名前配列のオブジェクトで指定してください。")
+        ignore_names_by_path = tuple(
+            (
+                _validate_rel_path(path, "ignoreNamesByPath"),
+                _read_string_tuple(names, "ignoreNamesByPath"),
+            )
+            for path, names in raw_scoped.items()
+        )
     return DeadCodeConfig(
         default_targets=default_targets,
         ignore_decorators=ignore_decorators,
         ignore_names=ignore_names,
         min_confidence=min_confidence,
         non_structural_min_confidence=non_structural_min_confidence,
+        ignore_names_by_path=ignore_names_by_path,
+    )
+
+
+def _is_scoped_ignored(
+    finding_filename: str,
+    finding_message: str,
+    ignore_names_by_path: Sequence[tuple[str, Sequence[str]]],
+) -> bool:
+    """パス限定の除外対象（ファイルと名前の組）に一致する検出かどうかを返す。"""
+    matched = re.search(r"'([^']+)'", finding_message)
+    if matched is None:
+        return False
+    name = matched.group(1)
+    normalized = finding_filename.replace("\\", "/")
+    return any(
+        name in names and (normalized == path or normalized.endswith("/" + path))
+        for path, names in ignore_names_by_path
     )
 
 
@@ -163,6 +196,7 @@ def find_dead_code(
     ignore_decorators: Sequence[str] = DEFAULT_IGNORE_DECORATORS,
     min_confidence: int = 60,
     non_structural_min_confidence: int = 80,
+    ignore_names_by_path: Sequence[tuple[str, Sequence[str]]] = (),
 ) -> list[DeadCodeFinding]:
     """指定パス配下を vulture で走査し、閾値を満たす未使用コードを返す。"""
     vulture = Vulture(
@@ -174,6 +208,8 @@ def find_dead_code(
     findings: list[DeadCodeFinding] = []
     for item in vulture.get_unused_code(min_confidence=min_confidence, sort_by_size=False):
         if item.typ not in STRUCTURAL_TYPES and item.confidence < non_structural_min_confidence:
+            continue
+        if _is_scoped_ignored(str(item.filename), str(item.message), ignore_names_by_path):
             continue
         findings.append(
             DeadCodeFinding(
@@ -221,6 +257,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ignore_decorators=config.ignore_decorators,
         min_confidence=config.min_confidence,
         non_structural_min_confidence=config.non_structural_min_confidence,
+        ignore_names_by_path=config.ignore_names_by_path,
     )
     if findings:
         for finding in findings:

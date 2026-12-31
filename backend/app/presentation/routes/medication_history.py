@@ -41,6 +41,7 @@ from app.application.medication_history.contracts import (
     NewEventInput,
     NsipsChangeInput,
     NsipsCsvImportView,
+    NsipsImportFileView,
     NsipsPolicy,
     NsipsRecompleteInput,
     NsipsStateView,
@@ -78,6 +79,7 @@ from app.application.medication_history.contracts import (
     TextSearchInput,
     TextSearchResultView,
     UpdatePatientProfileInput,
+    nsips_import_file_id_context,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
@@ -269,6 +271,7 @@ class TextSearchRequest(BaseModel):
 
 class ReceptionImportRequest(PatientHistoryRequest):
     payload: str = Field(min_length=1, max_length=4096, repr=False)
+    file_name: str | None = Field(default=None, max_length=255)
 
 
 class DraftRequest(BaseModel):
@@ -1029,22 +1032,74 @@ def create_event(
 
 @router.post("/stores/{store_id}/nsips-import", dependencies=_CSRF)
 def import_reception(
-    store_id: _StoreId, body: ReceptionImportRequest, actor: _Actor, service: _Service
+    store_id: _StoreId,
+    body: ReceptionImportRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
 ) -> EventVersion:
-    return service.import_reception(*_identity(actor), store_id, body.patient_id, body.payload)
+    result = service.import_reception(
+        *_identity(actor),
+        store_id,
+        body.patient_id,
+        body.payload,
+        file_name=body.file_name,
+    )
+    import_file_id = nsips_import_file_id_context.get()
+    if import_file_id is not None:
+        response.headers["X-Nsips-Import-File-Id"] = import_file_id
+    return result
 
 
 class CsvImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     payload: str = Field(min_length=1, max_length=5_000_000, repr=False)
+    file_name: str | None = Field(default=None, max_length=255)
 
 
 @router.post("/stores/{store_id}/nsips-csv-import", dependencies=_CSRF)
 def import_csv_reception(
-    store_id: _StoreId, body: CsvImportRequest, actor: _Actor, service: _Service
+    store_id: _StoreId,
+    body: CsvImportRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
 ) -> NsipsCsvImportView:
-    return service.import_csv_reception(*_identity(actor), store_id, body.payload)
+    result = service.import_csv_reception(
+        *_identity(actor),
+        store_id,
+        body.payload,
+        file_name=body.file_name,
+    )
+    import_file_id = nsips_import_file_id_context.get()
+    if import_file_id is not None:
+        response.headers["X-Nsips-Import-File-Id"] = import_file_id
+    return result
+
+
+@router.get("/stores/{store_id}/nsips-imports/{import_file_id}")
+def get_nsips_import_file(
+    store_id: _StoreId,
+    import_file_id: _EventId,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> NsipsImportFileView:
+    """NSIPS 取込台帳の単件詳細を返す（権限ありのみ・キャッシュ禁止）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.get_nsips_import_file(*_identity(actor), store_id, import_file_id)
+
+
+@router.post("/stores/{store_id}/nsips-imports/{import_file_id}/reprocess", dependencies=_CSRF)
+def reprocess_nsips_import_file(
+    store_id: _StoreId,
+    import_file_id: _EventId,
+    actor: _Actor,
+    service: _Service,
+) -> NsipsImportFileView:
+    """失敗した取込を保存済みの生データから再処理する。"""
+    return service.reprocess_nsips_import_file(*_identity(actor), store_id, import_file_id)
 
 
 @router.put("/stores/{store_id}/events/{event_id}/draft", dependencies=_CSRF)
