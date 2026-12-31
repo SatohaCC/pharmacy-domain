@@ -114,12 +114,14 @@ class PrescriptionInquiryResponse(NonEmptyString):
 
 
 class RemainingMedicationQuantity(NonEmptyString):
-    """残薬数（1〜120文字、単一行の表示可能文字）。"""
+    """残薬数（1〜120文字、単一行の制御文字不可）。"""
 
     def validate(self) -> None:
         super().validate()
-        if len(self.value) > 120 or not self.value.isprintable():
-            raise DomainValidationError("残薬数は120文字以内の表示可能な文字で指定してください。")
+        if len(self.value) > 120:
+            raise DomainValidationError("残薬数は120文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" for char in self.value):
+            raise DomainValidationError("残薬数に制御文字は指定できません。")
 
 
 class RemainingMedicationReason(NonEmptyString):

@@ -471,4 +471,104 @@ describe("患者詳細フッター「残薬確認」", () => {
     expect(seenQueries).toContain("?page=1&page_size=50");
     expect(seenQueries).toContain("?page=2&page_size=50");
   });
+
+  it("必須項目が空のとき送信せず画面上で止める（残薬数・未確認時の理由と次回確認計画）", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/tenant/patients/${PATIENT_REF}?storeId=store-a&receptionId=${RECEPTION_REF}`,
+    );
+    let postCount = 0;
+    let postedBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes("/remaining-medications") && method === "GET") {
+        return remainingMedicationsResponse({ items: [] });
+      }
+      if (url.includes("/remaining-medications") && method === "POST") {
+        postCount += 1;
+        postedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return Response.json(
+          {
+            id: "rem-req",
+            reception_ref: String(postedBody.reception_ref),
+            reception_at: "2027-01-15T11:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら本店",
+            confirmed: Boolean(postedBody.confirmed),
+            has_remaining:
+              typeof postedBody.has_remaining === "boolean" ? postedBody.has_remaining : null,
+            remaining_quantity:
+              typeof postedBody.remaining_quantity === "string"
+                ? postedBody.remaining_quantity
+                : null,
+            reason: typeof postedBody.reason === "string" ? postedBody.reason : null,
+            next_confirmation_plan:
+              typeof postedBody.next_confirmation_plan === "string"
+                ? postedBody.next_confirmation_plan
+                : null,
+            recorded_at: "2027-01-15T11:05:00+09:00",
+          },
+          { status: 201 },
+        );
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      throw new Error(`未想定のリクエスト: ${method} ${url}`);
+    });
+
+    const user = userEvent.setup();
+    renderPatientDetail();
+
+    await user.click(await screen.findByRole("tab", { name: "残薬確認" }));
+    const registerButton = await screen.findByRole("button", { name: "残薬確認を登録" });
+
+    // 確認済み・残薬ありで残薬数と理由が空のままでは送信せず、画面上で止める。
+    await user.click(registerButton);
+    expect(await screen.findByText("残薬数・理由を入力してください。")).toBeInTheDocument();
+    expect(postCount).toBe(0);
+
+    // 入力して送信すると登録リクエストが送られる。
+    await user.type(screen.getByRole("textbox", { name: "残薬数" }), "3錠");
+    await user.type(screen.getByRole("textbox", { name: "理由" }), "朝分の飲み忘れ");
+    await user.click(registerButton);
+    await waitFor(() => {
+      expect(postCount).toBe(1);
+    });
+    expect(postedBody).toEqual({
+      reception_ref: RECEPTION_REF,
+      confirmed: true,
+      has_remaining: true,
+      remaining_quantity: "3錠",
+      reason: "朝分の飲み忘れ",
+      next_confirmation_plan: null,
+    });
+
+    // 未確認では理由と次回確認計画が必須で、空のままでは送信しない。
+    await user.click(screen.getByRole("combobox", { name: "確認有無" }));
+    await user.click(await screen.findByRole("option", { name: "未確認" }));
+    await user.click(registerButton);
+    expect(await screen.findByText("理由・次回確認計画を入力してください。")).toBeInTheDocument();
+    expect(postCount).toBe(1);
+
+    await user.type(screen.getByRole("textbox", { name: "理由" }), "自宅残数を把握できず");
+    await user.type(screen.getByRole("textbox", { name: "次回確認計画" }), "次回持参を依頼する");
+    await user.click(registerButton);
+    await waitFor(() => {
+      expect(postCount).toBe(2);
+    });
+    expect(postedBody).toEqual({
+      reception_ref: RECEPTION_REF,
+      confirmed: false,
+      has_remaining: null,
+      remaining_quantity: null,
+      reason: "自宅残数を把握できず",
+      next_confirmation_plan: "次回持参を依頼する",
+    });
+  });
 });

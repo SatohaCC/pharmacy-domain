@@ -85,6 +85,21 @@ def test_remaining_medication_primitives_validate_length_and_controls() -> None:
             factory()
 
 
+def test_remaining_medication_quantity_accepts_ideographic_space() -> None:
+    """INV-T1: 全角スペース（U+3000）を含む残薬数を受理する。
+
+    理由・次回確認計画と同じく制御文字（Cc）のみを拒否する基準に統一する。
+    """
+    qty = RemainingMedicationQuantity("３\u3000錠")
+    assert qty.value == "３\u3000錠"
+
+    # 単一行の制約は維持する: 改行・タブなどの制御文字は拒否する。
+    with pytest.raises(DomainValidationError):
+        RemainingMedicationQuantity("３錠\n朝用")
+    with pytest.raises(DomainValidationError):
+        RemainingMedicationQuantity("３錠\t朝用")
+
+
 def test_remaining_medication_status_combination_invariants() -> None:
     """AC-01 / AC-02 / INV-E1 / INV-T1: 確認有無・残薬有無・残薬数・理由・次回確認計画の
     整合を検証する。"""

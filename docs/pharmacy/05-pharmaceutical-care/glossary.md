@@ -69,7 +69,7 @@ sources:
 | 処方監査 | `PrescriptionAudit` | Entity | `medication_history/entities.py` | 受付に対する相互作用・重複・禁忌の確認結果と確認内容を保持する追記専用エンティティ。未来日時の登録・履歴表示を禁止し、同一受付の重複登録を拒否する。 | 自動判定エンジンは含まない。04 領域の用語集方針（決定1）に従い 05 に配置する |
 | 疑義照会 | `PrescriptionInquiry` | Entity | `medication_history/entities.py` | 処方監査に連動して処方医等へ行う照会内容・回答・処方変更有無を保持する追記専用エンティティ。未来日時の登録・表示を禁止し、記録元店舗のみ登録可とする。 | 処方・調剤・照会参照（参照概念）とは別に照会自体を定義する |
 | 残薬確認ID | `RemainingMedicationStatusId` | Identifier | `medication_history/identifiers.py` | 残薬確認記録 1 件を一意に識別する ID。 | — |
-| 残薬数 | `RemainingMedicationQuantity` | Primitive | `medication_history/primitives.py` | 残薬数（1〜120文字、単一行の表示可能文字）。 | 受付1件に複数薬剤をまとめる運用に対応する |
+| 残薬数 | `RemainingMedicationQuantity` | Primitive | `medication_history/primitives.py` | 残薬数（1〜120文字、単一行の制御文字不可）。 | 受付1件に複数薬剤をまとめる運用に対応する |
 | 残薬確認理由 | `RemainingMedicationReason` | Primitive | `medication_history/primitives.py` | 残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。 | evidence として永続化する |
 | 次回確認計画 | `NextConfirmationPlan` | Primitive | `medication_history/primitives.py` | 残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。 | 未確認時は必須とする |
 | 残薬状況 | `RemainingMedicationStatus` | Entity | `medication_history/entities.py` | 受付に対する確認有無・残薬有無・残薬数・理由・次回確認計画を保持する追記専用エンティティ。未来受付・未実施予定への登録を禁止し、同一受付の重複登録を拒否する。 | 法定確認事項の内訳。受付ごとに1件のみ登録する |

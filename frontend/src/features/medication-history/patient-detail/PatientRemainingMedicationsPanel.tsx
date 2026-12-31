@@ -77,6 +77,11 @@ export function PatientRemainingMedicationsPanel({
   const [remainingQuantity, setRemainingQuantity] = useState("");
   const [reason, setReason] = useState("");
   const [nextConfirmationPlan, setNextConfirmationPlan] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  // 画面上の必須項目（サーバーの組み合わせ不変条件と同条件）。
+  const needsRemainingQuantity = confirmed === "true" && hasRemaining === "true";
+  const needsReason = confirmed !== "true" || needsRemainingQuantity;
+  const needsNextConfirmationPlan = confirmed !== "true";
 
   // 登録フォームは表示中受付にひも付く。受付が切り替わったら下書きを破棄する。
   const [draftReceptionRef, setDraftReceptionRef] = useState(selectedReceptionRef);
@@ -91,6 +96,7 @@ export function PatientRemainingMedicationsPanel({
     setRemainingQuantity("");
     setReason("");
     setNextConfirmationPlan("");
+    setFormError(null);
   }
 
   function submitRegistration() {
@@ -98,6 +104,17 @@ export function PatientRemainingMedicationsPanel({
     if (!selectedReceptionRef || draftReceptionRef !== selectedReceptionRef) return;
     const isConfirmed = confirmed === "true";
     const hasRemainingValue = isConfirmed ? hasRemaining === "true" : null;
+    // 必須項目が空のまま送信してサーバー拒否（422）に頼らないよう、送信前に止める。
+    const missingLabels: string[] = [];
+    if (needsRemainingQuantity && remainingQuantity.trim() === "") missingLabels.push("残薬数");
+    if (needsReason && reason.trim() === "") missingLabels.push("理由");
+    if (needsNextConfirmationPlan && nextConfirmationPlan.trim() === "")
+      missingLabels.push("次回確認計画");
+    if (missingLabels.length > 0) {
+      setFormError(`${missingLabels.join("・")}を入力してください。`);
+      return;
+    }
+    setFormError(null);
     register.mutate(
       {
         storeId,
@@ -154,7 +171,10 @@ export function PatientRemainingMedicationsPanel({
             ]}
             value={confirmed}
             disabled={register.isPending}
-            onValueChange={(value) => setConfirmed(value ?? "true")}
+            onValueChange={(value) => {
+              setConfirmed(value ?? "true");
+              setFormError(null);
+            }}
           />
           {confirmed === "true" && (
             <>
@@ -166,14 +186,21 @@ export function PatientRemainingMedicationsPanel({
                 ]}
                 value={hasRemaining}
                 disabled={register.isPending}
-                onValueChange={(value) => setHasRemaining(value ?? "true")}
+                onValueChange={(value) => {
+                  setHasRemaining(value ?? "true");
+                  setFormError(null);
+                }}
               />
               {hasRemaining === "true" && (
                 <TextField
                   label="残薬数"
                   value={remainingQuantity}
                   disabled={register.isPending}
-                  onValueChange={setRemainingQuantity}
+                  required
+                  onValueChange={(value) => {
+                    setRemainingQuantity(value);
+                    setFormError(null);
+                  }}
                 />
               )}
             </>
@@ -182,14 +209,27 @@ export function PatientRemainingMedicationsPanel({
             label="理由"
             value={reason}
             disabled={register.isPending}
-            onValueChange={setReason}
+            required={needsReason}
+            onValueChange={(value) => {
+              setReason(value);
+              setFormError(null);
+            }}
           />
           <Textarea
             label="次回確認計画"
             value={nextConfirmationPlan}
             disabled={register.isPending}
-            onValueChange={setNextConfirmationPlan}
+            required={needsNextConfirmationPlan}
+            onValueChange={(value) => {
+              setNextConfirmationPlan(value);
+              setFormError(null);
+            }}
           />
+          {formError && (
+            <Alert tone="error" role="alert">
+              {formError}
+            </Alert>
+          )}
           {register.error && (
             <Alert tone="error" role="alert">
               {remainingMedicationErrorMessage(register.error)}
