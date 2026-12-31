@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 const files = {
   devWorkflow: ".agents/skills/dev-workflow/SKILL.md",
   issueRouter: ".agents/skills/issue-router/SKILL.md",
+  projectContext: ".agents/project-context.md",
   routing: ".agents/skills/issue-router/routing.json",
 };
 
@@ -87,6 +88,7 @@ function resolveRouting(args) {
   const sources = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, `${sha}:${file}`]));
   readBlob(sources.devWorkflow);
   readBlob(sources.issueRouter);
+  readBlob(sources.projectContext);
   const json = readBlob(sources.routing);
   try {
     return { baseRef, sha, complexity, sources, ...selectRoute(JSON.parse(json), complexity) };

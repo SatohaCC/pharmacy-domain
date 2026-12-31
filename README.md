@@ -117,7 +117,7 @@ FastAPI の Pydantic モデルを更新したら `pnpm gen:api-types` で TypeSc
 
 親の作業場所が旧版や bare リポジトリの場合、手元の Skill だけでは新版の起動手順を発見できません。初回は次のように依頼します。依存 PR があるときは `main` を先行ブランチに置き換えます。
 
-> #123 を issue-router で開始。委譲前に対象リポジトリで `git fetch origin refs/heads/main:refs/remotes/origin/main` の成功を確認し、`git --no-replace-objects rev-parse --verify "refs/remotes/origin/main^{commit}"` の SHA を記録してください。`git --no-replace-objects cat-file blob <SHA>:<path>` で `.agents/skills/dev-workflow/SKILL.md` と `.agents/skills/issue-router/SKILL.md` をその SHA から読み、「委譲前の基準固定」に従ってください。取得や照合に失敗したらローカル版に戻らず停止してください。
+> #123 を issue-router で開始。委譲前に対象リポジトリで `git fetch origin +refs/heads/main:refs/remotes/origin/main` の成功を確認し、`git --no-replace-objects rev-parse --verify "refs/remotes/origin/main^{commit}"` の SHA を記録してください。`git --no-replace-objects cat-file blob <SHA>:<path>` で `.agents/skills/dev-workflow/SKILL.md`、`.agents/skills/issue-router/SKILL.md`、`.agents/project-context.md` をその SHA から読み、「委譲前の基準固定」に従ってください。取得や照合に失敗したらローカル版に戻らず停止してください。
 
 再開時は前回の完全な SHA と base を渡し、前回の手順で現 base との照合を依頼します。版が変わっていたら、差分と完了工程への影響を確認するまで新しい委譲を保留します。
 

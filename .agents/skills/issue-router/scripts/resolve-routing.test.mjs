@@ -8,6 +8,7 @@ import { test } from "node:test";
 const cli = join(import.meta.dirname, "resolve-routing.mjs");
 const devWorkflow = ".agents/skills/dev-workflow/SKILL.md";
 const issueRouter = ".agents/skills/issue-router/SKILL.md";
+const projectContext = ".agents/project-context.md";
 const routing = ".agents/skills/issue-router/routing.json";
 const mid = "complexity:mid";
 const main = "origin/main";
@@ -37,6 +38,7 @@ function repository(t) {
     const files = {
       [devWorkflow]: "# dev-workflow",
       [issueRouter]: "# issue-router",
+      [projectContext]: "# 運用規約",
       [routing]: JSON.stringify(config()),
       ...overrides,
     };
@@ -106,7 +108,12 @@ test("AC-02 依存 PR の同一 SHA から手順と工程別の委譲先を解�
 
   assert.deepEqual(plan(result), {
     baseRef, sha, complexity: mid,
-    sources: { devWorkflow: `${sha}:${devWorkflow}`, issueRouter: `${sha}:${issueRouter}`, routing: `${sha}:${routing}` },
+    sources: {
+      devWorkflow: `${sha}:${devWorkflow}`,
+      issueRouter: `${sha}:${issueRouter}`,
+      projectContext: `${sha}:${projectContext}`,
+      routing: `${sha}:${routing}`,
+    },
     targets: {
       prePlan: false,
       design: { driverKind: "antigravity", model: "gemini-4-neon", options: { thought_level: "medium" } },
@@ -153,7 +160,7 @@ test("AC-03 取得不能でも成功時でも親の HEAD・index・作業中の�
   assert.equal(plan(current).sha, sha);
 });
 
-for (const file of [devWorkflow, issueRouter, routing]) {
+for (const file of [devWorkflow, issueRouter, projectContext, routing]) {
   test(`AC-03 基準に ${file} がなければ親のファイルで補わず停止する`, (t) => {
     const repo = repository(t);
     const parent = repo.commit("origin/parent");
@@ -215,7 +222,37 @@ test("AC-01 旧版の親に CLI がなくても基準コミットから手順と
   assert.equal(pinned, sha);
   assert.equal(repo.git("cat-file", "blob", sources.devWorkflow), "# 新版の開発手順");
   assert.equal(repo.git("cat-file", "blob", sources.issueRouter), "# 新版の委譲手順");
+  assert.equal(repo.git("cat-file", "blob", sources.projectContext), "# 運用規約");
   assert.equal(targets.design.model, "gemini-4-neon");
   assert.equal(targets.red.model, "gemini-4-neon");
   assert.equal(repo.git("rev-parse", "HEAD"), parent);
+});
+
+test("AC-02 運用規約だけの変更も再開時の関連差分に含める", (t) => {
+  const repo = repository(t);
+  const previous = repo.commit(main);
+  const sha = repo.commit(main, { [projectContext]: "# 変更後の運用規約" });
+
+  assertStopped(repo.resolve(main, previous), previous, sha, projectContext);
+});
+
+test("AC-02 依存先の履歴変更後は追跡先だけを更新し、再判定まで委譲を止める", (t) => {
+  const repo = repository(t);
+  const root = repo.commit(main);
+  const previous = repo.commit("origin/dep", { [issueRouter]: "# 旧手順" });
+  repo.git("switch", "-q", "--detach", root);
+  const rewritten = repo.commit("origin/rewritten", { [issueRouter]: "# 新手順" });
+  repo.git("branch", "dep", rewritten);
+  repo.git("switch", "-q", "--detach", previous);
+  repo.git("remote", "add", "origin", ".");
+
+  // 一時リポジトリ内で手順書の明示 refspec を実際に使う。
+  const skill = readFileSync(join(import.meta.dirname, "../SKILL.md"), "utf8");
+  const spec = skill.match(/git fetch origin (\+?refs\/heads\/<base>:refs\/remotes\/origin\/<base>)/);
+  assert.ok(spec);
+  repo.git("fetch", "-q", "origin", spec[1].replaceAll("<base>", "dep"));
+
+  assert.equal(repo.git("rev-parse", "HEAD"), previous);
+  assertStopped(repo.resolve("origin/dep", previous), previous, rewritten, issueRouter);
+  assert.equal(plan(repo.resolve("origin/dep", rewritten)).sha, rewritten);
 });
