@@ -277,10 +277,8 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "使用薬剤履歴",
       "検査値",
       "処方監査",
+      "残薬確認",
     ]);
-    for (const deferredFeature of ["残薬確認"]) {
-      await expect(page.getByRole("tab", { name: deferredFeature })).toHaveCount(0);
-    }
     await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
     const main = page.getByRole("main");
     expect(await main.innerHTML()).not.toContain(patientId);

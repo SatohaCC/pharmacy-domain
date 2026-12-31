@@ -117,21 +117,28 @@ class RemainingMedicationQuantity(NonEmptyString):
     """残薬数（1〜120文字、単一行の表示可能文字）。"""
 
     def validate(self) -> None:
-        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
         super().validate()
+        if len(self.value) > 120 or not self.value.isprintable():
+            raise DomainValidationError("残薬数は120文字以内の表示可能な文字で指定してください。")
 
 
 class RemainingMedicationReason(NonEmptyString):
     """残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。"""
 
     def validate(self) -> None:
-        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
         super().validate()
+        if len(self.value) > 1000:
+            raise DomainValidationError("理由は1000文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" and char != "\n" for char in self.value):
+            raise DomainValidationError("理由に制御文字は指定できません。")
 
 
 class NextConfirmationPlan(NonEmptyString):
     """残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。"""
 
     def validate(self) -> None:
-        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
         super().validate()
+        if len(self.value) > 1000:
+            raise DomainValidationError("次回確認計画は1000文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" and char != "\n" for char in self.value):
+            raise DomainValidationError("次回確認計画に制御文字は指定できません。")

@@ -20,6 +20,7 @@ from app.domain.medication_history.entities import (
     MedicationRevision,
     PrescriptionAudit,
     PrescriptionInquiry,
+    RemainingMedicationStatus,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -30,6 +31,7 @@ from app.domain.medication_history.identifiers import (
     MedicationRevisionId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
+    RemainingMedicationStatusId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -37,9 +39,12 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    NextConfirmationPlan,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
+    RemainingMedicationQuantity,
+    RemainingMedicationReason,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
@@ -74,6 +79,7 @@ from app.infrastructure.persistence.database import (
     care_personal_settings_table,
     care_prescription_audits_table,
     care_prescription_inquiries_table,
+    care_remaining_medications_table,
     care_settings_revisions_table,
     follow_up_handover_records_table,
     medication_revision_records_table,
@@ -103,6 +109,20 @@ def _is_prescription_audit_unique_violation(exc: IntegrityError) -> bool:
                 return "care_prescription_audits" in str(constraint_name).lower()
     message = str(orig) if orig is not None else str(exc)
     return "UNIQUE" in message.upper() and "care_prescription_audits" in message.lower()
+
+
+def _is_remaining_medication_unique_violation(exc: IntegrityError) -> bool:
+    """同一受付への一意制約違反かどうかを判定する（他の整合性違反は競合へ変換しない）。"""
+    orig = exc.orig
+    if orig is not None:
+        sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if sqlstate == "23505":
+            diag = getattr(orig, "diag", None)
+            constraint_name = getattr(diag, "constraint_name", None) if diag is not None else None
+            if constraint_name is not None:
+                return "care_remaining_medications" in str(constraint_name).lower()
+    message = str(orig) if orig is not None else str(exc)
+    return "UNIQUE" in message.upper() and "care_remaining_medications" in message.lower()
 
 
 def _masters_from_json(raw: object) -> StoreMasters | None:
@@ -449,6 +469,32 @@ def _prescription_inquiry(row: RowMapping) -> PrescriptionInquiry:
     )
 
 
+def _remaining_medication(row: RowMapping) -> RemainingMedicationStatus:
+    """残薬確認の追記行からドメインエンティティを復元する。"""
+    return RemainingMedicationStatus(
+        id=RemainingMedicationStatusId(row.id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        event_id=CareEventId(row.event_id),
+        store_id=StoreId(row.store_id),
+        confirmed=bool(row.confirmed),
+        has_remaining=bool(row.has_remaining) if row.has_remaining is not None else None,
+        remaining_quantity=(
+            RemainingMedicationQuantity(row.remaining_quantity)
+            if row.remaining_quantity is not None
+            else None
+        ),
+        reason=RemainingMedicationReason(row.reason) if row.reason is not None else None,
+        next_confirmation_plan=(
+            NextConfirmationPlan(row.next_confirmation_plan)
+            if row.next_confirmation_plan is not None
+            else None
+        ),
+        recorded_by=UserId(row.recorded_by),
+        recorded_at=AwareDatetime(datetime.fromisoformat(row.recorded_at)),
+    )
+
+
 def _link(row: RowMapping) -> CareEventLink:
     return CareEventLink(
         id=CareEventLinkId(row.id),
@@ -528,7 +574,7 @@ class SqlAlchemyMedicationHistoryRepository:
         """テナント・補助条件・閲覧可能店舗範囲で検索候補プロファイルを SQL 抽出する。
 
         店舗未指定時は詳細画面と同じ患者可視性境界を用い、閲覧可能店舗に
-        イベントも検査値も処方監査もなく権限外店舗にのみ記録がある患者を除外する。
+        イベントも検査値も処方監査も残薬確認もなく権限外店舗にのみ記録がある患者を除外する。
         """
         profiles = care_patient_profiles_table
         events = care_events_table
@@ -551,6 +597,7 @@ class SqlAlchemyMedicationHistoryRepository:
             # 検査値は訂正しても記録店舗が変わらないため、行の存在で可視性を判定できる。
             labs = care_lab_results_table
             audits = care_prescription_audits_table
+            remainings = care_remaining_medications_table
             no_events = ~exists(
                 select(1).where(
                     events.c.tenant_id == profiles.c.tenant_id,
@@ -567,6 +614,12 @@ class SqlAlchemyMedicationHistoryRepository:
                 select(1).where(
                     audits.c.tenant_id == profiles.c.tenant_id,
                     audits.c.patient_id == profiles.c.patient_id,
+                )
+            )
+            no_remainings = ~exists(
+                select(1).where(
+                    remainings.c.tenant_id == profiles.c.tenant_id,
+                    remainings.c.patient_id == profiles.c.patient_id,
                 )
             )
             if visible_stores:
@@ -592,16 +645,24 @@ class SqlAlchemyMedicationHistoryRepository:
                         audits.c.store_id.in_(visible_values),
                     )
                 )
+                in_visible_remaining = exists(
+                    select(1).where(
+                        remainings.c.tenant_id == profiles.c.tenant_id,
+                        remainings.c.patient_id == profiles.c.patient_id,
+                        remainings.c.store_id.in_(visible_values),
+                    )
+                )
                 conditions.append(
                     or_(
                         in_visible_event,
                         in_visible_lab,
                         in_visible_audit,
-                        and_(no_events, no_labs, no_audits),
+                        in_visible_remaining,
+                        and_(no_events, no_labs, no_audits, no_remainings),
                     )
                 )
             else:
-                conditions.append(and_(no_events, no_labs, no_audits))
+                conditions.append(and_(no_events, no_labs, no_audits, no_remainings))
         rows = self._connection.execute(select(profiles).where(*conditions)).mappings()
         return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
 
@@ -1874,6 +1935,169 @@ class SqlAlchemyMedicationHistoryRepository:
             table.c.tenant_id == tenant_id.value,
             table.c.patient_id == patient_id.value,
             table.c.audited_at_utc <= _canonical_utc(actual_until.value),
+        )
+        if visible_stores is not None:
+            if not visible_stores:
+                return 0
+            query = query.where(table.c.store_id.in_([store.value for store in visible_stores]))
+        return int(self._connection.execute(query).scalar_one())
+
+    def add_remaining_medication(self, status: RemainingMedicationStatus) -> None:
+        """残薬確認の追記行を保存する（同一受付の重複は一意制約で競合として拒否する）。"""
+        try:
+            self._connection.execute(
+                insert(care_remaining_medications_table).values(
+                    id=status.id.value,
+                    tenant_id=status.tenant_id.value,
+                    patient_id=status.patient_id.value,
+                    event_id=status.event_id.value,
+                    store_id=status.store_id.value,
+                    confirmed=status.confirmed,
+                    has_remaining=status.has_remaining,
+                    remaining_quantity=(
+                        status.remaining_quantity.value
+                        if status.remaining_quantity is not None
+                        else None
+                    ),
+                    reason=status.reason.value if status.reason is not None else None,
+                    next_confirmation_plan=(
+                        status.next_confirmation_plan.value
+                        if status.next_confirmation_plan is not None
+                        else None
+                    ),
+                    recorded_by=status.recorded_by.value,
+                    recorded_at=status.recorded_at.value.isoformat(),
+                    recorded_at_utc=_canonical_utc(status.recorded_at.value),
+                )
+            )
+        except IntegrityError as exc:
+            if not _is_remaining_medication_unique_violation(exc):
+                raise
+            raise ApplicationConflictError(
+                "同一受付への残薬確認は登録済みです。再読み込みしてください。",
+                code="REMAINING_MEDICATION_DUPLICATE",
+            ) from exc
+
+    def get_remaining_medication_by_event(
+        self,
+        tenant_id: TenantId,
+        event_id: CareEventId,
+    ) -> RemainingMedicationStatus | None:
+        """受付イベント ID で残薬確認を取得する。"""
+        table = care_remaining_medications_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.event_id == event_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _remaining_medication(row) if row is not None else None
+
+    def list_remaining_medications_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[tuple[RemainingMedicationStatus, str, str, AwareDatetime], ...], int]:
+        """閲覧可能店舗の残薬確認を新しい受付日順でページング取得する。
+
+        未実施予定・未来受付の記録は一覧・総件数から除外する。店舗名は素の店舗名を返し、
+        屋号込みの表示名解決は呼び出し側で行う。受付参照はイベントの公開参照キーを返す。
+        """
+        if not visible_stores:
+            return (), 0
+        table = care_remaining_medications_table
+        events = care_events_table
+        actual_filter = (
+            events.c.is_scheduled_only.is_(False),
+            events.c.reference_at_utc <= _canonical_utc(actual_until.value),
+        )
+        base_query = (
+            select(func.count())
+            .select_from(table.join(events, events.c.id == table.c.event_id))
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+                table.c.store_id.in_([store.value for store in visible_stores]),
+                *actual_filter,
+            )
+        )
+        total_count = int(self._connection.execute(base_query).scalar_one())
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
+        rows = self._connection.execute(
+            select(
+                table,
+                events.c.public_ref.label("reception_ref"),
+                events.c.occurred_at.label("reception_at_raw"),
+            )
+            .select_from(table.join(events, events.c.id == table.c.event_id))
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+                table.c.store_id.in_([store.value for store in visible_stores]),
+                *actual_filter,
+            )
+            .order_by(
+                events.c.reference_at_utc.desc(),
+                table.c.recorded_at_utc.desc(),
+                table.c.id.desc(),
+            )
+            .limit(page_size)
+            .offset(offset)
+        ).mappings()
+        statuses = tuple(
+            (
+                _remaining_medication(row),
+                str(row["reception_ref"] or ""),
+                AwareDatetime(datetime.fromisoformat(str(row["reception_at_raw"]))),
+            )
+            for row in rows
+        )
+        store_ids = tuple({status.store_id for status, _ref, _at in statuses})
+        name_rows = self._connection.execute(
+            select(stores_table.c.id, stores_table.c.name).where(
+                stores_table.c.id.in_([store.value for store in store_ids])
+            )
+        ).mappings()
+        store_names = {str(row["id"]): str(row["name"]) for row in name_rows}
+        return (
+            tuple(
+                (status, store_names.get(status.store_id.value, ""), reception_ref, reception_at)
+                for status, reception_ref, reception_at in statuses
+            ),
+            total_count,
+        )
+
+    def count_remaining_medications_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
+    ) -> int:
+        """患者の残薬確認件数を返す（未来受付・未実施予定は除外）。店舗集合を渡した場合はその範囲内。"""
+        table = care_remaining_medications_table
+        events = care_events_table
+        query = (
+            select(func.count())
+            .select_from(table.join(events, events.c.id == table.c.event_id))
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+                events.c.is_scheduled_only.is_(False),
+                events.c.reference_at_utc <= _canonical_utc(actual_until.value),
+            )
         )
         if visible_stores is not None:
             if not visible_stores:

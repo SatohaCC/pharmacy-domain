@@ -49,6 +49,7 @@ type FooterKey = Literal[
     "medication_usage_history",
     "lab_result",
     "prescription_audit",
+    "remaining_medication",
 ]
 
 

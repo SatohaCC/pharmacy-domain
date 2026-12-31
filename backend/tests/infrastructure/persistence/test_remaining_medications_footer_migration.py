@@ -185,9 +185,7 @@ def test_migration_0067_to_0068_creates_remaining_medications_and_complements_fo
         with engine_after.connect() as conn:
             inspector = sa.inspect(conn)
             assert inspector.has_table("care_remaining_medications")
-            columns = {
-                col["name"] for col in inspector.get_columns("care_remaining_medications")
-            }
+            columns = {col["name"] for col in inspector.get_columns("care_remaining_medications")}
             assert {
                 "id",
                 "tenant_id",

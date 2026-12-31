@@ -65,7 +65,10 @@ from app.application.medication_history.contracts import (
     RegisterLabResultInput,
     RegisterPatientInput,
     RegisterPrescriptionAuditInput,
+    RegisterRemainingMedicationInput,
     RelationTypeInput,
+    RemainingMedicationItemView,
+    RemainingMedicationListView,
     RevisionInput,
     RevisionKindInput,
     RevisionView,
@@ -118,7 +121,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=7)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=8)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -135,7 +138,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=7)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=8)
 
 
 class EventTypeRequest(BaseModel):
@@ -431,6 +434,22 @@ class RegisterPrescriptionAuditRequest(BaseModel):
     contraindication_status: str
     confirmation_summary: str = Field(repr=False)
     inquiry: PrescriptionInquiryRequest | None = None
+
+
+class RegisterRemainingMedicationRequest(BaseModel):
+    """残薬確認の新規登録要求。余分な項目は拒否する。
+
+    確認有無・残薬有無などの組み合わせ検証は対象解決と認可の後に行うため、ここでは型のみを受け付ける。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reception_ref: str
+    confirmed: bool
+    has_remaining: bool | None = None
+    remaining_quantity: str | None = Field(default=None, repr=False)
+    reason: str | None = Field(default=None, repr=False)
+    next_confirmation_plan: str | None = Field(default=None, repr=False)
 
 
 def _service(request: Request) -> MedicationHistoryPort:
@@ -830,6 +849,57 @@ def register_patient_prescription_audit(
                 if body.inquiry is not None
                 else None
             ),
+        ),
+    )
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}/remaining-medications")
+def list_patient_remaining_medications(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=50),
+) -> RemainingMedicationListView:
+    """残薬確認履歴の取得エンドポイント（閲覧可能店舗横断・1ページ最大50件）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.list_patient_remaining_medications(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/remaining-medications",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def register_patient_remaining_medication(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    body: RegisterRemainingMedicationRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> RemainingMedicationItemView:
+    """残薬確認の新規登録エンドポイント（記載権限必須・未来受付422・同一受付重複409）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return service.register_patient_remaining_medication(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        RegisterRemainingMedicationInput(
+            reception_ref=body.reception_ref,
+            confirmed=body.confirmed,
+            has_remaining=body.has_remaining,
+            remaining_quantity=body.remaining_quantity,
+            reason=body.reason,
+            next_confirmation_plan=body.next_confirmation_plan,
         ),
     )
 

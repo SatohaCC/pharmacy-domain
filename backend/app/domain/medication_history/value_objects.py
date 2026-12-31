@@ -186,6 +186,7 @@ FOOTER_KEYS: tuple[str, ...] = (
     "medication_usage_history",
     "lab_result",
     "prescription_audit",
+    "remaining_medication",
 )
 
 

@@ -23,17 +23,18 @@ from app.domain.store.identifiers import StoreId
 
 _JST = timezone(timedelta(hours=9))
 _NOW_UTC = AwareDatetime(datetime(2027, 1, 15, 1, 0, 0, tzinfo=UTC))
+_DEFAULT_QUANTITY = RemainingMedicationQuantity("7日分")
+_DEFAULT_REASON = RemainingMedicationReason("飲み忘れが重なった")
+_DEFAULT_PLAN = NextConfirmationPlan("次回調剤時に一包化の希望を確認する")
 
 
 def _sample_status(
     *,
     confirmed: bool = True,
     has_remaining: bool | None = True,
-    remaining_quantity: RemainingMedicationQuantity | None = RemainingMedicationQuantity("7日分"),
-    reason: RemainingMedicationReason | None = RemainingMedicationReason("飲み忘れが重なった"),
-    next_confirmation_plan: NextConfirmationPlan | None = NextConfirmationPlan(
-        "次回調剤時に一包化の希望を確認する"
-    ),
+    remaining_quantity: RemainingMedicationQuantity | None = _DEFAULT_QUANTITY,
+    reason: RemainingMedicationReason | None = _DEFAULT_REASON,
+    next_confirmation_plan: NextConfirmationPlan | None = _DEFAULT_PLAN,
 ) -> RemainingMedicationStatus:
     """検証用の残薬確認エンティティを組み立てる。"""
     return RemainingMedicationStatus(
@@ -53,7 +54,8 @@ def _sample_status(
 
 
 def test_remaining_medication_primitives_validate_length_and_controls() -> None:
-    """AC-01 / AC-02 / INV-E1 / INV-T1: 残薬数・理由・次回確認計画の文字数上限と制御文字を検証する。"""
+    """AC-01 / AC-02 / INV-E1 / INV-T1: 残薬数・理由・次回確認計画の
+    文字数上限と制御文字を検証する。"""
     # 正常境界: 残薬数は120文字以内・単一行、理由・次回確認計画は1000文字以内・改行可。
     qty = RemainingMedicationQuantity("あ" * 120)
     assert len(qty.value) == 120
@@ -84,7 +86,8 @@ def test_remaining_medication_primitives_validate_length_and_controls() -> None:
 
 
 def test_remaining_medication_status_combination_invariants() -> None:
-    """AC-01 / AC-02 / INV-E1 / INV-T1: 確認有無・残薬有無・残薬数・理由・次回確認計画の整合を検証する。"""
+    """AC-01 / AC-02 / INV-E1 / INV-T1: 確認有無・残薬有無・残薬数・理由・次回確認計画の
+    整合を検証する。"""
     # 正常3パターン: 確認済み(残薬あり・残薬なし)・未確認。
     confirmed_yes = _sample_status(
         confirmed=True,
@@ -196,7 +199,8 @@ def test_remaining_medication_status_combination_invariants() -> None:
 
 
 def test_remaining_medication_status_validate_not_future_reception_boundary() -> None:
-    """AC-03 / INV-E3 / INV-D1 / INV-T1: 現在時刻等価は受理し、+1秒の未来受付と未実施予定を拒否する。"""
+    """AC-03 / INV-E3 / INV-D1 / INV-T1: 現在時刻等価は受理し、+1秒の未来受付と
+    未実施予定を拒否する。"""
     status = _sample_status()
     jst_equal = AwareDatetime(datetime(2027, 1, 15, 10, 0, 0, tzinfo=_JST))
 

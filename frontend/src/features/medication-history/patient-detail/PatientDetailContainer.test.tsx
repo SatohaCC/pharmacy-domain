@@ -285,7 +285,7 @@ describe("患者詳細（PatientDetailContainer）", () => {
       expect(screen.queryByText(forbiddenLabel)).toBeNull();
     }
 
-    // AC-06: フッターには既存6機能＋処方監査を表示し、残る後続切り出し1機能は表示しない。
+    // AC-06: フッターには既存6機能＋処方監査＋残薬確認を表示する。
     expect(
       within(footerBar)
         .getAllByRole("tab")
@@ -298,11 +298,8 @@ describe("患者詳細（PatientDetailContainer）", () => {
       "使用薬剤履歴",
       "検査値",
       "処方監査",
+      "残薬確認",
     ]);
-    for (const excludedFeature of ["残薬確認"]) {
-      expect(screen.queryByRole("tab", { name: excludedFeature })).toBeNull();
-      expect(screen.queryByText(excludedFeature)).toBeNull();
-    }
 
     // AC-01: フッター選択で中央カラムが切り替わる。
     expect(within(centerRegion).getByText("最新の服薬指導メモ")).toBeVisible();

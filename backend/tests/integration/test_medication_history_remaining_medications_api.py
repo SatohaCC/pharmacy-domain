@@ -3,7 +3,7 @@
 import threading
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
 import pytest
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import select
 
+from app.application.store.contracts import ChangeStoreBusinessStatusInput
 from app.infrastructure.clock import SystemClock
 from app.infrastructure.persistence.database import (
     care_patient_external_ids_table,
@@ -25,6 +26,7 @@ from tests.integration.test_medication_history_patient_detail_api import (
     _database,
     _insert_detail_event,
     _insert_detail_profile,
+    _register_store,
 )
 from tests.integration.test_medication_history_patient_detail_api import (
     detail_scenario as detail_scenario,
@@ -283,26 +285,23 @@ def test_remaining_medications_register_all_patterns_order_by_reception_and_appe
     assert dup.status_code == 409, dup.text
 
     # 6. INV-E1: care_remaining_medications の物理 UPDATE / DELETE 禁止を検証する。
-    with pytest.raises(RuntimeError, match="追記専用"):
-        with _database(s.db_path) as conn:
-            conn.execute(
-                sa.text(
-                    "UPDATE care_remaining_medications SET reason = '改ざん' WHERE id = :id"
-                ),
-                {"id": old_item["id"]},
-            )
-    with pytest.raises(RuntimeError, match="追記専用"):
-        with _database(s.db_path) as conn:
-            conn.execute(
-                sa.text("DELETE FROM care_remaining_medications WHERE id = :id"),
-                {"id": old_item["id"]},
-            )
+    with pytest.raises(RuntimeError, match="追記専用"), _database(s.db_path) as conn:
+        conn.execute(
+            sa.text("UPDATE care_remaining_medications SET reason = '改ざん' WHERE id = :id"),
+            {"id": old_item["id"]},
+        )
+    with pytest.raises(RuntimeError, match="追記専用"), _database(s.db_path) as conn:
+        conn.execute(
+            sa.text("DELETE FROM care_remaining_medications WHERE id = :id"),
+            {"id": old_item["id"]},
+        )
 
 
 def test_remaining_medications_read_only_store_and_other_store_write_rejected_403(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-01 / AC-04 / INV-A1 / INV-X1: 閲覧専用店舗・別店舗受付への書込は422より先に403で拒否する。"""
+    """AC-01 / AC-04 / INV-A1 / INV-X1: 閲覧専用店舗・別店舗受付への書込は422より先に403で
+    拒否する。"""
     s = detail_scenario
     patient_id = "p-rem-02"
     patient_ref = "pat_831000000002"
@@ -385,7 +384,8 @@ def test_remaining_medications_read_only_store_and_other_store_write_rejected_40
 def test_remaining_medications_future_reception_rejected_422_and_excluded_from_history(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-03 / INV-E3 / INV-D1 / INV-X1: 未来受付・未実施予定は登録422拒否かつ履歴・件数から除外する。"""
+    """AC-03 / INV-E3 / INV-D1 / INV-X1: 未来受付・未実施予定は登録422拒否かつ履歴・件数から
+    除外する。"""
     s = detail_scenario
     patient_id = "p-rem-03"
     patient_ref = "pat_831000000003"
@@ -445,7 +445,8 @@ def test_remaining_medications_future_reception_rejected_422_and_excluded_from_h
         assert res.status_code == 422, f"{future_ref}: {res.text}"
         assert res.json().get("code") == "FUTURE_DATETIME_NOT_ALLOWED", res.text
 
-    # 2. 過去受付へ1件登録し、DB直投入で未来受付の記録が存在しても実績履歴・総件数・has_nextに含めない。
+    # 2. 過去受付へ1件登録し、DB直投入で未来受付の記録が存在しても
+    #    実績履歴・総件数・has_nextに含めない。
     ok = _register_remaining_medication(
         s.pharmacist,
         s.store_a,
@@ -474,9 +475,7 @@ def test_remaining_medications_future_reception_rejected_422_and_excluded_from_h
         recorded_by=s.pharmacist_id,
     )
 
-    listed = _list_remaining_medications(
-        s.pharmacist, s.store_a, patient_ref, page=1, page_size=1
-    )
+    listed = _list_remaining_medications(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
     assert listed.status_code == 200, listed.text
     body = listed.json()
     assert body["total_count"] == 1
@@ -600,9 +599,7 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
     )
 
     # 1. 権限外店舗（ungranted_store）の記録は一覧・total_count・has_next に含まれない。
-    listed = _list_remaining_medications(
-        s.pharmacist, s.store_a, patient_ref, page=1, page_size=1
-    )
+    listed = _list_remaining_medications(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
     assert listed.status_code == 200, listed.text
     body = listed.json()
     assert body["total_count"] == 1
@@ -644,9 +641,7 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
     # 4. 自法人内の権限不足（法人管理者単独・店舗管理者単独・閲覧のみ職員の書込）は 403。
     assert _list_remaining_medications(s.admin, s.store_a, patient_ref).status_code == 403
     assert _list_remaining_medications(s.store_admin, s.store_a, patient_ref).status_code == 403
-    assert (
-        _list_remaining_medications(s.read_only_staff, s.store_a, patient_ref).status_code == 200
-    )
+    assert _list_remaining_medications(s.read_only_staff, s.store_a, patient_ref).status_code == 200
     assert (
         _register_remaining_medication(
             s.read_only_staff,
@@ -669,7 +664,8 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
 def test_remaining_medications_patient_visibility_consistent_across_detail_list_and_search(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-04 / INV-A1: 権限外店舗のみ記録がある患者は詳細・残薬一覧・患者一覧・検索で一貫隠蔽する。"""
+    """AC-04 / INV-A1: 権限外店舗のみ記録がある患者は詳細・残薬一覧・患者一覧・検索で一貫
+    隠蔽する。"""
     s = detail_scenario
     hidden_pid = "p-rem-hidden-only"
     hidden_ref = "pat_831000000050"
@@ -985,7 +981,8 @@ def test_remaining_medications_hides_forbidden_identifiers_and_writes_safe_audit
 def test_footer_settings_accepts_eight_items_including_remaining_medication_and_rejects_nine(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-01 / INV-C1 / INV-X1: 既定・法人・店舗・個人フッター設定8項目受理と9項目422拒否を検証する。"""
+    """AC-01 / INV-C1 / INV-X1: 既定・法人・店舗・個人フッター設定8項目受理と9項目422拒否を
+    検証する。"""
     s = detail_scenario
     default_display = s.pharmacist.get(f"{_API}/stores/{s.store_a}/display-settings")
     assert default_display.status_code == 200, default_display.text
@@ -1079,3 +1076,83 @@ def test_footer_settings_accepts_eight_items_including_remaining_medication_and_
     assert personal_saved.status_code == 200, personal_saved.text
     assert personal_saved.json()["footer_display"] == eight_items
     assert s.pharmacist.put(personal_url, json={"footer_display": nine_items}).status_code == 422
+
+
+def test_remaining_medications_closed_store_without_view_contract_concealed_404_vs_open_store_403(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-04 / INV-A1 / INV-X1: 閲覧契約のない閉店店舗の直接指定は隠蔽404とし、通常店舗の
+    薬歴権限不足は403のまま区別する。"""
+    s = detail_scenario
+    patient_id = "p-rem-closed-01"
+    patient_ref = "pat_831000000060"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="閉店隠蔽 残薬",
+        full_name_kana="ヘイテンインペイ ザンヤク",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-rem-closed-a",
+        public_ref="cev_831000000060",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-12T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+
+    # 閲覧契約（closed-view-option）を有効化せず閉店した自法人店舗へ直接指定する。
+    closed_store = _register_store(s.app, "閉店閲覧契約なし店", "corp-a")
+    assert (
+        _grant(s.admin, s.pharmacist_id, "medication_history_read", closed_store).status_code == 200
+    )
+    assert (
+        _grant(s.admin, s.pharmacist_id, "medication_history_write", closed_store).status_code
+        == 200
+    )
+    s.app.state.store_commands.change_business_status(
+        closed_store,
+        ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15)),
+    )
+
+    # 権限を付与済みでもアクセスモードdeniedの閉店店舗は存在を隠す404（403ではない）。
+    for res in (
+        _list_remaining_medications(s.pharmacist, closed_store, patient_ref),
+        _register_remaining_medication(
+            s.pharmacist,
+            closed_store,
+            patient_ref,
+            {
+                "reception_ref": "cev_831000000060",
+                "confirmed": True,
+                "has_remaining": False,
+            },
+        ),
+    ):
+        assert res.status_code == 404, res.text
+        assert res.json().get("detail") == "対象の患者が見つかりません。"
+
+    # 通常店舗で薬歴権限だけが不足する場合は従来どおり403。
+    assert (
+        _list_remaining_medications(s.pharmacist, s.ungranted_store, patient_ref).status_code == 403
+    )
+    assert (
+        _register_remaining_medication(
+            s.pharmacist,
+            s.ungranted_store,
+            patient_ref,
+            {
+                "reception_ref": "cev_831000000060",
+                "confirmed": True,
+                "has_remaining": False,
+            },
+        ).status_code
+        == 403
+    )
+
+    # 比較対照として通常店舗・権限ありでは取得できる。
+    assert _list_remaining_medications(s.pharmacist, s.store_a, patient_ref).status_code == 200

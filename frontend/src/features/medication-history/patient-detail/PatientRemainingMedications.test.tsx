@@ -107,11 +107,7 @@ function eventTypesResponse() {
   return Response.json([{ id: "prescription", name: "処方箋受付", custom: false, active: true }]);
 }
 
-function patientDetailResponse({
-  selectedStoreId = "store-a",
-}: {
-  selectedStoreId?: string;
-} = {}) {
+function patientDetailResponse({ selectedStoreId = "store-a" }: { selectedStoreId?: string } = {}) {
   const latestEvent = {
     id: "event-latest",
     public_ref: RECEPTION_REF,

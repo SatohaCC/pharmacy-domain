@@ -68,6 +68,11 @@ sources:
 | 処方監査確認区分 | `AuditCheckStatus` | VO | `medication_history/value_objects.py` | 相互作用・重複・禁忌それぞれの確認結果区分（問題なし・要注意確認済・疑義あり）。 | 自動判定エンジンではなく薬剤師の確認結果を表す |
 | 処方監査 | `PrescriptionAudit` | Entity | `medication_history/entities.py` | 受付に対する相互作用・重複・禁忌の確認結果と確認内容を保持する追記専用エンティティ。未来日時の登録・履歴表示を禁止し、同一受付の重複登録を拒否する。 | 自動判定エンジンは含まない。04 領域の用語集方針（決定1）に従い 05 に配置する |
 | 疑義照会 | `PrescriptionInquiry` | Entity | `medication_history/entities.py` | 処方監査に連動して処方医等へ行う照会内容・回答・処方変更有無を保持する追記専用エンティティ。未来日時の登録・表示を禁止し、記録元店舗のみ登録可とする。 | 処方・調剤・照会参照（参照概念）とは別に照会自体を定義する |
+| 残薬確認ID | `RemainingMedicationStatusId` | Identifier | `medication_history/identifiers.py` | 残薬確認記録 1 件を一意に識別する ID。 | — |
+| 残薬数 | `RemainingMedicationQuantity` | Primitive | `medication_history/primitives.py` | 残薬数（1〜120文字、単一行の表示可能文字）。 | 受付1件に複数薬剤をまとめる運用に対応する |
+| 残薬確認理由 | `RemainingMedicationReason` | Primitive | `medication_history/primitives.py` | 残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。 | evidence として永続化する |
+| 次回確認計画 | `NextConfirmationPlan` | Primitive | `medication_history/primitives.py` | 残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。 | 未確認時は必須とする |
+| 残薬状況 | `RemainingMedicationStatus` | Entity | `medication_history/entities.py` | 受付に対する確認有無・残薬有無・残薬数・理由・次回確認計画を保持する追記専用エンティティ。未来受付・未実施予定への登録を禁止し、同一受付の重複登録を拒否する。 | 法定確認事項の内訳。受付ごとに1件のみ登録する |
 
 ## 薬歴・服薬ケア（未実装）
 
@@ -77,7 +82,6 @@ sources:
 | --- | --- | --- | --- | --- | --- |
 | SOAP記載 | `SoapNote` | Planned | `-` | S（訴え）・O（客観事実）・A（薬学的分析）・P（指導・次回確認事項）の構造化記載。 | 現行実装は CheckItem→文字列の自由項目。SOAPは法的必須形式ではなく表現として分ける。型名は推測。根拠: medication-history.md |
 | 法定確認事項 | `StatutoryConfirmation` | Planned | `-` | 残薬・副作用／体調変化・併用薬確認・お薬手帳提示・相談要点等の法定確認の記録。 | 「残薬なし」「該当なし」も明記必須。法定確認事項の記録が不変条件になる。型名は推測。根拠: medication-history.md |
-| 残薬状況 | `RemainingMedicationStatus` | Planned | `-` | 確認有無・残薬有無・残薬数・理由・未確認時の次回確認指導。 | 法定確認事項の内訳。型名は推測。根拠: medication-history.md |
 | 継続的留意点の引き継ぎ | `CarryOverPrecaution` | Planned | `-` | 前回薬歴の継続的留意点を次回確認計画として提示し、今回の確認結果（確認済み／継続観察／未確認理由）を今回記録に残す引き継ぎ。 | 次回確認計画として提示され、確認結果が今回記録に残る形とする。仕様に型名既出。根拠: medication-history.md |
 | 加算別構造化算定根拠 | `FeeJustification` | Planned | `-` | 算定する加算コードごとの必須構造化フィールド（特定薬剤管理指導1〜3、吸入、乳幼児、重複防止、麻薬等）。 | 仕様に型名既出。07算定と境界確認が要る。根拠: medication-history.md |
 | 代行入力 | `-` | Concept | `-` | 事務員等の代行入力と保険薬剤師承認の区別。未承認滞留を監視する。 | 実装は MedicationDraft.on_behalf_of_user_id。根拠: medication-history.md |

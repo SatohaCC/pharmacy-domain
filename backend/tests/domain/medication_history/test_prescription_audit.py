@@ -107,7 +107,7 @@ def test_prescription_audit_primitives_validate_multiline_length_and_controls() 
 
 
 def test_audit_check_status_and_footer_keys_contract() -> None:
-    """AC-01 / INV-C1: 確認結果区分3種とフッター7項目（prescription_audit 含む）を固定する。"""
+    """AC-01 / INV-C1: 確認結果区分3種とフッター8項目（prescription_audit 含む）を固定する。"""
     assert [status.value for status in AuditCheckStatus] == [
         "no_issue",
         "needs_caution",
@@ -121,6 +121,7 @@ def test_audit_check_status_and_footer_keys_contract() -> None:
         "medication_usage_history",
         "lab_result",
         "prescription_audit",
+        "remaining_medication",
     )
 
 
