@@ -2,9 +2,24 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
 from app.application.foundation.errors import ApplicationValidationError
+
+
+@dataclass(frozen=True)
+class ParsedNsipsFileName:
+    """NSIPS ファイル名から判定した操作種別と file_id。"""
+
+    file_name: str
+    operation: Literal["register", "update", "delete", "bulk"]
+    file_id: str
+
+
+class NsipsFileNameParser(Protocol):
+    """NSIPS ファイル名先頭 1 文字から操作と file_id を判定する境界。"""
+
+    def parse(self, file_name: str) -> ParsedNsipsFileName: ...
 
 
 @dataclass(frozen=True)
@@ -83,10 +98,11 @@ class NsipsCsvValidationError(ApplicationValidationError):
         self,
         message: str,
         *,
+        code: str | None = None,
         row_errors: tuple[CsvRowError, ...] = (),
         details: dict[str, str | int | float | bool | None] | None = None,
     ) -> None:
         merged = dict(details or {})
         merged.setdefault("error_count", len(row_errors))
-        super().__init__(message, details=merged)
+        super().__init__(message, code=code, details=merged)
         self.row_errors = tuple(row_errors)

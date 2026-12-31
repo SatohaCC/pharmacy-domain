@@ -21,6 +21,7 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    NsipsImportFileId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
     RemainingMedicationStatusId,
@@ -32,6 +33,9 @@ from app.domain.medication_history.primitives import (
     LabResultSource,
     LabResultUnit,
     NextConfirmationPlan,
+    NsipsFailureReason,
+    NsipsFileId,
+    NsipsFileName,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
@@ -49,6 +53,8 @@ from app.domain.medication_history.value_objects import (
     MedicationEntry,
     NsipsChangePolicy,
     NsipsDifferenceConfirmation,
+    NsipsImportStatus,
+    NsipsOperation,
     ResolvedCareSettings,
     RevisionKind,
     _validate_base_version,
@@ -687,3 +693,61 @@ class RemainingMedicationStatus:
                 "未来日時の受付または未実施予定には残薬確認を登録できません。",
                 code="FUTURE_DATETIME_NOT_ALLOWED",
             )
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsImportFile:
+    """NSIPS 受信ファイル 1 件の取込台帳集約。"""
+
+    id: NsipsImportFileId
+    tenant_id: TenantId
+    store_id: StoreId
+    file_name: NsipsFileName
+    file_id: NsipsFileId
+    operation: NsipsOperation
+    status: NsipsImportStatus
+    received_at: AwareDatetime
+    raw_payload: str = field(repr=False)
+    recorded_by: UserId
+    target_event_id: CareEventId | None = None
+    target_event_ids: tuple[CareEventId, ...] = ()
+    processed_at: AwareDatetime | None = None
+    failure_reason: NsipsFailureReason | None = None
+    retention_until: AwareDatetime | None = None
+
+    @classmethod
+    def receive(
+        cls,
+        *,
+        id: NsipsImportFileId,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_name: NsipsFileName,
+        file_id: NsipsFileId,
+        operation: NsipsOperation,
+        received_at: AwareDatetime,
+        raw_payload: str,
+        recorded_by: UserId,
+        retention_until: AwareDatetime | None = None,
+    ) -> NsipsImportFile:
+        """受信直後（RECEIVED）の台帳レコードを生成する。"""
+        raise NotImplementedError("NsipsImportFile.receive は未実装です。")
+
+    def mark_applied(
+        self,
+        *,
+        processed_at: AwareDatetime,
+        target_event_id: CareEventId | None,
+        target_event_ids: tuple[CareEventId, ...] = (),
+    ) -> NsipsImportFile:
+        """台帳を適用済み（APPLIED）へ遷移させる。"""
+        raise NotImplementedError("NsipsImportFile.mark_applied は未実装です。")
+
+    def mark_failed(
+        self,
+        *,
+        failure_reason: NsipsFailureReason,
+        processed_at: AwareDatetime,
+    ) -> NsipsImportFile:
+        """台帳を失敗（FAILED）へ遷移させる。"""
+        raise NotImplementedError("NsipsImportFile.mark_failed は未実装です。")

@@ -56,6 +56,7 @@ from app.application.medication_history.contracts import (
     NsipsChangeInput,
     NsipsCsvImportView,
     NsipsCsvReceiptResult,
+    NsipsImportFileView,
     NsipsRecompleteInput,
     NsipsStateView,
     PatientDetailProfileView,
@@ -3368,8 +3369,16 @@ class MedicationHistoryService:
             return EventVersion(event.id.value, event.version)
 
     def import_reception(
-        self, actor_id: str, tenant_id: str, store_id: str, patient_id: str, payload: str
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_id: str,
+        payload: str,
+        *,
+        file_name: str | None = None,
     ) -> EventVersion:
+        del file_name
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, "medication_history_write", now)
@@ -3510,9 +3519,16 @@ class MedicationHistoryService:
         return event
 
     def import_csv_reception(
-        self, actor_id: str, tenant_id: str, store_id: str, payload: str
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        payload: str,
+        *,
+        file_name: str | None = None,
     ) -> NsipsCsvImportView:
         """NSIPSのCSV全文を検証し、受付単位で患者特定・薬歴作成/上書きを行う（一括確定）。"""
+        del file_name
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_store(uow, ctx, store, "medication_history_write", now)
@@ -4457,3 +4473,25 @@ class MedicationHistoryService:
                     uow.medication_history.get_personal_footer(ctx.tenant_id, ctx.user.id)
                 ),
             )
+
+    def get_nsips_import_file(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        import_file_id: str,
+    ) -> NsipsImportFileView:
+        """NSIPS 取込台帳の単件詳細を取得する。"""
+        raise NotImplementedError("get_nsips_import_file は未実装です。")
+
+    def reprocess_nsips_import_file(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        import_file_id: str,
+        *,
+        patient_id: str | None = None,
+    ) -> NsipsImportFileView:
+        """失敗した NSIPS 取込台帳を生データから再処理する。"""
+        raise NotImplementedError("reprocess_nsips_import_file は未実装です。")

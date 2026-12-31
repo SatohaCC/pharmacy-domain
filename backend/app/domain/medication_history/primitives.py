@@ -144,3 +144,24 @@ class NextConfirmationPlan(NonEmptyString):
             raise DomainValidationError("次回確認計画は1000文字以内で指定してください。")
         if any(unicodedata.category(char) == "Cc" and char != "\n" for char in self.value):
             raise DomainValidationError("次回確認計画に制御文字は指定できません。")
+
+
+class NsipsFileName(NonEmptyString):
+    """NSIPS 受信ファイル名（1〜255文字、制御文字・パス区切り不可）。"""
+
+    def validate(self) -> None:
+        raise NotImplementedError("NsipsFileName.validate は未実装です。")
+
+
+class NsipsFileId(NonEmptyString):
+    """NSIPS ファイル名から抽出した論理識別子（1〜128文字、英数字・ハイフン・アンダースコア）。"""
+
+    def validate(self) -> None:
+        raise NotImplementedError("NsipsFileId.validate は未実装です。")
+
+
+class NsipsFailureReason(NonEmptyString):
+    """NSIPS 取込失敗時の安全な失敗理由（1〜500文字、制御文字不可・機密非露出）。"""
+
+    def validate(self) -> None:
+        raise NotImplementedError("NsipsFailureReason.validate は未実装です。")
