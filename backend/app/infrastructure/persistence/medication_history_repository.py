@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
+from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.entities import (
@@ -1195,8 +1196,9 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         rank_column = ranked.c._matrix_rn
         total_column = ranked.c._matrix_total
-        # 巨大な offset は SQL の整数範囲へ載るよう上限で丸める（表示範囲は総件数で確定する）。
-        bounded_offset = min(max(requested_offset, 0), 2_147_483_647)
+        # 巨大な offset は SQL の整数範囲へ載るよう共有上限で丸める。サービス側の再計算も
+        # 同じ上限を使うため、境界付近でも有効 offset がずれず総件数を誤って縮めない。
+        bounded_offset = min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP)
         effective_offset = case(
             (total_column - 3 < 0, 0),
             (bounded_offset < total_column - 3, bounded_offset),

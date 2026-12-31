@@ -11,6 +11,7 @@ from types import TracebackType
 from typing import Self, cast
 
 from app.application.medication_history.ports import (
+    PRESCRIPTION_MATRIX_OFFSET_CAP,
     MedicationHistoryPermission,
     MedicationHistoryRepository,
     MedicationHistoryStoreRecord,
@@ -191,6 +192,36 @@ def _confirmed_event(chron_index: int) -> CareEvent:
     )
 
 
+def _boundary_event(index: int) -> CareEvent:
+    """int 境界付近の添字でも組み立てられるよう、日付を固定した確定済み受付を用意する。"""
+    occurred = AwareDatetime(datetime(2026, 1, 1, 9, 0, tzinfo=UTC))
+    return CareEvent(
+        id=CareEventId(f"ev-boundary-{index}"),
+        tenant_id=_TENANT,
+        patient_id=_PATIENT,
+        store_id=_STORE,
+        event_type_id="prescription",
+        event_type_name="処方箋受付",
+        occurred_at=occurred,
+        created_at=occurred,
+        created_by=_USER_ID,
+        settings=ResolvedCareSettings(None, None, (), NsipsChangePolicy.REOPEN),
+        version=3,
+        confirmed_by=_USER_ID,
+        confirmed_at=AwareDatetime(occurred.value + timedelta(minutes=10)),
+        public_ref=f"cev-boundary-{index}",
+        dispensed_medications=(
+            MedicationEntry(
+                brand_name="連続薬A",
+                dosage="朝食後",
+                dose_per_time=f"{index}錠",
+                frequency_per_day="1回",
+                days="7日",
+            ),
+        ),
+    )
+
+
 class _ShrinkingMatrixRepository:
     """最新順の確定済み受付一覧を保持し、取得途中の同時増減を模すリポジトリスタブ。"""
 
@@ -281,7 +312,9 @@ class _ShrinkingMatrixRepository:
             return indexed, reported_total
         snapshot = list(self._events)
         total_count = len(snapshot)
-        effective_offset = min(requested_offset, max(0, total_count - 3)) if total_count else 0
+        # 実 SQL と同じ共有上限で丸めてから有効 offset を確定する。
+        bounded_offset = min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP)
+        effective_offset = min(bounded_offset, max(0, total_count - 3)) if total_count else 0
         needed = {0, 1, effective_offset + 1, effective_offset + 2, effective_offset + 3}
         indexed = tuple((index, snapshot[index]) for index in sorted(needed) if index < total_count)
         self.matrix_window_returned_counts.append(len(indexed))
@@ -292,6 +325,43 @@ class _ShrinkingMatrixRepository:
 
     def __getattr__(self, name: str) -> object:
         raise AssertionError(f"処方マトリクス取得では呼ばないリポジトリ操作: {name}")
+
+
+class _IntBoundaryMatrixRepository(_ShrinkingMatrixRepository):
+    """総件数が int 上限を超える境界で実 SQL が返す窓だけを再現するスタブ。"""
+
+    _TOTAL = 2_147_483_652
+
+    def __init__(self) -> None:
+        self.matrix_window_requests: list[int] = []
+
+    def count_all_events_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int:
+        return self._TOTAL
+
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """共有上限で丸めた有効 offset の窓（最新2件＋遡行先最大3件）を SQL 相当で返す。"""
+        self.matrix_window_requests.append(requested_offset)
+        bounded_offset = min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP)
+        effective_offset = min(bounded_offset, self._TOTAL - 3)
+        indices = sorted(
+            index
+            for index in {0, 1, effective_offset + 1, effective_offset + 2, effective_offset + 3}
+            if index < self._TOTAL
+        )
+        return tuple((index, _boundary_event(index)) for index in indices), self._TOTAL
 
 
 class _StubUnitOfWork:
@@ -469,3 +539,31 @@ def test_prescription_matrix_huge_offset_fetches_only_newest_two_and_selected_pr
     assert repository.matrix_window_requests == [2_147_483_647]
     assert repository.matrix_window_returned_counts == [4]
     assert repository.confirmed_event_requests == []
+
+
+def test_prescription_matrix_at_int_offset_boundary_does_not_shrink_total() -> None:
+    # 準備: 可視件数 2_147_483_652・要求 offset 2_147_483_649 で、SQL は共有上限
+    # 2_147_483_647 の窓（添字 2147483648〜2147483650）を返す。
+    repository = _IntBoundaryMatrixRepository()
+    service = _service(_StubUnitOfWork(repository))
+
+    # 操作: SQL 上限を超える offset で取得する（上限不一致では総件数が1件縮んだ）。
+    view = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=2_147_483_649
+    )
+
+    # 検証: 共有上限で統一された有効 offset のまま、総件数は縮まず一貫して返る。
+    assert repository.matrix_window_requests == [2_147_483_647]
+    assert view.total_confirmed_count == 2_147_483_652
+    assert view.offset == 2_147_483_647
+    assert view.has_older is True
+    assert view.has_newer is True
+    assert [column.event_ref for column in view.columns] == [
+        "cev-boundary-2147483649",
+        "cev-boundary-2147483648",
+        "cev-boundary-0",
+    ]
+    cells = view.groups[0].rows[0].cells
+    leftmost = cells[0]
+    assert leftmost is not None and leftmost.previous is not None
+    assert leftmost.previous.dose_per_time == "2147483650錠"

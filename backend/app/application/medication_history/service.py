@@ -97,6 +97,7 @@ from app.application.medication_history.contracts import (
     UpdatePatientProfileInput,
 )
 from app.application.medication_history.ports import (
+    PRESCRIPTION_MATRIX_OFFSET_CAP,
     MedicationHistoryActorContext,
     MedicationHistoryAuditEntry,
     MedicationHistoryFactory,
@@ -2516,8 +2517,9 @@ class MedicationHistoryService:
             # リポジトリ応答が件数と行でずれる不整合な場合でも、実在する行と一貫する
             # 総件数へ安全側に補正し、列組み立てが KeyError や誤った遡行可否にならないようにする。
             requested_offset = max(offset, 0)
-            # 極端な offset でも SQL の整数範囲へ載るよう上限で丸めて渡す。
-            bounded_offset = min(requested_offset, 2_147_483_647)
+            # 極端な offset でも SQL の整数範囲へ載るよう、リポジトリと共有する上限で
+            # 丸める。以後の窓の再計算も丸め後の値で統一し、SQL の有効 offset とずらさない。
+            bounded_offset = min(requested_offset, PRESCRIPTION_MATRIX_OFFSET_CAP)
             indexed_events, snapshot_total = repo.list_prescription_matrix_window(
                 ctx.tenant_id,
                 patient_id,
@@ -2531,7 +2533,7 @@ class MedicationHistoryService:
             # 表示列・直前回に必要な添字が欠ける場合は、その添字より先を信頼できないため
             # 総件数を欠落した最小の添字まで縮める（件数6・行5件のような減少時も含む）。
             while snapshot_total > 0:
-                window_offset = min(requested_offset, max(0, snapshot_total - 3))
+                window_offset = min(bounded_offset, max(0, snapshot_total - 3))
                 candidates = (window_offset + 2, window_offset + 1, 0)
                 needed = {
                     index
@@ -2546,7 +2548,7 @@ class MedicationHistoryService:
                 index: event for index, event in events_by_index.items() if index < snapshot_total
             }
             max_offset = max(0, snapshot_total - 3)
-            effective_offset = min(requested_offset, max_offset)
+            effective_offset = min(bounded_offset, max_offset)
             # 表示列は左2列を offset 分だけ過去へ遡らせ、右端の最新列（添字0）は固定する。
             display_indices = tuple(
                 dict.fromkeys(

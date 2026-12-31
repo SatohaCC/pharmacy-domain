@@ -45,6 +45,10 @@ from app.domain.medication_history.value_objects import (
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.identifiers import AuditLogId
 
+# 処方マトリクスの遡行 offset 上限。SQL 側の整数範囲に合わせ、サービス側の再計算でも
+# 必ず同じ値で丸めることで、境界付近でも有効 offset がずれて総件数を誤って縮めない。
+PRESCRIPTION_MATRIX_OFFSET_CAP = 2_147_483_647
+
 
 class MedicationHistoryRepository(Protocol):
     def add_profile(
@@ -177,6 +181,8 @@ class MedicationHistoryRepository(Protocol):
         戻り値は最新順添字付きイベント列と総件数で、総件数・表示列・直前回比較元が
         同一スナップショットから算出される。巨大な requested_offset でも最新2件と
         遡行先最大3件（表示列の直前回を含む）だけを返し、全履歴を呼び出し元へ渡さない。
+        requested_offset は PRESCRIPTION_MATRIX_OFFSET_CAP で丸められ、有効な遡行位置は
+        min（丸め後の offset, max(0, 総件数 - 3)) として SQL とサービスで共有する。
         """
 
     def count_all_events_for_patient(
