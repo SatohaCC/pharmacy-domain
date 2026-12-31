@@ -612,23 +612,20 @@ interface CheckCacheFile {
 const CACHEABLE_SCRIPTS = new Set(["typecheck", "test:scripts", "test:frontend", "test:backend"]);
 const CHECK_CACHE_FILENAME = "pharmacy-check-cache.json";
 const ZERO_SHA_RE = /^0+$/;
-const ENV_KEY_AFFECTING_RE = /^(?:PYTHON|PYTEST|VITEST|MYPY_|NEXT_|PLAYWRIGHT|UV_)/i;
-const ENV_KEYS_EXACT = new Set([
-  "PATH",
-  "PATHEXT",
-  "NODE_ENV",
-  "CI",
-  "TZ",
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "VIRTUAL_ENV",
-  "DATABASE_URL",
-  "APP_ENV",
-  "LC_ALL",
-  "LANG",
-  "FORCE_COLOR",
-  "NO_COLOR",
+const ENV_KEYS_IGNORED_EXACT = new Set([
+  "INIT_CWD",
+  "NODE",
+  "NPM_COMMAND",
+  "NPM_CONFIG_USER_AGENT",
+  "NPM_EXECPATH",
+  "NPM_NODE_EXECPATH",
+  "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN",
+  "SHLVL",
+  "PWD",
+  "OLDPWD",
+  "_",
 ]);
+const ENV_KEYS_IGNORED_RE = /^(?:PNPM_|NPM_LIFECYCLE_|NPM_PACKAGE_)/i;
 
 function runGitReadOnly(root: string, args: readonly string[], input?: string) {
   return spawnSync("git", ["--no-optional-locks", "-C", root, ...args], {
@@ -693,6 +690,21 @@ function parseDirtyPathsZ(output: string): { updates: string[]; deletes: string[
 }
 
 function computeContentDigest(root: string): string | null {
+  // assume-unchanged（小文字タグ）や skip-worktree（S）で隠れた変更がある場合は安全側でキャッシュしない。
+  const lsFiles = runGitReadOnly(root, ["ls-files", "-v", "-z"]);
+  if (lsFiles.status !== 0) {
+    return null;
+  }
+  for (const record of lsFiles.stdout.split("\0")) {
+    if (!record) {
+      continue;
+    }
+    const tag = record[0];
+    if (tag && (tag === "S" || (tag >= "a" && tag <= "z"))) {
+      return null;
+    }
+  }
+
   const lsTree = runGitReadOnly(root, ["ls-tree", "-r", "-z", "HEAD"]);
   if (lsTree.status !== 0) {
     return null;
@@ -848,8 +860,16 @@ function computeEnvDigest(root: string, env: NodeJS.ProcessEnv): string {
   hashFileIfExists(hash, root, "node_modules/.modules.yaml");
   hashFileIfExists(hash, root, "frontend/node_modules/.modules.yaml");
   hashFileIfExists(hash, root, "backend/.venv/pyvenv.cfg");
+  hashFileIfExists(hash, root, ".env");
+  hashFileIfExists(hash, root, ".env.local");
+  hashFileIfExists(hash, root, "backend/.env");
+  hashFileIfExists(hash, root, "frontend/.env");
+  hashFileIfExists(hash, root, "frontend/.env.local");
   const relevantKeys = Object.keys(env)
-    .filter((key) => ENV_KEYS_EXACT.has(key.toUpperCase()) || ENV_KEY_AFFECTING_RE.test(key))
+    .filter((key) => {
+      const upper = key.toUpperCase();
+      return !ENV_KEYS_IGNORED_EXACT.has(upper) && !ENV_KEYS_IGNORED_RE.test(key);
+    })
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const key of relevantKeys) {
     const upper = key.toUpperCase();

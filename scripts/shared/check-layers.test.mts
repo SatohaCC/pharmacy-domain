@@ -878,8 +878,15 @@ test("#989 AC-02: ファイル内容・コマンド・ロックファイル・�
   // pnpm 実行時の注入環境変数と node_modules/.bin・.venv 前置は同じ環境として扱う
   const pnpmEnv = {
     ...envA,
+    INIT_CWD: root,
+    NODE: process.execPath,
     PNPM_PACKAGE_NAME: "pharmacy-domain",
     PNPM_SCRIPT_SRC_DIR: root,
+    npm_command: "run",
+    npm_config_user_agent: "pnpm/12.18.0",
+    npm_execpath: "pnpm.mjs",
+    npm_node_execpath: process.execPath,
+    pnpm_config_verify_deps_before_run: "true",
     PATH: [
       path.join(root, "node_modules", ".bin"),
       path.join(root, ".venv", "Scripts"),
@@ -891,17 +898,42 @@ test("#989 AC-02: ファイル内容・コマンド・ロックファイル・�
     computeReusableStepFingerprint(root, "typecheck", { env: envA }),
   );
 
-  // 影響する環境変数（DATABASE_URL / MYPY_*）とマーカーファイル変化は不一致にする
+  // テスト・アプリ設定の環境変数（TEST_POSTGRES_URL / DATABASE_PATH / JWT_SECRET / CORS_ORIGINS 等）変化は不一致にする
+  for (const extraEnv of [
+    { TEST_POSTGRES_URL: "postgres://user:pass@localhost/test_db" },
+    { DATABASE_PATH: "alt.sqlite3" },
+    { JWT_SECRET: "another-secret" },
+    { CORS_ORIGINS: "https://other.example" },
+    { DATABASE_URL: "postgres://user:pass@localhost/db" },
+  ]) {
+    assert.notEqual(
+      computeReusableStepFingerprint(root, "test:backend", {
+        env: { ...envA, ...extraEnv },
+      }),
+      computeReusableStepFingerprint(root, "test:backend", { env: envA }),
+      JSON.stringify(Object.keys(extraEnv)),
+    );
+  }
+
+  const fpBeforeEnvFile = computeReusableStepFingerprint(root, "typecheck", { env: envA });
+  writeFileSync(path.join(root, ".env"), "APP_MODE=alt\n");
   assert.notEqual(
-    computeReusableStepFingerprint(root, "typecheck", {
-      env: { ...envA, DATABASE_URL: "postgres://user:pass@localhost/db" },
-    }),
     computeReusableStepFingerprint(root, "typecheck", { env: envA }),
+    fpBeforeEnvFile,
   );
+  rmSync(path.join(root, ".env"));
+
   const fpBeforeMarker = computeReusableStepFingerprint(root, "typecheck", { env: envA });
   mkdirSync(path.join(root, "frontend", "node_modules"), { recursive: true });
   writeFileSync(path.join(root, "frontend", "node_modules", ".modules.yaml"), "hash: 1\n");
   assert.notEqual(computeReusableStepFingerprint(root, "typecheck", { env: envA }), fpBeforeMarker);
+
+  // assume-unchanged で作業ツリー変更が隠れている場合は安全側でキャッシュしない
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  git("update-index", "--assume-unchanged", "frontend/src/a.tsx");
+  assert.equal(computeReusableStepFingerprint(root, "typecheck", { env: envA }), null);
+  git("update-index", "--no-assume-unchanged", "frontend/src/a.tsx");
 });
 
 test("#989 AC-03: 部分ステージ・未追跡・異なるpush先・差分不明では再利用を拒否する", (t) => {
