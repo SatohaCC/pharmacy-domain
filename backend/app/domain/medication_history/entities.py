@@ -731,7 +731,19 @@ class NsipsImportFile:
         retention_until: AwareDatetime | None = None,
     ) -> NsipsImportFile:
         """受信直後（RECEIVED）の台帳レコードを生成する。"""
-        raise NotImplementedError("NsipsImportFile.receive は未実装です。")
+        return cls(
+            id=id,
+            tenant_id=tenant_id,
+            store_id=store_id,
+            file_name=file_name,
+            file_id=file_id,
+            operation=operation,
+            status=NsipsImportStatus.RECEIVED,
+            received_at=received_at,
+            raw_payload=raw_payload,
+            recorded_by=recorded_by,
+            retention_until=retention_until,
+        )
 
     def mark_applied(
         self,
@@ -740,8 +752,21 @@ class NsipsImportFile:
         target_event_id: CareEventId | None,
         target_event_ids: tuple[CareEventId, ...] = (),
     ) -> NsipsImportFile:
-        """台帳を適用済み（APPLIED）へ遷移させる。"""
-        raise NotImplementedError("NsipsImportFile.mark_applied は未実装です。")
+        """台帳を適用済み（APPLIED）へ遷移させる（受信・失敗からのみ）。"""
+        if self.status is NsipsImportStatus.APPLIED:
+            raise DomainConflictError("適用済みのNSIPS取込台帳は再適用できません。")
+        resolved_ids = target_event_ids or (
+            (target_event_id,) if target_event_id is not None else ()
+        )
+        resolved_target = target_event_id or (resolved_ids[0] if resolved_ids else None)
+        return replace(
+            self,
+            status=NsipsImportStatus.APPLIED,
+            processed_at=processed_at,
+            target_event_id=resolved_target,
+            target_event_ids=resolved_ids,
+            failure_reason=None,
+        )
 
     def mark_failed(
         self,
@@ -749,5 +774,12 @@ class NsipsImportFile:
         failure_reason: NsipsFailureReason,
         processed_at: AwareDatetime,
     ) -> NsipsImportFile:
-        """台帳を失敗（FAILED）へ遷移させる。"""
-        raise NotImplementedError("NsipsImportFile.mark_failed は未実装です。")
+        """台帳を失敗（FAILED）へ遷移させる（適用済みからは遷移しない）。"""
+        if self.status is NsipsImportStatus.APPLIED:
+            raise DomainConflictError("適用済みのNSIPS取込台帳は失敗へできません。")
+        return replace(
+            self,
+            status=NsipsImportStatus.FAILED,
+            processed_at=processed_at,
+            failure_reason=failure_reason,
+        )

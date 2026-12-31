@@ -65,13 +65,14 @@ from app.application.store.queries import StoreQueryService
 from app.application.tenant_access.service import TenantAccessService
 from app.infrastructure.clock import SystemClock, Uuid4Generator
 from app.infrastructure.config import Settings, load_settings
-from app.infrastructure.demo_nsips_csv_parser import DemoNsipsCsvParser
 from app.infrastructure.demo_nsips_parser import DemoNsipsParser
 from app.infrastructure.logging import (
     configure_logging,
     contains_database_error,
     request_id_context,
 )
+from app.infrastructure.nsips.csv_parser import VersionedNsipsCsvParser
+from app.infrastructure.nsips.filename import DefaultNsipsFileNameParser
 from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
@@ -514,7 +515,8 @@ def create_app(
                 clock,
                 id_generator,
                 DemoNsipsParser(),
-                DemoNsipsCsvParser(),
+                VersionedNsipsCsvParser(),
+                DefaultNsipsFileNameParser(),
             )
             application.state.tenant_access_service = tenant_access_service
             application.state.statutory_post_service = StatutoryPostService(

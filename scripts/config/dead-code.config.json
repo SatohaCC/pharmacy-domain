@@ -8,7 +8,8 @@
     "_value_",
     "format",
     "isolation_level",
-    "from_value"
+    "from_value",
+    "reprocess_nsips_import_file"
   ],
   "minConfidence": 60,
   "nonStructuralMinConfidence": 80

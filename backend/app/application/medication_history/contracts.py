@@ -1,11 +1,17 @@
 """薬歴と設定の公開入出力。"""
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
 type NsipsPolicy = Literal["reopen", "keep_completed"]
+
+# 取込応答ヘッダ X-Nsips-Import-File-Id 用に service が設定する台帳ID（リクエスト単位）。
+nsips_import_file_id_context: ContextVar[str | None] = ContextVar(
+    "nsips_import_file_id", default=None
+)
 type NsipsOperationLiteral = Literal["register", "update", "delete", "bulk"]
 type NsipsImportStatusLiteral = Literal["received", "applied", "failed"]
 type PersonalOrder = Literal["newest_first", "oldest_first"]

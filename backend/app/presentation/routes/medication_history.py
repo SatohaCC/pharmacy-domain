@@ -79,6 +79,7 @@ from app.application.medication_history.contracts import (
     TextSearchInput,
     TextSearchResultView,
     UpdatePatientProfileInput,
+    nsips_import_file_id_context,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
 from app.presentation.dto.error import ErrorResponse
@@ -1031,15 +1032,23 @@ def create_event(
 
 @router.post("/stores/{store_id}/nsips-import", dependencies=_CSRF)
 def import_reception(
-    store_id: _StoreId, body: ReceptionImportRequest, actor: _Actor, service: _Service
+    store_id: _StoreId,
+    body: ReceptionImportRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
 ) -> EventVersion:
-    return service.import_reception(
+    result = service.import_reception(
         *_identity(actor),
         store_id,
         body.patient_id,
         body.payload,
         file_name=body.file_name,
     )
+    import_file_id = nsips_import_file_id_context.get()
+    if import_file_id is not None:
+        response.headers["X-Nsips-Import-File-Id"] = import_file_id
+    return result
 
 
 class CsvImportRequest(BaseModel):
@@ -1051,14 +1060,22 @@ class CsvImportRequest(BaseModel):
 
 @router.post("/stores/{store_id}/nsips-csv-import", dependencies=_CSRF)
 def import_csv_reception(
-    store_id: _StoreId, body: CsvImportRequest, actor: _Actor, service: _Service
+    store_id: _StoreId,
+    body: CsvImportRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
 ) -> NsipsCsvImportView:
-    return service.import_csv_reception(
+    result = service.import_csv_reception(
         *_identity(actor),
         store_id,
         body.payload,
         file_name=body.file_name,
     )
+    import_file_id = nsips_import_file_id_context.get()
+    if import_file_id is not None:
+        response.headers["X-Nsips-Import-File-Id"] = import_file_id
+    return result
 
 
 @router.get("/stores/{store_id}/nsips-imports/{import_file_id}")
