@@ -66,6 +66,13 @@ T3 Code で `issue-router` の利用を明示された場合のみ、[issue-rout
    - [git-commit](../git-commit/SKILL.md) に従い Conventional Commits 1.0.0（日本語）でコミットする。
 10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は [project-context.md](../../project-context.md)、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。マージを依頼された場合は、提出・CI 確認に加えて [project-context.md](../../project-context.md) のマージ直前確認・チェック状態判定・未解決スレッド照合・順次マージの再評価と最終報告に従う（依存 PR では [stacked-pr.md](../../references/stacked-pr.md) の各層手順と併用し、各層にも共通基準を適用する）。
 
+### 軽量レーン（trivial/low・局所修正の省略条件。AC-06）
+
+対象は `complexity:trivial` / `complexity:low` かつ保護領域外（`domain/`・認証/認可・DB マイグレーション・公開 API 契約に触れない）の局所修正とする。
+
+- **省略可**: 工程 4（事前調査。影響範囲が差分から自明な場合）、工程 9 の独立サブエージェントレビュー（[code-review](../code-review/SKILL.md) の軽量レーン＝インライン自己レビューで代替）、ローカル全量の `pnpm check`（`pnpm check:changed`＋CI 全量で代替。詳細は [verification.md](../../verification.md)）。
+- **省略不可**: Red テストの作成（アプリ挙動不変の CI・設定・文書のみの変更は理由 1 行の記録で免除。工程 6 参照）、受入条件ごとの検証記録、ドメイン型変更時の用語集・索引の同 PR 更新、1 Issue＝1 PR、CI 緑。
+
 ## 規約追加時の 7 層優先判定
 
 新しい規約や再発防止策を文章追記する前に、層 1〜6 で機械強制できないか先に判定する。

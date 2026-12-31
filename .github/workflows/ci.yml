@@ -44,10 +44,12 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # AC-01: 変更種別で検証範囲を選別する。changes の成否にかかわらず常時実行し、
+    # 判定不能時は全体実行へフォールバックする（必須チェックの永続待ち防止）。
+    needs: changes
+    if: always()
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -89,8 +91,13 @@ jobs:
           restore-keys: |
             check-cache-${{ runner.os }}-
 
-      - name: Check paths, lint, typecheck, format & API types
+      - name: Check paths, lint, typecheck, format & API types (full)
+        if: needs.changes.result != 'success' || needs.changes.outputs.run_heavy != 'false'
         run: pnpm check
+
+      - name: Check light (fast path for docs-only changes)
+        if: needs.changes.result == 'success' && needs.changes.outputs.run_heavy == 'false'
+        run: pnpm check:light
 
   test:
     name: Unit & Integration Test
@@ -274,7 +281,12 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter frontend exec playwright install-deps chromium
 
-      - name: E2E Test
+      - name: E2E smoke Test (PR)
+        if: github.event_name == 'pull_request'
+        run: pnpm test:e2e:smoke
+
+      - name: E2E Test (full)
+        if: github.event_name != 'pull_request'
         run: pnpm test:e2e
 
       - name: Upload Playwright E2E artifacts on failure

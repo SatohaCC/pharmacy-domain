@@ -580,12 +580,14 @@ test("TC-11 (AC-03): 差分取得失敗・空差分・未知パス・非 PR イ�
   }
 });
 
-test("TC-12 (AC-04): ci.yml で必須チェック Check が無条件実行され、changes と test が細分化出力・分岐ステップを持つ", () => {
+test("TC-12 (AC-01/AC-04): ci.yml で必須チェック Check が常時実行・選別分岐し、changes と test が細分化出力・分岐ステップを持つ", () => {
   interface WorkflowStep {
     name?: string;
     id?: string;
     if?: string;
     run?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
   }
   interface WorkflowJob {
     name?: string;
@@ -602,12 +604,72 @@ test("TC-12 (AC-04): ci.yml で必須チェック Check が無条件実行され
     readFileSync(path.join(repoRoot, ".github", "workflows", "ci.yml"), "utf8"),
   ) as WorkflowYaml;
 
-  // 1. 必須チェック Check は if も needs も持たず常に実行されること（永続待ち防止）。
+  // 1. 必須チェック Check は changes の成否にかかわらず常時実行されること（永続待ち防止）。
+  // AC-01 の選別では needs: changes と if: always() の組み合わせで常時実行を保証し、
+  // 判定不能時は full 側へフォールバックする。if なし・needs なしの旧契約は廃止。
   const checkJob = ciYaml.jobs.check;
   assert.ok(checkJob, "jobs.check が存在すること");
   assert.equal(checkJob.name, "Check");
-  assert.equal(checkJob.if, undefined, "jobs.check に if 条件を付けてはならない");
-  assert.equal(checkJob.needs, undefined, "jobs.check に needs 依存を付けてはならない");
+  assert.equal(checkJob.if, "always()", "jobs.check は常時実行（if: always()）であること");
+  const checkNeeds = Array.isArray(checkJob.needs) ? checkJob.needs : [checkJob.needs];
+  assert.equal(
+    checkNeeds.includes("changes"),
+    true,
+    "jobs.check は changes の出力を参照するため needs: changes を持つこと",
+  );
+  // checkout は浅いクローンでよい（AC-04。完全履歴が必要なのは changes ジョブのみ）。
+  const checkCheckout = (checkJob.steps ?? []).find((step) =>
+    step.uses?.startsWith("actions/checkout"),
+  );
+  assert.ok(checkCheckout, "jobs.check に checkout ステップがあること");
+  assert.notEqual(
+    checkCheckout?.with?.["fetch-depth"],
+    0,
+    "jobs.check の checkout に fetch-depth: 0 を付けてはならない",
+  );
+  // full / light の分岐ステップを持ち、light 側は docs-only（run_heavy == 'false'）のときだけ実行されること。
+  const checkSteps = checkJob.steps ?? [];
+  assert.equal(
+    checkSteps.some(
+      (step) =>
+        step.run?.trim() === "pnpm check" &&
+        (step.if?.includes("run_heavy") ?? false) &&
+        (step.if?.includes("result") ?? false),
+    ),
+    true,
+    "jobs.check に run_heavy に応じた pnpm check（full）分岐ステップがあること",
+  );
+  assert.equal(
+    checkSteps.some(
+      (step) =>
+        step.run?.trim() === "pnpm check:light" &&
+        (step.if?.includes("run_heavy") ?? false) &&
+        (step.if?.includes("'false'") ?? false),
+    ),
+    true,
+    "jobs.check に docs-only 時の pnpm check:light 分岐ステップがあること",
+  );
+  // ソース由来の増分キャッシュはローリング方式（実行ごとのユニークキー＋restore-keys）で
+  // 保存を継続し、初回スナップショットへの凍結を防ぐ。lock ハッシュのみのキー（exact hit で
+  // 保存スキップ）は禁止。依存内容で一意に定まる pnpm store 等は対象外。
+  for (const [jobName, cachePrefix] of [
+    ["check", "check-cache-"],
+    ["storybook", "storybook-cache-"],
+  ] as const) {
+    const cacheStep = (ciYaml.jobs[jobName]?.steps ?? []).find((step) =>
+      String(step.with?.["key"] ?? "").includes(cachePrefix),
+    );
+    assert.ok(cacheStep, `jobs.${jobName} に ${cachePrefix} の復元ステップがあること`);
+    assert.match(
+      String(cacheStep?.with?.["key"] ?? ""),
+      /github\.sha/,
+      `jobs.${jobName} の増分キャッシュキーは実行ごとに変わる必要がある`,
+    );
+    assert.ok(
+      String(cacheStep?.with?.["restore-keys"] ?? "").includes(cachePrefix),
+      `jobs.${jobName} の増分キャッシュは restore-keys で前方一致復元する必要がある`,
+    );
+  }
 
   // 2. changes ジョブが select-ci-jobs.mts を呼び出し、必要な出力をすべて公開すること。
   const changesJob = ciYaml.jobs.changes;
