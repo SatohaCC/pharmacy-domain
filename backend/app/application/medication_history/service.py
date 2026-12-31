@@ -2517,7 +2517,7 @@ class MedicationHistoryService:
             # リポジトリ応答が件数と行でずれる不整合な場合でも、実在する行と一貫する
             # 総件数へ安全側に補正し、列組み立てが KeyError や誤った遡行可否にならないようにする。
             requested_offset = max(offset, 0)
-            # 極端な offset でも SQL の整数範囲へ載るよう、リポジトリと共有する上限で
+            # 極端な offset でも SQL の bigint 範囲へ載るよう、リポジトリと共有する上限で
             # 丸める。以後の窓の再計算も丸め後の値で統一し、SQL の有効 offset とずらさない。
             bounded_offset = min(requested_offset, PRESCRIPTION_MATRIX_OFFSET_CAP)
             indexed_events, snapshot_total = repo.list_prescription_matrix_window(
@@ -2557,13 +2557,18 @@ class MedicationHistoryService:
                     if index < snapshot_total and index in events_by_index
                 )
             )
+            # 次の「前へ」要求（offset+1）が実際に別の窓へ進む場合に限って has_older とする。
+            # 上限や総件数由来の上限で丸められて同じ窓に戻る場合は False とし、遷移ループを防ぐ。
+            has_older = (
+                effective_offset < max_offset and effective_offset < PRESCRIPTION_MATRIX_OFFSET_CAP
+            )
             view = _build_prescription_matrix(
                 profile.public_ref,
                 events_by_index,
                 display_indices,
                 snapshot_total,
                 effective_offset,
-                effective_offset < max_offset,
+                has_older,
                 effective_offset > 0,
                 visible_names,
             )

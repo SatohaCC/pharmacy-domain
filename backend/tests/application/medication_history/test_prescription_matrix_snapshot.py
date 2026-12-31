@@ -536,34 +536,102 @@ def test_prescription_matrix_huge_offset_fetches_only_newest_two_and_selected_pr
     assert view.has_older is False
     assert view.has_newer is True
     assert [column.event_ref for column in view.columns] == ["cev-0", "cev-1", "cev-19"]
-    assert repository.matrix_window_requests == [2_147_483_647]
+    assert repository.matrix_window_requests == [10**12]
     assert repository.matrix_window_returned_counts == [4]
     assert repository.confirmed_event_requests == []
 
 
-def test_prescription_matrix_at_int_offset_boundary_does_not_shrink_total() -> None:
-    # 準備: 可視件数 2_147_483_652・要求 offset 2_147_483_649 で、SQL は共有上限
-    # 2_147_483_647 の窓（添字 2147483648〜2147483650）を返す。
+def test_prescription_matrix_at_int_offset_boundary_can_step_to_oldest_window() -> None:
+    # 準備: 可視件数 2_147_483_652・最古窓の offset は 2_147_483_649。
+    # 旧 int32 上限 2_147_483_647 では has_older=True のまま次要求が同じ窓へ
+    # 丸められ遷移がループし、最古窓へも届かなかった。
     repository = _IntBoundaryMatrixRepository()
     service = _service(_StubUnitOfWork(repository))
 
-    # 操作: SQL 上限を超える offset で取得する（上限不一致では総件数が1件縮んだ）。
-    view = service.get_patient_prescription_matrix(
-        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=2_147_483_649
+    # 操作: 旧 int32 上限の offset で取得する。
+    at_int_cap = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=2_147_483_647
     )
 
-    # 検証: 共有上限で統一された有効 offset のまま、総件数は縮まず一貫して返る。
-    assert repository.matrix_window_requests == [2_147_483_647]
-    assert view.total_confirmed_count == 2_147_483_652
-    assert view.offset == 2_147_483_647
-    assert view.has_older is True
-    assert view.has_newer is True
-    assert [column.event_ref for column in view.columns] == [
+    # 検証: 総件数は縮まず、次へ進める窓として一貫して返る。
+    assert at_int_cap.total_confirmed_count == 2_147_483_652
+    assert at_int_cap.offset == 2_147_483_647
+    assert at_int_cap.has_older is True
+    assert at_int_cap.has_newer is True
+    assert [column.event_ref for column in at_int_cap.columns] == [
         "cev-boundary-2147483649",
         "cev-boundary-2147483648",
         "cev-boundary-0",
     ]
-    cells = view.groups[0].rows[0].cells
+    cells = at_int_cap.groups[0].rows[0].cells
     leftmost = cells[0]
     assert leftmost is not None and leftmost.previous is not None
     assert leftmost.previous.dose_per_time == "2147483650錠"
+
+    # 操作: フロントエンドと同じく応答 offset+1 で次の古い窓を要求する。
+    next_older = service.get_patient_prescription_matrix(
+        _USER_ID.value,
+        _TENANT.value,
+        _STORE.value,
+        _PATIENT_REF,
+        offset=at_int_cap.offset + 1,
+    )
+
+    # 検証: 同じ窓へ丸め直されず、1つ古い窓へ進む。
+    assert next_older.total_confirmed_count == 2_147_483_652
+    assert next_older.offset == at_int_cap.offset + 1
+    assert next_older.has_older is True
+    assert next_older.has_newer is True
+    assert [column.event_ref for column in next_older.columns] == [
+        "cev-boundary-2147483650",
+        "cev-boundary-2147483649",
+        "cev-boundary-0",
+    ]
+    assert [column.event_ref for column in next_older.columns] != [
+        column.event_ref for column in at_int_cap.columns
+    ]
+
+    # 操作: さらに offset+1 で最古窓を要求する。
+    oldest = service.get_patient_prescription_matrix(
+        _USER_ID.value,
+        _TENANT.value,
+        _STORE.value,
+        _PATIENT_REF,
+        offset=next_older.offset + 1,
+    )
+
+    # 検証: 最古窓へ到達し、古い側への遷移は止まる。
+    assert oldest.total_confirmed_count == 2_147_483_652
+    assert oldest.offset == 2_147_483_649
+    assert oldest.has_older is False
+    assert oldest.has_newer is True
+    assert [column.event_ref for column in oldest.columns] == [
+        "cev-boundary-2147483651",
+        "cev-boundary-2147483650",
+        "cev-boundary-0",
+    ]
+    oldest_leftmost = oldest.groups[0].rows[0].cells[0]
+    assert oldest_leftmost is not None and oldest_leftmost.previous is None
+
+    # 操作: 最古窓から offset-1 で新しい窓へ戻る。
+    back_newer = service.get_patient_prescription_matrix(
+        _USER_ID.value,
+        _TENANT.value,
+        _STORE.value,
+        _PATIENT_REF,
+        offset=oldest.offset - 1,
+    )
+
+    # 検証: 新しい側への遷移も別の窓へ戻り、古い側へ再び進める。
+    assert back_newer.offset == next_older.offset
+    assert back_newer.has_older is True
+    assert back_newer.has_newer is True
+    assert [column.event_ref for column in back_newer.columns] == [
+        column.event_ref for column in next_older.columns
+    ]
+    assert repository.matrix_window_requests == [
+        2_147_483_647,
+        2_147_483_648,
+        2_147_483_649,
+        2_147_483_648,
+    ]

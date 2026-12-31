@@ -1196,8 +1196,9 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         rank_column = ranked.c._matrix_rn
         total_column = ranked.c._matrix_total
-        # 巨大な offset は SQL の整数範囲へ載るよう共有上限で丸める。サービス側の再計算も
+        # 巨大な offset は SQL の bigint 範囲へ載るよう共有上限で丸める。サービス側の再計算も
         # 同じ上限を使うため、境界付近でも有効 offset がずれず総件数を誤って縮めない。
+        # 有効 offset は総件数由来の上限まで進み、int32 上限で止まらない。
         bounded_offset = min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP)
         effective_offset = case(
             (total_column - 3 < 0, 0),
