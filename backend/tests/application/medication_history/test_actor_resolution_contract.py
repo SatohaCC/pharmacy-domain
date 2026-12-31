@@ -8,6 +8,7 @@ role_assignments.list_active_for_user、tenant_access.list_active_store_admins_f
 """
 
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self, cast
@@ -183,6 +184,9 @@ class _StubUnitOfWork:
 
     def commit(self) -> None:
         return None
+
+    def nested_transaction(self) -> AbstractContextManager[None]:
+        return nullcontext()
 
     def __enter__(self) -> Self:
         return self

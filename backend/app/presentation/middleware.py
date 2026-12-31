@@ -1,9 +1,11 @@
 """HTTP リクエストの観測用 ASGI ミドルウェア。"""
 
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
+from typing import ClassVar
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -50,6 +52,35 @@ class RequestIdMiddleware:
             await self.app(scope, receive, send_with_request_id)
         finally:
             self._request_id_context.reset(token)
+
+
+class NsipsImportFileNoStoreMiddleware:
+    """NSIPS取込台帳の詳細・再処理応答へ private, no-store を付与する。"""
+
+    _LEDGER_PATH = r"/api/tenant/medication-history/stores/[^/]+/nsips-imports/[^/]+"
+    _PATH_PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
+        "GET": re.compile(_LEDGER_PATH),
+        "POST": re.compile(_LEDGER_PATH + r"/reprocess"),
+    }
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        pattern = self._PATH_PATTERNS.get(scope["method"])
+        if pattern is None or pattern.fullmatch(scope["path"]) is None:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_no_store(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_with_no_store)
 
 
 class AccessLogMiddleware:

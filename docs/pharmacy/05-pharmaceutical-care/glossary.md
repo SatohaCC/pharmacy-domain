@@ -73,6 +73,13 @@ sources:
 | 残薬確認理由 | `RemainingMedicationReason` | Primitive | `medication_history/primitives.py` | 残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。 | evidence として永続化する |
 | 次回確認計画 | `NextConfirmationPlan` | Primitive | `medication_history/primitives.py` | 残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。 | 未確認時は必須とする |
 | 残薬状況 | `RemainingMedicationStatus` | Entity | `medication_history/entities.py` | 受付に対する確認有無・残薬有無・残薬数・理由・次回確認計画を保持する追記専用エンティティ。未来受付・未実施予定への登録を禁止し、同一受付の重複登録を拒否する。 | 法定確認事項の内訳。受付ごとに1件のみ登録する |
+| NSIPS取込台帳 | `NsipsImportFile` | Entity | `medication_history/entities.py` | 受信ファイル1件の取込状態・生データ・対象受付・失敗理由を保持する台帳集約。 | 生データは `repr`・監査・エラー応答へ出さない。失敗からの再処理を許可し適用済みの再遷移は拒否する |
+| NSIPS取込台帳ID | `NsipsImportFileId` | Identifier | `medication_history/identifiers.py` | NSIPS取込台帳レコード1件を一意に識別する ID。 | — |
+| NSIPS操作区分 | `NsipsOperation` | VO | `medication_history/value_objects.py` | ファイル名先頭1文字（A/U/D/B）から判定される操作（登録・更新・削除・一括）。 | B（一括）は初回なら登録、適用済み登録がある場合は更新として扱う |
+| NSIPS取込状態 | `NsipsImportStatus` | VO | `medication_history/value_objects.py` | 取込台帳の処理状態（受信・適用済み・失敗）。 | — |
+| NSIPSファイル名 | `NsipsFileName` | Primitive | `medication_history/primitives.py` | 受信ファイル名（1〜255文字、制御文字・パス区切り不可）。 | — |
+| NSIPSファイルID | `NsipsFileId` | Primitive | `medication_history/primitives.py` | ファイル名から抽出した論理識別子（1〜128文字、英数字・ハイフン・アンダースコア）。 | （店舗・ファイルID・操作）の組で再送を冪等に扱う |
+| NSIPS取込失敗理由 | `NsipsFailureReason` | Primitive | `medication_history/primitives.py` | 取込失敗時の安全な失敗理由（1〜500文字、制御文字不可）。 | 生データや患者識別子を含めない |
 
 ## 薬歴・服薬ケア（未実装）
 

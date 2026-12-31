@@ -1,11 +1,19 @@
 """薬歴と設定の公開入出力。"""
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
 type NsipsPolicy = Literal["reopen", "keep_completed"]
+
+# 取込応答ヘッダ X-Nsips-Import-File-Id 用に service が設定する台帳ID（リクエスト単位）。
+nsips_import_file_id_context: ContextVar[str | None] = ContextVar(
+    "nsips_import_file_id", default=None
+)
+type NsipsOperationLiteral = Literal["register", "update", "delete", "bulk"]
+type NsipsImportStatusLiteral = Literal["received", "applied", "failed"]
 type PersonalOrder = Literal["newest_first", "oldest_first"]
 type PatientSexLiteral = Literal["male", "female", "unknown"]
 type PatientListSort = Literal["recent_visit_desc", "name_asc", "patient_id_asc"]
@@ -152,6 +160,25 @@ class NsipsCsvReceiptResult:
 @dataclass(frozen=True, slots=True)
 class NsipsCsvImportView:
     results: tuple[NsipsCsvReceiptResult, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NsipsImportFileView:
+    """NSIPS 取込台帳 1 件の公開ビュー（生データは閲覧権限ありのみへ返却する）。"""
+
+    id: str
+    store_id: str
+    file_name: str
+    file_id: str
+    operation: NsipsOperationLiteral
+    status: NsipsImportStatusLiteral
+    received_at: datetime
+    raw_payload: str = field(repr=False)
+    target_event_id: str | None
+    target_event_ids: tuple[str, ...]
+    processed_at: datetime | None
+    failure_reason: str | None
+    retention_until: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1018,11 +1045,40 @@ class MedicationHistoryPort(Protocol):
         self, actor_id: str, tenant_id: str, store_id: str, data: NewEventInput
     ) -> EventVersion: ...
     def import_reception(
-        self, actor_id: str, tenant_id: str, store_id: str, patient_id: str, payload: str
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_id: str,
+        payload: str,
+        *,
+        file_name: str | None = None,
     ) -> EventVersion: ...
     def import_csv_reception(
-        self, actor_id: str, tenant_id: str, store_id: str, payload: str
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        payload: str,
+        *,
+        file_name: str | None = None,
     ) -> NsipsCsvImportView: ...
+    def get_nsips_import_file(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        import_file_id: str,
+    ) -> NsipsImportFileView: ...
+    def reprocess_nsips_import_file(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        import_file_id: str,
+        *,
+        patient_id: str | None = None,
+    ) -> NsipsImportFileView: ...
     def record_draft(
         self, actor_id: str, tenant_id: str, store_id: str, event_id: str, data: DraftInput
     ) -> EventVersion: ...

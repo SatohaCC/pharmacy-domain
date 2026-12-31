@@ -31,6 +31,23 @@ class NsipsChangePolicy(StrEnum):
     KEEP_COMPLETED = "keep_completed"
 
 
+class NsipsOperation(StrEnum):
+    """NSIPS ファイル名先頭 1 文字（A/U/D/B）から判定される操作種別。"""
+
+    REGISTER = "register"
+    UPDATE = "update"
+    DELETE = "delete"
+    BULK = "bulk"
+
+
+class NsipsImportStatus(StrEnum):
+    """NSIPS 取込台帳の処理状態。"""
+
+    RECEIVED = "received"
+    APPLIED = "applied"
+    FAILED = "failed"
+
+
 class HistoryOrder(StrEnum):
     """本人の薬歴一覧表示順。"""
 

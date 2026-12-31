@@ -98,6 +98,27 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
     assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/escape.json"]) == 1
     assert checker.main(["--root", str(tmp_path), "--config", "../escape.json"]) == 1
 
+    # パス限定の除外は対象ファイルのみに効き、別ファイルの同名定義は検出される
+    scoped_cfg = config_dir / "scoped.json"
+    scoped_cfg.write_text(
+        json.dumps(
+            {
+                "defaultTargets": ["pkg"],
+                "ignoreDecorators": ["@custom_hook"],
+                "ignoreNamesByPath": {"pkg/sample.py": ["special_name"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    other_file = app_dir / "other.py"
+    other_file.write_text(
+        "def special_name() -> int:\n    return 3\n",
+        encoding="utf-8",
+    )
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/scoped.json"]) == 1
+    other_file.unlink()
+    assert checker.main(["--root", str(tmp_path), "--config", "scripts/config/scoped.json"]) == 0
+
     # 設定内 defaultTargets のシンボリックリンク経由ルート外参照を拒否する
     repo_root = tmp_path / "repo"
     (repo_root / "scripts" / "config").mkdir(parents=True)

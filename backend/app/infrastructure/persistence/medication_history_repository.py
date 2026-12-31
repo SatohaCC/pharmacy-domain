@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import MappingProxyType
+from typing import Literal
 
 from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -18,6 +19,7 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    NsipsImportFile,
     PrescriptionAudit,
     PrescriptionInquiry,
     RemainingMedicationStatus,
@@ -29,6 +31,7 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    NsipsImportFileId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
     RemainingMedicationStatusId,
@@ -40,6 +43,9 @@ from app.domain.medication_history.primitives import (
     LabResultSource,
     LabResultUnit,
     NextConfirmationPlan,
+    NsipsFailureReason,
+    NsipsFileId,
+    NsipsFileName,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
@@ -62,6 +68,8 @@ from app.domain.medication_history.value_objects import (
     MedicationEntry,
     NsipsChangePolicy,
     NsipsDifferenceConfirmation,
+    NsipsImportStatus,
+    NsipsOperation,
     PatientSex,
     ResolvedCareSettings,
     RevisionKind,
@@ -84,6 +92,7 @@ from app.infrastructure.persistence.database import (
     follow_up_handover_records_table,
     medication_revision_records_table,
     nsips_difference_confirmations_table,
+    nsips_import_files_table,
     stores_table,
 )
 
@@ -123,6 +132,20 @@ def _is_remaining_medication_unique_violation(exc: IntegrityError) -> bool:
                 return "care_remaining_medications" in str(constraint_name).lower()
     message = str(orig) if orig is not None else str(exc)
     return "UNIQUE" in message.upper() and "care_remaining_medications" in message.lower()
+
+
+def _is_nsips_import_unique_violation(exc: IntegrityError) -> bool:
+    """NSIPS 台帳の冪等一意制約違反かどうかを判定する（INV-S1）。"""
+    orig = exc.orig
+    if orig is not None:
+        sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if sqlstate == "23505":
+            diag = getattr(orig, "diag", None)
+            constraint_name = getattr(diag, "constraint_name", None) if diag is not None else None
+            if constraint_name is not None:
+                return "nsips_import_files" in str(constraint_name).lower()
+    message = str(orig) if orig is not None else str(exc)
+    return "UNIQUE" in message.upper() and "nsips_import_files" in message.lower()
 
 
 def _masters_from_json(raw: object) -> StoreMasters | None:
@@ -379,6 +402,113 @@ def _event(row: RowMapping) -> CareEvent:
             if snapshot is not None
             else None
         ),
+    )
+
+
+_NsipsFailureSnapshot = tuple[
+    Literal["validation", "conflict", "not_found"] | None,
+    tuple[tuple[int, str, str], ...],
+    int | None,
+]
+
+
+def _nsips_failure_snapshot(raw: object) -> _NsipsFailureSnapshot:
+    """失敗詳細 JSON から種別・行別詳細・列数を復元する（未保持や破損は空扱い）。"""
+    if not isinstance(raw, dict):
+        return None, (), None
+    kind_raw = raw.get("kind")
+    kind = kind_raw if kind_raw in ("validation", "conflict", "not_found") else None
+    row_errors: list[tuple[int, str, str]] = []
+    entries = raw.get("row_errors")
+    if isinstance(entries, list):
+        for entry in entries:
+            if (
+                isinstance(entry, list)
+                and len(entry) == 3
+                and isinstance(entry[0], int)
+                and isinstance(entry[1], str)
+                and isinstance(entry[2], str)
+            ):
+                row_errors.append((entry[0], entry[1], entry[2]))
+    column_count_raw = raw.get("column_count")
+    column_count = column_count_raw if type(column_count_raw) is int else None
+    return kind, tuple(row_errors), column_count
+
+
+def _nsips_result_receipts(raw: object) -> tuple[tuple[str, str], ...]:
+    """受付別結果 JSON から受付番号とイベントの対応を復元する（未保持や破損は空扱い）。"""
+    if not isinstance(raw, list):
+        return ()
+    pairs: list[tuple[str, str]] = []
+    for entry in raw:
+        if (
+            isinstance(entry, dict)
+            and isinstance(entry.get("receipt_id"), str)
+            and isinstance(entry.get("event_id"), str)
+        ):
+            pairs.append((entry["receipt_id"], entry["event_id"]))
+    return tuple(pairs)
+
+
+def _nsips_failure_details_json(record: NsipsImportFile) -> dict[str, object] | None:
+    """失敗スナップショットを JSON 保存形式へ変換する（記録なしは NULL）。"""
+    if (
+        record.failure_kind is None
+        and not record.failure_row_errors
+        and record.failure_column_count is None
+    ):
+        return None
+    return {
+        "kind": record.failure_kind,
+        "row_errors": [[row, column, reason] for row, column, reason in record.failure_row_errors],
+        "column_count": record.failure_column_count,
+    }
+
+
+def _nsips_result_receipts_json(record: NsipsImportFile) -> list[dict[str, str]] | None:
+    """受付別結果を JSON 保存形式へ変換する（記録なしは NULL）。"""
+    if not record.result_receipts:
+        return None
+    return [
+        {"receipt_id": receipt_id, "event_id": event_id}
+        for receipt_id, event_id in record.result_receipts
+    ]
+
+
+def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
+    """NSIPS 取込台帳行からドメイン集約を復元する（生データは repr へ出さない）。"""
+    failure_kind, failure_row_errors, failure_column_count = _nsips_failure_snapshot(
+        row.failure_details
+    )
+    return NsipsImportFile(
+        id=NsipsImportFileId(row.id),
+        tenant_id=TenantId(row.tenant_id),
+        store_id=StoreId(row.store_id),
+        file_name=NsipsFileName(row.file_name),
+        file_id=NsipsFileId(row.file_id),
+        operation=NsipsOperation(row.operation),
+        status=NsipsImportStatus(row.status),
+        received_at=AwareDatetime(datetime.fromisoformat(row.received_at)),
+        raw_payload=row.raw_payload,
+        recorded_by=UserId(row.recorded_by),
+        target_event_id=CareEventId(row.target_event_id) if row.target_event_id else None,
+        target_event_ids=tuple(
+            CareEventId(str(event_id)) for event_id in (row.target_event_ids or [])
+        ),
+        processed_at=AwareDatetime(datetime.fromisoformat(row.processed_at))
+        if row.processed_at
+        else None,
+        failure_reason=NsipsFailureReason(row.failure_reason) if row.failure_reason else None,
+        retention_until=AwareDatetime(datetime.fromisoformat(row.retention_until))
+        if row.retention_until
+        else None,
+        payload_format=row.payload_format,
+        patient_id=CarePatientId(row.patient_id) if row.patient_id else None,
+        failure_code=row.failure_code,
+        failure_kind=failure_kind,
+        failure_row_errors=failure_row_errors,
+        failure_column_count=failure_column_count,
+        result_receipts=_nsips_result_receipts(row.result_receipts),
     )
 
 
@@ -1082,7 +1212,7 @@ class SqlAlchemyMedicationHistoryRepository:
         return _event(row) if row is not None else None
 
     def update_event_csv_state(self, event: CareEvent, expected_version: int) -> None:
-        """CSV再送による上書きを版ガード付きで保存する（確定済みも対象）。"""
+        """NSIPS取込による上書きを版ガード付きで保存する（確定済みも対象）。"""
         table = care_events_table
         result = self._connection.execute(
             update(table)
@@ -1098,6 +1228,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 reopen_pending=event.reopen_pending,
                 source_content_hash=event.source_content_hash,
                 nsips_receipt_version=event.nsips_receipt_version,
+                nsips_change_visible=event.nsips_change_visible,
                 reference_at_utc=_canonical_utc(event.reference_at.value),
             )
         )
@@ -2104,3 +2235,203 @@ class SqlAlchemyMedicationHistoryRepository:
                 return 0
             query = query.where(table.c.store_id.in_([store.value for store in visible_stores]))
         return int(self._connection.execute(query).scalar_one())
+
+    def add_nsips_import_file(self, record: NsipsImportFile) -> None:
+        try:
+            self._connection.execute(
+                insert(nsips_import_files_table).values(
+                    id=record.id.value,
+                    tenant_id=record.tenant_id.value,
+                    store_id=record.store_id.value,
+                    file_name=record.file_name.value,
+                    file_id=record.file_id.value,
+                    operation=record.operation.value,
+                    status=record.status.value,
+                    received_at=record.received_at.value.isoformat(),
+                    received_at_utc=_canonical_utc(record.received_at.value),
+                    raw_payload=record.raw_payload,
+                    target_event_id=record.target_event_id.value
+                    if record.target_event_id is not None
+                    else None,
+                    target_event_ids=[event_id.value for event_id in record.target_event_ids],
+                    processed_at=record.processed_at.value.isoformat()
+                    if record.processed_at is not None
+                    else None,
+                    failure_reason=record.failure_reason.value
+                    if record.failure_reason is not None
+                    else None,
+                    failure_code=record.failure_code,
+                    failure_details=_nsips_failure_details_json(record),
+                    result_receipts=_nsips_result_receipts_json(record),
+                    retention_until=record.retention_until.value.isoformat()
+                    if record.retention_until is not None
+                    else None,
+                    payload_format=record.payload_format,
+                    patient_id=record.patient_id.value if record.patient_id is not None else None,
+                    recorded_by=record.recorded_by.value,
+                )
+            )
+        except IntegrityError as exc:
+            if _is_nsips_import_unique_violation(exc):
+                raise ApplicationConflictError(
+                    "同一のNSIPS取込ファイルが競合しました。再試行してください。",
+                    code="NSIPS_IMPORT_CONFLICT",
+                ) from exc
+            raise
+
+    def update_nsips_import_file(self, record: NsipsImportFile) -> None:
+        table = nsips_import_files_table
+        result = self._connection.execute(
+            update(table)
+            .where(
+                table.c.tenant_id == record.tenant_id.value,
+                table.c.store_id == record.store_id.value,
+                table.c.id == record.id.value,
+            )
+            .values(
+                status=record.status.value,
+                raw_payload=record.raw_payload,
+                target_event_id=record.target_event_id.value
+                if record.target_event_id is not None
+                else None,
+                target_event_ids=[event_id.value for event_id in record.target_event_ids],
+                processed_at=record.processed_at.value.isoformat()
+                if record.processed_at is not None
+                else None,
+                failure_reason=record.failure_reason.value
+                if record.failure_reason is not None
+                else None,
+                failure_code=record.failure_code,
+                failure_details=_nsips_failure_details_json(record),
+                result_receipts=_nsips_result_receipts_json(record),
+                retention_until=record.retention_until.value.isoformat()
+                if record.retention_until is not None
+                else None,
+                patient_id=record.patient_id.value if record.patient_id is not None else None,
+            )
+        )
+        if result.rowcount != 1:
+            raise ApplicationConflictError("NSIPS取込台帳が更新されています。")
+
+    def get_nsips_import_file(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        import_file_id: NsipsImportFileId,
+    ) -> NsipsImportFile | None:
+        table = nsips_import_files_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.id == import_file_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _nsips_import_file(row) if row is not None else None
+
+    def get_nsips_import_file_by_key(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_id: NsipsFileId,
+        operation: NsipsOperation,
+    ) -> NsipsImportFile | None:
+        table = nsips_import_files_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.file_id == file_id.value,
+                    table.c.operation == operation.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _nsips_import_file(row) if row is not None else None
+
+    def find_active_applied_nsips_registration(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_id: NsipsFileId,
+    ) -> NsipsImportFile | None:
+        table = nsips_import_files_table
+        row = (
+            self._connection.execute(
+                select(table)
+                .where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.store_id == store_id.value,
+                    table.c.file_id == file_id.value,
+                    table.c.operation.in_(["register", "bulk"]),
+                    table.c.status == "applied",
+                )
+                .order_by(table.c.received_at_utc.desc(), table.c.id.desc())
+                .limit(1)
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        record = _nsips_import_file(row)
+        targets = record.target_event_ids or (
+            (record.target_event_id,) if record.target_event_id is not None else ()
+        )
+        if not targets:
+            return None
+        events = care_events_table
+        linked_receipts = (
+            self._connection.execute(
+                select(events.c.source_receipt_id).where(
+                    events.c.tenant_id == tenant_id.value,
+                    events.c.store_id == store_id.value,
+                    events.c.id.in_([target.value for target in targets]),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not any(receipt_id is not None for receipt_id in linked_receipts):
+            return None
+        return record
+
+    def unlink_event_nsips_source(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        event_id: CareEventId,
+    ) -> None:
+        events = care_events_table
+        self._connection.execute(
+            update(events)
+            .where(
+                events.c.tenant_id == tenant_id.value,
+                events.c.store_id == store_id.value,
+                events.c.id == event_id.value,
+            )
+            .values(source_receipt_id=None)
+        )
+
+    def get_event_source_receipt_id(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> str | None:
+        """イベントに紐付くNSIPS受付番号を返す（解除済み・不存在は None）。"""
+        events = care_events_table
+        return (
+            self._connection.execute(
+                select(events.c.source_receipt_id).where(
+                    events.c.tenant_id == tenant_id.value,
+                    events.c.store_id == store_id.value,
+                    events.c.id == event_id.value,
+                )
+            )
+            .scalars()
+            .one_or_none()
+        )
