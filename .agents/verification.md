@@ -18,7 +18,7 @@
 
 ## CI の変更パス別テスト選択
 
-PR では `scripts/shared/select-ci-jobs.mts` が変更パスから実行するテストを選びます（対応表 `SCRIPT_CI_IMPACT_TABLE`）。影響を限定できる Script のみの変更では `pnpm test:scripts` のみを実行し、文書のみの変更では重いジョブを省略します。分類できないパス・差分取得失敗・空差分・非 PR では全体を実行します。判定は `node --test scripts/shared/select-ci-jobs.test.mts` で確認できます。新しい非テストスクリプトを追加したときは対応表への登録が必要です（未登録の `scripts/` 配下ファイルと束の未知 Script は全体実行にフォールバックします）。PR の E2E は `pnpm test:e2e:smoke`（`health.spec.ts` の実疎通）を代表とし、全量の `pnpm test:e2e` は `main` push・手動実行で確認します。局所修正では `pnpm check:changed` を既定とし、全量の `pnpm check` は push 前・CI に寄せます。短縮の計測は文書のみ・フロントのみ・バックエンドのみの代表 PR で CI 経過時間と `check` 対 `check:changed` を比べ、条件（ブランチ・キャッシュ状態・回数）を記録します。
+PR では `scripts/shared/select-ci-jobs.mts` が変更パスから実行するテストを選びます（対応表 `SCRIPT_CI_IMPACT_TABLE`）。影響を限定できる Script のみの変更では `pnpm test:scripts` のみを実行し、文書のみの変更では重いジョブを省略して `Check` ジョブは `pnpm check:light` を実行します（`run_heavy=false`。`.agents/skills/*/SKILL.md` や `docs/*.md` の単独変更も `light` になります）。分類できないパス・差分取得失敗・空差分・非 PR では全体を実行します。判定は `node --test scripts/shared/select-ci-jobs.test.mts` で確認できます。新しい非テストスクリプトを追加したときは対応表への登録が必要です（未登録の `scripts/` 配下ファイルと束の未知 Script は全体実行にフォールバックします）。PR の E2E は `pnpm test:e2e:smoke`（`health.spec.ts` の実疎通）を代表とし、全量の `pnpm test:e2e` は `main` push・手動実行で確認します。局所修正の**反復中**は対象テスト・`pnpm check:changed` を利用できますが、**文書のみを含むすべての push 前**は `pnpm check` の成功確認が必須です（`pnpm check:changed`・`pnpm check:light`・CI は代替にしません。同一内容の再利用条件と CI の `full` / `light` の区別は [project-context.md](project-context.md#push-前の全量検査と-ci-の区別) を正本とします）。短縮の計測は文書のみ・フロントのみ・バックエンドのみの代表 PR で CI 経過時間と `check` 対 `check:changed` を比べ、条件（ブランチ・キャッシュ状態・回数）を記録します。
 
 > [!NOTE]
 > バックエンドの単発コマンド実行（`pytest` / `ruff` / `mypy` 等）では `uv run` を使わず、`pnpm -C backend exec ...` を使うこと（`uv run` は `backend/uv.lock` を意図せず書き換える場合がある）。
