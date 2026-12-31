@@ -11,6 +11,7 @@ export const footerKey = z.enum([
   "medication_usage_history",
   "lab_result",
   "prescription_audit",
+  "remaining_medication",
 ]);
 export type FooterKey = z.infer<typeof footerKey>;
 export const FOOTER_LABELS: Record<FooterKey, string> = {
@@ -21,6 +22,7 @@ export const FOOTER_LABELS: Record<FooterKey, string> = {
   medication_usage_history: "使用薬剤履歴",
   lab_result: "検査値",
   prescription_audit: "処方監査",
+  remaining_medication: "残薬確認",
 };
 
 const footerItemSchema = z.object({ key: footerKey, visible: z.boolean() });
@@ -98,6 +100,7 @@ const ALL_FOOTER_KEYS: FooterKey[] = [
   "medication_usage_history",
   "lab_result",
   "prescription_audit",
+  "remaining_medication",
 ];
 
 /** 保存済みフッター設定に欠落した現行キーを表示ONで末尾補完する。既存項目の順序と表示可否は保持する。 */

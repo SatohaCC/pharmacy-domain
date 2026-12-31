@@ -111,3 +111,36 @@ class PrescriptionInquiryResponse(NonEmptyString):
     def validate(self) -> None:
         super().validate()
         _validate_audit_text(self.value, "回答内容")
+
+
+class RemainingMedicationQuantity(NonEmptyString):
+    """残薬数（1〜120文字、単一行の制御文字不可）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if len(self.value) > 120:
+            raise DomainValidationError("残薬数は120文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" for char in self.value):
+            raise DomainValidationError("残薬数に制御文字は指定できません。")
+
+
+class RemainingMedicationReason(NonEmptyString):
+    """残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if len(self.value) > 1000:
+            raise DomainValidationError("理由は1000文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" and char != "\n" for char in self.value):
+            raise DomainValidationError("理由に制御文字は指定できません。")
+
+
+class NextConfirmationPlan(NonEmptyString):
+    """残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        super().validate()
+        if len(self.value) > 1000:
+            raise DomainValidationError("次回確認計画は1000文字以内で指定してください。")
+        if any(unicodedata.category(char) == "Cc" and char != "\n" for char in self.value):
+            raise DomainValidationError("次回確認計画に制御文字は指定できません。")

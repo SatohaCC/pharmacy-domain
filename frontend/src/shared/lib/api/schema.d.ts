@@ -6563,6 +6563,97 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/remaining-medications": {
+    get: {
+      parameters: {
+        query: {
+          page?: number;
+          page_size?: number;
+        };
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["RemainingMedicationListView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterRemainingMedicationRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["RemainingMedicationItemView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/filter-by-status": {
     post: {
       parameters: {
@@ -15477,7 +15568,7 @@ export interface components {
       key: components["schemas"]["FooterKey"];
       visible: boolean;
     };
-    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history" | "lab_result" | "prescription_audit";
+    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history" | "lab_result" | "prescription_audit" | "remaining_medication";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -16234,6 +16325,14 @@ export interface components {
       store_ids: Array<string>;
       version: string;
     };
+    RegisterRemainingMedicationRequest: {
+      confirmed: boolean;
+      has_remaining?: boolean | null;
+      next_confirmation_plan?: string | null;
+      reason?: string | null;
+      reception_ref: string;
+      remaining_quantity?: string | null;
+    };
     ReimbursementMasterRolloutListResponse: {
       items: Array<components["schemas"]["ReimbursementMasterRolloutResponse"]>;
       total: number;
@@ -16254,6 +16353,27 @@ export interface components {
     RelocateStoreLocation: {
       data: components["schemas"]["StoreLocationRelocateRequest"];
       kind: "location_relocate";
+    };
+    RemainingMedicationItemView: {
+      confirmed: boolean;
+      has_remaining: boolean | null;
+      id: string;
+      next_confirmation_plan: string | null;
+      reason: string | null;
+      reception_at: string;
+      reception_ref: string;
+      recorded_at: string;
+      remaining_quantity: string | null;
+      store_id: string;
+      store_name: string;
+    };
+    RemainingMedicationListView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["RemainingMedicationItemView"]>;
+      page: number;
+      page_size: number;
+      patient_ref: string;
+      total_count: number;
     };
     RenewTerminalCertificateRequest: {
       fingerprint: string;

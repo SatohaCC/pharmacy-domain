@@ -1035,7 +1035,7 @@ def test_footer_settings_accepts_five_items_including_medication_usage_history(
 ) -> None:
     """AC-01 / INV-C1: 既定・法人・店舗・個人フッター設定5項目受理と6項目422拒否を検証する。"""
     s = detail_scenario
-    # 既定表示設定に medication_usage_history・lab_result・prescription_audit が表示ONで含まれる。
+    # 既定表示設定に全フッター項目が表示ONで含まれる（remaining_medication 含む）。
     default_display = s.pharmacist.get(f"{_API}/stores/{s.store_a}/display-settings")
     assert default_display.status_code == 200, default_display.text
     assert default_display.json()["footer_display"] == [
@@ -1046,6 +1046,7 @@ def test_footer_settings_accepts_five_items_including_medication_usage_history(
         {"key": "medication_usage_history", "visible": True},
         {"key": "lab_result", "visible": True},
         {"key": "prescription_audit", "visible": True},
+        {"key": "remaining_medication", "visible": True},
     ]
 
     five_items = [

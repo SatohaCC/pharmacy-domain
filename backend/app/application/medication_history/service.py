@@ -83,6 +83,9 @@ from app.application.medication_history.contracts import (
     RegisterLabResultInput,
     RegisterPatientInput,
     RegisterPrescriptionAuditInput,
+    RegisterRemainingMedicationInput,
+    RemainingMedicationItemView,
+    RemainingMedicationListView,
     ResolvedSettingsView,
     RevisionInput,
     RevisionView,
@@ -127,6 +130,7 @@ from app.domain.medication_history.entities import (
     MedicationRevision,
     PrescriptionAudit,
     PrescriptionInquiry,
+    RemainingMedicationStatus,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -138,6 +142,7 @@ from app.domain.medication_history.identifiers import (
     MedicationRevisionId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
+    RemainingMedicationStatusId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -145,10 +150,13 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    NextConfirmationPlan,
     NsipsReceiptVersion,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
+    RemainingMedicationQuantity,
+    RemainingMedicationReason,
     RevisionReason,
 )
 from app.domain.medication_history.services import resolve_effective_entries
@@ -861,11 +869,22 @@ def _require_event(
 
 
 def _require_tenant_store(
-    uow: MedicationHistoryUnitOfWork, ctx: MedicationHistoryActorContext, store: StoreId
+    uow: MedicationHistoryUnitOfWork,
+    ctx: MedicationHistoryActorContext,
+    store: StoreId,
+    *,
+    conceal_denied_store: bool = False,
 ) -> None:
-    """他法人店舗・不存在店舗を存在しないものとして隠す（患者詳細用）。"""
+    """他法人店舗・不存在店舗を存在しないものとして隠す（患者詳細用）。
+
+    `conceal_denied_store` の経路（残薬確認）では、閲覧契約のない閉店・休止等で
+    アクセスモードがdeniedの店舗も403で存在を漏らさず隠蔽404にする。通常店舗の
+    薬歴権限不足は後続の `_require_store` で403になるため区別される。
+    """
     record = uow.tenant_access.get_store_access_record(store)
     if record is None or record.tenant_id != ctx.tenant_id:
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+    if conceal_denied_store and uow.tenant_access.store_access_mode(record) == "denied":
         raise ApplicationNotFoundError("対象の患者が見つかりません。")
 
 
@@ -887,11 +906,12 @@ def _require_patient_visible(
     *,
     actual_until: AwareDatetime,
 ) -> None:
-    """イベント・検査値・処方監査を合わせて患者可視性を判定する（全経路で共通）。
+    """イベント・検査値・処方監査・残薬確認を合わせて患者可視性を判定する（全経路で共通）。
 
-    閲覧可能店舗にイベントも検査値も処方監査もなく権限外店舗に記録がある患者は隠蔽404にし、
+    閲覧可能店舗にイベントも検査値も処方監査も残薬確認もなく権限外店舗に記録がある患者は隠蔽404にし、
     記録が一切ない患者は可視として初回表示・初回登録を妨げない。
-    処方監査の件数は一覧と同基準で未来監査日を除外する（actual_until上限）。
+    処方監査の件数は一覧と同基準で未来監査日を除外し、残薬確認の件数は一覧と同基準で
+    未来受付・未実施予定を除外する（actual_until上限）。
     """
     if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) >= 1:
         return
@@ -905,9 +925,20 @@ def _require_patient_visible(
     ):
         return
     if (
+        repo.count_remaining_medications_for_patient(
+            tenant_id, patient_id, visible_stores, actual_until=actual_until
+        )
+        >= 1
+    ):
+        return
+    if (
         repo.count_all_events_for_patient(tenant_id, patient_id) >= 1
         or repo.count_lab_results_for_patient(tenant_id, patient_id) >= 1
         or repo.count_prescription_audits_for_patient(
+            tenant_id, patient_id, actual_until=actual_until
+        )
+        >= 1
+        or repo.count_remaining_medications_for_patient(
             tenant_id, patient_id, actual_until=actual_until
         )
         >= 1
@@ -972,6 +1003,51 @@ def _prescription_audit_view(
         recorded_at=audit.recorded_at.value,
         inquiries=tuple(_prescription_inquiry_view(item) for item in inquiries),
     )
+
+
+def _remaining_medication_view(
+    status: RemainingMedicationStatus,
+    reception_ref: str,
+    reception_at: AwareDatetime,
+    store_name: str,
+) -> RemainingMedicationItemView:
+    """残薬確認1行を公開ビューへ変換する（禁止識別子は含めない）。"""
+    return RemainingMedicationItemView(
+        id=status.id.value,
+        reception_ref=reception_ref,
+        reception_at=reception_at.value,
+        store_id=status.store_id.value,
+        store_name=store_name,
+        confirmed=status.confirmed,
+        has_remaining=status.has_remaining,
+        remaining_quantity=(
+            status.remaining_quantity.value if status.remaining_quantity is not None else None
+        ),
+        reason=status.reason.value if status.reason is not None else None,
+        next_confirmation_plan=(
+            status.next_confirmation_plan.value
+            if status.next_confirmation_plan is not None
+            else None
+        ),
+        recorded_at=status.recorded_at.value,
+    )
+
+
+def _resolve_remaining_reception(
+    repo: MedicationHistoryRepository,
+    tenant_id: TenantId,
+    patient_id: CarePatientId,
+    reception_ref: str,
+    visible_stores: tuple[StoreId, ...],
+) -> CareEvent:
+    """残薬確認対象の受付を公開参照キーで解決する（他患者・権限外・不存在は隠蔽404）。
+
+    未来受付・未実施予定はここでは隠蔽せず、店舗一致（403）の後に422で拒否する。
+    """
+    event = repo.get_event_by_public_ref(tenant_id, reception_ref)
+    if event is None or event.patient_id != patient_id or event.store_id not in visible_stores:
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+    return event
 
 
 def _parse_audit_check_status(value: str) -> AuditCheckStatus:
@@ -2988,6 +3064,173 @@ class MedicationHistoryService:
                 },
             )
             view = _prescription_inquiry_view(inquiry)
+            uow.commit()
+            return view
+
+    def list_patient_remaining_medications(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> RemainingMedicationListView:
+        """残薬確認履歴を取得する（閲覧可能店舗横断・新しい受付日順・1ページ最大50件）。"""
+        if page < 1 or not 1 <= page_size <= 50:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store, conceal_denied_store=True)
+            _require_store(uow, ctx, store, "medication_history_read", now)
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
+            statuses, total_count = repo.list_remaining_medications_page(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                page=page,
+                page_size=page_size,
+            )
+            has_next = ((page - 1) * page_size + len(statuses)) < total_count
+            items = tuple(
+                _remaining_medication_view(
+                    status,
+                    reception_ref,
+                    reception_at,
+                    visible_names.get(status.store_id, plain_name),
+                )
+                for status, plain_name, reception_ref, reception_at in statuses
+            )
+            view = RemainingMedicationListView(
+                patient_ref=profile.public_ref,
+                items=items,
+                total_count=total_count,
+                page=page,
+                page_size=page_size,
+                has_next=has_next,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "read",
+                "patient_remaining_medications",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "page": view.page,
+                    "page_size": view.page_size,
+                    "returned_count": len(view.items),
+                    "total_count": view.total_count,
+                    "has_next": view.has_next,
+                },
+            )
+            uow.commit()
+            return view
+
+    def register_patient_remaining_medication(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterRemainingMedicationInput,
+    ) -> RemainingMedicationItemView:
+        """受付に対する残薬確認を新規登録する（未来受付422・同一受付の重複409）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store, conceal_denied_store=True)
+            _require_store(uow, ctx, store, "medication_history_write", now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
+            event = _resolve_remaining_reception(
+                repo, ctx.tenant_id, patient_id, data.reception_ref, visible_stores
+            )
+            if event.store_id != store:
+                # 別店舗の受付への残薬確認登録は入力検証（422）より先に403で拒否する。
+                raise ApplicationAuthorizationError(
+                    "残薬確認を登録できるのは受付の記録元店舗のみです。",
+                    code="REMAINING_MEDICATION_STORE_MISMATCH",
+                )
+            if event.is_scheduled_only or event.reference_at.value > now.value:
+                # 未来受付・未実施予定への登録は同一受付重複（409）より先に422で拒否する。
+                raise ApplicationValidationError(
+                    "未来日時の受付または未実施予定には残薬確認を登録できません。",
+                    code="FUTURE_DATETIME_NOT_ALLOWED",
+                )
+            if repo.get_remaining_medication_by_event(ctx.tenant_id, event.id) is not None:
+                raise ApplicationConflictError(
+                    "同一受付への残薬確認は登録済みです。再読み込みしてください。",
+                    code="REMAINING_MEDICATION_DUPLICATE",
+                )
+            candidate = RemainingMedicationStatus(
+                id=RemainingMedicationStatusId(self._ids.new_id()),
+                tenant_id=ctx.tenant_id,
+                patient_id=patient_id,
+                event_id=event.id,
+                store_id=event.store_id,
+                confirmed=data.confirmed,
+                has_remaining=data.has_remaining,
+                remaining_quantity=(
+                    RemainingMedicationQuantity.parse(data.remaining_quantity)
+                    if data.remaining_quantity is not None
+                    else None
+                ),
+                reason=(
+                    RemainingMedicationReason.parse(data.reason)
+                    if data.reason is not None
+                    else None
+                ),
+                next_confirmation_plan=(
+                    NextConfirmationPlan.parse(data.next_confirmation_plan)
+                    if data.next_confirmation_plan is not None
+                    else None
+                ),
+                recorded_by=ctx.user.id,
+                recorded_at=now,
+            )
+            candidate.validate_not_future_reception(
+                event.reference_at,
+                now,
+                is_scheduled_only=event.is_scheduled_only,
+            )
+            repo.add_remaining_medication(candidate)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "create",
+                "patient_remaining_medication",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "remaining_medication_id": candidate.id.value,
+                    "reception_ref": event.public_ref,
+                    "confirmed": candidate.confirmed,
+                    "has_remaining": candidate.has_remaining,
+                },
+            )
+            view = _remaining_medication_view(
+                candidate,
+                event.public_ref,
+                event.reference_at,
+                _tenant_store_names(uow, ctx).get(candidate.store_id, ""),
+            )
             uow.commit()
             return view
 

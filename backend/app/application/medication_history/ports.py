@@ -23,6 +23,7 @@ from app.domain.medication_history.entities import (
     MedicationRevision,
     PrescriptionAudit,
     PrescriptionInquiry,
+    RemainingMedicationStatus,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -326,6 +327,34 @@ class MedicationHistoryRepository(Protocol):
     ) -> dict[PrescriptionAuditId, tuple[PrescriptionInquiry, ...]]: ...
 
     def count_prescription_audits_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
+    ) -> int: ...
+
+    def add_remaining_medication(self, status: RemainingMedicationStatus) -> None: ...
+
+    def get_remaining_medication_by_event(
+        self,
+        tenant_id: TenantId,
+        event_id: CareEventId,
+    ) -> RemainingMedicationStatus | None: ...
+
+    def list_remaining_medications_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[tuple[RemainingMedicationStatus, str, str, AwareDatetime], ...], int]: ...
+
+    def count_remaining_medications_for_patient(
         self,
         tenant_id: TenantId,
         patient_id: CarePatientId,

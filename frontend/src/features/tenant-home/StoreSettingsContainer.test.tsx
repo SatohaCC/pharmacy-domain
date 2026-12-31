@@ -70,7 +70,7 @@ it("マスタ系タブで検査値を保存できる", async () => {
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();
 });
 
-it("既存3項目フッター設定に過去処方マトリクス・使用薬剤履歴・検査値・処方監査を補完して表示切替と保存ができる", async () => {
+it("既存3項目フッター設定に過去処方マトリクス・使用薬剤履歴・検査値・処方監査・残薬確認を補完して表示切替と保存ができる", async () => {
   const user = userEvent.setup();
   const existingFooter = [
     { key: "inquiry", visible: true },
@@ -137,6 +137,7 @@ it("既存3項目フッター設定に過去処方マトリクス・使用薬剤
       { key: "medication_usage_history", visible: true },
       { key: "lab_result", visible: true },
       { key: "prescription_audit", visible: true },
+      { key: "remaining_medication", visible: true },
     ]);
   });
   expect(await screen.findByText("店舗設定を保存しました。")).toBeVisible();

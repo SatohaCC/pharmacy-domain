@@ -88,6 +88,7 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "care_lab_results",
         "care_prescription_audits",
         "care_prescription_inquiries",
+        "care_remaining_medications",
     }
 )
 _SQL_COMMENT_OR_STRING_RE = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
@@ -2004,6 +2005,46 @@ care_prescription_inquiries_table = Table(
         "tenant_id",
         "audit_id",
         "inquired_at_utc",
+    ),
+)
+
+care_remaining_medications_table = Table(
+    "care_remaining_medications",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("event_id", Text, ForeignKey("care_events.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("confirmed", Boolean, nullable=False),
+    Column("has_remaining", Boolean, nullable=True),
+    Column("remaining_quantity", Text, nullable=True),
+    Column("reason", Text, nullable=True),
+    Column("next_confirmation_plan", Text, nullable=True),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_at_utc", Text, nullable=False),
+    ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+        name="fk_care_remaining_medications_patient",
+    ),
+    UniqueConstraint(
+        "tenant_id",
+        "event_id",
+        name="uq_care_remaining_medications_event",
+    ),
+    Index(
+        "idx_care_remaining_medications_patient_store",
+        "tenant_id",
+        "patient_id",
+        "store_id",
+        "recorded_at_utc",
+    ),
+    Index(
+        "idx_care_remaining_medications_event",
+        "tenant_id",
+        "event_id",
     ),
 )
 

@@ -49,6 +49,7 @@ type FooterKey = Literal[
     "medication_usage_history",
     "lab_result",
     "prescription_audit",
+    "remaining_medication",
 ]
 
 
@@ -569,6 +570,50 @@ class PrescriptionAuditListView:
 
 
 @dataclass(frozen=True, slots=True)
+class RegisterRemainingMedicationInput:
+    """受付に対する残薬確認の新規登録入力。
+
+    確認有無・残薬有無・残薬数・理由・次回確認計画の組み合わせ検証は対象解決と認可の後に行う。
+    """
+
+    reception_ref: str
+    confirmed: bool
+    has_remaining: bool | None = None
+    remaining_quantity: str | None = field(default=None, repr=False)
+    reason: str | None = field(default=None, repr=False)
+    next_confirmation_plan: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class RemainingMedicationItemView:
+    """残薬確認履歴の 1 行（禁止識別子は含まない）。"""
+
+    id: str
+    reception_ref: str
+    reception_at: datetime
+    store_id: str
+    store_name: str
+    confirmed: bool
+    has_remaining: bool | None
+    remaining_quantity: str | None = field(repr=False)
+    reason: str | None = field(repr=False)
+    next_confirmation_plan: str | None = field(repr=False)
+    recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RemainingMedicationListView:
+    """残薬確認履歴のページング応答（閲覧可能店舗横断・1ページ最大50件）。"""
+
+    patient_ref: str
+    items: tuple[RemainingMedicationItemView, ...]
+    total_count: int
+    page: int
+    page_size: int
+    has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UpdatePatientProfileInput:
     """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
 
@@ -936,6 +981,23 @@ class MedicationHistoryPort(Protocol):
         audit_id: str,
         data: PrescriptionInquiryInput,
     ) -> PrescriptionInquiryItemView: ...
+    def list_patient_remaining_medications(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> RemainingMedicationListView: ...
+    def register_patient_remaining_medication(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterRemainingMedicationInput,
+    ) -> RemainingMedicationItemView: ...
     def update_patient_profile(
         self,
         actor_id: str,

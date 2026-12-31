@@ -1307,6 +1307,7 @@ def test_footer_settings_accepts_seven_items_including_prescription_audit_and_re
         {"key": "medication_usage_history", "visible": True},
         {"key": "lab_result", "visible": True},
         {"key": "prescription_audit", "visible": True},
+        {"key": "remaining_medication", "visible": True},
     ]
 
     seven_items = [

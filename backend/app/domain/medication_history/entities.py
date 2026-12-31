@@ -23,6 +23,7 @@ from app.domain.medication_history.identifiers import (
     MedicationRevisionId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
+    RemainingMedicationStatusId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -30,9 +31,12 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    NextConfirmationPlan,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
+    RemainingMedicationQuantity,
+    RemainingMedicationReason,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
@@ -628,4 +632,58 @@ class PrescriptionInquiry:
             raise DomainValidationError(
                 "疑義照会の連動先である処方監査と内容が一致しません。",
                 code="PRESCRIPTION_INQUIRY_AUDIT_MISMATCH",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class RemainingMedicationStatus:
+    """受付に対する残薬確認（確認有無・残薬有無・残薬数・理由・次回確認計画）を表す追記専用エンティティ。"""
+
+    id: RemainingMedicationStatusId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    event_id: CareEventId
+    store_id: StoreId
+    confirmed: bool
+    has_remaining: bool | None
+    remaining_quantity: RemainingMedicationQuantity | None
+    reason: RemainingMedicationReason | None
+    next_confirmation_plan: NextConfirmationPlan | None
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def __post_init__(self) -> None:
+        """確認有無・残薬有無・残薬数・理由・次回確認計画の組み合わせ不変条件を検証する。"""
+        if self.confirmed:
+            if self.has_remaining is None:
+                raise DomainValidationError("確認済みの場合は残薬有無を指定してください。")
+            if self.has_remaining:
+                if self.remaining_quantity is None:
+                    raise DomainValidationError("残薬がある場合は残薬数を指定してください。")
+                if self.reason is None:
+                    raise DomainValidationError("残薬がある場合は理由を指定してください。")
+            elif self.remaining_quantity is not None:
+                raise DomainValidationError("残薬がない場合は残薬数を指定できません。")
+        else:
+            if self.has_remaining is not None:
+                raise DomainValidationError("未確認の場合は残薬有無を指定できません。")
+            if self.remaining_quantity is not None:
+                raise DomainValidationError("未確認の場合は残薬数を指定できません。")
+            if self.reason is None:
+                raise DomainValidationError("未確認の場合は理由を指定してください。")
+            if self.next_confirmation_plan is None:
+                raise DomainValidationError("未確認の場合は次回確認計画を指定してください。")
+
+    def validate_not_future_reception(
+        self,
+        reception_at: AwareDatetime,
+        now: AwareDatetime,
+        *,
+        is_scheduled_only: bool = False,
+    ) -> None:
+        """対象受付が未実施予定または未来日時でないことを検証する（等価な現在日時は受理する）。"""
+        if is_scheduled_only or reception_at.value > now.value:
+            raise DomainValidationError(
+                "未来日時の受付または未実施予定には残薬確認を登録できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
             )
