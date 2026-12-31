@@ -243,6 +243,117 @@ test("AC-03 根拠のある適用外は独立確認だけを省略できる", ()
   assert.equal(d.reasonCode, "not-required");
 });
 
+test("AC-03 適用外でも未解消 Blocking があれば停止する", () => {
+  const d = decideReviewEvidence({
+    reviewRequired: false,
+    exemptionReason: "complexity:low の局所修正で軽量レーン対象",
+    current: { baseSha: "base-1", treeId: "tree-1" },
+    contributors,
+    reviews: [fullReview({ result: "blocking", blocking: ["見つけたバグ"] })],
+  });
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "unresolved-blocking");
+  assert.deepEqual(d.blocking, ["見つけたバグ"]);
+});
+
+test("AC-03 適用外で Blocking 後に適格な full 合格があれば省略判定へ進める", () => {
+  const d = decideReviewEvidence({
+    reviewRequired: false,
+    exemptionReason: "complexity:low の局所修正で軽量レーン対象",
+    current: { baseSha: "base-1", treeId: "tree-1" },
+    contributors,
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["見つけたバグ"] }),
+      fullReview({ reviewerId: "reviewer-2", recordRef: "thread:review-2" }),
+    ],
+  });
+  assert.equal(d.action, "allow");
+  assert.equal(d.reasonCode, "not-required");
+});
+
+test("AC-03 適格な合格の後に修正者本人や非読み取り専用の Blocking があれば停止する", () => {
+  for (const overrides of [
+    { reviewerId: "fixer-1", blocking: ["本人が見つけた不具合"] },
+    { reviewerId: "reviewer-2", readOnly: false, blocking: ["非readOnlyで見つけた不具合"] },
+    { reviewerId: "reviewer-2", independentContext: false, blocking: ["非独立で見つけた不具合"] },
+  ]) {
+    const d = decideReviewEvidence(input({
+      reviews: [
+        fullReview(),
+        fullReview({ recordRef: "thread:review-2", result: "blocking", ...overrides }),
+      ],
+    }));
+    assert.equal(d.action, "stop", JSON.stringify(overrides));
+    assert.equal(d.reasonCode, "unresolved-blocking", JSON.stringify(overrides));
+    assert.deepEqual(d.blocking, overrides.blocking);
+  }
+});
+
+test("AC-03 非適格な Blocking も後続の適格な full 合格なら解消できる", () => {
+  const d = decideReviewEvidence(input({
+    reviews: [
+      fullReview(),
+      fullReview({ reviewerId: "fixer-1", recordRef: "thread:review-2", result: "blocking", blocking: ["本人が見つけた不具合"] }),
+      fullReview({ reviewerId: "reviewer-2", recordRef: "thread:review-3" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-1");
+});
+
+test("AC-03 複数の Blocking があるときは残件を落とさずすべて返す", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-2" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘1"] }),
+      fullReview({ reviewerId: "reviewer-2", recordRef: "thread:review-2", treeId: "tree-2", result: "blocking", blocking: ["指摘2"] }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "unresolved-blocking");
+  assert.deepEqual(d.blocking, ["指摘1", "指摘2"]);
+});
+
+test("AC-03 影響範囲未確認の Blocking 連鎖では先の Blocking を解消せず残件を返す", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘1"] }),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-1", coversImpact: false, result: "blocking", blocking: ["指摘2"] }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "stop");
+  assert.equal(d.reasonCode, "unresolved-blocking");
+  assert.deepEqual(d.blocking, ["指摘1"]);
+});
+
+test("AC-03 複数 Blocking をまたぐ適格な増分連結チェーンなら両方を解消できる", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘1"] }),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-1", coversImpact: true, result: "blocking", blocking: ["指摘2"] }),
+      incrementalReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3", linkedPreviousTreeId: "tree-2" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-3");
+});
+
+test("AC-03 coversImpact:false の増分を挟んでも後続の適格な full 合格で解消できる", () => {
+  const d = decideReviewEvidence(input({
+    current: { baseSha: "base-1", treeId: "tree-3" },
+    reviews: [
+      fullReview({ result: "blocking", blocking: ["指摘1"] }),
+      incrementalReview({ treeId: "tree-2", linkedPreviousTreeId: "tree-1", coversImpact: false }),
+      fullReview({ reviewerId: "reviewer-3", recordRef: "thread:review-3", treeId: "tree-3" }),
+    ],
+  }));
+  assert.equal(d.action, "allow");
+  assert.equal(d.approvedTreeId, "tree-3");
+});
+
 test("AC-03 適用外の根拠がなければ省略できない", () => {
   const d = decideReviewEvidence({
     reviewRequired: false,
