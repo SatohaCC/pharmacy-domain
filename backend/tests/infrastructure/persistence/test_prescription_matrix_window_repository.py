@@ -3,14 +3,20 @@
 実リポジトリを実 DB（SQLite）で実行し、初期・中間・最古・巨大 offset の各窓で
 1 文だけが実行され、返却行の添字と実レコードが一致することを固定する。
 外側の絞り込みを外すと全件が返って添字の検証で失敗する。
+PostgreSQL 方言へのコンパイルでは、int32 上限を超える offset が INTEGER ではなく
+BIGINT としてバインドされることも固定する（INTEGER だと実行時に溢れる）。
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
-from sqlalchemy import event
+from sqlalchemy import ClauseElement, event
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 
+from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
 from app.domain.auth.identifiers import TenantId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.identifiers import CarePatientId
@@ -169,3 +175,58 @@ def test_prescription_matrix_window_returns_only_window_rows_in_one_statement(
                 ]
     finally:
         engine.dispose()
+
+
+class _CapturedResult:
+    """生成された文だけを捕捉するための最小の結果スタブ。"""
+
+    def mappings(self) -> _CapturedResult:
+        return self
+
+    def all(self) -> list[object]:
+        return []
+
+
+class _CapturingConnection:
+    """実行せず、リポジトリが組み立てた文を保持する接続スタブ。"""
+
+    statement: ClauseElement | None = None
+
+    def execute(self, statement: ClauseElement) -> _CapturedResult:
+        self.statement = statement
+        return _CapturedResult()
+
+
+def test_prescription_matrix_window_binds_large_offsets_as_bigint_for_postgresql() -> None:
+    # Arrange: int32 上限ちょうどを超える値と、共有上限（bigint 上限）で生成する。
+    connection = _CapturingConnection()
+    repository = SqlAlchemyMedicationHistoryRepository(cast(Connection, connection))
+
+    for requested_offset in (2_147_483_648, PRESCRIPTION_MATRIX_OFFSET_CAP):
+        # Arrange: 実行せずに文だけを捕捉する。
+        repository.list_prescription_matrix_window(
+            _TENANT,
+            _PATIENT,
+            (_STORE,),
+            actual_until=_ACTUAL_UNTIL,
+            requested_offset=requested_offset,
+        )
+        assert connection.statement is not None
+
+        # Act: PostgreSQL 方言でコンパイルし、プレースホルダへの型注釈を調べる。
+        compiled = connection.statement.compile(dialect=postgresql.dialect())
+        casts = {
+            name: cast_type for name, cast_type in re.findall(r"%\((\w+)\)s::(\w+)", str(compiled))
+        }
+        large_offset_casts = [
+            casts[name]
+            for name, value in compiled.params.items()
+            if isinstance(value, int) and value >= 2_147_483_648
+        ]
+
+        # Assert: 巨大 offset を運ぶバインドが少なくとも 1 つあり、すべて BIGINT である。
+        # INTEGER のままだと PostgreSQL が integer out of range で実行に失敗する。
+        assert large_offset_casts, f"offset={requested_offset}: {compiled.params}"
+        assert all(cast_type == "BIGINT" for cast_type in large_offset_casts), (
+            f"offset={requested_offset}: casts={large_offset_casts}, sql={compiled}"
+        )

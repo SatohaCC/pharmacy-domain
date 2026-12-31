@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from sqlalchemy import (
+    BigInteger,
     Connection,
     RowMapping,
     and_,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     exists,
     func,
     insert,
+    literal,
     or_,
     select,
     update,
@@ -1199,7 +1201,11 @@ class SqlAlchemyMedicationHistoryRepository:
         # 巨大な offset は SQL の bigint 範囲へ載るよう共有上限で丸める。サービス側の再計算も
         # 同じ上限を使うため、境界付近でも有効 offset がずれず総件数を誤って縮めない。
         # 有効 offset は総件数由来の上限まで進み、int32 上限で止まらない。
-        bounded_offset = min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP)
+        # 比較側のバインドも BigInteger で明示する。型を推論させると PostgreSQL では
+        # INTEGER と注釈され、int32 上限を超えた値が実行時に integer out of range になる。
+        bounded_offset = literal(
+            min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP), BigInteger
+        )
         effective_offset = case(
             (total_column - 3 < 0, 0),
             (bounded_offset < total_column - 3, bounded_offset),

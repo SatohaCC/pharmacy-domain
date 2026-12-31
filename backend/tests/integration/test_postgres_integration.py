@@ -19,6 +19,7 @@ from httpx import Response
 from sqlalchemy import Connection, Engine, event, text
 from sqlalchemy.exc import IntegrityError
 
+from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
 from app.cli.bootstrap_vendor_admin import main as cli_main
 from app.infrastructure.config import Settings
 from app.infrastructure.persistence import database
@@ -26,8 +27,14 @@ from app.infrastructure.persistence.database import (
     CORPORATION_WRITE_LOCK_KEY,
     create_app_engine,
 )
+from app.infrastructure.persistence.medication_history_repository import (
+    SqlAlchemyMedicationHistoryRepository,
+)
 from app.infrastructure.persistence.unit_of_work import SqlAlchemyCorporationUnitOfWork
 from app.main import APP_ENGINE_RESOURCE_NAME, create_app
+from tests.infrastructure.persistence import (
+    test_prescription_matrix_window_repository as matrix_window_seed,
+)
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -587,3 +594,41 @@ def test_postgres_concurrent_writes_preserve_serialization_and_report_lock_timeo
         command.upgrade(alembic_cfg, "head")
     finally:
         _reset_postgres_schema(postgres_url)
+
+
+@pytest.mark.xdist_group("postgres")
+def test_postgres_prescription_matrix_window_int32_boundary_offsets() -> None:
+    """int32 上限を超える offset でも PostgreSQL が溢れず最古窓を返す。"""
+    postgres_url = os.environ.get("TEST_POSTGRES_URL", "").strip()
+    if not postgres_url:
+        pytest.skip("TEST_POSTGRES_URL が未設定のため PostgreSQL 統合テストをスキップします")
+
+    # Arrange: 使い捨てスキーマに窓テストと同じ10件を投入する。
+    _reset_postgres_schema(postgres_url)
+    engine = create_app_engine(postgres_url)
+    try:
+        database.metadata.create_all(engine)
+        with engine.begin() as connection:
+            matrix_window_seed._seed_events(connection)
+            repository = SqlAlchemyMedicationHistoryRepository(connection)
+
+            for requested_offset in (2_147_483_648, PRESCRIPTION_MATRIX_OFFSET_CAP):
+                # Act: int32 上限ちょうどを超える offset と共有上限で取得する。
+                indexed_events, total_count = repository.list_prescription_matrix_window(
+                    matrix_window_seed._TENANT,
+                    matrix_window_seed._PATIENT,
+                    (matrix_window_seed._STORE,),
+                    actual_until=matrix_window_seed._ACTUAL_UNTIL,
+                    requested_offset=requested_offset,
+                )
+
+                # Assert: 溢れず、最新2件＋最古2件の最古窓が返る。
+                assert total_count == matrix_window_seed._TOTAL
+                assert [index for index, _event in indexed_events] == [
+                    0,
+                    1,
+                    matrix_window_seed._TOTAL - 2,
+                    matrix_window_seed._TOTAL - 1,
+                ]
+    finally:
+        engine.dispose()
