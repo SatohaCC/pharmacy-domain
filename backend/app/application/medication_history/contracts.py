@@ -48,6 +48,7 @@ type FooterKey = Literal[
     "prescription_matrix",
     "medication_usage_history",
     "lab_result",
+    "prescription_audit",
 ]
 
 
@@ -492,6 +493,81 @@ class LabResultListView:
     has_next: bool
 
 
+type AuditCheckStatusLiteral = Literal["no_issue", "needs_caution", "concern"]
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInquiryInput:
+    """処方監査に連動する疑義照会の登録入力。"""
+
+    inquired_at: datetime
+    inquiry_content: str = field(repr=False)
+    response_content: str | None = field(default=None, repr=False)
+    prescription_changed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterPrescriptionAuditInput:
+    """受付に対する処方監査の新規登録入力（任意の初回疑義照会同時連動に対応）。
+
+    確認結果の区分は対象解決と認可の後にサービスで検証するため文字列で受け付ける。
+    """
+
+    reception_ref: str
+    audited_at: datetime
+    interaction_status: str
+    duplication_status: str
+    contraindication_status: str
+    confirmation_summary: str = field(repr=False)
+    inquiry: PrescriptionInquiryInput | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInquiryItemView:
+    """処方監査に連動する疑義照会の公開ビュー（禁止識別子は含まない）。"""
+
+    id: str
+    audit_id: str
+    inquired_at: datetime
+    inquiry_content: str = field(repr=False)
+    response_content: str | None = field(repr=False)
+    prescription_changed: bool
+    recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionAuditItemView:
+    """処方監査履歴の 1 行（確認内容・監査日・記録店舗・連動照会。禁止識別子は含まない）。"""
+
+    id: str
+    reception_ref: str
+    store_id: str
+    store_name: str
+    audited_at: datetime
+    interaction_status: AuditCheckStatusLiteral
+    duplication_status: AuditCheckStatusLiteral
+    contraindication_status: AuditCheckStatusLiteral
+    confirmation_summary: str = field(repr=False)
+    recorded_at: datetime
+    inquiries: tuple[PrescriptionInquiryItemView, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionAuditListView:
+    """処方監査履歴のページング応答（閲覧可能店舗横断・上限なしページサイズ）。
+
+    page_size は安全整数範囲では数値で返し、超える場合は十進文字列で正確に返す
+    （JSON 数値の丸めで要求値が失われないようにする）。
+    """
+
+    patient_ref: str
+    items: tuple[PrescriptionAuditItemView, ...]
+    total_count: int
+    page: int
+    page_size: int | str
+    has_next: bool
+
+
 @dataclass(frozen=True, slots=True)
 class UpdatePatientProfileInput:
     """患者頭書きの4項目と頭書き情報の更新入力（版番号必須）。"""
@@ -834,6 +910,32 @@ class MedicationHistoryPort(Protocol):
         series_id: str,
         data: CorrectLabResultInput,
     ) -> LabResultItemView: ...
+    def list_patient_prescription_audits(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int | str = 50,
+    ) -> PrescriptionAuditListView: ...
+    def register_patient_prescription_audit(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterPrescriptionAuditInput,
+    ) -> PrescriptionAuditItemView: ...
+    def record_patient_prescription_inquiry(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        audit_id: str,
+        data: PrescriptionInquiryInput,
+    ) -> PrescriptionInquiryItemView: ...
     def update_patient_profile(
         self,
         actor_id: str,

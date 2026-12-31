@@ -86,6 +86,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "care_event_links",
         "follow_up_handover_records",
         "care_lab_results",
+        "care_prescription_audits",
+        "care_prescription_inquiries",
     }
 )
 _SQL_COMMENT_OR_STRING_RE = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
@@ -1920,6 +1922,88 @@ care_lab_results_table = Table(
         "patient_id",
         "series_id",
         "revision",
+    ),
+)
+
+care_prescription_audits_table = Table(
+    "care_prescription_audits",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("event_id", Text, ForeignKey("care_events.id"), nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("audited_at", Text, nullable=False),
+    Column("audited_at_utc", Text, nullable=False),
+    Column("interaction_status", Text, nullable=False),
+    Column("duplication_status", Text, nullable=False),
+    Column("contraindication_status", Text, nullable=False),
+    Column("confirmation_summary", Text, nullable=False),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_at_utc", Text, nullable=False),
+    ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+        name="fk_care_prescription_audits_patient",
+    ),
+    UniqueConstraint(
+        "tenant_id",
+        "event_id",
+        name="uq_care_prescription_audits_event",
+    ),
+    CheckConstraint(
+        "interaction_status IN ('no_issue', 'needs_caution', 'concern')",
+        name="ck_care_prescription_audits_interaction_status",
+    ),
+    CheckConstraint(
+        "duplication_status IN ('no_issue', 'needs_caution', 'concern')",
+        name="ck_care_prescription_audits_duplication_status",
+    ),
+    CheckConstraint(
+        "contraindication_status IN ('no_issue', 'needs_caution', 'concern')",
+        name="ck_care_prescription_audits_contraindication_status",
+    ),
+    Index(
+        "idx_care_prescription_audits_patient_store",
+        "tenant_id",
+        "patient_id",
+        "store_id",
+        "audited_at_utc",
+    ),
+    Index(
+        "idx_care_prescription_audits_event",
+        "tenant_id",
+        "event_id",
+    ),
+)
+
+care_prescription_inquiries_table = Table(
+    "care_prescription_inquiries",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("audit_id", Text, ForeignKey("care_prescription_audits.id"), nullable=False),
+    Column("tenant_id", Text, nullable=False),
+    Column("patient_id", Text, nullable=False),
+    Column("store_id", Text, ForeignKey("stores.id"), nullable=False),
+    Column("inquired_at", Text, nullable=False),
+    Column("inquired_at_utc", Text, nullable=False),
+    Column("inquiry_content", Text, nullable=False),
+    Column("response_content", Text, nullable=True),
+    Column("prescription_changed", Boolean, nullable=False, server_default=sa.false()),
+    Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
+    Column("recorded_at", Text, nullable=False),
+    Column("recorded_at_utc", Text, nullable=False),
+    ForeignKeyConstraint(
+        ("tenant_id", "patient_id"),
+        ("care_patient_profiles.tenant_id", "care_patient_profiles.patient_id"),
+        name="fk_care_prescription_inquiries_patient",
+    ),
+    Index(
+        "idx_care_prescription_inquiries_audit",
+        "tenant_id",
+        "audit_id",
+        "inquired_at_utc",
     ),
 )
 

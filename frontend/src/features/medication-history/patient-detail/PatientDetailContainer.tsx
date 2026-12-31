@@ -31,6 +31,7 @@ import {
 } from "./PatientHistoryPanel";
 import { PatientLabResultsPanel } from "./PatientLabResultsPanel";
 import { PatientMedicationUsageHistoryPanel } from "./PatientMedicationUsageHistoryPanel";
+import { PatientPrescriptionAuditsPanel } from "./PatientPrescriptionAuditsPanel";
 import { PatientPrescriptionMatrixPanel } from "./PatientPrescriptionMatrixPanel";
 import { PatientProfilePanel } from "./PatientProfilePanel";
 import { PatientReceptionPanel } from "./PatientReceptionPanel";
@@ -42,6 +43,7 @@ const TABS: { value: PatientDetailTab; label: string }[] = [
   { value: "prescription_matrix", label: "過去処方マトリクス" },
   { value: "medication_usage_history", label: "使用薬剤履歴" },
   { value: "lab_result", label: "検査値" },
+  { value: "prescription_audit", label: "処方監査" },
 ];
 
 function canWriteStore(store: AccessibleStore): boolean {
@@ -335,7 +337,20 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
                 )}
               </section>
             )}
-            {effectiveTab === "lab_result" ? (
+            {effectiveTab === "prescription_audit" ? (
+              <PatientPrescriptionAuditsPanel
+                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
+                storeId={store.id}
+                patientRef={patientRef}
+                userId={userId}
+                sessionRevision={sessionRevision}
+                canWrite={canWrite}
+                isReadOnly={isReadOnly}
+                selectedReceptionRef={selectedEvent?.public_ref ?? null}
+                selectedReceptionStoreId={selectedEvent?.store_id ?? null}
+                enabled
+              />
+            ) : effectiveTab === "lab_result" ? (
               <PatientLabResultsPanel
                 key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
                 storeId={store.id}
@@ -390,6 +405,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             {effectiveTab !== "prescription_matrix" &&
               effectiveTab !== "medication_usage_history" &&
               effectiveTab !== "lab_result" &&
+              effectiveTab !== "prescription_audit" &&
               patientDetail.has_next && (
                 <div {...stylex.props(styles.actions)}>
                   <Button variant="text" onClick={() => setPage((current) => current + 1)}>
@@ -400,6 +416,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             {effectiveTab !== "prescription_matrix" &&
               effectiveTab !== "medication_usage_history" &&
               effectiveTab !== "lab_result" &&
+              effectiveTab !== "prescription_audit" &&
               page > 1 && (
                 <div {...stylex.props(styles.actions)}>
                   <Button

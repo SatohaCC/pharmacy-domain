@@ -37,6 +37,9 @@ import {
   type PatientListInput,
   type PatientSearchResult,
   type PatientSex,
+  type PrescriptionAuditItem,
+  type PrescriptionAuditList,
+  type PrescriptionInquiryItem,
   type PrescriptionMatrix,
   patientDetailProfileSchema,
   patientDetailSchema,
@@ -45,9 +48,14 @@ import {
   patientListResultSchema,
   patientSearchResultSchema,
   personalSettingsSchema,
+  prescriptionAuditItemSchema,
+  prescriptionAuditListSchema,
+  prescriptionInquiryItemSchema,
   prescriptionMatrixSchema,
+  type RecordPrescriptionInquiryInput,
   type RegisterLabResultInput,
   type RegisterPatientInput,
+  type RegisterPrescriptionAuditInput,
   revisionSchema,
   type TextSearchResult,
   textSearchResultSchema,
@@ -449,6 +457,58 @@ export function correctPatientLabResult(
       params: { store_id: storeId, patient_ref: patientRef, series_id: seriesId },
       body: input,
       parse: (data: unknown) => parseZodResponse(labResultItemSchema, data),
+    },
+  );
+}
+
+/** 処方監査履歴（閲覧権限のある店舗横断・上限なしページング）を取得する。 */
+export function fetchPatientPrescriptionAudits(
+  storeId: string,
+  patientRef: string,
+  params: { page?: number; page_size?: number | string },
+  signal?: AbortSignal,
+): Promise<PrescriptionAuditList> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/prescription-audits`, {
+    method: "get",
+    params: { store_id: storeId, patient_ref: patientRef },
+    // 生成型の page_size は文字列型。数値で渡された場合も十進文字列へそろえて上限なし件数を保持する。
+    query: {
+      page: params.page,
+      page_size: params.page_size === undefined ? undefined : String(params.page_size),
+    },
+    signal,
+    parse: (data: unknown) => parseZodResponse(prescriptionAuditListSchema, data),
+  });
+}
+
+/** 処方監査を新規登録する（記載権限必須・未来日時422・同一受付重複409）。 */
+export function registerPatientPrescriptionAudit(
+  storeId: string,
+  patientRef: string,
+  input: RegisterPrescriptionAuditInput,
+): Promise<PrescriptionAuditItem> {
+  return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/prescription-audits`, {
+    method: "post",
+    params: { store_id: storeId, patient_ref: patientRef },
+    body: input,
+    parse: (data: unknown) => parseZodResponse(prescriptionAuditItemSchema, data),
+  });
+}
+
+/** 処方監査に連動する疑義照会を記録する（記載権限必須・記録元店舗のみ）。 */
+export function recordPatientPrescriptionInquiry(
+  storeId: string,
+  patientRef: string,
+  auditId: string,
+  input: RecordPrescriptionInquiryInput,
+): Promise<PrescriptionInquiryItem> {
+  return authApiRequest(
+    `${BASE}/stores/{store_id}/patients/{patient_ref}/prescription-audits/{audit_id}/inquiries`,
+    {
+      method: "post",
+      params: { store_id: storeId, patient_ref: patientRef, audit_id: auditId },
+      body: input,
+      parse: (data: unknown) => parseZodResponse(prescriptionInquiryItemSchema, data),
     },
   );
 }

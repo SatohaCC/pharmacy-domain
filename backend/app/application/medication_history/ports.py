@@ -21,12 +21,15 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    PrescriptionAudit,
+    PrescriptionInquiry,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
     CarePatientId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
 )
 from app.domain.medication_history.value_objects import (
     CareSettings,
@@ -284,6 +287,51 @@ class MedicationHistoryRepository(Protocol):
         tenant_id: TenantId,
         patient_id: CarePatientId,
         visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int: ...
+
+    def add_prescription_audit(self, audit: PrescriptionAudit) -> None: ...
+
+    def add_prescription_inquiry(self, inquiry: PrescriptionInquiry) -> None: ...
+
+    def get_prescription_audit_by_id(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        audit_id: PrescriptionAuditId,
+    ) -> PrescriptionAudit | None: ...
+
+    def get_prescription_audit_by_event(
+        self,
+        tenant_id: TenantId,
+        event_id: CareEventId,
+    ) -> PrescriptionAudit | None: ...
+
+    def list_prescription_audits_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[tuple[PrescriptionAudit, str, str], ...], int]: ...
+
+    def list_prescription_inquiries_for_audits(
+        self,
+        tenant_id: TenantId,
+        audit_ids: Sequence[PrescriptionAuditId],
+        *,
+        actual_until: AwareDatetime,
+    ) -> dict[PrescriptionAuditId, tuple[PrescriptionInquiry, ...]]: ...
+
+    def count_prescription_audits_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
     ) -> int: ...
 
 

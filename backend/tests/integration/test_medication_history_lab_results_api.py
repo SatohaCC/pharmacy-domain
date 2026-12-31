@@ -1245,6 +1245,7 @@ def test_footer_settings_accepts_six_items_including_lab_result_and_rejects_seve
         {"key": "prescription_matrix", "visible": True},
         {"key": "medication_usage_history", "visible": True},
         {"key": "lab_result", "visible": True},
+        {"key": "prescription_audit", "visible": True},
     ]
 
     six_items = [

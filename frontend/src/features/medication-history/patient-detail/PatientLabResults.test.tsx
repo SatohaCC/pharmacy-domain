@@ -90,6 +90,7 @@ function defaultDisplaySettingsResponse() {
       { key: "prescription_matrix", visible: true },
       { key: "medication_usage_history", visible: true },
       { key: "lab_result", visible: true },
+      { key: "prescription_audit", visible: true },
     ],
     footer_source: "default",
     masters: {
@@ -293,7 +294,7 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     const centerRegion = await screen.findByRole("region", { name: "履歴表示" });
 
-    // フッターに6項目が表示され、残る切り出し2機能（処方監査・残薬確認）は非表示のまま。
+    // フッターに7項目が表示され、残る切り出し1機能（残薬確認）は非表示のまま。
     expect(
       within(footerBar)
         .getAllByRole("tab")
@@ -305,8 +306,9 @@ describe("患者詳細フッター「検査値（LabResult）」（Issue #829）
       "過去処方マトリクス",
       "使用薬剤履歴",
       "検査値",
+      "処方監査",
     ]);
-    for (const deferredFeature of ["処方監査", "残薬確認"]) {
+    for (const deferredFeature of ["残薬確認"]) {
       expect(screen.queryByRole("tab", { name: deferredFeature })).toBeNull();
     }
 

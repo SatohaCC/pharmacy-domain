@@ -6,6 +6,7 @@ from decimal import Decimal
 from types import MappingProxyType
 
 from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
 from app.domain.auth.identifiers import TenantId, UserId
@@ -17,6 +18,8 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    PrescriptionAudit,
+    PrescriptionInquiry,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -25,6 +28,8 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
+    PrescriptionInquiryId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -32,9 +37,13 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    PrescriptionAuditNote,
+    PrescriptionInquiryContent,
+    PrescriptionInquiryResponse,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
+    AuditCheckStatus,
     CareEventRelationType,
     CareSettings,
     ClinicalProfile,
@@ -63,16 +72,37 @@ from app.infrastructure.persistence.database import (
     care_patient_external_ids_table,
     care_patient_profiles_table,
     care_personal_settings_table,
+    care_prescription_audits_table,
+    care_prescription_inquiries_table,
     care_settings_revisions_table,
     follow_up_handover_records_table,
     medication_revision_records_table,
     nsips_difference_confirmations_table,
+    stores_table,
 )
 
 
 def _canonical_utc(dt: datetime) -> str:
     """ISO 8601 の比較・索引検索に用いる固定幅 UTC 文字列へ変換する。"""
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+# 照会一括取得で1回のIN句に渡す監査ID数の上限（DBの変数上限を回避する）。
+_INQUIRY_AUDIT_ID_CHUNK_SIZE = 500
+
+
+def _is_prescription_audit_unique_violation(exc: IntegrityError) -> bool:
+    """同一受付への一意制約違反かどうかを判定する（他の整合性違反は競合へ変換しない）。"""
+    orig = exc.orig
+    if orig is not None:
+        sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if sqlstate == "23505":
+            diag = getattr(orig, "diag", None)
+            constraint_name = getattr(diag, "constraint_name", None) if diag is not None else None
+            if constraint_name is not None:
+                return "care_prescription_audits" in str(constraint_name).lower()
+    message = str(orig) if orig is not None else str(exc)
+    return "UNIQUE" in message.upper() and "care_prescription_audits" in message.lower()
 
 
 def _masters_from_json(raw: object) -> StoreMasters | None:
@@ -380,6 +410,45 @@ def _lab_result(row: RowMapping) -> LabResult:
     )
 
 
+def _prescription_audit(row: RowMapping) -> PrescriptionAudit:
+    """処方監査の追記行からドメインエンティティを復元する。"""
+    return PrescriptionAudit(
+        id=PrescriptionAuditId(row.id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        event_id=CareEventId(row.event_id),
+        store_id=StoreId(row.store_id),
+        audited_at=AwareDatetime(datetime.fromisoformat(row.audited_at)),
+        interaction_status=AuditCheckStatus(row.interaction_status),
+        duplication_status=AuditCheckStatus(row.duplication_status),
+        contraindication_status=AuditCheckStatus(row.contraindication_status),
+        confirmation_summary=PrescriptionAuditNote(row.confirmation_summary),
+        recorded_by=UserId(row.recorded_by),
+        recorded_at=AwareDatetime(datetime.fromisoformat(row.recorded_at)),
+    )
+
+
+def _prescription_inquiry(row: RowMapping) -> PrescriptionInquiry:
+    """疑義照会の追記行からドメインエンティティを復元する。"""
+    return PrescriptionInquiry(
+        id=PrescriptionInquiryId(row.id),
+        audit_id=PrescriptionAuditId(row.audit_id),
+        tenant_id=TenantId(row.tenant_id),
+        patient_id=CarePatientId(row.patient_id),
+        store_id=StoreId(row.store_id),
+        inquired_at=AwareDatetime(datetime.fromisoformat(row.inquired_at)),
+        inquiry_content=PrescriptionInquiryContent(row.inquiry_content),
+        response_content=(
+            PrescriptionInquiryResponse(row.response_content)
+            if row.response_content is not None
+            else None
+        ),
+        prescription_changed=bool(row.prescription_changed),
+        recorded_by=UserId(row.recorded_by),
+        recorded_at=AwareDatetime(datetime.fromisoformat(row.recorded_at)),
+    )
+
+
 def _link(row: RowMapping) -> CareEventLink:
     return CareEventLink(
         id=CareEventLinkId(row.id),
@@ -459,7 +528,7 @@ class SqlAlchemyMedicationHistoryRepository:
         """テナント・補助条件・閲覧可能店舗範囲で検索候補プロファイルを SQL 抽出する。
 
         店舗未指定時は詳細画面と同じ患者可視性境界を用い、閲覧可能店舗に
-        イベントも検査値もなく権限外店舗にのみ記録がある患者を除外する。
+        イベントも検査値も処方監査もなく権限外店舗にのみ記録がある患者を除外する。
         """
         profiles = care_patient_profiles_table
         events = care_events_table
@@ -481,6 +550,7 @@ class SqlAlchemyMedicationHistoryRepository:
         else:
             # 検査値は訂正しても記録店舗が変わらないため、行の存在で可視性を判定できる。
             labs = care_lab_results_table
+            audits = care_prescription_audits_table
             no_events = ~exists(
                 select(1).where(
                     events.c.tenant_id == profiles.c.tenant_id,
@@ -491,6 +561,12 @@ class SqlAlchemyMedicationHistoryRepository:
                 select(1).where(
                     labs.c.tenant_id == profiles.c.tenant_id,
                     labs.c.patient_id == profiles.c.patient_id,
+                )
+            )
+            no_audits = ~exists(
+                select(1).where(
+                    audits.c.tenant_id == profiles.c.tenant_id,
+                    audits.c.patient_id == profiles.c.patient_id,
                 )
             )
             if visible_stores:
@@ -509,9 +585,23 @@ class SqlAlchemyMedicationHistoryRepository:
                         labs.c.store_id.in_(visible_values),
                     )
                 )
-                conditions.append(or_(in_visible_event, in_visible_lab, and_(no_events, no_labs)))
+                in_visible_audit = exists(
+                    select(1).where(
+                        audits.c.tenant_id == profiles.c.tenant_id,
+                        audits.c.patient_id == profiles.c.patient_id,
+                        audits.c.store_id.in_(visible_values),
+                    )
+                )
+                conditions.append(
+                    or_(
+                        in_visible_event,
+                        in_visible_lab,
+                        in_visible_audit,
+                        and_(no_events, no_labs, no_audits),
+                    )
+                )
             else:
-                conditions.append(and_(no_events, no_labs))
+                conditions.append(and_(no_events, no_labs, no_audits))
         rows = self._connection.execute(select(profiles).where(*conditions)).mappings()
         return {CarePatientId(str(row["patient_id"])): _profile(row) for row in rows}
 
@@ -1569,3 +1659,224 @@ class SqlAlchemyMedicationHistoryRepository:
                 select(func.count()).select_from(query.subquery())
             ).scalar_one()
         )
+
+    def add_prescription_audit(self, audit: PrescriptionAudit) -> None:
+        """処方監査の追記行を保存する（同一受付の重複は一意制約で競合として拒否する）。"""
+        try:
+            self._connection.execute(
+                insert(care_prescription_audits_table).values(
+                    id=audit.id.value,
+                    tenant_id=audit.tenant_id.value,
+                    patient_id=audit.patient_id.value,
+                    event_id=audit.event_id.value,
+                    store_id=audit.store_id.value,
+                    audited_at=audit.audited_at.value.isoformat(),
+                    audited_at_utc=_canonical_utc(audit.audited_at.value),
+                    interaction_status=audit.interaction_status.value,
+                    duplication_status=audit.duplication_status.value,
+                    contraindication_status=audit.contraindication_status.value,
+                    confirmation_summary=audit.confirmation_summary.value,
+                    recorded_by=audit.recorded_by.value,
+                    recorded_at=audit.recorded_at.value.isoformat(),
+                    recorded_at_utc=_canonical_utc(audit.recorded_at.value),
+                )
+            )
+        except IntegrityError as exc:
+            if not _is_prescription_audit_unique_violation(exc):
+                raise
+            raise ApplicationConflictError(
+                "同一受付への処方監査は登録済みです。再読み込みしてください。",
+                code="PRESCRIPTION_AUDIT_DUPLICATE",
+            ) from exc
+
+    def add_prescription_inquiry(self, inquiry: PrescriptionInquiry) -> None:
+        """疑義照会の追記行を保存する（既存行の上書きは行わない）。"""
+        self._connection.execute(
+            insert(care_prescription_inquiries_table).values(
+                id=inquiry.id.value,
+                audit_id=inquiry.audit_id.value,
+                tenant_id=inquiry.tenant_id.value,
+                patient_id=inquiry.patient_id.value,
+                store_id=inquiry.store_id.value,
+                inquired_at=inquiry.inquired_at.value.isoformat(),
+                inquired_at_utc=_canonical_utc(inquiry.inquired_at.value),
+                inquiry_content=inquiry.inquiry_content.value,
+                response_content=(
+                    inquiry.response_content.value if inquiry.response_content is not None else None
+                ),
+                prescription_changed=inquiry.prescription_changed,
+                recorded_by=inquiry.recorded_by.value,
+                recorded_at=inquiry.recorded_at.value.isoformat(),
+                recorded_at_utc=_canonical_utc(inquiry.recorded_at.value),
+            )
+        )
+
+    def get_prescription_audit_by_id(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        audit_id: PrescriptionAuditId,
+    ) -> PrescriptionAudit | None:
+        """監査 ID で処方監査を取得する。"""
+        table = care_prescription_audits_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.patient_id == patient_id.value,
+                    table.c.id == audit_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _prescription_audit(row) if row is not None else None
+
+    def get_prescription_audit_by_event(
+        self,
+        tenant_id: TenantId,
+        event_id: CareEventId,
+    ) -> PrescriptionAudit | None:
+        """受付イベント ID で処方監査を取得する。"""
+        table = care_prescription_audits_table
+        row = (
+            self._connection.execute(
+                select(table).where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.event_id == event_id.value,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return _prescription_audit(row) if row is not None else None
+
+    def list_prescription_audits_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[tuple[PrescriptionAudit, str, str], ...], int]:
+        """閲覧可能店舗の処方監査を新しい監査日順でページング取得する（未来監査日は除外）。
+
+        ページサイズに上限はないため、SQL の LIMIT は残件数で安全にクランプする。
+        店舗名は素の店舗名を返し、屋号込みの表示名解決は呼び出し側で行う。
+        受付参照はイベントの公開参照キーを返す（内部イベントIDは露出しない）。
+        """
+        if not visible_stores:
+            return (), 0
+        table = care_prescription_audits_table
+        base_query = select(table).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.audited_at_utc <= _canonical_utc(actual_until.value),
+        )
+        total_count = int(
+            self._connection.execute(
+                select(func.count()).select_from(base_query.subquery())
+            ).scalar_one()
+        )
+        offset = (page - 1) * page_size
+        if total_count == 0 or offset >= total_count:
+            return (), total_count
+        effective_limit = min(page_size, total_count - offset)
+        events = care_events_table
+        rows = self._connection.execute(
+            select(table, events.c.public_ref.label("reception_ref"))
+            .select_from(table.join(events, events.c.id == table.c.event_id))
+            .where(
+                table.c.tenant_id == tenant_id.value,
+                table.c.patient_id == patient_id.value,
+                table.c.store_id.in_([store.value for store in visible_stores]),
+                table.c.audited_at_utc <= _canonical_utc(actual_until.value),
+            )
+            .order_by(
+                table.c.audited_at_utc.desc(),
+                table.c.recorded_at_utc.desc(),
+                table.c.id.desc(),
+            )
+            .limit(effective_limit)
+            .offset(offset)
+        ).mappings()
+        audits = tuple((_prescription_audit(row), str(row["reception_ref"] or "")) for row in rows)
+        store_ids = tuple({audit.store_id for audit, _ref in audits})
+        name_rows = self._connection.execute(
+            select(stores_table.c.id, stores_table.c.name).where(
+                stores_table.c.id.in_([store.value for store in store_ids])
+            )
+        ).mappings()
+        store_names = {str(row["id"]): str(row["name"]) for row in name_rows}
+        return (
+            tuple(
+                (audit, store_names.get(audit.store_id.value, ""), reception_ref)
+                for audit, reception_ref in audits
+            ),
+            total_count,
+        )
+
+    def list_prescription_inquiries_for_audits(
+        self,
+        tenant_id: TenantId,
+        audit_ids: Sequence[PrescriptionAuditId],
+        *,
+        actual_until: AwareDatetime,
+    ) -> dict[PrescriptionAuditId, tuple[PrescriptionInquiry, ...]]:
+        """監査 ID 群に連動する疑義照会を新しい照会日順で取得する（未来照会日は除外）。
+
+        ページサイズに上限はないため、IN句の変数上限（SQLite 32766等）を避ける内部分割で取得し、
+        分割をまたいで照会日・記録日時・IDの降順へ再整列してページ全体を返す。
+        """
+        if not audit_ids:
+            return {}
+        table = care_prescription_inquiries_table
+        inquiries: list[PrescriptionInquiry] = []
+        for start in range(0, len(audit_ids), _INQUIRY_AUDIT_ID_CHUNK_SIZE):
+            chunk = audit_ids[start : start + _INQUIRY_AUDIT_ID_CHUNK_SIZE]
+            rows = self._connection.execute(
+                select(table)
+                .where(
+                    table.c.tenant_id == tenant_id.value,
+                    table.c.audit_id.in_([audit_id.value for audit_id in chunk]),
+                    table.c.inquired_at_utc <= _canonical_utc(actual_until.value),
+                )
+                .order_by(
+                    table.c.inquired_at_utc.desc(),
+                    table.c.recorded_at_utc.desc(),
+                    table.c.id.desc(),
+                )
+            ).mappings()
+            inquiries.extend(_prescription_inquiry(row) for row in rows)
+        inquiries.sort(
+            key=lambda item: (item.inquired_at.value, item.recorded_at.value, item.id.value),
+            reverse=True,
+        )
+        grouped: dict[PrescriptionAuditId, list[PrescriptionInquiry]] = {}
+        for inquiry in inquiries:
+            grouped.setdefault(inquiry.audit_id, []).append(inquiry)
+        return {audit_id: tuple(items) for audit_id, items in grouped.items()}
+
+    def count_prescription_audits_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
+    ) -> int:
+        """患者の処方監査件数を返す（未来監査日は除外）。店舗集合を渡した場合はその範囲内の件数。"""
+        table = care_prescription_audits_table
+        query = select(func.count()).where(
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.audited_at_utc <= _canonical_utc(actual_until.value),
+        )
+        if visible_stores is not None:
+            if not visible_stores:
+                return 0
+            query = query.where(table.c.store_id.in_([store.value for store in visible_stores]))
+        return int(self._connection.execute(query).scalar_one())

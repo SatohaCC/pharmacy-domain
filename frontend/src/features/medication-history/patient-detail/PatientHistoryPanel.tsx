@@ -14,7 +14,8 @@ export type PatientDetailTab =
   | "inquiry"
   | "prescription_matrix"
   | "medication_usage_history"
-  | "lab_result";
+  | "lab_result"
+  | "prescription_audit";
 
 /** イベントの有効記載テキスト（確定反映済みを優先）を取得する。 */
 export function eventEntries(event: CareEvent): Record<string, string> {

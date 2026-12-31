@@ -176,7 +176,7 @@ def test_migration_0065_to_0066_creates_lab_results_and_complements_footer_setti
     finally:
         engine.dispose()
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0066_lab_results_and_footer")
 
     engine_after = create_app_engine(str(db_path))
     try:
@@ -302,7 +302,7 @@ def test_migration_0065_to_0066_creates_lab_results_and_complements_footer_setti
         engine_down.dispose()
 
     # 再適用してもテーブルと補完が復元される。
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0066_lab_results_and_footer")
     engine_again = create_app_engine(str(db_path))
     try:
         with engine_again.connect() as conn:

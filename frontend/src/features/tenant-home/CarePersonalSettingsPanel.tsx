@@ -99,6 +99,7 @@ const DEFAULT_FOOTER: FooterItem[] = [
   { key: "prescription_matrix", visible: true },
   { key: "medication_usage_history", visible: true },
   { key: "lab_result", visible: true },
+  { key: "prescription_audit", visible: true },
 ];
 
 /** 患者詳細フッターの個人設定。未設定時は店舗既定が使われる（#824 決定7）。 */

@@ -60,6 +60,14 @@ sources:
 | 検査値出典 | `LabResultSource` | Primitive | `medication_history/primitives.py` | 検査値の出典・根拠（1〜120文字の表示可能文字。検査結果用紙・お薬手帳・医療機関連携等）。 | evidence として必須で永続化する |
 | 検査値測定値 | `LabMeasuredValue` | VO | `medication_history/value_objects.py` | 検査値の測定数値（有限 Decimal・0以上1,000,000以下・小数4桁以内）。 | 不正値・負値・NaN・無限大を拒否する |
 | 検査値 | `LabResult` | Entity | `medication_history/entities.py` | 患者の検査値1回分を表す追記専用エンティティ。未来検査日は登録・訂正を拒否し、訂正は追記型で行い物理上書きを禁止する。 | 店舗マスタ `LabItem` への紐付けは任意。一覧ではシリーズ最新改訂の有効値のみを表示する |
+| 処方監査ID | `PrescriptionAuditId` | Identifier | `medication_history/identifiers.py` | 処方監査記録 1 件を一意に識別する ID。 | — |
+| 疑義照会ID | `PrescriptionInquiryId` | Identifier | `medication_history/identifiers.py` | 処方監査に連動する疑義照会記録 1 件を一意に識別する ID。 | — |
+| 処方監査確認内容 | `PrescriptionAuditNote` | Primitive | `medication_history/primitives.py` | 相互作用・重複・禁忌の確認内容と判断根拠（1〜2000文字、改行可・制御文字不可）。 | evidence として必須で永続化する |
+| 疑義照会内容 | `PrescriptionInquiryContent` | Primitive | `medication_history/primitives.py` | 処方医等への疑義照会内容（1〜2000文字、改行可・制御文字不可）。 | evidence として必須で永続化する |
+| 疑義照会回答内容 | `PrescriptionInquiryResponse` | Primitive | `medication_history/primitives.py` | 疑義照会に対する回答・対応内容（1〜2000文字、改行可・制御文字不可）。 | 回答未受領時は未設定可 |
+| 処方監査確認区分 | `AuditCheckStatus` | VO | `medication_history/value_objects.py` | 相互作用・重複・禁忌それぞれの確認結果区分（問題なし・要注意確認済・疑義あり）。 | 自動判定エンジンではなく薬剤師の確認結果を表す |
+| 処方監査 | `PrescriptionAudit` | Entity | `medication_history/entities.py` | 受付に対する相互作用・重複・禁忌の確認結果と確認内容を保持する追記専用エンティティ。未来日時の登録・履歴表示を禁止し、同一受付の重複登録を拒否する。 | 自動判定エンジンは含まない。04 領域の用語集方針（決定1）に従い 05 に配置する |
+| 疑義照会 | `PrescriptionInquiry` | Entity | `medication_history/entities.py` | 処方監査に連動して処方医等へ行う照会内容・回答・処方変更有無を保持する追記専用エンティティ。未来日時の登録・表示を禁止し、記録元店舗のみ登録可とする。 | 処方・調剤・照会参照（参照概念）とは別に照会自体を定義する |
 
 ## 薬歴・服薬ケア（未実装）
 
@@ -93,8 +101,6 @@ sources:
 | 是正措置 | `CorrectiveAction` | Planned | `-` | 緊急対応・再発防止策・担当・期限・実施結果。 | 仕様に型名既出。根拠: quality.md |
 | 効果確認 | `EffectivenessReview` | Planned | `-` | 確認方法・結果・判断者・完了日時。 | 仕様に型名既出。根拠: quality.md |
 | 下書きの生成経路と確定責任 | `-` | Concept | `-` | 薬歴下書きの生成経路（AI生成／チェック転記／手入力）と、確定責任を負う確定者の境界。AI生成の下書きをそのまま確定記録にしない。 | 会話→SOAP生成AIの標準化（各社調査、2025-26年）を受けた概念。生成経路によらず確定は確定者が行う |
-| 処方監査 | `PrescriptionAudit` | Planned | `-` | 相互作用・成分重複・同効薬重複等を一次／二次チェックする処方監査。 | 型名は推測。根拠: データインデックス社XlibのチェックDB群 |
-| 疑義照会 | `PrescriptionInquiry` | Planned | `-` | 処方監査の結果として処方医へ行う照会とその回答・結果の記録。 | 型名は推測。処方・調剤・照会参照（参照概念）とは別に照会自体を定義する |
 | ハイリスク薬 | `HighRiskDrug` | Planned | `-` | 特に安全管理が必要な医薬品（ハイリスク薬）の分類と対象薬。 | 型名は推測。根拠: Xlibハイリスク薬DB（12カテゴリ）。規制・安全管理プロファイル（`DrugSafetyProfile`）と対にする |
 | 薬剤情報提供書 | `DrugInformationSheet` | Planned | `-` | 患者へ交付する薬剤情報提供書の内容と交付記録。 | 型名は推測。根拠: Xlib患者向け薬の説明DB（薬剤情報提供書版） |
 | 患者向け薬の説明 | `PatientDrugExplanation` | Planned | `-` | 患者向けに平易化した薬の説明文（医療用・OTC）。 | 型名は推測。根拠: Xlib患者向け薬の説明DB、OTC薬の説明DB |
