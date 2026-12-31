@@ -22,10 +22,6 @@ from app.application.medication_history.ports import (
     MedicationHistoryStoreRecord,
     MedicationHistoryTenantAccessRepository,
 )
-from app.application.medication_history.reception import (
-    ImportedReception,
-    ParsedNsipsCsv,
-)
 from app.application.medication_history.service import MedicationHistoryService
 from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.domain.auth.identifiers import TenantId, UserId
@@ -210,16 +206,6 @@ class _FixedIdGenerator:
         return "stub-id"
 
 
-class _UnusedReceptionParser:
-    def parse(self, payload: str) -> ImportedReception:
-        raise AssertionError("主体解決テストでは受付パーサーを呼ばない。")
-
-
-class _UnusedNsipsCsvParser:
-    def parse(self, payload: str) -> ParsedNsipsCsv:
-        raise AssertionError("主体解決テストではCSVパーサーを呼ばない。")
-
-
 def _tenant_affiliation(tenant_id: TenantId) -> _StubAffiliation:
     return _StubAffiliation("tenant", tenant_id)
 
@@ -232,8 +218,6 @@ def _service(unit: _StubUnitOfWork) -> MedicationHistoryService:
         factory,
         _FixedClock(),
         _FixedIdGenerator(),
-        _UnusedReceptionParser(),
-        _UnusedNsipsCsvParser(),
     )
 
 

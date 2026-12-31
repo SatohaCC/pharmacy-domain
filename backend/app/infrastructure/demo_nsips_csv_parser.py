@@ -4,7 +4,7 @@ import csv
 import io
 from datetime import date, datetime
 
-from app.application.medication_history.reception import (
+from app.application.nsips.reception import (
     CsvRowError,
     NsipsCsvDrugRow,
     NsipsCsvReceipt,

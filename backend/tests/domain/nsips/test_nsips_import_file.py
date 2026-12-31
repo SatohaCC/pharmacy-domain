@@ -7,14 +7,15 @@ import pytest
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import DomainConflictError, DomainValidationError
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.medication_history.entities import NsipsImportFile
-from app.domain.medication_history.identifiers import CareEventId, NsipsImportFileId
-from app.domain.medication_history.primitives import (
+from app.domain.medication_history.identifiers import CareEventId
+from app.domain.nsips.entities import NsipsImportFile
+from app.domain.nsips.identifiers import NsipsImportFileId
+from app.domain.nsips.primitives import (
     NsipsFailureReason,
     NsipsFileId,
     NsipsFileName,
 )
-from app.domain.medication_history.value_objects import NsipsImportStatus, NsipsOperation
+from app.domain.nsips.value_objects import NsipsImportStatus, NsipsOperation
 from app.domain.store.identifiers import StoreId
 
 _TENANT = TenantId("corp-a")
