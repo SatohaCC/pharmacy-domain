@@ -21,6 +21,8 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
+    PrescriptionInquiryId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -28,9 +30,13 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    PrescriptionAuditNote,
+    PrescriptionInquiryContent,
+    PrescriptionInquiryResponse,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
+    AuditCheckStatus,
     CareEventRelationType,
     ClinicalProfileSnapshot,
     DailyProgressStatus,
@@ -554,3 +560,72 @@ class LabResult:
             recorded_by=recorded_by,
             recorded_at=recorded_at,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionAudit:
+    """受付に対する処方監査（相互作用・重複・禁忌の確認結果）を表す追記専用エンティティ。"""
+
+    id: PrescriptionAuditId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    event_id: CareEventId
+    store_id: StoreId
+    audited_at: AwareDatetime
+    interaction_status: AuditCheckStatus
+    duplication_status: AuditCheckStatus
+    contraindication_status: AuditCheckStatus
+    confirmation_summary: PrescriptionAuditNote
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def validate_not_future(self, now: AwareDatetime) -> None:
+        """監査日時が現在日時以前であることを検証する（等価な場合は受理する）。"""
+        if self.audited_at.value > now.value:
+            raise DomainValidationError(
+                "未来日時の処方監査は登録できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInquiry:
+    """処方監査に連動する疑義照会と回答を表す追記専用エンティティ。"""
+
+    id: PrescriptionInquiryId
+    audit_id: PrescriptionAuditId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    store_id: StoreId
+    inquired_at: AwareDatetime
+    inquiry_content: PrescriptionInquiryContent
+    response_content: PrescriptionInquiryResponse | None
+    prescription_changed: bool
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def validate_not_future(self, now: AwareDatetime) -> None:
+        """照会日時が現在日時以前であることを検証する（等価な場合は受理する）。"""
+        if self.inquired_at.value > now.value:
+            raise DomainValidationError(
+                "未来日時の疑義照会は登録できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
+
+    def validate_for_audit(self, audit: PrescriptionAudit, actor_store_id: StoreId) -> None:
+        """連動先の処方監査および記録元店舗との整合を検証する。"""
+        if actor_store_id != audit.store_id:
+            raise DomainAuthorizationError(
+                "疑義照会を連動できるのは処方監査の記録元店舗のみです。",
+                code="PRESCRIPTION_INQUIRY_STORE_MISMATCH",
+            )
+        if (
+            self.audit_id != audit.id
+            or self.tenant_id != audit.tenant_id
+            or self.patient_id != audit.patient_id
+            or self.store_id != audit.store_id
+        ):
+            raise DomainValidationError(
+                "疑義照会の連動先である処方監査と内容が一致しません。",
+                code="PRESCRIPTION_INQUIRY_AUDIT_MISMATCH",
+            )

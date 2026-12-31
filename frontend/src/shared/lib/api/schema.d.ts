@@ -6335,6 +6335,145 @@ export interface paths {
       };
     };
   };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-audits": {
+    get: {
+      parameters: {
+        query: {
+          page?: number;
+          page_size?: string;
+        };
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      responses: {
+        200: {
+          content: {
+            "application/json": components["schemas"]["PrescriptionAuditListView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RegisterPrescriptionAuditRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PrescriptionAuditItemView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
+  "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-audits/{audit_id}/inquiries": {
+    post: {
+      parameters: {
+        path: {
+          audit_id: string;
+          patient_ref: string;
+          store_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["PrescriptionInquiryRequest"];
+        };
+      };
+      responses: {
+        201: {
+          content: {
+            "application/json": components["schemas"]["PrescriptionInquiryItemView"];
+          };
+        };
+        401: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        403: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        404: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        409: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+        422: {
+          content: {
+            "application/json": components["schemas"]["ErrorResponse"];
+          };
+        };
+      };
+    };
+  };
   "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-matrix": {
     get: {
       parameters: {
@@ -14685,6 +14824,7 @@ export interface components {
     };
     AuditActionLiteral: "grant" | "revoke";
     AuditAnomalyTypeLiteral: "off_hours_access" | "inactive_account_access" | "unconfirmed_proxy_draft" | "bulk_patient_read" | "repeated_denied_access";
+    AuditCheckStatusLiteral: "no_issue" | "needs_caution" | "concern";
     AuditOperationTypeLiteral: "login" | "logout" | "read" | "search" | "create" | "update" | "confirm" | "export" | "permission_change" | "maintenance";
     AuditOutcomeLiteral: "success" | "denied" | "failure";
     AuditPermissionLiteral: "medication_history_read" | "medication_history_write" | "medication_history_confirm" | "store_settings_manage" | "personal_settings_manage" | "corporation_admin" | "corporation_viewer" | "store_admin";
@@ -15337,7 +15477,7 @@ export interface components {
       key: components["schemas"]["FooterKey"];
       visible: boolean;
     };
-    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history" | "lab_result";
+    FooterKey: "timeline" | "summary" | "inquiry" | "prescription_matrix" | "medication_usage_history" | "lab_result" | "prescription_audit";
     FourPointSetResponse: {
       as_of: string;
       confirmed_facility_standards: Array<string>;
@@ -15863,6 +16003,42 @@ export interface components {
       website_confirmed: boolean;
     };
     PostingTopicValue: "opening_hours" | "night_holiday_surcharge_hours" | "dispensing_fee_schedule" | "notified_facility_standards" | "free_itemized_statement_including_zero_payment" | "itemized_statement_opt_out" | "online_eligibility_verification" | "selected_medical_care" | "combined_insurance_medical_expenses";
+    PrescriptionAuditItemView: {
+      audited_at: string;
+      confirmation_summary: string;
+      contraindication_status: components["schemas"]["AuditCheckStatusLiteral"];
+      duplication_status: components["schemas"]["AuditCheckStatusLiteral"];
+      id: string;
+      inquiries?: Array<components["schemas"]["PrescriptionInquiryItemView"]>;
+      interaction_status: components["schemas"]["AuditCheckStatusLiteral"];
+      reception_ref: string;
+      recorded_at: string;
+      store_id: string;
+      store_name: string;
+    };
+    PrescriptionAuditListView: {
+      has_next: boolean;
+      items: Array<components["schemas"]["PrescriptionAuditItemView"]>;
+      page: number;
+      page_size: number | string;
+      patient_ref: string;
+      total_count: number;
+    };
+    PrescriptionInquiryItemView: {
+      audit_id: string;
+      id: string;
+      inquired_at: string;
+      inquiry_content: string;
+      prescription_changed: boolean;
+      recorded_at: string;
+      response_content: string | null;
+    };
+    PrescriptionInquiryRequest: {
+      inquired_at: string;
+      inquiry_content: string;
+      prescription_changed?: boolean;
+      response_content?: string | null;
+    };
     PrescriptionMatrixCellView: {
       days: string;
       dosage: string;
@@ -16029,6 +16205,15 @@ export interface components {
       status?: string;
       valid_from: string;
       valid_to?: string | null;
+    };
+    RegisterPrescriptionAuditRequest: {
+      audited_at: string;
+      confirmation_summary: string;
+      contraindication_status: string;
+      duplication_status: string;
+      inquiry?: components["schemas"]["PrescriptionInquiryRequest"] | null;
+      interaction_status: string;
+      reception_ref: string;
     };
     RegisterPublicProgramDesignationRequest: {
       authority: string;
