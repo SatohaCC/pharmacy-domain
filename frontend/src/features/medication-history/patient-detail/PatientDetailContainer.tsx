@@ -388,6 +388,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
               />
             ) : effectiveTab === "prescription_matrix" ? (
               <PatientPrescriptionMatrixPanel
+                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
                 storeId={store.id}
                 patientRef={patientRef}
                 userId={userId}

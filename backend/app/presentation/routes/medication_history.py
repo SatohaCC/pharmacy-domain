@@ -691,10 +691,13 @@ def get_patient_prescription_matrix(
     actor: _Actor,
     service: _Service,
     response: Response,
+    offset: int = Query(default=0, ge=0),
 ) -> PrescriptionMatrixView:
-    """過去処方マトリクスの集約取得エンドポイント（閲覧専用）。"""
+    """過去処方マトリクスの集約取得エンドポイント（閲覧専用・最大3列）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    return service.get_patient_prescription_matrix(*_identity(actor), store_id, patient_ref)
+    return service.get_patient_prescription_matrix(
+        *_identity(actor), store_id, patient_ref, offset=offset
+    )
 
 
 @router.get("/stores/{store_id}/patients/{patient_ref}/medication-usage-history")

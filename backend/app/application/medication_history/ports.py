@@ -45,6 +45,12 @@ from app.domain.medication_history.value_objects import (
 from app.domain.store.identifiers import StoreId
 from app.domain.tenant_access.identifiers import AuditLogId
 
+# 処方マトリクスの遡行 offset 上限。SQL 側の bigint 範囲に合わせ、サービス側の再計算でも
+# 必ず同じ値で丸めることで、境界付近でも有効 offset がずれて総件数を誤って縮めない。
+# int32 上限では総件数がそれを超える場合に最古窓へ届かず同じ窓を繰り返すため使わない。
+# 有効な遡行位置はこの上限に加えて総件数由来の上限でも丸められる。
+PRESCRIPTION_MATRIX_OFFSET_CAP = 9_223_372_036_854_775_807
+
 
 class MedicationHistoryRepository(Protocol):
     def add_profile(
@@ -160,7 +166,28 @@ class MedicationHistoryRepository(Protocol):
         *,
         actual_until: AwareDatetime,
         limit: int | None = 50,
+        offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]: ...
+
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """処方マトリクス用のスナップショットを1回の取得で返す。
+
+        戻り値は最新順添字付きイベント列と総件数で、総件数・表示列・直前回比較元が
+        同一スナップショットから算出される。巨大な requested_offset でも最新2件と
+        遡行先最大3件（表示列の直前回を含む）だけを返し、全履歴を呼び出し元へ渡さない。
+        requested_offset は PRESCRIPTION_MATRIX_OFFSET_CAP（SQL の bigint 上限）で
+        丸められ、有効な遡行位置は min（丸め後の offset, max(0, 総件数 - 3)) として
+        SQL とサービスで共有する。この上限は表示窓の上限ではないため、総件数由来の
+        上限が上限以下の範囲では最古窓まで1刻みで遡行して到達できる。
+        """
 
     def count_all_events_for_patient(
         self,

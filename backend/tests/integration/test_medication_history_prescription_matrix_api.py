@@ -1,7 +1,7 @@
-"""#827 患者詳細フッター「過去処方マトリクス」集約 API の HTTP 統合テスト。"""
+"""#827 / #974 患者詳細フッター「過去処方マトリクス」集約 API の HTTP 統合テスト。"""
 
 from datetime import date
-from typing import cast
+from typing import Any, cast
 
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -36,10 +36,20 @@ _CSV_HEADER = (
 )
 
 
-def _get_matrix(client: TestClient, store_id: str, patient_ref: str) -> Response:
+def _get_matrix(
+    client: TestClient,
+    store_id: str,
+    patient_ref: str,
+    *,
+    offset: int | None = None,
+) -> Response:
+    params = {} if offset is None else {"offset": offset}
     return cast(
         Response,
-        client.get(f"{_API}/stores/{store_id}/patients/{patient_ref}/prescription-matrix"),
+        client.get(
+            f"{_API}/stores/{store_id}/patients/{patient_ref}/prescription-matrix",
+            params=params,
+        ),
     )
 
 
@@ -141,10 +151,10 @@ def _insert_matrix_event(
         )
 
 
-def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_comparison(
+def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_previous_comparison(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-01 / AC-02 / INV-T1: 横断集約・列順・同日分離・行寄せ・セル比較を検証する。"""
+    """AC-01/02/05/08 / INV-T1: 横断集約・右端最新3列・用法グループ・遡行・直前回比較を検証する。"""
     s = detail_scenario
     patient_ref = "pat_827000000001"
     _insert_detail_profile(
@@ -156,7 +166,7 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
         full_name_kana="マトリクス タロウ",
     )
 
-    # 列1（最新）: 2027-01-15 11:00 さくら支店（閲覧権限あり）
+    # E0（最新）: 2027-01-15 11:00 さくら支店（閲覧権限あり）
     _insert_matrix_event(
         s.db_path,
         event_id="ev-m-01",
@@ -185,7 +195,7 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
             ),
         ],
     )
-    # 列2（同日・別店舗・早い時刻）: 2027-01-15 09:00 さくら本店（全角・空白揺れで同一行へ寄せる）
+    # E1（同日・別店舗・早い時刻）: 2027-01-15 09:00 さくら本店（全角・空白揺れで同一行へ寄せる）
     _insert_matrix_event(
         s.db_path,
         event_id="ev-m-02",
@@ -206,7 +216,7 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
             ),
         ],
     )
-    # 列3（過去日・休止閲覧専用店舗）: 成分名フォールバックが列1の一般名と同名行に寄る
+    # E2（過去日・休止閲覧専用店舗）: 用法が変わった薬剤（就寝前）は別グループ・別行になる
     _insert_matrix_event(
         s.db_path,
         event_id="ev-m-03",
@@ -227,7 +237,7 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
             ),
         ],
     )
-    # 列4（列3と同日・同店舗・早い時刻）: 同日複数受付でも列分離する
+    # E3（最古・E2と同日早い時刻）: 頓服＋就寝前の直前回比較元
     _insert_matrix_event(
         s.db_path,
         event_id="ev-m-04",
@@ -239,6 +249,13 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
         occurred_at="2027-01-10T08:30:00+09:00",
         confirmed_at="2027-01-10T08:45:00+09:00",
         dispensed_medications=[
+            _med(
+                ingredient_name="ロスバスタチン",
+                dosage="就寝前",
+                dose_per_time="1錠",
+                frequency_per_day="1回",
+                days="14日",
+            ),
             _med(
                 brand_name="カロナール錠200",
                 dosage="頓服",
@@ -255,59 +272,133 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
     body = res.json()
     assert body["patient_ref"] == patient_ref
     assert body["total_confirmed_count"] == 4
-    assert body["has_more"] is False
+    assert body["offset"] == 0
+    assert body["has_older"] is True
+    assert body["has_newer"] is False
 
-    # 左端最新・同日複数受付/複数店舗の列分離
+    # 左から古い順・右端が最新（is_latest=True）、最大3列
     columns = body["columns"]
     assert [col["event_ref"] for col in columns] == [
-        "cev_827000000001",
-        "cev_827000000002",
         "cev_827000000003",
-        "cev_827000000004",
+        "cev_827000000002",
+        "cev_827000000001",
     ]
     assert [col["prescription_date"] for col in columns] == [
+        "2027-01-10",
         "2027-01-15",
         "2027-01-15",
-        "2027-01-10",
-        "2027-01-10",
     ]
     assert [col["store_name"] for col in columns] == [
-        "さくら支店",
+        "休止閲覧店",
         "さくら本店",
-        "休止閲覧店",
-        "休止閲覧店",
+        "さくら支店",
     ]
+    assert [col["is_latest"] for col in columns] == [False, False, True]
 
-    # 薬剤名昇順・表示名フォールバックと正規化による行寄せ・用量日数比較・未処方セルは None
-    rows = body["rows"]
-    assert [row["medication_name"] for row in rows] == [
-        "アムロジピン錠5mg",
-        "カロナール錠200",
-        "ロスバスタチン",
+    # 用法グループ昇順、表示窓外の頓服（カロナール錠200）は行に含まれない
+    groups = body["groups"]
+    assert [group["usage_label"] for group in groups] == ["夕食後", "就寝前", "朝食後"]
+    assert groups[0] == {
+        "usage_label": "夕食後",
+        "rows": [
+            {
+                "medication_name": "ロスバスタチン",
+                "cells": [
+                    None,
+                    None,
+                    {
+                        "dosage": "夕食後",
+                        "dose_per_time": "1錠",
+                        "frequency_per_day": "1回",
+                        "days": "14日",
+                        "previous": None,
+                    },
+                ],
+            }
+        ],
+    }
+    # E2（最左表示列）の previous には表示外の直前回 E3 の値が入る
+    assert groups[1] == {
+        "usage_label": "就寝前",
+        "rows": [
+            {
+                "medication_name": "ロスバスタチン",
+                "cells": [
+                    {
+                        "dosage": "就寝前",
+                        "dose_per_time": "2錠",
+                        "frequency_per_day": "1回",
+                        "days": "28日",
+                        "previous": {
+                            "dosage": "就寝前",
+                            "dose_per_time": "1錠",
+                            "frequency_per_day": "1回",
+                            "days": "14日",
+                        },
+                    },
+                    None,
+                    None,
+                ],
+            }
+        ],
+    }
+    assert groups[2] == {
+        "usage_label": "朝食後",
+        "rows": [
+            {
+                "medication_name": "アムロジピン錠5mg",
+                "cells": [
+                    None,
+                    {
+                        "dosage": "朝食後",
+                        "dose_per_time": "0.5錠",
+                        "frequency_per_day": "1回",
+                        "days": "7日",
+                        "previous": None,
+                    },
+                    {
+                        "dosage": "朝食後",
+                        "dose_per_time": "1錠",
+                        "frequency_per_day": "1回",
+                        "days": "30日",
+                        "previous": {
+                            "dosage": "朝食後",
+                            "dose_per_time": "0.5錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+    # offset=1: 右端の最新列 E0 を固定し、左2列が1回分過去へ遡る（E3, E2, E0）
+    older_res = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
+    assert older_res.status_code == 200, older_res.text
+    older_body = older_res.json()
+    assert older_body["offset"] == 1
+    assert older_body["has_older"] is False
+    assert older_body["has_newer"] is True
+    assert [col["event_ref"] for col in older_body["columns"]] == [
+        "cev_827000000004",
+        "cev_827000000003",
+        "cev_827000000001",
     ]
-    assert rows[0]["cells"] == [
-        {"dosage": "朝食後", "dose_per_time": "1錠", "frequency_per_day": "1回", "days": "30日"},
-        {"dosage": "朝食後", "dose_per_time": "0.5錠", "frequency_per_day": "1回", "days": "7日"},
-        None,
-        None,
-    ]
-    assert rows[1]["cells"] == [
-        None,
-        None,
-        None,
-        {
-            "dosage": "頓服",
-            "dose_per_time": "2錠",
-            "frequency_per_day": "必要時",
-            "days": "5回分",
-        },
-    ]
-    assert rows[2]["cells"] == [
-        {"dosage": "夕食後", "dose_per_time": "1錠", "frequency_per_day": "1回", "days": "14日"},
-        None,
-        {"dosage": "就寝前", "dose_per_time": "2錠", "frequency_per_day": "1回", "days": "28日"},
-        None,
-    ]
+    assert [col["is_latest"] for col in older_body["columns"]] == [False, False, True]
+
+    # AC-05 / INV-T1: offset=1 で表示左隣は E2 だが、最新列 E0 の previous は真の直前回 E1 のまま
+    older_groups = {group["usage_label"]: group["rows"] for group in older_body["groups"]}
+    assert set(older_groups) == {"夕食後", "就寝前", "朝食後", "頓服"}
+    assert older_groups["朝食後"][0]["cells"][2]["previous"] == {
+        "dosage": "朝食後",
+        "dose_per_time": "0.5錠",
+        "frequency_per_day": "1回",
+        "days": "7日",
+    }
+    # 最古回 E3 には直前回がないため previous は None
+    assert older_groups["就寝前"][0]["cells"][0]["previous"] is None
+    assert older_groups["頓服"][0]["cells"][0]["previous"] is None
 
     # 反証（INV-T1）: 別の閲覧可能店舗を入口にしても横断集約の結果が一致する。
     via_store_b = _get_matrix(s.pharmacist, s.store_b, patient_ref)
@@ -315,36 +406,35 @@ def test_prescription_matrix_cross_store_ordering_same_day_split_and_cell_compar
     assert via_store_b.json() == body
 
 
-def test_prescription_matrix_limits_to_latest_50_confirmed_receptions_and_omits_older_only_drugs(
+def test_prescription_matrix_limits_to_3_columns_with_offset_bounds_and_omits_out_of_window_drugs(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-01 / INV-E5: 直近50受付分までの上限と、51件目以前にのみ登場する薬剤の行除外を検証する。"""
+    """AC-01 / INV-E5: 最大3列制限・offset 境界クランプ・負値拒否・表示窓外薬剤の除外を検証する。"""
     s = detail_scenario
     patient_ref = "pat_827000000002"
     _insert_detail_profile(
         s.db_path,
         tenant_id="corp-a",
-        patient_id="p-matrix-55",
+        patient_id="p-matrix-5",
         public_ref=patient_ref,
         full_name="上限 検証子",
         full_name_kana="ジョウゲン ケンショウコ",
     )
 
-    # 古い5件は旧薬のみ、新しい50件は現行薬のみを処方する。
-    for idx in range(55):
-        day = 1 + (idx // 10)
-        hour = idx % 10
-        drug_name = "旧世代薬Z" if idx < 5 else "現行薬A"
+    # 古い2件は旧薬のみ、新しい3件は現行薬のみを処方する（計5件）。
+    for idx in range(5):
+        day = 10 + idx
+        drug_name = "旧世代薬Z" if idx < 2 else "現行薬A"
         _insert_matrix_event(
             s.db_path,
-            event_id=f"ev-m55-{idx:03}",
+            event_id=f"ev-m5-{idx:02}",
             public_ref=f"cev_8275{idx:08x}",
             tenant_id="corp-a",
-            patient_id="p-matrix-55",
+            patient_id="p-matrix-5",
             store_id=s.store_a,
             created_by=s.pharmacist_id,
-            occurred_at=f"2027-01-{day:02}T{hour:02}:00:00+09:00",
-            confirmed_at=f"2027-01-{day:02}T{hour:02}:10:00+09:00",
+            occurred_at=f"2027-01-{day:02}T10:00:00+09:00",
+            confirmed_at=f"2027-01-{day:02}T10:10:00+09:00",
             dispensed_medications=[
                 _med(
                     brand_name=drug_name,
@@ -359,20 +449,105 @@ def test_prescription_matrix_limits_to_latest_50_confirmed_receptions_and_omits_
     res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["total_confirmed_count"] == 55
-    assert body["has_more"] is True
-    assert len(body["columns"]) == 50
-    assert body["columns"][0]["event_ref"] == f"cev_8275{54:08x}"
-    assert body["columns"][-1]["event_ref"] == f"cev_8275{5:08x}"
-    assert [row["medication_name"] for row in body["rows"]] == ["現行薬A"]
-    assert len(body["rows"][0]["cells"]) == 50
+    assert body["total_confirmed_count"] == 5
+    assert body["offset"] == 0
+    assert body["has_older"] is True
+    assert body["has_newer"] is False
+    assert len(body["columns"]) == 3
+    assert [col["event_ref"] for col in body["columns"]] == [
+        f"cev_8275{2:08x}",
+        f"cev_8275{3:08x}",
+        f"cev_8275{4:08x}",
+    ]
     assert "旧世代薬Z" not in res.text
+
+    # 範囲外 offset は最大有効値（5 - 3 = 2）へクランプされる。
+    clamped = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=99)
+    assert clamped.status_code == 200, clamped.text
+    clamped_body = clamped.json()
+    assert clamped_body["offset"] == 2
+    assert clamped_body["has_older"] is False
+    assert clamped_body["has_newer"] is True
+    assert [col["event_ref"] for col in clamped_body["columns"]] == [
+        f"cev_8275{0:08x}",
+        f"cev_8275{1:08x}",
+        f"cev_8275{4:08x}",
+    ]
+    assert "旧世代薬Z" in clamped.text
+
+    # 負の offset はバリデーションエラー（422）。
+    negative = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=-1)
+    assert negative.status_code == 422
+
+
+def test_prescription_matrix_fewer_than_3_receptions_and_unspecified_usage_group_at_end(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-01 / AC-02: 3回未満の表示列・用法空の「用法未設定」グループ末尾配置を検証する。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000009"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-matrix-few",
+        public_ref=patient_ref,
+        full_name="少数 用法子",
+        full_name_kana="ショウスウ ヨウホウコ",
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-few-01",
+        public_ref="cev_827900000001",
+        tenant_id="corp-a",
+        patient_id="p-matrix-few",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-10T10:00:00+09:00",
+        confirmed_at="2027-01-10T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="空用法薬B", dosage="", dose_per_time="1錠", days="7日"),
+        ],
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-few-02",
+        public_ref="cev_827900000002",
+        tenant_id="corp-a",
+        patient_id="p-matrix-few",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="朝食薬A", dosage="朝食後", dose_per_time="1錠", days="14日"),
+            _med(brand_name="空白用法薬C", dosage="  ", dose_per_time="2錠", days="7日"),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_confirmed_count"] == 2
+    assert body["offset"] == 0
+    assert body["has_older"] is False
+    assert body["has_newer"] is False
+    assert [col["event_ref"] for col in body["columns"]] == [
+        "cev_827900000001",
+        "cev_827900000002",
+    ]
+    assert [col["is_latest"] for col in body["columns"]] == [False, True]
+    assert [group["usage_label"] for group in body["groups"]] == ["朝食後", "用法未設定"]
+    # グループ内は薬剤名昇順（投入・初出順は空白用法薬Cが先だが、並びは薬剤名昇順で固定する）。
+    assert [row["medication_name"] for row in body["groups"][1]["rows"]] == [
+        "空用法薬B",
+        "空白用法薬C",
+    ]
 
 
 def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals_foreign_tenant(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-03 / INV-A1 / INV-X1 / INV-T1: 権限外除外・隠蔽404・権限不足403を検証する。"""
+    """AC-08 / INV-A1 / INV-X1 / INV-T1: 権限外除外・隠蔽404・権限不足403を検証する。"""
     s = detail_scenario
     shared_ref = "pat_827000000003"
     unreadable_only_ref = "pat_827000000004"
@@ -421,7 +596,7 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T10:00:00+09:00",
         confirmed_at="2027-01-15T10:10:00+09:00",
-        dispensed_medications=[_med(brand_name="許可A店薬", days="14日")],
+        dispensed_medications=[_med(brand_name="許可A店薬", dosage="朝食後", days="14日")],
     )
     _insert_matrix_event(
         s.db_path,
@@ -433,7 +608,7 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-14T10:00:00+09:00",
         confirmed_at="2027-01-14T10:10:00+09:00",
-        dispensed_medications=[_med(brand_name="許可B店薬", days="7日")],
+        dispensed_medications=[_med(brand_name="許可B店薬", dosage="朝食後", days="7日")],
     )
     _insert_matrix_event(
         s.db_path,
@@ -445,7 +620,7 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T11:00:00+09:00",
         confirmed_at="2027-01-15T11:10:00+09:00",
-        dispensed_medications=[_med(brand_name="権限外店舗薬X", days="30日")],
+        dispensed_medications=[_med(brand_name="権限外店舗薬X", dosage="朝食後", days="30日")],
     )
     _insert_matrix_event(
         s.db_path,
@@ -457,7 +632,7 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T11:30:00+09:00",
         confirmed_at="2027-01-15T11:35:00+09:00",
-        dispensed_medications=[_med(brand_name="閉店非公開薬C", days="10日")],
+        dispensed_medications=[_med(brand_name="閉店非公開薬C", dosage="朝食後", days="10日")],
     )
     # 権限外店舗専有患者
     _insert_matrix_event(
@@ -486,18 +661,29 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         dispensed_medications=[_med(brand_name="他法人薬F", days="14日")],
     )
 
-    # 横断集約: 薬剤師は store_a + store_b のみ見え、権限外・閉店非公開は列/行/件数に含まれない。
+    # 横断集約: store_a + store_b のみ見え、権限外・閉店非公開は列/行/件数/遡行に含まれない。
     pharm_res = _get_matrix(s.pharmacist, s.store_a, shared_ref)
     assert pharm_res.status_code == 200, pharm_res.text
     pharm_body = pharm_res.json()
     assert pharm_body["total_confirmed_count"] == 2
+    assert pharm_body["has_older"] is False
     assert [col["event_ref"] for col in pharm_body["columns"]] == [
-        "cev_827a00000001",
         "cev_827a00000002",
+        "cev_827a00000001",
     ]
-    assert [row["medication_name"] for row in pharm_body["rows"]] == ["許可A店薬", "許可B店薬"]
+    assert [row["medication_name"] for row in pharm_body["groups"][0]["rows"]] == [
+        "許可A店薬",
+        "許可B店薬",
+    ]
     assert "権限外店舗薬X" not in pharm_res.text
     assert "閉店非公開薬C" not in pharm_res.text
+
+    # offset 指定時にも権限外店舗は漏れない。
+    pharm_offset = _get_matrix(s.pharmacist, s.store_a, shared_ref, offset=1)
+    assert pharm_offset.status_code == 200, pharm_offset.text
+    assert pharm_offset.json()["offset"] == 0
+    assert "権限外店舗薬X" not in pharm_offset.text
+    assert "閉店非公開薬C" not in pharm_offset.text
 
     # 単一店舗閲覧権限の職員（store_a のみ許可）は store_b のイベントを除外する。
     single_store_res = _get_matrix(s.read_only_staff, s.store_a, shared_ref)
@@ -505,7 +691,7 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
     single_body = single_store_res.json()
     assert single_body["total_confirmed_count"] == 1
     assert [col["event_ref"] for col in single_body["columns"]] == ["cev_827a00000001"]
-    assert [row["medication_name"] for row in single_body["rows"]] == ["許可A店薬"]
+    assert [row["medication_name"] for row in single_body["groups"][0]["rows"]] == ["許可A店薬"]
     assert "許可B店薬" not in single_store_res.text
 
     # 権限外店舗専有患者・他法人患者・他法人店舗・不存在店舗はすべて隠蔽 404。
@@ -527,10 +713,234 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
     assert _get_matrix(s.pharmacist, closed_denied_store, shared_ref).status_code == 403
 
 
+def test_prescription_matrix_authorization_offset_pagination_skips_hidden_records_between_visible(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-02/AC-08 / INV-A1 / INV-T1: 可視5件の遡行へ非可視記録が混入しないことを検証する。
+
+    列・行・件数・直前回比較のいずれにも権限外・閉店非公開記録を含めない。
+    """
+    s = detail_scenario
+    patient_ref = "pat_827000000012"
+    closed_denied_store = _register_store(s.app, "閉店非公開店2", "corp-a")
+    s.app.state.store_commands.change_business_status(
+        closed_denied_store,
+        ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15)),
+    )
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        public_ref=patient_ref,
+        full_name="遡行 認可子",
+        full_name_kana="ソコウ ニンカコ",
+    )
+
+    def insert_visible(
+        suffix: str,
+        ref_suffix: str,
+        store_id: str,
+        occurred_at: str,
+        meds: list[dict[str, str]],
+    ) -> None:
+        _insert_matrix_event(
+            s.db_path,
+            event_id=f"ev-ap-{suffix}",
+            public_ref=f"cev_827a1{ref_suffix}",
+            tenant_id="corp-a",
+            patient_id="p-mat-auth-page",
+            store_id=store_id,
+            created_by=s.pharmacist_id,
+            occurred_at=occurred_at,
+            confirmed_at=occurred_at[:11] + "10:10:00+09:00",
+            dispensed_medications=meds,
+        )
+
+    def common(dose: str, days: str) -> dict[str, str]:
+        return _med(
+            brand_name="アム薬A",
+            dosage="朝食後",
+            dose_per_time=dose,
+            frequency_per_day="1回",
+            days=days,
+        )
+
+    # 可視 V0（最新）。メト薬Mを先に投入する逆順入力でも行順は薬剤名昇順で固定する。
+    insert_visible(
+        "00",
+        "0000000",
+        s.store_a,
+        "2027-01-15T10:00:00+09:00",
+        [
+            _med(
+                brand_name="メト薬M",
+                dosage="朝食後",
+                dose_per_time="2錠",
+                frequency_per_day="1回",
+                days="14日",
+            ),
+            common("5錠", "30日"),
+        ],
+    )
+    # 権限外店舗の記録を可視 V0 と V1 の間へ挟む（同名薬の直前回比較に混入させない）。
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-ap-h1",
+        public_ref="cev_827a10000001",
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        store_id=s.ungranted_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T09:00:00+09:00",
+        confirmed_at="2027-01-15T09:10:00+09:00",
+        dispensed_medications=[
+            common("99錠", "99日"),
+            _med(brand_name="権限外薬X", dosage="朝食後", dose_per_time="9錠", days="9日"),
+        ],
+    )
+    insert_visible("02", "0000002", s.store_b, "2027-01-15T08:00:00+09:00", [common("4錠", "28日")])
+    # 閲覧不可の閉店店舗の記録を可視 V1 と V2 の間へ挟む。
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-ap-h2",
+        public_ref="cev_827a10000003",
+        tenant_id="corp-a",
+        patient_id="p-mat-auth-page",
+        store_id=closed_denied_store,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-14T11:00:00+09:00",
+        confirmed_at="2027-01-14T11:10:00+09:00",
+        dispensed_medications=[
+            common("98錠", "98日"),
+            _med(brand_name="閉店非公開薬C", dosage="朝食後", dose_per_time="8錠", days="8日"),
+        ],
+    )
+    insert_visible("04", "0000004", s.store_a, "2027-01-14T10:00:00+09:00", [common("3錠", "21日")])
+    insert_visible("05", "0000005", s.store_b, "2027-01-13T10:00:00+09:00", [common("2錠", "14日")])
+    insert_visible("06", "0000006", s.store_a, "2027-01-12T10:00:00+09:00", [common("1錠", "7日")])
+
+    def previous(dose: str, days: str) -> dict[str, str]:
+        return {
+            "dosage": "朝食後",
+            "dose_per_time": dose,
+            "frequency_per_day": "1回",
+            "days": days,
+        }
+
+    def amlodipine_cells(body: dict[str, Any]) -> list[Any]:
+        assert [group["usage_label"] for group in body["groups"]] == ["朝食後"]
+        rows = body["groups"][0]["rows"]
+        assert [row["medication_name"] for row in rows] == ["アム薬A", "メト薬M"]
+        return cast(list[Any], rows[0]["cells"])
+
+    def assert_hidden_absent(res: Response) -> None:
+        for token in (
+            "cev_827a10000001",
+            "cev_827a10000003",
+            "権限外薬X",
+            "閉店非公開薬C",
+            "99錠",
+            "98錠",
+        ):
+            assert token not in res.text
+
+    # offset=0: 可視5件中、右端最新＋左2列。直前回比較は非可視記録を飛ばして可視の直前回を解決する。
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_confirmed_count"] == 5
+    assert body["offset"] == 0
+    assert body["has_older"] is True
+    assert body["has_newer"] is False
+    assert [col["event_ref"] for col in body["columns"]] == [
+        "cev_827a10000004",
+        "cev_827a10000002",
+        "cev_827a10000000",
+    ]
+    assert [col["store_name"] for col in body["columns"]] == [
+        "さくら本店",
+        "さくら支店",
+        "さくら本店",
+    ]
+    assert [col["is_latest"] for col in body["columns"]] == [False, False, True]
+    cells = amlodipine_cells(body)
+    assert [cell["dose_per_time"] for cell in cells] == ["3錠", "4錠", "5錠"]
+    assert cells[0]["previous"] == previous("2錠", "14日")
+    assert cells[1]["previous"] == previous("3錠", "21日")
+    assert cells[2]["previous"] == previous("4錠", "28日")
+    met_rows = body["groups"][0]["rows"][1]["cells"]
+    assert met_rows[0] is None and met_rows[1] is None
+    assert met_rows[2]["dose_per_time"] == "2錠"
+    assert met_rows[2]["previous"] is None
+    assert_hidden_absent(res)
+
+    # offset=1: 左2列が過去へ遡り、最左列の previous は表示外の可視最古回（1錠）を解決する。
+    older = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
+    assert older.status_code == 200, older.text
+    older_body = older.json()
+    assert older_body["total_confirmed_count"] == 5
+    assert older_body["offset"] == 1
+    assert older_body["has_older"] is True
+    assert older_body["has_newer"] is True
+    assert [col["event_ref"] for col in older_body["columns"]] == [
+        "cev_827a10000005",
+        "cev_827a10000004",
+        "cev_827a10000000",
+    ]
+    older_cells = amlodipine_cells(older_body)
+    assert [cell["dose_per_time"] for cell in older_cells] == ["2錠", "3錠", "5錠"]
+    assert older_cells[0]["previous"] == previous("1錠", "7日")
+    assert older_cells[1]["previous"] == previous("2錠", "14日")
+    assert older_cells[2]["previous"] == previous("4錠", "28日")
+    assert_hidden_absent(older)
+
+    # offset=2（最大）: 最古回が最左列に現れ、範囲外は最大へクランプされる。
+    oldest = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=2)
+    assert oldest.status_code == 200, oldest.text
+    oldest_body = oldest.json()
+    assert oldest_body["offset"] == 2
+    assert oldest_body["has_older"] is False
+    assert oldest_body["has_newer"] is True
+    assert [col["event_ref"] for col in oldest_body["columns"]] == [
+        "cev_827a10000006",
+        "cev_827a10000005",
+        "cev_827a10000000",
+    ]
+    oldest_cells = amlodipine_cells(oldest_body)
+    assert oldest_cells[0]["previous"] is None
+    assert oldest_cells[1]["previous"] == previous("1錠", "7日")
+    assert oldest_cells[2]["previous"] == previous("4錠", "28日")
+    assert_hidden_absent(oldest)
+    clamped = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=99)
+    assert clamped.status_code == 200, clamped.text
+    assert clamped.json()["offset"] == 2
+    assert_hidden_absent(clamped)
+
+    # 単一店舗（store_a のみ許可）の職員では可視は3件となり、store_b の回も除外される。
+    single = _get_matrix(s.read_only_staff, s.store_a, patient_ref)
+    assert single.status_code == 200, single.text
+    single_body = single.json()
+    assert single_body["total_confirmed_count"] == 3
+    assert single_body["has_older"] is False
+    assert single_body["has_newer"] is False
+    assert [col["event_ref"] for col in single_body["columns"]] == [
+        "cev_827a10000006",
+        "cev_827a10000004",
+        "cev_827a10000000",
+    ]
+    single_cells = amlodipine_cells(single_body)
+    assert [cell["dose_per_time"] for cell in single_cells] == ["1錠", "3錠", "5錠"]
+    assert single_cells[0]["previous"] is None
+    assert single_cells[1]["previous"] == previous("1錠", "7日")
+    assert single_cells[2]["previous"] == previous("3錠", "21日")
+    assert "4錠" not in single.text
+    assert_hidden_absent(single)
+
+
 def test_prescription_matrix_excludes_draft_scheduled_future_and_fixes_jst_date(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-04 / INV-E3 / INV-D1 / INV-T1: 未確定・予定・未来日・訂正前除外と JST 暦日を検証する。"""
+    """INV-E3 / INV-D1 / INV-T1: 未確定・予定・未来日・訂正前除外と JST 暦日を検証する。"""
     s = detail_scenario
     patient_ref = "pat_827000000006"
     patient_id = "p-mat-excl"
@@ -717,14 +1127,14 @@ def test_prescription_matrix_excludes_draft_scheduled_future_and_fixes_jst_date(
     before_body = before_recomplete.json()
     assert before_body["total_confirmed_count"] == 3
     assert [col["event_ref"] for col in before_body["columns"]] == [
-        "cev_827b00000001",
-        "cev_827b00000002",
         "cev_827b00000007",
+        "cev_827b00000002",
+        "cev_827b00000001",
     ]
     assert [col["prescription_date"] for col in before_body["columns"]] == [
-        "2027-01-15",
-        "2027-01-14",
         "2027-01-13",
+        "2027-01-14",
+        "2027-01-15",
     ]
     for excluded_token in (
         "下書き薬C",
@@ -737,31 +1147,33 @@ def test_prescription_matrix_excludes_draft_scheduled_future_and_fixes_jst_date(
     ):
         assert excluded_token not in before_recomplete.text
 
-    # 再完了後は上書き後の現在値（訂正後上書き薬H）のみが1列として現れ、旧薬は現れない。
+    # 再完了後は総件数4件となり、offset=1 で上書き後の現在値（訂正後上書き薬H）のみが現れる。
     recomplete_res = s.pharmacist.post(
         f"{_API}/stores/{s.store_a}/events/ev-overwrite/nsips-recomplete",
         json={"receipt_version": 2, "base_version": 4},
     )
     assert recomplete_res.status_code == 200, recomplete_res.text
 
-    after_recomplete = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    after_recomplete = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
     assert after_recomplete.status_code == 200, after_recomplete.text
     after_body = after_recomplete.json()
     assert after_body["total_confirmed_count"] == 4
     assert [col["event_ref"] for col in after_body["columns"]] == [
-        "cev_827b00000001",
-        "cev_827b00000002",
-        "cev_827b00000007",
         "cev_827b00000008",
+        "cev_827b00000007",
+        "cev_827b00000001",
     ]
-    assert "訂正後上書き薬H" in [row["medication_name"] for row in after_body["rows"]]
+    medication_names = [
+        row["medication_name"] for group in after_body["groups"] for row in group["rows"]
+    ]
+    assert "訂正後上書き薬H" in medication_names
     assert "訂正前旧薬H" not in after_recomplete.text
 
 
 def test_prescription_matrix_hides_forbidden_identifiers_and_records_safe_audit_log(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-05 / INV-E6: 禁止識別子の非露出と監査ログ（種別・対象・結果・機密除外）を検証する。"""
+    """INV-E6: 禁止識別子の非露出と監査ログ（種別・対象・結果・機密除外）を検証する。"""
     s = detail_scenario
     internal_patient_id = "internal-secret-matrix-01"
     patient_ref = "pat_827000000007"
@@ -859,7 +1271,9 @@ def test_prescription_matrix_hides_forbidden_identifiers_and_records_safe_audit_
         "column_count": 1,
         "row_count": 1,
         "total_confirmed_count": 1,
-        "has_more": False,
+        "offset": 0,
+        "has_older": False,
+        "has_newer": False,
     }
     for audit_secret in (
         internal_patient_id,
@@ -874,10 +1288,10 @@ def test_prescription_matrix_hides_forbidden_identifiers_and_records_safe_audit_
         assert audit_secret not in str(audit_row)
 
 
-def test_prescription_matrix_joins_duplicate_drugs_within_same_reception_in_appearance_order(
+def test_prescription_matrix_joins_duplicate_drugs_per_usage_and_splits_different_usages(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """設計メモ (c) / INV-T1: 同一受付内の同一行キー薬剤を「 / 」で結合し空値を除く。"""
+    """AC-02 / INV-T1: 同一用法×同一薬剤は「 / 」結合し、異用法は別グループ・別行に分離する。"""
     s = detail_scenario
     patient_ref = "pat_827000000008"
     _insert_detail_profile(
@@ -889,8 +1303,7 @@ def test_prescription_matrix_joins_duplicate_drugs_within_same_reception_in_appe
         full_name_kana="チョウフク メイサイコ",
     )
 
-    # 同一受付に、正規化で同一行キーになる表記差異の薬剤を出現順に3件投入する。
-    # 2件目は全角英数字と前後空白、3件目はひらがな表記で、いずれも1件目と同一キーに寄る。
+    # 同一受付に、同一用法の表記揺れ2件と異用法・空用法を混在投入する。
     _insert_matrix_event(
         s.db_path,
         event_id="ev-dup-01",
@@ -911,7 +1324,7 @@ def test_prescription_matrix_joins_duplicate_drugs_within_same_reception_in_appe
             ),
             _med(
                 brand_name="  アムロジピン錠５ｍｇ ",
-                dosage="夕食後",
+                dosage="朝食後",
                 dose_per_time="0.5錠",
                 frequency_per_day="",
                 days="14日",
@@ -933,13 +1346,168 @@ def test_prescription_matrix_joins_duplicate_drugs_within_same_reception_in_appe
     assert body["total_confirmed_count"] == 1
     assert [col["event_ref"] for col in body["columns"]] == ["cev_827d00000001"]
 
-    # 代表名は最初に現れた1件目の表示名となり、セルは出現順に結合され空フィールドは除かれる。
-    assert [row["medication_name"] for row in body["rows"]] == ["アムロジピン錠5mg"]
-    assert body["rows"][0]["cells"] == [
+    # 同一用法（朝食後）は出現順に結合、空用法は「用法未設定」グループへ分離される。
+    assert [group["usage_label"] for group in body["groups"]] == ["朝食後", "用法未設定"]
+    assert body["groups"][0]["rows"] == [
         {
-            "dosage": "朝食後 / 夕食後",
-            "dose_per_time": "1錠 / 0.5錠 / 2錠",
-            "frequency_per_day": "1回 / 2回",
-            "days": "30日 / 14日",
+            "medication_name": "アムロジピン錠5mg",
+            "cells": [
+                {
+                    "dosage": "朝食後 / 朝食後",
+                    "dose_per_time": "1錠 / 0.5錠",
+                    "frequency_per_day": "1回",
+                    "days": "30日 / 14日",
+                    "previous": None,
+                }
+            ],
         }
     ]
+    assert body["groups"][1]["rows"] == [
+        {
+            "medication_name": "あむろじぴん錠５ｍｇ",
+            "cells": [
+                {
+                    "dosage": "",
+                    "dose_per_time": "2錠",
+                    "frequency_per_day": "2回",
+                    "days": "",
+                    "previous": None,
+                }
+            ],
+        }
+    ]
+
+
+def test_prescription_matrix_offset_leftmost_previous_comes_from_outside_display_window(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-05 / INV-T1: offset>0 の最左列の previous は表示外の直前回から解決する。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000010"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-matrix-offprev",
+        public_ref=patient_ref,
+        full_name="遡行 直前子",
+        full_name_kana="ソコウ チョクゼンシ",
+    )
+    # 時系列 idx0（最古）から idx4（最新）まで同一薬を回ごとに異なる1回量で処方する。
+    for idx in range(5):
+        day = 10 + idx
+        _insert_matrix_event(
+            s.db_path,
+            event_id=f"ev-op-{idx:02}",
+            public_ref=f"cev_827e{idx:08x}",
+            tenant_id="corp-a",
+            patient_id="p-matrix-offprev",
+            store_id=s.store_a,
+            created_by=s.pharmacist_id,
+            occurred_at=f"2027-01-{day:02}T10:00:00+09:00",
+            confirmed_at=f"2027-01-{day:02}T10:10:00+09:00",
+            dispensed_medications=[
+                _med(
+                    brand_name="連続薬A",
+                    dosage="朝食後",
+                    dose_per_time=f"{idx}錠",
+                    frequency_per_day="1回",
+                    days="7日",
+                )
+            ],
+        )
+
+    # offset=1 の表示列は idx1・idx2・idx4。最左 idx1 の previous は表示外の idx0 の値。
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_confirmed_count"] == 5
+    assert body["offset"] == 1
+    assert [col["event_ref"] for col in body["columns"]] == [
+        "cev_827e00000001",
+        "cev_827e00000002",
+        "cev_827e00000004",
+    ]
+    assert body["groups"] == [
+        {
+            "usage_label": "朝食後",
+            "rows": [
+                {
+                    "medication_name": "連続薬A",
+                    "cells": [
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "1錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "0錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "2錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "1錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "4錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "3錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+    ]
+
+
+def test_prescription_matrix_unspecified_usage_group_is_last_after_tonpuku(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-02 / INV-T1: 「用法未設定」は Unicode 順で後になる用法（頓服）より後ろに置く。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000011"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-matrix-last",
+        public_ref=patient_ref,
+        full_name="末尾 配置子",
+        full_name_kana="マツビ ハイチシ",
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-last-01",
+        public_ref="cev_827f00000001",
+        tenant_id="corp-a",
+        patient_id="p-matrix-last",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="頓服薬A", dosage="頓服", dose_per_time="1錠", days="5回分"),
+            _med(brand_name="空用法薬B", dosage="", dose_per_time="2錠", days="7日"),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [group["usage_label"] for group in body["groups"]] == ["頓服", "用法未設定"]

@@ -6,10 +6,24 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import Literal
 
-from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
+from sqlalchemy import (
+    BigInteger,
+    Connection,
+    RowMapping,
+    and_,
+    case,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
+from app.application.medication_history.ports import PRESCRIPTION_MATRIX_OFFSET_CAP
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.entities import (
@@ -1103,6 +1117,7 @@ class SqlAlchemyMedicationHistoryRepository:
         *,
         actual_until: AwareDatetime,
         limit: int | None = 50,
+        offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]:
         """確定済み実績イベントを最新順に上限件（None は全件）返し、総件数を併せて返す。"""
         if not visible_stores:
@@ -1135,8 +1150,86 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         if limit is not None:
             query = query.limit(limit)
+        if offset:
+            query = query.offset(offset)
         rows = self._connection.execute(query).mappings()
         return tuple(_event(row) for row in rows), total_count
+
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """総件数と表示・直前回に必要な行だけを単一 SQL スナップショットで返す。
+
+        件数を別 SQL で数え直さず窓関数で同一文内に載せるため、取得途中の確定増減でも
+        総件数と行がずれない。遡行先は同一文内で総件数から確定し、呼び出し元へ渡る行は
+        最新2件と遡行先最大3件に限る。
+        """
+        if not visible_stores:
+            return (), 0
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.is_scheduled_only.is_(False),
+            table.c.confirmed_at.is_not(None),
+            table.c.reopen_pending.is_(False),
+            table.c.reference_at_utc <= _canonical_utc(actual_until.value),
+        ]
+        ordering = (
+            table.c.reference_at_utc.desc(),
+            table.c.created_at_utc.desc(),
+            table.c.id.desc(),
+        )
+        ranked = (
+            select(
+                table,
+                func.row_number().over(order_by=ordering).label("_matrix_rn"),
+                func.count().over().label("_matrix_total"),
+            )
+            .where(*conditions)
+            .subquery()
+        )
+        rank_column = ranked.c._matrix_rn
+        total_column = ranked.c._matrix_total
+        # 巨大な offset は SQL の bigint 範囲へ載るよう共有上限で丸める。サービス側の再計算も
+        # 同じ上限を使うため、境界付近でも有効 offset がずれず総件数を誤って縮めない。
+        # 有効 offset は総件数由来の上限まで進み、int32 上限で止まらない。
+        # 比較側のバインドも BigInteger で明示する。型を推論させると PostgreSQL では
+        # INTEGER と注釈され、int32 上限を超えた値が実行時に integer out of range になる。
+        bounded_offset = literal(
+            min(max(requested_offset, 0), PRESCRIPTION_MATRIX_OFFSET_CAP), BigInteger
+        )
+        effective_offset = case(
+            (total_column - 3 < 0, 0),
+            (bounded_offset < total_column - 3, bounded_offset),
+            else_=total_column - 3,
+        )
+        # 添字0・1（行番号1・2）と、遡行先2件＋最左列の直前回を含む最大3件だけを返す。
+        rows = (
+            self._connection.execute(
+                select(ranked)
+                .where(
+                    or_(
+                        rank_column.in_([1, 2]),
+                        rank_column.between(effective_offset + 2, effective_offset + 4),
+                    )
+                )
+                .order_by(rank_column.asc())
+            )
+            .mappings()
+            .all()
+        )
+        if not rows:
+            return (), 0
+        indexed_events = tuple((int(row["_matrix_rn"]) - 1, _event(row)) for row in rows)
+        return indexed_events, int(rows[0]["_matrix_total"])
 
     def count_all_events_for_patient(
         self,
