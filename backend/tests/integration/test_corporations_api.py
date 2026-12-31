@@ -3,6 +3,7 @@
 import io
 import sqlite3
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.application.auth.contracts import AuthPrincipal
 from app.cli.bootstrap_vendor_admin import main as cli_main
+from app.infrastructure.clock import SystemClock
 from app.infrastructure.config import Settings
 from app.main import create_app
 from app.presentation.dependencies import get_current_auth_principal
@@ -510,6 +512,9 @@ def test_change_usage_status_records_history_and_recorded_by(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC-04-2 / TC-02: PATCH /usage-status の変更履歴と recorded_by が記録される。"""
+    # 利用状態の変更日は日本時間の当日なので、期間限定法人の有効期間内に固定する。
+    now = datetime(2026, 6, 1, tzinfo=UTC)
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now)
     db_path = tmp_path / "corp_usage_history.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     prepare_head_sqlite_db(db_path)
