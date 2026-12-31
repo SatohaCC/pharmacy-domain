@@ -27,6 +27,7 @@ test("routing.json の全モデル参照が有効で allowedEfforts を満たす
       assertValidModelRef(route.prePlan, `${complexity}.prePlan`);
     }
     assertValidModelRef(route.design, `${complexity}.design`);
+    assertValidModelRef(route.red, `${complexity}.red`);
     assert.ok(Array.isArray(route.review) && route.review.length >= 2, `${complexity}.review はフォールバック候補を含むこと`);
     for (const [index, candidate] of route.review.entries()) {
       assertValidModelRef(candidate, `${complexity}.review[${index}]`);

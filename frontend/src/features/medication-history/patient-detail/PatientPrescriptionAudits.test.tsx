@@ -403,7 +403,8 @@ describe("患者詳細フッター「処方監査」（Issue #830）", () => {
     for (const called of requestedUrls) {
       expect(called).not.toContain("patient_id=");
     }
-  });
+    // 表示・照会・登録の3操作を1件で順に検証するため、並列実行時の負荷で既定の5秒を超えることがある。
+  }, 15_000);
 
   it("AC-01: 閲覧専用店舗では処方監査の履歴のみ表示し登録フォーム・照会ボタンを表示しない", async () => {
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);

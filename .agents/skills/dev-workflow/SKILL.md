@@ -9,6 +9,7 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 
 - 対象 Skill が明らかな場合は本ファイルと対象 Skill を同一ターンで並列読込する。運用手順不要の読み取り・要約・案作成のみの単発依頼（例: 既存 Issue 要約 → [github-issue-workflow](../github-issue-workflow/SKILL.md) のみ）は対象 Skill のみを参照してよく、`agent-delegation.md` や `.agents/project-context.md` / `.agents/verification.md` の読込は不要とする。運用手順が必要な単発依頼は対象 Skill と `.agents/project-context.md` / `.agents/verification.md` を並列読込する。複数工程を伴う通常開発では本ファイルを入口として [agent-delegation.md](../../references/agent-delegation.md) および工程別・変更領域別の Skill と必要なリファレンスを参照する。
 - 着手時は、何のためにどの Skill を使うかを進捗メッセージで短く伝える。
+- **読み込みの差分化**: 鮮度 OK な調査パック・設計メモがある工程では、確定済み範囲の Skill・リファレンス・対象ファイルを再読込せず、未決と差分に関係するものだけを読む。委譲時は引き継ぎ文脈を Issue コメントの URL と未決一覧に絞り、確定済み内容の再調査・再掲を求めない。
 
 ## 入口ゲート（停止条件）
 
@@ -17,12 +18,38 @@ description: このリポジトリでの開発作業、Issue 参照・起票・�
 1. **例外（Issue 不要）**: 読み取り調査・質問回答・差分レビューのみ、またはユーザーが「Issue 不要で直接やって」と明示した場合は Issue 不要（後者は着手承認も兼ねゲート 4 免除）。
 2. **要望・気づき（実装の明示依頼なし）**: Issue 起票と [issue-refinement](../issue-refinement/SKILL.md) による精査（`refining` → `ready`）で**停止**し、実装へ進まない。
 3. **実装依頼**: 対応 Issue がなければ先に起票・精査する。既存 Issue（番号・URL 指定）があれば使う。
-4. **着手前の承認ゲート**: 実装着手前に `ready` 判定結果（未決ゼロ・AC・範囲外・INV 発動判定。分割時は親子 URL・ケース案を含む）を提示し承認を得る。既に `ready` 状態の Issue を指定した着手依頼は承認済みとみなす。
+4. **着手前の承認ゲート**: 実装着手前に `ready` 判定結果（未決ゼロ・AC・範囲外・INV 発動判定。分割時は親子 URL・ケース案を含む）を提示し承認を得る。既に `ready` 状態の Issue を指定した着手依頼は承認済みとみなす。未決がある場合はそこで終了せず、下記「未決の解消」で人に選択肢を表示して解決し、`ready` へ進めてから承認を得る。
 
 ## ラベル運用と精査正本
 
 - 難易度（`complexity:*`）・種別ラベルは [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与) と `.agents/project-context.md` に従う。
 - `refining` ↔ `ready` の遷移条件と差し戻し手順は [issue-refinement](../issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とする。
+
+## 着手前チェック（事前調査・分割。工程 2〜4 のゲート）
+
+設計・Red に進む前に以下を 1 回実施し、結果を対象 Issue のコメント（調査パック・精査記録）へ記録する。新しい正本は作らず、事前調査は [pre-impl-research](../pre-impl-research/SKILL.md)、分割基準は [github-issue-workflow](../github-issue-workflow/SKILL.md#サブ-issue-に切り出す基準)、`split:checked` の付与条件は [issue-refinement](../issue-refinement/SKILL.md#ラベル遷移と差し戻しルール) を正本とする。チェックで不足が見つかっても差し戻しで終了せず、不足分をその場で補って再チェックする。`ready` と（対象なら）`split:checked` が揃い、入口ゲートの承認を得たら、以降の工程 5〜10 は工程ごとに再承認を求めず PR 提出まで順次進める。途中で新たな未決・分割必要・想定外の保護領域変更が判明した場合は、その工程で止まらず本節の解消手順へ戻る。
+
+### 未決の解消（人に選択肢を表示する）
+
+- 振る舞いに影響する未決が残る場合は、未決ごとに「論点・選択肢 2〜3 件（推奨を明示）・各案が AC と範囲へ与える影響」を表示し、人の選択を得る。表示には利用可能な質問 UI（構造化入力）を使い、委譲工程で判明した未決は担当が独断で決めず、親が表示する。
+- 選択結果は Issue 本文・AC・関係する仕様正本へ反映し、選択と理由を Issue コメントへ記録する。反映後に AC・INV 発動判定・難易度・変更ファイル見積もり・分割判定を再チェックし、新たな未決が出たら同じ手順を繰り返す。
+- 未決ゼロと型別終了条件の充足を確認したら `ready` へ遷移させる。回答が得られない場合、選択肢で決着しない場合、外部の承認権限が必要な場合は、残る未決を明示して停止する。推測で既定案を採用しない。
+
+### 事前調査チェック
+
+既存の調査パックがある場合は作り直さず、鮮度検証から始める。
+
+- **鮮度**: パック記録時の base SHA と現行 base、Issue 本文の更新時刻とパック記録時刻、記録後に関連ファイルへ変更が入っていないかを照合する。不一致・不足がある箇所だけを再調査し、全量の再調査はしない。
+- **内容**: 対象 Issue・AC・発動する INV・未決事項、実際開いた関連ファイル（パスと行番号）、類似実装 1〜2 件、横断 grep による呼び出し元と既存テスト、AC ごとのギャップ、検証経路が揃っているかを確認する。未確認の項目は理由を明記し、確認済みにしない。
+- **停止条件**: 振る舞いに影響する未決、想定外の公開契約・保護領域（`domain/`・認証/認可・DB マイグレーション）への変更、解消できない依存が見つかった場合は、設計・Red へ進まず「未決の解消」へ回す。解消手順でも決着しない場合のみ、精査（`refining`）に留めて停止する。
+
+### 分割チェック
+
+- **判定項目**: ①一つの成果として説明できるか。②各成果を独立に完了判定・受入できるか。③一つの PR の差分と検証結果だけでレビュー・マージできるか。④`changed_files_estimate` と `complexity_rationale` が実態と矛盾せず、先行作業・依存関係が明記されているか。
+- **`split:checked` がない場合（`complexity:high` の実装単位 Issue）**: 保留や差し戻しで終了せず、事前調査チェックを自動で実施する。調査パックを Issue コメントへ記録し、分割チェックと未決ゼロを確認できた場合は、`ready` 遷移と同時に `split:checked` を付与して次工程へ進む。
+- **分割不要**: 根拠を 1〜3 行で記録する。
+- **分割必要**: 親 Issue に全体の目的と AC を置き、サブ Issue を作成または再利用して担当 AC・成果物・検証方法・依存関係を記す。分割先の各 Issue で本チェックを再実施し、着手対象の Issue から次工程へ進む。分割が完了するまで設計・Red は開始しない。設計工程で新たに分割が必要と判明した場合も、Red 作成前に本節へ戻す。
+- **判定不能**: 根拠が不足する場合は「未決の解消」へ回し、推測で分割不要にしない。
 
 ## 依頼タイプ別の入口（単発・部分依頼）
 
@@ -52,11 +79,11 @@ T3 Code で `issue-router` の利用を明示された場合のみ、[issue-rout
 モデル分担と工程間の引き継ぎは [agent-delegation.md](../../references/agent-delegation.md) に従う。
 
 1. **要求分析・仕様確認（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) で目的・範囲・制約・観測可能な AC・未決事項を整理する。認可・テナント境界・機密・ドメイン不変条件は許可・拒否時の結果を AC に含める。業務仕様を変える場合は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) 手順に従う。
-2. **Issue 準備・精査（上位モデル）**: [github-issue-workflow](../github-issue-workflow/SKILL.md) と [project-context.md](../../project-context.md) に従い、1 作業単位＝1 Issue（複数なら親＋サブ Issue）を用意する。[issue-refinement](../issue-refinement/SKILL.md) で未決を解消し、`refining` から `ready` へ進める。
+2. **Issue 準備・精査（上位モデル）**: [github-issue-workflow](../github-issue-workflow/SKILL.md) と [project-context.md](../../project-context.md) に従い、1 作業単位＝1 Issue（複数なら親＋サブ Issue）を用意する。「着手前チェック」を実施し、未決は人に選択肢を表示して解消したうえで [issue-refinement](../issue-refinement/SKILL.md) に従い `refining` から `ready` へ進める。`complexity:high` で `split:checked` がない場合は、事前調査と分割チェックを自動で実施し、条件を満たせば `ready` 遷移と同時に付与する。
 3. **ケース設計と着手承認（上位モデル）**: [test-design](../test-design/SKILL.md) で AC ごとのケース案を整理し、入口ゲートに従い `ready` 判定を提示して着手承認を得る。
-4. **事前調査（軽量モデル可）**: [pre-impl-research](../pre-impl-research/SKILL.md) に沿って読み取り専用で調査し、影響範囲・類似実装・検証経路を引き継ぐ。局所修正では事前調査工程を省略できる。
-5. **最小設計（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) と変更領域の Skill に沿って、変更境界・実装方針・AC とテストの対応を定める。あわせて **既存データ・設定との互換**（旧形式で新機能が使えるか、保存だけで意図しない値に変わらないか）と **可視性**（権限なし・別店舗・認証再確認中に一覧・検索・キャッシュから漏れないか）を 1 行ずつ確認して記録する。記録先は **対象 Issue のコメントのみ** とし（チャット出力のみ・リポジトリ内ファイル保存での引き継ぎは不可）、次の担当へ渡す成果物と参照先の詳細は [agent-delegation.md](../../references/agent-delegation.md) を正本とする。
-6. **Red テスト実装・コミット（上位モデル）**: [test-design](../test-design/SKILL.md) に従って Red テストを作成し、期待した理由で失敗することを確認する。アプリの挙動を変更しない作業で Red が該当しない場合は、その理由と代わりの検証を記録する。1 Issue＝1 worktree とし、Issue 専用の worktree を用意してその中で `main`（依存 PR がある場合は先行ブランチ）から作業ブランチを切る。以降の工程は同一 worktree 内で順次進め、別 Issue の worktree は使わない。Red の中間コミットは意図的な失敗テストを含むため、[git-commit](../git-commit/SKILL.md) の前提のうちテスト通過とコミット前レビューを例外として免除し、ステージ内容確認と Conventional Commits 1.0.0（日本語）のみを適用する（独立レビューは工程9で累計差分として実施する）。工程別にコミット権限が指定されている場合は、指定された工程へ引き渡す。
+4. **事前調査（軽量モデル可）**: [pre-impl-research](../pre-impl-research/SKILL.md) に沿って読み取り専用で調査し、影響範囲・類似実装・検証経路を引き継ぐ。「着手前チェック」の事前調査チェックを通し、既存パックがある場合は鮮度検証と不足分の再調査のみとする。`split:checked` がない `complexity:high` では本工程を省略せず、調査パックの記録まで実施する。局所修正では、チェック項目のすべてが差分から自明な場合に限り、省略理由を 1 行記録して省略できる。
+5. **最小設計（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) と変更領域の Skill に沿って、変更境界・実装方針・AC とテストの対応を定める。設計メモは調査パックとの差分だけを記録する（未決の確定、パックから変える点と理由、分割チェックの判定を覆す場合の理由、AC とテスト対応の差分）。パックで確定済みの切り分け・型一覧・ギャップは再掲せず、パックのコメント URL の参照で済ませる。**既存データ・設定との互換** と **可視性**（権限なし・別店舗・認証再確認中に一覧・検索・キャッシュから漏れないか）は、保存形式・認可・一覧/検索/キャッシュに触れる変更でのみ 1 行ずつ確認して記録し、Issue やパックで対象外と判定済みなら再掲しない。記録先は **対象 Issue のコメントのみ** とし（チャット出力のみ・リポジトリ内ファイル保存での引き継ぎは不可）、次の担当へ渡す成果物と参照先の詳細は [agent-delegation.md](../../references/agent-delegation.md) を正本とする。設計工程ではコードとテストを書かず、判断が固まったら工程 6 へ渡す。
+6. **Red テスト実装・コミット（上位モデル。設計とは別担当）**: [test-design](../test-design/SKILL.md) に従って Red テストを作成し、期待した理由で失敗することを確認する。委譲する場合は設計担当とは別の担当・新規コンテキストとし、設計メモと調査パックの URL だけを引き継ぐ。ただし軽量レーン対象（`complexity:trivial` / `complexity:low` かつ保護領域外）では、委譲を分ける固定費が削減分を上回るため、設計担当が設計メモの記録後に続けて Red まで実施してよい。同一担当が続ける場合も、設計メモを記録してから Red に入り、Red の手戻りで設計判断を変える必要が出たら自分で書き換えず設計へ差し戻す。境界テストは既存の契約検査（import-linter・既存チェッカー・既存の境界テスト）を優先して不足分だけを足し、新規ヘルパーは複数ケースで再利用する場合に限る。アプリの挙動を変更しない作業で Red が該当しない場合は、その理由と代わりの検証を記録する。1 Issue＝1 worktree とし、Issue 専用の worktree を用意してその中で `main`（依存 PR がある場合は先行ブランチ）から作業ブランチを切る。以降の工程は同一 worktree 内で順次進め、別 Issue の worktree は使わない。Red の中間コミットは意図的な失敗テストを含むため、[git-commit](../git-commit/SKILL.md) の前提のうちテスト通過とコミット前レビューを例外として免除し、ステージ内容確認と Conventional Commits 1.0.0（日本語）のみを適用する（独立レビューは工程9で累計差分として実施する）。工程別にコミット権限が指定されている場合は、指定された工程へ引き渡す。
 7. **Green 実装（下位モデル可）**: [tdd-green-impl](../tdd-green-impl/SKILL.md) と変更領域の Skill に従い、Red を再現してから実装する。既存テスト・Red は改変しない。テスト失敗が続くなど下位モデルが詰まった場合は、上位モデルにエスカレーションするか、停止して報告する。Red の変更・削除が必要な場合は上位担当へ返し、[project-context.md の「Red の変更」](../../project-context.md#red-の変更) に従い対応 Issue に記録する。
 8. **検証・振り返りチェック（実装担当。Green を担当した下位モデルも可）**:
    - [verification.md](../../verification.md)（利用者経路をまたぐ場合は [e2e-testing](../e2e-testing/SKILL.md)）に沿って検証し、確認できない条件と理由を残す。移行対象文書またはドメイン型（Entity・VO・Primitive・Identifier）を追加・改名・削除した場合は、[domain-glossary-sync](../domain-glossary-sync/SKILL.md)・[docs-maintenance](../docs-maintenance/SKILL.md) および AGENTS.md に従って用語集を更新し、`pnpm gen:docs-index`・`pnpm check:docs-glossary`・`pnpm check:docs` を実行する。
@@ -70,7 +97,7 @@ T3 Code で `issue-router` の利用を明示された場合のみ、[issue-rout
 
 対象は `complexity:trivial` / `complexity:low` かつ保護領域外（`domain/`・認証/認可・DB マイグレーション・公開 API 契約に触れない）の局所修正とする。
 
-- **省略可**: 工程 4（事前調査。影響範囲が差分から自明な場合）、工程 9 の独立サブエージェントレビュー（[code-review](../code-review/SKILL.md) の軽量レーン＝インライン自己レビューで代替）、ローカル全量の `pnpm check`（`pnpm check:changed`＋CI 全量で代替。詳細は [verification.md](../../verification.md)）。
+- **省略可**: 工程 4（事前調査。影響範囲が差分から自明で、省略理由を 1 行記録した場合）、工程 9 の独立サブエージェントレビュー（[code-review](../code-review/SKILL.md) の軽量レーン＝インライン自己レビューで代替）、ローカル全量の `pnpm check`（`pnpm check:changed`＋CI 全量で代替。詳細は [verification.md](../../verification.md)）。分割チェックは省略しない（対象が一つの成果に収まることを差分から確認し、根拠を 1 行記録する）。
 - **省略不可**: Red テストの作成（アプリ挙動不変の CI・設定・文書のみの変更は理由 1 行の記録で免除。工程 6 参照）、受入条件ごとの検証記録、ドメイン型変更時の用語集・索引の同 PR 更新、1 Issue＝1 PR、CI 緑。
 
 ## 規約追加時の 7 層優先判定
