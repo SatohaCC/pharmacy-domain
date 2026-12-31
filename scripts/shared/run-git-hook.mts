@@ -16,6 +16,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  canReusePrePushCache,
   isFrontendBiomeFile,
   isRuffPythonFile,
   isScriptsBiomeFile,
@@ -24,6 +25,7 @@ import {
   resolvePythonExe,
   resolveRuffExe,
   runBiome,
+  runCachedPnpmScript,
   runCaptured,
   runPnpmScript,
   selectPrePushSteps,
@@ -702,14 +704,19 @@ function executePreCommit(): boolean {
 function executePrePush(stdinText: string): boolean {
   const changedFiles = getPrePushChangedFiles(stdinText);
   const steps = selectPrePushSteps(changedFiles);
+  const canReuse = canReusePrePushCache(root, stdinText, changedFiles);
   for (const step of steps) {
     const script = step.script ?? step.id;
-    const result = runPnpmScript(root, script);
+    const result = runCachedPnpmScript(root, script, { canReuse });
+    if (result.reused) {
+      console.error(`[pre-push] ${step.label}: 再利用（同一内容・同一条件で成功済み）`);
+      continue;
+    }
     printStepResult(
       "pre-push",
       step,
       result.status,
-      result.status === 0 ? "問題なし" : summarizeResult(result.output),
+      result.status === 0 ? "実行・問題なし" : summarizeResult(result.output),
     );
     if (result.status !== 0) {
       return false;

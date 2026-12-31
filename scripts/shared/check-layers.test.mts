@@ -15,10 +15,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  canReusePrePushCache,
+  computeReusableStepFingerprint,
   extractDiagnosticSnippet,
+  getCheckCachePath,
   parseGitStatusPaths,
   parseGitStatusPathsZ,
   planPreCommitSteps,
+  runCachedPnpmScript,
   runPnpmScript,
   selectChangedSteps,
   selectPrePushSteps,
@@ -774,4 +778,492 @@ test("AC-04: verification.mdがcheck:changedの読み取り専用性と依存方
     packageJson.scripts.format,
     "pnpm format:frontend && pnpm format:backend && pnpm format:scripts",
   );
+});
+
+// --- #989: check:changed と pre-push の重複実行削減 ---
+
+function initCacheTestRepo(t: { after: (fn: () => void) => void }): {
+  root: string;
+  git: (...args: string[]) => string;
+} {
+  const root = mkdtempSync(path.join(os.tmpdir(), "check-cache-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
+  );
+  const git = (...args: string[]): string =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "core.hooksPath=.git/hooks",
+        "-C",
+        root,
+        ...args,
+      ],
+      { env, encoding: "utf8" },
+    ).trim();
+  git("init", "--quiet", "--initial-branch=main");
+  mkdirSync(path.join(root, "frontend", "src"), { recursive: true });
+  mkdirSync(path.join(root, "backend", "app"), { recursive: true });
+  mkdirSync(path.join(root, ".agents", "skills", "sample"), { recursive: true });
+  writeFileSync(path.join(root, "pnpm-lock.yaml"), "lock: v1\n");
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 1;\n");
+  writeFileSync(path.join(root, "backend", "app", "a.py"), "x = 1\n");
+  writeFileSync(path.join(root, ".agents", "skills", "sample", "SKILL.md"), "# sample\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "初回");
+  return { root, git };
+}
+
+test("#989 AC-01: 未コミット変更で成功した検査は同一内容のコミット後に再利用でき起動数を減らす", (t) => {
+  const { root, git } = initCacheTestRepo(t);
+  let calls = 0;
+  const runner = () => {
+    calls += 1;
+    return { status: 0, output: "ok" };
+  };
+
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 2;\n");
+  const first = runCachedPnpmScript(root, "typecheck", { runner });
+  assert.equal(first.status, 0);
+  assert.equal(first.reused, false);
+  const firstTest = runCachedPnpmScript(root, "test:frontend", { runner });
+  assert.equal(firstTest.status, 0);
+  assert.equal(firstTest.reused, false);
+  assert.equal(calls, 2);
+
+  git("add", "frontend/src/a.tsx");
+  git("commit", "--quiet", "-m", "更新");
+  const head = git("rev-parse", "HEAD");
+  const canReuse = canReusePrePushCache(
+    root,
+    `refs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\n`,
+    ["frontend/src/a.tsx"],
+  );
+  assert.equal(canReuse, true);
+
+  const second = runCachedPnpmScript(root, "typecheck", { canReuse, runner });
+  const secondTest = runCachedPnpmScript(root, "test:frontend", { canReuse, runner });
+  assert.equal(second.reused, true);
+  assert.equal(secondTest.reused, true);
+  assert.equal(calls, 2);
+});
+
+test("#989 AC-02: ファイル内容・コマンド・ロックファイル・実行環境が変われば再利用しない", (t) => {
+  const { root } = initCacheTestRepo(t);
+  const envA: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "test", TZ: "UTC" };
+  const envB: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "test", TZ: "Asia/Tokyo" };
+
+  const fpBase = computeReusableStepFingerprint(root, "typecheck", { env: envA });
+  assert.ok(fpBase);
+  assert.notEqual(computeReusableStepFingerprint(root, "test:frontend", { env: envA }), fpBase);
+  assert.notEqual(computeReusableStepFingerprint(root, "typecheck", { env: envB }), fpBase);
+
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 99;\n");
+  assert.notEqual(computeReusableStepFingerprint(root, "typecheck", { env: envA }), fpBase);
+
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 1;\n");
+  assert.equal(computeReusableStepFingerprint(root, "typecheck", { env: envA }), fpBase);
+
+  writeFileSync(path.join(root, "pnpm-lock.yaml"), "lock: v2\n");
+  assert.notEqual(computeReusableStepFingerprint(root, "typecheck", { env: envA }), fpBase);
+
+  // pnpm 実行時の注入環境変数と node_modules/.bin・.venv 前置は同じ環境として扱う
+  const pnpmEnv = {
+    ...envA,
+    INIT_CWD: root,
+    NODE: process.execPath,
+    PNPM_PACKAGE_NAME: "pharmacy-domain",
+    PNPM_SCRIPT_SRC_DIR: root,
+    npm_command: "run",
+    npm_config_user_agent: "pnpm/12.18.0",
+    npm_execpath: "pnpm.mjs",
+    npm_node_execpath: process.execPath,
+    pnpm_config_verify_deps_before_run: "true",
+    PATH: [
+      path.join(root, "node_modules", ".bin"),
+      path.join(root, ".venv", "Scripts"),
+      envA.PATH ?? "",
+    ].join(path.delimiter),
+  };
+  assert.equal(
+    computeReusableStepFingerprint(root, "typecheck", { env: pnpmEnv }),
+    computeReusableStepFingerprint(root, "typecheck", { env: envA }),
+  );
+
+  // テスト・アプリ設定の環境変数（TEST_POSTGRES_URL / DATABASE_PATH / JWT_SECRET / CORS_ORIGINS 等）変化は不一致にする
+  for (const extraEnv of [
+    { TEST_POSTGRES_URL: "postgres://user:pass@localhost/test_db" },
+    { DATABASE_PATH: "alt.sqlite3" },
+    { JWT_SECRET: "another-secret" },
+    { CORS_ORIGINS: "https://other.example" },
+    { DATABASE_URL: "postgres://user:pass@localhost/db" },
+  ]) {
+    assert.notEqual(
+      computeReusableStepFingerprint(root, "test:backend", {
+        env: { ...envA, ...extraEnv },
+      }),
+      computeReusableStepFingerprint(root, "test:backend", { env: envA }),
+      JSON.stringify(Object.keys(extraEnv)),
+    );
+  }
+
+  const fpBeforeEnvFile = computeReusableStepFingerprint(root, "typecheck", { env: envA });
+  writeFileSync(path.join(root, ".env"), "APP_MODE=alt\n");
+  assert.notEqual(
+    computeReusableStepFingerprint(root, "typecheck", { env: envA }),
+    fpBeforeEnvFile,
+  );
+  rmSync(path.join(root, ".env"));
+
+  const fpBeforeMarker = computeReusableStepFingerprint(root, "typecheck", { env: envA });
+  mkdirSync(path.join(root, "frontend", "node_modules"), { recursive: true });
+  writeFileSync(path.join(root, "frontend", "node_modules", ".modules.yaml"), "hash: 1\n");
+  assert.notEqual(computeReusableStepFingerprint(root, "typecheck", { env: envA }), fpBeforeMarker);
+
+  // assume-unchanged で作業ツリー変更が隠れている場合は安全側でキャッシュしない
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  git("update-index", "--assume-unchanged", "frontend/src/a.tsx");
+  assert.equal(computeReusableStepFingerprint(root, "typecheck", { env: envA }), null);
+  git("update-index", "--no-assume-unchanged", "frontend/src/a.tsx");
+});
+
+test("#989 AC-03: 部分ステージ・未追跡・異なるpush先・差分不明では再利用を拒否する", (t) => {
+  const { root, git } = initCacheTestRepo(t);
+  const head = git("rev-parse", "HEAD");
+  const prevSha = "1".repeat(40);
+  const stdinHead = `refs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\n`;
+
+  assert.equal(canReusePrePushCache(root, stdinHead, ["frontend/src/a.tsx"]), true);
+  assert.equal(canReusePrePushCache(root, stdinHead, null), false);
+  assert.equal(
+    canReusePrePushCache(root, `refs/heads/other ${prevSha} refs/heads/main ${"0".repeat(40)}\n`, [
+      "frontend/src/a.tsx",
+    ]),
+    false,
+  );
+
+  // 複数 ref push（片方が HEAD 一致・片方が別 SHA）
+  assert.equal(
+    canReusePrePushCache(
+      root,
+      `${stdinHead}refs/heads/other ${prevSha} refs/heads/other ${"0".repeat(40)}\n`,
+      ["frontend/src/a.tsx"],
+    ),
+    false,
+  );
+
+  // 未追跡ファイル
+  const untracked = path.join(root, "frontend", "src", "extra.tsx");
+  writeFileSync(untracked, "export const x = 1;\n");
+  assert.equal(canReusePrePushCache(root, stdinHead, ["frontend/src/a.tsx"]), false);
+  rmSync(untracked);
+
+  // 部分ステージ（ステージ済みの内容と作業ツリーの未ステージ変更が乖離）
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 2;\n");
+  git("add", "frontend/src/a.tsx");
+  writeFileSync(path.join(root, "frontend", "src", "a.tsx"), "export const a = 3;\n");
+  assert.equal(canReusePrePushCache(root, stdinHead, ["frontend/src/a.tsx"]), false);
+});
+
+test("#989 AC-03: 別worktreeではキャッシュが分離され再利用しない", (t) => {
+  const { root, git } = initCacheTestRepo(t);
+  const wtRoot = mkdtempSync(path.join(os.tmpdir(), "check-cache-wt-"));
+  rmSync(wtRoot, { recursive: true, force: true });
+  t.after(() => {
+    try {
+      git("worktree", "remove", "--force", wtRoot);
+    } catch {
+      rmSync(wtRoot, { recursive: true, force: true });
+    }
+  });
+  git("worktree", "add", "-b", "other", wtRoot, "HEAD");
+
+  let calls = 0;
+  const runner = () => {
+    calls += 1;
+    return { status: 0, output: "ok" };
+  };
+  assert.equal(runCachedPnpmScript(root, "typecheck", { runner }).reused, false);
+  assert.equal(runCachedPnpmScript(wtRoot, "typecheck", { runner }).reused, false);
+  assert.equal(calls, 2);
+});
+
+test("#989 AC-03/04: 破損キャッシュ・前回失敗では再実行し、失敗を伝播し秘密値を保存しない", (t) => {
+  const { root, git } = initCacheTestRepo(t);
+  const cachePath = getCheckCachePath(root);
+  assert.ok(cachePath);
+
+  // 破損JSONでも例外で落ちず通常実行する
+  writeFileSync(cachePath, "{broken json");
+  let calls = 0;
+  const secretEnv = { ...process.env, TEST_SECRET_TOKEN: "super-secret-value-12345" };
+  const okRun = runCachedPnpmScript(root, "typecheck", {
+    env: secretEnv,
+    runner: () => {
+      calls += 1;
+      return { status: 0, output: "output-contains super-secret-value-12345" };
+    },
+  });
+  assert.equal(okRun.status, 0);
+  assert.equal(okRun.reused, false);
+  assert.equal(calls, 1);
+
+  const saved = readFileSync(cachePath, "utf8");
+  assert.equal(saved.includes("super-secret-value-12345"), false);
+  assert.equal(saved.includes("TEST_SECRET_TOKEN"), false);
+
+  // 失敗したらキャッシュを無効化し、次の実行でも必ず再実行する
+  const failRun = runCachedPnpmScript(root, "typecheck", {
+    canReuse: false,
+    env: secretEnv,
+    runner: () => {
+      calls += 1;
+      return { status: 1, output: "TS2322 error" };
+    },
+  });
+  assert.equal(failRun.status, 1);
+  assert.equal(failRun.reused, false);
+
+  const retryRun = runCachedPnpmScript(root, "typecheck", {
+    env: secretEnv,
+    runner: () => {
+      calls += 1;
+      return { status: 0, output: "ok" };
+    },
+  });
+  assert.equal(retryRun.status, 0);
+  assert.equal(retryRun.reused, false);
+  assert.equal(calls, 3);
+
+  // 作業ツリー・Git index が汚れていないこと
+  assert.equal(git("status", "--porcelain"), "");
+});
+
+test("#989 AC-01/04: Frontend・Backend・Skill文書の代表例でcheck:changedからpre-pushの実プロセス起動数を削減し失敗でpushを止める", (t) => {
+  const sourceRoot = path.resolve(import.meta.dirname, "../..");
+  const cases = [
+    {
+      name: "frontend",
+      file: "frontend/src/a.tsx",
+      content: "export const a = 2;\n",
+      expectedScripts: ["typecheck", "test:frontend"],
+    },
+    {
+      name: "backend",
+      file: "backend/app/a.py",
+      content: "x = 2\n",
+      expectedScripts: ["typecheck", "test:backend"],
+    },
+    {
+      name: "skill-doc",
+      file: ".agents/skills/sample/SKILL.md",
+      content: "# updated\n",
+      expectedScripts: ["typecheck", "test:scripts"],
+    },
+  ];
+
+  for (const tc of cases) {
+    const { root, git } = initCacheTestRepo(t);
+    mkdirSync(path.join(root, "scripts", "shared"), { recursive: true });
+    for (const file of [
+      "check-layers.mts",
+      "run-git-hook.mts",
+      "tool-runner.mts",
+      "check-local-paths.mts",
+    ]) {
+      cpSync(
+        path.join(sourceRoot, "scripts", "shared", file),
+        path.join(root, "scripts", "shared", file),
+      );
+    }
+    git("add", "scripts/shared");
+    git("commit", "--quiet", "-m", "テスト用スクリプト配置");
+    const baseSha = git("rev-parse", "HEAD");
+
+    // 呼び出し記録と任意失敗注入ができる擬似 pnpm を配置する。
+    const binDir = mkdtempSync(path.join(os.tmpdir(), "fake-pnpm-"));
+    t.after(() => rmSync(binDir, { recursive: true, force: true }));
+    const logFile = path.join(binDir, "calls.log");
+    const shimJs = path.join(binDir, "fake-pnpm.mjs");
+    writeFileSync(
+      shimJs,
+      [
+        'import { appendFileSync } from "node:fs";',
+        'const script = process.argv[2] ?? "";',
+        `appendFileSync(${JSON.stringify(logFile)}, script + "\\n");`,
+        'if (process.env.FAKE_PNPM_FAIL_SCRIPT === script) { console.error("injected failure"); process.exit(1); }',
+      ].join("\n"),
+    );
+    if (process.platform === "win32") {
+      writeFileSync(path.join(binDir, "pnpm.cmd"), `@node "${shimJs}" %*\r\n`);
+    } else {
+      const shPath = path.join(binDir, "pnpm");
+      writeFileSync(shPath, `#!/bin/sh\nnode "${shimJs}" "$@"\n`, { mode: 0o755 });
+    }
+    const env = {
+      ...process.env,
+      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+      NODE_ENV: "test",
+    };
+
+    // 変更を未コミット状態で check:changed（biome/ruff が不要なように擬似変更前に実行済み確認）
+    writeFileSync(path.join(root, tc.file), tc.content);
+    for (const script of tc.expectedScripts) {
+      const res = runCachedPnpmScript(root, script, {
+        env,
+        runner: (r, s, e) => runPnpmScript(r, s, e),
+      });
+      assert.equal(res.status, 0, `${tc.name}/${script}: ${res.output}`);
+      assert.equal(res.reused, false);
+    }
+
+    const callsAfterFirst = readFileSync(logFile, "utf8").trim().split(/\r?\n/);
+    assert.deepEqual(callsAfterFirst, tc.expectedScripts, `${tc.name}: 初回は全対象を実行`);
+
+    // 同一内容でコミットし、pre-push フックを実行する。
+    git("add", tc.file);
+    git("commit", "--quiet", "-m", `${tc.name} 更新`);
+    const headSha = git("rev-parse", "HEAD");
+    const prePush = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts", "shared", "run-git-hook.mts"), "pre-push"],
+      {
+        cwd: root,
+        env,
+        encoding: "utf8",
+        input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+      },
+    );
+    assert.equal(prePush.status, 0, `${tc.name} pre-push: ${prePush.stderr}`);
+    assert.match(prePush.stderr, /再利用（同一内容・同一条件で成功済み）/, tc.name);
+
+    const callsAfterPrePush = readFileSync(logFile, "utf8").trim().split(/\r?\n/);
+    assert.equal(
+      callsAfterPrePush.length,
+      tc.expectedScripts.length,
+      `${tc.name}: 重複する実プロセス起動数が 0 件増加（削減）であること`,
+    );
+
+    // 失敗注入時は非ゼロで push を止める（キャッシュを壊して再実行を強制）
+    writeFileSync(getCheckCachePath(root) as string, "{}");
+    const failPush = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts", "shared", "run-git-hook.mts"), "pre-push"],
+      {
+        cwd: root,
+        env: { ...env, FAKE_PNPM_FAIL_SCRIPT: "typecheck" },
+        encoding: "utf8",
+        input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+      },
+    );
+    assert.notEqual(failPush.status, 0, `${tc.name}: 失敗時は push を止める`);
+  }
+});
+
+test("#989 AC-01/04: check-layers.mts changed CLI（pnpm注入env相当）からpre-push CLI（素のnode env）で再利用できる", (t) => {
+  const sourceRoot = path.resolve(import.meta.dirname, "../..");
+  const { root, git } = initCacheTestRepo(t);
+  mkdirSync(path.join(root, "scripts", "shared"), { recursive: true });
+  for (const file of [
+    "check-layers.mts",
+    "run-git-hook.mts",
+    "tool-runner.mts",
+    "check-local-paths.mts",
+  ]) {
+    cpSync(
+      path.join(sourceRoot, "scripts", "shared", file),
+      path.join(root, "scripts", "shared", file),
+    );
+  }
+  git("add", "scripts/shared");
+  git("commit", "--quiet", "-m", "テスト用スクリプト配置");
+  const baseSha = git("rev-parse", "HEAD");
+
+  const binDir = mkdtempSync(path.join(os.tmpdir(), "fake-pnpm-cli-"));
+  t.after(() => rmSync(binDir, { recursive: true, force: true }));
+  const logFile = path.join(binDir, "calls.log");
+  const shimJs = path.join(binDir, "fake-pnpm.mjs");
+  writeFileSync(
+    shimJs,
+    [
+      'import { appendFileSync } from "node:fs";',
+      'const script = process.argv[2] ?? "";',
+      `appendFileSync(${JSON.stringify(logFile)}, script + "\\n");`,
+    ].join("\n"),
+  );
+  if (process.platform === "win32") {
+    writeFileSync(path.join(binDir, "pnpm.cmd"), `@node "${shimJs}" %*\r\n`);
+  } else {
+    writeFileSync(path.join(binDir, "pnpm"), `#!/bin/sh\nnode "${shimJs}" "$@"\n`, { mode: 0o755 });
+  }
+
+  const baseEnv = {
+    ...process.env,
+    PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    NODE_ENV: "test",
+    DATABASE_URL: "postgres://u:super-secret-db-pass@localhost/app",
+  };
+  const pnpmCliEnv = {
+    ...baseEnv,
+    PNPM_PACKAGE_NAME: "pharmacy-domain",
+    PNPM_SCRIPT_SRC_DIR: root,
+    PATH: [
+      path.join(root, "node_modules", ".bin"),
+      path.join(root, ".venv", "Scripts"),
+      baseEnv.PATH,
+    ].join(path.delimiter),
+  };
+
+  // Skill 文書変更（biome/ruff 不要）で check-layers.mts changed CLI を pnpm 相当 env で実行
+  writeFileSync(path.join(root, ".agents", "skills", "sample", "SKILL.md"), "# cli test\n");
+  const changed = spawnSync(
+    process.execPath,
+    [path.join(root, "scripts", "shared", "check-layers.mts"), "changed"],
+    { cwd: root, env: pnpmCliEnv, encoding: "utf8" },
+  );
+  assert.equal(changed.status, 0, `${changed.stdout}\n${changed.stderr}`);
+  assert.match(changed.stdout, /型検査: 成功（実行）/);
+  assert.match(changed.stdout, /スクリプトテスト: 成功（実行）/);
+  assert.deepEqual(readFileSync(logFile, "utf8").trim().split(/\r?\n/), [
+    "typecheck",
+    "test:scripts",
+    "check:docs",
+  ]);
+
+  // 秘密値（DATABASE_URL のパスワード）がキャッシュに保存されていないこと
+  const cacheText = readFileSync(getCheckCachePath(root) as string, "utf8");
+  assert.equal(cacheText.includes("super-secret-db-pass"), false);
+  assert.equal(cacheText.includes("DATABASE_URL"), false);
+
+  // 同一内容でコミットし、素の node env（PNPM_* や node_modules/.bin 前置なし）で pre-push CLI を実行
+  git("add", ".agents/skills/sample/SKILL.md");
+  git("commit", "--quiet", "-m", "skill 更新");
+  const headSha = git("rev-parse", "HEAD");
+  const prePush = spawnSync(
+    process.execPath,
+    [path.join(root, "scripts", "shared", "run-git-hook.mts"), "pre-push"],
+    {
+      cwd: root,
+      env: baseEnv,
+      encoding: "utf8",
+      input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+    },
+  );
+  assert.equal(prePush.status, 0, prePush.stderr);
+  assert.match(prePush.stderr, /型検査: 再利用（同一内容・同一条件で成功済み）/);
+  assert.match(prePush.stderr, /スクリプトテスト: 再利用（同一内容・同一条件で成功済み）/);
+  assert.deepEqual(readFileSync(logFile, "utf8").trim().split(/\r?\n/), [
+    "typecheck",
+    "test:scripts",
+    "check:docs",
+  ]);
 });
