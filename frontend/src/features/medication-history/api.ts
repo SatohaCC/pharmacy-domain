@@ -465,13 +465,17 @@ export function correctPatientLabResult(
 export function fetchPatientPrescriptionAudits(
   storeId: string,
   patientRef: string,
-  params: { page?: number; page_size?: number },
+  params: { page?: number; page_size?: number | string },
   signal?: AbortSignal,
 ): Promise<PrescriptionAuditList> {
   return authApiRequest(`${BASE}/stores/{store_id}/patients/{patient_ref}/prescription-audits`, {
     method: "get",
     params: { store_id: storeId, patient_ref: patientRef },
-    query: params,
+    // 生成型の page_size は文字列型。数値で渡された場合も十進文字列へそろえて上限なし件数を保持する。
+    query: {
+      page: params.page,
+      page_size: params.page_size === undefined ? undefined : String(params.page_size),
+    },
     signal,
     parse: (data: unknown) => parseZodResponse(prescriptionAuditListSchema, data),
   });

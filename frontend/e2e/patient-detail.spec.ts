@@ -17,6 +17,8 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
   const staffLogin = `patient-detail-staff-${tenant.corporationKey}`;
   const staffPassword = `${tenant.password}Next1`;
   const api = "/api/tenant/medication-history";
+  // 閲覧専用店舗（B店）自身の受付に登録する監査の確認内容（履歴表示の完了条件に使う）。
+  const READONLY_STORE_AUDIT_SUMMARY = "閲覧専用店舗の監査確認済み";
 
   async function post(path: string, data: Record<string, unknown>, status: number) {
     const response = await page.request.post(path, { headers: CSRF_HEADERS, data });
@@ -53,17 +55,7 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     const storeA = await createStore("詳細検証A店");
     const storeB = await createStore("詳細検証B店");
 
-    // B店を休止し、ベンダー側で閉店・休止店舗の閲覧を有効にする（閲覧専用店舗）。
-    const suspended = await page.request.patch(`/api/stores/${storeB}/business-status`, {
-      headers: CSRF_HEADERS,
-      data: { business_status: "suspended", effective_date: "2026-01-01", evidence: "詳細検証" },
-    });
-    expect(suspended.status(), await suspended.text()).toBe(200);
-    const option = await page.request.put(`/api/stores/${storeB}/closed-view-option`, {
-      headers: CSRF_HEADERS,
-      data: { enabled: true },
-    });
-    expect(option.status(), await option.text()).toBe(200);
+    // B店の休止は、B店自身の受付・処方監査を作成した後で行う（閲覧専用店舗自身の履歴を検証するため）。
     const vendorLoggedOut = await page.request.post("/api/auth/logout", {
       headers: CSRF_HEADERS,
     });
@@ -106,6 +98,8 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       [storeA, "medication_history_write"],
       [storeA, "medication_history_confirm"],
       [storeB, "medication_history_read"],
+      // 休止前にB店の受付・監査を作成するための一時付与（休止後は read_only モードで書込不可）。
+      [storeB, "medication_history_write"],
     ] as const) {
       await post(
         `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
@@ -142,9 +136,9 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       200,
     );
 
-    async function createEvent(occurredAt: string, memo: string) {
+    async function createEvent(storeId: string, occurredAt: string, memo: string) {
       const created = await post(
-        `${api}/stores/${storeA}/events`,
+        `${api}/stores/${storeId}/events`,
         {
           patient_id: patientId,
           event_type_id: "prescription",
@@ -155,12 +149,27 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
         201,
       );
       const { id } = (await created.json()) as { id: string };
-      const drafted = await page.request.put(`${api}/stores/${storeA}/events/${id}/draft`, {
+      const drafted = await page.request.put(`${api}/stores/${storeId}/events/${id}/draft`, {
         headers: CSRF_HEADERS,
         data: { version: 1, entries: { SOAP: memo } },
       });
       expect(drafted.status(), await drafted.text()).toBe(200);
-      return id;
+      // 作成応答は内部IDのみのため、履歴から公開参照キー（監査登録の reception_ref）を引く。
+      const history = await post(
+        `${api}/stores/${storeId}/patient-history`,
+        {
+          patient_id: patientId,
+        },
+        200,
+      );
+      const historyBody = (await history.json()) as {
+        events: { id: string; public_ref: string }[];
+      };
+      const publicRef = historyBody.events.find((event) => event.id === id)?.public_ref;
+      if (!publicRef) {
+        throw new Error("作成した受付の公開参照を取得できませんでした。");
+      }
+      return { id, publicRef };
     }
     async function confirmEvent(eventId: string) {
       const confirmed = await page.request.post(
@@ -172,14 +181,63 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       );
       expect(confirmed.status(), await confirmed.text()).toBe(200);
     }
-    const pastEventId = await createEvent("2026-01-01T10:00:00+09:00", "過去受付の服薬指導メモ");
-    await confirmEvent(pastEventId);
-    const latestEventId = await createEvent("2026-01-02T10:00:00+09:00", "最新受付の服薬指導メモ");
+    const pastEvent = await createEvent(
+      storeA,
+      "2026-01-01T10:00:00+09:00",
+      "過去受付の服薬指導メモ",
+    );
+    await confirmEvent(pastEvent.id);
+    const latestEvent = await createEvent(
+      storeA,
+      "2026-01-02T10:00:00+09:00",
+      "最新受付の服薬指導メモ",
+    );
+    // 休止前のB店（閲覧専用店舗）自身の受付と処方監査を用意する。
+    const storeBEvent = await createEvent(
+      storeB,
+      "2025-12-20T10:00:00+09:00",
+      "B店受付の服薬指導メモ",
+    );
+    await post(
+      `${api}/stores/${storeB}/patients/${patientRef}/prescription-audits`,
+      {
+        reception_ref: storeBEvent.publicRef,
+        audited_at: "2025-12-21T10:30:00+09:00",
+        interaction_status: "no_issue",
+        duplication_status: "no_issue",
+        contraindication_status: "needs_caution",
+        confirmation_summary: READONLY_STORE_AUDIT_SUMMARY,
+      },
+      201,
+    );
     const staffLoggedOut = await page.request.post("/api/auth/logout", {
       headers: CSRF_HEADERS,
     });
     expect(staffLoggedOut.status(), await staffLoggedOut.text()).toBe(204);
-    return { storeA, storeB, patientRef, latestEventId };
+
+    // B店を休止し、ベンダー側で閉店・休止店舗の閲覧を有効にする（閲覧専用店舗）。
+    await post(
+      "/api/auth/login",
+      { scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      200,
+    );
+    const suspended = await page.request.patch(`/api/stores/${storeB}/business-status`, {
+      headers: CSRF_HEADERS,
+      data: { business_status: "suspended", effective_date: "2026-01-01", evidence: "詳細検証" },
+    });
+    expect(suspended.status(), await suspended.text()).toBe(200);
+    const option = await page.request.put(`/api/stores/${storeB}/closed-view-option`, {
+      headers: CSRF_HEADERS,
+      data: { enabled: true },
+    });
+    expect(option.status(), await option.text()).toBe(200);
+    const vendorLoggedOutAfterSuspend = await page.request.post("/api/auth/logout", {
+      headers: CSRF_HEADERS,
+    });
+    expect(vendorLoggedOutAfterSuspend.status(), await vendorLoggedOutAfterSuspend.text()).toBe(
+      204,
+    );
+    return { storeA, storeB, patientRef, latestEventId: latestEvent.id };
   });
 
   const { storeA, storeB, patientRef } = setup;
@@ -387,6 +445,13 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await expect(historyRegion.getByRole("table", { name: "検査値" })).toContainText("61.4");
     await expect(historyRegion.getByRole("button", { name: "検査値を登録" })).toHaveCount(0);
     await expect(historyRegion.getByRole("button", { name: "訂正" })).toHaveCount(0);
+    await footerBar.getByRole("tab", { name: "処方監査" }).click();
+    // 閲覧専用店舗自身の監査が履歴表示に読み込まれるまで待ってから、操作が非表示であることを確認する。
+    const auditTable = historyRegion.getByRole("table", { name: "処方監査履歴" });
+    await expect(auditTable).toContainText(READONLY_STORE_AUDIT_SUMMARY);
+    await expect(auditTable).toContainText("詳細検証B店");
+    await expect(historyRegion.getByRole("button", { name: "処方監査を登録" })).toHaveCount(0);
+    await expect(historyRegion.getByRole("button", { name: "疑義照会を記録" })).toHaveCount(0);
   });
 
   await test.step("他法人の患者は隠蔽エラーとなりプロフィールを表示しない", async () => {

@@ -553,7 +553,11 @@ export const prescriptionAuditListSchema = defineOpenApiSchema<"PrescriptionAudi
     items: z.array(prescriptionAuditItemSchema),
     total_count: z.number().int().nonnegative(),
     page: z.number().int().positive(),
-    page_size: z.number().int().positive(),
+    // 安全整数範囲は数値、安全整数を超える上限なし件数は十進文字列で正確に受け取る（数値丸め回避）。
+    page_size: z.union([
+      z.number().int().positive(),
+      z.string().regex(/^[1-9][0-9]*$/, "表示件数は正の整数で指定してください。"),
+    ]),
     has_next: z.boolean(),
   }),
 );

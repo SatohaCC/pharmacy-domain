@@ -339,7 +339,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
             )}
             {effectiveTab === "prescription_audit" ? (
               <PatientPrescriptionAuditsPanel
-                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}`}
+                key={`${userId}:${sessionRevision}:${store.id}:${patientRef}:${selectedEvent?.public_ref ?? ""}`}
                 storeId={store.id}
                 patientRef={patientRef}
                 userId={userId}

@@ -9,15 +9,22 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, event, select, update
 
+from app.domain.auth.identifiers import TenantId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.identifiers import PrescriptionAuditId
 from app.infrastructure.clock import SystemClock
 from app.infrastructure.persistence.database import (
+    care_events_table,
     care_patient_external_ids_table,
     care_prescription_audits_table,
     care_prescription_inquiries_table,
     create_app_engine,
     tenant_audit_logs_table,
+)
+from app.infrastructure.persistence.medication_history_repository import (
+    SqlAlchemyMedicationHistoryRepository,
 )
 from tests.integration.test_medication_history_api import _HEADERS, _grant
 from tests.integration.test_medication_history_patient_detail_api import (
@@ -1278,3 +1285,326 @@ def test_footer_settings_accepts_seven_items_including_prescription_audit_and_re
     assert personal_saved.status_code == 200, personal_saved.text
     assert personal_saved.json()["footer_display"] == seven_items
     assert s.pharmacist.put(personal_url, json={"footer_display": eight_items}).status_code == 422
+
+
+def test_prescription_audits_business_validation_after_target_resolution(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """レビュー指摘#3: 業務項目不正でも、閲覧可能別店舗は403・隠蔽対象は404を先行させる。"""
+    s = detail_scenario
+    patient_id = "p-audit-review3"
+    patient_ref = "pat_830000000830"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="検証順序 患者",
+        full_name_kana="ケンショウジュンジョ カンジャ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-review3-a",
+        public_ref="cev_830000000810",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-12T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-review3-b",
+        public_ref="cev_830000000811",
+        patient_id=patient_id,
+        store_id=s.store_b,
+        occurred_at="2027-01-12T02:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_audit_row(
+        s.db_path,
+        audit_id="audit-review3-a",
+        patient_id=patient_id,
+        event_id="ev-review3-a",
+        store_id=s.store_a,
+        recorded_by=s.pharmacist_id,
+    )
+    assert (
+        _grant(s.admin, s.pharmacist_id, "medication_history_write", s.store_b).status_code == 200
+    )
+
+    def audit_payload(**overrides: object) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "reception_ref": "cev_830000000810",
+            "audited_at": "2027-01-14T10:00:00+09:00",
+            "interaction_status": "no_issue",
+            "duplication_status": "no_issue",
+            "contraindication_status": "no_issue",
+            "confirmation_summary": "確認済み",
+        }
+        payload.update(overrides)
+        return payload
+
+    invalid_business_payloads = [
+        audit_payload(confirmation_summary=""),
+        audit_payload(interaction_status="invalid_status"),
+        audit_payload(audited_at="2027-01-14T10:00:00"),
+    ]
+    for invalid_payload in invalid_business_payloads:
+        # 閲覧可能店舗（store_a）の受付を別店舗（store_b）から登録すると業務不正より先に403。
+        cross_store = _register_prescription_audit(
+            s.pharmacist, s.store_b, patient_ref, invalid_payload
+        )
+        assert cross_store.status_code == 403, cross_store.text
+        # 隠蔽対象（不存在受付）は業務不正より先に404。
+        hidden = _register_prescription_audit(
+            s.pharmacist,
+            s.store_b,
+            patient_ref,
+            {**invalid_payload, "reception_ref": "cev_830999999999"},
+        )
+        assert hidden.status_code == 404, hidden.text
+
+    # 対象が正しい場合は業務不正が422になる（検証自体は維持する）。
+    same_store_invalid = _register_prescription_audit(
+        s.pharmacist,
+        s.store_b,
+        patient_ref,
+        audit_payload(reception_ref="cev_830000000811", confirmation_summary=""),
+    )
+    assert same_store_invalid.status_code == 422, same_store_invalid.text
+
+    # 疑義照会連動も同様に、対象解決・認可を業務項目検証より先に行う。
+    cross_store_inquiry = _record_prescription_inquiry(
+        s.pharmacist,
+        s.store_b,
+        patient_ref,
+        "audit-review3-a",
+        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+    )
+    assert cross_store_inquiry.status_code == 403, cross_store_inquiry.text
+
+    hidden_inquiry = _record_prescription_inquiry(
+        s.pharmacist,
+        s.store_b,
+        patient_ref,
+        "audit-unknown-830",
+        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+    )
+    assert hidden_inquiry.status_code == 404, hidden_inquiry.text
+
+    same_store_inquiry_invalid = _record_prescription_inquiry(
+        s.pharmacist,
+        s.store_a,
+        patient_ref,
+        "audit-review3-a",
+        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+    )
+    assert same_store_inquiry_invalid.status_code == 422, same_store_inquiry_invalid.text
+
+
+def test_prescription_audit_inquiries_chunked_under_sqlite_bind_limit(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """INV-T1: 501件の照会一括取得が分割され、1 SELECT のバインド数上限502を超えない。
+
+    分割（500件刻み）が除去されると単一SELECTのバインド数は503件
+    （監査ID 501 + tenant + until）となり、期待値 [502, 3] と一致せず失敗する。
+    """
+    s = detail_scenario
+    patient_id = "p-audit-chunk-830"
+    patient_ref = "pat_830000000501"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="監査 太郎",
+        full_name_kana="カンサ タロウ",
+    )
+    base = datetime(2027, 1, 15, tzinfo=UTC)
+    created_at = "2027-01-14T00:00:00+00:00"
+    event_rows: list[dict[str, object]] = []
+    audit_rows: list[dict[str, object]] = []
+    inquiry_rows: list[dict[str, object]] = []
+    for idx in range(501):
+        occurred = (base + timedelta(minutes=idx)).isoformat()
+        event_rows.append(
+            {
+                "id": f"ev-chunk-{idx:03d}",
+                "public_ref": f"cev_8305{idx:08d}",
+                "tenant_id": "corp-a",
+                "patient_id": patient_id,
+                "store_id": s.store_a,
+                "event_type_id": "prescription",
+                "event_type_name": "処方箋受付",
+                "occurred_at": occurred,
+                "created_at": created_at,
+                "created_by": s.pharmacist_id,
+                "checklist": [],
+                "nsips_change_policy": "reopen",
+                "version": 1,
+                "draft_entries": None,
+                "author_id": None,
+                "confirmed_by": None,
+                "confirmed_at": None,
+                "scheduled_at": None,
+                "is_scheduled_only": False,
+                "reference_at_utc": _canonical_utc(occurred),
+                "created_at_utc": _canonical_utc(created_at),
+            }
+        )
+        audit_rows.append(
+            {
+                "id": f"audit-chunk-{idx:03d}",
+                "tenant_id": "corp-a",
+                "patient_id": patient_id,
+                "event_id": f"ev-chunk-{idx:03d}",
+                "store_id": s.store_a,
+                "audited_at": occurred,
+                "audited_at_utc": _canonical_utc(occurred),
+                "interaction_status": "no_issue",
+                "duplication_status": "no_issue",
+                "contraindication_status": "no_issue",
+                "confirmation_summary": f"分割監査-{idx:03d}",
+                "recorded_by": s.pharmacist_id,
+                "recorded_at": occurred,
+                "recorded_at_utc": _canonical_utc(occurred),
+            }
+        )
+        inquiry_rows.append(
+            {
+                "id": f"inquiry-chunk-{idx:03d}",
+                "audit_id": f"audit-chunk-{idx:03d}",
+                "tenant_id": "corp-a",
+                "patient_id": patient_id,
+                "store_id": s.store_a,
+                "inquired_at": occurred,
+                "inquired_at_utc": _canonical_utc(occurred),
+                "inquiry_content": f"分割照会-{idx:03d}",
+                "response_content": "回答済み",
+                "prescription_changed": False,
+                "recorded_by": s.pharmacist_id,
+                "recorded_at": occurred,
+                "recorded_at_utc": _canonical_utc(occurred),
+            }
+        )
+    with _database(s.db_path) as connection:
+        connection.execute(care_events_table.insert(), event_rows)
+        connection.execute(care_prescription_audits_table.insert(), audit_rows)
+        connection.execute(care_prescription_inquiries_table.insert(), inquiry_rows)
+
+    engine = create_app_engine(s.db_path)
+    bind_counts: list[int] = []
+
+    def _record_binds(
+        _conn: object,
+        _cursor: object,
+        statement: str,
+        parameters: object,
+        _context: object,
+        _many: bool,
+    ) -> None:
+        if "care_prescription_inquiries" in statement and statement.lstrip().upper().startswith(
+            "SELECT"
+        ):
+            bind_counts.append(len(cast("tuple[object, ...]", parameters)))
+
+    event.listen(engine, "before_cursor_execute", _record_binds)
+    try:
+        with engine.begin() as connection:
+            repo = SqlAlchemyMedicationHistoryRepository(connection)
+            result = repo.list_prescription_inquiries_for_audits(
+                TenantId("corp-a"),
+                tuple(PrescriptionAuditId(f"audit-chunk-{idx:03d}") for idx in range(501)),
+                actual_until=AwareDatetime.parse("2027-02-01T00:00:00+00:00"),
+            )
+    finally:
+        engine.dispose()
+
+    # 500件分割: 1回目 500+tenant+until=502、2回目 1+tenant+until=3。
+    assert bind_counts == [502, 3]
+    assert len(result) == 501
+    assert sum(len(items) for items in result.values()) == 501
+    assert result[PrescriptionAuditId("audit-chunk-000")][0].inquiry_content.value == (
+        "分割照会-000"
+    )
+    assert result[PrescriptionAuditId("audit-chunk-500")][0].inquiry_content.value == (
+        "分割照会-500"
+    )
+
+
+def test_prescription_audits_page_size_huge_decimal_string_is_echoed_exactly(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """上限なし page_size の安全整数超えは十進文字列で正確に返し、4301桁でも422にしない。"""
+    s = detail_scenario
+    patient_id = "p-audit-huge-830"
+    patient_ref = "pat_830000000502"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="監査 太郎",
+        full_name_kana="カンサ タロウ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-huge-830",
+        public_ref="cev_830000000502",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-14T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_audit_row(
+        s.db_path,
+        audit_id="audit-huge-830",
+        patient_id=patient_id,
+        event_id="ev-huge-830",
+        store_id=s.store_a,
+        audited_at="2027-01-14T02:00:00+00:00",
+        confirmation_summary="巨大ページサイズ監査",
+        recorded_by=s.pharmacist_id,
+    )
+
+    def _get(page_size: str) -> Response:
+        return cast(
+            Response,
+            s.pharmacist.get(
+                f"{_API}/stores/{s.store_a}/patients/{patient_ref}/prescription-audits",
+                params={"page": 1, "page_size": page_size},
+            ),
+        )
+
+    # 安全整数（2^53-1）までは従来どおり数値で返す（既存契約の互換）。
+    max_safe = _get("9007199254740991")
+    assert max_safe.status_code == 200, max_safe.text
+    assert max_safe.json()["page_size"] == 9007199254740991
+
+    # 安全整数を超える値は JSON 数値の丸めで失われないよう十進文字列で正確に返す。
+    beyond_safe = _get("9007199254740993")
+    assert beyond_safe.status_code == 200, beyond_safe.text
+    assert beyond_safe.json()["page_size"] == "9007199254740993"
+    assert len(beyond_safe.json()["items"]) == 1
+    assert beyond_safe.json()["has_next"] is False
+
+    # Python の整数文字列変換上限（4300桁）を超える桁数でも拒否せず正確に返す。
+    digits_4301 = "9" * 4301
+    huge = _get(digits_4301)
+    assert huge.status_code == 200, huge.text
+    assert huge.json()["page_size"] == digits_4301
+    assert len(huge.json()["items"]) == 1
+
+    # 先行ゼロ付きは従来の整数解釈どおり数値へ正規化する。
+    leading_zeros = _get("00051")
+    assert leading_zeros.status_code == 200, leading_zeros.text
+    assert leading_zeros.json()["page_size"] == 51
+
+    # 正でない・十進整数でない値は422で拒否する。
+    for invalid in ("0", "000", "abc", "-1"):
+        rejected = _get(invalid)
+        assert rejected.status_code == 422, (invalid, rejected.text)

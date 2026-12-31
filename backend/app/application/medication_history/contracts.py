@@ -508,13 +508,16 @@ class PrescriptionInquiryInput:
 
 @dataclass(frozen=True, slots=True)
 class RegisterPrescriptionAuditInput:
-    """受付に対する処方監査の新規登録入力（任意の初回疑義照会同時連動に対応）。"""
+    """受付に対する処方監査の新規登録入力（任意の初回疑義照会同時連動に対応）。
+
+    確認結果の区分は対象解決と認可の後にサービスで検証するため文字列で受け付ける。
+    """
 
     reception_ref: str
     audited_at: datetime
-    interaction_status: AuditCheckStatusLiteral
-    duplication_status: AuditCheckStatusLiteral
-    contraindication_status: AuditCheckStatusLiteral
+    interaction_status: str
+    duplication_status: str
+    contraindication_status: str
     confirmation_summary: str = field(repr=False)
     inquiry: PrescriptionInquiryInput | None = None
 
@@ -551,13 +554,17 @@ class PrescriptionAuditItemView:
 
 @dataclass(frozen=True, slots=True)
 class PrescriptionAuditListView:
-    """処方監査履歴のページング応答（閲覧可能店舗横断・上限なしページサイズ）。"""
+    """処方監査履歴のページング応答（閲覧可能店舗横断・上限なしページサイズ）。
+
+    page_size は安全整数範囲では数値で返し、超える場合は十進文字列で正確に返す
+    （JSON 数値の丸めで要求値が失われないようにする）。
+    """
 
     patient_ref: str
     items: tuple[PrescriptionAuditItemView, ...]
     total_count: int
     page: int
-    page_size: int
+    page_size: int | str
     has_next: bool
 
 
@@ -910,7 +917,7 @@ class MedicationHistoryPort(Protocol):
         store_id: str,
         patient_ref: str,
         page: int = 1,
-        page_size: int = 50,
+        page_size: int | str = 50,
     ) -> PrescriptionAuditListView: ...
     def register_patient_prescription_audit(
         self,

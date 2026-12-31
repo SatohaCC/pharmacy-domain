@@ -6340,7 +6340,7 @@ export interface paths {
       parameters: {
         query: {
           page?: number;
-          page_size?: number;
+          page_size?: string;
         };
         path: {
           patient_ref: string;
@@ -16020,7 +16020,7 @@ export interface components {
       has_next: boolean;
       items: Array<components["schemas"]["PrescriptionAuditItemView"]>;
       page: number;
-      page_size: number;
+      page_size: number | string;
       patient_ref: string;
       total_count: number;
     };
@@ -16209,10 +16209,10 @@ export interface components {
     RegisterPrescriptionAuditRequest: {
       audited_at: string;
       confirmation_summary: string;
-      contraindication_status: components["schemas"]["AuditCheckStatusLiteral"];
-      duplication_status: components["schemas"]["AuditCheckStatusLiteral"];
+      contraindication_status: string;
+      duplication_status: string;
       inquiry?: components["schemas"]["PrescriptionInquiryRequest"] | null;
-      interaction_status: components["schemas"]["AuditCheckStatusLiteral"];
+      interaction_status: string;
       reception_ref: string;
     };
     RegisterPublicProgramDesignationRequest: {

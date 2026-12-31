@@ -580,8 +580,12 @@ class PrescriptionAudit:
     recorded_at: AwareDatetime
 
     def validate_not_future(self, now: AwareDatetime) -> None:
-        """監査日時が現在日時以前であることを検証する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("PrescriptionAudit.validate_not_future は未実装です。")
+        """監査日時が現在日時以前であることを検証する（等価な場合は受理する）。"""
+        if self.audited_at.value > now.value:
+            raise DomainValidationError(
+                "未来日時の処方監査は登録できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,9 +605,27 @@ class PrescriptionInquiry:
     recorded_at: AwareDatetime
 
     def validate_not_future(self, now: AwareDatetime) -> None:
-        """照会日時が現在日時以前であることを検証する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("PrescriptionInquiry.validate_not_future は未実装です。")
+        """照会日時が現在日時以前であることを検証する（等価な場合は受理する）。"""
+        if self.inquired_at.value > now.value:
+            raise DomainValidationError(
+                "未来日時の疑義照会は登録できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
 
     def validate_for_audit(self, audit: PrescriptionAudit, actor_store_id: StoreId) -> None:
-        """連動先の処方監査および記録元店舗との整合を検証する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("PrescriptionInquiry.validate_for_audit は未実装です。")
+        """連動先の処方監査および記録元店舗との整合を検証する。"""
+        if actor_store_id != audit.store_id:
+            raise DomainAuthorizationError(
+                "疑義照会を連動できるのは処方監査の記録元店舗のみです。",
+                code="PRESCRIPTION_INQUIRY_STORE_MISMATCH",
+            )
+        if (
+            self.audit_id != audit.id
+            or self.tenant_id != audit.tenant_id
+            or self.patient_id != audit.patient_id
+            or self.store_id != audit.store_id
+        ):
+            raise DomainValidationError(
+                "疑義照会の連動先である処方監査と内容が一致しません。",
+                code="PRESCRIPTION_INQUIRY_AUDIT_MISMATCH",
+            )

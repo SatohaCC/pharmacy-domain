@@ -1,7 +1,17 @@
 """薬歴のドメインプリミティブ。"""
 
+import unicodedata
+
 from app.domain.foundation.exceptions import DomainValidationError
 from app.domain.foundation.primitives import IntPrimitive, NonEmptyString
+
+
+def _validate_audit_text(value: str, label: str) -> None:
+    """監査・照会テキストの文字数（2000文字以内）と制御文字（改行以外）を検証する。"""
+    if len(value) > 2000:
+        raise DomainValidationError(f"{label}は2000文字以内で指定してください。")
+    if any(unicodedata.category(char) == "Cc" and char != "\n" for char in value):
+        raise DomainValidationError(f"{label}に制御文字は指定できません。")
 
 
 class CheckItem(NonEmptyString):
@@ -83,21 +93,21 @@ class PrescriptionAuditNote(NonEmptyString):
     """処方監査の確認内容・判断根拠（1〜2000文字、改行可・制御文字不可）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
         super().validate()
+        _validate_audit_text(self.value, "確認内容")
 
 
 class PrescriptionInquiryContent(NonEmptyString):
     """疑義照会の照会内容（1〜2000文字、改行可・制御文字不可）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
         super().validate()
+        _validate_audit_text(self.value, "照会内容")
 
 
 class PrescriptionInquiryResponse(NonEmptyString):
     """疑義照会の回答内容（1〜2000文字、改行可・制御文字不可）。"""
 
     def validate(self) -> None:
-        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
         super().validate()
+        _validate_audit_text(self.value, "回答内容")

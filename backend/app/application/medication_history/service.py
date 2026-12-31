@@ -125,6 +125,8 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    PrescriptionAudit,
+    PrescriptionInquiry,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -134,6 +136,8 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
+    PrescriptionInquiryId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -142,12 +146,16 @@ from app.domain.medication_history.primitives import (
     LabResultSource,
     LabResultUnit,
     NsipsReceiptVersion,
+    PrescriptionAuditNote,
+    PrescriptionInquiryContent,
+    PrescriptionInquiryResponse,
     RevisionReason,
 )
 from app.domain.medication_history.services import resolve_effective_entries
 from app.domain.medication_history.value_objects import (
     COMMON_EVENT_TYPES,
     FOOTER_KEYS,
+    AuditCheckStatus,
     CareEventRelationType,
     CareSettings,
     CareStatusFilter,
@@ -877,17 +885,21 @@ def _require_patient_visible(
     patient_id: CarePatientId,
     visible_stores: tuple[StoreId, ...],
 ) -> None:
-    """イベントと検査値を合わせて患者可視性を判定する（全経路で共通）。
+    """イベント・検査値・処方監査を合わせて患者可視性を判定する（全経路で共通）。
 
-    閲覧可能店舗にイベントも検査値もなく権限外店舗に記録がある患者は隠蔽404にし、
+    閲覧可能店舗にイベントも検査値も処方監査もなく権限外店舗に記録がある患者は隠蔽404にし、
     記録が一切ない患者は可視として初回表示・初回登録を妨げない。
     """
     if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) >= 1:
         return
     if repo.count_lab_results_for_patient(tenant_id, patient_id, visible_stores) >= 1:
         return
-    if repo.count_all_events_for_patient(tenant_id, patient_id) >= 1 or (
-        repo.count_lab_results_for_patient(tenant_id, patient_id) >= 1
+    if repo.count_prescription_audits_for_patient(tenant_id, patient_id, visible_stores) >= 1:
+        return
+    if (
+        repo.count_all_events_for_patient(tenant_id, patient_id) >= 1
+        or repo.count_lab_results_for_patient(tenant_id, patient_id) >= 1
+        or repo.count_prescription_audits_for_patient(tenant_id, patient_id) >= 1
     ):
         raise ApplicationNotFoundError("対象の患者が見つかりません。")
 
@@ -912,6 +924,141 @@ def _lab_result_view(result: LabResult, store_names: Mapping[StoreId, str]) -> L
         created_at=result.origin_created_at.value,
         recorded_at=result.recorded_at.value,
     )
+
+
+def _prescription_inquiry_view(inquiry: PrescriptionInquiry) -> PrescriptionInquiryItemView:
+    """疑義照会1行を公開ビューへ変換する（禁止識別子は含めない）。"""
+    return PrescriptionInquiryItemView(
+        id=inquiry.id.value,
+        audit_id=inquiry.audit_id.value,
+        inquired_at=inquiry.inquired_at.value,
+        inquiry_content=inquiry.inquiry_content.value,
+        response_content=(
+            inquiry.response_content.value if inquiry.response_content is not None else None
+        ),
+        prescription_changed=inquiry.prescription_changed,
+        recorded_at=inquiry.recorded_at.value,
+    )
+
+
+def _prescription_audit_view(
+    audit: PrescriptionAudit,
+    reception_ref: str,
+    store_name: str,
+    inquiries: tuple[PrescriptionInquiry, ...],
+) -> PrescriptionAuditItemView:
+    """処方監査1行を公開ビューへ変換する（禁止識別子は含めない）。"""
+    return PrescriptionAuditItemView(
+        id=audit.id.value,
+        reception_ref=reception_ref,
+        store_id=audit.store_id.value,
+        store_name=store_name,
+        audited_at=audit.audited_at.value,
+        interaction_status=audit.interaction_status.value,
+        duplication_status=audit.duplication_status.value,
+        contraindication_status=audit.contraindication_status.value,
+        confirmation_summary=audit.confirmation_summary.value,
+        recorded_at=audit.recorded_at.value,
+        inquiries=tuple(_prescription_inquiry_view(item) for item in inquiries),
+    )
+
+
+def _parse_audit_check_status(value: str) -> AuditCheckStatus:
+    """確認結果の区分を検証する（対象解決と認可の後に呼び出す業務項目検証）。"""
+    try:
+        return AuditCheckStatus(value)
+    except ValueError as exc:
+        raise ApplicationValidationError("確認結果の区分が不正です。") from exc
+
+
+# JSON 数値として安全に往復できる最大の整数（安全整数上限）。
+_MAX_SAFE_PAGE_SIZE = 9007199254740991
+
+
+def _normalize_prescription_audit_page_size(
+    page_size: int | str,
+) -> tuple[int, int | str]:
+    """上限なし page_size を (実効件数, 応答値) へ正規化する。
+
+    安全整数上限までは数値で返し、超える値や桁数が上限を超える十進文字列は
+    整数変換せず十進文字列のまま正確に応答値へ保持する。実効件数は安全整数上限で
+    頭打ちにするが、実際の総件数に対するページング結果は要求値が大きい範囲でも変わらない。
+    """
+    if isinstance(page_size, bool):
+        raise ApplicationValidationError("ページ指定が不正です。")
+    if isinstance(page_size, int):
+        if page_size < 1:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        if page_size <= _MAX_SAFE_PAGE_SIZE:
+            return page_size, page_size
+        try:
+            return _MAX_SAFE_PAGE_SIZE, str(page_size)
+        except ValueError as exc:
+            raise ApplicationValidationError("ページ指定が不正です。") from exc
+    if isinstance(page_size, str):
+        if not page_size or not page_size.isascii() or not page_size.isdigit():
+            raise ApplicationValidationError("ページ指定が不正です。")
+        normalized = page_size.lstrip("0")
+        if not normalized:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        if len(normalized) > 16:
+            return _MAX_SAFE_PAGE_SIZE, normalized
+        value = int(normalized)
+        if value <= _MAX_SAFE_PAGE_SIZE:
+            return value, value
+        return _MAX_SAFE_PAGE_SIZE, normalized
+    raise ApplicationValidationError("ページ指定が不正です。")
+
+
+def _build_prescription_inquiry(
+    data: PrescriptionInquiryInput,
+    *,
+    audit_id: PrescriptionAuditId,
+    tenant_id: TenantId,
+    patient_id: CarePatientId,
+    store_id: StoreId,
+    recorded_by: UserId,
+    recorded_at: AwareDatetime,
+    new_id: PrescriptionInquiryId,
+) -> PrescriptionInquiry:
+    """疑義照会入力をドメインエンティティへ変換する（不正値はドメイン例外とする）。"""
+    return PrescriptionInquiry(
+        id=new_id,
+        audit_id=audit_id,
+        tenant_id=tenant_id,
+        patient_id=patient_id,
+        store_id=store_id,
+        inquired_at=AwareDatetime.parse(data.inquired_at),
+        inquiry_content=PrescriptionInquiryContent.parse(data.inquiry_content),
+        response_content=(
+            PrescriptionInquiryResponse.parse(data.response_content)
+            if data.response_content is not None
+            else None
+        ),
+        prescription_changed=data.prescription_changed,
+        recorded_by=recorded_by,
+        recorded_at=recorded_at,
+    )
+
+
+def _resolve_audit_reception(
+    repo: MedicationHistoryRepository,
+    tenant_id: TenantId,
+    patient_id: CarePatientId,
+    reception_ref: str,
+    visible_stores: tuple[StoreId, ...],
+    now: AwareDatetime,
+) -> CareEvent:
+    """監査対象の受付を公開参照キーで解決する（他患者・権限外・未来予定・不存在は隠蔽404）。"""
+    event = repo.get_event_by_public_ref(tenant_id, reception_ref)
+    if (
+        event is None
+        or event.patient_id != patient_id
+        or event.store_id not in visible_stores
+        or event.is_future_scheduled(now)
+    ):
+        raise ApplicationNotFoundError("対象の患者が見つかりません。")
+    return event
 
 
 def _tenant_store_names(
@@ -2595,10 +2742,72 @@ class MedicationHistoryService:
         store_id: str,
         patient_ref: str,
         page: int = 1,
-        page_size: int = 50,
+        page_size: int | str = 50,
     ) -> PrescriptionAuditListView:
-        """処方監査履歴を取得する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("処方監査一覧は未実装です。")
+        """処方監査履歴を取得する（閲覧可能店舗横断・新しい監査日順・上限なしページング）。"""
+        if page < 1:
+            raise ApplicationValidationError("ページ指定が不正です。")
+        effective_page_size, page_size_echo = _normalize_prescription_audit_page_size(page_size)
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_read", now)
+            repo = uow.medication_history
+            visible_names = _readable_store_names(uow, ctx, now)
+            visible_stores = tuple(visible_names)
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            audits, total_count = repo.list_prescription_audits_page(
+                ctx.tenant_id,
+                patient_id,
+                visible_stores,
+                actual_until=now,
+                page=page,
+                page_size=effective_page_size,
+            )
+            has_next = ((page - 1) * effective_page_size + len(audits)) < total_count
+            inquiries_by_audit = repo.list_prescription_inquiries_for_audits(
+                ctx.tenant_id,
+                [audit.id for audit, _name, _ref in audits],
+                actual_until=now,
+            )
+            items = tuple(
+                _prescription_audit_view(
+                    audit,
+                    reception_ref,
+                    visible_names.get(audit.store_id, plain_name),
+                    inquiries_by_audit.get(audit.id, ()),
+                )
+                for audit, plain_name, reception_ref in audits
+            )
+            view = PrescriptionAuditListView(
+                patient_ref=profile.public_ref,
+                items=items,
+                total_count=total_count,
+                page=page,
+                page_size=page_size_echo,
+                has_next=has_next,
+            )
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "read",
+                "patient_prescription_audits",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "page": view.page,
+                    "page_size": view.page_size,
+                    "returned_count": len(view.items),
+                    "total_count": view.total_count,
+                    "has_next": view.has_next,
+                },
+            )
+            uow.commit()
+            return view
 
     def register_patient_prescription_audit(
         self,
@@ -2608,8 +2817,87 @@ class MedicationHistoryService:
         patient_ref: str,
         data: RegisterPrescriptionAuditInput,
     ) -> PrescriptionAuditItemView:
-        """処方監査を新規登録する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("処方監査登録は未実装です。")
+        """処方監査を新規登録する（未来日時422・同一受付の重複409・任意の初回疑義照会連動）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_write", now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            event = _resolve_audit_reception(
+                repo, ctx.tenant_id, patient_id, data.reception_ref, visible_stores, now
+            )
+            if event.store_id != store:
+                # 別店舗の受付への監査登録は入力検証（422）より先に403で拒否する。
+                raise ApplicationAuthorizationError(
+                    "処方監査を登録できるのは受付の記録元店舗のみです。",
+                    code="PRESCRIPTION_AUDIT_STORE_MISMATCH",
+                )
+            if repo.get_prescription_audit_by_event(ctx.tenant_id, event.id) is not None:
+                raise ApplicationConflictError(
+                    "同一受付への処方監査は登録済みです。再読み込みしてください。",
+                    code="PRESCRIPTION_AUDIT_DUPLICATE",
+                )
+            audit_id = PrescriptionAuditId(self._ids.new_id())
+            candidate = PrescriptionAudit(
+                id=audit_id,
+                tenant_id=ctx.tenant_id,
+                patient_id=patient_id,
+                event_id=event.id,
+                store_id=event.store_id,
+                audited_at=AwareDatetime.parse(data.audited_at),
+                interaction_status=_parse_audit_check_status(data.interaction_status),
+                duplication_status=_parse_audit_check_status(data.duplication_status),
+                contraindication_status=_parse_audit_check_status(data.contraindication_status),
+                confirmation_summary=PrescriptionAuditNote.parse(data.confirmation_summary),
+                recorded_by=ctx.user.id,
+                recorded_at=now,
+            )
+            candidate.validate_not_future(now)
+            inquiry: PrescriptionInquiry | None = None
+            if data.inquiry is not None:
+                inquiry = _build_prescription_inquiry(
+                    data.inquiry,
+                    audit_id=audit_id,
+                    tenant_id=ctx.tenant_id,
+                    patient_id=patient_id,
+                    store_id=event.store_id,
+                    recorded_by=ctx.user.id,
+                    recorded_at=now,
+                    new_id=PrescriptionInquiryId(self._ids.new_id()),
+                )
+                inquiry.validate_not_future(now)
+                inquiry.validate_for_audit(candidate, store)
+            repo.add_prescription_audit(candidate)
+            if inquiry is not None:
+                repo.add_prescription_inquiry(inquiry)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "create",
+                "patient_prescription_audit",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "audit_id": candidate.id.value,
+                    "reception_ref": event.public_ref,
+                    "audited_at": candidate.audited_at.value.isoformat(),
+                    "has_inquiry": inquiry is not None,
+                },
+            )
+            view = _prescription_audit_view(
+                candidate,
+                event.public_ref,
+                _tenant_store_names(uow, ctx).get(candidate.store_id, ""),
+                (inquiry,) if inquiry is not None else (),
+            )
+            uow.commit()
+            return view
 
     def record_patient_prescription_inquiry(
         self,
@@ -2620,8 +2908,59 @@ class MedicationHistoryService:
         audit_id: str,
         data: PrescriptionInquiryInput,
     ) -> PrescriptionInquiryItemView:
-        """処方監査に連動する疑義照会を記録する契約骨格（Green 工程で本実装）。"""
-        raise NotImplementedError("疑義照会連動記録は未実装です。")
+        """既存の処方監査へ疑義照会を連動記録する（未来日時422・記録元店舗のみ）。"""
+        with self._operation(actor_id, tenant_id) as (uow, ctx, now):
+            store = StoreId.parse(store_id)
+            _require_tenant_store(uow, ctx, store)
+            _require_store(uow, ctx, store, "medication_history_write", now)
+            repo = uow.medication_history
+            visible_stores = tuple(_readable_store_names(uow, ctx, now))
+            patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
+            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            audit = repo.get_prescription_audit_by_id(
+                ctx.tenant_id, patient_id, PrescriptionAuditId.parse(audit_id)
+            )
+            if audit is None or audit.store_id not in visible_stores:
+                raise ApplicationNotFoundError("対象の患者が見つかりません。")
+            if audit.store_id != store:
+                # 別店舗の処方監査への照会連動は入力検証（422）より先に403で拒否する。
+                raise ApplicationAuthorizationError(
+                    "疑義照会を連動できるのは処方監査の記録元店舗のみです。",
+                    code="PRESCRIPTION_INQUIRY_STORE_MISMATCH",
+                )
+            inquiry = _build_prescription_inquiry(
+                data,
+                audit_id=audit.id,
+                tenant_id=ctx.tenant_id,
+                patient_id=patient_id,
+                store_id=audit.store_id,
+                recorded_by=ctx.user.id,
+                recorded_at=now,
+                new_id=PrescriptionInquiryId(self._ids.new_id()),
+            )
+            inquiry.validate_not_future(now)
+            inquiry.validate_for_audit(audit, store)
+            repo.add_prescription_inquiry(inquiry)
+            _audit(
+                uow,
+                ctx,
+                self._ids,
+                now,
+                "create",
+                "patient_prescription_inquiry",
+                profile.public_ref,
+                store,
+                None,
+                after={
+                    "audit_id": audit.id.value,
+                    "inquiry_id": inquiry.id.value,
+                    "inquired_at": inquiry.inquired_at.value.isoformat(),
+                    "prescription_changed": inquiry.prescription_changed,
+                },
+            )
+            view = _prescription_inquiry_view(inquiry)
+            uow.commit()
+            return view
 
     def update_patient_profile(
         self,

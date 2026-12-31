@@ -1,10 +1,10 @@
 """薬歴と設定の法人向け API。"""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -13,7 +13,6 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.medication_history.contracts import (
-    AuditCheckStatusLiteral,
     CareStatusFilterInput,
     CareStatusFilterLiteral,
     CareStatusFilterResultView,
@@ -404,27 +403,33 @@ class CorrectLabResultRequest(BaseModel):
 
 
 class PrescriptionInquiryRequest(BaseModel):
-    """処方監査に連動する疑義照会の登録要求。余分な項目は拒否する。"""
+    """処方監査に連動する疑義照会の登録要求。余分な項目は拒否する。
+
+    日時・内容などの業務項目検証は対象解決と認可の後に行うため、ここでは型のみを受け付ける。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    inquired_at: AwareDatetime
-    inquiry_content: str = Field(min_length=1, max_length=2000, repr=False)
-    response_content: str | None = Field(default=None, min_length=1, max_length=2000, repr=False)
+    inquired_at: datetime
+    inquiry_content: str = Field(repr=False)
+    response_content: str | None = Field(default=None, repr=False)
     prescription_changed: bool = False
 
 
 class RegisterPrescriptionAuditRequest(BaseModel):
-    """処方監査の新規登録要求（任意の疑義照会同時連動に対応）。余分な項目は拒否する。"""
+    """処方監査の新規登録要求（任意の疑義照会同時連動に対応）。余分な項目は拒否する。
+
+    日時・区分・内容などの業務項目検証は対象解決と認可の後に行うため、ここでは型のみを受け付ける。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    reception_ref: str = Field(min_length=1, max_length=128)
-    audited_at: AwareDatetime
-    interaction_status: AuditCheckStatusLiteral
-    duplication_status: AuditCheckStatusLiteral
-    contraindication_status: AuditCheckStatusLiteral
-    confirmation_summary: str = Field(min_length=1, max_length=2000, repr=False)
+    reception_ref: str
+    audited_at: datetime
+    interaction_status: str
+    duplication_status: str
+    contraindication_status: str
+    confirmation_summary: str = Field(repr=False)
     inquiry: PrescriptionInquiryRequest | None = None
 
 
@@ -775,23 +780,18 @@ def list_patient_prescription_audits(
     service: _Service,
     response: Response,
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1),
+    # 上限なしの十進文字列を整数変換せずに受け付ける（4300桁超えでも拒否しない）。
+    page_size: str = Query(default="50", pattern=r"^[0-9]+$"),
 ) -> PrescriptionAuditListView:
     """処方監査履歴の取得エンドポイント（閲覧可能店舗横断・上限なしページング）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.list_patient_prescription_audits(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            page=page,
-            page_size=page_size,
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+    return service.list_patient_prescription_audits(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
@@ -809,35 +809,29 @@ def register_patient_prescription_audit(
 ) -> PrescriptionAuditItemView:
     """処方監査の新規登録エンドポイント（記載権限必須・未来日時422・同一受付重複409）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.register_patient_prescription_audit(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            RegisterPrescriptionAuditInput(
-                reception_ref=body.reception_ref,
-                audited_at=body.audited_at,
-                interaction_status=body.interaction_status,
-                duplication_status=body.duplication_status,
-                contraindication_status=body.contraindication_status,
-                confirmation_summary=body.confirmation_summary,
-                inquiry=(
-                    PrescriptionInquiryInput(
-                        inquired_at=body.inquiry.inquired_at,
-                        inquiry_content=body.inquiry.inquiry_content,
-                        response_content=body.inquiry.response_content,
-                        prescription_changed=body.inquiry.prescription_changed,
-                    )
-                    if body.inquiry is not None
-                    else None
-                ),
+    return service.register_patient_prescription_audit(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        RegisterPrescriptionAuditInput(
+            reception_ref=body.reception_ref,
+            audited_at=body.audited_at,
+            interaction_status=body.interaction_status,
+            duplication_status=body.duplication_status,
+            contraindication_status=body.contraindication_status,
+            confirmation_summary=body.confirmation_summary,
+            inquiry=(
+                PrescriptionInquiryInput(
+                    inquired_at=body.inquiry.inquired_at,
+                    inquiry_content=body.inquiry.inquiry_content,
+                    response_content=body.inquiry.response_content,
+                    prescription_changed=body.inquiry.prescription_changed,
+                )
+                if body.inquiry is not None
+                else None
             ),
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+        ),
+    )
 
 
 @router.post(
@@ -856,24 +850,18 @@ def record_patient_prescription_inquiry(
 ) -> PrescriptionInquiryItemView:
     """処方監査に連動する疑義照会の登録エンドポイント（記載権限必須・記録元店舗のみ）。"""
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        return service.record_patient_prescription_inquiry(
-            *_identity(actor),
-            store_id,
-            patient_ref,
-            audit_id,
-            PrescriptionInquiryInput(
-                inquired_at=body.inquired_at,
-                inquiry_content=body.inquiry_content,
-                response_content=body.response_content,
-                prescription_changed=body.prescription_changed,
-            ),
-        )
-    except NotImplementedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail=str(exc),
-        ) from exc
+    return service.record_patient_prescription_inquiry(
+        *_identity(actor),
+        store_id,
+        patient_ref,
+        audit_id,
+        PrescriptionInquiryInput(
+            inquired_at=body.inquired_at,
+            inquiry_content=body.inquiry_content,
+            response_content=body.response_content,
+            prescription_changed=body.prescription_changed,
+        ),
+    )
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)

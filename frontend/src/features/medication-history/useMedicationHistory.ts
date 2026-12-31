@@ -175,7 +175,7 @@ const historyKeys = {
     storeId: string,
     patientRef: string,
     page: number,
-    pageSize: number,
+    pageSize: string,
     userId: string,
     sessionRevision: string,
   ) =>
@@ -497,7 +497,7 @@ export function usePatientPrescriptionAudits(
   storeId: string,
   patientRef: string,
   page: number,
-  pageSize: number,
+  pageSize: string,
   enabled: boolean,
   userId: string,
   sessionRevision: string,

@@ -315,7 +315,7 @@ class MedicationHistoryRepository(Protocol):
         actual_until: AwareDatetime,
         page: int,
         page_size: int,
-    ) -> tuple[tuple[tuple[PrescriptionAudit, str], ...], int]: ...
+    ) -> tuple[tuple[tuple[PrescriptionAudit, str, str], ...], int]: ...
 
     def list_prescription_inquiries_for_audits(
         self,

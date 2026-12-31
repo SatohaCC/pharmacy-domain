@@ -5,6 +5,7 @@ import type { AuthUser } from "@/features/auth/schemas";
 import { TenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { PatientDetailContainer } from "./PatientDetailContainer";
+import { PatientPrescriptionAuditsPanel } from "./PatientPrescriptionAuditsPanel";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -529,5 +530,198 @@ describe("患者詳細フッター「処方監査」（Issue #830）", () => {
 
     expect(await within(centerRegion).findByText("全件表示監査-54")).toBeVisible();
     expect(requestedAuditUrls.some((url) => url.includes("page_size=100"))).toBe(true);
+  });
+
+  // レビュー指摘対応（#830）の回帰テスト。
+
+  function auditsPanelElement(selectedReceptionRef: string) {
+    return (
+      <QueryProvider>
+        <PatientPrescriptionAuditsPanel
+          storeId="store-a"
+          patientRef={PATIENT_REF}
+          userId="user-pharmacist-1"
+          sessionRevision="rev-1"
+          canWrite
+          isReadOnly={false}
+          selectedReceptionRef={selectedReceptionRef}
+          selectedReceptionStoreId="store-a"
+          enabled
+        />
+      </QueryProvider>
+    );
+  }
+
+  function mockAuditsPanelFetch(posts: Record<string, unknown>[], urls: string[]) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      urls.push(url);
+      if (url.includes("/prescription-audits") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        posts.push(body);
+        return Response.json(
+          {
+            id: "audit-new",
+            reception_ref: String(body.reception_ref ?? ""),
+            store_id: "store-a",
+            store_name: "さくら本店",
+            audited_at: String(body.audited_at ?? "2027-01-15T11:20:00+09:00"),
+            interaction_status: body.interaction_status,
+            duplication_status: body.duplication_status,
+            contraindication_status: body.contraindication_status,
+            confirmation_summary: String(body.confirmation_summary ?? ""),
+            recorded_at: "2027-01-15T11:21:00+09:00",
+            inquiries: [],
+          },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/prescription-audits")) {
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          items: [],
+          total_count: 0,
+          page: 1,
+          page_size: 50,
+          has_next: false,
+        });
+      }
+      return Response.json([]);
+    });
+  }
+
+  it("レビュー#1: 受付切替で下書きを破棄し、切替後の受付へ誤保存しない", async () => {
+    const user = userEvent.setup();
+    const posts: Record<string, unknown>[] = [];
+    mockAuditsPanelFetch(posts, []);
+    const otherReceptionRef = "cev_830000000003";
+    const { rerender } = render(auditsPanelElement(RECEPTION_REF));
+
+    const summaryInput = await screen.findByRole("textbox", { name: "確認内容" });
+    await user.type(screen.getByLabelText("監査日時"), "2027-01-15T11:20");
+    await user.type(summaryInput, "受付Aの下書き");
+
+    rerender(auditsPanelElement(otherReceptionRef));
+    expect(await screen.findByRole("textbox", { name: "確認内容" })).toHaveValue("");
+
+    await user.type(screen.getByLabelText("監査日時"), "2027-01-15T11:25");
+    await user.type(screen.getByRole("textbox", { name: "確認内容" }), "受付Bの監査");
+    await user.click(screen.getByRole("button", { name: "処方監査を登録" }));
+
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    expect(posts[0]).toMatchObject({
+      reception_ref: otherReceptionRef,
+      confirmation_summary: "受付Bの監査",
+    });
+  });
+
+  it("レビュー#2: 同時照会が片方だけの入力では送信せず入力を保持する", async () => {
+    const user = userEvent.setup();
+    const posts: Record<string, unknown>[] = [];
+    mockAuditsPanelFetch(posts, []);
+    render(auditsPanelElement(RECEPTION_REF));
+
+    await user.type(await screen.findByLabelText("監査日時"), "2027-01-15T11:20");
+    await user.type(screen.getByRole("textbox", { name: "確認内容" }), "監査確認済み");
+    await user.type(screen.getByRole("textbox", { name: "同時照会内容" }), "疑義照会の内容");
+    await user.click(screen.getByRole("button", { name: "処方監査を登録" }));
+
+    expect(await screen.findByText(/同時照会日時と同時照会内容の両方/)).toBeVisible();
+    expect(posts).toHaveLength(0);
+    expect(screen.getByRole("textbox", { name: "確認内容" })).toHaveValue("監査確認済み");
+    expect(screen.getByRole("textbox", { name: "同時照会内容" })).toHaveValue("疑義照会の内容");
+
+    await user.type(screen.getByLabelText("同時照会日時"), "2027-01-15T10:40");
+    await user.click(screen.getByRole("button", { name: "処方監査を登録" }));
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    expect(posts[0]?.inquiry).toMatchObject({ inquiry_content: "疑義照会の内容" });
+  });
+
+  it("レビュー#5: 表示件数は正の十進整数のみ受理し十進文字列のまま要求する", async () => {
+    const user = userEvent.setup();
+    const urls: string[] = [];
+    mockAuditsPanelFetch([], urls);
+    render(auditsPanelElement(RECEPTION_REF));
+    await screen.findByRole("button", { name: "件数を適用" });
+    const getCountBefore = urls.filter((url) => url.includes("page_size=")).length;
+
+    const pageSizeInput = screen.getByLabelText("表示件数");
+    await user.clear(pageSizeInput);
+    await user.type(pageSizeInput, "10abc");
+    await user.click(screen.getByRole("button", { name: "件数を適用" }));
+
+    expect(await screen.findByText("表示件数は正の整数で入力してください。")).toBeVisible();
+    expect(urls.filter((url) => url.includes("page_size=")).length).toBe(getCountBefore);
+
+    await user.clear(pageSizeInput);
+    await user.type(pageSizeInput, "999999999999999999999");
+    await user.click(screen.getByRole("button", { name: "件数を適用" }));
+
+    await waitFor(() => {
+      expect(urls.some((url) => url.includes("page_size=999999999999999999999"))).toBe(true);
+    });
+  });
+
+  it("レビュー#5再: 安全整数を超える表示件数でも応答page_size文字列を正確に反映する", async () => {
+    const user = userEvent.setup();
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/prescription-audits")) {
+        urls.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const rawPageSize = parsed.searchParams.get("page_size") ?? "50";
+        // モックは修正後契約を写す: 安全整数までは数値、超えると十進文字列で正確に返す。
+        const pageSize: number | string =
+          rawPageSize.length < 16 ||
+          (rawPageSize.length === 16 && rawPageSize <= "9007199254740991")
+            ? Number(rawPageSize)
+            : rawPageSize;
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          items: [
+            {
+              id: "audit-huge-page-size",
+              reception_ref: RECEPTION_REF,
+              store_id: "store-a",
+              store_name: "さくら本店",
+              audited_at: "2027-01-15T10:30:00+09:00",
+              interaction_status: "no_issue",
+              duplication_status: "no_issue",
+              contraindication_status: "no_issue",
+              confirmation_summary: "巨大表示件数の監査記録",
+              recorded_at: "2027-01-15T10:31:00+09:00",
+              inquiries: [],
+            },
+          ],
+          total_count: 1,
+          page: 1,
+          page_size: pageSize,
+          has_next: false,
+        });
+      }
+      return Response.json([]);
+    });
+    render(auditsPanelElement(RECEPTION_REF));
+    expect(await screen.findByText("巨大表示件数の監査記録")).toBeVisible();
+
+    const pageSizeInput = screen.getByLabelText("表示件数");
+    await user.clear(pageSizeInput);
+    await user.type(pageSizeInput, "9007199254740993");
+    await user.click(screen.getByRole("button", { name: "件数を適用" }));
+
+    await waitFor(() => {
+      expect(urls.some((url) => url.includes("page_size=9007199254740993"))).toBe(true);
+    });
+    // 応答の page_size 文字列を Zod が受理し、履歴表示がエラーに置き換わらないこと。
+    await waitFor(() => {
+      expect(screen.getByText("巨大表示件数の監査記録")).toBeVisible();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
