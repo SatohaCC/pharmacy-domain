@@ -14,10 +14,9 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 1. `.agents/skills/dev-workflow/SKILL.md` の着手承認と `.agents/project-context.md` の運用を確認する。
 2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state`（または `gh api repos/<OWNER>/<REPO>/issues/<NUM>`）で取得し、次を確認する。
    - `OPEN`
-   - `ready` ラベルあり
    - 難易度ラベルがちょうど 1 件（`complexity:trivial`、`complexity:low`、`complexity:mid`、`complexity:high`）
    - 親子・依存関係が解決済み（分割済みの親や着手条件未達の Issue は起動を保留する）
-   - `complexity:high` は `split:checked` ラベルあり（なければ起動を保留し `refining` へ差し戻す）
+   - `ready` ラベルと、`complexity:high` は `split:checked` ラベルがあること。ない場合は起動保留で終了せず、親スレッドが [dev-workflow](../dev-workflow/SKILL.md#着手前チェック事前調査分割工程-25-のゲート) の着手前チェックを実施する。未決は人に選択肢を表示して解消し、`complexity:high` で `split:checked` がない場合は事前調査を実施して調査パックを親が Issue コメントへ記録し、分割チェックの条件を満たせば `ready` 遷移と同時に `split:checked` を付与する。回答が得られない場合や分割が完了しない場合のみ起動を保留する
    - `split:checked` がある場合は調査パックのコメントを確認し、記録時の base SHA と現 base、Issue 本文更新時刻とパック記録時刻を照合する。不一致があれば `prePlan` 工程で再調査する
 3. `t3_project_list` で対象プロジェクトを確認し、可能なら `link_issue` で対象 Issue をスレッドにリンクする。
 4. 対象リポジトリの隣の `<リポジトリ名>-issue-<番号>` worktree と `t3/issue-<番号>` ブランチを確認する。既存作業がある場合は残差分と公開状況を報告し、ユーザー承認なしに削除・上書きしない。
@@ -25,7 +24,7 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## ルーティング設定（`routing.json`）
 
 - `models`: 利用するモデル ID・`provider`・`label`・`family`・`effortOption`・`allowedEfforts` の対応表。
-- `routes["complexity:*"]`: 難易度ごとの `prePlan`（`false` または `[モデル, 推論レベル]` の事前調査指定）・`design`・`review`（優先順の候補配列）。
+- `routes["complexity:*"]`: 難易度ごとの `prePlan`（`false` または `[モデル, 推論レベル]` の事前調査指定）・`design`・`red`・`review`（優先順の候補配列）。
 - `implementation` / `escalation` / `finalize`: 実装・引き継ぎ・PR 提出のモデルと推論レベル。
 - `reviewMaxRounds`: 通常修正と再レビューの最大回数。
 - `checkCommand`: 検証コマンド（既定 `pnpm check`）。
@@ -35,16 +34,17 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## 実行手順（親スレッドが順次制御）
 
 1. **worktree 準備**: 1 Issue＝1 worktree。リポジトリ外に `<リポジトリ名>-issue-<番号>` を `origin/<base>`（通常 `main`、依存 PR がある場合は先行ブランチ）から `t3/issue-<番号>` ブランチで作成する。以降の全工程は同一 worktree 内で順次進め、書き込み工程を重ねない。成果物 worktree 上での実験的な Git 書き込み（試し commit・branch 作成・worktree 切替・probe ファイルの作成/削除、テストハーネス相当の再現操作を含む）は禁止し、フック失敗等の切り分けは temp の clone/worktree で行う。
-2. **事前調査の鮮度検証・再調査（`prePlan`）**: `route.prePlan` が `false` 以外の場合（現行は `complexity:high` のみ）に限り、起動前チェックで照合した調査パックの鮮度を確定する。鮮度 OK なら再利用して設計へ進む。陳腐化・不足があれば `prePlan` のモデル・推論レベルで独立した `delegate_task`（読み取り専用・新規コンテキスト）を起動し、[pre-impl-research](../pre-impl-research/SKILL.md) に沿って不足分の調査パックを作成させる。調査担当は Issue への投稿を行わずパックを返し、親スレッドが内容・対象 Issue を確認してコメントへ記録する。判断（分割要否の最終決定・設計方針の確定）は行わず、後続の設計工程に委ねる。`prePlan` モデルが実行不可の場合は `design` モデルで再試行し、それも不可なら理由を記録して調査なしで設計へ進む。
-3. **設計・Red テスト（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で、最小設計と AC 別 Red ケース（`complexity:high` のみ分担の有用性も含む）を作成し、**対象 Issue のコメントへ最小設計メモを直接記録**したうえで、続けて契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。設計メモには **既存データ・設定との互換** と **可視性**（権限なし・別店舗・認証再確認中の一覧・検索・キャッシュ）の確認結果を 1 行ずつ含める。調査パックのコメント URL を引き継ぎ、設計メモにはパックのギャップの採用・却下と分割判定の確定を記録する。新たに分割が必要と判断した場合は Red 作成前に停止して親スレッドへ返す（`refining` へ差し戻して分割後に再開）。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（設計記録・Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
-4. **Green 実装（`implementation`）**: 独立した `delegate_task` で Issue コメントの設計メモと Red テストを確認・再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。完了時に implementation 担当が Conventional Commits 1.0.0（日本語）でコミットし、`origin t3/issue-<番号>` へ push して draft PR を作成し CI を先行開始する（独立レビューと並列化。`ready` 化は工程 6 で行う）。レビュー依頼前に [独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック) で自己照合し、結果を検証記録に添える（差し戻し周回の削減）。
+2. **事前調査の鮮度検証・再調査（`prePlan`）**: `route.prePlan` が `false` 以外の場合（現行は `complexity:high` のみ）に限り、起動前チェックで照合した調査パックの鮮度を確定する。起動前チェックで作成・記録した直後のパックは鮮度 OK として再調査しない。鮮度 OK なら再利用して設計へ進む。陳腐化・不足があれば `prePlan` のモデル・推論レベルで独立した `delegate_task`（読み取り専用・新規コンテキスト）を起動し、[pre-impl-research](../pre-impl-research/SKILL.md) に沿って不足分の調査パックを作成させる。調査担当は Issue への投稿を行わずパックを返し、親スレッドが内容・対象 Issue を確認してコメントへ記録する。判断（分割要否の最終決定・設計方針の確定）は行わず、後続の設計工程に委ねる。`prePlan` モデルが実行不可の場合は `design` モデルで再試行し、それも不可なら理由を記録して調査なしで設計へ進む。
+3. **設計（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で最小設計だけを行い、**対象 Issue のコメントへ最小設計メモを直接記録**する。コードとテストは書かない。引き継ぎ文脈は調査パックのコメント URL と未決一覧に絞り、設計メモはパックとの差分（未決の確定、パックから変える点と理由、分割判定を覆す場合の理由、AC とテスト対応の差分、`complexity:high` のみ分担の有用性）だけを記録する。パックで確定済みの切り分け・型一覧・ギャップは再掲しない。**既存データ・設定との互換** と **可視性** は、保存形式・認可・一覧/検索/キャッシュに触れる変更でのみ 1 行ずつ記録し、対象外と判定済みなら再掲しない。新たに分割が必要と判断した場合は親スレッドへ返し、親は着手前チェックへ戻して分割と再チェックを行ってから再開する（設計記録以外の Issue 編集・コメント投稿は禁止）。
+4. **Red テスト（`red`）**: 設計とは別の独立した `delegate_task`（新規コンテキスト）で、設計メモと調査パックの URL だけを引き継ぎ、契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。境界テストは既存の契約検査（import-linter・既存チェッカー・既存の境界テスト）を優先して不足分だけを足し、新規ヘルパーは複数ケースで再利用する場合に限る。Red の手戻りで設計判断を変える必要が出たら、テストを書き換えず設計工程へ差し戻す。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
+5. **Green 実装（`implementation`）**: 独立した `delegate_task` で Issue コメントの設計メモと Red テストを確認・再現してから実装し、既存テスト・Red を改変せずに `checkCommand` と関連テストを通させる。完了時に implementation 担当が Conventional Commits 1.0.0（日本語）でコミットし、`origin t3/issue-<番号>` へ push して draft PR を作成し CI を先行開始する（独立レビューと並列化。`ready` 化は工程 7 で行う）。レビュー依頼前に [独立レビュー前の振り返りチェック](../code-review/SKILL.md#独立レビュー前の振り返りチェック) で自己照合し、結果を検証記録に添える（差し戻し周回の削減）。
    - Red の仕様不備・fixture 不備で停止した場合は、上位担当へ返して対応 Issue に **Red 変更記録** を残してから修正する。
    - 同一エラーが 2 回続いた場合や詰まった場合は `escalation` 担当へ 1 回引き継ぐ。
-5. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
+6. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
    - **フォールバック**: 第一候補モデル（例: `gpt-6.2-sol`）が使用量上限・エラー等で実行できない場合は、`review` 配列の次の候補（例: `["muse-wonder-1.0", "high"]`、別モデル・独立コンテキスト）へ切り替える。
    - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。
-6. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` で未 push の差分があれば Conventional Commits 1.0.0（日本語）でコミット・push し、push 済み最終 head と実装工程の検証記録を照合する（`checkCommand` の再実行はしない。重複排除し、全量検証は先行開始済みの CI 必須チェックで担保する）。最終 head に対する CI 必須チェックの成功を確認してから draft PR を `ready` 化する（draft PR がなければ作成して同様に確認する）。pre-push フックで停止した場合はバイパスせず、差分起因か環境起因かを temp の clone で切り分け、成果物 worktree の branch・commit・worktree 構成は変えない。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
-7. **PR 提出後のレビュー対応（小修正）**: 初回 PR 提出後のレビュー指摘などの小修正は、`finalize` を別途起動せず `implementation` 担当の 1 回の `delegate_task` で「修正〜検証〜コミット・push」を完結させ、複数指摘がある場合は **1 回にまとめて push** する。大きな修正や設計変更を伴う場合は通常の工程 5〜6 に戻す。
+7. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` で未 push の差分があれば Conventional Commits 1.0.0（日本語）でコミット・push し、push 済み最終 head と実装工程の検証記録を照合する（`checkCommand` の再実行はしない。重複排除し、全量検証は先行開始済みの CI 必須チェックで担保する）。最終 head に対する CI 必須チェックの成功を確認してから draft PR を `ready` 化する（draft PR がなければ作成して同様に確認する）。pre-push フックで停止した場合はバイパスせず、差分起因か環境起因かを temp の clone で切り分け、成果物 worktree の branch・commit・worktree 構成は変えない。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
+8. **PR 提出後のレビュー対応（小修正）**: 初回 PR 提出後のレビュー指摘などの小修正は、`finalize` を別途起動せず `implementation` 担当の 1 回の `delegate_task` で「修正〜検証〜コミット・push」を完結させ、複数指摘がある場合は **1 回にまとめて push** する。大きな修正や設計変更を伴う場合は通常の工程 6〜7 に戻す。
 
 ## チャットでの可視化・引き継ぎ
 
