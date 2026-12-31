@@ -60,7 +60,9 @@ $plan
    - 同一エラーが 2 回続いた場合や詰まった場合は `escalation` 担当へ 1 回引き継ぐ。
 6. **独立レビュー（`review`）**: 独立した `delegate_task`（読み取り専用・新規コンテキスト）で、累計差分（ベースブランチとの分岐点からステージ済み状態まで）と AC・検証証跡を渡す。第一候補は `design` / `implementation` と別系列のモデル（GPT 系列）を使う。
    - **フォールバック**: 第一候補モデル（例: `gpt-6.2-sol`）が使用量上限・エラー等で実行できない場合は、`review` 配列の次の候補（例: `["muse-wonder-1.0", "high"]`、別モデル・独立コンテキスト）へ切り替える。
-   - Blocking 指摘があれば `implementation` が修正・再検証し、同じレビュワーで再確認する（最大 `reviewMaxRounds` 回）。残れば `escalation` に 1 回渡して最終確認する。
+   - **回数の判定（委譲前・再開時）**: 親は同一 Issue・作業ブランチの委譲記録から、委譲ID・工程・開始／完了・判定・残る Blocking を時系列の履歴として復元し、各委譲の前に照合済みの `reviewMaxRounds` と履歴を [回数判定スクリプト](scripts/review-rounds.mjs) へ渡す（履歴の JSON を標準入力、`node .agents/skills/issue-router/scripts/review-rounds.mjs <reviewMaxRounds>`）。初回レビューは組数に数えず、通常修正を開始した時点で1組を消費し、対応する再確認までは同じ組とする。同じ委譲IDの重複通知は1回だけ反映し、担当交代・新規指摘・再開で初期化しない。
+   - 履歴の各項目は `{id, kind, status, result?, blocking?}` とし、`kind` は `initial-review`／`fix`／`re-review`／`escalation`／`escalation-review`、`status` は `started`／`completed`、完了したレビューの `result` は `passed`／`blocking`、`blocking` は残件の文字列配列とする。`blocking` のときは残件を必須とし、`passed` のときは空とする。
+   - 判定の `action` に従う。`start-initial-review` では初回レビュー、`start-re-review` では同じ組の再確認を行う。`start-fix` のときだけ `implementation` が修正・再検証し、同じレビュワーで再確認する。`wait` では新しい委譲を始めない。`escalate` のときだけ原因・試した修正・反例を添えて `escalation` へ1回だけ渡し、その後は `start-escalation-review` で独立再確認する。`stop` では残件を示して停止し、上限到達や上位対応後の未解消を合格とみなしたり PR を `ready` 化したりしない。`proceed` は提出判定へ進める合図にすぎず、最終差分の承認は扱わない。履歴不明・欠落・矛盾・起動済みか不明な場合も `stop` として扱う。
 7. **コミット・PR 提出（`finalize`）**: `finalize` 担当の `delegate_task` で未 push の差分があれば Conventional Commits 1.0.0（日本語）でコミット・push し、push 済み最終 head と実装工程の検証記録を照合する（`checkCommand` の再実行はしない。重複排除し、全量検証は先行開始済みの CI 必須チェックで担保する）。最終 head に対する CI 必須チェックの成功を確認してから draft PR を `ready` 化する（draft PR がなければ作成して同様に確認する）。pre-push フックで停止した場合はバイパスせず、差分起因か環境起因かを temp の clone で切り分け、成果物 worktree の branch・commit・worktree 構成は変えない。親スレッドは PR リンク（`link_pull_request`）や CI・レビュー状況の確認報告など機械的な最終操作のみを担う。
 8. **PR 提出後のレビュー対応（小修正）**: 初回 PR 提出後のレビュー指摘などの小修正は、`finalize` を別途起動せず `implementation` 担当の 1 回の `delegate_task` で「修正〜検証〜コミット・push」を完結させ、複数指摘がある場合は **1 回にまとめて push** する。大きな修正や設計変更を伴う場合は通常の工程 6〜7 に戻す。
 
