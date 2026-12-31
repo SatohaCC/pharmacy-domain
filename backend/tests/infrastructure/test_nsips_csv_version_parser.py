@@ -86,6 +86,12 @@ def test_versioned_csv_parser_rejects_unregistered_column_count() -> None:
     assert exc_info.value.details.get("column_count") == 5
 
 
+def test_versioned_csv_parser_converts_csv_error_to_validation_error() -> None:
+    # 反証テスト: csv.reader 自体の構文エラーは未処理例外でなく検証エラーになる
+    with pytest.raises(NsipsCsvValidationError):
+        VersionedNsipsCsvParser().parse(f"col1,{'x' * 200_000},col3\nv1,v2,v3\n")
+
+
 def test_nsips_parsers_are_isolated_under_infrastructure_nsips() -> None:
     # AC-05: application 層は infrastructure.nsips へ直接依存しない
     app_dir = Path(__file__).resolve().parents[2] / "app" / "application" / "medication_history"

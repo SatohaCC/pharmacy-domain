@@ -428,6 +428,8 @@ def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
         retention_until=AwareDatetime(datetime.fromisoformat(row.retention_until))
         if row.retention_until
         else None,
+        payload_format=row.payload_format,
+        patient_id=CarePatientId(row.patient_id) if row.patient_id else None,
     )
 
 
@@ -2181,6 +2183,8 @@ class SqlAlchemyMedicationHistoryRepository:
                     retention_until=record.retention_until.value.isoformat()
                     if record.retention_until is not None
                     else None,
+                    payload_format=record.payload_format,
+                    patient_id=record.patient_id.value if record.patient_id is not None else None,
                     recorded_by=record.recorded_by.value,
                 )
             )
@@ -2289,18 +2293,24 @@ class SqlAlchemyMedicationHistoryRepository:
         if row is None:
             return None
         record = _nsips_import_file(row)
-        target_id = record.target_event_id
-        if target_id is None:
+        targets = record.target_event_ids or (
+            (record.target_event_id,) if record.target_event_id is not None else ()
+        )
+        if not targets:
             return None
         events = care_events_table
-        source_receipt_id = self._connection.execute(
-            select(events.c.source_receipt_id).where(
-                events.c.tenant_id == tenant_id.value,
-                events.c.store_id == store_id.value,
-                events.c.id == target_id.value,
+        linked_receipts = (
+            self._connection.execute(
+                select(events.c.source_receipt_id).where(
+                    events.c.tenant_id == tenant_id.value,
+                    events.c.store_id == store_id.value,
+                    events.c.id.in_([target.value for target in targets]),
+                )
             )
-        ).scalar_one_or_none()
-        if source_receipt_id is None:
+            .scalars()
+            .all()
+        )
+        if not any(receipt_id is not None for receipt_id in linked_receipts):
             return None
         return record
 

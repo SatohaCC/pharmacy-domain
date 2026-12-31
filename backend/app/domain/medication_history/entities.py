@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from types import MappingProxyType
+from typing import Literal
 
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.exceptions import (
@@ -220,10 +221,16 @@ class CareEvent:
             clinical_profile_snapshot=clinical_profile_snapshot,
         )
 
-    def apply_nsips_change(self, receipt_version: int, version: int) -> CareEvent:
+    def apply_nsips_change(
+        self,
+        receipt_version: int,
+        version: int,
+        occurred_at: AwareDatetime | None = None,
+    ) -> CareEvent:
         """NSIPS 再受信を反映し、完了後の変更時は設定方針に従い状態を遷移させる。
 
-        未確定イベントでは受信版の記録のみ行う。確定済みイベントでは、
+        未確定イベントでは受信版の記録のみ行い、発生日時が指定された場合は
+        受信した受付日時に更新する。確定済みイベントでは、
         ``REOPEN`` 方針なら差分確認待ち（未完了扱い）へ戻し、
         ``KEEP_COMPLETED`` 方針なら完了を維持したまま変更表示を残す。
         薬剤師の記載・確定情報は上書きしない。版のずれは競合として拒否する。
@@ -238,17 +245,25 @@ class CareEvent:
             raise DomainConflictError("薬歴の版が更新済みです。再読込してから反映してください。")
         if self.nsips_receipt_version is not None and receipt_version <= self.nsips_receipt_version:
             raise DomainConflictError("NSIPS 受信版は最新の受信版より新しい版を指定してください。")
+        effective_occurred_at = occurred_at if occurred_at is not None else self.occurred_at
         if self.confirmed_at is None:
-            return replace(self, nsips_receipt_version=receipt_version, version=self.version + 1)
+            return replace(
+                self,
+                occurred_at=effective_occurred_at,
+                nsips_receipt_version=receipt_version,
+                version=self.version + 1,
+            )
         if self.settings.nsips_change_policy == NsipsChangePolicy.KEEP_COMPLETED:
             return replace(
                 self,
+                occurred_at=effective_occurred_at,
                 nsips_receipt_version=receipt_version,
                 nsips_change_visible=True,
                 version=self.version + 1,
             )
         return replace(
             self,
+            occurred_at=effective_occurred_at,
             nsips_receipt_version=receipt_version,
             reopen_pending=True,
             version=self.version + 1,
@@ -714,6 +729,12 @@ class NsipsImportFile:
     processed_at: AwareDatetime | None = None
     failure_reason: NsipsFailureReason | None = None
     retention_until: AwareDatetime | None = None
+    payload_format: Literal["json", "csv"] | None = None
+    patient_id: CarePatientId | None = None
+
+    def __post_init__(self) -> None:
+        if self.payload_format not in (None, "json", "csv"):
+            raise DomainValidationError("NSIPS取込の形式はjsonまたはcsvで指定してください。")
 
     @classmethod
     def receive(
@@ -729,6 +750,8 @@ class NsipsImportFile:
         raw_payload: str,
         recorded_by: UserId,
         retention_until: AwareDatetime | None = None,
+        payload_format: Literal["json", "csv"] | None = None,
+        patient_id: CarePatientId | None = None,
     ) -> NsipsImportFile:
         """受信直後（RECEIVED）の台帳レコードを生成する。"""
         return cls(
@@ -743,6 +766,8 @@ class NsipsImportFile:
             raw_payload=raw_payload,
             recorded_by=recorded_by,
             retention_until=retention_until,
+            payload_format=payload_format,
+            patient_id=patient_id,
         )
 
     def mark_applied(

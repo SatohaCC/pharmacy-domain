@@ -1,6 +1,7 @@
 """SQLAlchemy を用いた AuthUnitOfWork 実装。"""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from types import TracebackType
 from typing import cast
@@ -445,6 +446,14 @@ class SqlAlchemyMedicationHistoryUnitOfWork(SqlAlchemyStaffUnitOfWork):
         if self._connection is None:
             raise RuntimeError("トランザクションが開始されていません。")
         return SqlAlchemyMedicationHistoryRepository(self._connection)
+
+    @contextmanager
+    def nested_transaction(self) -> Iterator[None]:
+        """現在のトランザクション内にセーブポイントを張り、失敗時は内部変更のみ取り消す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        with self._connection.begin_nested():
+            yield
 
     def __enter__(self) -> SqlAlchemyMedicationHistoryUnitOfWork:
         super().__enter__()

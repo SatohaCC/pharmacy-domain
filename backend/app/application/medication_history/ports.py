@@ -1,6 +1,7 @@
 """薬歴と設定の保存境界。"""
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date
 from types import TracebackType
@@ -627,6 +628,8 @@ class MedicationHistoryUnitOfWork(Protocol):
     ) -> bool: ...
 
     def commit(self) -> None: ...
+
+    def nested_transaction(self) -> AbstractContextManager[None]: ...
 
     def __enter__(self) -> Self: ...
 

@@ -9,6 +9,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
@@ -551,3 +552,410 @@ def test_ac07_authorization_and_concealed_404_for_import_and_ledger_read(
     # 7. 存在しない台帳 ID -> 404
     not_found = read_only.get(f"{_API}/stores/{care.store_a}/nsips-imports/non-existent-id")
     assert not_found.status_code == 404, not_found.text
+
+
+def _history_event(care: CareScenario, patient_id: str, event_id: str) -> dict[str, Any]:
+    res = care.writer.post(
+        f"{_API}/stores/{care.store_a}/patient-history", json={"patient_id": patient_id}
+    )
+    assert res.status_code == 200, res.text
+    for event in res.json()["events"]:
+        if event["id"] == event_id:
+            return cast(dict[str, Any], event)
+    raise AssertionError(f"イベントが履歴に見つかりません: {event_id}")
+
+
+def _event_row(store_access_db: Path, event_id: str):
+    engine = create_app_engine(str(store_access_db))
+    try:
+        with engine.connect() as conn:
+            return conn.execute(
+                sa.select(care_events_table).where(care_events_table.c.id == event_id)
+            ).one()
+    finally:
+        engine.dispose()
+
+
+def test_csv_update_with_unknown_receipt_rolls_back_all_receipt_changes(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """Blocking1: 複数受付CSV更新が途中で失敗したら受付変更は全取消しされ、失敗台帳のみ残る。"""
+    row2 = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1, row2), file_name="A20260201101.csv")
+    assert reg.status_code == 200, reg.text
+    event1 = reg.json()["results"][0]["event_id"]
+    event2 = reg.json()["results"][1]["event_id"]
+    before1 = _event_row(store_access_db, event1)
+    before2 = _event_row(store_access_db, event2)
+
+    unknown_row = _ROW_1_UPDATED.replace("RCPT-LEDGER-001", "RCPT-UNKNOWN-999")
+    upd_payload = _csv(_ROW_1_UPDATED, unknown_row)
+    upd = _post_csv(care.writer, care.store_a, upd_payload, file_name="U20260201101.csv")
+    assert upd.status_code == 404, upd.text
+    assert upd.json()["code"] == "NSIPS_TARGET_RECEPTION_NOT_FOUND"
+    failed_id = upd.json()["details"]["import_file_id"]
+
+    after1 = _event_row(store_access_db, event1)
+    after2 = _event_row(store_access_db, event2)
+    assert after1.version == before1.version
+    assert after1.source_content_hash == before1.source_content_hash
+    assert after2.version == before2.version
+    assert after2.source_content_hash == before2.source_content_hash
+
+    ledger = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/{failed_id}").json()
+    assert ledger["status"] == "failed"
+    assert ledger["operation"] == "update"
+    assert ledger["raw_payload"] == upd_payload
+
+
+def test_failed_key_resend_returns_existing_failure_without_reprocessing_new_body(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """Blocking2: 失敗済みキーの再送は既存失敗結果を返し、再送本文で再処理しない。"""
+    # CSV: 対象未特定で失敗した U キーへ、登録後に本文を変えて再送しても既存失敗が返る
+    upd_payload = _csv(_ROW_1_UPDATED)
+    missing_u = _post_csv(care.writer, care.store_a, upd_payload, file_name="U20260201102.csv")
+    assert missing_u.status_code == 404, missing_u.text
+    failed_u_id = missing_u.json()["details"]["import_file_id"]
+
+    reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201102.csv")
+    assert reg.status_code == 200, reg.text
+
+    resend_u = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="U20260201102.csv")
+    assert resend_u.status_code == 404, resend_u.text
+    assert resend_u.json()["code"] == "NSIPS_TARGET_RECEPTION_NOT_FOUND"
+    assert resend_u.json()["details"]["import_file_id"] == failed_u_id
+    u_ledger = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/{failed_u_id}").json()
+    assert u_ledger["status"] == "failed"
+    assert u_ledger["raw_payload"] == upd_payload
+
+    # CSV: 形式エラーで失敗したキーへ正しい本文を再送しても既存失敗が返り受付は作られない
+    bad_csv = "c1,c2,c3,c4,c5\nv1,v2,v3,v4,v5\n"
+    bad = _post_csv(care.writer, care.store_a, bad_csv, file_name="A20260201103.csv")
+    assert bad.status_code == 422, bad.text
+    failed_bad_id = bad.json()["details"]["import_file_id"]
+
+    resend_bad = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201103.csv")
+    assert resend_bad.status_code == 422, resend_bad.text
+    assert resend_bad.json()["code"] == "NSIPS_CSV_UNSUPPORTED_COLUMNS"
+    assert resend_bad.json()["details"]["import_file_id"] == failed_bad_id
+    bad_ledger = care.writer.get(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{failed_bad_id}"
+    ).json()
+    assert bad_ledger["status"] == "failed"
+    assert bad_ledger["raw_payload"] == bad_csv
+
+    # JSON: 対象未特定で失敗した U キーの再送も既存失敗を返す
+    missing_json_u = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01104",
+        file_name="U20260201104.json",
+    )
+    assert missing_json_u.status_code == 404, missing_json_u.text
+    failed_json_u_id = missing_json_u.json()["details"]["import_file_id"]
+
+    json_reg = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01104",
+        file_name="A20260201104.json",
+    )
+    assert json_reg.status_code == 200, json_reg.text
+
+    resend_json_u = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01104",
+        received_at="2026-02-02T10:00:00+09:00",
+        file_name="U20260201104.json",
+    )
+    assert resend_json_u.status_code == 404, resend_json_u.text
+    assert resend_json_u.json()["details"]["import_file_id"] == failed_json_u_id
+
+
+def test_applied_csv_resend_response_comes_from_stored_result_not_resend_body(
+    care: CareScenario,
+) -> None:
+    """Blocking3: 適用済CSV再送の応答は保存結果から組み立て、再送本文に依存しない。"""
+    first = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201110.csv")
+    assert first.status_code == 200, first.text
+    first_event_id = first.json()["results"][0]["event_id"]
+
+    # 未登録列数の本文を再送しても、保存済み結果（受付番号・イベント・版）が返る
+    garbage = _post_csv(care.writer, care.store_a, "x,y,z\n1,2,3\n", file_name="A20260201110.csv")
+    assert garbage.status_code == 200, garbage.text
+    result = garbage.json()["results"][0]
+    assert result["receipt_id"] == "RCPT-LEDGER-001"
+    assert result["event_id"] == first_event_id
+    assert result["applied"] == "skipped"
+    assert result["version"] == 1
+
+    # 別受付番号の本文を再送しても、応答の受付番号は保存済みのものになる
+    other_row = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-999")
+    other = _post_csv(care.writer, care.store_a, _csv(other_row), file_name="A20260201110.csv")
+    assert other.status_code == 200, other.text
+    assert other.json()["results"][0]["receipt_id"] == "RCPT-LEDGER-001"
+    assert other.json()["results"][0]["event_id"] == first_event_id
+
+
+def test_bulk_partial_update_then_delete_unlinks_all_registered_receipts(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """Blocking4: 一部受付のみのBで更新しても、後続のDは登録全体の紐付けを解除できる。"""
+    row2 = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1, row2), file_name="A20260201120.csv")
+    assert reg.status_code == 200, reg.text
+    event1 = reg.json()["results"][0]["event_id"]
+    event2 = reg.json()["results"][1]["event_id"]
+
+    bulk_partial = _post_csv(
+        care.writer, care.store_a, _csv(_ROW_1_UPDATED), file_name="B20260201120.csv"
+    )
+    assert bulk_partial.status_code == 200, bulk_partial.text
+    assert len(bulk_partial.json()["results"]) == 1
+    assert bulk_partial.json()["results"][0]["event_id"] == event1
+
+    deleted = _post_csv(
+        care.writer, care.store_a, _csv(_ROW_1_UPDATED), file_name="D20260201120.csv"
+    )
+    assert deleted.status_code == 200, deleted.text
+    del_ledger_id = deleted.headers.get("X-Nsips-Import-File-Id")
+    assert del_ledger_id
+    del_ledger = care.writer.get(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{del_ledger_id}"
+    ).json()
+    assert set(del_ledger["target_event_ids"]) == {event1, event2}
+
+    assert _event_row(store_access_db, event1).source_receipt_id is None
+    assert _event_row(store_access_db, event2).source_receipt_id is None
+
+
+def test_json_update_reflects_received_at_and_patient_mismatch_never_mutates(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """Blocking5: JSON更新は受付日時を反映し、患者不一致の更新・削除は受付を変更しない。"""
+    first_at = "2026-02-01T10:00:00+09:00"
+    second_at = "2026-02-03T10:00:00+09:00"
+    reg = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01130",
+        received_at=first_at,
+        file_name="A20260201130.json",
+    )
+    assert reg.status_code == 200, reg.text
+    event_id = reg.json()["id"]
+    before = _history_event(care, _PATIENT, event_id)
+    assert datetime.fromisoformat(before["occurred_at"]) == datetime.fromisoformat(first_at)
+
+    upd = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01130",
+        received_at=second_at,
+        file_name="U20260201130.json",
+    )
+    assert upd.status_code == 200, upd.text
+    after_upd = _history_event(care, _PATIENT, event_id)
+    assert datetime.fromisoformat(after_upd["occurred_at"]) == datetime.fromisoformat(second_at)
+    assert after_upd["version"] == before["version"] + 1
+
+    # 別 file_id で患者不一致の更新（パラメータ患者が登録患者と異なる）を試みる
+    reg2 = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01131",
+        received_at=first_at,
+        file_name="A20260201131.json",
+    )
+    assert reg2.status_code == 200, reg2.text
+    event2_id = reg2.json()["id"]
+    before2 = _history_event(care, _PATIENT, event2_id)
+
+    param_mismatch = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id="another-patient",
+        receipt_id="demo-ledger-01131",
+        received_at=second_at,
+        file_name="U20260201131.json",
+    )
+    assert param_mismatch.status_code == 409, param_mismatch.text
+    after_mismatch = _history_event(care, _PATIENT, event2_id)
+    assert after_mismatch["occurred_at"] == before2["occurred_at"]
+    assert after_mismatch["version"] == before2["version"]
+
+    # 本文患者とパラメータ患者の不一致も受付を変更しない
+    payload_mismatch = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-import",
+        json={
+            "patient_id": _PATIENT,
+            "payload": json.dumps(
+                {
+                    "format": "pharmacy-demo-nsips/v1",
+                    "receiptId": "demo-ledger-01131",
+                    "patientId": "another-patient",
+                    "receivedAt": second_at,
+                }
+            ),
+            "file_name": "U20260201131.json",
+        },
+    )
+    assert payload_mismatch.status_code == 422, payload_mismatch.text
+    after_payload_mismatch = _history_event(care, _PATIENT, event2_id)
+    assert after_payload_mismatch["occurred_at"] == before2["occurred_at"]
+    assert after_payload_mismatch["version"] == before2["version"]
+
+    # 患者不一致の削除は紐付けを解除しない
+    del_mismatch = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id="another-patient",
+        receipt_id="demo-ledger-01131",
+        received_at=first_at,
+        file_name="D20260201131.json",
+    )
+    assert del_mismatch.status_code == 409, del_mismatch.text
+    assert _event_row(store_access_db, event2_id).source_receipt_id == "demo-ledger-01131"
+
+    # 正しい患者での削除は紐付けのみ解除する
+    dele = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01131",
+        received_at=first_at,
+        file_name="D20260201131.json",
+    )
+    assert dele.status_code == 200, dele.text
+    assert _event_row(store_access_db, event2_id).source_receipt_id is None
+
+
+def test_reprocess_uses_stored_format_and_patient_and_strips_raw_without_read_permission(
+    care: CareScenario,
+) -> None:
+    """Blocking6: 再処理は保持した形式・患者を使い、生データは閲覧権限ありのみ公開する。"""
+    service = care.app.state.medication_history_service
+
+    # JSON: 本文に患者IDが無くても、初回受信時の患者パラメータで再処理できる
+    json_payload = json.dumps(
+        {
+            "format": "pharmacy-demo-nsips/v1",
+            "receiptId": "demo-ledger-01140",
+            "receivedAt": "2026-02-01T10:00:00+09:00",
+        }
+    )
+    missing_json_u = care.writer.post(
+        f"{_API}/stores/{care.store_a}/nsips-import",
+        json={
+            "patient_id": _PATIENT,
+            "payload": json_payload,
+            "file_name": "U20260201140.json",
+        },
+    )
+    assert missing_json_u.status_code == 404, missing_json_u.text
+    failed_json_u_id = missing_json_u.json()["details"]["import_file_id"]
+
+    json_reg = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01140",
+        file_name="A20260201140.json",
+    )
+    assert json_reg.status_code == 200, json_reg.text
+
+    reprocessed_json = service.reprocess_nsips_import_file(
+        care.writer_id, "corp-a", care.store_a, failed_json_u_id
+    )
+    assert reprocessed_json.status == "applied"
+    assert reprocessed_json.target_event_id == json_reg.json()["id"]
+    assert reprocessed_json.raw_payload == json_payload
+
+    # CSV: 拡張子なしファイル名でも、初回受信時の形式で再処理できる
+    upd_payload = _csv(_ROW_1_UPDATED)
+    missing_csv_u = _post_csv(care.writer, care.store_a, upd_payload, file_name="U20260201141")
+    assert missing_csv_u.status_code == 404, missing_csv_u.text
+    failed_csv_u_id = missing_csv_u.json()["details"]["import_file_id"]
+
+    csv_reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201141.csv")
+    assert csv_reg.status_code == 200, csv_reg.text
+
+    reprocessed_csv = service.reprocess_nsips_import_file(
+        care.writer_id, "corp-a", care.store_a, failed_csv_u_id
+    )
+    assert reprocessed_csv.status == "applied"
+    assert reprocessed_csv.target_event_id == csv_reg.json()["results"][0]["event_id"]
+    assert reprocessed_csv.raw_payload == upd_payload
+
+    # 閲覧権限のない記載担当の再処理結果には生データを含めない
+    upd_payload2 = _csv(_ROW_1_UPDATED.replace("RCPT-LEDGER-001", "RCPT-LEDGER-142"))
+    missing_u2 = _post_csv(care.writer, care.store_a, upd_payload2, file_name="U20260201142.csv")
+    assert missing_u2.status_code == 404, missing_u2.text
+    failed_u2_id = missing_u2.json()["details"]["import_file_id"]
+
+    reg2 = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(_ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-142")),
+        file_name="A20260201142.csv",
+    )
+    assert reg2.status_code == 200, reg2.text
+
+    write_only_id, _ = _staff(care.admin, "nsips-reprocess-write-only")
+    assert (
+        _grant(care.admin, write_only_id, "medication_history_write", care.store_a).status_code
+        == 200
+    )
+    stripped = service.reprocess_nsips_import_file(
+        write_only_id, "corp-a", care.store_a, failed_u2_id
+    )
+    assert stripped.status == "applied"
+    assert stripped.raw_payload == ""
+
+
+def test_csv_oversized_field_becomes_422_with_failed_ledger(
+    care: CareScenario,
+) -> None:
+    """Blocking7: CSV構文エラー（フィールド上限超過）は500でなく422となり、失敗台帳が残る。"""
+    payload = _csv(_ROW_1.replace("東京都新宿区1-2-3", "x" * 200_000))
+    response = _post_csv(care.writer, care.store_a, payload, file_name="A20260201150.csv")
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "NSIPS_CSV_INVALID"
+    assert "山田 花子" not in response.text
+    failed_id = response.json()["details"]["import_file_id"]
+
+    ledger = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/{failed_id}").json()
+    assert ledger["status"] == "failed"
+    assert ledger["raw_payload"] == payload
+
+
+def test_ledger_get_denied_responses_carry_no_store_header(care: CareScenario) -> None:
+    """要対応: 単件台帳GETの拒否応答（401/403/404）にも private, no-store が付く。"""
+    created = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201160.csv")
+    assert created.status_code == 200, created.text
+    import_file_id = created.headers.get("X-Nsips-Import-File-Id")
+    assert import_file_id
+
+    anonymous = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
+    anon_get = anonymous.get(f"{_API}/stores/{care.store_a}/nsips-imports/{import_file_id}")
+    assert anon_get.status_code == 401, anon_get.text
+    assert anon_get.headers.get("Cache-Control") == "private, no-store"
+
+    write_only_id, _ = _staff(care.admin, "nsips-get-write-only")
+    assert (
+        _grant(care.admin, write_only_id, "medication_history_write", care.store_a).status_code
+        == 200
+    )
+    write_only = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
+    _login(write_only, "corp-a", "nsips-get-write-only")
+    wo_res = write_only.get(f"{_API}/stores/{care.store_a}/nsips-imports/{import_file_id}")
+    assert wo_res.status_code == 403, wo_res.text
+    assert wo_res.headers.get("Cache-Control") == "private, no-store"
+
+    foreign = care.tenant_b.get(f"{_API}/stores/{care.store_a}/nsips-imports/{import_file_id}")
+    assert foreign.status_code == 404, foreign.text
+    assert foreign.headers.get("Cache-Control") == "private, no-store"
+
+    not_found = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/non-existent-id")
+    assert not_found.status_code == 404, not_found.text
+    assert not_found.headers.get("Cache-Control") == "private, no-store"

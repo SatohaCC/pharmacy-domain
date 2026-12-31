@@ -11,7 +11,7 @@ from decimal import Decimal
 from heapq import nlargest, nsmallest
 from itertools import batched
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import Literal, NoReturn, cast
 
 from app.application.foundation.error_mappers import from_domain_error
 from app.application.foundation.errors import (
@@ -267,9 +267,12 @@ class _NsipsTargetNotFoundError(Exception):
     """内部制御例外: 更新・削除の対象となる適用済み登録を特定できない。"""
 
 
+_NSIPS_TARGET_NOT_FOUND_MESSAGE = "更新対象の適用済み登録が見つかりません。"
+
+
 def _nsips_target_not_found(import_file_id: str) -> ApplicationNotFoundError:
     return ApplicationNotFoundError(
-        "更新対象の適用済み登録が見つかりません。",
+        _NSIPS_TARGET_NOT_FOUND_MESSAGE,
         code="NSIPS_TARGET_RECEPTION_NOT_FOUND",
         details={"import_file_id": import_file_id},
     )
@@ -3468,13 +3471,26 @@ class MedicationHistoryService:
                     nsips_import_file_id_context.set(existing_ledger.id.value)
                     return EventVersion(event.id.value, event.version)
                 raise ApplicationConflictError("同一のNSIPS取込ファイルが競合しました。")
+            if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.FAILED:
+                self._raise_existing_json_failure(existing_ledger)
+            effective_payload = (
+                existing_ledger.raw_payload if existing_ledger is not None else payload
+            )
             ledger = existing_ledger or self._new_import_ledger(
-                uow, ctx, now, store, parsed_name, payload
+                uow,
+                ctx,
+                now,
+                store,
+                parsed_name,
+                payload,
+                payload_format="json",
+                patient_id=CarePatientId.parse(patient_id),
             )
             try:
-                event = self._apply_json_operation(
-                    uow, ctx, now, store, patient_id, payload, ledger
-                )
+                with uow.nested_transaction():
+                    event = self._apply_json_operation(
+                        uow, ctx, now, store, patient_id, effective_payload, ledger
+                    )
             except ApplicationValidationError as exc:
                 self._record_import_failure(uow, ledger, _nsips_failure_reason(exc), now)
                 uow.commit()
@@ -3553,7 +3569,7 @@ class MedicationHistoryService:
         if operation is NsipsOperation.DELETE:
             if registration is None:
                 raise _NsipsTargetNotFoundError
-            return self._unlink_registration_targets(uow, ctx, now, store, registration)
+            return self._unlink_registration_targets(uow, ctx, now, store, registration, patient)
         if operation is NsipsOperation.UPDATE or (
             operation is NsipsOperation.BULK and registration is not None
         ):
@@ -3568,7 +3584,9 @@ class MedicationHistoryService:
             if event.patient_id != patient:
                 raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
             mutated = event.apply_nsips_change(
-                receipt_version=(event.nsips_receipt_version or 0) + 1, version=event.version
+                receipt_version=(event.nsips_receipt_version or 0) + 1,
+                version=event.version,
+                occurred_at=AwareDatetime(received.received_at),
             )
             repo.update_event_csv_state(mutated, event.version)
             _audit(
@@ -3626,16 +3644,21 @@ class MedicationHistoryService:
         now: AwareDatetime,
         store: StoreId,
         registration: NsipsImportFile,
+        patient: CarePatientId,
     ) -> CareEvent:
         repo = uow.medication_history
-        first_event: CareEvent | None = None
+        events: list[CareEvent] = []
         for target_id in self._registration_targets(registration):
             event = repo.get_event(ctx.tenant_id, store, target_id)
             if event is None:
                 continue
-            if first_event is None:
-                first_event = event
-            repo.unlink_event_nsips_source(ctx.tenant_id, store, target_id)
+            if event.patient_id != patient:
+                raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+            events.append(event)
+        if not events:
+            raise _NsipsTargetNotFoundError
+        for event in events:
+            repo.unlink_event_nsips_source(ctx.tenant_id, store, event.id)
             _audit(
                 uow,
                 ctx,
@@ -3648,9 +3671,7 @@ class MedicationHistoryService:
                 event.patient_id.value,
                 after={"event_type_id": event.event_type_id, "version": event.version},
             )
-        if first_event is None:
-            raise _NsipsTargetNotFoundError
-        return first_event
+        return events[0]
 
     @staticmethod
     def _require_registered_patient(
@@ -3782,17 +3803,29 @@ class MedicationHistoryService:
                 else None
             )
             if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.APPLIED:
-                results = self._csv_replay_results(uow, ctx, store, existing_ledger, payload)
+                results = self._csv_replay_results(uow, ctx, store, existing_ledger)
                 nsips_import_file_id_context.set(existing_ledger.id.value)
                 return NsipsCsvImportView(results=tuple(results))
+            if existing_ledger is not None and existing_ledger.status is NsipsImportStatus.FAILED:
+                self._raise_existing_csv_failure(existing_ledger, now)
+            effective_payload = (
+                existing_ledger.raw_payload if existing_ledger is not None else payload
+            )
             ledger = existing_ledger or self._new_import_ledger(
-                uow, ctx, now, store, parsed_name, payload
+                uow,
+                ctx,
+                now,
+                store,
+                parsed_name,
+                payload,
+                payload_format="csv",
             )
             try:
-                parsed_csv = self._parse_csv_payload(payload, now)
-                results, target_ids = self._apply_csv_operation(
-                    uow, ctx, now, store, parsed_csv, ledger
-                )
+                with uow.nested_transaction():
+                    parsed_csv = self._parse_csv_payload(effective_payload, now)
+                    results, target_ids = self._apply_csv_operation(
+                        uow, ctx, now, store, parsed_csv, ledger
+                    )
             except NsipsCsvValidationError as exc:
                 self._record_import_failure(uow, ledger, _nsips_failure_reason(exc), now)
                 uow.commit()
@@ -3837,7 +3870,7 @@ class MedicationHistoryService:
             )
             if ledger is None or ledger.status is not NsipsImportStatus.APPLIED:
                 raise cause
-            results = self._csv_replay_results(uow, ctx, store, ledger, payload)
+            results = self._csv_replay_results(uow, ctx, store, ledger)
             nsips_import_file_id_context.set(ledger.id.value)
             return NsipsCsvImportView(results=tuple(results))
 
@@ -3923,7 +3956,8 @@ class MedicationHistoryService:
                 if existing_event is None or existing_event.id not in allowed:
                     raise _NsipsTargetNotFoundError
                 results.append(self._import_csv_receipt(uow, ctx, now, store, receipt))
-            return results, [CareEventId(result.event_id) for result in results]
+            # 部分更新でも台帳の対象集合は登録全体を引き継ぎ、後続の全体削除に備える
+            return results, list(self._registration_targets(registration))
         results = [
             self._import_csv_receipt(uow, ctx, now, store, receipt)
             for receipt in parsed_csv.receipts
@@ -3936,20 +3970,22 @@ class MedicationHistoryService:
         ctx: MedicationHistoryActorContext,
         store: StoreId,
         ledger: NsipsImportFile,
-        payload: str,
     ) -> list[NsipsCsvReceiptResult]:
-        parsed_csv = self._csv_parser.parse(payload)
+        """適用済み台帳の保存結果から再送応答を組み立てる（再送本文には依存しない）。"""
+        try:
+            parsed_csv = self._csv_parser.parse(ledger.raw_payload)
+            receipt_ids = [receipt.receipt_id for receipt in parsed_csv.receipts]
+        except NsipsCsvValidationError:
+            receipt_ids = []
         repo = uow.medication_history
         results: list[NsipsCsvReceiptResult] = []
-        for receipt, target_id in zip(
-            parsed_csv.receipts, self._registration_targets(ledger), strict=False
-        ):
+        for index, target_id in enumerate(self._registration_targets(ledger)):
             event = repo.get_event(ctx.tenant_id, store, target_id)
             if event is None:
                 continue
             results.append(
                 NsipsCsvReceiptResult(
-                    receipt_id=receipt.receipt_id,
+                    receipt_id=receipt_ids[index] if index < len(receipt_ids) else "",
                     event_id=target_id.value,
                     version=event.version,
                     public_ref=event.public_ref,
@@ -3988,6 +4024,9 @@ class MedicationHistoryService:
         store: StoreId,
         parsed_name: ParsedNsipsFileName,
         payload: str,
+        *,
+        payload_format: Literal["json", "csv"],
+        patient_id: CarePatientId | None = None,
     ) -> NsipsImportFile:
         ledger = NsipsImportFile.receive(
             id=NsipsImportFileId(self._ids.new_id()),
@@ -3999,9 +4038,71 @@ class MedicationHistoryService:
             received_at=now,
             raw_payload=payload,
             recorded_by=ctx.user.id,
+            payload_format=payload_format,
+            patient_id=patient_id,
         )
         uow.medication_history.add_nsips_import_file(ledger)
         return ledger
+
+    def _raise_existing_json_failure(self, ledger: NsipsImportFile) -> NoReturn:
+        """失敗済み台帳の既存失敗結果を再送へ返却する（再送本文では再処理しない）。"""
+        nsips_import_file_id_context.set(ledger.id.value)
+        try:
+            self._parser.parse(ledger.raw_payload)
+        except ApplicationValidationError as exc:
+            details = dict(exc.details)
+            details["import_file_id"] = ledger.id.value
+            raise ApplicationValidationError(exc.message, code=exc.code, details=details) from exc
+        if (
+            ledger.failure_reason is not None
+            and ledger.failure_reason.value == _NSIPS_TARGET_NOT_FOUND_MESSAGE
+        ):
+            raise _nsips_target_not_found(ledger.id.value)
+        raise ApplicationValidationError(
+            ledger.failure_reason.value
+            if ledger.failure_reason is not None
+            else "受付データの形式が正しくありません。",
+            details={"import_file_id": ledger.id.value},
+        )
+
+    def _raise_existing_csv_failure(self, ledger: NsipsImportFile, now: AwareDatetime) -> NoReturn:
+        """失敗済み台帳の既存失敗結果を再送へ返却する（再送本文では再処理しない）。"""
+        nsips_import_file_id_context.set(ledger.id.value)
+        try:
+            self._parse_csv_payload(ledger.raw_payload, now)
+        except NsipsCsvValidationError as exc:
+            raise _with_import_file_id(exc, ledger.id.value) from exc
+        if (
+            ledger.failure_reason is not None
+            and ledger.failure_reason.value == _NSIPS_TARGET_NOT_FOUND_MESSAGE
+        ):
+            raise _nsips_target_not_found(ledger.id.value)
+        raise NsipsCsvValidationError(
+            ledger.failure_reason.value
+            if ledger.failure_reason is not None
+            else "CSVの検証に失敗しました。",
+            details={"import_file_id": ledger.id.value},
+        )
+
+    @staticmethod
+    def _can_read_import_ledger(
+        uow: MedicationHistoryUnitOfWork,
+        ctx: MedicationHistoryActorContext,
+        store: StoreId,
+        now: AwareDatetime,
+    ) -> bool:
+        """台帳の生データ閲覧権限（店舗別閲覧権限）を持つかどうかを判定する。"""
+        record = uow.tenant_access.get_store_access_record(store)
+        if record is None or record.tenant_id != ctx.tenant_id:
+            return False
+        if not is_tenant_operation_allowed_in_store_mode(
+            "medication_history_read", uow.tenant_access.store_access_mode(record)
+        ):
+            return False
+        perm = uow.tenant_access.get_active_permission(
+            ctx.tenant_id, ctx.user.id, "medication_history_read", store
+        )
+        return perm is not None and perm.is_active_at(now)
 
     def _record_import_failure(
         self,
@@ -4047,7 +4148,9 @@ class MedicationHistoryService:
             raise ApplicationNotFoundError("対象のNSIPS取込台帳が見つかりません。")
         return ledger
 
-    def _ledger_view(self, record: NsipsImportFile) -> NsipsImportFileView:
+    def _ledger_view(
+        self, record: NsipsImportFile, *, include_raw_payload: bool = True
+    ) -> NsipsImportFileView:
         return NsipsImportFileView(
             id=record.id.value,
             store_id=record.store_id.value,
@@ -4056,7 +4159,7 @@ class MedicationHistoryService:
             operation=cast(NsipsOperationLiteral, record.operation.value),
             status=cast(NsipsImportStatusLiteral, record.status.value),
             received_at=record.received_at.value,
-            raw_payload=record.raw_payload,
+            raw_payload=record.raw_payload if include_raw_payload else "",
             target_event_id=record.target_event_id.value if record.target_event_id else None,
             target_event_ids=tuple(target.value for target in record.target_event_ids),
             processed_at=record.processed_at.value if record.processed_at else None,
@@ -5019,12 +5122,17 @@ class MedicationHistoryService:
             if ledger.status is NsipsImportStatus.APPLIED:
                 raise ApplicationConflictError("適用済みのNSIPS取込は再処理できません。")
             repo = uow.medication_history
-            if ledger.file_name.value.lower().endswith(".csv"):
+            payload_format = ledger.payload_format or (
+                "csv" if ledger.file_name.value.lower().endswith(".csv") else "json"
+            )
+            include_raw = self._can_read_import_ledger(uow, ctx, store, now)
+            if payload_format == "csv":
                 try:
-                    parsed_csv = self._parse_csv_payload(ledger.raw_payload, now)
-                    _results, target_ids = self._apply_csv_operation(
-                        uow, ctx, now, store, parsed_csv, ledger
-                    )
+                    with uow.nested_transaction():
+                        parsed_csv = self._parse_csv_payload(ledger.raw_payload, now)
+                        _results, target_ids = self._apply_csv_operation(
+                            uow, ctx, now, store, parsed_csv, ledger
+                        )
                 except NsipsCsvValidationError as exc:
                     self._record_import_failure(uow, ledger, _nsips_failure_reason(exc), now)
                     uow.commit()
@@ -5042,7 +5150,7 @@ class MedicationHistoryService:
                 )
                 repo.update_nsips_import_file(applied)
                 uow.commit()
-                return self._ledger_view(applied)
+                return self._ledger_view(applied, include_raw_payload=include_raw)
             try:
                 received = self._parser.parse(ledger.raw_payload)
             except ApplicationValidationError as exc:
@@ -5053,7 +5161,21 @@ class MedicationHistoryService:
                 raise ApplicationValidationError(
                     exc.message, code=exc.code, details=details
                 ) from exc
-            effective_patient_id = patient_id or received.patient_id
+            stored_patient_id = ledger.patient_id.value if ledger.patient_id is not None else None
+            if (
+                patient_id is not None
+                and stored_patient_id is not None
+                and patient_id != stored_patient_id
+            ):
+                self._record_import_failure(
+                    uow, ledger, "再処理の患者IDが取込時の患者IDと一致しません。", now
+                )
+                uow.commit()
+                raise ApplicationValidationError(
+                    "再処理の患者IDが取込時の患者IDと一致しません。",
+                    details={"import_file_id": ledger.id.value},
+                )
+            effective_patient_id = patient_id or stored_patient_id or received.patient_id
             if effective_patient_id is None:
                 self._record_import_failure(uow, ledger, "再処理には患者IDが必要です。", now)
                 uow.commit()
@@ -5062,9 +5184,10 @@ class MedicationHistoryService:
                     details={"import_file_id": ledger.id.value},
                 )
             try:
-                event = self._apply_json_operation(
-                    uow, ctx, now, store, effective_patient_id, ledger.raw_payload, ledger
-                )
+                with uow.nested_transaction():
+                    event = self._apply_json_operation(
+                        uow, ctx, now, store, effective_patient_id, ledger.raw_payload, ledger
+                    )
             except ApplicationValidationError as exc:
                 self._record_import_failure(uow, ledger, _nsips_failure_reason(exc), now)
                 uow.commit()
@@ -5084,4 +5207,4 @@ class MedicationHistoryService:
             )
             repo.update_nsips_import_file(applied)
             uow.commit()
-            return self._ledger_view(applied)
+            return self._ledger_view(applied, include_raw_payload=include_raw)

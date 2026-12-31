@@ -1,6 +1,7 @@
 """HTTP リクエストの観測用 ASGI ミドルウェア。"""
 
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -50,6 +51,31 @@ class RequestIdMiddleware:
             await self.app(scope, receive, send_with_request_id)
         finally:
             self._request_id_context.reset(token)
+
+
+class NsipsImportFileNoStoreMiddleware:
+    """NSIPS取込台帳の単件GET応答（拒否応答を含む）へ private, no-store を付与する。"""
+
+    _PATH_PATTERN = re.compile(r"^/api/tenant/medication-history/stores/[^/]+/nsips-imports/[^/]+$")
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or scope.get("method") != "GET"
+            or not self._PATH_PATTERN.match(str(scope.get("path", "")))
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_no_store(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_with_no_store)
 
 
 class AccessLogMiddleware:

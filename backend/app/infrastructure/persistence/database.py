@@ -1854,6 +1854,8 @@ nsips_import_files_table = Table(
     Column("processed_at", Text),
     Column("failure_reason", Text),
     Column("retention_until", Text),
+    Column("payload_format", Text),
+    Column("patient_id", Text),
     Column("recorded_by", Text, ForeignKey("auth_users.id"), nullable=False),
     UniqueConstraint(
         "tenant_id",
@@ -1861,6 +1863,10 @@ nsips_import_files_table = Table(
         "file_id",
         "operation",
         name="uq_nsips_import_files_idempotency",
+    ),
+    CheckConstraint(
+        "payload_format IS NULL OR payload_format IN ('json', 'csv')",
+        name="ck_nsips_import_files_payload_format",
     ),
     CheckConstraint(
         "operation IN ('register', 'update', 'delete', 'bulk')",

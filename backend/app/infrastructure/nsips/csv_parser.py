@@ -27,11 +27,19 @@ class VersionedNsipsCsvParser:
 
     def parse(self, payload: str) -> ParsedNsipsCsv:
         text = payload.lstrip("\ufeff")
-        records = [
-            record
-            for record in csv.reader(io.StringIO(text))
-            if any(cell.strip() for cell in record)
-        ]
+        try:
+            records = [
+                record
+                for record in csv.reader(io.StringIO(text))
+                if any(cell.strip() for cell in record)
+            ]
+        except csv.Error:
+            raise NsipsCsvValidationError(
+                "CSVの形式が正しくありません。",
+                row_errors=(
+                    CsvRowError(row=1, column="header", reason="CSVの形式が正しくありません。"),
+                ),
+            ) from None
         if not records:
             raise NsipsCsvValidationError(
                 "CSVが空です。",
@@ -45,4 +53,12 @@ class VersionedNsipsCsvParser:
                 code="NSIPS_CSV_UNSUPPORTED_COLUMNS",
                 details={"column_count": column_count},
             )
-        return converter(records)
+        try:
+            return converter(records)
+        except csv.Error:
+            raise NsipsCsvValidationError(
+                "CSVの形式が正しくありません。",
+                row_errors=(
+                    CsvRowError(row=1, column="header", reason="CSVの形式が正しくありません。"),
+                ),
+            ) from None
