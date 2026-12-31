@@ -111,3 +111,27 @@ class PrescriptionInquiryResponse(NonEmptyString):
     def validate(self) -> None:
         super().validate()
         _validate_audit_text(self.value, "回答内容")
+
+
+class RemainingMedicationQuantity(NonEmptyString):
+    """残薬数（1〜120文字、単一行の表示可能文字）。"""
+
+    def validate(self) -> None:
+        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
+        super().validate()
+
+
+class RemainingMedicationReason(NonEmptyString):
+    """残薬確認の理由・未確認理由（1〜1000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
+        super().validate()
+
+
+class NextConfirmationPlan(NonEmptyString):
+    """残薬確認の次回確認計画（1〜1000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        # 契約骨格のみ配置。文字数・制御文字の業務検証は Green で実装する。
+        super().validate()

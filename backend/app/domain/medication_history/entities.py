@@ -23,6 +23,7 @@ from app.domain.medication_history.identifiers import (
     MedicationRevisionId,
     PrescriptionAuditId,
     PrescriptionInquiryId,
+    RemainingMedicationStatusId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -30,9 +31,12 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    NextConfirmationPlan,
     PrescriptionAuditNote,
     PrescriptionInquiryContent,
     PrescriptionInquiryResponse,
+    RemainingMedicationQuantity,
+    RemainingMedicationReason,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
@@ -629,3 +633,32 @@ class PrescriptionInquiry:
                 "疑義照会の連動先である処方監査と内容が一致しません。",
                 code="PRESCRIPTION_INQUIRY_AUDIT_MISMATCH",
             )
+
+
+@dataclass(frozen=True, slots=True)
+class RemainingMedicationStatus:
+    """受付に対する残薬確認（確認有無・残薬有無・残薬数・理由・次回確認計画）を表す追記専用エンティティ。"""
+
+    id: RemainingMedicationStatusId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    event_id: CareEventId
+    store_id: StoreId
+    confirmed: bool
+    has_remaining: bool | None
+    remaining_quantity: RemainingMedicationQuantity | None
+    reason: RemainingMedicationReason | None
+    next_confirmation_plan: NextConfirmationPlan | None
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def validate_not_future_reception(
+        self,
+        reception_at: AwareDatetime,
+        now: AwareDatetime,
+        *,
+        is_scheduled_only: bool = False,
+    ) -> None:
+        """対象受付が未実施予定または未来日時でないことを検証する（等価な現在日時は受理する）。"""
+        # 契約骨格のみ配置。未来受付・未実施予定の拒否は Green で実装する。
+        _ = (reception_at, now, is_scheduled_only)

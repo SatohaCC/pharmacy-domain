@@ -48,3 +48,8 @@ class PrescriptionAuditId(EntityId):
 @dataclass(frozen=True, slots=True)
 class PrescriptionInquiryId(EntityId):
     """処方監査に連動する疑義照会記録 1 件を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class RemainingMedicationStatusId(EntityId):
+    """残薬確認記録 1 件を一意に識別する ID。"""
