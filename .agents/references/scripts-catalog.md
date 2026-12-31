@@ -48,6 +48,7 @@
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [check-source-boundaries.mts](../skills/frontend-development/scripts/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/project/config/boundaries.config.json`） | [参照](../verification.md) |
+| [check-readiness.mts](../skills/issue-refinement/scripts/check-readiness.mts) | —（`node .agents/skills/issue-refinement/scripts/check-readiness.mts`） | 手動、`issue-refinement`・`github-issue-workflow`・`issue-router` の ready 前検査 | [参照](../skills/issue-refinement/SKILL.md#ready-遷移前の機械検査読み取り専用) |
 
 ## OKF 文書保守スクリプト（`.agents/skills/docs-maintenance/scripts/`）
 

@@ -273,6 +273,7 @@ test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テス
   const bundleScriptDirs = [
     ".agents/skills/docs-maintenance/scripts",
     ".agents/skills/frontend-development/scripts",
+    ".agents/skills/issue-refinement/scripts",
   ];
   const actualScripts = [
     ...collectNonTestScriptPaths(path.join(repoRoot, "scripts")),

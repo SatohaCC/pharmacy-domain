@@ -19,6 +19,7 @@
   "include": [
     "**/*.mts",
     "../.agents/skills/docs-maintenance/scripts/**/*.mts",
-    "../.agents/skills/frontend-development/scripts/**/*.mts"
+    "../.agents/skills/frontend-development/scripts/**/*.mts",
+    "../.agents/skills/issue-refinement/scripts/**/*.mts"
   ]
 }

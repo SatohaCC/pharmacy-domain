@@ -499,8 +499,10 @@ describe("AC-02: 型別チェック（バグ型・保全型・要望段階・親
     });
     assert.equal(featurePass.status, "pass", JSON.stringify(featurePass.diagnostics, null, 2));
 
-    const parentBody = validWorkItemBody()
-      .replace(/- changed_files_estimate[\s\S]*?- complexity_rationale:.*\n/, "");
+    const parentBody = validWorkItemBody().replace(
+      /- changed_files_estimate[\s\S]*?- complexity_rationale:.*\n/,
+      "",
+    );
     const parentPass = checkReadiness({
       issueType: "work_item",
       scope: "parent",
@@ -551,7 +553,7 @@ describe("AC-03: 難易度・見積もり・根拠および complexity:high の�
     assert.ok(!codesOf(unfetchedLabels).includes("complexity-label-missing"));
 
     const noEstimateBody = validWorkItemBody()
-      .replace(/- changed_files_estimate\n  - `[^`]+`\n/, "")
+      .replace(/- changed_files_estimate\n {2}- `[^`]+`\n/, "")
       .replace(/- complexity_rationale:.*\n/, "");
     const missingMeta = checkReadiness({
       issueType: "work_item",
@@ -723,5 +725,223 @@ describe("AC-04 & INV-C1: 通常経路と issue-router の一貫性・旧書式�
     assert.match(refinementDoc, /check-readiness\.mts/);
     assert.match(workflowDoc, /check-readiness\.mts|ready-遷移前の機械検査/);
     assert.match(routerDoc, /check-readiness\.mts/);
+  });
+});
+
+describe("回帰・境界ケース（独立レビュー指摘の固定）", () => {
+  test("TC-15: GitHub Issue Forms の未記入プレースホルダ（_No response_）を有効値とみなさない", () => {
+    const noResponseWorkItem = validWorkItemBody().replace(
+      "- 意味上の要件漏れの自動判定（理由: 人の判断領域 / 境界: 構造検査のみ対象 / 後続: なし）",
+      "_No response_",
+    );
+    const workItemResult = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: noResponseWorkItem,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(workItemResult.status, "invalid");
+    assert.ok(codesOf(workItemResult).includes("out-of-scope-missing"));
+
+    const noResponseBug = [
+      "### 概要・反例",
+      "_No response_",
+      "",
+      "### 違反している既存の約束（ユースケース／AC／INV）",
+      "_No response_",
+      "",
+      "### 回帰 AC（反例＋同種の脇の入口）",
+      "- [ ] AC-01: 反例を修正する。",
+      "",
+      "### 関連 INV 発動判定（定義正本は work_item.yml）",
+      "- INV-T1: 発動（AC-01）",
+      "",
+      "### 未決事項",
+      "なし",
+      "",
+      "### 範囲外",
+      "_No response_",
+      "",
+      "### 技術方針",
+      "- changed_files_estimate: `a.ts`",
+      "- complexity_rationale: low",
+    ].join("\n");
+    const bugResult = checkReadiness({
+      issueType: "bug",
+      scope: "implementation",
+      body: noResponseBug,
+      labels: ["bug", "complexity:low"],
+    });
+    assert.equal(bugResult.status, "invalid");
+    assert.ok(codesOf(bugResult).includes("bug-counterexample-missing"));
+    assert.ok(codesOf(bugResult).includes("bug-violated-promise-missing"));
+    assert.ok(codesOf(bugResult).includes("out-of-scope-missing"));
+  });
+
+  test("TC-16: 箇条書き内のパイプ区切り（ | ）を表行と誤認せず AC 定義・INV 判定を正しく解析する", () => {
+    const pipeBulletBody = validWorkItemBody()
+      .replace(
+        "- [ ] AC-01（対応: 基本-1）: 必須項目の欠落を理由コード付きで報告する。",
+        "- [ ] AC-01（対応: 基本-1）: pass | invalid | unknown の 3 状態を返す。",
+      )
+      .replace(
+        "- INV-X1: 対象外（HTTP 応答なし）",
+        "- [x] INV-X1: 発動（AC-01: 403 | 404 の区別を返す）",
+      );
+
+    const result = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: pipeBulletBody,
+      labels: ["enhancement", "complexity:mid"],
+    });
+    assert.equal(result.status, "pass", JSON.stringify(result.diagnostics, null, 2));
+    assert.deepEqual(result.summary.definedAcIds, ["AC-01", "AC-02"]);
+  });
+
+  test("TC-17: AC 参照抽出は一般数値・MAC-01・バッククォート付き親/欠番参照を誤爆せず、全角チルダと継続行の不明参照を検出する", () => {
+    const safeBody = validWorkItemBody()
+      .replace(
+        "- [ ] AC-02（対応: 例外-1）: 読み取り専用で動作し外部変更を行わない。",
+        [
+          "- [ ] AC-02（対応: 例外-1）: AC-01、403/404を返す・3回上限・100ms以内で動作し MAC-01 は無関係。",
+          "  - 補足: `AC-03` は意図的に欠番。親 #983 の `AC-17` を参照。",
+        ].join("\n"),
+      )
+      .replace("- INV-T1: 発動（AC-01, AC-02）", "- INV-T1: 発動（AC-01～02）");
+
+    const passResult = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: safeBody,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(passResult.status, "pass", JSON.stringify(passResult.diagnostics, null, 2));
+
+    // 全角チルダ範囲外（AC-01～09）および継続行の不明参照（AC-88）は検出する。
+    const brokenRefBody = safeBody
+      .replace("- INV-T1: 発動（AC-01～02）", "- INV-T1: 発動（AC-01～09）")
+      .replace(
+        "  - 補足: `AC-03` は意図的に欠番。親 #983 の `AC-17` を参照。",
+        "  - 補足: 詳細は AC-88 に従う。",
+      );
+    const failResult = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: brokenRefBody,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(failResult.status, "invalid");
+    assert.ok(
+      failResult.diagnostics.some((d) => d.code === "ac-ref-not-found" && d.location === "AC-09"),
+    );
+    assert.ok(
+      failResult.diagnostics.some((d) => d.code === "ac-ref-not-found" && d.location === "AC-88"),
+    );
+  });
+
+  test("TC-18: INV の否定表現（発動しない・適用しない・該当せず）を発動と逆判定せず、未決の矛盾行も検出する", () => {
+    const negatedBody = validWorkItemBody()
+      .replace(
+        "- INV-E1: 対象外（業務証跡の保存なし）",
+        "- INV-E1: 発動しない（読み取り専用のため）",
+      )
+      .replace("- INV-E2: 対象外（業務証跡の受理なし）", "- INV-E2: 適用しない（証跡入力なし）")
+      .replace("- INV-E3: 対象外（実績日時を扱わない）", "- INV-E3: 該当せず（実績日時なし）");
+
+    const passResult = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: negatedBody,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(passResult.status, "pass", JSON.stringify(passResult.diagnostics, null, 2));
+
+    const contradictingOpenQ = validWorkItemBody().replace(
+      "### 未決事項\nなし",
+      "### 未決事項\nなし（1件未決）",
+    );
+    const openQResult = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: contradictingOpenQ,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(openQResult.status, "invalid");
+    assert.ok(codesOf(openQResult).includes("open-questions-remaining"));
+  });
+
+  test("TC-19: changed_files_estimate / complexity_rationale の文中言及だけで記入済みと誤認しない", () => {
+    const proseMentionOnly = validWorkItemBody()
+      .replace(
+        "- [ ] AC-01（対応: 基本-1）: 必須項目の欠落を理由コード付きで報告する。",
+        "- [ ] AC-01（対応: 基本-1）: changed_files_estimate と complexity_rationale の欠落を検出する。",
+      )
+      .replace(/- changed_files_estimate\n {2}- `[^`]+`\n/, "")
+      .replace(/- complexity_rationale:.*\n/, "- changed_files_estimate は未定\n");
+
+    const result = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: proseMentionOnly,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(result.status, "invalid");
+    assert.ok(codesOf(result).includes("changed-files-estimate-missing"));
+    assert.ok(codesOf(result).includes("complexity-rationale-missing"));
+  });
+
+  test("TC-20: complexity:high は本文中の関連ファイル/分割言及でコメント記録を代替せず、コメントの分割不要を上書きしない", () => {
+    const bodyWithProseWords = validWorkItemBody().replace(
+      "### 技術方針・変更範囲・成果物",
+      [
+        "### 技術方針・変更範囲・成果物",
+        "- 関連ファイルと呼び出し元と検証経路を確認し、必要なら分割必要かを検討する。",
+      ].join("\n"),
+    );
+
+    // 本文に語句があっても comments 未取得なら unknown
+    const unfetched = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: bodyWithProseWords,
+      labels: ["complexity:high"],
+      comments: null,
+    });
+    assert.equal(unfetched.status, "unknown");
+    assert.ok(codesOf(unfetched).includes("high-research-pack-unverifiable"));
+    assert.ok(codesOf(unfetched).includes("high-split-decision-unverifiable"));
+
+    // comments が空配列なら invalid（本文の語句では代替不可）
+    const emptyComments = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: bodyWithProseWords,
+      labels: ["complexity:high"],
+      comments: [],
+      commentsComplete: true,
+    });
+    assert.equal(emptyComments.status, "invalid");
+    assert.ok(codesOf(emptyComments).includes("high-research-pack-missing"));
+    assert.ok(codesOf(emptyComments).includes("high-split-decision-missing"));
+
+    // コメントに調査パックと分割不要があれば、本文一般記述の「分割必要」語句に上書きされず pass
+    const commentOverridesProse = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: bodyWithProseWords,
+      labels: ["complexity:high"],
+      comments: [
+        {
+          body: "## 事前調査パック\n- 関連ファイル: `a.mts`\n- AC とのギャップ: なし\n- 分割判定: 分割不要（1 PR に収まる）",
+        },
+      ],
+      commentsComplete: true,
+    });
+    assert.equal(
+      commentOverridesProse.status,
+      "pass",
+      JSON.stringify(commentOverridesProse.diagnostics, null, 2),
+    );
   });
 });
