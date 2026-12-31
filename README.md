@@ -60,9 +60,9 @@ pnpm lint:scripts
 - `vercel.json`: Frontend / Backend の Services と公開ルーティング
 - `scripts/`: Node.js 26 で直接実行する TypeScript（`.mts`）の開発用スクリプトとテスト。型チェック・lint は `pnpm typecheck:scripts` / `pnpm lint:scripts`
 
-### 文書・コード間の依存関係
+### 文書・コード間の根拠の流れ（上流 → 下流）
 
-文書・コード・テストは、根拠となる上流文書から下流の仕様・実装・検証へ流れる構造を持ち、`pnpm check` で各境界を機械検証します。
+文書・コード・テストは、根拠となる上流文書から下流の仕様・実装・検証へ流れる構造を持ち、`pnpm check` で各境界を機械検証します。図の単矢印は生成・根拠の流れ（上流 → 下流）を示し、依存（import・`sources`・`reference:`）の向きは逆（下流 → 上流）です。双方向矢印は同期を示します。
 
 ```mermaid
 flowchart TB
@@ -100,12 +100,12 @@ flowchart TB
 | コマンド | 対象境界 | 検査内容 |
 |---|---|---|
 | `pnpm check:reference-manifest` | `docs/reference/manifest.yaml` ⇄ `docs/**/*.md` | `reference:<登録名>` の引用整合、必須項目・ハッシュ一致（ローカル PDF 存在時）、Git 管理下 PDF 非混入 |
-| `pnpm check:docs-okf` | OKF 文書階層 | `共通用語集 → 領域用語集 → DomainContract → DomainModel → UseCase` の `sources` 方向、循環・自己参照禁止、リンク実在 |
+| `pnpm check:docs-okf` | OKF 文書階層 | `共通用語集 → 領域用語集 → DomainContract → DomainModel → UseCase` の上流 → 下流方向（`sources` 参照は下流 → 上流）、循環・自己参照禁止、リンク実在 |
 | `pnpm check:docs-glossary` | 用語集 ⇄ `backend/app/domain/` | 公開クラス・分類・`Concept` 参照先・`Planned` 昇格・共有 Enum の双方向同期 |
 | `pnpm check:usecase-e2e` / `pnpm check:usecase-catalog` | 安定版 `UseCase` ⇄ `frontend/e2e/*.spec.ts` | 実行対象 E2E テストの網羅対応と [ユースケース一覧](docs/usecase-catalog.md) の鮮度 |
 | `pnpm check:api-types` | Backend OpenAPI → Frontend 型 | `frontend/src/shared/lib/api/schema.d.ts` のドリフト検出 |
-| `pnpm lint:backend`（`import-linter`） | Backend 層依存 | `presentation → application → domain ← infrastructure` の依存方向 |
-| `pnpm check:frontend-boundaries` | Frontend 層依存 | `app → features → shared/components → shared/ui・lib` の依存方向と StyleX 配置 |
+| `pnpm lint:backend`（`import-linter`） | Backend 層依存 | `presentation → application → domain`、`infrastructure → application/domain` の依存方向（`presentation` は `domain`・`infrastructure` を直接参照しない） |
+| `pnpm check:frontend-boundaries` | Frontend 層依存 | `app → features → shared/components → shared/ui`、`app/features → shared/lib` の依存方向と StyleX 配置（`shared/components` は `shared/lib` を参照しない） |
 
 `pnpm check:docs-okf` の方向検査は現在、共通用語集・`01-organization` 配下、および `02〜08` の各領域用語集を対象としており、02〜08 の仕様文書間の許可方向（`01 > 02 > 03 > 04 > 05 > 06 > 07 > 08`）は [領域間の依存方向設計](docs/okf-context-dependencies.md) に基づき順次編入予定です。運用ルール（仕様先行更新・用語集同期など）と詳細正本は [docs/INDEX.md](docs/INDEX.md) を参照してください。
 
