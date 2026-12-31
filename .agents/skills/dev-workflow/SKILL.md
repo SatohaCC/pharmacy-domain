@@ -89,15 +89,15 @@ T3 Code で `issue-router` の利用を明示された場合のみ、[issue-rout
    - [verification.md](../../verification.md)（利用者経路をまたぐ場合は [e2e-testing](../e2e-testing/SKILL.md)）に沿って検証し、確認できない条件と理由を残す。移行対象文書またはドメイン型（Entity・VO・Primitive・Identifier）を追加・改名・削除した場合は、[domain-glossary-sync](../domain-glossary-sync/SKILL.md)・[docs-maintenance](../docs-maintenance/SKILL.md) および AGENTS.md に従って用語集を更新し、`pnpm gen:docs-index`・`pnpm check:docs-glossary`・`pnpm check:docs` を実行する。
    - `git status`・差分と `pnpm check` 通過を確認し、実装者の振り返りチェック（[code-review](../code-review/SKILL.md#独立レビュー前の振り返りチェック)）を [PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md) 形式で記録する。
 9. **レビュー・コミット（レビューは設計・実装と別主体の上位モデルまたは独立レビュワー。コミットは実装担当）**:
-   - ステージ済み差分を [code-review](../code-review/SKILL.md) に渡す（`complexity:trivial` / `low` かつ保護領域外・局所修正は軽量レーン＝インライン自己レビュー可）。 工程6に独立レビュー未実施の Red 中間コミットがある場合は、ステージ済み差分に加え、Red テストと契約骨格を含む累計差分（例: ベースブランチとの分岐点からステージ済みの状態までの差分）も渡す。Blocking 修正後は再ステージ・再検証し、同じレビュワーで再確認する。
+   - ステージ済み差分を [code-review](../code-review/SKILL.md) に渡す。独立レビューの要否は [code-review の判定（正本）](../code-review/SKILL.md#独立レビュー要否の判定正本) で対象差分全体から判定し、判定と根拠を記録する（難易度ラベルだけでは自己レビューを許可しない）。自己レビュー可または目視確認可の場合のみ軽量レーン（自己レビュー／目視確認）とし、自己レビューの場合も差分・反証・検証の確認を残す。工程6に独立レビュー未実施の Red 中間コミットがある場合は、ステージ済み差分に加え、Red テストと契約骨格を含む累計差分（例: ベースブランチとの分岐点からステージ済みの状態までの差分）も渡す。Blocking 修正後は再ステージ・再検証し、同じレビュワーで再確認する。
    - [git-commit](../git-commit/SKILL.md) に従い Conventional Commits 1.0.0（日本語）でコミットする。
 10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。提出・CI 確認は [project-context.md](../../project-context.md)、指摘返信は [github-pr-review-response](../github-pr-review-response/SKILL.md) に従う。マージを依頼された場合は、提出・CI 確認に加えて [project-context.md](../../project-context.md) のマージ直前確認・チェック状態判定・未解決スレッド照合・順次マージの再評価と最終報告に従う（依存 PR では [stacked-pr.md](../../references/stacked-pr.md) の各層手順と併用し、各層にも共通基準を適用する）。
 
 ### 軽量レーン（trivial/low・局所修正の省略条件。AC-06）
 
-対象は `complexity:trivial` / `complexity:low` かつ保護領域外（`domain/`・認証/認可・DB マイグレーション・公開 API 契約に触れない）の局所修正とする。
+対象は `complexity:trivial` / `complexity:low` かつ保護領域外（`domain/`・認証/認可・DB マイグレーション・公開 API 契約・重要な業務仕様〈UseCase 等〉に触れない）の局所修正とする。
 
-- **省略可**: 工程 4（事前調査。影響範囲が差分から自明で、省略理由を 1 行記録した場合）、工程 9 の独立サブエージェントレビュー（[code-review](../code-review/SKILL.md) の軽量レーン＝インライン自己レビューで代替）、ローカル全量の `pnpm check`（`pnpm check:changed`＋CI 全量で代替。詳細は [verification.md](../../verification.md)）。分割チェックは省略しない（対象が一つの成果に収まることを差分から確認し、根拠を 1 行記録する）。
+- **省略可**: 工程 4（事前調査。影響範囲が差分から自明で、省略理由を 1 行記録した場合）、工程 9 の独立サブエージェントレビュー（[code-review の判定（正本）](../code-review/SKILL.md#独立レビュー要否の判定正本) で自己レビュー可または目視確認可と判定した場合のみ、インライン自己レビュー／目視確認で代替する。事前調査の省略可否や設計・Red の同一担当可否とは別の判定であり、混同しない）、ローカル全量の `pnpm check`（`pnpm check:changed`＋CI 全量で代替。詳細は [verification.md](../../verification.md)）。分割チェックは省略しない（対象が一つの成果に収まることを差分から確認し、根拠を 1 行記録する）。
 - **省略不可**: Red テストの作成（アプリ挙動不変の CI・設定・文書のみの変更は理由 1 行の記録で免除。工程 6 参照）、受入条件ごとの検証記録、ドメイン型変更時の用語集・索引の同 PR 更新、1 Issue＝1 PR、CI 緑。
 
 ## 規約追加時の 7 層優先判定
