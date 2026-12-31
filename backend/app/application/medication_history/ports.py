@@ -401,6 +401,10 @@ class MedicationHistoryRepository(Protocol):
         event_id: CareEventId,
     ) -> None: ...
 
+    def get_event_source_receipt_id(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> str | None: ...
+
 
 class MedicationHistoryStoreRecord(Protocol):
     """薬歴の認可判定に必要な店舗アクセス記録の最小契約。"""

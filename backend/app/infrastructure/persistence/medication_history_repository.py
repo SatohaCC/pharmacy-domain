@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import MappingProxyType
+from typing import Literal
 
 from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -404,8 +405,81 @@ def _event(row: RowMapping) -> CareEvent:
     )
 
 
+_NsipsFailureSnapshot = tuple[
+    Literal["validation", "conflict", "not_found"] | None,
+    tuple[tuple[int, str, str], ...],
+    int | None,
+]
+
+
+def _nsips_failure_snapshot(raw: object) -> _NsipsFailureSnapshot:
+    """失敗詳細 JSON から種別・行別詳細・列数を復元する（未保持や破損は空扱い）。"""
+    if not isinstance(raw, dict):
+        return None, (), None
+    kind_raw = raw.get("kind")
+    kind = kind_raw if kind_raw in ("validation", "conflict", "not_found") else None
+    row_errors: list[tuple[int, str, str]] = []
+    entries = raw.get("row_errors")
+    if isinstance(entries, list):
+        for entry in entries:
+            if (
+                isinstance(entry, list)
+                and len(entry) == 3
+                and isinstance(entry[0], int)
+                and isinstance(entry[1], str)
+                and isinstance(entry[2], str)
+            ):
+                row_errors.append((entry[0], entry[1], entry[2]))
+    column_count_raw = raw.get("column_count")
+    column_count = column_count_raw if type(column_count_raw) is int else None
+    return kind, tuple(row_errors), column_count
+
+
+def _nsips_result_receipts(raw: object) -> tuple[tuple[str, str], ...]:
+    """受付別結果 JSON から受付番号とイベントの対応を復元する（未保持や破損は空扱い）。"""
+    if not isinstance(raw, list):
+        return ()
+    pairs: list[tuple[str, str]] = []
+    for entry in raw:
+        if (
+            isinstance(entry, dict)
+            and isinstance(entry.get("receipt_id"), str)
+            and isinstance(entry.get("event_id"), str)
+        ):
+            pairs.append((entry["receipt_id"], entry["event_id"]))
+    return tuple(pairs)
+
+
+def _nsips_failure_details_json(record: NsipsImportFile) -> dict[str, object] | None:
+    """失敗スナップショットを JSON 保存形式へ変換する（記録なしは NULL）。"""
+    if (
+        record.failure_kind is None
+        and not record.failure_row_errors
+        and record.failure_column_count is None
+    ):
+        return None
+    return {
+        "kind": record.failure_kind,
+        "row_errors": [[row, column, reason] for row, column, reason in record.failure_row_errors],
+        "column_count": record.failure_column_count,
+    }
+
+
+def _nsips_result_receipts_json(record: NsipsImportFile) -> list[dict[str, str]] | None:
+    """受付別結果を JSON 保存形式へ変換する（記録なしは NULL）。"""
+    if not record.result_receipts:
+        return None
+    return [
+        {"receipt_id": receipt_id, "event_id": event_id}
+        for receipt_id, event_id in record.result_receipts
+    ]
+
+
 def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
     """NSIPS 取込台帳行からドメイン集約を復元する（生データは repr へ出さない）。"""
+    failure_kind, failure_row_errors, failure_column_count = _nsips_failure_snapshot(
+        row.failure_details
+    )
     return NsipsImportFile(
         id=NsipsImportFileId(row.id),
         tenant_id=TenantId(row.tenant_id),
@@ -430,6 +504,11 @@ def _nsips_import_file(row: RowMapping) -> NsipsImportFile:
         else None,
         payload_format=row.payload_format,
         patient_id=CarePatientId(row.patient_id) if row.patient_id else None,
+        failure_code=row.failure_code,
+        failure_kind=failure_kind,
+        failure_row_errors=failure_row_errors,
+        failure_column_count=failure_column_count,
+        result_receipts=_nsips_result_receipts(row.result_receipts),
     )
 
 
@@ -2180,6 +2259,9 @@ class SqlAlchemyMedicationHistoryRepository:
                     failure_reason=record.failure_reason.value
                     if record.failure_reason is not None
                     else None,
+                    failure_code=record.failure_code,
+                    failure_details=_nsips_failure_details_json(record),
+                    result_receipts=_nsips_result_receipts_json(record),
                     retention_until=record.retention_until.value.isoformat()
                     if record.retention_until is not None
                     else None,
@@ -2207,6 +2289,7 @@ class SqlAlchemyMedicationHistoryRepository:
             )
             .values(
                 status=record.status.value,
+                raw_payload=record.raw_payload,
                 target_event_id=record.target_event_id.value
                 if record.target_event_id is not None
                 else None,
@@ -2217,9 +2300,13 @@ class SqlAlchemyMedicationHistoryRepository:
                 failure_reason=record.failure_reason.value
                 if record.failure_reason is not None
                 else None,
+                failure_code=record.failure_code,
+                failure_details=_nsips_failure_details_json(record),
+                result_receipts=_nsips_result_receipts_json(record),
                 retention_until=record.retention_until.value.isoformat()
                 if record.retention_until is not None
                 else None,
+                patient_id=record.patient_id.value if record.patient_id is not None else None,
             )
         )
         if result.rowcount != 1:
@@ -2329,4 +2416,21 @@ class SqlAlchemyMedicationHistoryRepository:
                 events.c.id == event_id.value,
             )
             .values(source_receipt_id=None)
+        )
+
+    def get_event_source_receipt_id(
+        self, tenant_id: TenantId, store_id: StoreId, event_id: CareEventId
+    ) -> str | None:
+        """イベントに紐付くNSIPS受付番号を返す（解除済み・不存在は None）。"""
+        events = care_events_table
+        return (
+            self._connection.execute(
+                select(events.c.source_receipt_id).where(
+                    events.c.tenant_id == tenant_id.value,
+                    events.c.store_id == store_id.value,
+                    events.c.id == event_id.value,
+                )
+            )
+            .scalars()
+            .one_or_none()
         )

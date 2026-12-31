@@ -11,10 +11,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from app.domain.store.value_objects import JAPAN_TIME
+from app.infrastructure.clock import SystemClock
 from app.infrastructure.persistence.database import care_events_table, create_app_engine
 from tests.integration.test_medication_history_api import (
     _API,
@@ -959,3 +961,240 @@ def test_ledger_get_denied_responses_carry_no_store_header(care: CareScenario) -
     not_found = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/non-existent-id")
     assert not_found.status_code == 404, not_found.text
     assert not_found.headers.get("Cache-Control") == "private, no-store"
+
+
+def test_csv_partial_update_and_reordered_resend_keep_receipt_event_mapping(
+    care: CareScenario,
+) -> None:
+    """残存Blocking1: 部分更新・順序変更の再送でも受付番号とイベントの対応は崩れない。"""
+    row2 = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    row2_upd = _ROW_1_UPDATED.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1, row2), file_name="A20260201201.csv")
+    assert reg.status_code == 200, reg.text
+    event1 = reg.json()["results"][0]["event_id"]
+    event2 = reg.json()["results"][1]["event_id"]
+
+    # 一部受付のみの B 更新は該当 1 件だけ応答する
+    bulk_partial = _post_csv(
+        care.writer, care.store_a, _csv(_ROW_1_UPDATED), file_name="B20260201201.csv"
+    )
+    assert bulk_partial.status_code == 200, bulk_partial.text
+    bulk_import_id = bulk_partial.headers.get("X-Nsips-Import-File-Id")
+    assert bulk_import_id
+    assert len(bulk_partial.json()["results"]) == 1
+    assert bulk_partial.json()["results"][0]["receipt_id"] == "RCPT-LEDGER-001"
+    assert bulk_partial.json()["results"][0]["event_id"] == event1
+
+    # B キーの再送は本文の順序によらず保存時の受付別結果を返す
+    resend_b = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(row2_upd, _ROW_1_UPDATED),
+        file_name="B20260201201.csv",
+    )
+    assert resend_b.status_code == 200, resend_b.text
+    assert resend_b.headers.get("X-Nsips-Import-File-Id") == bulk_import_id
+    resent = resend_b.json()["results"]
+    assert len(resent) == 1
+    assert resent[0]["receipt_id"] == "RCPT-LEDGER-001"
+    assert resent[0]["event_id"] == event1
+    assert resent[0]["applied"] == "skipped"
+
+    # A キーの再送も本文の順序によらず登録時の対応を返す
+    resend_a = _post_csv(
+        care.writer, care.store_a, _csv(row2, _ROW_1), file_name="A20260201201.csv"
+    )
+    assert resend_a.status_code == 200, resend_a.text
+    assert [(item["receipt_id"], item["event_id"]) for item in resend_a.json()["results"]] == [
+        ("RCPT-LEDGER-001", event1),
+        ("RCPT-LEDGER-002", event2),
+    ]
+
+    # D は削除本文の順序によらず登録時の対応で解除する
+    deleted = _post_csv(
+        care.writer,
+        care.store_a,
+        _csv(row2_upd, _ROW_1_UPDATED),
+        file_name="D20260201201.csv",
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert [(item["receipt_id"], item["event_id"]) for item in deleted.json()["results"]] == [
+        ("RCPT-LEDGER-001", event1),
+        ("RCPT-LEDGER-002", event2),
+    ]
+    assert {item["applied"] for item in deleted.json()["results"]} == {"deleted"}
+
+
+def test_failed_key_resend_returns_same_failure_after_time_advances(
+    care: CareScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """残存Blocking2: 失敗済みキーの再送は時刻を進めても同じ失敗を返す。"""
+    now = datetime.now(JAPAN_TIME)
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: now)
+    future_row = _ROW_1.replace(
+        "RCPT-LEDGER-001,2026-02-01T10:00:00+09:00",
+        f"RCPT-LEDGER-001,{(now + timedelta(seconds=120)).isoformat()}",
+    )
+    first = _post_csv(care.writer, care.store_a, _csv(future_row), file_name="A20260201202.csv")
+    assert first.status_code == 422, first.text
+    assert first.json()["code"] == "NSIPS_CSV_INVALID"
+    failed_id = first.json()["details"]["import_file_id"]
+    assert first.json()["details"]["error_count"] == 1
+    first_errors = first.json()["errors"]
+    assert first_errors
+
+    # 時刻を受付日時より後へ進める（再処理すれば成功する状態でも保存失敗が返る）
+    later = now + timedelta(seconds=300)
+    monkeypatch.setattr(SystemClock, "now", lambda _clock: later)
+    resend = _post_csv(care.writer, care.store_a, _csv(future_row), file_name="A20260201202.csv")
+    assert resend.status_code == 422, resend.text
+    assert resend.json()["code"] == "NSIPS_CSV_INVALID"
+    assert resend.json()["details"]["import_file_id"] == failed_id
+    assert resend.json()["details"]["error_count"] == 1
+    assert resend.json()["errors"] == first_errors
+
+
+def test_json_delete_patient_mismatch_records_failed_ledger_and_resend_returns_same_ledger(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """残存Blocking3: 患者不一致のJSON削除は受付不変・409・失敗台帳・再送で同台帳を返す。"""
+    reg = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01230",
+        file_name="A20260201230.json",
+    )
+    assert reg.status_code == 200, reg.text
+    event_id = reg.json()["id"]
+    before = _history_event(care, _PATIENT, event_id)
+
+    mismatch = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id="another-patient",
+        receipt_id="demo-ledger-01230",
+        file_name="D20260201230.json",
+    )
+    assert mismatch.status_code == 409, mismatch.text
+    assert mismatch.json()["code"] == "CONFLICT"
+    failed_id = mismatch.json()["details"]["import_file_id"]
+
+    after_mismatch = _history_event(care, _PATIENT, event_id)
+    assert after_mismatch["occurred_at"] == before["occurred_at"]
+    assert after_mismatch["version"] == before["version"]
+    assert _event_row(store_access_db, event_id).source_receipt_id == "demo-ledger-01230"
+
+    ledger = care.writer.get(f"{_API}/stores/{care.store_a}/nsips-imports/{failed_id}").json()
+    assert ledger["operation"] == "delete"
+    assert ledger["status"] == "failed"
+    assert ledger["failure_reason"]
+    assert "another-patient" not in ledger["failure_reason"]
+    assert ledger["target_event_id"] is None
+
+    # 通常再送（同じ不一致）でも同じ台帳を返す
+    resend = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id="another-patient",
+        receipt_id="demo-ledger-01230",
+        file_name="D20260201230.json",
+    )
+    assert resend.status_code == 409, resend.text
+    assert resend.json()["details"]["import_file_id"] == failed_id
+
+    # 正しい患者での再送は同じ台帳で適用される
+    fixed = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01230",
+        file_name="D20260201230.json",
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.headers.get("X-Nsips-Import-File-Id") == failed_id
+    assert _event_row(store_access_db, event_id).source_receipt_id is None
+
+
+def test_json_bulk_update_inherits_multi_receipt_targets_and_rejects_unknown_receipt(
+    care: CareScenario, store_access_db: Path
+) -> None:
+    """残存Blocking4: JSON一括は複数受付の対象集合を引き継ぎ、未知受付を拒否する。"""
+    row2 = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    reg = _post_csv(care.writer, care.store_a, _csv(_ROW_1, row2), file_name="A20260201240.csv")
+    assert reg.status_code == 200, reg.text
+    event1 = reg.json()["results"][0]["event_id"]
+    event2 = reg.json()["results"][1]["event_id"]
+    csv_patient = reg.json()["results"][0]["patient_id"]
+    before1 = _history_event(care, csv_patient, event1)
+
+    # 形式またぎ更新: JSON の B で受付2だけを更新する
+    upd = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id=csv_patient,
+        receipt_id="RCPT-LEDGER-002",
+        received_at="2026-02-03T10:00:00+09:00",
+        file_name="B20260201240.json",
+    )
+    assert upd.status_code == 200, upd.text
+    bulk_import_id = upd.headers.get("X-Nsips-Import-File-Id")
+    assert bulk_import_id
+    assert upd.json()["id"] == event2
+
+    after1 = _history_event(care, csv_patient, event1)
+    assert after1["occurred_at"] == before1["occurred_at"]
+    assert after1["version"] == before1["version"]
+    after2 = _history_event(care, csv_patient, event2)
+    assert datetime.fromisoformat(after2["occurred_at"]) == datetime.fromisoformat(
+        "2026-02-03T10:00:00+09:00"
+    )
+
+    bulk_ledger = care.writer.get(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{bulk_import_id}"
+    ).json()
+    assert bulk_ledger["operation"] == "bulk"
+    assert bulk_ledger["status"] == "applied"
+    assert bulk_ledger["target_event_id"] == event2
+    assert bulk_ledger["target_event_ids"] == [event1, event2]
+
+    # 登録に含まれない受付番号の U は対象なしとして拒否され、失敗台帳が残る
+    unknown = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id=csv_patient,
+        receipt_id="RCPT-UNKNOWN-999",
+        received_at="2026-02-03T10:00:00+09:00",
+        file_name="U20260201240.json",
+    )
+    assert unknown.status_code == 404, unknown.text
+    assert unknown.json()["code"] == "NSIPS_TARGET_RECEPTION_NOT_FOUND"
+    unknown_id = unknown.json()["details"]["import_file_id"]
+    unknown_ledger = care.writer.get(
+        f"{_API}/stores/{care.store_a}/nsips-imports/{unknown_id}"
+    ).json()
+    assert unknown_ledger["operation"] == "update"
+    assert unknown_ledger["status"] == "failed"
+    assert _event_row(store_access_db, event1).version == after1["version"]
+    assert _event_row(store_access_db, event2).version == after2["version"]
+
+    # 単件の JSON 登録に対する別受付の U も対象なしとして拒否される
+    single_reg = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01241",
+        file_name="A20260201241.json",
+    )
+    assert single_reg.status_code == 200, single_reg.text
+    single_event_id = single_reg.json()["id"]
+    single_before = _history_event(care, _PATIENT, single_event_id)
+    other_receipt = _post_json(
+        care.writer,
+        care.store_a,
+        receipt_id="demo-ledger-01242",
+        received_at="2026-02-03T10:00:00+09:00",
+        file_name="U20260201241.json",
+    )
+    assert other_receipt.status_code == 404, other_receipt.text
+    assert other_receipt.json()["code"] == "NSIPS_TARGET_RECEPTION_NOT_FOUND"
+    single_after = _history_event(care, _PATIENT, single_event_id)
+    assert single_after["occurred_at"] == single_before["occurred_at"]
+    assert single_after["version"] == single_before["version"]

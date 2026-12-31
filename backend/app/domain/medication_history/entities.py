@@ -731,10 +731,17 @@ class NsipsImportFile:
     retention_until: AwareDatetime | None = None
     payload_format: Literal["json", "csv"] | None = None
     patient_id: CarePatientId | None = None
+    failure_code: str | None = None
+    failure_kind: Literal["validation", "conflict", "not_found"] | None = None
+    failure_row_errors: tuple[tuple[int, str, str], ...] = ()
+    failure_column_count: int | None = None
+    result_receipts: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if self.payload_format not in (None, "json", "csv"):
             raise DomainValidationError("NSIPS取込の形式はjsonまたはcsvで指定してください。")
+        if self.failure_kind not in (None, "validation", "conflict", "not_found"):
+            raise DomainValidationError("NSIPS取込の失敗種別が正しくありません。")
 
     @classmethod
     def receive(
@@ -776,8 +783,13 @@ class NsipsImportFile:
         processed_at: AwareDatetime,
         target_event_id: CareEventId | None,
         target_event_ids: tuple[CareEventId, ...] = (),
+        result_receipts: tuple[tuple[str, str], ...] = (),
     ) -> NsipsImportFile:
-        """台帳を適用済み（APPLIED）へ遷移させる（受信・失敗からのみ）。"""
+        """台帳を適用済み（APPLIED）へ遷移させる（受信・失敗からのみ）。
+
+        初回応答の受付番号とイベントの対応を保持し、再送応答の組み立てと
+        後続の更新・削除での受付特定に使う。失敗時の記録はすべて取り除く。
+        """
         if self.status is NsipsImportStatus.APPLIED:
             raise DomainConflictError("適用済みのNSIPS取込台帳は再適用できません。")
         resolved_ids = target_event_ids or (
@@ -791,6 +803,11 @@ class NsipsImportFile:
             target_event_id=resolved_target,
             target_event_ids=resolved_ids,
             failure_reason=None,
+            failure_code=None,
+            failure_kind=None,
+            failure_row_errors=(),
+            failure_column_count=None,
+            result_receipts=result_receipts,
         )
 
     def mark_failed(
@@ -798,8 +815,15 @@ class NsipsImportFile:
         *,
         failure_reason: NsipsFailureReason,
         processed_at: AwareDatetime,
+        failure_code: str | None = None,
+        failure_kind: Literal["validation", "conflict", "not_found"] | None = None,
+        failure_row_errors: tuple[tuple[int, str, str], ...] = (),
+        failure_column_count: int | None = None,
     ) -> NsipsImportFile:
-        """台帳を失敗（FAILED）へ遷移させる（適用済みからは遷移しない）。"""
+        """台帳を失敗（FAILED）へ遷移させる（適用済みからは遷移しない）。
+
+        失敗コードと安全な詳細を保持し、再送時に再処理せず同じ失敗を返す。
+        """
         if self.status is NsipsImportStatus.APPLIED:
             raise DomainConflictError("適用済みのNSIPS取込台帳は失敗へできません。")
         return replace(
@@ -807,4 +831,8 @@ class NsipsImportFile:
             status=NsipsImportStatus.FAILED,
             processed_at=processed_at,
             failure_reason=failure_reason,
+            failure_code=failure_code,
+            failure_kind=failure_kind,
+            failure_row_errors=failure_row_errors,
+            failure_column_count=failure_column_count,
         )
