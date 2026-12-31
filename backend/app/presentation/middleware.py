@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from contextvars import ContextVar
+from typing import ClassVar
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -54,19 +55,23 @@ class RequestIdMiddleware:
 
 
 class NsipsImportFileNoStoreMiddleware:
-    """NSIPS取込台帳の単件GET応答（拒否応答を含む）へ private, no-store を付与する。"""
+    """NSIPS取込台帳の詳細・再処理応答へ private, no-store を付与する。"""
 
-    _PATH_PATTERN = re.compile(r"^/api/tenant/medication-history/stores/[^/]+/nsips-imports/[^/]+$")
+    _LEDGER_PATH = r"/api/tenant/medication-history/stores/[^/]+/nsips-imports/[^/]+"
+    _PATH_PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
+        "GET": re.compile(_LEDGER_PATH),
+        "POST": re.compile(_LEDGER_PATH + r"/reprocess"),
+    }
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or scope.get("method") != "GET"
-            or not self._PATH_PATTERN.match(str(scope.get("path", "")))
-        ):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        pattern = self._PATH_PATTERNS.get(scope["method"])
+        if pattern is None or pattern.fullmatch(scope["path"]) is None:
             await self.app(scope, receive, send)
             return
 

@@ -24,6 +24,7 @@ from tests.integration.test_medication_history_api import (
     CareScenario,
     _grant,
     _login,
+    _save,
     _staff,
 )
 from tests.integration.test_medication_history_api import (
@@ -1198,3 +1199,158 @@ def test_json_bulk_update_inherits_multi_receipt_targets_and_rejects_unknown_rec
     single_after = _history_event(care, _PATIENT, single_event_id)
     assert single_after["occurred_at"] == single_before["occurred_at"]
     assert single_after["version"] == single_before["version"]
+
+
+@pytest.mark.parametrize("operation", ["U", "B"])
+def test_json_update_keeps_confirmed_event_and_persists_change_warning(
+    care: CareScenario, operation: str
+) -> None:
+    settings = _save(care.admin, "corporation", None, {}, "keep_completed")
+    assert settings.status_code == 200, settings.text
+    registered = _post_json(care.writer, care.store_a, file_name="A20260201250.json")
+    assert registered.status_code == 200, registered.text
+    event_id = registered.json()["id"]
+    _confirm_event(care, event_id, draft_text="確定済みの記載")
+    before = _history_event(care, _PATIENT, event_id)
+    assert before["confirmed_at"] is not None
+    assert before["nsips_change_visible"] is False
+
+    updated = _post_json(
+        care.writer,
+        care.store_a,
+        received_at="2026-02-01T11:00:00+09:00",
+        file_name=f"{operation}20260201250.json",
+    )
+    assert updated.status_code == 200, updated.text
+    after = _history_event(care, _PATIENT, event_id)
+    assert after["confirmed_at"] == before["confirmed_at"]
+    assert after["reopen_pending"] is False
+    assert after["nsips_change_visible"] is True
+
+
+@pytest.mark.parametrize("operation", ["U", "B"])
+def test_json_update_replay_returns_recorded_representative_event(
+    care: CareScenario, operation: str
+) -> None:
+    row2 = _ROW_1.replace("RCPT-LEDGER-001", "RCPT-LEDGER-002")
+    registered = _post_csv(
+        care.writer, care.store_a, _csv(_ROW_1, row2), file_name="A20260201251.csv"
+    )
+    assert registered.status_code == 200, registered.text
+    first, second = registered.json()["results"]
+    assert first["event_id"] != second["event_id"]
+
+    responses = [
+        _post_json(
+            care.writer,
+            care.store_a,
+            patient_id=second["patient_id"],
+            receipt_id=second["receipt_id"],
+            received_at="2026-02-01T11:00:00+09:00",
+            file_name=f"{operation}20260201251.json",
+        )
+        for _ in range(2)
+    ]
+    initial, replay = responses
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["id"] == second["event_id"]
+    assert replay.status_code == 200, replay.text
+    assert replay.headers["X-Nsips-Import-File-Id"] == initial.headers["X-Nsips-Import-File-Id"]
+    assert replay.json() == initial.json()
+
+
+def test_csv_bulk_restores_original_timestamp_after_json_update(care: CareScenario) -> None:
+    original = _csv(_ROW_1)
+    registered = _post_csv(care.writer, care.store_a, original, file_name="A20260201252.csv")
+    assert registered.status_code == 200, registered.text
+    receipt = registered.json()["results"][0]
+    event_id, patient_id = receipt["event_id"], receipt["patient_id"]
+    before = _history_event(care, patient_id, event_id)
+
+    updated = _post_json(
+        care.writer,
+        care.store_a,
+        patient_id=patient_id,
+        receipt_id=receipt["receipt_id"],
+        received_at="2026-02-01T11:00:00+09:00",
+        file_name="U20260201252.json",
+    )
+    assert updated.status_code == 200, updated.text
+    assert _history_event(care, patient_id, event_id)["occurred_at"] != before["occurred_at"]
+
+    restored = _post_csv(care.writer, care.store_a, original, file_name="B20260201252.csv")
+    assert restored.status_code == 200, restored.text
+    result = restored.json()["results"][0]
+    assert result["event_id"] == event_id
+    assert _history_event(care, patient_id, event_id)["occurred_at"] == before["occurred_at"]
+
+
+def test_reprocess_endpoint_retries_missing_json_target_with_stored_payload(
+    care: CareScenario,
+) -> None:
+    received_at = "2026-02-01T11:00:00+09:00"
+    failed = _post_json(
+        care.writer, care.store_a, file_name="U20260201253.json", received_at=received_at
+    )
+    assert failed.status_code == 404, failed.text
+    assert failed.json()["code"] == "NSIPS_TARGET_RECEPTION_NOT_FOUND"
+    ledger_id = failed.json()["details"]["import_file_id"]
+    ledger_path = f"{_API}/stores/{care.store_a}/nsips-imports/{ledger_id}"
+    registered = _post_json(care.writer, care.store_a, file_name="A20260201253.json")
+    assert registered.status_code == 200, registered.text
+    event_id = registered.json()["id"]
+
+    response = care.writer.post(f"{ledger_path}/reprocess")
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "private, no-store"
+    ledger = response.json()
+    assert ledger["id"] == ledger_id
+    assert ledger["status"] == "applied"
+    assert ledger["target_event_id"] == event_id
+    assert json.loads(ledger["raw_payload"])["receivedAt"] == received_at
+    assert care.writer.get(ledger_path).json() == ledger
+    assert datetime.fromisoformat(_history_event(care, _PATIENT, event_id)["occurred_at"]) == (
+        datetime.fromisoformat(received_at)
+    )
+    assert care.writer.post(f"{ledger_path}/reprocess").status_code == 409
+
+
+def test_reprocess_endpoint_requires_store_write_and_redacts_raw_without_read(
+    care: CareScenario,
+) -> None:
+    failed = _post_csv(
+        care.writer, care.store_a, _csv(_ROW_1_UPDATED), file_name="U20260201254.csv"
+    )
+    assert failed.status_code == 404, failed.text
+    ledger_id = failed.json()["details"]["import_file_id"]
+    path = f"{_API}/stores/{care.store_a}/nsips-imports/{ledger_id}/reprocess"
+    registered = _post_csv(care.writer, care.store_a, _csv(_ROW_1), file_name="A20260201254.csv")
+    assert registered.status_code == 200, registered.text
+
+    anonymous = TestClient(care.app, headers={"X-Requested-With": "XMLHttpRequest"})
+    assert anonymous.post(path).status_code == 401
+    assert care.tenant_b.post(path).status_code == 403
+    wrong_store = f"{_API}/stores/{care.store_b}/nsips-imports/{ledger_id}/reprocess"
+    assert care.writer.post(wrong_store).status_code == 404
+
+    assert (
+        _grant(
+            care.admin, care.writer_id, "medication_history_write", care.store_a, "revoke"
+        ).status_code
+        == 200
+    )
+    assert care.writer.post(path).status_code == 403
+    assert (
+        _grant(care.admin, care.writer_id, "medication_history_write", care.store_a).status_code
+        == 200
+    )
+    assert (
+        _grant(
+            care.admin, care.writer_id, "medication_history_read", care.store_a, "revoke"
+        ).status_code
+        == 200
+    )
+    response = care.writer.post(path)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "applied"
+    assert response.json()["raw_payload"] == ""

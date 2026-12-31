@@ -1091,6 +1091,17 @@ def get_nsips_import_file(
     return service.get_nsips_import_file(*_identity(actor), store_id, import_file_id)
 
 
+@router.post("/stores/{store_id}/nsips-imports/{import_file_id}/reprocess", dependencies=_CSRF)
+def reprocess_nsips_import_file(
+    store_id: _StoreId,
+    import_file_id: _EventId,
+    actor: _Actor,
+    service: _Service,
+) -> NsipsImportFileView:
+    """失敗した取込を保存済みの生データから再処理する。"""
+    return service.reprocess_nsips_import_file(*_identity(actor), store_id, import_file_id)
+
+
 @router.put("/stores/{store_id}/events/{event_id}/draft", dependencies=_CSRF)
 def record_draft(
     store_id: _StoreId, event_id: _EventId, body: DraftRequest, actor: _Actor, service: _Service

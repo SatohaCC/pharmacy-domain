@@ -3646,6 +3646,9 @@ class MedicationHistoryService:
                 version=event.version,
                 occurred_at=AwareDatetime(received.received_at),
             )
+            if mutated.occurred_at.value.isoformat() != event.occurred_at.value.isoformat():
+                # CSV の内容ハッシュには受付日時が含まれる。
+                mutated = replace(mutated, source_content_hash=None)
             repo.update_event_csv_state(mutated, event.version)
             _audit(
                 uow,
@@ -4286,10 +4289,12 @@ class MedicationHistoryService:
         store: StoreId,
         ledger: NsipsImportFile,
     ) -> CareEvent | None:
-        targets = self._registration_targets(ledger)
-        if not targets:
+        target = ledger.target_event_id
+        if target is None and ledger.target_event_ids:
+            target = ledger.target_event_ids[0]
+        if target is None:
             return None
-        return uow.medication_history.get_event(ctx.tenant_id, store, targets[0])
+        return uow.medication_history.get_event(ctx.tenant_id, store, target)
 
     def _require_import_ledger(
         self,

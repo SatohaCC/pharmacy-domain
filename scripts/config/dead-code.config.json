@@ -10,10 +10,6 @@
     "isolation_level",
     "from_value"
   ],
-  "ignoreNamesByPath": {
-    "backend/app/application/medication_history/service.py": ["reprocess_nsips_import_file"],
-    "backend/app/application/medication_history/contracts.py": ["reprocess_nsips_import_file"]
-  },
   "minConfidence": 60,
   "nonStructuralMinConfidence": 80
 }

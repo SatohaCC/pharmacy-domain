@@ -1212,7 +1212,7 @@ class SqlAlchemyMedicationHistoryRepository:
         return _event(row) if row is not None else None
 
     def update_event_csv_state(self, event: CareEvent, expected_version: int) -> None:
-        """CSV再送による上書きを版ガード付きで保存する（確定済みも対象）。"""
+        """NSIPS取込による上書きを版ガード付きで保存する（確定済みも対象）。"""
         table = care_events_table
         result = self._connection.execute(
             update(table)
@@ -1228,6 +1228,7 @@ class SqlAlchemyMedicationHistoryRepository:
                 reopen_pending=event.reopen_pending,
                 source_content_hash=event.source_content_hash,
                 nsips_receipt_version=event.nsips_receipt_version,
+                nsips_change_visible=event.nsips_change_visible,
                 reference_at_utc=_canonical_utc(event.reference_at.value),
             )
         )
