@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.application.foundation.errors import ApplicationValidationError
-from app.application.medication_history.reception import ImportedReception
+from app.application.nsips.reception import ImportedReception
 
 _Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^\S+$")]
 _Timestamp = Annotated[

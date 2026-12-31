@@ -4,7 +4,7 @@ import csv
 import io
 from collections.abc import Callable, Mapping
 
-from app.application.medication_history.reception import (
+from app.application.nsips.reception import (
     CsvRowError,
     NsipsCsvValidationError,
     ParsedNsipsCsv,

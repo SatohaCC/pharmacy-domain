@@ -14,6 +14,7 @@ from app.application.medication_history.ports import (
     MedicationHistoryAuditLog,
     MedicationHistoryStoreRecord,
 )
+from app.application.nsips.ports import NsipsStoreRecord
 from app.application.tenant_access.contracts import StoreAccessModeLiteral
 from app.application.tenant_access.ports import TenantAccessRole, TenantRoleAssignment
 from app.domain.auth.entities import RoleAssignment
@@ -50,6 +51,9 @@ from app.infrastructure.persistence.database import (
 )
 from app.infrastructure.persistence.medication_history_repository import (
     SqlAlchemyMedicationHistoryRepository,
+)
+from app.infrastructure.persistence.nsips_care_reception_gateway import (
+    SqlAlchemyNsipsCareReceptionGateway,
 )
 from app.infrastructure.persistence.staff_account_adapters import (
     StaffAuthUserRepositoryAdapter,
@@ -420,6 +424,14 @@ class _MedicationHistoryTenantAccessAdapter(StaffTenantAccessRepositoryAdapter):
         )
 
 
+class _NsipsTenantAccessAdapter(_MedicationHistoryTenantAccessAdapter):
+    """NSIPS コンテキスト向けに適合させた法人アクセス境界。"""
+
+    def store_access_mode(self, record: NsipsStoreRecord) -> StoreAccessModeLiteral:
+        """店舗アクセス記録からアクセスモードの値文字列を返す。"""
+        return super().store_access_mode(cast(MedicationHistoryStoreRecord, record))
+
+
 class SqlAlchemyMedicationHistoryUnitOfWork(SqlAlchemyStaffUnitOfWork):
     """薬歴の変更と認可条件を同じトランザクションで確定する。"""
 
@@ -470,6 +482,33 @@ class SqlAlchemyMedicationHistoryUnitOfWork(SqlAlchemyStaffUnitOfWork):
                         "店舗データの変更と競合しました。再試行してください。"
                     ) from exc
                 raise
+        return self
+
+
+class SqlAlchemyNsipsUnitOfWork(SqlAlchemyMedicationHistoryUnitOfWork):
+    """NSIPS 取込台帳と薬歴受付への反映を同じトランザクションで確定する。"""
+
+    @property
+    def tenant_access(self) -> _NsipsTenantAccessAdapter:
+        """NSIPS 認可向けに適合させた法人アクセス境界を返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return _NsipsTenantAccessAdapter(self._connection)
+
+    @property
+    def nsips_import_files(self) -> SqlAlchemyMedicationHistoryRepository:
+        """同一接続上の取込台帳リポジトリを返す。"""
+        return self.medication_history
+
+    @property
+    def care_receptions(self) -> SqlAlchemyNsipsCareReceptionGateway:
+        """同一接続上の薬歴受付 Gateway を返す。"""
+        if self._connection is None:
+            raise RuntimeError("トランザクションが開始されていません。")
+        return SqlAlchemyNsipsCareReceptionGateway(self._connection)
+
+    def __enter__(self) -> SqlAlchemyNsipsUnitOfWork:
+        super().__enter__()
         return self
 
 

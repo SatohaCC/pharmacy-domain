@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.application.medication_history.reception import (
+from app.application.nsips.reception import (
     NsipsCsvReceipt,
     NsipsCsvValidationError,
     ParsedNsipsCsv,

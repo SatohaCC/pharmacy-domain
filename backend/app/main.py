@@ -32,6 +32,7 @@ from app.application.facility_compliance.periodic_service import PeriodicReportS
 from app.application.facility_compliance.service import GroupAssessmentService
 from app.application.facility_compliance.standard_service import FacilityStandardService
 from app.application.medication_history.service import MedicationHistoryService
+from app.application.nsips.service import NsipsImportService
 from app.application.staff.appointment_service import StaffAppointmentsService
 from app.application.staff.attendance_service import StaffAttendanceService
 from app.application.staff.family_pharmacist_service import StaffFamilyPharmacistService
@@ -76,6 +77,7 @@ from app.infrastructure.nsips.filename import DefaultNsipsFileNameParser
 from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
+    SqlAlchemyNsipsUnitOfWork,
     SqlAlchemyStaffUnitOfWork,
     SqlAlchemyTenantAccessUnitOfWork,
 )
@@ -516,6 +518,11 @@ def create_app(
             )
             application.state.medication_history_service = MedicationHistoryService(
                 lambda: SqlAlchemyMedicationHistoryUnitOfWork(engine),
+                clock,
+                id_generator,
+            )
+            application.state.nsips_import_service = NsipsImportService(
+                lambda: SqlAlchemyNsipsUnitOfWork(engine),
                 clock,
                 id_generator,
                 DemoV1JsonParser(),

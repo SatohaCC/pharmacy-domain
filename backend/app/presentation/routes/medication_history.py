@@ -40,8 +40,6 @@ from app.application.medication_history.contracts import (
     MedicationUsageHistoryView,
     NewEventInput,
     NsipsChangeInput,
-    NsipsCsvImportView,
-    NsipsImportFileView,
     NsipsPolicy,
     NsipsRecompleteInput,
     NsipsStateView,
@@ -79,6 +77,11 @@ from app.application.medication_history.contracts import (
     TextSearchInput,
     TextSearchResultView,
     UpdatePatientProfileInput,
+)
+from app.application.nsips.contracts import (
+    NsipsCsvImportView,
+    NsipsImportFileView,
+    NsipsImportPort,
     nsips_import_file_id_context,
 )
 from app.presentation.dependencies import require_tenant_user, verify_csrf_origin
@@ -460,6 +463,11 @@ def _service(request: Request) -> MedicationHistoryPort:
     return service
 
 
+def _nsips_import_service(request: Request) -> NsipsImportPort:
+    service: NsipsImportPort = request.app.state.nsips_import_service
+    return service
+
+
 def _identity(actor: AuthPrincipal) -> tuple[str, str]:
     if actor.tenant_id is None:
         raise ApplicationAuthorizationError("所属法人が必要です。")
@@ -468,6 +476,7 @@ def _identity(actor: AuthPrincipal) -> tuple[str, str]:
 
 _Actor = Annotated[AuthPrincipal, Depends(require_tenant_user)]
 _Service = Annotated[MedicationHistoryPort, Depends(_service)]
+_NsipsService = Annotated[NsipsImportPort, Depends(_nsips_import_service)]
 _StoreId = Annotated[str, Field(min_length=1, max_length=128)]
 _EventId = Annotated[str, Field(min_length=1, max_length=128)]
 _PatientRef = Annotated[str, Field(min_length=1, max_length=128)]
@@ -1035,7 +1044,7 @@ def import_reception(
     store_id: _StoreId,
     body: ReceptionImportRequest,
     actor: _Actor,
-    service: _Service,
+    service: _NsipsService,
     response: Response,
 ) -> EventVersion:
     result = service.import_reception(
@@ -1063,7 +1072,7 @@ def import_csv_reception(
     store_id: _StoreId,
     body: CsvImportRequest,
     actor: _Actor,
-    service: _Service,
+    service: _NsipsService,
     response: Response,
 ) -> NsipsCsvImportView:
     result = service.import_csv_reception(
@@ -1083,7 +1092,7 @@ def get_nsips_import_file(
     store_id: _StoreId,
     import_file_id: _EventId,
     actor: _Actor,
-    service: _Service,
+    service: _NsipsService,
     response: Response,
 ) -> NsipsImportFileView:
     """NSIPS 取込台帳の単件詳細を返す（権限ありのみ・キャッシュ禁止）。"""
@@ -1096,7 +1105,7 @@ def reprocess_nsips_import_file(
     store_id: _StoreId,
     import_file_id: _EventId,
     actor: _Actor,
-    service: _Service,
+    service: _NsipsService,
 ) -> NsipsImportFileView:
     """失敗した取込を保存済みの生データから再処理する。"""
     return service.reprocess_nsips_import_file(*_identity(actor), store_id, import_file_id)

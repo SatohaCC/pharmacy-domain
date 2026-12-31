@@ -293,13 +293,18 @@ def test_demo_nsips_denies_ineligible_store_patient_and_time(
 def test_demo_nsips_import_reports_unavailable_prescription_type(
     care: CareScenario, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import app.application.medication_history.service as service_module
+    import app.infrastructure.persistence.nsips_care_reception_gateway as gateway_module
 
-    original = service_module._event_types
+    gateway = gateway_module.SqlAlchemyNsipsCareReceptionGateway
+    original = gateway._resolve_event_type
     monkeypatch.setattr(
-        service_module,
-        "_event_types",
-        lambda uow, ctx: tuple(item for item in original(uow, ctx) if item.id != "prescription"),
+        gateway,
+        "_resolve_event_type",
+        lambda self, tenant_id, event_type_id: (
+            (None, "")
+            if event_type_id == "prescription"
+            else original(self, tenant_id, event_type_id)
+        ),
     )
     response = _import_demo(care.writer, care.store_a)
     assert response.status_code == 422, response.text
