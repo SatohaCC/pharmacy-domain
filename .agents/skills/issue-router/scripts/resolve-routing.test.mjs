@@ -188,3 +188,34 @@ test("AC-03 基準の routing.json が壊れていればそのパスを示して
 
   assertStopped(repo.resolve(main, sha), routing);
 });
+
+test("AC-01 旧版の親に CLI がなくても基準コミットから手順と CLI を取得して実行できる", (t) => {
+  const repo = repository(t);
+  const script = ".agents/skills/issue-router/scripts/resolve-routing.mjs";
+  const old = config();
+  delete old.routes[mid].red;
+  const parent = repo.commit("origin/old", { [routing]: JSON.stringify(old) });
+  const sha = repo.commit(main, {
+    [devWorkflow]: "# 新版の開発手順",
+    [issueRouter]: "# 新版の委譲手順",
+    [script]: readFileSync(cli, "utf8"),
+  });
+  repo.git("switch", "-q", "--detach", parent);
+  assert.equal(repo.git("ls-files", script), "");
+  const ref = "refs/remotes/origin/main";
+  const pinned = repo.git("rev-parse", "--verify", `${ref}^{commit}`);
+  const result = spawnSync(process.execPath, ["--input-type=module", "-", ref, mid, pinned], {
+    cwd: repo.git("rev-parse", "--show-toplevel"),
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
+    encoding: "utf8",
+    input: repo.git("cat-file", "blob", `${pinned}:${script}`),
+  });
+
+  const { sources, targets } = plan(result);
+  assert.equal(pinned, sha);
+  assert.equal(repo.git("cat-file", "blob", sources.devWorkflow), "# 新版の開発手順");
+  assert.equal(repo.git("cat-file", "blob", sources.issueRouter), "# 新版の委譲手順");
+  assert.equal(targets.design.model, "gemini-4-neon");
+  assert.equal(targets.red.model, "gemini-4-neon");
+  assert.equal(repo.git("rev-parse", "HEAD"), parent);
+});

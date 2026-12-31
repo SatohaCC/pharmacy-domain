@@ -9,9 +9,27 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 
 親スレッドがオーケストレーターとなり、[routing.json](routing.json) のモデル分担に従って各工程を **`delegate_task`（別プロバイダ・指定モデル・独立コンテキスト）** で順次実行する。`t3 workflow` は使わない。
 
+## 委譲前の基準固定（初回・再開）
+
+1. 対象リポジトリのルート（bare も可）で base ブランチ（通常 `main`、依存 PR なら先行ブランチ）を特定する。初回・再開時は `git fetch origin refs/heads/<base>:refs/remotes/origin/<base>` が成功したことを確認する。初回は `git --no-replace-objects rev-parse --verify "refs/remotes/origin/<base>^{commit}"` の完全な SHA を記録する。**再開時は前回記録した SHA を使う**。取得失敗・前回記録不明なら委譲せず確認する。
+2. Issue の難易度を取得し、親の checkout にある同名ファイルを使わず、信頼できる対象コミットの [照合スクリプト](scripts/resolve-routing.mjs) を実行する。例は PowerShell 7 の main・mid。依存先、難易度、SHA は実際の値に置き換える。各 Git コマンドの失敗、空の出力、照合エラーでは停止し、ローカル設定へ切り替えない。
+
+```powershell
+$ref = 'refs/remotes/origin/main'
+$sha = '<初回に固定した完全なSHA>'
+$script = git --no-replace-objects cat-file blob "${sha}:.agents/skills/issue-router/scripts/resolve-routing.mjs"
+if ($LASTEXITCODE -ne 0 -or !$script) { throw '基準版の照合スクリプトを取得できません' }
+$plan = $script | node --input-type=module - $ref complexity:mid $sha
+if ($LASTEXITCODE -ne 0 -or !$plan) { throw '経路を確定できません' }
+$plan
+```
+
+3. `sources` の各参照を `git --no-replace-objects cat-file blob <SHA>:<path>` で読み、先に開いた手順と混在させない。`devWorkflow` と `issueRouter` が手順、`routing` が設定に対応する。親は `baseRef`・`sha`・`complexity`・`sources`・工程別 `targets` を記録する。各委譲前に同じ SHA で再照合し、子にもこの基準、手順の参照先、担当工程と選択した target を渡す。版が一致しなければ実行しない。
+4. base が変わったら両 SHA と関連差分を示し、手順・設定の変更、既存作業、完了工程への影響を確認する。新しい基準を明示してから起動前チェックと経路選択をやり直す。作業中のファイルや履歴を自動で上書きしない。
+
 ## 起動前チェック
 
-1. `.agents/skills/dev-workflow/SKILL.md` の着手承認と `.agents/project-context.md` の運用を確認する。
+1. 上記の基準版の `devWorkflow` で着手承認、同じ SHA の `.agents/project-context.md` で運用を確認する。
 2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state`（または `gh api repos/<OWNER>/<REPO>/issues/<NUM>`）で取得し、次を確認する。
    - `OPEN`
    - 難易度ラベルがちょうど 1 件（`complexity:trivial`、`complexity:low`、`complexity:mid`、`complexity:high`）
@@ -29,11 +47,11 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 - `reviewMaxRounds`: 通常修正と再レビューの最大回数。
 - `checkCommand`: 検証コマンド（既定 `pnpm check`）。
 
-`delegate_task` 起動前に `orchestrator_capabilities` を 1 回確認し、routing.json のモデル・推論レベルを `target` で指定する（形式例: `{"driverKind": "antigravity", "model": "gemini-4-neon", "options": {"thought_level": "high"}}`。値を写さず routing.json の該当行を使うこと）。
+`delegate_task` 起動前に `orchestrator_capabilities` を 1 回確認し、照合済みの `targets` から担当工程の値を `target` に使う。`review` は候補順、`prePlan: false` は調査委譲なし。`design` と `red` が同値でも mid / high は別委譲とし、同一担当を許す条件は実行手順に従う。`checkCommand` と `reviewMaxRounds` も同じ結果を使う。
 
 ## 実行手順（親スレッドが順次制御）
 
-1. **worktree 準備**: 1 Issue＝1 worktree。リポジトリ外に `<リポジトリ名>-issue-<番号>` を `origin/<base>`（通常 `main`、依存 PR がある場合は先行ブランチ）から `t3/issue-<番号>` ブランチで作成する。以降の全工程は同一 worktree 内で順次進め、書き込み工程を重ねない。成果物 worktree 上での実験的な Git 書き込み（試し commit・branch 作成・worktree 切替・probe ファイルの作成/削除、テストハーネス相当の再現操作を含む）は禁止し、フック失敗等の切り分けは temp の clone/worktree で行う。
+1. **worktree 準備**: 1 Issue＝1 worktree。リポジトリ外に `<リポジトリ名>-issue-<番号>` を照合済みの `sha` から `t3/issue-<番号>` ブランチで作成する。以降の全工程は同一 worktree 内で順次進め、書き込み工程を重ねない。成果物 worktree 上での実験的な Git 書き込み（試し commit・branch 作成・worktree 切替・probe ファイルの作成/削除、テストハーネス相当の再現操作を含む）は禁止し、フック失敗等の切り分けは temp の clone/worktree で行う。
 2. **事前調査の鮮度検証・再調査（`prePlan`）**: `route.prePlan` が `false` 以外の場合（現行は `complexity:high` のみ）に限り、起動前チェックで照合した調査パックの鮮度を確定する。起動前チェックで作成・記録した直後のパックは鮮度 OK として再調査しない。鮮度 OK なら再利用して設計へ進む。陳腐化・不足があれば `prePlan` のモデル・推論レベルで独立した `delegate_task`（読み取り専用・新規コンテキスト）を起動し、[pre-impl-research](../pre-impl-research/SKILL.md) に沿って不足分の調査パックを作成させる。調査担当は Issue への投稿を行わずパックを返し、親スレッドが内容・対象 Issue を確認してコメントへ記録する。判断（分割要否の最終決定・設計方針の確定）は行わず、後続の設計工程に委ねる。`prePlan` モデルが実行不可の場合は `design` モデルで再試行し、それも不可なら理由を記録して調査なしで設計へ進む。
 3. **設計（`design`）**: 1 つの独立した `delegate_task`（新規コンテキスト）で最小設計だけを行い、**対象 Issue のコメントへ最小設計メモを直接記録**する。コードとテストは書かない。引き継ぎ文脈は調査パックのコメント URL と未決一覧に絞り、設計メモはパックとの差分（未決の確定、パックから変える点と理由、分割判定を覆す場合の理由、AC とテスト対応の差分、`complexity:high` のみ分担の有用性）だけを記録する。パックで確定済みの切り分け・型一覧・ギャップは再掲しない。**既存データ・設定との互換** と **可視性** は、保存形式・認可・一覧/検索/キャッシュに触れる変更でのみ 1 行ずつ記録し、対象外と判定済みなら再掲しない。新たに分割が必要と判断した場合は親スレッドへ返し、親は着手前チェックへ戻して分割と再チェックを行ってから再開する（設計記録以外の Issue 編集・コメント投稿は禁止）。
 4. **Red テスト（`red`）**: 設計とは別の独立した `delegate_task`（新規コンテキスト）で、設計メモと調査パックの URL だけを引き継ぎ、契約骨格と Red テストの作成・失敗確認・ローカルコミットまで行う。ただし `complexity:trivial` / `complexity:low` の軽量レーン対象では、委譲を分ける固定費が削減分を上回るため、設計担当が設計メモの記録後に同一委譲で続けて Red まで実施してよい（その場合も Red の手戻りで設計判断を書き換えない）。境界テストは既存の契約検査（import-linter・既存チェッカー・既存の境界テスト）を優先して不足分だけを足し、新規ヘルパーは複数ケースで再利用する場合に限る。Red の手戻りで設計判断を変える必要が出たら、テストを書き換えず設計工程へ差し戻す。挙動変更のない文書・配線のみの変更で Red 適用外の場合は、その理由と代替検証を引き継ぐ（Red 変更記録以外の Issue 編集・コメント投稿は禁止）。
