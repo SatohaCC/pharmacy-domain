@@ -16,6 +16,7 @@ import {
   fetchPatientLabResults,
   fetchPatientList,
   fetchPatientMedicationUsageHistory,
+  fetchPatientPrescriptionAudits,
   fetchPatientPrescriptionMatrix,
   fetchPersonalSettings,
   fetchRevisions,
@@ -26,9 +27,11 @@ import {
   reconfirmNsipsDifference,
   recordDraft,
   recordNsipsChange,
+  recordPatientPrescriptionInquiry,
   registerEventLink,
   registerPatient,
   registerPatientLabResult,
+  registerPatientPrescriptionAudit,
   searchMedicationHistoryByDrug,
   searchMedicationHistoryByText,
   searchPatients,
@@ -42,8 +45,10 @@ import type {
   DailyProgressFilter,
   PatientListInput,
   PatientSearchSexFilter,
+  RecordPrescriptionInquiryInput,
   RegisterLabResultInput,
   RegisterPatientInput,
+  RegisterPrescriptionAuditInput,
   TextSearchCriteria,
   UpdatePatientProfileInput,
 } from "./schemas";
@@ -165,6 +170,24 @@ const historyKeys = {
       storeId,
       patientRef,
       page,
+    ] as const,
+  prescriptionAudits: (
+    storeId: string,
+    patientRef: string,
+    page: number,
+    pageSize: number,
+    userId: string,
+    sessionRevision: string,
+  ) =>
+    [
+      "medication-history",
+      "prescription-audits",
+      userId,
+      sessionRevision,
+      storeId,
+      patientRef,
+      page,
+      pageSize,
     ] as const,
   revisions: (storeId: string, eventId: string) =>
     ["medication-history", "revisions", storeId, eventId] as const,
@@ -465,6 +488,69 @@ export function useCorrectPatientLabResult() {
       seriesId: string;
       input: CorrectLabResultInput;
     }) => correctPatientLabResult(storeId, patientRef, seriesId, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 処方監査履歴（閲覧権限のある店舗横断・上限なしページング）を取得する。 */
+export function usePatientPrescriptionAudits(
+  storeId: string,
+  patientRef: string,
+  page: number,
+  pageSize: number,
+  enabled: boolean,
+  userId: string,
+  sessionRevision: string,
+) {
+  return useAppQuery({
+    queryKey: historyKeys.prescriptionAudits(
+      storeId,
+      patientRef,
+      page,
+      pageSize,
+      userId,
+      sessionRevision,
+    ),
+    queryFn: ({ signal }) =>
+      fetchPatientPrescriptionAudits(storeId, patientRef, { page, page_size: pageSize }, signal),
+    enabled:
+      enabled && userId.length > 0 && storeId.trim().length > 0 && patientRef.trim().length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** 処方監査を新規登録する。 */
+export function useRegisterPatientPrescriptionAudit() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      input: RegisterPrescriptionAuditInput;
+    }) => registerPatientPrescriptionAudit(storeId, patientRef, input),
+    invalidateKeys: [historyKeys.all],
+  });
+}
+
+/** 処方監査に連動する疑義照会を記録する。 */
+export function useRecordPatientPrescriptionInquiry() {
+  return useAppMutation({
+    mutationFn: ({
+      storeId,
+      patientRef,
+      auditId,
+      input,
+    }: {
+      storeId: string;
+      patientRef: string;
+      auditId: string;
+      input: RecordPrescriptionInquiryInput;
+    }) => recordPatientPrescriptionInquiry(storeId, patientRef, auditId, input),
     invalidateKeys: [historyKeys.all],
   });
 }

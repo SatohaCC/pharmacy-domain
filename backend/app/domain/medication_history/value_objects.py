@@ -90,6 +90,14 @@ class DrugMatchCategory(StrEnum):
     PROFILE_CONCOMITANT = "profile_concomitant"
 
 
+class AuditCheckStatus(StrEnum):
+    """処方監査における相互作用・重複・禁忌の確認結果区分。"""
+
+    NO_ISSUE = "no_issue"
+    NEEDS_CAUTION = "needs_caution"
+    CONCERN = "concern"
+
+
 @dataclass(frozen=True, slots=True)
 class MedicationEntry:
     """検索対象となる処方・調剤薬または併用薬の 3 属性（販売名・一般名・成分名）。"""
@@ -177,6 +185,7 @@ FOOTER_KEYS: tuple[str, ...] = (
     "prescription_matrix",
     "medication_usage_history",
     "lab_result",
+    "prescription_audit",
 )
 
 

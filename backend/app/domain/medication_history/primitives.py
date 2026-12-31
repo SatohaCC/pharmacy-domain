@@ -77,3 +77,27 @@ class LabResultSource(NonEmptyString):
             raise DomainValidationError(
                 "検査値の出典は120文字以内の表示可能な文字で指定してください。"
             )
+
+
+class PrescriptionAuditNote(NonEmptyString):
+    """処方監査の確認内容・判断根拠（1〜2000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
+        super().validate()
+
+
+class PrescriptionInquiryContent(NonEmptyString):
+    """疑義照会の照会内容（1〜2000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
+        super().validate()
+
+
+class PrescriptionInquiryResponse(NonEmptyString):
+    """疑義照会の回答内容（1〜2000文字、改行可・制御文字不可）。"""
+
+    def validate(self) -> None:
+        """契約骨格（Green 工程で文字数上限・制御文字検証を本実装）。"""
+        super().validate()

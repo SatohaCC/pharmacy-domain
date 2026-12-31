@@ -199,7 +199,7 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await page.waitForURL("**/tenant", { timeout: 15_000 });
   });
 
-  await test.step("3カラムとフッター6機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
+  await test.step("3カラムとフッター7機能、最新受付URL同期、禁止識別子非露出を確認する", async () => {
     await page.goto(detailUrl(storeA));
     await expect(profileRegion).toContainText("詳細 太郎");
     await expect(profileRegion).toContainText("ショウサイ タロウ");
@@ -218,8 +218,9 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
       "過去処方マトリクス",
       "使用薬剤履歴",
       "検査値",
+      "処方監査",
     ]);
-    for (const deferredFeature of ["処方監査", "残薬確認"]) {
+    for (const deferredFeature of ["残薬確認"]) {
       await expect(page.getByRole("tab", { name: deferredFeature })).toHaveCount(0);
     }
     await expect(page).toHaveURL(/receptionId=cev_[0-9a-f]{12}/);
@@ -285,6 +286,35 @@ test("患者詳細で3カラム表示・受付切替・新規受付・確定・�
     await expect(dialog).toBeHidden();
     await expect(labTable).toContainText("61.4");
     await expect(labTable).not.toContainText("58.2");
+    await footerBar.getByRole("tab", { name: "タイムライン" }).click();
+    await expect(
+      historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),
+    ).toBeVisible();
+  });
+
+  await test.step("処方監査へ切り替えて確認結果の記録・疑義照会連動・履歴表示を確認する", async () => {
+    await footerBar.getByRole("tab", { name: "処方監査" }).click();
+    await expect(page.getByRole("tab", { name: "処方監査" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await historyRegion.getByLabel("監査日時").fill("2026-01-02T10:30");
+    await historyRegion
+      .getByRole("textbox", { name: "確認内容" })
+      .fill("相互作用・重複・禁忌を確認し問題なし");
+    await historyRegion.getByRole("button", { name: "処方監査を登録" }).click();
+    const auditTable = historyRegion.getByRole("table", { name: "処方監査履歴" });
+    await expect(auditTable).toContainText("相互作用・重複・禁忌を確認し問題なし");
+    await expect(auditTable).toContainText("2026-01-02");
+    await auditTable.getByRole("button", { name: "疑義照会を記録" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "疑義照会を連動記録" });
+    await dialog.getByLabel("照会日時").fill("2026-01-02T10:40");
+    await dialog.getByRole("textbox", { name: "照会内容" }).fill("併用薬との重複有無を確認");
+    await dialog.getByRole("textbox", { name: "回答内容" }).fill("継続調剤可との回答");
+    await dialog.getByRole("button", { name: "疑義照会を保存" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(auditTable).toContainText("併用薬との重複有無を確認");
+    await expect(auditTable).toContainText("継続調剤可との回答");
     await footerBar.getByRole("tab", { name: "タイムライン" }).click();
     await expect(
       historyRegion.getByRole("button", { name: /最新受付の服薬指導メモ/ }),

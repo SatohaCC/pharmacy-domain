@@ -17,6 +17,8 @@ from app.domain.medication_history.entities import (
     FollowUpHandover,
     LabResult,
     MedicationRevision,
+    PrescriptionAudit,
+    PrescriptionInquiry,
 )
 from app.domain.medication_history.identifiers import (
     CareEventId,
@@ -25,6 +27,7 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -1569,3 +1572,60 @@ class SqlAlchemyMedicationHistoryRepository:
                 select(func.count()).select_from(query.subquery())
             ).scalar_one()
         )
+
+    def add_prescription_audit(self, audit: PrescriptionAudit) -> None:
+        """処方監査追記行を保存する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("add_prescription_audit は未実装です。")
+
+    def add_prescription_inquiry(self, inquiry: PrescriptionInquiry) -> None:
+        """疑義照会追記行を保存する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("add_prescription_inquiry は未実装です。")
+
+    def get_prescription_audit_by_id(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        audit_id: PrescriptionAuditId,
+    ) -> PrescriptionAudit | None:
+        """監査 ID で処方監査を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("get_prescription_audit_by_id は未実装です。")
+
+    def get_prescription_audit_by_event(
+        self,
+        tenant_id: TenantId,
+        event_id: CareEventId,
+    ) -> PrescriptionAudit | None:
+        """受付イベント ID で処方監査を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("get_prescription_audit_by_event は未実装です。")
+
+    def list_prescription_audits_page(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        page: int,
+        page_size: int,
+    ) -> tuple[tuple[tuple[PrescriptionAudit, str], ...], int]:
+        """処方監査履歴をページング取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("list_prescription_audits_page は未実装です。")
+
+    def list_prescription_inquiries_for_audits(
+        self,
+        tenant_id: TenantId,
+        audit_ids: Sequence[PrescriptionAuditId],
+        *,
+        actual_until: AwareDatetime,
+    ) -> dict[PrescriptionAuditId, tuple[PrescriptionInquiry, ...]]:
+        """監査 ID 群に連動する疑義照会を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("list_prescription_inquiries_for_audits は未実装です。")
+
+    def count_prescription_audits_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int:
+        """患者の処方監査件数を返す契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("count_prescription_audits_for_patient は未実装です。")

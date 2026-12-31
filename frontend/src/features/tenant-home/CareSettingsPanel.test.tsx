@@ -116,7 +116,7 @@ it("再取得で保存済み設定の版が変わっても入力を保ち、古�
   await waitFor(() => expect(checklist).toHaveValue("他の管理者が保存した項目"));
 });
 
-it("既存3項目の個人フッター設定に過去処方マトリクス・使用薬剤履歴・検査値を補完して保存できる", async () => {
+it("既存3項目の個人フッター設定に過去処方マトリクス・使用薬剤履歴・検査値・処方監査を補完して保存できる", async () => {
   const user = userEvent.setup();
   let footerDisplay: { key: string; visible: boolean }[] = [
     { key: "timeline", visible: true },
@@ -150,6 +150,8 @@ it("既存3項目の個人フッター設定に過去処方マトリクス・使
   expect(usageSwitch).toBeChecked();
   const labSwitch = await screen.findByRole("switch", { name: "検査値を表示" });
   expect(labSwitch).toBeChecked();
+  const auditSwitch = await screen.findByRole("switch", { name: "処方監査を表示" });
+  expect(auditSwitch).toBeChecked();
 
   await user.click(screen.getByRole("button", { name: "フッター個人設定を保存" }));
   await waitFor(() => {
@@ -161,6 +163,7 @@ it("既存3項目の個人フッター設定に過去処方マトリクス・使
         { key: "prescription_matrix", visible: true },
         { key: "medication_usage_history", visible: true },
         { key: "lab_result", visible: true },
+        { key: "prescription_audit", visible: true },
       ],
     });
   });

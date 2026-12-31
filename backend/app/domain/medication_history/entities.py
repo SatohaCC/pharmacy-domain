@@ -21,6 +21,8 @@ from app.domain.medication_history.identifiers import (
     LabResultId,
     LabResultSeriesId,
     MedicationRevisionId,
+    PrescriptionAuditId,
+    PrescriptionInquiryId,
 )
 from app.domain.medication_history.primitives import (
     CheckItem,
@@ -28,9 +30,13 @@ from app.domain.medication_history.primitives import (
     LabItemName,
     LabResultSource,
     LabResultUnit,
+    PrescriptionAuditNote,
+    PrescriptionInquiryContent,
+    PrescriptionInquiryResponse,
     RevisionReason,
 )
 from app.domain.medication_history.value_objects import (
+    AuditCheckStatus,
     CareEventRelationType,
     ClinicalProfileSnapshot,
     DailyProgressStatus,
@@ -554,3 +560,50 @@ class LabResult:
             recorded_by=recorded_by,
             recorded_at=recorded_at,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionAudit:
+    """受付に対する処方監査（相互作用・重複・禁忌の確認結果）を表す追記専用エンティティ。"""
+
+    id: PrescriptionAuditId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    event_id: CareEventId
+    store_id: StoreId
+    audited_at: AwareDatetime
+    interaction_status: AuditCheckStatus
+    duplication_status: AuditCheckStatus
+    contraindication_status: AuditCheckStatus
+    confirmation_summary: PrescriptionAuditNote
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def validate_not_future(self, now: AwareDatetime) -> None:
+        """監査日時が現在日時以前であることを検証する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("PrescriptionAudit.validate_not_future は未実装です。")
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInquiry:
+    """処方監査に連動する疑義照会と回答を表す追記専用エンティティ。"""
+
+    id: PrescriptionInquiryId
+    audit_id: PrescriptionAuditId
+    tenant_id: TenantId
+    patient_id: CarePatientId
+    store_id: StoreId
+    inquired_at: AwareDatetime
+    inquiry_content: PrescriptionInquiryContent
+    response_content: PrescriptionInquiryResponse | None
+    prescription_changed: bool
+    recorded_by: UserId
+    recorded_at: AwareDatetime
+
+    def validate_not_future(self, now: AwareDatetime) -> None:
+        """照会日時が現在日時以前であることを検証する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("PrescriptionInquiry.validate_not_future は未実装です。")
+
+    def validate_for_audit(self, audit: PrescriptionAudit, actor_store_id: StoreId) -> None:
+        """連動先の処方監査および記録元店舗との整合を検証する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("PrescriptionInquiry.validate_for_audit は未実装です。")

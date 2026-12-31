@@ -513,5 +513,54 @@ export type LabResultList = z.infer<typeof labResultListSchema>;
 
 export type RegisterLabResultInput = components["schemas"]["RegisterLabResultRequest"];
 export type CorrectLabResultInput = components["schemas"]["CorrectLabResultRequest"];
+
+export const auditCheckStatusSchema = z.enum(["no_issue", "needs_caution", "concern"]);
+export type AuditCheckStatus = z.infer<typeof auditCheckStatusSchema>;
+
+export const prescriptionInquiryItemSchema = defineOpenApiSchema<"PrescriptionInquiryItemView">()(
+  z.object({
+    id: z.string().min(1),
+    audit_id: z.string().min(1),
+    inquired_at: z.string(),
+    inquiry_content: z.string(),
+    response_content: z.string().nullable(),
+    prescription_changed: z.boolean(),
+    recorded_at: z.string(),
+  }),
+);
+export type PrescriptionInquiryItem = z.infer<typeof prescriptionInquiryItemSchema>;
+
+export const prescriptionAuditItemSchema = defineOpenApiSchema<"PrescriptionAuditItemView">()(
+  z.object({
+    id: z.string().min(1),
+    reception_ref: z.string().min(1),
+    store_id: z.string().min(1),
+    store_name: z.string(),
+    audited_at: z.string(),
+    interaction_status: auditCheckStatusSchema,
+    duplication_status: auditCheckStatusSchema,
+    contraindication_status: auditCheckStatusSchema,
+    confirmation_summary: z.string(),
+    recorded_at: z.string(),
+    inquiries: z.array(prescriptionInquiryItemSchema).optional(),
+  }),
+);
+export type PrescriptionAuditItem = z.infer<typeof prescriptionAuditItemSchema>;
+
+export const prescriptionAuditListSchema = defineOpenApiSchema<"PrescriptionAuditListView">()(
+  z.object({
+    patient_ref: z.string(),
+    items: z.array(prescriptionAuditItemSchema),
+    total_count: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    page_size: z.number().int().positive(),
+    has_next: z.boolean(),
+  }),
+);
+export type PrescriptionAuditList = z.infer<typeof prescriptionAuditListSchema>;
+
+export type RegisterPrescriptionAuditInput =
+  components["schemas"]["RegisterPrescriptionAuditRequest"];
+export type RecordPrescriptionInquiryInput = components["schemas"]["PrescriptionInquiryRequest"];
 export type UpdatePatientProfileInput = components["schemas"]["PatientProfileUpdateRequest"];
 export type CreatePatientEventInput = components["schemas"]["PatientEventRequest"];

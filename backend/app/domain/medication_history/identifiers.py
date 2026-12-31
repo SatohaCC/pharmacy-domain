@@ -38,3 +38,13 @@ class LabResultId(EntityId):
 @dataclass(frozen=True, slots=True)
 class LabResultSeriesId(EntityId):
     """初回登録と後続訂正を束ねる検査値シリーズ ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionAuditId(EntityId):
+    """処方監査記録 1 件を一意に識別する ID。"""
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInquiryId(EntityId):
+    """処方監査に連動する疑義照会記録 1 件を一意に識別する ID。"""

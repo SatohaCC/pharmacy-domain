@@ -71,6 +71,10 @@ from app.application.medication_history.contracts import (
     PatientSearchResultView,
     PersonalOrder,
     PersonalSettingsView,
+    PrescriptionAuditItemView,
+    PrescriptionAuditListView,
+    PrescriptionInquiryInput,
+    PrescriptionInquiryItemView,
     PrescriptionMatrixCellView,
     PrescriptionMatrixColumnView,
     PrescriptionMatrixRowView,
@@ -78,6 +82,7 @@ from app.application.medication_history.contracts import (
     ReferenceTimeKind,
     RegisterLabResultInput,
     RegisterPatientInput,
+    RegisterPrescriptionAuditInput,
     ResolvedSettingsView,
     RevisionInput,
     RevisionView,
@@ -2582,6 +2587,41 @@ class MedicationHistoryService:
             view = _lab_result_view(corrected, _tenant_store_names(uow, ctx))
             uow.commit()
             return view
+
+    def list_patient_prescription_audits(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PrescriptionAuditListView:
+        """処方監査履歴を取得する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("処方監査一覧は未実装です。")
+
+    def register_patient_prescription_audit(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        data: RegisterPrescriptionAuditInput,
+    ) -> PrescriptionAuditItemView:
+        """処方監査を新規登録する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("処方監査登録は未実装です。")
+
+    def record_patient_prescription_inquiry(
+        self,
+        actor_id: str,
+        tenant_id: str,
+        store_id: str,
+        patient_ref: str,
+        audit_id: str,
+        data: PrescriptionInquiryInput,
+    ) -> PrescriptionInquiryItemView:
+        """処方監査に連動する疑義照会を記録する契約骨格（Green 工程で本実装）。"""
+        raise NotImplementedError("疑義照会連動記録は未実装です。")
 
     def update_patient_profile(
         self,

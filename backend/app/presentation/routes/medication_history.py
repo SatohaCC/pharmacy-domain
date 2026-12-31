@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.application.auth.contracts import AuthPrincipal
@@ -13,6 +13,7 @@ from app.application.foundation.errors import (
     ApplicationValidationError,
 )
 from app.application.medication_history.contracts import (
+    AuditCheckStatusLiteral,
     CareStatusFilterInput,
     CareStatusFilterLiteral,
     CareStatusFilterResultView,
@@ -57,9 +58,14 @@ from app.application.medication_history.contracts import (
     PatientSexLiteral,
     PersonalOrder,
     PersonalSettingsView,
+    PrescriptionAuditItemView,
+    PrescriptionAuditListView,
+    PrescriptionInquiryInput,
+    PrescriptionInquiryItemView,
     PrescriptionMatrixView,
     RegisterLabResultInput,
     RegisterPatientInput,
+    RegisterPrescriptionAuditInput,
     RelationTypeInput,
     RevisionInput,
     RevisionKindInput,
@@ -113,7 +119,7 @@ class SettingsRequest(BaseModel):
     checklists: dict[str, tuple[str, ...]] = Field(max_length=200)
     nsips_change_policy: NsipsPolicy | None
     masters: StoreMastersRequest | None = None
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=6)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=7)
 
     def to_input(self) -> SettingsInput:
         return SettingsInput(
@@ -130,7 +136,7 @@ class SettingsRequest(BaseModel):
 class PersonalFooterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=6)
+    footer_display: tuple[FooterItemRequest, ...] | None = Field(default=None, max_length=7)
 
 
 class EventTypeRequest(BaseModel):
@@ -397,6 +403,31 @@ class CorrectLabResultRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500, repr=False)
 
 
+class PrescriptionInquiryRequest(BaseModel):
+    """処方監査に連動する疑義照会の登録要求。余分な項目は拒否する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    inquired_at: AwareDatetime
+    inquiry_content: str = Field(min_length=1, max_length=2000, repr=False)
+    response_content: str | None = Field(default=None, min_length=1, max_length=2000, repr=False)
+    prescription_changed: bool = False
+
+
+class RegisterPrescriptionAuditRequest(BaseModel):
+    """処方監査の新規登録要求（任意の疑義照会同時連動に対応）。余分な項目は拒否する。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reception_ref: str = Field(min_length=1, max_length=128)
+    audited_at: AwareDatetime
+    interaction_status: AuditCheckStatusLiteral
+    duplication_status: AuditCheckStatusLiteral
+    contraindication_status: AuditCheckStatusLiteral
+    confirmation_summary: str = Field(min_length=1, max_length=2000, repr=False)
+    inquiry: PrescriptionInquiryRequest | None = None
+
+
 def _service(request: Request) -> MedicationHistoryPort:
     service: MedicationHistoryPort = request.app.state.medication_history_service
     return service
@@ -414,6 +445,7 @@ _StoreId = Annotated[str, Field(min_length=1, max_length=128)]
 _EventId = Annotated[str, Field(min_length=1, max_length=128)]
 _PatientRef = Annotated[str, Field(min_length=1, max_length=128)]
 _SeriesId = Annotated[str, Field(min_length=1, max_length=128)]
+_AuditId = Annotated[str, Field(min_length=1, max_length=128)]
 _CSRF = [Depends(verify_csrf_origin)]
 
 router = APIRouter(
@@ -733,6 +765,115 @@ def correct_patient_lab_result(
             reason=body.reason,
         ),
     )
+
+
+@router.get("/stores/{store_id}/patients/{patient_ref}/prescription-audits")
+def list_patient_prescription_audits(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1),
+) -> PrescriptionAuditListView:
+    """処方監査履歴の取得エンドポイント（閲覧可能店舗横断・上限なしページング）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return service.list_patient_prescription_audits(
+            *_identity(actor),
+            store_id,
+            patient_ref,
+            page=page,
+            page_size=page_size,
+        )
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/prescription-audits",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def register_patient_prescription_audit(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    body: RegisterPrescriptionAuditRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PrescriptionAuditItemView:
+    """処方監査の新規登録エンドポイント（記載権限必須・未来日時422・同一受付重複409）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return service.register_patient_prescription_audit(
+            *_identity(actor),
+            store_id,
+            patient_ref,
+            RegisterPrescriptionAuditInput(
+                reception_ref=body.reception_ref,
+                audited_at=body.audited_at,
+                interaction_status=body.interaction_status,
+                duplication_status=body.duplication_status,
+                contraindication_status=body.contraindication_status,
+                confirmation_summary=body.confirmation_summary,
+                inquiry=(
+                    PrescriptionInquiryInput(
+                        inquired_at=body.inquiry.inquired_at,
+                        inquiry_content=body.inquiry.inquiry_content,
+                        response_content=body.inquiry.response_content,
+                        prescription_changed=body.inquiry.prescription_changed,
+                    )
+                    if body.inquiry is not None
+                    else None
+                ),
+            ),
+        )
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/stores/{store_id}/patients/{patient_ref}/prescription-audits/{audit_id}/inquiries",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_CSRF,
+)
+def record_patient_prescription_inquiry(
+    store_id: _StoreId,
+    patient_ref: _PatientRef,
+    audit_id: _AuditId,
+    body: PrescriptionInquiryRequest,
+    actor: _Actor,
+    service: _Service,
+    response: Response,
+) -> PrescriptionInquiryItemView:
+    """処方監査に連動する疑義照会の登録エンドポイント（記載権限必須・記録元店舗のみ）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return service.record_patient_prescription_inquiry(
+            *_identity(actor),
+            store_id,
+            patient_ref,
+            audit_id,
+            PrescriptionInquiryInput(
+                inquired_at=body.inquired_at,
+                inquiry_content=body.inquiry_content,
+                response_content=body.response_content,
+                prescription_changed=body.prescription_changed,
+            ),
+        )
+    except NotImplementedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=str(exc),
+        ) from exc
 
 
 @router.put("/stores/{store_id}/patients/{patient_ref}/profile", dependencies=_CSRF)
