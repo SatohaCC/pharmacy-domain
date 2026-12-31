@@ -1336,4 +1336,152 @@ describe("回帰・境界ケース（独立レビュー指摘の固定）", () =
     assert.equal(res.canProceedToHumanReview, false);
     assert.ok(codesOf(res).includes("duplicate-section"));
   });
+
+  test("TC-30: 調査パック見出し配下の分割判定行・未実施・プレースホルダや未添付/省略文では pass させない", () => {
+    const baseHigh: ReadinessInput = {
+      issueType: "work_item",
+      scope: "implementation",
+      body: validWorkItemBody(),
+      labels: ["enhancement", "complexity:high"],
+      commentsComplete: true,
+    };
+
+    for (const commentBody of [
+      "### 事前調査パック\n未実施\n分割不要。",
+      "### 事前調査パック\n分割不要。",
+      "### 事前調査パック\n作成予定\n分割不要。",
+      "### 事前調査パック\nあとで書く\n分割不要。",
+      "### 事前調査パック\nXXX\n分割不要。",
+      "調査パックは未添付。分割判定: 分割不要",
+      "調査パックは省略する。分割判定: 分割不要",
+    ]) {
+      const res = checkReadiness({
+        ...baseHigh,
+        comments: [{ body: commentBody }],
+      });
+      assert.equal(res.status, "invalid", `${commentBody} は invalid になるべき`);
+      assert.ok(
+        codesOf(res).includes("high-research-pack-missing"),
+        `${commentBody} に high-research-pack-missing が必要: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+  });
+
+  test("TC-31: 括弧包みプレースホルダおよび自由形式プレースホルダ（XXX / あとで書く / 未記入です）を AC・メタデータとも invalid にする", () => {
+    for (const placeholderAc of [
+      "- [ ] AC-01: （...）",
+      "- [ ] AC-01: （未定）",
+      "- [ ] AC-01: XXX",
+      "- [ ] AC-01: あとで書く",
+      "- [ ] AC-01: 未記入です",
+    ]) {
+      const body = validWorkItemBody().replace(
+        "- [ ] AC-01（対応: 基本-1）: 必須項目の欠落を理由コード付きで報告する。",
+        placeholderAc,
+      );
+      const res = checkReadiness({
+        issueType: "work_item",
+        scope: "implementation",
+        body,
+        labels: ["complexity:mid"],
+      });
+      assert.equal(res.status, "invalid", `${placeholderAc} は invalid になるべき`);
+      assert.ok(
+        res.diagnostics.some((d) => d.code === "ac-description-empty" && d.location === "AC-01"),
+      );
+    }
+
+    for (const [est, rat] of [
+      ["（...）", "（未定）"],
+      ["XXX", "あとで書く"],
+      ["未記入です", "（TBD）"],
+    ]) {
+      const body = validWorkItemBody()
+        .replace(
+          "- changed_files_estimate\n  - `.agents/skills/issue-refinement/scripts/check-readiness.mts`",
+          `- changed_files_estimate: ${est}`,
+        )
+        .replace(
+          "- complexity_rationale: 複数ファイルにまたがる読み取り専用検査とテストのため mid。",
+          `- complexity_rationale: ${rat}`,
+        );
+      const res = checkReadiness({
+        issueType: "work_item",
+        scope: "implementation",
+        body,
+        labels: ["complexity:mid"],
+      });
+      assert.equal(res.status, "invalid");
+      assert.ok(codesOf(res).includes("changed-files-estimate-missing"));
+      assert.ok(codesOf(res).includes("complexity-rationale-missing"));
+    }
+  });
+
+  test("TC-32: 未決事項の否定形・解消表明（未決はない / なし（未決は解消済み） / 検討中のものはない）を誤検出しない", () => {
+    for (const clearText of ["未決はない", "なし（未決は解消済み）", "検討中のものはない"]) {
+      const body = validWorkItemBody().replace("### 未決事項\nなし", `### 未決事項\n${clearText}`);
+      const res = checkReadiness({
+        issueType: "work_item",
+        scope: "implementation",
+        body,
+        labels: ["complexity:mid"],
+      });
+      assert.equal(
+        res.status,
+        "pass",
+        `${clearText} は pass になるべき: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+
+    // 解消表明と未解消の残件が同居する括弧注記は引き続き invalid。
+    const mixedNote = validWorkItemBody().replace(
+      "### 未決事項\nなし",
+      "### 未決事項\nなし（未決は解消済みだが1件要確認）",
+    );
+    const mixedRes = checkReadiness({
+      issueType: "work_item",
+      scope: "implementation",
+      body: mixedNote,
+      labels: ["complexity:mid"],
+    });
+    assert.equal(mixedRes.status, "invalid");
+    assert.ok(codesOf(mixedRes).includes("open-questions-remaining"));
+  });
+
+  test("TC-33: 分割判定の同義表現（分割はしない / 分割しなくてよい / 要分割ではない）を no-split として認識し、否定・未決は unknown に倒す", () => {
+    const baseHigh: ReadinessInput = {
+      issueType: "work_item",
+      scope: "implementation",
+      body: validWorkItemBody(),
+      labels: ["enhancement", "complexity:high"],
+      commentsComplete: true,
+    };
+
+    for (const phrase of ["分割はしない", "分割しなくてよい", "要分割ではない"]) {
+      const res = checkReadiness({
+        ...baseHigh,
+        comments: [
+          {
+            body: `## 事前調査パック\n- 関連ファイル: \`a.mts\`\n- AC とのギャップ: なし\n- ${phrase}`,
+          },
+        ],
+      });
+      assert.equal(
+        res.status,
+        "pass",
+        `${phrase} は pass になるべき: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+
+    const negatedSynonym = checkReadiness({
+      ...baseHigh,
+      comments: [
+        {
+          body: "## 事前調査パック\n- 関連ファイル: `a.mts`\n- AC とのギャップ: なし\n- 分割はしないとは言えない",
+        },
+      ],
+    });
+    assert.equal(negatedSynonym.status, "unknown");
+    assert.ok(codesOf(negatedSynonym).includes("split-decision-unknown"));
+  });
 });

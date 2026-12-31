@@ -177,15 +177,41 @@ const UNIQUE_SECTION_KEYS: ReadonlyArray<{ key: SectionKey; label: string }> = [
   { key: "split_decision", label: "分割判定" },
 ];
 
-/** テンプレートの未記入プレースホルダ・空値かを判定する。 */
+/** テンプレートの未記入プレースホルダ・空値（括弧包み・自由形式プレースホルダ含む）かを判定する。 */
 function isPlaceholderText(value: string): boolean {
-  const cleaned = stripInlineDecoration(value)
+  let cleaned = stripInlineDecoration(value)
     .replace(/^[\s:：\-—・|]+/u, "")
     .replace(/[\s。.・\-—|]+$/gu, "")
     .trim();
+
+  // 外側を括弧（（）/ () / 【】 / [] / 「」 / <>）で包んだプレースホルダを剥がす（例: （...）、（未定）、[TBD]）。
+  while (cleaned.length > 0) {
+    const wrapped =
+      /^(?:（([^（）]*)）|\(([^()]*)\)|【([^【】]*)】|\[([^[\]]*)\]|「([^「」]*)」|<([^<>]*)>)$/.exec(
+        cleaned,
+      );
+    if (!wrapped) {
+      break;
+    }
+    cleaned = (
+      wrapped[1] ??
+      wrapped[2] ??
+      wrapped[3] ??
+      wrapped[4] ??
+      wrapped[5] ??
+      wrapped[6] ??
+      ""
+    )
+      .replace(/^[\s:：\-—・|]+/u, "")
+      .replace(/[\s。.・\-—|]+$/gu, "")
+      .trim();
+  }
+
   return (
     cleaned.length === 0 ||
-    /^(?:\.{2,}|…+|_?No response_?|未定|未記入|未決|TBD|TODO|なし|-|N\/A)$/i.test(cleaned)
+    /^(?:\.{2,}|…+|_?No response_?|未定(?:です)?|未記入(?:です)?|未決(?:です)?|未記載(?:です)?|未添付(?:です)?|未作成(?:です)?|未実施(?:です)?|作成予定(?:です)?|実施予定(?:です)?|(?:あとで|後で)(?:書く|書きます|記入|記載|追記|埋める|決める|作成)|TBD|TODO|FIXME|XXX+|TBA|WIP|なし|無し|-|N\/A)$/i.test(
+      cleaned,
+    )
   );
 }
 
@@ -647,7 +673,20 @@ function checkOpenQuestions(
   }
 
   const clearLinePattern =
-    /^(?:[-*+]\s+)?(?:なし|無し|特になし|未決事項なし|0件|ゼロ|すべて解消済み|解消済み|none)(?:[。.\s]|（[^）]*）|\([^)]*\))*$/i;
+    /^(?:[-*+]\s+)?(?:なし|無し|特になし|特にありません|ありません|0件|ゼロ|すべて解消済み|全て解消済み|解消済み|none|(?:未決(?:事項)?|確認事項|懸案|検討事項|検討中の(?:もの|事項|項目)|要確認(?:事項|のもの)?)(?:は|も)?(?:特になし|なし|無し|ない|ありません|0件|ゼロ|すべて解消済み|全て解消済み|解消済み|解消した|解消しました|残っていない|残っていません))(?:[。.\s]|（[^）]*）|\([^)]*\))*$/i;
+
+  const resolvedNotePattern =
+    /(?:未決(?:事項)?|要確認(?:事項|のもの)?|検討中(?:のもの|の事項|の項目)?|検討事項|残件)(?:は|も)?(?:すべて|全て)?(?:解消済み|解消した|解消しました|特になし|なし|無し|ない|ありません|0件|ゼロ|残っていない|残っていません)/g;
+
+  const hasUnresolvedNoteInParentheses = (text: string): boolean => {
+    for (const match of text.matchAll(/(?:（([^）]*)）|\(([^)]*)\))/g)) {
+      const inner = (match[1] ?? match[2] ?? "").replace(resolvedNotePattern, " ");
+      if (PENDING_PATTERN.test(inner) || /(?:残件あり|未定)/i.test(inner)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   const unresolvedLines: NumberedLine[] = [];
   let sawClearLine = false;
@@ -656,12 +695,8 @@ function checkOpenQuestions(
     if (!trimmed) {
       continue;
     }
-    // 「なし」行でも残件・要確認・未決・未定・検討中の語が併存する場合は未決残りとして扱う。
-    if (
-      clearLinePattern.test(trimmed) &&
-      !PENDING_PATTERN.test(trimmed) &&
-      !/(?:残件あり|未定)/i.test(trimmed)
-    ) {
+    // 「なし」「未決はない」等の解消表明を許容しつつ、括弧内に未解消の残件・要確認・未決・未定がある場合は弾く。
+    if (clearLinePattern.test(trimmed) && !hasUnresolvedNoteInParentheses(trimmed)) {
       sawClearLine = true;
     } else {
       unresolvedLines.push(line);
@@ -1091,18 +1126,40 @@ function extractComplexityMetadata(lines: readonly NumberedLine[]): {
   return { hasChangedFilesEstimate, hasComplexityRationale };
 }
 
-/** コメントテキスト群から事前調査パックの存在を判定する（否定・未実施・作成予定の記述は除外）。 */
+/** 行全体が分割判定の記述のみで構成されているか判定する（調査パック本文の誤認防止用）。 */
+function isSplitDecisionOnlyLine(rawLine: string): boolean {
+  const stripped = stripInlineDecoration(
+    rawLine.trim().replace(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, ""),
+  );
+  if (!stripped) {
+    return false;
+  }
+  const clauses = stripped
+    .split(/[。！？!?]+/)
+    .map((c) => c.trim())
+    .filter((c) => c.length > 0);
+  if (clauses.length === 0) {
+    return false;
+  }
+  const splitClausePattern =
+    /^(?:分割(?:判定|チェック|要否|について|は|を|の必要|不要|必要|し(?:ない|ません|なくて(?:も)?(?:よい|いい))|すべき|が必要)?|要分割|サブ\s*Issue\s*へ分割)/;
+  return clauses.every((clause) => splitClausePattern.test(clause));
+}
+
+/** コメントテキスト群から事前調査パックの存在を判定する（否定・未実施・作成予定・省略・本文なし見出しは除外）。 */
 function hasResearchPackInTexts(texts: readonly string[]): boolean {
   const negatedOrPlannedResearchPattern =
-    /(?:事前調査パック|調査パック|pre-impl-research)[^\n。！？!?]{0,20}(?:は|が|を|も|:|：)?\s*(?:未実施|未作成|未完了|未着手|なし|無し|ありません|不要|実施前|作成前|(?:行って|実施して|作成して|作って|確認して|調査して)(?:い)?(?:ない|ません)|(?:行わ|実施し|作成し|作ら|作り)(?:ない|ません)|存在し(?:ない|ません)|見つから(?:ない|ません)|見つかりません|まだ|これから|予定|未決|未確定|検討中|TBD|TODO|(?:を|は)?(?:作る|作ります|作成する|作成します|実施する|実施します|行う|行います|が必要|すべき|したい)(?!済み|した|しました|完了)|か(?:どうか|未決|不明)|でよいか|必要か|\?|？)/i;
+    /(?:事前調査パック|調査パック|pre-impl-research)[^\n。！？!?]{0,20}(?:は|が|を|も|:|：)?\s*(?:未実施|未作成|未完了|未着手|未添付|未記載|未記入|未提出|作成予定|実施予定|省略(?:する|します|した|済み)?|スキップ(?:する|します|した)?|なし|無し|ありません|不要|実施前|作成前|(?:行って|実施して|作成して|作って|確認して|調査して|添付して)(?:い)?(?:ない|ません)|(?:行わ|実施し|作成し|作ら|作り|添付し)(?:ない|ません)|存在し(?:ない|ません)|見つから(?:ない|ません)|見つかりません|まだ|これから|予定|未決|未確定|検討中|TBD|TODO|XXX+|(?:あとで|後で)(?:書く|書きます|作成|実施|記入|記載|添付)|(?:を|は)?(?:作る|作ります|作成する|作成します|実施する|実施します|行う|行います|が必要|すべき|したい)(?!済み|した|しました|完了)|か(?:どうか|未決|不明)|でよいか|必要か|\?|？)/i;
   const futurePrefixResearchPattern =
     /(?:次に|これから|今後|あとで|後で|まずは?)\s*(?:事前調査パック|調査パック|pre-impl-research)/i;
   const unexecutedHeadingBodyPattern =
-    /^(?:[-*+]\s+)?(?:未実施|未作成|未完了|未着手|(?:作成して|作って|実施して|行って)(?:い)?(?:ない|ません)|なし|無し|ありません|予定|TBD|TODO|\.{2,}|…+|_?No response_?)[。.\s]*$/i;
+    /^(?:未実施|未作成|未完了|未着手|未添付|未記載|未記入|未提出|作成予定|実施予定|省略(?:する|します|した|済み)?|スキップ(?:する|します|した)?|(?:作成して|作って|実施して|行って|添付して)(?:い)?(?:ない|ません)|(?:あとで|後で)(?:書く|書きます|作成|実施|記入|記載|添付)|なし|無し|ありません|予定|TBD|TODO|XXX+|\.{2,}|…+|_?No response_?)[。.\s]*$/i;
 
   for (const text of texts) {
     const maskedLines = maskNonContentLines(text).map((l) => l.text);
-    let sawHeading = false;
+    let inResearchHeading = false;
+    let researchHeadingLevel = 0;
+    let headingExplicitlyUnexecuted = false;
     let headingHasSubstantiveBody = false;
 
     for (let i = 0; i < maskedLines.length; i += 1) {
@@ -1112,22 +1169,47 @@ function hasResearchPackInTexts(texts: readonly string[]): boolean {
         continue;
       }
 
-      if (/^\s{0,3}#{1,6}\s+.*(?:事前調査パック|調査パック|pre-impl-research)/i.test(line)) {
-        if (
-          !negatedOrPlannedResearchPattern.test(trimmed) &&
-          !futurePrefixResearchPattern.test(trimmed)
-        ) {
-          sawHeading = true;
+      const headingMatch = /^\s{0,3}(#{1,6})\s+(.+?)\s*$/.exec(line);
+      if (headingMatch) {
+        const level = (headingMatch[1] ?? "#").length;
+        const title = headingMatch[2] ?? "";
+        if (/(?:事前調査パック|調査パック|pre-impl-research)/i.test(title)) {
+          if (inResearchHeading && headingHasSubstantiveBody && !headingExplicitlyUnexecuted) {
+            return true;
+          }
+          if (
+            !negatedOrPlannedResearchPattern.test(trimmed) &&
+            !futurePrefixResearchPattern.test(trimmed)
+          ) {
+            inResearchHeading = true;
+            researchHeadingLevel = level;
+            headingExplicitlyUnexecuted = false;
+            headingHasSubstantiveBody = false;
+          } else {
+            inResearchHeading = false;
+          }
+          continue;
+        }
+        if (inResearchHeading && level <= researchHeadingLevel) {
+          if (headingHasSubstantiveBody && !headingExplicitlyUnexecuted) {
+            return true;
+          }
+          inResearchHeading = false;
         }
         continue;
       }
 
-      if (sawHeading) {
+      if (inResearchHeading) {
+        const withoutBullet = stripInlineDecoration(
+          trimmed.replace(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, ""),
+        );
         if (
-          !unexecutedHeadingBodyPattern.test(stripInlineDecoration(trimmed)) &&
-          !negatedOrPlannedResearchPattern.test(trimmed) &&
-          !futurePrefixResearchPattern.test(trimmed)
+          unexecutedHeadingBodyPattern.test(withoutBullet) ||
+          negatedOrPlannedResearchPattern.test(trimmed) ||
+          futurePrefixResearchPattern.test(trimmed)
         ) {
+          headingExplicitlyUnexecuted = true;
+        } else if (!isPlaceholderText(withoutBullet) && !isSplitDecisionOnlyLine(trimmed)) {
           headingHasSubstantiveBody = true;
         }
       }
@@ -1147,7 +1229,7 @@ function hasResearchPackInTexts(texts: readonly string[]): boolean {
       }
     }
 
-    if (sawHeading && headingHasSubstantiveBody) {
+    if (inResearchHeading && headingHasSubstantiveBody && !headingExplicitlyUnexecuted) {
       return true;
     }
 
@@ -1155,7 +1237,7 @@ function hasResearchPackInTexts(texts: readonly string[]): boolean {
       const t = l.trim();
       return (
         t.length > 0 &&
-        !/(?:未実施|未作成|未調査|未確認|(?:作成して|実施して|確認して|調査して)(?:い)?(?:ない|ません)|まだ|予定|\bTBD\b|\bTODO\b)/i.test(
+        !/(?:未実施|未作成|未調査|未確認|未添付|省略|(?:作成して|実施して|確認して|調査して)(?:い)?(?:ない|ません)|まだ|予定|あとで書く|後で書く|\bTBD\b|\bTODO\b|\bXXX+\b)/i.test(
           t,
         )
       );
@@ -1183,13 +1265,13 @@ function inferSplitDecisionFromTexts(
   let sawUnknown = false;
 
   const negatedNoSplitPattern =
-    /(?:分割不要|分割(?:判定|チェック|要否|は)?[^\n。！？!?]{0,12}不要)[^\n。！？!?]{0,10}(?:では(?:ない|ありません)|で(?:ない|ありません)|じゃ(?:ない|ありません)|と(?:は)?(?:言え|いえ)(?:ない|ません)|とは限(?:らない|りません)|と(?:は)?断定でき(?:ない|ません)|にはでき(?:ない|ません)|と(?:は)?(?:言い切れ|言いきれ)(?:ない|ません)|か(?:どうか|未決|不明)|でよいか|なのか|\?|？)/;
+    /(?:分割不要|分割(?:判定|チェック|要否|は)?[^\n。！？!?]{0,12}不要|分割(?:は|を)?し(?:ない|ません)|分割しなく(?:て|ても)(?:よい|いい))[^\n。！？!?]{0,10}(?:では(?:ない|ありません)|で(?:ない|ありません)|じゃ(?:ない|ありません)|と(?:は)?(?:言え|いえ)(?:ない|ません)|とは限(?:らない|りません)|と(?:は)?断定でき(?:ない|ません)|にはでき(?:ない|ません)|と(?:は)?(?:言い切れ|言いきれ)(?:ない|ません)|か(?:どうか|未決|不明)|でよいか|なのか|\?|？)/;
   const uncertainSplitPattern =
-    /(?:分割(?:判定|チェック|要否|について|は)?[^\n。！？!?]{0,20}(?:判定不能|未決|未確定|不明|検討中|要確認|保留|でよいか|か未決|かどうか|\bTBD\b|\bTODO\b)|(?:分割必要|要分割|分割が必要|分割すべき)[^\n。！？!?]{0,10}(?:か(?:どうか|未決|不明|検討)|でよいか|\?|？))/i;
+    /(?:分割(?:判定|チェック|要否|について|は)?[^\n。！？!?]{0,20}(?:判定不能|未決|未確定|不明|検討中|要確認|保留|でよいか|か未決|かどうか|\bTBD\b|\bTODO\b)|(?:分割必要|要分割|分割が必要|分割すべき)[^\n。！？!?]{0,10}(?:か(?:どうか|未決|不明|検討|確認中)|でよいか|\?|？))/i;
   const affirmativeSplitRequiredPattern =
     /(?:分割必要(?!なし|ない|ありません|ではない|ではありません|でない|とは言えない|とは言えません|といえない|といえません)|要分割(?!なし|ではない|ではありません|でない)|分割が必要(?!か|かどうか|ない|ありません|ではない|ではありません)|分割すべき|サブ\s*Issue\s*へ分割(?:する|が必要|すべき)(?!か|かどうか))/;
   const affirmativeNoSplitPattern =
-    /(?:分割不要|分割は不要|分割の必要(?:は)?(?:な[いくし]|ありません)|分割必要(?:なし|ありません)|分割(?:判定|チェック|要否)[^\n。！？!?]{0,20}(?:不要|なし|ありません|1\s*成果))/;
+    /(?:分割不要|分割は不要|分割の必要(?:は)?(?:な[いくし]|ありません)|分割必要(?:なし|ありません|では(?:ない|ありません)|でない)|要分割(?:なし|では(?:ない|ありません)|でない)|分割(?:は|を)?し(?:ない|ません)|分割しなく(?:て|ても)(?:よい|いい)|分割(?:判定|チェック|要否)[^\n。！？!?]{0,20}(?:不要|なし|ありません|1\s*成果))/;
 
   for (const text of texts) {
     const masked = maskNonContentLines(text)
