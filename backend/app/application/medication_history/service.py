@@ -2512,44 +2512,43 @@ class MedicationHistoryService:
             _require_patient_visible(
                 repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
             )
-            # 最新先頭4件（表示最大3列＋直前回）を取得し、総件数から offset の有効範囲を決める。
-            head_events, total_confirmed_count = repo.list_confirmed_actual_events(
+            # 総件数・表示列・直前回を同じスナップショットで取得するため、最新先頭から
+            # 表示範囲（offset+2）と最左列の直前回（offset+3）までを1回の取得で満たす。
+            # 複数回に分けると取得途中の確定増減で添字と実在行がずれ、列組み立てが KeyError になる。
+            requested_offset = max(offset, 0)
+            # 極端な offset でも SQL の LIMIT へ載るよう上限で丸める。
+            # 表示列は取得済みの添字だけに絞る。
+            window_limit = min(requested_offset + 4, 2_147_483_647)
+            window_events, snapshot_total = repo.list_confirmed_actual_events(
                 ctx.tenant_id,
                 patient_id,
                 visible_stores,
                 actual_until=now,
-                limit=4,
+                limit=window_limit,
                 offset=0,
             )
-            max_offset = max(0, total_confirmed_count - 3)
-            effective_offset = min(max(offset, 0), max_offset)
+            # 件数取得と行取得の間にも同時取り消しがあり得るため、要求件数より行が少ない場合は
+            # 行取得時点の実件数を総件数として安全側に補正する。
+            if len(window_events) < min(window_limit, snapshot_total):
+                snapshot_total = len(window_events)
+            max_offset = max(0, snapshot_total - 3)
+            effective_offset = min(requested_offset, max_offset)
             events_by_index: dict[int, CareEvent] = {
-                index: event for index, event in enumerate(head_events)
+                index: event for index, event in enumerate(window_events)
             }
-            if effective_offset > 0:
-                older_events, _older_total = repo.list_confirmed_actual_events(
-                    ctx.tenant_id,
-                    patient_id,
-                    visible_stores,
-                    actual_until=now,
-                    limit=3,
-                    offset=effective_offset + 1,
-                )
-                for position, event in enumerate(older_events):
-                    events_by_index[effective_offset + 1 + position] = event
             # 表示列は左2列を offset 分だけ過去へ遡らせ、右端の最新列（添字0）は固定する。
             display_indices = tuple(
                 dict.fromkeys(
                     index
                     for index in (effective_offset + 2, effective_offset + 1, 0)
-                    if index < total_confirmed_count
+                    if index < snapshot_total and index in events_by_index
                 )
             )
             view = _build_prescription_matrix(
                 profile.public_ref,
                 events_by_index,
                 display_indices,
-                total_confirmed_count,
+                snapshot_total,
                 effective_offset,
                 effective_offset < max_offset,
                 effective_offset > 0,

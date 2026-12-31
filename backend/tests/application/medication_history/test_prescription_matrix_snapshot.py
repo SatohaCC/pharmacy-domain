@@ -1,0 +1,368 @@
+"""Issue #974: 処方マトリクスの取得途中で確定済み受付が減っても KeyError(500) にならない回帰テスト。
+
+リポジトリの応答が呼び出し間（または件数取得と行取得の間）で変化する同時実行を模し、
+総件数・表示列・直前回が一貫したスナップショット（安全側クランプ済み）で返ることを固定する。
+"""
+
+from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime, timedelta
+from types import TracebackType
+from typing import Self, cast
+
+from app.application.medication_history.ports import (
+    MedicationHistoryPermission,
+    MedicationHistoryRepository,
+    MedicationHistoryStoreRecord,
+    MedicationHistoryTenantAccessRepository,
+)
+from app.application.medication_history.service import MedicationHistoryService
+from app.application.tenant_access.contracts import StoreAccessModeLiteral
+from app.domain.auth.identifiers import TenantId, UserId
+from app.domain.foundation.primitives import AwareDatetime
+from app.domain.medication_history.entities import CareEvent
+from app.domain.medication_history.identifiers import CareEventId, CarePatientId
+from app.domain.medication_history.value_objects import (
+    ClinicalProfile,
+    MedicationEntry,
+    NsipsChangePolicy,
+    ResolvedCareSettings,
+)
+from app.domain.store.identifiers import StoreId
+
+_TENANT = TenantId("tenant-1")
+_STORE = StoreId("store-1")
+_PATIENT = CarePatientId("patient-1")
+_USER_ID = UserId("user-1")
+_PATIENT_REF = "pat_000000000001"
+
+
+class _StubAffiliation:
+    """宣言契約（scope_type / tenant_id）だけを持つ所属スタブ。"""
+
+    def __init__(self, scope_type: str, tenant_id: TenantId | None) -> None:
+        self.scope_type = scope_type
+        self.tenant_id = tenant_id
+
+
+class _StubUser:
+    """宣言契約（id / affiliation / is_active_at）だけを持つユーザースタブ。"""
+
+    def __init__(self, user_id: UserId, affiliation: _StubAffiliation) -> None:
+        self.id = user_id
+        self.affiliation = affiliation
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool:
+        return True
+
+
+class _StubRoleAssignment:
+    """宣言契約（role / scope）だけを持つロール付与スタブ。"""
+
+    def __init__(self, role: str, scope: _StubAffiliation) -> None:
+        self.role = role
+        self.scope = scope
+
+
+class _StubRoleAssignmentRepository:
+    def __init__(self, roles: Sequence[_StubRoleAssignment]) -> None:
+        self._roles = roles
+
+    def list_active_for_user(
+        self, user_id: UserId, now: AwareDatetime
+    ) -> Sequence[_StubRoleAssignment]:
+        return self._roles
+
+
+class _StubStoreRecord:
+    @property
+    def store_id(self) -> StoreId:
+        return _STORE
+
+    @property
+    def tenant_id(self) -> TenantId:
+        return _TENANT
+
+    @property
+    def name(self) -> str:
+        return "テスト薬局"
+
+    @property
+    def brand_name(self) -> str | None:
+        return None
+
+    @property
+    def business_status(self) -> str:
+        return "active"
+
+    @property
+    def closed_store_view_enabled(self) -> bool:
+        return False
+
+    @property
+    def system_input_status(self) -> str:
+        return "active"
+
+
+class _StubPermission:
+    def __init__(self, store_id: StoreId, operation: str) -> None:
+        self.store_id = store_id
+        self.operation = operation
+
+    def is_active_at(self, as_of: AwareDatetime) -> bool:
+        return True
+
+
+class _StubTenantAccessRepository:
+    """処方マトリクス取得に必要な読み取りだけを返すスタブ。"""
+
+    def __init__(self) -> None:
+        self._record = _StubStoreRecord()
+        self._permission = _StubPermission(_STORE, "medication_history_read")
+
+    def get_store_access_record(self, store_id: StoreId) -> MedicationHistoryStoreRecord | None:
+        return self._record if store_id == _STORE else None
+
+    def list_tenant_stores(self, tenant_id: TenantId) -> tuple[MedicationHistoryStoreRecord, ...]:
+        return (self._record,)
+
+    def list_tenant_store_names(self, tenant_id: TenantId) -> dict[str, str]:
+        return {_STORE.value: "テスト薬局"}
+
+    def store_access_mode(self, record: MedicationHistoryStoreRecord) -> StoreAccessModeLiteral:
+        return "full"
+
+    def get_active_permission(
+        self,
+        tenant_id: TenantId,
+        user_id: UserId,
+        operation: str,
+        store_id: StoreId | None,
+    ) -> MedicationHistoryPermission | None:
+        return self._permission
+
+    def list_active_permissions_for_user(
+        self, tenant_id: TenantId, user_id: UserId
+    ) -> tuple[MedicationHistoryPermission, ...]:
+        return (self._permission,)
+
+    def list_active_store_admins_for_user(self, tenant_id: TenantId, user_id: UserId) -> tuple:
+        return ()
+
+    def add_comprehensive_audit_log(self, log: object) -> None:
+        return None
+
+
+class _StubUserRepository:
+    def __init__(self, user: _StubUser) -> None:
+        self._user = user
+
+    def get_by_id(self, user_id: UserId) -> _StubUser | None:
+        return self._user if self._user.id == user_id else None
+
+
+def _confirmed_event(chron_index: int) -> CareEvent:
+    """時系列順の1回分（chron_index=0 が最古）に相当する確定済み受付を用意する。"""
+    occurred = AwareDatetime(datetime(2026, 1, 1, 9, 0, tzinfo=UTC) + timedelta(days=chron_index))
+    return CareEvent(
+        id=CareEventId(f"ev-{chron_index}"),
+        tenant_id=_TENANT,
+        patient_id=_PATIENT,
+        store_id=_STORE,
+        event_type_id="prescription",
+        event_type_name="処方箋受付",
+        occurred_at=occurred,
+        created_at=occurred,
+        created_by=_USER_ID,
+        settings=ResolvedCareSettings(None, None, (), NsipsChangePolicy.REOPEN),
+        version=3,
+        confirmed_by=_USER_ID,
+        confirmed_at=AwareDatetime(occurred.value + timedelta(minutes=10)),
+        public_ref=f"cev-{chron_index}",
+        dispensed_medications=(
+            MedicationEntry(
+                brand_name="連続薬A",
+                dosage="朝食後",
+                dose_per_time=f"{chron_index}錠",
+                frequency_per_day="1回",
+                days="7日",
+            ),
+        ),
+    )
+
+
+class _ShrinkingMatrixRepository:
+    """最新順の確定済み受付一覧を保持し、取得途中の同時削除を模すリポジトリスタブ。"""
+
+    def __init__(
+        self,
+        events_newest_first: list[CareEvent],
+        *,
+        shrink_after_first_call: bool = False,
+        shrink_before_rows: bool = False,
+    ) -> None:
+        self._events = list(events_newest_first)
+        self._shrink_after_first_call = shrink_after_first_call
+        self._shrink_before_rows = shrink_before_rows
+        self._call_count = 0
+
+    def get_profile_by_public_ref(
+        self, tenant_id: TenantId, public_ref: str
+    ) -> tuple[CarePatientId, ClinicalProfile]:
+        profile = ClinicalProfile(allergies=(), adverse_reactions=(), public_ref=_PATIENT_REF)
+        return _PATIENT, profile
+
+    def count_all_events_for_patient(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...] | None = None,
+    ) -> int:
+        return len(self._events)
+
+    def list_confirmed_actual_events(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        limit: int | None = 50,
+        offset: int = 0,
+    ) -> tuple[tuple[CareEvent, ...], int]:
+        self._call_count += 1
+        total_count = len(self._events)
+        if self._shrink_before_rows and self._call_count == 1:
+            # 件数取得後に行取得へ進む前に最古の確定済み受付が取り消された状態。
+            self._events.pop()
+        if limit is None:
+            sliced = tuple(self._events[offset:])
+        else:
+            sliced = tuple(self._events[offset : offset + limit])
+        if self._shrink_after_first_call and self._call_count == 1:
+            # 初回取得の直後に最古の確定済み受付が取り消された状態。
+            self._events.pop()
+        return sliced, total_count
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"処方マトリクス取得では呼ばないリポジトリ操作: {name}")
+
+
+class _StubUnitOfWork:
+    """MedicationHistoryUnitOfWork の宣言契約だけを満たす最小実装。"""
+
+    def __init__(self, medication_history: _ShrinkingMatrixRepository) -> None:
+        affiliation = _StubAffiliation("tenant", _TENANT)
+        self._users = _StubUserRepository(_StubUser(_USER_ID, affiliation))
+        self._role_assignments = _StubRoleAssignmentRepository(
+            [_StubRoleAssignment("tenant_admin", affiliation)]
+        )
+        self._tenant_access = _StubTenantAccessRepository()
+        self._medication_history = medication_history
+
+    @property
+    def medication_history(self) -> MedicationHistoryRepository:
+        return cast(MedicationHistoryRepository, self._medication_history)
+
+    @property
+    def tenant_access(self) -> MedicationHistoryTenantAccessRepository:
+        return self._tenant_access
+
+    @property
+    def users(self) -> _StubUserRepository:
+        return self._users
+
+    @property
+    def role_assignments(self) -> _StubRoleAssignmentRepository:
+        return self._role_assignments
+
+    def has_active_insurance_pharmacist_qualification(
+        self, tenant_id: TenantId, user_id: UserId, now: AwareDatetime
+    ) -> bool:
+        return False
+
+    def commit(self) -> None:
+        return None
+
+    def nested_transaction(self) -> AbstractContextManager[None]:
+        return nullcontext()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        return None
+
+
+class _FixedClock:
+    def now(self) -> datetime:
+        return datetime(2026, 1, 15, 9, 0, tzinfo=UTC)
+
+
+class _FixedIdGenerator:
+    def new_id(self) -> str:
+        return "stub-id"
+
+
+def _service(unit: _StubUnitOfWork) -> MedicationHistoryService:
+    def factory() -> _StubUnitOfWork:
+        return unit
+
+    return MedicationHistoryService(factory, _FixedClock(), _FixedIdGenerator())
+
+
+def _newest_first_six() -> list[CareEvent]:
+    return [_confirmed_event(index) for index in range(5, -1, -1)]
+
+
+def test_prescription_matrix_when_receptions_shrink_between_repository_calls() -> None:
+    # 準備: 確定済み受付6件を最新順に保持し、初回取得直後の6件→5件減少を模す。
+    unit = _StubUnitOfWork(
+        _ShrinkingMatrixRepository(_newest_first_six(), shrink_after_first_call=True)
+    )
+    service = _service(unit)
+
+    # 操作: 最古を表示する offset=3 でマトリクスを取得する（旧実装では KeyError: 5）。
+    view = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=3
+    )
+
+    # 検証: 取得開始時点のスナップショット（6件・offset=3）として一貫して返る。
+    assert view.total_confirmed_count == 6
+    assert view.offset == 3
+    assert view.has_older is False
+    assert view.has_newer is True
+    assert [column.event_ref for column in view.columns] == ["cev-0", "cev-1", "cev-5"]
+    assert [column.is_latest for column in view.columns] == [False, False, True]
+    cells = view.groups[0].rows[0].cells
+    leftmost = cells[0]
+    middle = cells[1]
+    latest = cells[2]
+    assert leftmost is not None and middle is not None and latest is not None
+    assert leftmost.previous is None
+    assert middle.previous is not None and middle.previous.dose_per_time == "0錠"
+    assert latest.previous is not None and latest.previous.dose_per_time == "4錠"
+
+
+def test_prescription_matrix_clamps_offset_when_repository_count_and_rows_diverge() -> None:
+    # 準備: 件数取得後に最古の確定済み受付が消え、総件数6・行5件という応答のずれを模す。
+    unit = _StubUnitOfWork(_ShrinkingMatrixRepository(_newest_first_six(), shrink_before_rows=True))
+    service = _service(unit)
+
+    # 操作: 最古を表示する offset=3 でマトリクスを取得する（旧実装では KeyError: 5）。
+    view = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=3
+    )
+
+    # 検証: 実件数5件に合わせて offset が安全側（5-3=2）へ補正され、列が一貫して返る。
+    assert view.total_confirmed_count == 5
+    assert view.offset == 2
+    assert view.has_older is False
+    assert view.has_newer is True
+    assert [column.event_ref for column in view.columns] == ["cev-1", "cev-2", "cev-5"]
+    assert [column.is_latest for column in view.columns] == [False, False, True]
