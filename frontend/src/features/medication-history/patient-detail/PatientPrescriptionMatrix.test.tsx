@@ -161,82 +161,198 @@ function patientDetailResponse() {
 }
 
 function prescriptionMatrixResponse({
-  hasMore = false,
-  totalConfirmedCount = 3,
+  offset = 0,
+  totalConfirmedCount = 4,
+  hasOlder = offset === 0,
+  hasNewer = offset > 0,
   includeForbiddenExtraFields = false,
 }: {
-  hasMore?: boolean;
+  offset?: number;
   totalConfirmedCount?: number;
+  hasOlder?: boolean;
+  hasNewer?: boolean;
   includeForbiddenExtraFields?: boolean;
 } = {}) {
+  const columns =
+    offset === 0
+      ? [
+          {
+            event_ref: "cev_827000000002",
+            prescription_date: "2027-01-10",
+            occurred_at: "2027-01-10T10:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら本店",
+            event_type_name: "処方箋受付",
+            is_latest: false,
+          },
+          {
+            event_ref: "cev_827000000003",
+            prescription_date: "2027-01-15",
+            occurred_at: "2027-01-15T09:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら本店",
+            event_type_name: "処方箋受付",
+            is_latest: false,
+          },
+          {
+            event_ref: "cev_827000000004",
+            prescription_date: "2027-01-15",
+            occurred_at: "2027-01-15T11:00:00+09:00",
+            store_id: "store-b",
+            store_name: "さくら支店",
+            event_type_name: "処方箋受付",
+            is_latest: true,
+          },
+        ]
+      : [
+          {
+            event_ref: "cev_827000000001",
+            prescription_date: "2027-01-05",
+            occurred_at: "2027-01-05T10:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら本店",
+            event_type_name: "処方箋受付",
+            is_latest: false,
+          },
+          {
+            event_ref: "cev_827000000002",
+            prescription_date: "2027-01-10",
+            occurred_at: "2027-01-10T10:00:00+09:00",
+            store_id: "store-a",
+            store_name: "さくら本店",
+            event_type_name: "処方箋受付",
+            is_latest: false,
+          },
+          {
+            event_ref: "cev_827000000004",
+            prescription_date: "2027-01-15",
+            occurred_at: "2027-01-15T11:00:00+09:00",
+            store_id: "store-b",
+            store_name: "さくら支店",
+            event_type_name: "処方箋受付",
+            is_latest: true,
+          },
+        ];
+
+  const groups =
+    offset === 0
+      ? [
+          {
+            usage_label: "夕食後",
+            rows: [
+              {
+                medication_name: "ロスバスタチン",
+                cells: [
+                  null,
+                  {
+                    dosage: "夕食後",
+                    dose_per_time: "1錠",
+                    frequency_per_day: "1回",
+                    days: "14日",
+                    previous: null,
+                  },
+                  {
+                    dosage: "夕食後",
+                    dose_per_time: "1錠",
+                    frequency_per_day: "1回",
+                    days: "14日",
+                    previous: {
+                      dosage: "夕食後",
+                      dose_per_time: "1錠",
+                      frequency_per_day: "1回",
+                      days: "14日",
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            usage_label: "朝食後",
+            rows: [
+              {
+                medication_name: "アムロジピン錠5mg",
+                cells: [
+                  null,
+                  {
+                    dosage: "朝食後",
+                    dose_per_time: "0.5錠",
+                    frequency_per_day: "1回",
+                    days: "7日",
+                    previous: null,
+                  },
+                  {
+                    dosage: "朝食後",
+                    dose_per_time: "1錠",
+                    frequency_per_day: "1回",
+                    days: "30日",
+                    previous: {
+                      dosage: "朝食後",
+                      dose_per_time: "0.5錠",
+                      frequency_per_day: "1回",
+                      days: "7日",
+                    },
+                  },
+                ],
+              },
+              {
+                medication_name: "メトホルミン錠250mg",
+                cells: [
+                  {
+                    dosage: "朝食後",
+                    dose_per_time: "1錠",
+                    frequency_per_day: "1回",
+                    days: "14日",
+                    previous: null,
+                  },
+                  null,
+                  null,
+                ],
+              },
+            ],
+          },
+        ]
+      : [
+          {
+            usage_label: "朝食後",
+            rows: [
+              {
+                medication_name: "アムロジピン錠5mg",
+                cells: [
+                  {
+                    dosage: "朝食後",
+                    dose_per_time: "0.5錠",
+                    frequency_per_day: "1回",
+                    days: "7日",
+                    previous: null,
+                  },
+                  null,
+                  {
+                    dosage: "朝食後",
+                    dose_per_time: "1錠",
+                    frequency_per_day: "1回",
+                    days: "30日",
+                    previous: {
+                      dosage: "朝食後",
+                      dose_per_time: "0.5錠",
+                      frequency_per_day: "1回",
+                      days: "7日",
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ];
+
   return Response.json({
     patient_ref: PATIENT_REF,
-    columns: [
-      {
-        event_ref: "cev_827000000003",
-        prescription_date: "2027-01-15",
-        occurred_at: "2027-01-15T11:00:00+09:00",
-        store_id: "store-b",
-        store_name: "さくら支店",
-        event_type_name: "処方箋受付",
-      },
-      {
-        event_ref: "cev_827000000002",
-        prescription_date: "2027-01-15",
-        occurred_at: "2027-01-15T09:00:00+09:00",
-        store_id: "store-a",
-        store_name: "さくら本店",
-        event_type_name: "処方箋受付",
-      },
-      {
-        event_ref: "cev_827000000001",
-        prescription_date: "2027-01-10",
-        occurred_at: "2027-01-10T10:00:00+09:00",
-        store_id: "store-a",
-        store_name: "さくら本店",
-        event_type_name: "処方箋受付",
-      },
-    ],
-    rows: [
-      {
-        medication_name: "アムロジピン錠5mg",
-        cells: [
-          {
-            dosage: "朝食後",
-            dose_per_time: "1錠",
-            frequency_per_day: "1回",
-            days: "30日",
-          },
-          {
-            dosage: "朝食後",
-            dose_per_time: "0.5錠",
-            frequency_per_day: "1回",
-            days: "7日",
-          },
-          null,
-        ],
-      },
-      {
-        medication_name: "ロスバスタチン",
-        cells: [
-          {
-            dosage: "夕食後",
-            dose_per_time: "1錠",
-            frequency_per_day: "1回",
-            days: "14日",
-          },
-          null,
-          {
-            dosage: "就寝前",
-            dose_per_time: "2錠",
-            frequency_per_day: "1回",
-            days: "28日",
-          },
-        ],
-      },
-    ],
+    columns,
+    groups,
     total_confirmed_count: totalConfirmedCount,
-    has_more: hasMore,
+    offset,
+    has_older: hasOlder,
+    has_newer: hasNewer,
     ...(includeForbiddenExtraFields
       ? {
           patient_id: "patient-secret-827",
@@ -254,8 +370,8 @@ afterEach(() => {
   window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}`);
 });
 
-describe("患者詳細フッター「過去処方マトリクス」（Issue #827）", () => {
-  it("AC-01 / AC-02 / AC-06: フッターに過去処方マトリクスと使用薬剤履歴が表示され選択でマトリクスへ切替わり後続切り出し3機能は非表示のままにする", async () => {
+describe("患者詳細フッター「過去処方マトリクス」（Issue #827 / #974）", () => {
+  it("AC-01〜AC-07: 右端最新の3列表示・用法グループ化・最新列強調・縞模様・変更バッジ・空セル「-」・禁止識別子非露出とタブ切替を検証する", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     const matrixUrls: string[] = [];
@@ -268,7 +384,13 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       if (url.includes("/event-types")) return eventTypesResponse();
       if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
         matrixUrls.push(url);
-        return prescriptionMatrixResponse({ includeForbiddenExtraFields: true });
+        const parsed = new URL(url, "http://localhost");
+        const offset = Number(parsed.searchParams.get("offset") ?? "0");
+        return prescriptionMatrixResponse({
+          offset,
+          totalConfirmedCount: 4,
+          includeForbiddenExtraFields: true,
+        });
       }
       if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
       return Response.json([]);
@@ -283,7 +405,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
     const centerRegion = screen.getByRole("region", { name: "履歴表示" });
 
-    // AC-01 / AC-06: 既存6機能に「処方監査」が加わり、残る切り出し1機能は非表示のまま。
+    // 既存6機能に「処方監査」が加わり、残る切り出し1機能は非表示のまま。
     expect(
       within(footerBar)
         .getAllByRole("tab")
@@ -302,7 +424,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       expect(screen.queryByText(deferredFeature)).toBeNull();
     }
 
-    // AC-01: フッターから「過去処方マトリクス」を選ぶと中央カラムが切り替わり集約 API を呼ぶ。
+    // フッターから「過去処方マトリクス」を選ぶと中央カラムが切り替わり集約 API を呼ぶ。
     const matrixTab = within(footerBar).getByRole("tab", { name: "過去処方マトリクス" });
     await user.click(matrixTab);
     expect(matrixTab).toHaveAttribute("aria-selected", "true");
@@ -321,53 +443,125 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       `/api/tenant/medication-history/stores/store-a/patients/${PATIENT_REF}/prescription-matrix`,
     );
 
-    // AC-01: 列は左端が最新で同日複数受付（さくら支店・さくら本店）が列分離される。
+    // AC-07: 旧「直近50件」の注記は撤去されている。
+    expect(within(centerRegion).queryByText(/直近50/)).toBeNull();
+
+    // AC-01 / AC-03: 列は左から古い順・右端最新、最新列ヘッダーが強調され日付と店舗名が2段表示される。
     const columnHeaders = within(matrixTable).getAllByRole("columnheader");
     expect(columnHeaders).toHaveLength(4);
     expect(columnHeaders[0]?.textContent).toContain("薬剤名");
-    expect(columnHeaders[1]?.textContent).toContain("2027-01-15");
-    expect(columnHeaders[1]?.textContent).toContain("さくら支店");
+    expect(columnHeaders[1]?.textContent).toContain("2027-01-10");
+    expect(columnHeaders[1]?.textContent).toContain("さくら本店");
+    expect(columnHeaders[1]).not.toHaveAttribute("data-latest", "true");
     expect(columnHeaders[2]?.textContent).toContain("2027-01-15");
     expect(columnHeaders[2]?.textContent).toContain("さくら本店");
-    expect(columnHeaders[3]?.textContent).toContain("2027-01-10");
+    expect(columnHeaders[2]).not.toHaveAttribute("data-latest", "true");
+    const latestHeader = columnHeaders[3] as HTMLElement;
+    expect(latestHeader).toHaveAttribute("data-latest", "true");
+    expect(latestHeader.textContent).toContain("2027-01-15");
+    expect(latestHeader.textContent).toContain("さくら支店");
+    expect(within(latestHeader).getByText("2027-01-15")).not.toBe(
+      within(latestHeader).getByText("さくら支店"),
+    );
 
-    // AC-02: 行は薬剤名昇順、セルは用量（1回量・頻度・用法）と日数を表示し未処方セルは空欄。
+    // AC-02: 用法グループ見出し行が表示され、グループ内は薬剤名順で並ぶ。
+    const groupHeaderRows = matrixTable.querySelectorAll("tr[data-matrix-group-header='true']");
+    expect(Array.from(groupHeaderRows).map((row) => row.textContent?.trim())).toEqual([
+      "夕食後",
+      "朝食後",
+    ]);
     const rowHeaders = within(matrixTable).getAllByRole("rowheader");
     expect(rowHeaders.map((header) => header.textContent?.trim())).toEqual([
-      "アムロジピン錠5mg",
       "ロスバスタチン",
+      "アムロジピン錠5mg",
+      "メトホルミン錠250mg",
     ]);
-    const bodyRows = within(matrixTable).getAllByRole("row").slice(1);
-    const amlodipineCells = within(bodyRows[0] as HTMLElement).getAllByRole("cell");
-    expect(amlodipineCells).toHaveLength(3);
-    expect(amlodipineCells[0]?.textContent).toContain("1錠");
-    expect(amlodipineCells[0]?.textContent).toContain("1回");
-    expect(amlodipineCells[0]?.textContent).toContain("30日");
-    expect(amlodipineCells[1]?.textContent).toContain("0.5錠");
-    expect(amlodipineCells[1]?.textContent).toContain("7日");
-    expect(amlodipineCells[2]?.textContent?.trim()).toBe("");
 
-    const rosuvastatinCells = within(bodyRows[1] as HTMLElement).getAllByRole("cell");
+    // AC-04: データ行に縞模様が適用され、最新列セルがハイライトされる。
+    const dataRows = Array.from(matrixTable.querySelectorAll("tbody tr")).filter(
+      (row) => row.getAttribute("data-matrix-group-header") !== "true",
+    );
+    expect(dataRows).toHaveLength(3);
+    expect(dataRows[0]).toHaveAttribute("data-striped", "false");
+    expect(dataRows[1]).toHaveAttribute("data-striped", "true");
+    expect(dataRows[2]).toHaveAttribute("data-striped", "false");
+
+    // AC-05 / AC-06: ロスバスタチン（空「-」・新規バッジなし・同値バッジなし）
+    const rosuvastatinCells = within(dataRows[0] as HTMLElement).getAllByRole("cell");
     expect(rosuvastatinCells).toHaveLength(3);
-    expect(rosuvastatinCells[0]?.textContent).toContain("14日");
-    expect(rosuvastatinCells[1]?.textContent?.trim()).toBe("");
-    expect(rosuvastatinCells[2]?.textContent).toContain("2錠");
-    expect(rosuvastatinCells[2]?.textContent).toContain("28日");
+    expect(rosuvastatinCells[0]?.textContent?.trim()).toBe("-");
+    expect(rosuvastatinCells[1]?.textContent).toContain("14日");
+    expect(rosuvastatinCells[1]?.querySelector("[data-change-badge='true']")).toBeNull();
+    expect(rosuvastatinCells[2]).toHaveAttribute("data-latest", "true");
+    expect(rosuvastatinCells[2]?.textContent).toContain("14日");
+    expect(rosuvastatinCells[2]?.querySelector("[data-change-badge='true']")).toBeNull();
 
-    // AC-05: 禁止識別子や書込操作 UI を画面・URL に露出しない（閲覧専用）。
+    // AC-05 / AC-06: アムロジピン（空「-」・新規バッジなし・変更バッジ「<s>前回</s> ➔ 今回」）
+    const amlodipineCells = within(dataRows[1] as HTMLElement).getAllByRole("cell");
+    expect(amlodipineCells[0]?.textContent?.trim()).toBe("-");
+    expect(amlodipineCells[1]?.textContent).toContain("0.5錠");
+    expect(amlodipineCells[1]?.querySelector("[data-change-badge='true']")).toBeNull();
+    const latestAmlodipineCell = amlodipineCells[2] as HTMLElement;
+    expect(latestAmlodipineCell).toHaveAttribute("data-latest", "true");
+    const changeBadge = latestAmlodipineCell.querySelector("[data-change-badge='true']");
+    expect(changeBadge).not.toBeNull();
+    expect(changeBadge?.querySelector("s, del")?.textContent).toContain("0.5錠");
+    expect(changeBadge?.textContent).toContain("➔");
+    expect(changeBadge?.textContent).toContain("1錠");
+    expect(changeBadge?.textContent).toContain("30日");
+
+    // AC-05 / AC-06: メトホルミン（最古列は通常表示・消失した列は「-」）
+    const metforminCells = within(dataRows[2] as HTMLElement).getAllByRole("cell");
+    expect(metforminCells[0]?.textContent).toContain("14日");
+    expect(metforminCells[0]?.querySelector("[data-change-badge='true']")).toBeNull();
+    expect(metforminCells[1]?.textContent?.trim()).toBe("-");
+    expect(metforminCells[2]?.textContent?.trim()).toBe("-");
+
+    // AC-01: 初期位置は「次へ」無効・「前へ」有効。「前へ」で左2列が遡り右端最新は固定。
+    const prevButton = within(centerRegion).getByRole("button", { name: "前へ" });
+    const nextButton = within(centerRegion).getByRole("button", { name: "次へ" });
+    expect(prevButton).toBeEnabled();
+    expect(nextButton).toBeDisabled();
+
+    await user.click(prevButton);
+    await waitFor(() => {
+      expect(matrixUrls.some((url) => url.includes("offset=1"))).toBe(true);
+    });
+    const shiftedTable = await within(centerRegion).findByRole("table", {
+      name: "過去処方マトリクス",
+    });
+    await waitFor(() => {
+      const shiftedHeaders = within(shiftedTable).getAllByRole("columnheader");
+      expect(shiftedHeaders[1]?.textContent).toContain("2027-01-05");
+      expect(shiftedHeaders[2]?.textContent).toContain("2027-01-10");
+      expect(shiftedHeaders[3]?.textContent).toContain("2027-01-15");
+      expect(shiftedHeaders[3]?.textContent).toContain("さくら支店");
+      expect(shiftedHeaders[3]).toHaveAttribute("data-latest", "true");
+    });
+    expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeDisabled();
+    expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeEnabled();
+
+    // 「次へ」で初期位置へ戻る。
+    await user.click(within(centerRegion).getByRole("button", { name: "次へ" }));
+    await waitFor(() => {
+      expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeDisabled();
+      expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeEnabled();
+    });
+
+    // 禁止識別子や書込操作 UI を画面・URL に露出しない（閲覧専用）。
     expect(container.innerHTML).not.toMatch(/(?:patient|profile|insurance|rececon)-secret-827/);
     expect(window.location.href).not.toContain("patient-secret-827");
     expect(within(centerRegion).queryByRole("button", { name: "下書きを保存" })).toBeNull();
     expect(within(centerRegion).queryByRole("button", { name: "確定を実行" })).toBeNull();
 
-    // AC-06: 既存のタイムライン・サマリータブへ戻して切替が壊れていないことを確認する。
+    // 既存のタイムライン・サマリータブへ戻して切替が壊れていないことを確認する。
     await user.click(within(footerBar).getByRole("tab", { name: "サマリー" }));
     expect(within(centerRegion).getByText(/ペニシリン/)).toBeVisible();
     await user.click(within(footerBar).getByRole("tab", { name: "タイムライン" }));
     expect(within(centerRegion).getByText("最新の確定済み指導メモ")).toBeVisible();
   });
 
-  it("AC-01 / INV-E5: 直近50受付分を超過する場合は上限案内を表示する", async () => {
+  it("AC-01: 確定済み処方が3回未満の場合はある分だけ表示し「前へ」「次へ」を無効化する", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -377,7 +571,53 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
       if (url.includes("/event-types")) return eventTypesResponse();
       if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
-        return prescriptionMatrixResponse({ hasMore: true, totalConfirmedCount: 55 });
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          columns: [
+            {
+              event_ref: "cev_827000000001",
+              prescription_date: "2027-01-10",
+              occurred_at: "2027-01-10T10:00:00+09:00",
+              store_id: "store-a",
+              store_name: "さくら本店",
+              event_type_name: "処方箋受付",
+              is_latest: false,
+            },
+            {
+              event_ref: "cev_827000000002",
+              prescription_date: "2027-01-15",
+              occurred_at: "2027-01-15T11:00:00+09:00",
+              store_id: "store-b",
+              store_name: "さくら支店",
+              event_type_name: "処方箋受付",
+              is_latest: true,
+            },
+          ],
+          groups: [
+            {
+              usage_label: "用法未設定",
+              rows: [
+                {
+                  medication_name: "カロナール錠200",
+                  cells: [
+                    null,
+                    {
+                      dosage: "",
+                      dose_per_time: "2錠",
+                      frequency_per_day: "",
+                      days: "5回分",
+                      previous: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          total_confirmed_count: 2,
+          offset: 0,
+          has_older: false,
+          has_newer: false,
+        });
       }
       if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
       return Response.json([]);
@@ -393,10 +633,16 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
 
     const centerRegion = screen.getByRole("region", { name: "履歴表示" });
-    expect(await within(centerRegion).findByText(/直近50/)).toBeVisible();
+    const matrixTable = await within(centerRegion).findByRole("table", {
+      name: "過去処方マトリクス",
+    });
+    expect(within(matrixTable).getAllByRole("columnheader")).toHaveLength(3);
+    expect(within(centerRegion).getByRole("button", { name: "前へ" })).toBeDisabled();
+    expect(within(centerRegion).getByRole("button", { name: "次へ" })).toBeDisabled();
+    expect(within(matrixTable).getByText("用法未設定")).toBeVisible();
   });
 
-  it("AC-01: 確定済み処方が0件の場合は空状態メッセージを表示する", async () => {
+  it("AC-07: 確定済み処方が0件の場合は空状態メッセージを表示する", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -409,9 +655,11 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
         return Response.json({
           patient_ref: PATIENT_REF,
           columns: [],
-          rows: [],
+          groups: [],
           total_confirmed_count: 0,
-          has_more: false,
+          offset: 0,
+          has_older: false,
+          has_newer: false,
         });
       }
       if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
@@ -433,7 +681,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     ).toBeVisible();
   });
 
-  it("AC-01: 過去処方マトリクスの取得に失敗した場合はエラー表示し表を表示しない", async () => {
+  it("AC-07: 過去処方マトリクスの取得に失敗した場合はエラー表示し表を表示しない", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -463,7 +711,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
   });
 
-  it("AC-01: 列はあるが薬剤が0件の場合は空状態メッセージを表示し行のない表を表示しない", async () => {
+  it("AC-07: 列はあるが薬剤が0件の場合は空状態メッセージを表示し行のない表を表示しない", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -483,11 +731,14 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
               store_id: "store-a",
               store_name: "さくら本店",
               event_type_name: "処方箋受付",
+              is_latest: true,
             },
           ],
-          rows: [],
+          groups: [],
           total_confirmed_count: 1,
-          has_more: false,
+          offset: 0,
+          has_older: false,
+          has_newer: false,
         });
       }
       if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
