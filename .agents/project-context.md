@@ -51,13 +51,23 @@ GitHub Issue を新規起票する直前に、目的に合うテンプレート�
 ## 3. PR 提出・Stacked PR・CI 確認の手順
 
 - 個別に作業単位（Issue / サブ Issue）の着手を依頼された場合は、各単位の実装・検証・コミットが完了し次第、追加の承認を待たずに作業ブランチを push し、対応する PR を提出または更新する。複数のサブ Issue がある場合も、担当する単位が完了した時点で提出する。
-- push 前に `pnpm check` と対象ブランチを確認し、`git push <remote> <branch>` のように対象を明示する。
+- push 前に `pnpm check` と対象ブランチを確認し、`git push <remote> <branch>` のように対象を明示する。再利用・再検査の条件と CI の `full` / `light` の区別は下記 [push 前の全量検査と CI の区別](#push-前の全量検査と-ci-の区別) を正本とする。
+
+### push 前の全量検査と CI の区別
+
+通常開発・`issue-router` 初回 draft PR・修正後の `finalize`・PR 指摘のまとめ push のいずれも、次の基準に従う。
+
+- **反復中**: 対象テストおよび `pnpm check:changed` を利用できる。
+- **push 前（文書のみを含む全変更で必須）**: 最終 push 対象の内容に対する `pnpm check` 成功を事前に確認する。`pnpm check:changed`・`pnpm check:light`・CI の成功は push 前の `pnpm check` の代替にしない（文書のみの変更では CI の `Check` も `pnpm check:light` を選ぶため）。
+- **再利用できる条件（二重実行の削減）**: 先行工程（例: Green や検証工程）で成功した `pnpm check` について、**最終 push 対象の内容（ツリー ID / コミット）と実行条件（依存関係・ロックファイル・設定・環境）が一致することを証跡で確認できる場合のみ**、同じ検査の再実行を避けられる。
+- **再検査が必須の条件**: レビュー修正、競合解消、依存・設定変更、証跡不足（基準や対象ツリー・実行条件が不明）、前回の失敗がある場合は `pnpm check` を再実行し、成功するまで push しない。
+- **CI の `full` / `light` と必須チェック確認の区別**: CI の `Check` ジョブは変更パスに応じて `full`（`pnpm check`）または `light`（`pnpm check:light`、文書のみ等）で実行される。最終 head に対する必須チェック `Check` の成功確認は PR 統合前のゲートであり、push 前の `pnpm check` 成功確認とは別の確認である。
 - 提出前にベースブランチとの差分を確認し、担当 Issue の成果物と検証だけを含める。他のサブ Issue の差分が混ざっていたら、担当ブランチへ分ける。サブ Issue や Stacked PR に分割する場合でも、各 PR が単独で既定ブランチにマージされた時点で既存ルートや既存機能の契約が壊れない状態を保つ。
 - PR のベースは原則として既定ブランチ（`main`）とする。本文に担当 Issue、変更内容、受入条件ごとの検証結果と未確認の範囲を記す。既定ブランチ向けの PR は `Closes #番号` で担当 Issue に紐付ける。親 Issue は関連先として記載し、全体の完了は親 Issue で判定する。
 - 未マージの先行 PR に依存する場合は、そのブランチをベースとする PR を使ってよい。本文に先行 PR と担当 Issue を明記する。先行 PR のマージ後にベースを既定ブランチに切り替え、差分と `Closes #番号` による紐付けを確認する。
 - 既存 PR 本文を更新する際、`gh pr edit` が GraphQL エラー（旧 Projects `projectCards` 廃止等）で失敗する場合は REST API（`gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`）で更新し、コマンド成功と本文反映を確認する（`gh issue view` が同様の GraphQL エラーを出す場合も `gh api repos/<owner>/<repo>/issues/<number>` を用いる）。
 - `gh issue create --body-file` や `gh pr create --body-file`、REST API 更新で使う一時本文ファイルは、リポジトリ作業ツリー外（スクラッチディレクトリ等）に作成し、`pnpm check:paths` 違反や未追跡ファイル混入を防ぐ。
-- Stacked PR の先行ブランチに修正が入った場合は、force-push を避け、先行ブランチを後続ブランチにマージして同期する。後続 PR のベースに対する差分が担当範囲だけであることを確認し、影響する検証を再実行してから後続ブランチを push する。
+- Stacked PR の先行ブランチに修正が入った場合は、force-push を避け、先行ブランチを後続ブランチにマージして同期する。後続 PR のベースに対する差分が担当範囲だけであることを確認し、影響する検証（少なくとも `pnpm check`）を再実行してから後続ブランチを push する。
 - PR 作成後に対象 Issue・ベース・差分を確認する。PR 作成後と PR ブランチへの追加 push 後は、そのコミットの CI を `gh pr checks <番号> --watch` などで確認する（作成・push 直後はワークフロー登録前で `no checks reported` になることがあるため、数秒待ってから実行する）。失敗または実行待ちのチェックがあれば、対応が必要なものと結果を記録する。
 - PR 作成後や追加 push 後の確認では、CI 監視（`gh pr checks <番号> --watch`）が完了した**直後**にも `gh api repos/<owner>/<repo>/pulls/<number>/comments` および `reviews` を実行し、CI 実行中に到着した自動レビュー（Codex 等）を含む未対応の指摘がないかを確認してから完了報告する。なお、未解決スレッドの有無は REST の comments / reviews だけでは判定できないため、下記「チェック状態の判定と未解決スレッドの照合」のとおり、解決状態付きのスレッド一覧を全件確認する。
 - 未マージの先行 PR に依存する Stacked PR の提出・同期・順次マージ（ネイティブ `gh stack` / 手作業フォールバック）は [stacked-pr.md](references/stacked-pr.md) を参照する。依存 PR でもマージ直前確認・チェック状態の判定・未解決スレッドの照合・競合解消後の再検証・順次マージの再評価は、以下の共通基準を各層に適用する。
