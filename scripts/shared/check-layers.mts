@@ -503,6 +503,7 @@ function runChangedToolStep(
             path.join(root, "scripts", "biome.json"),
             ".agents/skills/docs-maintenance/scripts",
             ".agents/skills/frontend-development/scripts",
+            ".agents/skills/issue-refinement/scripts",
           ],
           cwd: root,
         },
