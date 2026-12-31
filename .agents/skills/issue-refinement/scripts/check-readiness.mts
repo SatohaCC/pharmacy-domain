@@ -100,6 +100,7 @@ interface NumberedLine {
 interface ParsedSection {
   key: SectionKey | "other";
   rawTitle: string;
+  level: number;
   lineNumber: number;
   lines: NumberedLine[];
 }
@@ -127,6 +128,7 @@ interface AcDefinition {
   key: string;
   displayId: string;
   lineNumber: number;
+  hasValidDescription: boolean;
 }
 
 interface AcReference {
@@ -157,6 +159,41 @@ const ADVISORY_TEXT =
 
 const PENDING_PATTERN =
   /精査で(?:判定|決め)|後で(?:判定|決め)|未判定|未決|要確認|検討中|\bTBD\b|\bTODO\b/i;
+
+/** INV 個別エントリ用の判定待ちパターン（ステータス冒頭または明示的な先送り定型表現に限定）。 */
+const INV_ENTRY_PENDING_PATTERN =
+  /^(?:精査で(?:判定|決め)|後で(?:判定|決め)|未判定|未決|未定|要確認|要検討|検討中|保留|\bTBD\b|\bTODO\b)|精査で(?:判定|決め)|後で(?:判定|決め)|未判定|\bTBD\b|\bTODO\b/i;
+
+/** 重複見出しを人照合（unknown）へ倒す対象となる主要セクション種別。 */
+const UNIQUE_SECTION_KEYS: ReadonlyArray<{ key: SectionKey; label: string }> = [
+  { key: "acceptance_criteria", label: "受入条件（AC）" },
+  { key: "inv_assessment", label: "INV 発動判定" },
+  { key: "open_questions", label: "未決事項" },
+  { key: "out_of_scope", label: "範囲外" },
+  { key: "scope_change", label: "変えるもの／変えないもの" },
+  { key: "violated_promise", label: "違反している既存の約束" },
+  { key: "bug_summary", label: "概要・反例" },
+  { key: "inv_t1_exemption", label: "反証テスト（INV-T1）免除理由" },
+  { key: "split_decision", label: "分割判定" },
+];
+
+/** テンプレートの未記入プレースホルダ・空値かを判定する。 */
+function isPlaceholderText(value: string): boolean {
+  const cleaned = stripInlineDecoration(value)
+    .replace(/^[\s:：\-—・|]+/u, "")
+    .replace(/[\s。.・\-—|]+$/gu, "")
+    .trim();
+  return (
+    cleaned.length === 0 ||
+    /^(?:\.{2,}|…+|_?No response_?|未定|未記入|未決|TBD|TODO|なし|-|N\/A)$/i.test(cleaned)
+  );
+}
+
+/** テンプレートの説明見出し（正本定義など記入欄ではない見出し）かを判定する。 */
+function isIgnoredTemplateHeading(rawTitle: string): boolean {
+  const title = normalizeHeadingTitle(rawTitle);
+  return /（正本定義）|\(正本定義\)/.test(title) || /起票と精査/.test(title);
+}
 
 function normalizeNewlines(text: string): string {
   return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
@@ -284,22 +321,61 @@ function classifyHeading(rawTitle: string): SectionKey | "other" {
   return "other";
 }
 
-/** Markdown 本文を見出し単位のセクション配列へ分割する。 */
+/** Markdown 本文を見出しレベル付きでセクション配列へ分割する。
+ * 親セクション配下の未分類子見出し（例: 受入条件配下の `#### 基本`、未決事項配下の `#### 補足`）は親セクションへ継承し、
+ * 「（正本定義）」見出し配下は記入欄へ継承しない。
+ */
 function parseSections(lines: readonly NumberedLine[]): ParsedSection[] {
   const sections: ParsedSection[] = [];
+  const stack: Array<{ section: ParsedSection | null; level: number; ignored: boolean }> = [];
   let current: ParsedSection | null = null;
 
   for (const line of lines) {
-    const headingMatch = /^\s{0,3}#{1,6}[ \t]+(.+?)[ \t]*$/.exec(line.text);
+    const headingMatch = /^\s{0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(line.text);
     if (headingMatch) {
-      const rawTitle = (headingMatch[1] ?? "").replace(/[ \t]+#+[ \t]*$/, "").trim();
-      current = {
-        key: classifyHeading(rawTitle),
+      const level = (headingMatch[1] ?? "#").length;
+      const rawTitle = (headingMatch[2] ?? "").replace(/[ \t]+#+[ \t]*$/, "").trim();
+
+      while (stack.length > 0 && (stack[stack.length - 1]?.level ?? 0) >= level) {
+        stack.pop();
+      }
+
+      const parentFrame = stack[stack.length - 1];
+      if (parentFrame?.ignored || isIgnoredTemplateHeading(rawTitle)) {
+        stack.push({ section: null, level, ignored: true });
+        current = null;
+        continue;
+      }
+
+      const classified = classifyHeading(rawTitle);
+      const parentSection = parentFrame?.section ?? null;
+
+      // 受入条件配下の「#### 例外」等の子見出しも親セクションへ継承する（禁止事項・基本の流れは除く）。
+      const isAcSubgroupHeading =
+        parentSection?.key === "acceptance_criteria" &&
+        classified === "exceptions" &&
+        !/禁止/.test(normalizeHeadingTitle(rawTitle));
+
+      if (
+        (classified === "other" || isAcSubgroupHeading) &&
+        parentSection &&
+        parentSection.key !== "other"
+      ) {
+        stack.push({ section: parentSection, level, ignored: false });
+        current = parentSection;
+        continue;
+      }
+
+      const nextSection: ParsedSection = {
+        key: classified,
         rawTitle,
+        level,
         lineNumber: line.lineNumber,
         lines: [],
       };
-      sections.push(current);
+      sections.push(nextSection);
+      stack.push({ section: nextSection, level, ignored: false });
+      current = nextSection;
       continue;
     }
     if (current) {
@@ -377,9 +453,23 @@ function formatAcDisplayId(rawNumber: string): string {
   return `AC-${padded}${suffix}`;
 }
 
+/** AC ID の直後から先頭タグ括弧（（対応: ...）: 等）を除いた本文文字列を取り出す。 */
+function extractInlineAcDescription(afterId: string): string {
+  const trimmed = afterId.trim();
+  const colonTag = /^(?:（[^）]*）|\([^)]*\))\s*[:：]\s*(.*)$/.exec(trimmed);
+  if (colonTag) {
+    return (colonTag[1] ?? "").trim();
+  }
+  if (/^(?:（(?:対応|反例|同種)[^）]*）|\((?:対応|反例|同種)[^)]*\))$/.test(trimmed)) {
+    return "";
+  }
+  return trimmed.replace(/^[:：\-—・]+\s*/, "").trim();
+}
+
 /**
  * 受入条件セクションから AC 定義を抽出する。
  * 本文中の他 AC 参照（例: AC-02 の説明内にある AC-01）は定義と区別し、行頭または表の先頭セルのみを定義とする。
+ * 継続行・子箇条書きを含めた本文が空またはプレースホルダ（... / … / _No response_）かも判定する。
  */
 function extractAcDefinitions(acSections: readonly ParsedSection[]): {
   definitions: AcDefinition[];
@@ -389,48 +479,88 @@ function extractAcDefinitions(acSections: readonly ParsedSection[]): {
   const definitionBodyTexts: Array<{ lineNumber: number; text: string }> = [];
 
   for (const section of acSections) {
+    let activeDef: {
+      def: AcDefinition;
+      indent: number;
+      isListItem: boolean;
+      sawBlankSinceDef: boolean;
+    } | null = null;
+
     for (const line of section.lines) {
       const trimmed = line.text.trim();
+      if (trimmed.length === 0) {
+        if (activeDef) {
+          activeDef.sawBlankSinceDef = true;
+        }
+        continue;
+      }
       if (isEmptyOrNoResponse(trimmed) || isTableSeparatorLine(trimmed)) {
         continue;
       }
 
       // Markdown 表形式: 先頭セルに AC-xx がある行を定義として扱う。
       if (isMarkdownTableRow(trimmed)) {
+        activeDef = null;
         const cells = splitTableCells(trimmed);
         const firstCell = stripInlineDecoration(cells[0] ?? "");
         const cellMatch = /^(?:\[)?AC-(\d+[A-Za-z]?)(?:\])?(?:\s|[（(:：]|$)/i.exec(firstCell);
         if (cellMatch?.[1]) {
+          const restCellsText = cells.slice(1).join(" ");
           definitions.push({
             key: normalizeAcKey(cellMatch[1]),
             displayId: formatAcDisplayId(cellMatch[1]),
             lineNumber: line.lineNumber,
+            hasValidDescription: !isPlaceholderText(restCellsText),
           });
           definitionBodyTexts.push({
             lineNumber: line.lineNumber,
-            text: cells.slice(1).join(" "),
+            text: restCellsText,
           });
         }
         continue;
       }
 
-      // 箇条書き・チェックボックス・番号付きリスト形式。
+      const indent = /^(\s*)/.exec(line.text)?.[1]?.length ?? 0;
       const listMatch = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(line.text);
       const candidateRaw = listMatch ? (listMatch[1] ?? "") : trimmed;
       const cleaned = stripInlineDecoration(candidateRaw);
       const idMatch = /^(?:\[)?AC-(\d+[A-Za-z]?)(?:\])?(?:\s|[（(:：、。]|$)/i.exec(cleaned);
       if (idMatch?.[1]) {
-        definitions.push({
+        const afterId = cleaned.slice(
+          idMatch[0].length - (idMatch[0].endsWith("（") || idMatch[0].endsWith("(") ? 1 : 0),
+        );
+        const inlineDesc = extractInlineAcDescription(afterId);
+        const def: AcDefinition = {
           key: normalizeAcKey(idMatch[1]),
           displayId: formatAcDisplayId(idMatch[1]),
           lineNumber: line.lineNumber,
-        });
+          hasValidDescription: !isPlaceholderText(inlineDesc),
+        };
+        definitions.push(def);
         definitionBodyTexts.push({
           lineNumber: line.lineNumber,
           text: cleaned.slice(idMatch[0].length),
         });
+        activeDef = {
+          def,
+          indent,
+          isListItem: Boolean(listMatch),
+          sawBlankSinceDef: false,
+        };
       } else {
-        // 複数行 AC の継続行・子箇条書きもローカル AC 参照検査の対象に含める。
+        // 複数行 AC の継続行・子箇条書きを直前 AC の本文およびローカル AC 参照検査へ含める。
+        if (activeDef) {
+          const isIndentedContinuation = indent > activeDef.indent;
+          const isLazyContinuation = !activeDef.sawBlankSinceDef && !listMatch;
+          if (isIndentedContinuation || isLazyContinuation) {
+            const continuationText = listMatch ? (listMatch[1] ?? "") : trimmed;
+            if (!isPlaceholderText(continuationText)) {
+              activeDef.def.hasValidDescription = true;
+            }
+          } else {
+            activeDef = null;
+          }
+        }
         definitionBodyTexts.push({
           lineNumber: line.lineNumber,
           text: trimmed,
@@ -462,15 +592,15 @@ function extractLocalAcReferences(text: string, lineNumber: number, field: strin
     )
     // 親 Issue・別 Issue・#番号 に続く AC 参照を除外
     .replace(
-      /(?:親(?:\s*Issue)?(?:\s*#\d+)?|別\s*Issue|他\s*Issue|既存(?:\s*Issue)?|#\d+)\s*(?:の\s*)?(?:AC-\d+[A-Za-z]?(?:\s*(?:[〜~～・]|[,、]\s*)(?:AC-)?\d+[A-Za-z]?)*)/gi,
+      /(?:親(?:\s*Issue)?(?:\s*#\d+)?|別\s*Issue|他\s*Issue|既存(?:\s*Issue)?|#\d+)\s*(?:の\s*)?(?:AC-\d+[A-Za-z]?(?:\s*(?:[〜~～・/／]|[,、]\s*)(?:AC-)?\d+[A-Za-z]?)*)/gi,
       " ",
     );
 
   const refs: AcReference[] = [];
-  // 明示的な AC-xx に加え、範囲（〜/~/～）・中黒（・）や区切りで続く省略番号のみを抽出する。
+  // 明示的な AC-xx に加え、範囲（〜/~/～）・中黒（・）・スラッシュ（/／）や区切りで続く省略番号のみを抽出する。
   // 「AC-01、403/404を返す」「AC-01、3回上限」「AC-01、100ms以内」の一般数値は誤抽出しない。
   const pattern =
-    /(?<![A-Za-z0-9_-])AC-(\d+[A-Za-z]?)(?![A-Za-z0-9])((?:\s*(?:(?:[〜~～・]|[,、]\s*)AC-\d+[A-Za-z]?(?![A-Za-z0-9])|[〜~～・]\s*\d+[A-Za-z]?(?![A-Za-z0-9/%回件個秒分時間日月年円])|[,、]\s*\d{1,2}[A-Za-z]?(?=$|[\s）),、。・〜~～])))*)/gi;
+    /(?<![A-Za-z0-9_-])AC-(\d+[A-Za-z]?)(?![A-Za-z0-9])((?:\s*(?:(?:[〜~～・/／]|[,、]\s*)AC-\d+[A-Za-z]?(?![A-Za-z0-9])|[〜~～・/／]\s*\d+[A-Za-z]?(?![A-Za-z0-9%回件個秒分時間日月年円])|[,、]\s*\d{1,2}[A-Za-z]?(?=$|[\s）),、。・〜~～])))*)/gi;
   for (const match of cleaned.matchAll(pattern)) {
     const first = match[1];
     if (first) {
@@ -483,7 +613,7 @@ function extractLocalAcReferences(text: string, lineNumber: number, field: strin
     }
     const tail = match[2] ?? "";
     if (tail) {
-      for (const extra of tail.matchAll(/(?:[〜~～・,、])\s*(?:AC-)?(\d+[A-Za-z]?)/gi)) {
+      for (const extra of tail.matchAll(/(?:[〜~～・/／,、])\s*(?:AC-)?(\d+[A-Za-z]?)/gi)) {
         const num = extra[1];
         if (num) {
           refs.push({
@@ -557,10 +687,25 @@ interface ParsedInvEntry {
   statusText: string;
 }
 
+/** セクション群から明示された正本 INV ID を出現順に重複なしで抽出する。 */
+function extractMentionedCanonicalInvs(targetSections: readonly ParsedSection[]): CanonicalInvId[] {
+  const found = new Set<CanonicalInvId>();
+  const globalInvPattern = /\bINV-(E[1-6]|T1|A1|C1|S1|D1|X1)\b/gi;
+  for (const line of nonEmptyContentLines(targetSections)) {
+    for (const m of line.text.matchAll(globalInvPattern)) {
+      if (m[1]) {
+        found.add(`INV-${m[1].toUpperCase()}` as CanonicalInvId);
+      }
+    }
+  }
+  return [...found];
+}
+
 /** INV セクションを解析し、個別判定・欠落・判定待ち・理由欠落・発動先 AC 欠落を検査する。 */
 function checkInvAssessment(
   invSections: readonly ParsedSection[],
   requireAllCanonical: boolean,
+  requiredBugInvs: readonly CanonicalInvId[],
   definedAcKeys: ReadonlySet<string>,
   diagnostics: ReadinessDiagnostic[],
 ): void {
@@ -677,7 +822,7 @@ function checkInvAssessment(
         continue;
       }
 
-      if (PENDING_PATTERN.test(text)) {
+      if (INV_ENTRY_PENDING_PATTERN.test(text)) {
         if (!pendingReportedLines.has(entry.lineNumber)) {
           pendingReportedLines.add(entry.lineNumber);
           diagnostics.push({
@@ -704,7 +849,7 @@ function checkInvAssessment(
           .replace(/^(?:理由\s*[:：]?\s*)/u, "")
           .replace(/[）)\s。.・\-—|]+$/gu, "")
           .trim();
-        if (!rest || /^(?:\.{2,}|…+|なし|-|未記入|TBD)$/i.test(rest)) {
+        if (isPlaceholderText(rest) || /^(?:要確認|検討中)$/.test(rest)) {
           diagnostics.push({
             code: "inv-not-applicable-reason-missing",
             severity: "invalid",
@@ -758,7 +903,7 @@ function checkInvAssessment(
     }
   }
 
-  // 作業タスクは正本 12 項目すべての個別判定を必須とする。
+  // 作業タスクは正本 12 項目すべて、バグ型は INV-T1 と違反対象 INV の個別判定を必須とする。
   if (requireAllCanonical) {
     for (const canonicalInv of CANONICAL_INV_IDS) {
       if (!entriesByInv.has(canonicalInv)) {
@@ -780,6 +925,23 @@ function checkInvAssessment(
       message: "関連 INV の個別判定が 1 件も見当たりません。",
       hint: "INV-T1 および違反対象 INV の判定を記載してください。",
     });
+  } else {
+    const requiredSet = new Set<CanonicalInvId>(["INV-T1", ...requiredBugInvs]);
+    for (const reqInv of requiredSet) {
+      if (!entriesByInv.has(reqInv)) {
+        diagnostics.push({
+          code: "inv-missing",
+          severity: "invalid",
+          field: fieldName,
+          location: reqInv,
+          message:
+            reqInv === "INV-T1"
+              ? "バグ型の関連 INV 発動判定に INV-T1（反証テスト）の個別判定が見当たりません。"
+              : `違反している既存の約束に挙げられた ${reqInv} の個別判定が見当たりません。`,
+          hint: `${reqInv} について「発動（対応 AC）」または「対象外（理由）」を 1 行で明記してください。`,
+        });
+      }
+    }
   }
 }
 
@@ -852,18 +1014,24 @@ function extractComplexityMetadata(lines: readonly NumberedLine[]): {
   let hasChangedFilesEstimate = false;
   let hasComplexityRationale = false;
 
-  const isPlaceholderValue = (value: string): boolean =>
-    value.length === 0 || /^(?:未定|未記入|未決|TBD|TODO|なし|-|_?No response_?)$/i.test(value);
+  const isPlaceholderValue = (value: string): boolean => isPlaceholderText(value);
 
   const hasIndentedChildBullet = (startIndex: number): boolean => {
+    let foundValidChild = false;
     for (let j = startIndex + 1; j < lines.length; j += 1) {
       const next = lines[j]?.text ?? "";
       if (!next.trim()) {
         continue;
       }
-      return /^\s{2,}[-*+]\s+\S/.test(next);
+      const childMatch = /^\s{2,}[-*+]\s+(.*)$/.exec(next);
+      if (!childMatch) {
+        break;
+      }
+      if (!isPlaceholderValue(childMatch[1] ?? "")) {
+        foundValidChild = true;
+      }
     }
-    return false;
+    return foundValidChild;
   };
 
   const matchMetadataKey = (
@@ -923,21 +1091,82 @@ function extractComplexityMetadata(lines: readonly NumberedLine[]): {
   return { hasChangedFilesEstimate, hasComplexityRationale };
 }
 
-/** コメントテキスト群から事前調査パックの存在を判定する。 */
+/** コメントテキスト群から事前調査パックの存在を判定する（否定・未実施・作成予定の記述は除外）。 */
 function hasResearchPackInTexts(texts: readonly string[]): boolean {
+  const negatedOrPlannedResearchPattern =
+    /(?:事前調査パック|調査パック|pre-impl-research)[^\n。！？!?]{0,20}(?:は|が|を|も|:|：)?\s*(?:未実施|未作成|未完了|未着手|なし|無し|ありません|不要|実施前|作成前|(?:行って|実施して|作成して|作って|確認して|調査して)(?:い)?(?:ない|ません)|(?:行わ|実施し|作成し|作ら|作り)(?:ない|ません)|存在し(?:ない|ません)|見つから(?:ない|ません)|見つかりません|まだ|これから|予定|未決|未確定|検討中|TBD|TODO|(?:を|は)?(?:作る|作ります|作成する|作成します|実施する|実施します|行う|行います|が必要|すべき|したい)(?!済み|した|しました|完了)|か(?:どうか|未決|不明)|でよいか|必要か|\?|？)/i;
+  const futurePrefixResearchPattern =
+    /(?:次に|これから|今後|あとで|後で|まずは?)\s*(?:事前調査パック|調査パック|pre-impl-research)/i;
+  const unexecutedHeadingBodyPattern =
+    /^(?:[-*+]\s+)?(?:未実施|未作成|未完了|未着手|(?:作成して|作って|実施して|行って)(?:い)?(?:ない|ません)|なし|無し|ありません|予定|TBD|TODO|\.{2,}|…+|_?No response_?)[。.\s]*$/i;
+
   for (const text of texts) {
-    const masked = maskNonContentLines(text)
-      .map((l) => l.text)
-      .join("\n");
-    if (/(?:事前調査パック|調査パック|pre-impl-research)/i.test(masked)) {
+    const maskedLines = maskNonContentLines(text).map((l) => l.text);
+    let sawHeading = false;
+    let headingHasSubstantiveBody = false;
+
+    for (let i = 0; i < maskedLines.length; i += 1) {
+      const line = maskedLines[i] ?? "";
+      const trimmed = line.trim();
+      if (!trimmed) {
+        continue;
+      }
+
+      if (/^\s{0,3}#{1,6}\s+.*(?:事前調査パック|調査パック|pre-impl-research)/i.test(line)) {
+        if (
+          !negatedOrPlannedResearchPattern.test(trimmed) &&
+          !futurePrefixResearchPattern.test(trimmed)
+        ) {
+          sawHeading = true;
+        }
+        continue;
+      }
+
+      if (sawHeading) {
+        if (
+          !unexecutedHeadingBodyPattern.test(stripInlineDecoration(trimmed)) &&
+          !negatedOrPlannedResearchPattern.test(trimmed) &&
+          !futurePrefixResearchPattern.test(trimmed)
+        ) {
+          headingHasSubstantiveBody = true;
+        }
+      }
+
+      const clauses = trimmed.split(/[。！？!?]+/);
+      for (const clause of clauses) {
+        if (!/(?:事前調査パック|調査パック|pre-impl-research)/i.test(clause)) {
+          continue;
+        }
+        if (
+          negatedOrPlannedResearchPattern.test(clause) ||
+          futurePrefixResearchPattern.test(clause)
+        ) {
+          continue;
+        }
+        return true;
+      }
+    }
+
+    if (sawHeading && headingHasSubstantiveBody) {
       return true;
     }
+
+    const substantiveLines = maskedLines.filter((l) => {
+      const t = l.trim();
+      return (
+        t.length > 0 &&
+        !/(?:未実施|未作成|未調査|未確認|(?:作成して|実施して|確認して|調査して)(?:い)?(?:ない|ません)|まだ|予定|\bTBD\b|\bTODO\b)/i.test(
+          t,
+        )
+      );
+    });
+    const substantiveText = substantiveLines.join("\n");
     const coreMarkers = [
-      /関連ファイル/.test(masked),
-      /類似実装/.test(masked),
-      /呼び出し元/.test(masked),
-      /(?:AC\s*とのギャップ|ギャップ)/.test(masked),
-      /検証経路/.test(masked),
+      /関連ファイル/.test(substantiveText),
+      /類似実装/.test(substantiveText),
+      /呼び出し元/.test(substantiveText),
+      /(?:AC\s*とのギャップ|ギャップ)/.test(substantiveText),
+      /検証経路/.test(substantiveText),
     ].filter(Boolean).length;
     if (coreMarkers >= 2) {
       return true;
@@ -946,34 +1175,66 @@ function hasResearchPackInTexts(texts: readonly string[]): boolean {
   return false;
 }
 
-/** テキスト群から分割判定（不要／必要／不明）を読み取る。 */
+/** テキスト群から分割判定（不要／必要／不明）を安全側優先（split-required > unknown > no-split）で読み取る。 */
 function inferSplitDecisionFromTexts(
   texts: readonly string[],
 ): "no-split" | "split-required" | "unknown" | null {
   let sawNoSplit = false;
   let sawUnknown = false;
 
+  const negatedNoSplitPattern =
+    /(?:分割不要|分割(?:判定|チェック|要否|は)?[^\n。！？!?]{0,12}不要)[^\n。！？!?]{0,10}(?:では(?:ない|ありません)|で(?:ない|ありません)|じゃ(?:ない|ありません)|と(?:は)?(?:言え|いえ)(?:ない|ません)|とは限(?:らない|りません)|と(?:は)?断定でき(?:ない|ません)|にはでき(?:ない|ません)|と(?:は)?(?:言い切れ|言いきれ)(?:ない|ません)|か(?:どうか|未決|不明)|でよいか|なのか|\?|？)/;
+  const uncertainSplitPattern =
+    /(?:分割(?:判定|チェック|要否|について|は)?[^\n。！？!?]{0,20}(?:判定不能|未決|未確定|不明|検討中|要確認|保留|でよいか|か未決|かどうか|\bTBD\b|\bTODO\b)|(?:分割必要|要分割|分割が必要|分割すべき)[^\n。！？!?]{0,10}(?:か(?:どうか|未決|不明|検討)|でよいか|\?|？))/i;
+  const affirmativeSplitRequiredPattern =
+    /(?:分割必要(?!なし|ない|ありません|ではない|ではありません|でない|とは言えない|とは言えません|といえない|といえません)|要分割(?!なし|ではない|ではありません|でない)|分割が必要(?!か|かどうか|ない|ありません|ではない|ではありません)|分割すべき|サブ\s*Issue\s*へ分割(?:する|が必要|すべき)(?!か|かどうか))/;
+  const affirmativeNoSplitPattern =
+    /(?:分割不要|分割は不要|分割の必要(?:は)?(?:な[いくし]|ありません)|分割必要(?:なし|ありません)|分割(?:判定|チェック|要否)[^\n。！？!?]{0,20}(?:不要|なし|ありません|1\s*成果))/;
+
   for (const text of texts) {
     const masked = maskNonContentLines(text)
       .map((l) => l.text)
       .join("\n");
-    if (/(?:分割必要|要分割|分割が必要|サブ\s*Issue\s*へ分割(?:する|が必要))/.test(masked)) {
-      return "split-required";
+    const clauses = masked.split(/[\n。！？!?]+/);
+    for (const rawClause of clauses) {
+      const clause = rawClause.trim();
+      if (!clause) {
+        continue;
+      }
+      if (negatedNoSplitPattern.test(clause) || uncertainSplitPattern.test(clause)) {
+        sawUnknown = true;
+        continue;
+      }
+      if (affirmativeSplitRequiredPattern.test(clause)) {
+        return "split-required";
+      }
+      if (affirmativeNoSplitPattern.test(clause)) {
+        sawNoSplit = true;
+      }
     }
-    if (/(?:分割(?:判定|チェック|要否).*?(?:判定不能|未決|不明))/.test(masked)) {
-      sawUnknown = true;
-    }
-    if (/(?:分割不要|分割(?:判定|チェック|要否)[^\n]{0,20}(?:不要|なし|1\s*成果))/.test(masked)) {
-      sawNoSplit = true;
-    }
-  }
-  if (sawNoSplit) {
-    return "no-split";
   }
   if (sawUnknown) {
     return "unknown";
   }
+  if (sawNoSplit) {
+    return "no-split";
+  }
   return null;
+}
+
+/** ラベル配列から trim・小文字化で正規化した complexity:* ラベル一覧を取り出す。 */
+function extractNormalizedComplexityLabels(labels: readonly unknown[]): string[] {
+  const result: string[] = [];
+  for (const label of labels) {
+    if (typeof label !== "string") {
+      continue;
+    }
+    const normalized = label.trim().toLowerCase();
+    if (normalized.startsWith("complexity:")) {
+      result.push(normalized);
+    }
+  }
+  return result;
 }
 
 /** 入力の splitDecision フィールドを正規化する。 */
@@ -1029,22 +1290,17 @@ function checkImplementationComplexity(
       hint: "ラベル名の文字列配列を渡してください。",
     });
   } else {
-    for (const label of input.labels) {
-      if (typeof label !== "string") {
-        continue;
-      }
-      if (label.startsWith("complexity:")) {
-        complexityLabels.push(label);
-        if (!VALID_COMPLEXITY_LABELS.has(label)) {
-          diagnostics.push({
-            code: "complexity-label-invalid",
-            severity: "invalid",
-            field: "labels",
-            location: label,
-            message: `未知の難易度ラベルです: ${label}`,
-            hint: "complexity:trivial / low / mid / high のいずれかを 1 件指定してください。",
-          });
-        }
+    for (const normalized of extractNormalizedComplexityLabels(input.labels)) {
+      complexityLabels.push(normalized);
+      if (!VALID_COMPLEXITY_LABELS.has(normalized)) {
+        diagnostics.push({
+          code: "complexity-label-invalid",
+          severity: "invalid",
+          field: "labels",
+          location: normalized,
+          message: `未知の難易度ラベルです: ${normalized}`,
+          hint: "complexity:trivial / low / mid / high のいずれかを 1 件指定してください。",
+        });
       }
     }
     if (complexityLabels.length === 0) {
@@ -1127,14 +1383,25 @@ function checkImplementationComplexity(
       }
     }
 
-    // 分割判定は splitDecision -> コメント記録 -> 本文の専用「分割判定」節の順で評価する。
+    // 分割判定は splitDecision・コメント記録・本文の専用「分割判定」節を突き合わせ、
+    // 矛盾時は安全側（split-required > unknown > no-split）へ倒す。
     const splitSectionText = nonEmptyContentLines(getSectionsByKey(sections, "split_decision"))
       .map((l) => l.text)
       .join("\n");
     const explicitSplit = normalizeSplitDecisionInput(input.splitDecision);
     const commentSplit = inferSplitDecisionFromTexts(commentTexts);
     const sectionSplit = splitSectionText ? inferSplitDecisionFromTexts([splitSectionText]) : null;
-    const inferredSplit = explicitSplit ?? commentSplit ?? sectionSplit;
+    const splitCandidates = [explicitSplit, commentSplit, sectionSplit].filter(
+      (v): v is "no-split" | "split-required" | "unknown" => v !== null,
+    );
+    const inferredSplit: "no-split" | "split-required" | "unknown" | null =
+      splitCandidates.includes("split-required")
+        ? "split-required"
+        : splitCandidates.includes("unknown")
+          ? "unknown"
+          : splitCandidates.includes("no-split")
+            ? "no-split"
+            : null;
 
     if (inferredSplit === "split-required") {
       diagnostics.push({
@@ -1315,6 +1582,16 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
         } else {
           const seenKeys = new Map<string, AcDefinition>();
           for (const def of definitions) {
+            if (!def.hasValidDescription) {
+              diagnostics.push({
+                code: "ac-description-empty",
+                severity: "invalid",
+                field: "受入条件（AC）",
+                location: def.displayId,
+                message: `${def.displayId}（${def.lineNumber}行目）の本文が空または未記入プレースホルダのままです。`,
+                hint: `${def.displayId} に観測可能で反証可能な具体的な条件を記載してください。`,
+              });
+            }
             if (seenKeys.has(def.key)) {
               diagnostics.push({
                 code: "ac-duplicate",
@@ -1335,6 +1612,7 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
         checkInvAssessment(
           getSectionsByKey(sections, "inv_assessment"),
           true,
+          [],
           definedAcKeys,
           diagnostics,
         );
@@ -1410,6 +1688,16 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
         } else {
           const seenKeys = new Set<string>();
           for (const def of definitions) {
+            if (!def.hasValidDescription) {
+              diagnostics.push({
+                code: "ac-description-empty",
+                severity: "invalid",
+                field: "回帰 AC",
+                location: def.displayId,
+                message: `${def.displayId}（${def.lineNumber}行目）の本文が空または未記入プレースホルダのままです。`,
+                hint: `${def.displayId} に反例および同種の脇の入口を検証する具体的な条件を記載してください。`,
+              });
+            }
             if (seenKeys.has(def.key)) {
               diagnostics.push({
                 code: "ac-duplicate",
@@ -1427,9 +1715,13 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
           }
         }
 
+        const violatedInvs = extractMentionedCanonicalInvs(
+          getSectionsByKey(sections, "violated_promise"),
+        );
         checkInvAssessment(
           getSectionsByKey(sections, "inv_assessment"),
           false,
+          violatedInvs,
           definedAcKeys,
           diagnostics,
         );
@@ -1498,6 +1790,16 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
         } else {
           const seenKeys = new Set<string>();
           for (const def of definitions) {
+            if (!def.hasValidDescription) {
+              diagnostics.push({
+                code: "ac-description-empty",
+                severity: "invalid",
+                field: "保全条件・受入条件（AC）",
+                location: def.displayId,
+                message: `${def.displayId}（${def.lineNumber}行目）の本文が空または未記入プレースホルダのままです。`,
+                hint: `${def.displayId} に既存テスト・契約が壊れない具体的な確認条件を記載してください。`,
+              });
+            }
             if (seenKeys.has(def.key)) {
               diagnostics.push({
                 code: "ac-duplicate",
@@ -1568,13 +1870,28 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
     }
   }
 
+  // 4.5. 主要セクション見出しの重複検出（矛盾の芽があるため人照合へ返す）
+  if (!isLegacyBody && sections.length > 0) {
+    for (const { key, label } of UNIQUE_SECTION_KEYS) {
+      const matched = getSectionsByKey(sections, key);
+      if (matched.length > 1) {
+        diagnostics.push({
+          code: "duplicate-section",
+          severity: "unknown",
+          field: label,
+          location: matched.map((s) => `${s.lineNumber}行`).join(", "),
+          message: `「${label}」に該当する見出しが複数（${matched.length}件）存在するため、矛盾がないか人による確認が必要です。`,
+          hint: "重複している見出しを 1 つに統合してから再検査してください。",
+        });
+      }
+    }
+  }
+
   // 5. 難易度ラベル・見積もり・根拠および high の調査コメント・分割判定
   let complexityLabels: string[] = [];
   if (issueType === "feature_request") {
     if (Array.isArray(input.labels)) {
-      complexityLabels = input.labels.filter(
-        (label): label is string => typeof label === "string" && label.startsWith("complexity:"),
-      );
+      complexityLabels = extractNormalizedComplexityLabels(input.labels);
       if (complexityLabels.length > 0) {
         diagnostics.push({
           code: "feature-request-has-complexity-label",
@@ -1588,9 +1905,7 @@ export function checkReadiness(rawInput: unknown): ReadinessResult {
     }
   } else if (scope === "parent") {
     if (Array.isArray(input.labels)) {
-      complexityLabels = input.labels.filter(
-        (label): label is string => typeof label === "string" && label.startsWith("complexity:"),
-      );
+      complexityLabels = extractNormalizedComplexityLabels(input.labels);
       if (complexityLabels.length > 0) {
         diagnostics.push({
           code: "parent-has-complexity-label",
