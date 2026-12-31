@@ -1865,12 +1865,15 @@ class SqlAlchemyMedicationHistoryRepository:
         tenant_id: TenantId,
         patient_id: CarePatientId,
         visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
     ) -> int:
-        """患者の処方監査件数を返す。店舗集合を渡した場合はその範囲内の件数。"""
+        """患者の処方監査件数を返す（未来監査日は除外）。店舗集合を渡した場合はその範囲内の件数。"""
         table = care_prescription_audits_table
         query = select(func.count()).where(
             table.c.tenant_id == tenant_id.value,
             table.c.patient_id == patient_id.value,
+            table.c.audited_at_utc <= _canonical_utc(actual_until.value),
         )
         if visible_stores is not None:
             if not visible_stores:

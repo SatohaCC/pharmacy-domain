@@ -13,7 +13,8 @@ from sqlalchemy import delete, event, select, update
 
 from app.domain.auth.identifiers import TenantId
 from app.domain.foundation.primitives import AwareDatetime
-from app.domain.medication_history.identifiers import PrescriptionAuditId
+from app.domain.medication_history.identifiers import CarePatientId, PrescriptionAuditId
+from app.domain.store.identifiers import StoreId
 from app.infrastructure.clock import SystemClock
 from app.infrastructure.persistence.database import (
     care_events_table,
@@ -644,6 +645,107 @@ def test_prescription_audits_future_datetime_rejected_422_and_excluded_from_hist
     assert body["has_next"] is False
     assert [item["id"] for item in body["items"]] == [valid_audit_id]
     assert body["items"][0]["inquiries"] == []
+
+
+def test_count_prescription_audits_for_patient_excludes_future_audits(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """レビュー指摘3: 患者可視性判定に使う処方監査件数は未来監査日を除外する。
+
+    件数取得へ actual_until 相当の上限を渡し、一覧（list_prescription_audits_page）と
+    同基準で未来監査日を数えないことを固定する（API経由では監査の受付イベント件数に
+    遮られるため、件数取得を直接検証する）。
+    """
+    s = detail_scenario
+    patient_id = "p-audit-futcnt"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref="pat_830000000098",
+        full_name="未来件数 確認",
+        full_name_kana="ミライケンスウ カクニン",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-futcnt-1",
+        public_ref="cev_830000000097",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-14T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-futcnt-2",
+        public_ref="cev_830000000098",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-15T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_audit_row(
+        s.db_path,
+        audit_id="audit-futcnt-past",
+        patient_id=patient_id,
+        event_id="ev-futcnt-1",
+        store_id=s.store_a,
+        audited_at="2027-01-15T01:00:00+00:00",
+        confirmation_summary="過去の監査",
+        recorded_by=s.pharmacist_id,
+    )
+    _insert_audit_row(
+        s.db_path,
+        audit_id="audit-futcnt-future",
+        patient_id=patient_id,
+        event_id="ev-futcnt-2",
+        store_id=s.store_a,
+        audited_at="2027-01-16T00:00:00+00:00",
+        confirmation_summary="未来の監査",
+        recorded_by=s.pharmacist_id,
+    )
+
+    engine = create_app_engine(s.db_path)
+    try:
+        with engine.begin() as connection:
+            repo = SqlAlchemyMedicationHistoryRepository(connection)
+            tenant_id = TenantId("corp-a")
+            care_patient_id = CarePatientId(patient_id)
+            visible_stores = (StoreId(s.store_a),)
+            # 基準時刻（2027-01-15T03:00:00Z）時点では過去監査のみ数える。
+            now_bound = AwareDatetime.parse("2027-01-15T03:00:00+00:00")
+            assert (
+                repo.count_prescription_audits_for_patient(
+                    tenant_id,
+                    care_patient_id,
+                    visible_stores,
+                    actual_until=now_bound,
+                )
+                == 1
+            )
+            assert (
+                repo.count_prescription_audits_for_patient(
+                    tenant_id,
+                    care_patient_id,
+                    actual_until=now_bound,
+                )
+                == 1
+            )
+            # 上限を未来監査日より後へ移すと両件とも数える。
+            later_bound = AwareDatetime.parse("2027-01-17T00:00:00+00:00")
+            assert (
+                repo.count_prescription_audits_for_patient(
+                    tenant_id,
+                    care_patient_id,
+                    visible_stores,
+                    actual_until=later_bound,
+                )
+                == 2
+            )
+    finally:
+        engine.dispose()
 
 
 def test_prescription_audits_concurrent_registration_for_same_reception_resolves_with_409(

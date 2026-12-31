@@ -724,4 +724,40 @@ describe("患者詳細フッター「処方監査」（Issue #830）", () => {
     });
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("レビュー指摘1: UTC等の非JSTタイムスタンプをJST暦日で表示する", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/prescription-audits")) {
+        return Response.json({
+          patient_ref: PATIENT_REF,
+          items: [
+            {
+              id: "audit-utc",
+              reception_ref: RECEPTION_REF,
+              store_id: "store-a",
+              store_name: "さくら本店",
+              // UTC 2027-01-15T16:00:00Z は JST では 2027-01-16T01:00。
+              audited_at: "2027-01-15T16:00:00+00:00",
+              interaction_status: "no_issue",
+              duplication_status: "no_issue",
+              contraindication_status: "no_issue",
+              confirmation_summary: "UTC監査の記録",
+              recorded_at: "2027-01-15T16:05:00+00:00",
+              inquiries: [],
+            },
+          ],
+          total_count: 1,
+          page: 1,
+          page_size: 50,
+          has_next: false,
+        });
+      }
+      return Response.json([]);
+    });
+    render(auditsPanelElement(RECEPTION_REF));
+    const table = await screen.findByRole("table", { name: "処方監査履歴" });
+    expect(table.textContent).toContain("2027-01-16");
+    expect(table.textContent).not.toContain("2027-01-15");
+  });
 });

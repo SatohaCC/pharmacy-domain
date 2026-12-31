@@ -16,7 +16,7 @@ import {
   useRegisterPatientPrescriptionAudit,
 } from "../useMedicationHistory";
 import { patientDetailStyles as styles } from "./PatientDetailContainer.styles";
-import { datetimeLocalToJstIso } from "./PatientHistoryPanel";
+import { datetimeLocalToJstIso, formatJstDate } from "./PatientHistoryPanel";
 
 const STATUS_ITEMS: { value: AuditCheckStatus; label: string }[] = [
   { value: "no_issue", label: "問題なし" },
@@ -374,7 +374,7 @@ export function PatientPrescriptionAuditsPanel({
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id}>
-                    <td {...stylex.props(styles.matrixCell)}>{item.audited_at.slice(0, 10)}</td>
+                    <td {...stylex.props(styles.matrixCell)}>{formatJstDate(item.audited_at)}</td>
                     <td {...stylex.props(styles.matrixCell)}>
                       <span {...stylex.props(styles.plainText)}>{item.confirmation_summary}</span>
                     </td>

@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { PatientDetailContainer } from "./PatientDetailContainer";
 
@@ -1248,5 +1249,117 @@ describe("患者詳細（PatientDetailContainer）", () => {
     expect(requestedPages.some((item) => item.ref === OTHER_PATIENT_REF && item.page === "2")).toBe(
       false,
     );
+  });
+
+  it("レビュー指摘2: 受付切替でも処方監査パネルのページ位置・表示件数を保持し下書きだけ破棄する", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const requestedAuditUrls: string[] = [];
+    setupDetailFetch({
+      detailHandler: (url) => {
+        if (url.includes("/prescription-audits")) {
+          requestedAuditUrls.push(url);
+          const parsed = new URL(url, "http://localhost");
+          const parsedPage = Number(parsed.searchParams.get("page") ?? "1");
+          return Response.json({
+            patient_ref: PATIENT_REF,
+            items: [
+              {
+                id: `audit-page-${parsedPage}`,
+                reception_ref: PAST_EVENT.public_ref,
+                store_id: "store-a",
+                store_name: "さくら本店",
+                audited_at: "2027-01-10T10:00:00+09:00",
+                interaction_status: "no_issue",
+                duplication_status: "no_issue",
+                contraindication_status: "no_issue",
+                confirmation_summary: `ページ${parsedPage}の監査記録`,
+                recorded_at: "2027-01-10T10:05:00+09:00",
+                inquiries: [],
+              },
+            ],
+            total_count: 2,
+            page: parsedPage,
+            page_size: Number(parsed.searchParams.get("page_size") ?? "50"),
+            has_next: parsedPage === 1,
+          });
+        }
+        if (url.includes(`/patients/${PATIENT_REF}`)) {
+          const parsed = new URL(url, "http://localhost");
+          if (parsed.searchParams.get("reception_ref") === PAST_EVENT.public_ref) {
+            return patientDetailResponse({ selectedEvent: PAST_EVENT });
+          }
+          return patientDetailResponse({ selectedEvent: LATEST_EVENT });
+        }
+        return undefined;
+      },
+    });
+
+    render(
+      <QueryProvider>
+        <TenantConsoleContext.Provider
+          value={{
+            currentUser: { ...tenantAuthUser, roles: ["tenant_viewer" as const] },
+            adminTier: "store_user",
+            hasAccessibleStores: true,
+            isLoggingOut: false,
+            onLogout: vi.fn(),
+            handleSessionExpired: vi.fn(),
+          }}
+        >
+          <PatientDetailContainer patientRef={PATIENT_REF} />
+        </TenantConsoleContext.Provider>
+      </QueryProvider>,
+    );
+    let footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    let centerRegion = await screen.findByRole("region", { name: "履歴表示" });
+
+    // 最新受付へのURL同期で最新受付の詳細をキャッシュしてから過去受付へ切り替える。
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get("receptionId")).toBe(
+        LATEST_EVENT.public_ref,
+      );
+    });
+    act(() => {
+      window.history.replaceState(
+        null,
+        "",
+        `/tenant/patients/${PATIENT_REF}?storeId=store-a&receptionId=${PAST_EVENT.public_ref}`,
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByText(/過去の受付を閲覧しています/)).toBeVisible();
+
+    footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    await user.click(within(footerBar).getByRole("tab", { name: "処方監査" }));
+    expect(await within(centerRegion).findByText("ページ1の監査記録")).toBeVisible();
+
+    // 表示件数を変更して2ページ目へ進む。
+    const pageSizeInput = within(centerRegion).getByLabelText("表示件数");
+    await user.clear(pageSizeInput);
+    await user.type(pageSizeInput, "10");
+    await user.click(within(centerRegion).getByRole("button", { name: "件数を適用" }));
+    await user.click(within(centerRegion).getByRole("button", { name: "次のページへ" }));
+    expect(await within(centerRegion).findByText("ページ2の監査記録")).toBeVisible();
+
+    // 受付切替前の下書きを入力しておく（切替で破棄されること）。
+    await user.type(
+      within(centerRegion).getByRole("textbox", { name: "確認内容" }),
+      "受付切替前の下書き",
+    );
+
+    // 右カラムの「最新の受付に戻る」で受付を切り替える（処方監査タブのまま）。
+    const urlCountBeforeSwitch = requestedAuditUrls.length;
+    const rightRegion = screen.getByRole("region", { name: "今回処方・薬歴確認" });
+    await user.click(within(rightRegion).getByRole("button", { name: "最新の受付に戻る" }));
+
+    expect(await screen.findByText("ページ2の監査記録")).toBeVisible();
+    const urlsAfterSwitch = requestedAuditUrls.slice(urlCountBeforeSwitch);
+    expect(
+      urlsAfterSwitch.every((url) => url.includes("page=2") && url.includes("page_size=10")),
+    ).toBe(true);
+    expect(screen.getByLabelText("表示件数")).toHaveValue("10");
+    expect(screen.getByRole("textbox", { name: "確認内容" })).toHaveValue("");
   });
 });

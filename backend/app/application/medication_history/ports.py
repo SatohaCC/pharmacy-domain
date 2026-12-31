@@ -330,6 +330,8 @@ class MedicationHistoryRepository(Protocol):
         tenant_id: TenantId,
         patient_id: CarePatientId,
         visible_stores: tuple[StoreId, ...] | None = None,
+        *,
+        actual_until: AwareDatetime,
     ) -> int: ...
 
 

@@ -884,22 +884,33 @@ def _require_patient_visible(
     tenant_id: TenantId,
     patient_id: CarePatientId,
     visible_stores: tuple[StoreId, ...],
+    *,
+    actual_until: AwareDatetime,
 ) -> None:
     """イベント・検査値・処方監査を合わせて患者可視性を判定する（全経路で共通）。
 
     閲覧可能店舗にイベントも検査値も処方監査もなく権限外店舗に記録がある患者は隠蔽404にし、
     記録が一切ない患者は可視として初回表示・初回登録を妨げない。
+    処方監査の件数は一覧と同基準で未来監査日を除外する（actual_until上限）。
     """
     if repo.count_all_events_for_patient(tenant_id, patient_id, visible_stores) >= 1:
         return
     if repo.count_lab_results_for_patient(tenant_id, patient_id, visible_stores) >= 1:
         return
-    if repo.count_prescription_audits_for_patient(tenant_id, patient_id, visible_stores) >= 1:
+    if (
+        repo.count_prescription_audits_for_patient(
+            tenant_id, patient_id, visible_stores, actual_until=actual_until
+        )
+        >= 1
+    ):
         return
     if (
         repo.count_all_events_for_patient(tenant_id, patient_id) >= 1
         or repo.count_lab_results_for_patient(tenant_id, patient_id) >= 1
-        or repo.count_prescription_audits_for_patient(tenant_id, patient_id) >= 1
+        or repo.count_prescription_audits_for_patient(
+            tenant_id, patient_id, actual_until=actual_until
+        )
+        >= 1
     ):
         raise ApplicationNotFoundError("対象の患者が見つかりません。")
 
@@ -2301,7 +2312,9 @@ class MedicationHistoryService:
             visible_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(visible_names)
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             page_events, total_count = repo.list_events_page(
                 ctx.tenant_id,
                 patient_id,
@@ -2413,7 +2426,9 @@ class MedicationHistoryService:
             visible_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(visible_names)
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             events, total_confirmed_count = repo.list_confirmed_actual_events(
                 ctx.tenant_id,
                 patient_id,
@@ -2467,7 +2482,9 @@ class MedicationHistoryService:
             visible_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(visible_names)
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             events, _total = repo.list_confirmed_actual_events(
                 ctx.tenant_id,
                 patient_id,
@@ -2531,7 +2548,9 @@ class MedicationHistoryService:
             visible_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(visible_names)
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             results, total_count = repo.list_effective_lab_results_page(
                 ctx.tenant_id,
@@ -2587,7 +2606,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             lab_item_name = _validate_lab_item_link(uow, ctx, store, data.lab_item_name)
             item_name, measured_value, unit, source = _parse_lab_result_fields(
                 data.item_name, data.measured_value, data.unit, data.source
@@ -2664,7 +2685,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             series = LabResultSeriesId.parse(series_id)
             current = repo.get_latest_lab_result_by_series(ctx.tenant_id, patient_id, series)
             if current is None or current.store_id not in visible_stores:
@@ -2756,7 +2779,9 @@ class MedicationHistoryService:
             visible_names = _readable_store_names(uow, ctx, now)
             visible_stores = tuple(visible_names)
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             audits, total_count = repo.list_prescription_audits_page(
                 ctx.tenant_id,
                 patient_id,
@@ -2825,7 +2850,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             event = _resolve_audit_reception(
                 repo, ctx.tenant_id, patient_id, data.reception_ref, visible_stores, now
             )
@@ -2916,7 +2943,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             audit = repo.get_prescription_audit_by_id(
                 ctx.tenant_id, patient_id, PrescriptionAuditId.parse(audit_id)
             )
@@ -2978,7 +3007,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             if data.version != profile.version:
                 raise ApplicationConflictError(
                     "患者頭書きが更新されています。再読み込みしてください。"
@@ -3059,7 +3090,9 @@ class MedicationHistoryService:
             repo = uow.medication_history
             visible_stores = tuple(_readable_store_names(uow, ctx, now))
             patient_id, _profile = _resolve_detail_patient(uow, ctx, patient_ref)
-            _require_patient_visible(repo, ctx.tenant_id, patient_id, visible_stores)
+            _require_patient_visible(
+                repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
+            )
             event = self._create_event(
                 uow,
                 ctx,
