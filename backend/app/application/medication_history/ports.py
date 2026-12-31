@@ -163,6 +163,22 @@ class MedicationHistoryRepository(Protocol):
         offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]: ...
 
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """処方マトリクス用のスナップショットを1回の取得で返す。
+
+        戻り値は最新順添字付きイベント列と総件数で、総件数・表示列・直前回比較元が
+        同一スナップショットから算出される。巨大な requested_offset でも最新2件と
+        遡行先最大3件（表示列の直前回を含む）だけを返し、全履歴を呼び出し元へ渡さない。
+        """
+
     def count_all_events_for_patient(
         self,
         tenant_id: TenantId,

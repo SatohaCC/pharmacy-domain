@@ -192,7 +192,7 @@ def _confirmed_event(chron_index: int) -> CareEvent:
 
 
 class _ShrinkingMatrixRepository:
-    """最新順の確定済み受付一覧を保持し、取得途中の同時削除を模すリポジトリスタブ。"""
+    """最新順の確定済み受付一覧を保持し、取得途中の同時増減を模すリポジトリスタブ。"""
 
     def __init__(
         self,
@@ -200,11 +200,17 @@ class _ShrinkingMatrixRepository:
         *,
         shrink_after_first_call: bool = False,
         shrink_before_rows: bool = False,
+        grow_before_rows_event: CareEvent | None = None,
     ) -> None:
         self._events = list(events_newest_first)
         self._shrink_after_first_call = shrink_after_first_call
         self._shrink_before_rows = shrink_before_rows
+        self._grow_before_rows_event = grow_before_rows_event
         self._call_count = 0
+        # 巨大 offset 時に全履歴を要求していないことを検証するための記録。
+        self.confirmed_event_requests: list[tuple[int | None, int]] = []
+        self.matrix_window_requests: list[int] = []
+        self.matrix_window_returned_counts: list[int] = []
 
     def get_profile_by_public_ref(
         self, tenant_id: TenantId, public_ref: str
@@ -231,10 +237,14 @@ class _ShrinkingMatrixRepository:
         offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]:
         self._call_count += 1
+        self.confirmed_event_requests.append((limit, offset))
         total_count = len(self._events)
         if self._shrink_before_rows and self._call_count == 1:
             # 件数取得後に行取得へ進む前に最古の確定済み受付が取り消された状態。
             self._events.pop()
+        if self._grow_before_rows_event is not None and self._call_count == 1:
+            # 件数取得後に行取得へ進む前に新しい確定済み受付が先頭へ入った状態。
+            self._events.insert(0, self._grow_before_rows_event)
         if limit is None:
             sliced = tuple(self._events[offset:])
         else:
@@ -243,6 +253,42 @@ class _ShrinkingMatrixRepository:
             # 初回取得の直後に最古の確定済み受付が取り消された状態。
             self._events.pop()
         return sliced, total_count
+
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """単一スナップショットで総件数と必要添字だけを返す本番リポジトリ相当の応答を模す。"""
+        self._call_count += 1
+        self.matrix_window_requests.append(requested_offset)
+        reported_total = len(self._events)
+        if self._shrink_before_rows and self._call_count == 1:
+            # 件数取得後に最古が消えた不整合応答（総件数 > 実在する先頭からの行）を模す。
+            self._events.pop()
+            indexed = tuple(enumerate(self._events))
+            self.matrix_window_returned_counts.append(len(indexed))
+            return indexed, reported_total
+        if self._grow_before_rows_event is not None and self._call_count == 1:
+            # 件数3取得後に新しい確定済み受付が入り、行だけ4件になる不整合応答を模す。
+            self._events.insert(0, self._grow_before_rows_event)
+            indexed = tuple(enumerate(self._events))
+            self.matrix_window_returned_counts.append(len(indexed))
+            return indexed, reported_total
+        snapshot = list(self._events)
+        total_count = len(snapshot)
+        effective_offset = min(requested_offset, max(0, total_count - 3)) if total_count else 0
+        needed = {0, 1, effective_offset + 1, effective_offset + 2, effective_offset + 3}
+        indexed = tuple((index, snapshot[index]) for index in sorted(needed) if index < total_count)
+        self.matrix_window_returned_counts.append(len(indexed))
+        if self._shrink_after_first_call and self._call_count == 1:
+            # 取得完了後に最古の確定済み受付が取り消された状態（返したスナップショットは不変）。
+            self._events.pop()
+        return indexed, total_count
 
     def __getattr__(self, name: str) -> object:
         raise AssertionError(f"処方マトリクス取得では呼ばないリポジトリ操作: {name}")
@@ -320,6 +366,10 @@ def _newest_first_six() -> list[CareEvent]:
     return [_confirmed_event(index) for index in range(5, -1, -1)]
 
 
+def _newest_first(count: int) -> list[CareEvent]:
+    return [_confirmed_event(index) for index in range(count - 1, -1, -1)]
+
+
 def test_prescription_matrix_when_receptions_shrink_between_repository_calls() -> None:
     # 準備: 確定済み受付6件を最新順に保持し、初回取得直後の6件→5件減少を模す。
     unit = _StubUnitOfWork(
@@ -366,3 +416,56 @@ def test_prescription_matrix_clamps_offset_when_repository_count_and_rows_diverg
     assert view.has_newer is True
     assert [column.event_ref for column in view.columns] == ["cev-1", "cev-2", "cev-5"]
     assert [column.is_latest for column in view.columns] == [False, False, True]
+
+
+def test_prescription_matrix_when_receptions_grow_between_count_and_rows() -> None:
+    # 準備: 件数は3件だが行取得前に新しい確定済み受付が先頭へ入り4件になる不整合を模す。
+    repository = _ShrinkingMatrixRepository(
+        _newest_first(3), grow_before_rows_event=_confirmed_event(3)
+    )
+    service = _service(_StubUnitOfWork(repository))
+
+    # 操作: 最新側を表示する offset=0 で取得する。
+    # （旧実装では総件数3・has_older=False のまま4件目を直前回に使った）
+    view = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=0
+    )
+
+    # 検証: 実在する4件と一貫する総件数・遡行可否・直前回で返る。
+    assert view.total_confirmed_count == 4
+    assert view.offset == 0
+    assert view.has_older is True
+    assert view.has_newer is False
+    assert [column.event_ref for column in view.columns] == ["cev-1", "cev-2", "cev-3"]
+    assert [column.is_latest for column in view.columns] == [False, False, True]
+    cells = view.groups[0].rows[0].cells
+    leftmost = cells[0]
+    middle = cells[1]
+    latest = cells[2]
+    assert leftmost is not None and middle is not None and latest is not None
+    assert leftmost.previous is not None and leftmost.previous.dose_per_time == "0錠"
+    assert middle.previous is not None and middle.previous.dose_per_time == "1錠"
+    assert latest.previous is not None and latest.previous.dose_per_time == "2錠"
+
+
+def test_prescription_matrix_huge_offset_fetches_only_newest_two_and_selected_previous_three() -> (
+    None
+):
+    # 準備: 確定済み受付20件を保持し、総件数を超える巨大な offset を渡す。
+    repository = _ShrinkingMatrixRepository(_newest_first(20))
+    service = _service(_StubUnitOfWork(repository))
+
+    # 操作: 巨大な offset で取得する（旧実装では offset+4 件を上限として全履歴を要求した）。
+    view = service.get_patient_prescription_matrix(
+        _USER_ID.value, _TENANT.value, _STORE.value, _PATIENT_REF, offset=10**12
+    )
+
+    # 検証: 最古側へクランプされつつ、リポジトリへは最新2件＋遡行先3件分の範囲しか要求していない。
+    assert view.total_confirmed_count == 20
+    assert view.offset == 17
+    assert view.has_older is False
+    assert view.has_newer is True
+    assert [column.event_ref for column in view.columns] == ["cev-0", "cev-1", "cev-19"]
+    assert repository.matrix_window_requests == [2_147_483_647]
+    assert repository.matrix_window_returned_counts == [4]
+    assert repository.confirmed_event_requests == []

@@ -2512,30 +2512,41 @@ class MedicationHistoryService:
             _require_patient_visible(
                 repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
             )
-            # 総件数・表示列・直前回を同じスナップショットで取得するため、最新先頭から
-            # 表示範囲（offset+2）と最左列の直前回（offset+3）までを1回の取得で満たす。
-            # 複数回に分けると取得途中の確定増減で添字と実在行がずれ、列組み立てが KeyError になる。
+            # 総件数・表示列・直前回を同一スナップショットで取得する。
+            # リポジトリ応答が件数と行でずれる不整合な場合でも、実在する行と一貫する
+            # 総件数へ安全側に補正し、列組み立てが KeyError や誤った遡行可否にならないようにする。
             requested_offset = max(offset, 0)
-            # 極端な offset でも SQL の LIMIT へ載るよう上限で丸める。
-            # 表示列は取得済みの添字だけに絞る。
-            window_limit = min(requested_offset + 4, 2_147_483_647)
-            window_events, snapshot_total = repo.list_confirmed_actual_events(
+            # 極端な offset でも SQL の整数範囲へ載るよう上限で丸めて渡す。
+            bounded_offset = min(requested_offset, 2_147_483_647)
+            indexed_events, snapshot_total = repo.list_prescription_matrix_window(
                 ctx.tenant_id,
                 patient_id,
                 visible_stores,
                 actual_until=now,
-                limit=window_limit,
-                offset=0,
+                requested_offset=bounded_offset,
             )
-            # 件数取得と行取得の間にも同時取り消しがあり得るため、要求件数より行が少ない場合は
-            # 行取得時点の実件数を総件数として安全側に補正する。
-            if len(window_events) < min(window_limit, snapshot_total):
-                snapshot_total = len(window_events)
+            events_by_index: dict[int, CareEvent] = dict(indexed_events)
+            # 行が総件数より先にある場合は実在する行を優先し、総件数をその分まで広げる。
+            snapshot_total = max(snapshot_total, max(events_by_index) + 1) if events_by_index else 0
+            # 表示列・直前回に必要な添字が欠ける場合は、その添字より先を信頼できないため
+            # 総件数を欠落した最小の添字まで縮める（件数6・行5件のような減少時も含む）。
+            while snapshot_total > 0:
+                window_offset = min(requested_offset, max(0, snapshot_total - 3))
+                candidates = (window_offset + 2, window_offset + 1, 0)
+                needed = {
+                    index
+                    for index in (*candidates, *(candidate + 1 for candidate in candidates))
+                    if index < snapshot_total
+                }
+                missing = [index for index in sorted(needed) if index not in events_by_index]
+                if not missing:
+                    break
+                snapshot_total = missing[0]
+            events_by_index = {
+                index: event for index, event in events_by_index.items() if index < snapshot_total
+            }
             max_offset = max(0, snapshot_total - 3)
             effective_offset = min(requested_offset, max_offset)
-            events_by_index: dict[int, CareEvent] = {
-                index: event for index, event in enumerate(window_events)
-            }
             # 表示列は左2列を offset 分だけ過去へ遡らせ、右端の最新列（添字0）は固定する。
             display_indices = tuple(
                 dict.fromkeys(

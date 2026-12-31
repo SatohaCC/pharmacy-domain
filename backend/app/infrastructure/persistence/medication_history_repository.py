@@ -6,7 +6,18 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import Literal
 
-from sqlalchemy import Connection, RowMapping, and_, exists, func, insert, or_, select, update
+from sqlalchemy import (
+    Connection,
+    RowMapping,
+    and_,
+    case,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
 from app.application.foundation.errors import ApplicationConflictError
@@ -1140,6 +1151,76 @@ class SqlAlchemyMedicationHistoryRepository:
             query = query.offset(offset)
         rows = self._connection.execute(query).mappings()
         return tuple(_event(row) for row in rows), total_count
+
+    def list_prescription_matrix_window(
+        self,
+        tenant_id: TenantId,
+        patient_id: CarePatientId,
+        visible_stores: tuple[StoreId, ...],
+        *,
+        actual_until: AwareDatetime,
+        requested_offset: int,
+    ) -> tuple[tuple[tuple[int, CareEvent], ...], int]:
+        """総件数と表示・直前回に必要な行だけを単一 SQL スナップショットで返す。
+
+        件数を別 SQL で数え直さず窓関数で同一文内に載せるため、取得途中の確定増減でも
+        総件数と行がずれない。遡行先は同一文内で総件数から確定し、呼び出し元へ渡る行は
+        最新2件と遡行先最大3件に限る。
+        """
+        if not visible_stores:
+            return (), 0
+        table = care_events_table
+        conditions = [
+            table.c.tenant_id == tenant_id.value,
+            table.c.patient_id == patient_id.value,
+            table.c.store_id.in_([store.value for store in visible_stores]),
+            table.c.is_scheduled_only.is_(False),
+            table.c.confirmed_at.is_not(None),
+            table.c.reopen_pending.is_(False),
+            table.c.reference_at_utc <= _canonical_utc(actual_until.value),
+        ]
+        ordering = (
+            table.c.reference_at_utc.desc(),
+            table.c.created_at_utc.desc(),
+            table.c.id.desc(),
+        )
+        ranked = (
+            select(
+                table,
+                func.row_number().over(order_by=ordering).label("_matrix_rn"),
+                func.count().over().label("_matrix_total"),
+            )
+            .where(*conditions)
+            .subquery()
+        )
+        rank_column = ranked.c._matrix_rn
+        total_column = ranked.c._matrix_total
+        # 巨大な offset は SQL の整数範囲へ載るよう上限で丸める（表示範囲は総件数で確定する）。
+        bounded_offset = min(max(requested_offset, 0), 2_147_483_647)
+        effective_offset = case(
+            (total_column - 3 < 0, 0),
+            (bounded_offset < total_column - 3, bounded_offset),
+            else_=total_column - 3,
+        )
+        # 添字0・1（行番号1・2）と、遡行先2件＋最左列の直前回を含む最大3件だけを返す。
+        rows = (
+            self._connection.execute(
+                select(ranked)
+                .where(
+                    or_(
+                        rank_column.in_([1, 2]),
+                        rank_column.between(effective_offset + 2, effective_offset + 4),
+                    )
+                )
+                .order_by(rank_column.asc())
+            )
+            .mappings()
+            .all()
+        )
+        if not rows:
+            return (), 0
+        indexed_events = tuple((int(row["_matrix_rn"]) - 1, _event(row)) for row in rows)
+        return indexed_events, int(rows[0]["_matrix_total"])
 
     def count_all_events_for_patient(
         self,
