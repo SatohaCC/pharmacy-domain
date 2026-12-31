@@ -464,7 +464,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       within(latestHeader).getByText("さくら支店"),
     );
 
-    // AC-02: 用法グループ見出し行が表示され、グループ内は薬剤名順で並ぶ。
+    // AC-02: 用法グループ見出し行が表示され、グループ内は最新回から走査した初出順で並ぶ。
     const groupHeaderRows = matrixTable.querySelectorAll("tr[data-matrix-group-header='true']");
     expect(Array.from(groupHeaderRows).map((row) => row.textContent?.trim())).toEqual([
       "夕食後",
@@ -759,5 +759,62 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
       await within(centerRegion).findByText(/確定済み.*処方.*ありません|過去処方がありません/),
     ).toBeVisible();
     expect(within(centerRegion).queryByRole("table", { name: "過去処方マトリクス" })).toBeNull();
+  });
+
+  it("AC-01: 店舗を切り替えると遡行位置が初期位置へ戻る", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    const matrixUrls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/prescription-matrix`)) {
+        matrixUrls.push(url);
+        const parsed = new URL(url, "http://localhost");
+        const offset = Number(parsed.searchParams.get("offset") ?? "0");
+        return prescriptionMatrixResponse({ offset, totalConfirmedCount: 4 });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    const { rerender } = render(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "過去処方マトリクス" }));
+    const centerRegion = screen.getByRole("region", { name: "履歴表示" });
+    await within(centerRegion).findByRole("table", { name: "過去処方マトリクス" });
+
+    // 「前へ」で遡行させる。
+    await user.click(within(centerRegion).getByRole("button", { name: "前へ" }));
+    await waitFor(() => {
+      expect(
+        matrixUrls.some((url) => url.includes("/stores/store-a/") && url.includes("offset=1")),
+      ).toBe(true);
+    });
+
+    // 店舗を切り替えると遡行位置は初期位置（offset=0）へ戻る。
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-b`);
+    rerender(
+      <QueryProvider>
+        <PatientDetailContainer patientRef={PATIENT_REF} />
+      </QueryProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        matrixUrls.some((url) => url.includes("/stores/store-b/") && url.includes("offset=0")),
+      ).toBe(true);
+    });
+    expect(
+      matrixUrls.some((url) => url.includes("/stores/store-b/") && url.includes("offset=1")),
+    ).toBe(false);
   });
 });

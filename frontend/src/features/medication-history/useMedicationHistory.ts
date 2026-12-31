@@ -131,6 +131,7 @@ const historyKeys = {
   prescriptionMatrix: (
     storeId: string,
     patientRef: string,
+    offset: number,
     userId: string,
     sessionRevision: string,
   ) =>
@@ -141,6 +142,7 @@ const historyKeys = {
       sessionRevision,
       storeId,
       patientRef,
+      offset,
     ] as const,
   medicationUsageHistory: (
     storeId: string,
@@ -407,17 +409,19 @@ export function usePatientDetail(
   });
 }
 
-/** 過去処方マトリクス（閲覧権限のある店舗の確定済み実績）を取得する。 */
+/** 過去処方マトリクス（閲覧権限のある店舗の確定済み実績・最大3列・遡行位置指定）を取得する。 */
 export function usePatientPrescriptionMatrix(
   storeId: string,
   patientRef: string,
   enabled: boolean,
   userId: string,
   sessionRevision: string,
+  offset = 0,
 ) {
   return useAppQuery({
-    queryKey: historyKeys.prescriptionMatrix(storeId, patientRef, userId, sessionRevision),
-    queryFn: ({ signal }) => fetchPatientPrescriptionMatrix(storeId, patientRef, signal),
+    queryKey: historyKeys.prescriptionMatrix(storeId, patientRef, offset, userId, sessionRevision),
+    queryFn: ({ signal }) =>
+      fetchPatientPrescriptionMatrix(storeId, patientRef, { offset }, signal),
     enabled: enabled && storeId.trim().length > 0 && patientRef.trim().length > 0,
     retry: false,
     refetchOnWindowFocus: false,

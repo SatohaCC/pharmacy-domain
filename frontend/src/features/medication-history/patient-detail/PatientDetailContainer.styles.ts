@@ -148,4 +148,34 @@ export const patientDetailStyles = stylex.create({
     minWidth: 120,
     overflowWrap: "anywhere",
   },
+  matrixHeaderCellLatest: {
+    backgroundColor: tokens.primaryContainer,
+    color: tokens.onPrimaryContainer,
+    fontWeight: 700,
+  },
+  matrixCellLatest: {
+    backgroundColor: tokens.secondaryContainer,
+    color: tokens.onSecondaryContainer,
+  },
+  matrixRowStriped: {
+    backgroundColor: tokens.surfaceContainerLow,
+  },
+  matrixGroupHeaderCell: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.outlineVariant,
+    backgroundColor: tokens.surfaceContainerHigh,
+    padding: 8,
+    textAlign: "left",
+    fontWeight: 700,
+  },
+  matrixChangeBadge: {
+    display: "inline-block",
+    backgroundColor: tokens.tertiaryContainer,
+    color: tokens.onTertiaryContainer,
+    borderRadius: 999,
+    paddingInline: 8,
+    paddingBlock: 2,
+    fontWeight: 700,
+  },
 });

@@ -72,8 +72,10 @@ from app.application.medication_history.contracts import (
     PrescriptionAuditListView,
     PrescriptionInquiryInput,
     PrescriptionInquiryItemView,
+    PrescriptionMatrixCellValueView,
     PrescriptionMatrixCellView,
     PrescriptionMatrixColumnView,
+    PrescriptionMatrixGroupView,
     PrescriptionMatrixRowView,
     PrescriptionMatrixView,
     ReferenceTimeKind,
@@ -1238,71 +1240,121 @@ def _join_cell_values(values: list[str]) -> str:
     return " / ".join(value for value in values if value)
 
 
+_UNSPECIFIED_USAGE_LABEL = "用法未設定"
+
+
+def _matrix_usage_label(dosage: str) -> str:
+    """用法名は正規化せずそのまま用い、空白のみ・空文字は「用法未設定」へ分類する。"""
+    return dosage if dosage.strip() else _UNSPECIFIED_USAGE_LABEL
+
+
+def _cell_value_from_parts(parts: Mapping[str, list[str]]) -> PrescriptionMatrixCellValueView:
+    """同一受付・同一行の明細値を出現順に結合した比較用値を組み立てる。"""
+    return PrescriptionMatrixCellValueView(
+        dosage=_join_cell_values(list(parts["dosage"])),
+        dose_per_time=_join_cell_values(list(parts["dose_per_time"])),
+        frequency_per_day=_join_cell_values(list(parts["frequency_per_day"])),
+        days=_join_cell_values(list(parts["days"])),
+    )
+
+
 def _build_prescription_matrix(
     patient_ref: str,
-    events: tuple[CareEvent, ...],
+    events_by_index: Mapping[int, CareEvent],
+    display_indices: tuple[int, ...],
     total_confirmed_count: int,
+    offset: int,
+    has_older: bool,
+    has_newer: bool,
     store_names: Mapping[StoreId, str],
 ) -> PrescriptionMatrixView:
-    """確定済み実績イベント群を処方日×薬剤マトリクスへ集約する。"""
+    """表示列と直前回比較元を用法グループ×薬剤行のマトリクスへ集約する。
+
+    イベントの添字は最新順（0 が最新）。display_indices は左（古い順）から右（最新）への表示順。
+    各セルの previous には表示列の左隣ではなく、その回の真の直前回（添字+1）の同行の値を入れる。
+    行は表示列に一度も登場した薬剤のみとし、最新回から走査した初出順に並べる。
+    """
     columns = tuple(
         PrescriptionMatrixColumnView(
-            event_ref=event.public_ref,
-            prescription_date=event.occurred_at.value.astimezone(JAPAN_TIME).date(),
-            occurred_at=event.occurred_at.value,
-            store_id=event.store_id.value,
-            store_name=store_names.get(event.store_id, ""),
-            event_type_name=event.event_type_name,
+            event_ref=events_by_index[index].public_ref,
+            prescription_date=events_by_index[index]
+            .occurred_at.value.astimezone(JAPAN_TIME)
+            .date(),
+            occurred_at=events_by_index[index].occurred_at.value,
+            store_id=events_by_index[index].store_id.value,
+            store_name=store_names.get(events_by_index[index].store_id, ""),
+            event_type_name=events_by_index[index].event_type_name,
+            is_latest=index == 0,
         )
-        for event in events
+        for index in display_indices
     )
-    representatives: dict[str, str] = {}
-    # 列を最新順（左→右）に走査し、最初に現れた表示名を代表とする。
-    cell_parts: dict[str, dict[int, dict[str, list[str]]]] = {}
-    for column_index, event in enumerate(events):
+    display_set = set(display_indices)
+    representatives: dict[tuple[str, str], str] = {}
+    row_order: dict[str, list[tuple[str, str]]] = {}
+    # 行キー -> イベント添字 -> 明細値の出現順リスト。直前回比較用に表示外の回も集める。
+    cell_parts: dict[tuple[str, str], dict[int, dict[str, list[str]]]] = {}
+    for event_index in sorted(events_by_index):
+        event = events_by_index[event_index]
+        is_display = event_index in display_set
         for entry in event.dispensed_medications:
             display_name = entry.display_name
             if not display_name:
                 continue
-            row_key = normalize_patient_name_for_search(display_name)
-            representatives.setdefault(row_key, display_name)
+            usage_label = _matrix_usage_label(entry.dosage)
+            row_key = (usage_label, normalize_patient_name_for_search(display_name))
+            if is_display and row_key not in representatives:
+                representatives[row_key] = display_name
+                row_order.setdefault(usage_label, []).append(row_key)
             parts = cell_parts.setdefault(row_key, {}).setdefault(
-                column_index,
+                event_index,
                 {"dosage": [], "dose_per_time": [], "frequency_per_day": [], "days": []},
             )
             parts["dosage"].append(entry.dosage)
             parts["dose_per_time"].append(entry.dose_per_time)
             parts["frequency_per_day"].append(entry.frequency_per_day)
             parts["days"].append(entry.days)
-    rows: list[PrescriptionMatrixRowView] = []
-    for row_key in sorted(representatives, key=lambda key: (key, representatives[key])):
-        cells: list[PrescriptionMatrixCellView | None] = []
-        for column_index in range(len(events)):
-            column_parts = cell_parts.get(row_key, {}).get(column_index)
-            if column_parts is None:
-                cells.append(None)
-            else:
+    groups: list[PrescriptionMatrixGroupView] = []
+    for usage_label in sorted(
+        row_order, key=lambda label: (label == _UNSPECIFIED_USAGE_LABEL, label)
+    ):
+        rows: list[PrescriptionMatrixRowView] = []
+        for row_key in row_order[usage_label]:
+            cells: list[PrescriptionMatrixCellView | None] = []
+            parts_by_index = cell_parts.get(row_key, {})
+            for index in display_indices:
+                column_parts = parts_by_index.get(index)
+                if column_parts is None:
+                    cells.append(None)
+                    continue
+                value = _cell_value_from_parts(column_parts)
+                previous_parts = parts_by_index.get(index + 1)
+                previous = (
+                    _cell_value_from_parts(previous_parts) if previous_parts is not None else None
+                )
                 cells.append(
                     PrescriptionMatrixCellView(
-                        dosage=_join_cell_values(column_parts["dosage"]),
-                        dose_per_time=_join_cell_values(column_parts["dose_per_time"]),
-                        frequency_per_day=_join_cell_values(column_parts["frequency_per_day"]),
-                        days=_join_cell_values(column_parts["days"]),
+                        dosage=value.dosage,
+                        dose_per_time=value.dose_per_time,
+                        frequency_per_day=value.frequency_per_day,
+                        days=value.days,
+                        previous=previous,
                     )
                 )
-        rows.append(
-            PrescriptionMatrixRowView(
-                medication_name=representatives[row_key],
-                cells=tuple(cells),
+            rows.append(
+                PrescriptionMatrixRowView(
+                    medication_name=representatives[row_key],
+                    cells=tuple(cells),
+                )
             )
-        )
-    limit = 50
+        groups.append(PrescriptionMatrixGroupView(usage_label=usage_label, rows=tuple(rows)))
     return PrescriptionMatrixView(
         patient_ref=patient_ref,
         columns=columns,
-        rows=tuple(rows),
+        groups=tuple(groups),
         total_confirmed_count=total_confirmed_count,
-        has_more=total_confirmed_count > limit,
+        offset=offset,
+        has_older=has_older,
+        has_newer=has_newer,
     )
 
 
@@ -2445,8 +2497,9 @@ class MedicationHistoryService:
         tenant_id: str,
         store_id: str,
         patient_ref: str,
+        offset: int = 0,
     ) -> PrescriptionMatrixView:
-        """過去処方マトリクスを集約取得する（閲覧権限のある店舗の確定済み実績のみ）。"""
+        """過去処方マトリクスを集約取得する（閲覧権限のある店舗の確定済み実績のみ・最大3列）。"""
         with self._operation(actor_id, tenant_id) as (uow, ctx, now):
             store = StoreId.parse(store_id)
             _require_tenant_store(uow, ctx, store)
@@ -2458,17 +2511,47 @@ class MedicationHistoryService:
             _require_patient_visible(
                 repo, ctx.tenant_id, patient_id, visible_stores, actual_until=now
             )
-            events, total_confirmed_count = repo.list_confirmed_actual_events(
+            # 最新先頭4件（表示最大3列＋直前回）を取得し、総件数から offset の有効範囲を決める。
+            head_events, total_confirmed_count = repo.list_confirmed_actual_events(
                 ctx.tenant_id,
                 patient_id,
                 visible_stores,
                 actual_until=now,
-                limit=50,
+                limit=4,
+                offset=0,
+            )
+            max_offset = max(0, total_confirmed_count - 3)
+            effective_offset = min(max(offset, 0), max_offset)
+            events_by_index: dict[int, CareEvent] = {
+                index: event for index, event in enumerate(head_events)
+            }
+            if effective_offset > 0:
+                older_events, _older_total = repo.list_confirmed_actual_events(
+                    ctx.tenant_id,
+                    patient_id,
+                    visible_stores,
+                    actual_until=now,
+                    limit=3,
+                    offset=effective_offset + 1,
+                )
+                for position, event in enumerate(older_events):
+                    events_by_index[effective_offset + 1 + position] = event
+            # 表示列は左2列を offset 分だけ過去へ遡らせ、右端の最新列（添字0）は固定する。
+            display_indices = tuple(
+                dict.fromkeys(
+                    index
+                    for index in (effective_offset + 2, effective_offset + 1, 0)
+                    if index < total_confirmed_count
+                )
             )
             view = _build_prescription_matrix(
                 profile.public_ref,
-                events,
+                events_by_index,
+                display_indices,
                 total_confirmed_count,
+                effective_offset,
+                effective_offset < max_offset,
+                effective_offset > 0,
                 visible_names,
             )
             _audit(
@@ -2483,9 +2566,11 @@ class MedicationHistoryService:
                 None,
                 after={
                     "column_count": len(view.columns),
-                    "row_count": len(view.rows),
+                    "row_count": sum(len(group.rows) for group in view.groups),
                     "total_confirmed_count": view.total_confirmed_count,
-                    "has_more": view.has_more,
+                    "offset": view.offset,
+                    "has_older": view.has_older,
+                    "has_newer": view.has_newer,
                 },
             )
             uow.commit()

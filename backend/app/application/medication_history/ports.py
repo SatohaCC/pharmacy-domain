@@ -160,6 +160,7 @@ class MedicationHistoryRepository(Protocol):
         *,
         actual_until: AwareDatetime,
         limit: int | None = 50,
+        offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]: ...
 
     def count_all_events_for_patient(

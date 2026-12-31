@@ -1151,3 +1151,138 @@ def test_prescription_matrix_joins_duplicate_drugs_per_usage_and_splits_differen
             ],
         }
     ]
+
+
+def test_prescription_matrix_offset_leftmost_previous_comes_from_outside_display_window(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-05 / INV-T1: offset>0 の最左列の previous は表示外の直前回から解決する。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000010"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-matrix-offprev",
+        public_ref=patient_ref,
+        full_name="遡行 直前子",
+        full_name_kana="ソコウ チョクゼンシ",
+    )
+    # 時系列 idx0（最古）から idx4（最新）まで同一薬を回ごとに異なる1回量で処方する。
+    for idx in range(5):
+        day = 10 + idx
+        _insert_matrix_event(
+            s.db_path,
+            event_id=f"ev-op-{idx:02}",
+            public_ref=f"cev_827e{idx:08x}",
+            tenant_id="corp-a",
+            patient_id="p-matrix-offprev",
+            store_id=s.store_a,
+            created_by=s.pharmacist_id,
+            occurred_at=f"2027-01-{day:02}T10:00:00+09:00",
+            confirmed_at=f"2027-01-{day:02}T10:10:00+09:00",
+            dispensed_medications=[
+                _med(
+                    brand_name="連続薬A",
+                    dosage="朝食後",
+                    dose_per_time=f"{idx}錠",
+                    frequency_per_day="1回",
+                    days="7日",
+                )
+            ],
+        )
+
+    # offset=1 の表示列は idx1・idx2・idx4。最左 idx1 の previous は表示外の idx0 の値。
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=1)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total_confirmed_count"] == 5
+    assert body["offset"] == 1
+    assert [col["event_ref"] for col in body["columns"]] == [
+        "cev_827e00000001",
+        "cev_827e00000002",
+        "cev_827e00000004",
+    ]
+    assert body["groups"] == [
+        {
+            "usage_label": "朝食後",
+            "rows": [
+                {
+                    "medication_name": "連続薬A",
+                    "cells": [
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "1錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "0錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "2錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "1錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                        {
+                            "dosage": "朝食後",
+                            "dose_per_time": "4錠",
+                            "frequency_per_day": "1回",
+                            "days": "7日",
+                            "previous": {
+                                "dosage": "朝食後",
+                                "dose_per_time": "3錠",
+                                "frequency_per_day": "1回",
+                                "days": "7日",
+                            },
+                        },
+                    ],
+                }
+            ],
+        }
+    ]
+
+
+def test_prescription_matrix_unspecified_usage_group_is_last_after_tonpuku(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """AC-02 / INV-T1: 「用法未設定」は Unicode 順で後になる用法（頓服）より後ろに置く。"""
+    s = detail_scenario
+    patient_ref = "pat_827000000011"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-matrix-last",
+        public_ref=patient_ref,
+        full_name="末尾 配置子",
+        full_name_kana="マツビ ハイチシ",
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-last-01",
+        public_ref="cev_827f00000001",
+        tenant_id="corp-a",
+        patient_id="p-matrix-last",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="頓服薬A", dosage="頓服", dose_per_time="1錠", days="5回分"),
+            _med(brand_name="空用法薬B", dosage="", dose_per_time="2錠", days="7日"),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [group["usage_label"] for group in body["groups"]] == ["頓服", "用法未設定"]

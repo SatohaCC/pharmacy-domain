@@ -350,7 +350,7 @@ class PatientDetailView:
 
 @dataclass(frozen=True, slots=True)
 class PrescriptionMatrixColumnView:
-    """過去処方マトリクスの1列（1確定済み実績イベント）。"""
+    """過去処方マトリクスの1列（1確定済み実績イベント）。右端の最新列は is_latest=True。"""
 
     event_ref: str
     prescription_date: date
@@ -358,11 +358,12 @@ class PrescriptionMatrixColumnView:
     store_id: str
     store_name: str
     event_type_name: str
+    is_latest: bool
 
 
 @dataclass(frozen=True, slots=True)
-class PrescriptionMatrixCellView:
-    """過去処方マトリクスの1セル（処方がある場合の用量・日数）。"""
+class PrescriptionMatrixCellValueView:
+    """過去処方マトリクスのセル比較用値（用量・1回量・回数・日数）。"""
 
     dosage: str
     dose_per_time: str
@@ -371,22 +372,39 @@ class PrescriptionMatrixCellView:
 
 
 @dataclass(frozen=True, slots=True)
+class PrescriptionMatrixCellView(PrescriptionMatrixCellValueView):
+    """過去処方マトリクスの1セル（直前回の同行の値を含む。直前回がない場合は None）。"""
+
+    previous: PrescriptionMatrixCellValueView | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PrescriptionMatrixRowView:
-    """過去処方マトリクスの1行（同一表示名で集約した薬剤）。"""
+    """過去処方マトリクスの1行（同一用法・同一表示名で集約した薬剤）。"""
 
     medication_name: str
     cells: tuple[PrescriptionMatrixCellView | None, ...]
 
 
 @dataclass(frozen=True, slots=True)
+class PrescriptionMatrixGroupView:
+    """過去処方マトリクスの用法グループ（見出し行＋薬剤行）。"""
+
+    usage_label: str
+    rows: tuple[PrescriptionMatrixRowView, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PrescriptionMatrixView:
-    """過去処方マトリクスの集約応答（閲覧可能店舗横断・直近最大50列）。"""
+    """過去処方マトリクスの集約応答（閲覧可能店舗横断・最大3列・右端最新固定）。"""
 
     patient_ref: str
     columns: tuple[PrescriptionMatrixColumnView, ...]
-    rows: tuple[PrescriptionMatrixRowView, ...]
+    groups: tuple[PrescriptionMatrixGroupView, ...]
     total_confirmed_count: int
-    has_more: bool
+    offset: int
+    has_older: bool
+    has_newer: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -904,6 +922,7 @@ class MedicationHistoryPort(Protocol):
         tenant_id: str,
         store_id: str,
         patient_ref: str,
+        offset: int = 0,
     ) -> PrescriptionMatrixView: ...
     def get_patient_medication_usage_history(
         self,

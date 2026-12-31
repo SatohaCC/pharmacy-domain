@@ -20,14 +20,25 @@ export type PrescriptionCellDisplay =
   | { kind: "unchanged"; text: string }
   | { kind: "changed"; previousText: string; currentText: string };
 
-/** セルの用量・1回量・回数・日数を空白区切りで結合した表示文字列を返す（契約骨格）。 */
-export function formatPrescriptionCellValue(_cell: PrescriptionMatrixCellValue | null): string {
-  return "";
+/** セルの用量・1回量・回数・日数の非空項目を半角スペース区切りで結合した表示文字列を返す。 */
+export function formatPrescriptionCellValue(cell: PrescriptionMatrixCellValue | null): string {
+  if (cell === null) return "";
+  return [cell.dosage, cell.dose_per_time, cell.frequency_per_day, cell.days]
+    .filter((value) => value.trim().length > 0)
+    .join(" ");
 }
 
-/** セルの直前回値と比較して空・通常・変更バッジの表示種別を判定する（契約骨格）。 */
+/** セルの直前回値と比較して空・通常・変更バッジの表示種別を判定する。 */
 export function resolvePrescriptionCellDisplay(
-  _cell: PrescriptionMatrixCellLike | null,
+  cell: PrescriptionMatrixCellLike | null,
 ): PrescriptionCellDisplay {
-  return { kind: "unchanged", text: "" };
+  if (cell === null) return { kind: "empty", text: "-" };
+  const currentText = formatPrescriptionCellValue(cell);
+  if (currentText === "") return { kind: "empty", text: "-" };
+  if (cell.previous === null) return { kind: "unchanged", text: currentText };
+  const previousText = formatPrescriptionCellValue(cell.previous);
+  if (previousText === "" || previousText === currentText) {
+    return { kind: "unchanged", text: currentText };
+  }
+  return { kind: "changed", previousText, currentText };
 }

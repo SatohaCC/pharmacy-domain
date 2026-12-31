@@ -6561,6 +6561,9 @@ export interface paths {
   "/api/tenant/medication-history/stores/{store_id}/patients/{patient_ref}/prescription-matrix": {
     get: {
       parameters: {
+        query: {
+          offset?: number;
+        };
         path: {
           patient_ref: string;
           store_id: string;
@@ -16232,19 +16235,31 @@ export interface components {
       prescription_changed?: boolean;
       response_content?: string | null;
     };
-    PrescriptionMatrixCellView: {
+    PrescriptionMatrixCellValueView: {
       days: string;
       dosage: string;
       dose_per_time: string;
       frequency_per_day: string;
     };
+    PrescriptionMatrixCellView: {
+      days: string;
+      dosage: string;
+      dose_per_time: string;
+      frequency_per_day: string;
+      previous?: components["schemas"]["PrescriptionMatrixCellValueView"] | null;
+    };
     PrescriptionMatrixColumnView: {
       event_ref: string;
       event_type_name: string;
+      is_latest: boolean;
       occurred_at: string;
       prescription_date: string;
       store_id: string;
       store_name: string;
+    };
+    PrescriptionMatrixGroupView: {
+      rows: Array<components["schemas"]["PrescriptionMatrixRowView"]>;
+      usage_label: string;
     };
     PrescriptionMatrixRowView: {
       cells: Array<components["schemas"]["PrescriptionMatrixCellView"] | null>;
@@ -16252,9 +16267,11 @@ export interface components {
     };
     PrescriptionMatrixView: {
       columns: Array<components["schemas"]["PrescriptionMatrixColumnView"]>;
-      has_more: boolean;
+      groups: Array<components["schemas"]["PrescriptionMatrixGroupView"]>;
+      has_newer: boolean;
+      has_older: boolean;
+      offset: number;
       patient_ref: string;
-      rows: Array<components["schemas"]["PrescriptionMatrixRowView"]>;
       total_confirmed_count: number;
     };
     ProfessionalDevelopmentRequest: {

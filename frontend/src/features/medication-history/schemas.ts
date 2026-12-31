@@ -411,15 +411,25 @@ const prescriptionMatrixColumnSchema = defineOpenApiSchema<"PrescriptionMatrixCo
     store_id: z.string(),
     store_name: z.string(),
     event_type_name: z.string(),
+    is_latest: z.boolean(),
   }),
 );
 
+const prescriptionMatrixCellValueSchema = defineOpenApiSchema<"PrescriptionMatrixCellValueView">()(
+  z.object({
+    dosage: z.string(),
+    dose_per_time: z.string(),
+    frequency_per_day: z.string(),
+    days: z.string(),
+  }),
+);
 const prescriptionMatrixCellSchema = defineOpenApiSchema<"PrescriptionMatrixCellView">()(
   z.object({
     dosage: z.string(),
     dose_per_time: z.string(),
     frequency_per_day: z.string(),
     days: z.string(),
+    previous: prescriptionMatrixCellValueSchema.nullable().optional(),
   }),
 );
 export type PrescriptionMatrixCell = z.infer<typeof prescriptionMatrixCellSchema>;
@@ -431,13 +441,21 @@ const prescriptionMatrixRowSchema = defineOpenApiSchema<"PrescriptionMatrixRowVi
   }),
 );
 
+const prescriptionMatrixGroupSchema = defineOpenApiSchema<"PrescriptionMatrixGroupView">()(
+  z.object({
+    usage_label: z.string(),
+    rows: z.array(prescriptionMatrixRowSchema),
+  }),
+);
 export const prescriptionMatrixSchema = defineOpenApiSchema<"PrescriptionMatrixView">()(
   z.object({
     patient_ref: z.string(),
     columns: z.array(prescriptionMatrixColumnSchema),
-    rows: z.array(prescriptionMatrixRowSchema),
+    groups: z.array(prescriptionMatrixGroupSchema),
     total_confirmed_count: z.number().int().nonnegative(),
-    has_more: z.boolean(),
+    offset: z.number().int().nonnegative(),
+    has_older: z.boolean(),
+    has_newer: z.boolean(),
   }),
 );
 export type PrescriptionMatrix = z.infer<typeof prescriptionMatrixSchema>;

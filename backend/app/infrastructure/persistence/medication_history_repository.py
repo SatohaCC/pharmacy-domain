@@ -1103,6 +1103,7 @@ class SqlAlchemyMedicationHistoryRepository:
         *,
         actual_until: AwareDatetime,
         limit: int | None = 50,
+        offset: int = 0,
     ) -> tuple[tuple[CareEvent, ...], int]:
         """確定済み実績イベントを最新順に上限件（None は全件）返し、総件数を併せて返す。"""
         if not visible_stores:
@@ -1135,6 +1136,8 @@ class SqlAlchemyMedicationHistoryRepository:
         )
         if limit is not None:
             query = query.limit(limit)
+        if offset:
+            query = query.offset(offset)
         rows = self._connection.execute(query).mappings()
         return tuple(_event(row) for row in rows), total_count
 
