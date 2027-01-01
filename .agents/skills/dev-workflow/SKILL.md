@@ -7,7 +7,7 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 
 本 Skill は開発・レビュー・Issue/PR 運用のオーケストレーターである。該当する Skill と運用手順（`.agents/project-context.md` 等）を呼び分ける。
 
-- 対象 Skill が明らかな場合は本ファイルと対象 Skill を同一ターンで並列読込する。運用手順不要の読み取り・要約・案作成のみの単発依頼は対象 Skill のみを参照してよい。
+- 対象 Skill が明らかなら本ファイルと同一ターンで並列読込する。運用手順不要の単発読み取り・要約・案作成は対象 Skill のみでよい。
 - 着手時は、何のためにどの Skill を使うかを進捗メッセージで短く伝える。
 - **読み込みの差分化**: 鮮度 OK な調査パック・設計メモがある工程では確定済み範囲を再読込せず、未決と差分のみ読む。委譲時は Issue コメント URL と未決一覧に絞る。
 
@@ -18,15 +18,15 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 1. **例外（Issue 不要）**: 読み取り調査・質問回答・差分レビューのみ、またはユーザーが「Issue 不要で直接やって」と明示した場合は Issue 不要（着手承認も兼ねゲート 4 免除）。
 2. **要望・気づき（実装の明示依頼なし）**: Issue 起票と `issue-refinement` による精査（`refining` → `ready`）で**停止**し、実装へ進まない。
 3. **実装依頼**: 対応 Issue がなければ先に起票・精査する。既存 Issue（番号・URL 指定）があれば使う。
-4. **着手前の承認ゲート**: 依頼受領時点の Issue 状態と依頼種別（実装着手か起票・精査のみか）を保持する。受領時点で着手に必要なラベル（`ready`、`complexity:high` ではさらに `split:checked`）が揃い、依存が解決済みなら承認済みとみなす。受領時点で不足し精査で揃った場合は、判定結果（未決ゼロ・AC・範囲外・INV 発動判定・分割結果）を提示して着手承認を得る。未決がある場合は「未決の解消」で選択肢を表示して解決し、承認を得る。
+4. **着手承認**: 受領時の Issue 状態と依頼種別（実装か起票・精査のみか）を記録する。受領時に `ready`（`complexity:high` は `split:checked` も）で依存解決済みなら、実装依頼は承認済み。精査で条件が揃った場合は未決ゼロ・AC・範囲外・INV・分割結果を提示して承認を得る。未決は選択肢を提示して解消する。
 
 ## 着手前チェック（事前調査・分割。工程 2〜4 のゲート）
 
-設計・Red に進む前に 1 回実施し、結果を対象 Issue のコメントへ記録する。不足が見つかってもその場で補って再チェックする。`ready` と（対象なら）`split:checked` が揃い承認を得たら、工程 5〜10 は PR 提出まで順次進める。ラベル判定は [label-and-complexity.md](references/label-and-complexity.md) を参照する。
+設計・Red 前に一度実施して Issue コメントへ記録する。不足は補って再チェックする。`ready`（対象なら `split:checked`）と承認後、工程 5〜10 を PR まで進める。ラベル判定は [label-and-complexity.md](references/label-and-complexity.md) を参照。
 
-- **未決の解消**: 振る舞いに影響する未決は「論点・選択肢 2〜3 件（推奨明示）・AC と範囲への影響」を提示して人の選択を得る。選択結果を反映し、AC・INV・難易度・分割を再チェックする。
-- **事前調査チェック**: 既存パックは base SHA と本文版で鮮度検証し、影響がなければ再利用、差分があれば該当箇所だけ補う。局所修正で省略時は設計メモへ理由・前提・検証方法を記す。
-- **分割チェック**: ①単一成果、②独立完了判定、③1 PR 完結、④難易度根拠の整合を確認する。`complexity:high` で `split:checked` がない場合は自動で事前調査と分割チェックを実施する。
+- **未決**: 振る舞いに影響する論点は選択肢 2〜3 件と推奨、AC・範囲への影響を示して選択を得る。反映後、AC・INV・難易度・分割を再確認。
+- **事前調査**: 既存パックを base SHA と本文版で検証し、影響がなければ再利用、差分だけ補う。局所修正で省略する場合は設計メモに理由・前提・検証方法を記す。
+- **分割**: 成果の単一性・独立判定・1 PR 完結・難易度根拠を確認。`complexity:high` で `split:checked` がなければ調査・分割チェックを行う。
 
 ## 依頼タイプ別の入口（単発・部分依頼）
 
@@ -47,25 +47,25 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 
 ## 標準開発フロー（着手〜PR）
 
-工程間の引き継ぎは [agent-delegation.md](../../references/agent-delegation.md) を参照する。
+工程間の受け渡しは [agent-delegation.md](../../references/agent-delegation.md) に従う。
 
-1. **要求分析・仕様確認（上位モデル）**: `requirements-management` で目的・範囲・制約・AC・未決を整理する。業務仕様変更時は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) に従う。
-2. **Issue 準備・精査（上位モデル）**: `github-issue-workflow` と `issue-refinement` に従い 1 作業単位＝1 Issue を用意し、「着手前チェック」を経て `ready`（`complexity:high` は `split:checked` も）へ進める。
-3. **業務例と着手承認（上位モデル）**: AC ごとの業務例を整理し、入口ゲートに従い着手承認を得る。
-4. **事前調査（軽量モデル可）**: `pre-impl-research` に沿って読み取り専用で調査し、調査パックを Issue コメントへ記録する。局所修正で自明な場合は省略理由を 1 行記録して省略可。
-5. **実装設計（上位モデル）**: 変更境界・実装方針・AC とテストの対応・技術的検証入口を確定し、**対象 Issue のコメントのみ**へ設計メモを記録する（コード・テストは書かない）。既存パックがある場合は差分のみ記録し、Red 担当が推測せずテストを作れる状態を終了条件とする。
-6. **Red テスト実装・コミット（上位モデル。設計とは別担当）**: `test-design` に従い Red テストを作成し、期待した理由で失敗することを確認する。軽量レーン対象（`complexity:trivial` / `low` かつ保護領域外）は設計担当が続けて Red まで実施可。1 Issue＝1 worktree で `main`（または先行ブランチ）から作業ブランチを切る。Red 中間コミットは Conventional Commits 1.0.0（日本語）で行う。
-7. **Green 実装（下位モデル可）**: `tdd-green-impl` と領域 Skill に従い、Red を再現してから実装する。既存テスト・Red は改変しない。詰まった場合は上位へエスカレーションする。
-8. **検証・振り返りチェック（実装担当）**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に沿って検証し、`pnpm check` 通過を確認する。振り返りチェックを `.github/PULL_REQUEST_TEMPLATE.md` 形式で記録する。
-9. **レビュー・コミット（レビューは別主体、コミットは実装担当）**: ステージ済み差分（Red 中間コミットがある場合は累計差分）を `code-review` に渡す。[review-eligibility-and-retrospective.md](references/review-eligibility-and-retrospective.md) で自己レビュー可・目視確認可と判定した以外は独立レビューを実施し、`git-commit` でコミットする。
-10. **PR 提出・CI/レビュー対応（上位モデル）**: 1 作業単位＝1 PR（依存 PR 時は [stacked-pr.md](../../references/stacked-pr.md)）。PR 本文・CI 確認は `.agents/project-context.md`、指摘返信は `github-pr-review-response` に従う。
+1. **要求分析・仕様確認（上位）**: `requirements-management` で目的・範囲・制約・AC・未決を整理。業務仕様変更は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) に従う。
+2. **Issue 準備・精査（上位）**: `github-issue-workflow` と `issue-refinement` で 1 作業単位＝1 Issue を用意し、着手前チェック後に `ready`（high は `split:checked` も）へ。
+3. **業務例・承認（上位）**: AC ごとの業務例を整理し、入口ゲートに沿って着手承認を得る。
+4. **事前調査（軽量可）**: `pre-impl-research` に沿って読み取り専用調査を行いパックを Issue コメントへ記録。自明な局所修正は省略理由を 1 行記録して省略可。
+5. **実装設計（上位）**: 変更境界・方針・AC とテスト・技術検証入口を確定し、設計メモを**対象 Issue のコメントのみ**へ記録（コード・テストなし）。既存パックは差分のみ記録し、Red 担当が推測せずテストできる状態にする。
+6. **Red（上位、設計と別担当）**: `test-design` に沿ってテストを作り、期待理由で失敗することを確認。保護領域外の low/trivial は設計担当が Red まで続けてよい。1 Issue＝1 worktree、`main`（依存時は先行ブランチ）起点。中間コミットは日本語 Conventional Commits。
+7. **Green（下位可）**: `tdd-green-impl` と領域 Skill に沿い、Red を再現して実装。既存テスト・Red は変えず、詰まれば上位へ。
+8. **検証・振り返り**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に従い `pnpm check` を確認し、PR テンプレート形式で記録。
+9. **レビュー・コミット**: ステージ済み差分（Red 中間コミットがあれば累計差分）を `code-review` へ渡す。[review-eligibility-and-retrospective.md](references/review-eligibility-and-retrospective.md) で自己レビュー可・目視確認可と判定した場合以外は独立レビューし、`git-commit` でコミット。
+10. **PR・CI・レビュー対応（上位）**: 1 作業単位＝1 PR（依存時は [stacked-pr.md](../../references/stacked-pr.md)）。本文と CI は `.agents/project-context.md`、指摘返信は `github-pr-review-response` に従う。
 
 ### 軽量レーン（trivial/low・局所修正の省略条件）
 
-対象は `complexity:trivial` / `complexity:low` かつ保護領域外（`domain/`・認証/認可・DB・公開契約・UseCase 等に触れない）の局所修正とする。
+対象は `complexity:trivial` / `complexity:low` で、`domain/`・認証/認可・DB・公開契約・UseCase 等の保護領域に触れない局所修正。
 
-- **省略可**: 工程 4（事前調査。省略理由を 1 行記録）、工程 9 の独立サブエージェントレビュー（`code-review` で自己レビュー可・目視確認可と判定した場合のみインライン自己レビューで代替）。分割チェックは省略しない。
-- **省略不可**: push 前の全量 `pnpm check`、Red テスト作成（挙動不変の CI・設定・文書のみは理由 1 行で免除）、AC ごとの検証記録、1 Issue＝1 PR、CI 緑。
+- **省略可**: 工程 4（理由を 1 行記録）と、`code-review` が許可した工程 9 の独立レビュー（インライン自己レビューに代替）。分割チェックは必須。
+- **省略不可**: push 前の全量 `pnpm check`、Red（挙動不変の CI・設定・文書のみ理由 1 行で免除）、AC 別検証記録、1 Issue＝1 PR、CI 緑。
 
 ## 規約追加時の 7 層優先判定
 

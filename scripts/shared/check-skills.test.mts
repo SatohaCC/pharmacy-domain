@@ -8,11 +8,10 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 
 /**
- * 最小設計メモ（Issue #936 / AC-01〜AC-04）:
+ * 実装設計メモ（Issue #936 / AC-01〜AC-04）:
  * - 公開入口: `node scripts/shared/check-skills.mts [--root <dir>]`（`package.json` の `check:skills`）。
  * - 検査対象: `.agents/skills/` 配下の `SKILL.md`（frontmatter 定義・重複・不一致）と全 `.md`（相対リンク・見出しアンカー・`scripts/` 参照・`pnpm` スクリプト参照）。
- * - 到達性: `AGENTS.md` を起点に相対リンクを辿れない Skill はファイルパス付きで警告し、警告単独では終了コード 0 を返す。
- *   frontmatter に `standalone: true` を持つ明示的な単独利用は警告対象外とし、自己参照だけでは到達可能とみなさない。
+ * - Skill の起動: frontmatter の有効な `description` を使うため、`AGENTS.md` からのリンク到達性は検査しない。
  * - CI 経路: `package.json` に `check:skills` を定義し、`.github/workflows/ci.yml` の常時実行 `check` ジョブで実行する。
  */
 
@@ -376,174 +375,32 @@ test("TC-04 (AC-02): 廃止した Script 参照と未定義の pnpm スクリプ
   });
 });
 
-test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して警告するが終了コード 0 を返し、自己参照を到達扱いせず単独利用は対象外とする", () => {
+test("TC-05 (AC-02): AGENTS.md からリンクされない有効な Skill は警告しない", () => {
   withTempRoot((root) => {
     writePackageJson(root);
+    writeText(root, "AGENTS.md", "# 入口\n\n起動方式は Skill の description による。\n");
     writeText(
       root,
-      "AGENTS.md",
-      [
-        "# 入口",
-        "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
-        "- [child](.agents/skills/child/SKILL.md)",
-        "- [ref-reached][ref-link]",
-        "- [shortcut-reached]",
-        "- [colon-reached]: 詳細",
-        "",
-        "[paragraph-reached]: 詳細 を読む",
-        "",
-        "[paragraph-reached]: .agents/skills/paragraph-reached/SKILL.md",
-        "",
-        "[ref-link]: .agents/skills/ref-reached/SKILL.md",
-        "[shortcut-reached]: .agents/skills/shortcut-reached/SKILL.md",
-        "[colon-reached]: .agents/skills/colon-reached/SKILL.md",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/ref-reached/SKILL.md",
-      [
-        "---",
-        "name: ref-reached",
-        "description: 参照形式リンクから到達可能な Skill",
-        "---",
-        "",
-        "# ref-reached",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/shortcut-reached/SKILL.md",
-      [
-        "---",
-        "name: shortcut-reached",
-        "description: 短縮参照リンクから到達可能な Skill",
-        "---",
-        "",
-        "# shortcut-reached",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/colon-reached/SKILL.md",
-      [
-        "---",
-        "name: colon-reached",
-        "description: コロン付き本文の短縮参照から到達可能な Skill",
-        "---",
-        "",
-        "# colon-reached",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/dev-workflow/SKILL.md",
-      [
-        "---",
-        "name: dev-workflow",
-        "description: 開発フローの入口",
-        "---",
-        "",
-        "# dev-workflow",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/child/SKILL.md",
-      [
-        "---",
-        "name: child",
-        "description: 入口から到達可能な Skill",
-        "---",
-        "",
-        "# child",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/orphan/SKILL.md",
-      ["---", "name: orphan", "description: 孤立した Skill", "---", "", "# orphan", ""].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/self-ref/SKILL.md",
-      [
-        "---",
-        "name: self-ref",
-        "description: 自己参照のみの Skill",
-        "---",
-        "",
-        "- [自己参照](./SKILL.md)",
-        "- [自己参照2](../self-ref/SKILL.md)",
-        "",
-      ].join("\n"),
-    );
-    writeText(
-      root,
-      ".agents/skills/standalone-tool/SKILL.md",
-      [
-        "---",
-        "name: standalone-tool",
-        "description: 明示的な単独利用 Skill",
-        "standalone: true",
-        "---",
-        "",
-        "# standalone-tool",
-        "",
-      ].join("\n"),
+      ".agents/skills/unlinked/SKILL.md",
+      "---\nname: unlinked\ndescription: AGENTS.md からリンクされないが起動可能な Skill\n---\n\n# unlinked\n",
     );
 
-    writeText(
-      root,
-      ".agents/skills/paragraph-reached/SKILL.md",
-      "---\nname: paragraph-reached\ndescription: 段落内の短縮参照先\n---\n",
-    );
-    const warned = runCli(["--root", root]);
-    const warnedOutput = `${warned.stdout}\n${warned.stderr}`;
+    const result = runCli(["--root", root]);
+    const output = `${result.stdout}\n${result.stderr}`;
 
-    assert.equal(warned.status, 0, warned.stderr);
-    assert.match(warnedOutput, /\.agents\/skills\/orphan\/SKILL\.md/);
-    assert.match(warnedOutput, /\.agents\/skills\/self-ref\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/dev-workflow\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/ref-reached\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/shortcut-reached\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/colon-reached\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/paragraph-reached\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/child\/SKILL\.md/);
-    assert.doesNotMatch(warnedOutput, /\.agents\/skills\/standalone-tool\/SKILL\.md/);
-
-    // 入口から orphan へ導線を追加すると、orphan の警告が解消される。
-    writeText(
-      root,
-      "AGENTS.md",
-      [
-        "# 入口",
-        "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
-        "- [child](.agents/skills/child/SKILL.md)",
-        "- [orphan](.agents/skills/orphan/SKILL.md)",
-        "",
-      ].join("\n"),
-    );
-
-    const linked = runCli(["--root", root]);
-    const linkedOutput = `${linked.stdout}\n${linked.stderr}`;
-
-    assert.equal(linked.status, 0, linked.stderr);
-    assert.doesNotMatch(linkedOutput, /\.agents\/skills\/orphan\/SKILL\.md/);
-    assert.match(linkedOutput, /\.agents\/skills\/self-ref\/SKILL\.md/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(output, /AGENTS\.md から到達できません/);
+    assert.doesNotMatch(output, /\.agents\/skills\/unlinked\/SKILL\.md/);
   });
 });
 
-test("TC-06 (AC-04): 現行リポジトリの Skill 一式に対してエラー 0 件で通る", () => {
+test("TC-06 (AC-02): 現行リポジトリの Skill 一式に対してエラー 0 件・警告 0 件で通る", () => {
   const result = runCli(["--root", REPO_ROOT]);
+  const output = `${result.stdout}\n${result.stderr}`;
 
   assert.equal(result.status, 0, result.stderr);
+  assert.match(output, /0 件のエラー、0 件の警告/);
+  assert.doesNotMatch(output, /AGENTS\.md から到達できません/);
 });
 
 test("TC-07 (AC-04): package.json に check:skills が定義され、CI の常時実行チェックが Skill 本文だけの変更でも検査を実行する", () => {
