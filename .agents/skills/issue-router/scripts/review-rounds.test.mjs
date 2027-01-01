@@ -53,8 +53,11 @@ test("AC-01 1組目で合格なら修正1回で進み、追加委譲しない", 
 
 test("AC-01 2組目で合格なら修正2回で進む", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "passed"),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "passed"),
   ]);
   assert.equal(d.action, "proceed");
   assert.equal(d.consumedRounds, 2);
@@ -71,8 +74,11 @@ test("AC-01 初回が Blocking なら1組目の修正を開始できる", () => 
 
 test("AC-02 上限2で2組後も Blocking なら3組目ではなくエスカレーションを選ぶ", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["b"]),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["b"]),
   ]);
   assert.equal(d.action, "escalate");
   assert.equal(d.consumedRounds, 2);
@@ -93,7 +99,10 @@ test("AC-02 上限0なら初回不合格から直ちにエスカレーション�
 
 test("AC-02 上限到達後の最後の修正も再確認までは同じ組として扱う", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]), fix(2),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
   ]);
   assert.equal(d.action, "start-re-review");
   assert.equal(d.consumedRounds, 2);
@@ -103,7 +112,10 @@ test("AC-02 上限到達後の最後の修正も再確認までは同じ組と�
 
 test("AC-03 2組目の修正直後に再開しても再確認を新たに数えない", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]), fix(2),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
   ]);
   assert.equal(d.action, "start-re-review");
   assert.equal(d.consumedRounds, 2);
@@ -111,8 +123,11 @@ test("AC-03 2組目の修正直後に再開しても再確認を新たに数え�
 
 test("AC-03 同じ通知の重複は消費組数に二重計上しない", () => {
   const history = [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["a"]),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["a"]),
   ];
   const d = decideReviewRound(2, [...history, ...history]);
   assert.equal(d.action, "escalate");
@@ -121,8 +136,11 @@ test("AC-03 同じ通知の重複は消費組数に二重計上しない", () =>
 
 test("AC-03 新規指摘が増えても回数は初期化されずエスカレーションは1回だけである", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["新規"]),
-    fix(2), reReview(2, "blocking", ["新規", "別件"]),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["新規"]),
+    fix(2),
+    reReview(2, "blocking", ["新規", "別件"]),
     escalation(),
   ]);
   // エスカレーション済みなら再び escalate ではなく、その後の独立再確認へ進む。
@@ -137,7 +155,11 @@ test("AC-03 修正が実行中なら待機し、新しい委譲を開始しな�
 });
 
 test("AC-03 再確認が実行中なら待機する", () => {
-  const d = decideReviewRound(2, [init("blocking", ["a"]), fix(1), started("review-1", "re-review")]);
+  const d = decideReviewRound(2, [
+    init("blocking", ["a"]),
+    fix(1),
+    started("review-1", "re-review"),
+  ]);
   assert.equal(d.action, "wait");
   assert.equal(d.consumedRounds, 1);
 });
@@ -163,8 +185,12 @@ test("AC-03 同じ委譲IDで内容が食い違う履歴は矛盾として停止
 
 test("AC-03 上位担当の対応後は独立再確認へ進み、未解消なら停止する", () => {
   const base = [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["a"]), escalation(),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["a"]),
+    escalation(),
   ];
   assert.equal(decideReviewRound(2, base).action, "start-escalation-review");
 
@@ -179,8 +205,12 @@ test("AC-03 上位担当の対応後は独立再確認へ進み、未解消な�
 
 test("AC-03 エスカレーションが実行中なら待機し、二度目のエスカレーションを選ばない", () => {
   const d = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["a"]), escalation("started"),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["a"]),
+    escalation("started"),
   ]);
   assert.equal(d.action, "wait");
 });
@@ -198,7 +228,9 @@ test("AC-03 同じ委譲IDの開始から完了への進展は1件として扱�
 });
 
 test("AC-03 レビュー結果の欠落・残件の不整合は履歴矛盾として停止する", () => {
-  const missingResult = decideReviewRound(2, [{ id: "review-0", kind: "initial-review", status: "completed" }]);
+  const missingResult = decideReviewRound(2, [
+    { id: "review-0", kind: "initial-review", status: "completed" },
+  ]);
   assert.equal(missingResult.action, "stop");
   assert.equal(missingResult.reasonCode, "history-inconsistent");
 
@@ -208,12 +240,24 @@ test("AC-03 レビュー結果の欠落・残件の不整合は履歴矛盾と�
   assert.equal(missingBlocking.action, "stop");
 
   const passedWithBlocking = decideReviewRound(2, [
-    { id: "review-0", kind: "initial-review", status: "completed", result: "passed", blocking: ["a"] },
+    {
+      id: "review-0",
+      kind: "initial-review",
+      status: "completed",
+      result: "passed",
+      blocking: ["a"],
+    },
   ]);
   assert.equal(passedWithBlocking.action, "stop");
 
   const passedWithTextBlocking = decideReviewRound(2, [
-    { id: "review-0", kind: "initial-review", status: "completed", result: "passed", blocking: "a" },
+    {
+      id: "review-0",
+      kind: "initial-review",
+      status: "completed",
+      result: "passed",
+      blocking: "a",
+    },
   ]);
   assert.equal(passedWithTextBlocking.action, "stop");
 });
@@ -224,21 +268,27 @@ test("AC-03 合格後や上位対応後の未解消後に追加工程があれ�
   assert.equal(afterPass.reasonCode, "history-inconsistent");
 
   const afterEscalatedFail = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["a"]), escalation(), escalationReview("blocking", ["a"]),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["a"]),
+    escalation(),
+    escalationReview("blocking", ["a"]),
     { id: "escalation-2", kind: "escalation", status: "completed" },
   ]);
   assert.equal(afterEscalatedFail.action, "stop");
 });
 
 test("AC-03 初回と上位対応後の再確認が実行中なら待機する", () => {
-  assert.equal(
-    decideReviewRound(2, [started("review-0", "initial-review")]).action,
-    "wait",
-  );
+  assert.equal(decideReviewRound(2, [started("review-0", "initial-review")]).action, "wait");
   const waiting = decideReviewRound(2, [
-    init("blocking", ["a"]), fix(1), reReview(1, "blocking", ["a"]),
-    fix(2), reReview(2, "blocking", ["a"]), escalation(),
+    init("blocking", ["a"]),
+    fix(1),
+    reReview(1, "blocking", ["a"]),
+    fix(2),
+    reReview(2, "blocking", ["a"]),
+    escalation(),
     started("escalation-review-1", "escalation-review"),
   ]);
   assert.equal(waiting.action, "wait");
