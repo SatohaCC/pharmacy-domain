@@ -1,7 +1,0 @@
-{
-  "name": "@satohacc/skill-domain-glossary-sync",
-  "version": "0.0.0",
-  "private": true,
-  "description": "用語集とドメイン型配置の同期手順と検査Scriptの束（パッケージ化準備中・非公開）",
-  "files": ["SKILL.md", "references/**", "scripts/**"]
-}
