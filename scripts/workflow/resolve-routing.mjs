@@ -30,7 +30,7 @@ function resolveBase(baseRef, expectedSha) {
       sha,
       "--",
       ...Object.values(files),
-      ".agents/skills/issue-router/scripts/resolve-routing.mjs",
+      "scripts/workflow/resolve-routing.mjs",
     );
   } catch (error) {
     throw new Error(`${mismatch}。差分を取得できません: ${error.message}`);

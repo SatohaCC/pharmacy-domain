@@ -49,7 +49,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
   const output = [
     "# E2E で確認するユースケース一覧",
     "",
-    "<!-- .agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
+    "<!-- scripts/docs/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
     "",
     cfg.usecaseCatalogIntro,
     "",

@@ -494,7 +494,6 @@ export function selectBiomeCheckTargets(
   const scriptsFiles = existing
     .filter(isScriptsBiomeFile)
     .map((file) => biomePositionalPath(path.posix.relative("scripts", normalizeRelPath(file))));
-  const bundleFiles: string[] = [];
   if (frontendFiles.length > 0) {
     targets.push({
       args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
@@ -511,18 +510,6 @@ export function selectBiomeCheckTargets(
         ...scriptsFiles,
       ],
       cwd: path.join(root, "scripts"),
-    });
-  }
-  if (bundleFiles.length > 0) {
-    targets.push({
-      args: [
-        "check",
-        "--no-errors-on-unmatched",
-        "--config-path",
-        path.join(root, "scripts", "biome.json"),
-        ...bundleFiles,
-      ],
-      cwd: root,
     });
   }
   return targets;

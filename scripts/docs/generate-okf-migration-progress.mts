@@ -213,7 +213,7 @@ export function renderProgress(areas: AreaProgress[]): string {
   const lines: string[] = [
     "# OKF移行の進捗",
     "",
-    "この文書は `.agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
+    "この文書は `scripts/docs/generate-okf-migration-progress.mts` が生成します。手編集しないでください。",
     "",
     "## 完了条件",
     "",
