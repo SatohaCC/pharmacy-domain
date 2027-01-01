@@ -1,28 +1,14 @@
-"""AST ミューテーション実行基盤（run-backend-mutation.py）の単体テスト。"""
+"""AST ミューテーション実行基盤（run_backend_mutation.py）の単体テスト。"""
 
 from __future__ import annotations
 
-import importlib.util
-import sys
 from pathlib import Path
-from typing import Any
 
-
-def _load_mutation_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
-    script_path = (
-        Path(__file__).resolve().parents[3] / "scripts" / "backend" / "run-backend-mutation.py"
-    )
-    spec = importlib.util.spec_from_file_location("run_backend_mutation", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+import run_backend_mutation as runner
 
 
 def test_generate_mutants_enumerates_comparisons_and_booleans() -> None:
     """比較演算子・ネストした論理演算子・真偽値リテラルのミュータント候補を列挙できること。"""
-    runner = _load_mutation_module()
     mutants = runner.generate_mutants(
         "def in_range(x: int, a: bool, b: bool, c: bool) -> bool:\n"
         "    return x >= 0 and (a and b or c) and True\n"
@@ -41,7 +27,6 @@ def test_run_mutation_suite_rejects_path_traversal(tmp_path: Path) -> None:
     """backend/app 外を指す target_relative は ValueError で拒否されること。"""
     import pytest
 
-    runner = _load_mutation_module()
     backend_root = tmp_path / "backend"
     (backend_root / "app").mkdir(parents=True)
     with pytest.raises(ValueError, match="backend/app 配下"):
@@ -54,7 +39,6 @@ def test_run_mutation_suite_rejects_path_traversal(tmp_path: Path) -> None:
 
 def test_run_mutation_suite_reports_killed_and_survived(tmp_path: Path) -> None:
     """一時プロジェクト上で killed / survived と kill_rate を集計できること。"""
-    runner = _load_mutation_module()
     backend_root = tmp_path / "backend"
     pkg_dir = backend_root / "app"
     tests_dir = backend_root / "tests"
@@ -87,7 +71,6 @@ def test_run_mutation_suite_reports_killed_and_survived(tmp_path: Path) -> None:
 
 def test_run_mutation_suite_copies_alembic_dependencies(tmp_path: Path) -> None:
     """DB 統合テスト向けに alembic.ini と migrations がオーバーレイへコピーされること。"""
-    runner = _load_mutation_module()
     backend_root = tmp_path / "backend"
     pkg_dir = backend_root / "app"
     tests_dir = backend_root / "tests"

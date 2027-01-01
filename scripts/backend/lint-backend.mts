@@ -50,7 +50,7 @@ export function buildBackendLintSteps(
         "-B",
         "-X",
         "utf8",
-        "../scripts/backend/check-backend-dead-code.py",
+        "../scripts/backend/check_backend_dead_code.py",
         "--config",
         "scripts/config/dead-code.config.json",
       ],

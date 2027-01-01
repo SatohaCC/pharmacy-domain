@@ -128,7 +128,7 @@ test("TC-01 (AC-01): 影響を限定できる Script のみの PR では test:sc
     ["scripts/shared/check-local-paths.mts", ".agents/verification.md"],
     ["scripts/shared/check-layers.test.mts"],
     ["scripts/backend/lint-backend.mts"],
-    [".agents/skills/frontend-development/scripts/check-source-boundaries.mts"],
+    ["scripts/frontend/check-source-boundaries.mts"],
   ];
 
   for (const changedFiles of cases) {
@@ -159,7 +159,7 @@ test("TC-01 (AC-01): 影響を限定できる Script のみの PR では test:sc
   }
 });
 
-test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重いジョブをすべて省略し、.agents/project/config/*.json は単体テストを実行する", () => {
+test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重いジョブをすべて省略し、共有設定の変更では単体テストを実行する", () => {
   const docsOnly = selectCiJobs({
     eventName: "pull_request",
     changedFiles: ["docs/INDEX.md", ".agents/verification.md"],
@@ -175,28 +175,33 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
   assert.equal(docsOnly.runStorybook, false);
   assert.equal(docsOnly.fallbackReason, null);
 
-  const skillConfig = selectCiJobs({
-    eventName: "pull_request",
-    changedFiles: ["docs/INDEX.md", ".agents/project/config/okf.config.json"],
-  });
+  for (const configPath of [
+    ".agents/project/config/okf.config.json",
+    "scripts/config/boundaries.config.json",
+  ]) {
+    const config = selectCiJobs({
+      eventName: "pull_request",
+      changedFiles: ["docs/INDEX.md", configPath],
+    });
 
-  assert.equal(skillConfig.runHeavy, true);
-  assert.equal(skillConfig.runAllUnitTests, true);
-  assert.equal(skillConfig.runTestScripts, true);
-  assert.equal(skillConfig.runTestFrontend, true);
-  assert.equal(skillConfig.runTestBackend, true);
-  assert.equal(skillConfig.runPostgres, false);
-  assert.equal(skillConfig.runE2e, false);
-  assert.equal(skillConfig.runStorybook, false);
+    assert.equal(config.runHeavy, true, `${configPath}: runHeavy`);
+    assert.equal(config.runAllUnitTests, true, `${configPath}: runAllUnitTests`);
+    assert.equal(config.runTestScripts, true, `${configPath}: runTestScripts`);
+    assert.equal(config.runTestFrontend, true, `${configPath}: runTestFrontend`);
+    assert.equal(config.runTestBackend, true, `${configPath}: runTestBackend`);
+    assert.equal(config.runPostgres, false, `${configPath}: runPostgres`);
+    assert.equal(config.runE2e, false, `${configPath}: runE2e`);
+    assert.equal(config.runStorybook, false, `${configPath}: runStorybook`);
+  }
 });
 
 test("TC-03 (AC-02): Python 検査器・ランナーの変更では test:scripts と test:backend のみ実行する", () => {
   const pythonScripts = [
     "scripts/backend/check_application_import_contracts.py",
-    "scripts/backend/check-backend-dead-code.py",
+    "scripts/backend/check_backend_dead_code.py",
     "scripts/backend/check_glossary_sync.py",
     "scripts/backend/check_test_assertions.py",
-    "scripts/backend/run-backend-mutation.py",
+    "scripts/backend/run_backend_mutation.py",
   ];
 
   for (const scriptPath of pythonScripts) {

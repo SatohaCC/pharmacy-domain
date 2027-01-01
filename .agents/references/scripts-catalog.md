@@ -9,7 +9,8 @@
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [biome.json](../../scripts/biome.json) | `pnpm lint:scripts / pnpm format:scripts` | CI、手動、Git フック | [参照](../verification.md) |
-| [check-backend-dead-code.py](../../scripts/backend/check-backend-dead-code.py) | `pnpm lint:backend` | CI、手動（設定: `scripts/config/dead-code.config.json`） | [参照](../verification.md) |
+| [check_backend_dead_code.py](../../scripts/backend/check_backend_dead_code.py) | `pnpm lint:backend` | CI、手動（設定: `scripts/config/dead-code.config.json`） | [参照](../verification.md) |
+| [check-source-boundaries.mts](../../scripts/frontend/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `scripts/config/boundaries.config.json`） | [参照](../verification.md) |
 | [check-dependencies.mts](../../scripts/shared/check-dependencies.mts) | `pnpm check:deps` | CI、手動（設定: `scripts/config/dependencies.config.json`） | [参照](../verification.md) |
 | [check-layers.mts](../../scripts/shared/check-layers.mts) | `pnpm check:changed` | 手動、Git フック | [参照](../verification.md) |
 | [check-local-paths.mts](../../scripts/shared/check-local-paths.mts) | `pnpm check:paths` | CI、手動、Git フック | [参照](../verification.md) |
@@ -25,7 +26,7 @@
 | [install-git-hooks.mts](../../scripts/shared/install-git-hooks.mts) | `pnpm prepare / pnpm hooks:install / pnpm check:hooks / pnpm hooks:coexist / pnpm hooks:restore` | 依存関係のセットアップ、手動 | [参照](../verification.md) |
 | [lint-backend.mts](../../scripts/backend/lint-backend.mts) | `pnpm lint:backend` | CI、手動 | [参照](../verification.md) |
 | [mask-code.mts](../../scripts/shared/mask-code.mts) | `pnpm check:docs` | `.agents/skills/docs-maintenance/scripts/check-usecase-e2e-coverage.mts` から import | [参照](../verification.md) |
-| [run-backend-mutation.py](../../scripts/backend/run-backend-mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
+| [run_backend_mutation.py](../../scripts/backend/run_backend_mutation.py) | `pnpm test:mutation` | 手動 | [参照](../verification.md) |
 | [run-dev-backend.mts](../../scripts/backend/run-dev-backend.mts) | `pnpm dev:backend / pnpm db:migrate / pnpm db:bootstrap-admin` | 手動 | [参照](../verification.md) |
 | [run-git-hook.mts](../../scripts/shared/run-git-hook.mts) | Git フック（自動設定または `pnpm hooks:coexist`） | `pre-commit`、`commit-msg`、`pre-push` | [参照](../project-context.md) |
 | [select-ci-jobs.mts](../../scripts/shared/select-ci-jobs.mts) | —（CI の `changes` ジョブから実行） | `.github/workflows/ci.yml`（`changes` ジョブ） | [参照](../verification.md) |
@@ -37,6 +38,7 @@
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
+| [boundaries.config.json](../../scripts/config/boundaries.config.json) | `pnpm check:frontend-boundaries` | フロント境界検査の設定 | [参照](../verification.md) |
 | [assertions.config.json](../../scripts/config/assertions.config.json) | `pnpm lint:backend / pnpm check:test-assertions` | 弱いアサーション検査の設定 | [参照](../verification.md) |
 | [dead-code.config.json](../../scripts/config/dead-code.config.json) | `pnpm lint:backend` | 未使用コード検査の設定 | [参照](../verification.md) |
 | [dependencies.config.json](../../scripts/config/dependencies.config.json) | `pnpm check:deps` | 依存検査の設定 | [参照](../verification.md) |
@@ -47,7 +49,6 @@
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
-| [check-source-boundaries.mts](../skills/frontend-development/scripts/check-source-boundaries.mts) | `pnpm check:frontend-boundaries` | CI、手動（設定: `.agents/project/config/boundaries.config.json`） | [参照](../verification.md) |
 | [check-readiness.mts](../skills/issue-refinement/scripts/check-readiness.mts) | —（`node .agents/skills/issue-refinement/scripts/check-readiness.mts`） | 手動、`issue-refinement`・`github-issue-workflow`・`issue-router` の ready 前検査 | [参照](../skills/issue-refinement/SKILL.md#ready-遷移前の機械検査読み取り専用) |
 
 ## OKF 文書保守スクリプト（`.agents/skills/docs-maintenance/scripts/`）

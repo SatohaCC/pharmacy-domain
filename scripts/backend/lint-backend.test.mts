@@ -43,7 +43,7 @@ test("buildBackendLintSteps は 6 つのバックエンド lint ステップを�
     "-B",
     "-X",
     "utf8",
-    "../scripts/backend/check-backend-dead-code.py",
+    "../scripts/backend/check_backend_dead_code.py",
     "--config",
     "scripts/config/dead-code.config.json",
   ]);
