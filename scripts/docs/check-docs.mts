@@ -5,11 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  type CommandResult,
-  resolvePythonExe,
-  runCaptured,
-} from "../../../../scripts/shared/tool-runner.mts";
+import { type CommandResult, resolvePythonExe, runCaptured } from "../shared/tool-runner.mts";
 import { checkReferenceManifest } from "./check-reference-manifest.mts";
 import { checkUsecaseE2eCoverage } from "./check-usecase-e2e-coverage.mts";
 import {
@@ -124,7 +120,7 @@ export function runDocsChecks({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../..");
   let results: DocsCheckStepResult[];
   try {
     const { root, configPath } = parseOkfCliArgs(args, { fallbackRoot, allowedFlags: [] });

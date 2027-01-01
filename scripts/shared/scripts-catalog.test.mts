@@ -17,7 +17,11 @@ function collectNonTestScriptFiles(dir: string, prefix = ""): string[] {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       files.push(...collectNonTestScriptFiles(path.join(dir, entry.name), rel));
-    } else if (entry.isFile() && !entry.name.endsWith(".test.mts")) {
+    } else if (
+      entry.isFile() &&
+      !entry.name.endsWith(".test.mts") &&
+      !entry.name.endsWith(".test.mjs")
+    ) {
       files.push(rel);
     }
   }

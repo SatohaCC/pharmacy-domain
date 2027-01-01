@@ -16,9 +16,5 @@
     "types": ["node"],
     "typeRoots": ["../frontend/node_modules/@types"]
   },
-  "include": [
-    "**/*.mts",
-    "../.agents/skills/docs-maintenance/scripts/**/*.mts",
-    "../.agents/skills/issue-refinement/scripts/**/*.mts"
-  ]
+  "include": ["**/*.mts"]
 }

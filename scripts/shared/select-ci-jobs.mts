@@ -196,24 +196,23 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   "scripts/config/boundaries.config.json": SHARED_CONFIG_IMPACT,
   "scripts/config/dead-code.config.json": SHARED_CONFIG_IMPACT,
   "scripts/config/dependencies.config.json": SHARED_CONFIG_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/check-docs.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/check-usecase-e2e-coverage.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/docs-okf.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/generate-docs-index.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts":
-    SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/okf-config.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/okf-frontmatter.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/okf-index.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/docs-maintenance/scripts/okf-validate.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/check-docs-okf.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/check-docs.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/check-reference-manifest.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/check-usecase-e2e-coverage.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/docs-okf.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/generate-docs-index.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/generate-okf-migration-progress.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/generate-usecase-catalog.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/okf-config.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/okf-frontmatter.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/okf-index.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/docs/okf-validate.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/frontend/check-source-boundaries.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/issue-refinement/scripts/check-readiness.mts": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/issue-router/scripts/resolve-routing.mjs": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/issue-router/scripts/review-evidence.mjs": SCRIPTS_ONLY_IMPACT,
-  ".agents/skills/issue-router/scripts/review-rounds.mjs": SCRIPTS_ONLY_IMPACT,
+  "scripts/workflow/check-readiness.mts": SCRIPTS_ONLY_IMPACT,
+  "scripts/workflow/resolve-routing.mjs": SCRIPTS_ONLY_IMPACT,
+  "scripts/workflow/review-evidence.mjs": SCRIPTS_ONLY_IMPACT,
+  "scripts/workflow/review-rounds.mjs": SCRIPTS_ONLY_IMPACT,
   "scripts/frontend/generate-api-types.mts": API_TYPES_IMPACT,
   "scripts/shared/check-dependencies.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/check-layers.mts": SCRIPTS_ONLY_IMPACT,
@@ -240,7 +239,7 @@ function normalizePath(filePath: string): string {
 function classifyChangedPath(filePath: string): CiJobImpact | null {
   const normalized = normalizePath(filePath);
   if (normalized.startsWith("scripts/")) {
-    if (normalized.endsWith(".test.mts")) {
+    if (normalized.endsWith(".test.mts") || normalized.endsWith(".test.mjs")) {
       return SCRIPTS_ONLY_IMPACT;
     }
     return SCRIPT_CI_IMPACT_TABLE[normalized] ?? null;
@@ -251,13 +250,6 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
   // scripts/config/*.json は先行する scripts/ 分岐の表引きで処理する（未登録は全体実行へフォールバック）。
   if (normalized.startsWith(".agents/project/config/") && normalized.endsWith(".json")) {
     return SHARED_CONFIG_IMPACT;
-  }
-  if (normalized.startsWith(".agents/skills/") && normalized.includes("/scripts/")) {
-    if (normalized.endsWith(".test.mts") || normalized.endsWith(".test.mjs")) {
-      return SCRIPTS_ONLY_IMPACT;
-    }
-    // 束の未知 Script は scripts/ 配下と同じく全体実行へフォールバックする。
-    return SCRIPT_CI_IMPACT_TABLE[normalized] ?? null;
   }
   if (normalized.startsWith(".agents/")) {
     return NO_JOBS_IMPACT;

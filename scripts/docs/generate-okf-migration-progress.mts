@@ -331,7 +331,7 @@ export function checkOkfMigrationProgress(rootDir: string, config?: OkfConfig): 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fallbackRoot = resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = resolve(import.meta.dirname, "../..");
   let rootDir: string;
   let config: OkfConfig;
   let flags: Set<string>;

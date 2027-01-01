@@ -91,10 +91,7 @@ function createTempGitRepo(): {
 
   writeRepoFile("scripts/backend/e2e-db.mts", "export const e2eDb = 1;\n");
   writeRepoFile("scripts/backend/check_glossary_sync.py", '"""dummy"""\n');
-  writeRepoFile(
-    ".agents/skills/docs-maintenance/scripts/check-docs.mts",
-    "export const docs = 1;\n",
-  );
+  writeRepoFile("scripts/docs/check-docs.mts", "export const docs = 1;\n");
   writeRepoFile("backend/app/sample.py", '"""sample"""\n');
   writeRepoFile("docs/README.md", "# docs\n");
 
@@ -128,7 +125,7 @@ function parseGithubOutput(content: string): Map<string, string> {
 
 test("TC-01 (AC-01): 影響を限定できる Script のみの PR では test:scripts のみ実行しアプリテストを省略する", () => {
   const cases: readonly (readonly string[])[] = [
-    [".agents/skills/docs-maintenance/scripts/check-docs.mts"],
+    ["scripts/docs/check-docs.mts"],
     ["scripts/shared/check-local-paths.mts", ".agents/verification.md"],
     ["scripts/shared/check-layers.test.mts"],
     ["scripts/backend/lint-backend.mts"],
@@ -279,19 +276,7 @@ test("TC-06 (AC-02): 共通ツール tool-runner.mts の変更では Postgres �
 });
 
 test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テスト Script と 1 対 1 一致し、backend/tests が参照する Python 検査器がすべて testBackend=true である", () => {
-  const bundleScriptDirs = [
-    ".agents/skills/docs-maintenance/scripts",
-    ".agents/skills/issue-refinement/scripts",
-    ".agents/skills/issue-router/scripts",
-  ];
-  const actualScripts = [
-    ...collectNonTestScriptPaths(path.join(repoRoot, "scripts")),
-    ...bundleScriptDirs.flatMap((dir) =>
-      collectNonTestScriptPaths(path.join(repoRoot, dir), dir).filter(
-        (file) => !file.endsWith("package.json"),
-      ),
-    ),
-  ].sort();
+  const actualScripts = collectNonTestScriptPaths(path.join(repoRoot, "scripts")).sort();
   const tableKeys = Object.keys(SCRIPT_CI_IMPACT_TABLE).sort();
 
   assert.deepEqual(tableKeys, actualScripts);
@@ -497,9 +482,9 @@ test("TC-11 (AC-03): 差分取得失敗・空差分・未知パス・非 PR イ�
       expectedReason: "unknown_path",
     },
     {
-      label: "束の未知 Script",
+      label: "未知の Script",
       eventName: "pull_request",
-      changedFiles: [".agents/skills/docs-maintenance/scripts/new-check.mts"],
+      changedFiles: ["scripts/docs/new-check.mts"],
       expectedReason: "unknown_path",
     },
     {
@@ -750,11 +735,8 @@ test("TC-13 (AC-04): CLI が GITHUB_OUTPUT に全フラグと summary を出力�
   const repo = createTempGitRepo();
   try {
     repo.git("checkout", "-b", "case-scripts-only", "main");
-    repo.writeRepoFile(
-      ".agents/skills/docs-maintenance/scripts/check-docs.mts",
-      "export const docs = 2;\n",
-    );
-    repo.git("add", ".agents/skills/docs-maintenance/scripts/check-docs.mts");
+    repo.writeRepoFile("scripts/docs/check-docs.mts", "export const docs = 2;\n");
+    repo.git("add", "scripts/docs/check-docs.mts");
     repo.git("commit", "-m", "chore: update docs script");
 
     const githubOutputPath = path.join(repo.cwd, "github_output.txt");
@@ -810,11 +792,8 @@ test("TC-14 (AC-03): GITHUB_OUTPUT への追記に失敗したとき CLI は非�
   const repo = createTempGitRepo();
   try {
     repo.git("checkout", "-b", "case-output-error", "main");
-    repo.writeRepoFile(
-      ".agents/skills/docs-maintenance/scripts/check-docs.mts",
-      "export const docs = 2;\n",
-    );
-    repo.git("add", ".agents/skills/docs-maintenance/scripts/check-docs.mts");
+    repo.writeRepoFile("scripts/docs/check-docs.mts", "export const docs = 2;\n");
+    repo.git("add", "scripts/docs/check-docs.mts");
     repo.git("commit", "-m", "chore: update docs script");
 
     // ディレクトリパスを GITHUB_OUTPUT に渡して appendFileSync を失敗させる

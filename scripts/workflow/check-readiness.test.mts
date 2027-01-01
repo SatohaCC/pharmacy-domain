@@ -10,7 +10,7 @@ import {
   type ReadinessResult,
 } from "./check-readiness.mts";
 
-const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 const scriptPath = path.join(import.meta.dirname, "check-readiness.mts");
 
 /** 診断コード一覧を取り出す補助関数。 */

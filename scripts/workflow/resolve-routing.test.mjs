@@ -14,7 +14,12 @@ const mid = "complexity:mid";
 const main = "origin/main";
 
 function config() {
-  return JSON.parse(readFileSync(join(import.meta.dirname, "../routing.json"), "utf8"));
+  return JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "../../.agents/skills/issue-router/routing.json"),
+      "utf8",
+    ),
+  );
 }
 
 function repository(t) {
@@ -313,7 +318,10 @@ test("AC-02 依存先の履歴変更後は追跡先だけを更新し、再判�
   repo.git("remote", "add", "origin", ".");
 
   // 一時リポジトリ内で手順書の明示 refspec を実際に使う。
-  const skill = readFileSync(join(import.meta.dirname, "../SKILL.md"), "utf8");
+  const skill = readFileSync(
+    join(import.meta.dirname, "../../.agents/skills/issue-router/SKILL.md"),
+    "utf8",
+  );
   const spec = skill.match(
     /git fetch origin (\+?refs\/heads\/<base>:refs\/remotes\/origin\/<base>)/,
   );

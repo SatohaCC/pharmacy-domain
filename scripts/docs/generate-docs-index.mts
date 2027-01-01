@@ -4,7 +4,7 @@ import { findStaleIndexes, generateDocsIndex, parseOkfCliArgs } from "./docs-okf
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../..");
   let root: string;
   let configPath: string;
   let flags: Set<string>;

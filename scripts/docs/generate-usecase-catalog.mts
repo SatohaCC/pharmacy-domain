@@ -73,7 +73,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../..");
   let root: string;
   let cfg: OkfConfig;
   let flags: Set<string>;
