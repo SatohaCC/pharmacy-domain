@@ -211,6 +211,9 @@ export const SCRIPT_CI_IMPACT_TABLE: Readonly<Record<string, CiJobImpact>> = {
   ".agents/skills/docs-maintenance/scripts/okf-validate.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/frontend/check-source-boundaries.mts": SCRIPTS_ONLY_IMPACT,
   ".agents/skills/issue-refinement/scripts/check-readiness.mts": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/issue-router/scripts/resolve-routing.mjs": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/issue-router/scripts/review-evidence.mjs": SCRIPTS_ONLY_IMPACT,
+  ".agents/skills/issue-router/scripts/review-rounds.mjs": SCRIPTS_ONLY_IMPACT,
   "scripts/frontend/generate-api-types.mts": API_TYPES_IMPACT,
   "scripts/shared/check-dependencies.mts": SCRIPTS_ONLY_IMPACT,
   "scripts/shared/check-layers.mts": SCRIPTS_ONLY_IMPACT,
@@ -250,7 +253,7 @@ function classifyChangedPath(filePath: string): CiJobImpact | null {
     return SHARED_CONFIG_IMPACT;
   }
   if (normalized.startsWith(".agents/skills/") && normalized.includes("/scripts/")) {
-    if (normalized.endsWith(".test.mts")) {
+    if (normalized.endsWith(".test.mts") || normalized.endsWith(".test.mjs")) {
       return SCRIPTS_ONLY_IMPACT;
     }
     // 束の未知 Script は scripts/ 配下と同じく全体実行へフォールバックする。
