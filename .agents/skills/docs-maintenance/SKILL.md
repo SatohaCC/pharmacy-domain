@@ -1,6 +1,6 @@
 ---
 name: docs-maintenance
-description: docs変更、OKF移行、索引・カタログ・進捗の生成、参照manifestの検査、docs整合チェック失敗対応に使う。
+description: docs 変更、OKF 移行、索引・カタログ・進捗の生成、参照 manifest の検査、docs 整合チェック失敗対応に使う。コード実装や業務用語・型の同期のみが目的の作業には使わない。
 ---
 
 # ドキュメント保守
@@ -14,7 +14,7 @@ description: docs変更、OKF移行、索引・カタログ・進捗の生成、
 | E2E のユースケース注記を変更した | `pnpm gen:usecase-catalog` |
 | OKF移行の進捗を更新する | `pnpm gen:okf-migration-progress` |
 | 参照資料を追加・改版した | `docs/reference/manifest.yaml` を直接編集し、`pnpm check:reference-manifest` を実行する |
-| ドメイン型（Entity・VO・Primitive・Identifier）の追加・改名・削除、用語集とのずれ確認 | [domain-glossary-sync](../domain-glossary-sync/SKILL.md) に従い用語集を更新し、`pnpm gen:docs-index` と `pnpm check:docs-glossary` を実行する |
+| ドメイン型（Entity・VO・Primitive・Identifier）の追加・改名・削除、用語集とのずれ確認 | domain-glossary-sync に従い用語集を更新し、`pnpm gen:docs-index` と `pnpm check:docs-glossary` を実行する |
 | 作業の仕上げ | `pnpm check` |
 
 ## 原則

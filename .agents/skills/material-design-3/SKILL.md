@@ -1,6 +1,6 @@
 ---
 name: material-design-3
-description: Material Design 3のWeb UI・デザインシステムを設計・実装・レビューするときに使う。トークン、テーマ、状態、アクセシビリティを公式仕様に照合し、従来M3・M3 Expressive・実装ライブラリの版を区別する。M3採用の指示がない既存UIを自動で全面変更しない。
+description: Material Design 3 の Web UI・デザインシステムを設計・実装・レビューするときに使う。トークン、テーマ、状態、アクセシビリティを公式仕様に照合する。M3 採用指示がない既存 UI の全面変更やバックエンド作業には使わない。
 ---
 
 # Material Design 3 のWeb実装

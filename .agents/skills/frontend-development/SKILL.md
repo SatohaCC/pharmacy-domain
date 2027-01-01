@@ -1,6 +1,6 @@
 ---
 name: frontend-development
-description: フロントエンドで、依存方向、共有 UI、フォーム、StyleX、Next.js App Router、認証遷移や URL 状態同期を設計・実装・レビューするときに使う。
+description: フロントエンドで、依存方向、共有 UI、フォーム、StyleX、Next.js App Router、認証遷移や URL 状態同期を設計・実装・レビューするときに使う。バックエンド設計や E2E テスト基盤の運用には使わない。
 ---
 
 # フロントエンド開発
