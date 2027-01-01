@@ -190,7 +190,7 @@ test("TC-02 (AC-01): 直下の Skill に大文字の実ファイル SKILL.md を
     const result = runCli(["--root", root]);
     assert.equal(result.status, 1);
     for (const name of ["lowercase", "missing", "alias", "directory-entry"]) {
-      assert.ok(result.stderr.includes(".agents/skills/" + name), result.stderr);
+      assert.ok(result.stderr.includes(`.agents/skills/${name}`), result.stderr);
     }
   });
 });
@@ -385,6 +385,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
       [
         "# 入口",
         "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
+        "- [child](.agents/skills/child/SKILL.md)",
         "- [ref-reached][ref-link]",
         "- [shortcut-reached]",
         "- [colon-reached]: 詳細",
@@ -447,7 +448,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
         "description: 開発フローの入口",
         "---",
         "",
-        "- [child](../child/SKILL.md)",
+        "# dev-workflow",
         "",
       ].join("\n"),
     );
@@ -520,15 +521,12 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     // 入口から orphan へ導線を追加すると、orphan の警告が解消される。
     writeText(
       root,
-      ".agents/skills/dev-workflow/SKILL.md",
+      "AGENTS.md",
       [
-        "---",
-        "name: dev-workflow",
-        "description: 開発フローの入口",
-        "---",
-        "",
-        "- [child](../child/SKILL.md)",
-        "- [orphan](../orphan/SKILL.md)",
+        "# 入口",
+        "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
+        "- [child](.agents/skills/child/SKILL.md)",
+        "- [orphan](.agents/skills/orphan/SKILL.md)",
         "",
       ].join("\n"),
     );
@@ -693,4 +691,141 @@ test("TC-08 (AC-02): リポジトリ外を指すリンクは親参照・リン�
   } finally {
     rmSync(outsideRoot, { recursive: true, force: true });
   }
+});
+
+test("TC-12 (#1039 AC-03): Skill 間リンク・パス参照禁止（issue-router -> dev-workflow のみ例外）と有向グラフ循環禁止", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(
+      root,
+      "AGENTS.md",
+      "- [skill-a](.agents/skills/skill-a/SKILL.md)\n- [issue-router](.agents/skills/issue-router/SKILL.md)\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/skill-a/SKILL.md",
+      "---\nname: skill-a\ndescription: Skill A\n---\n\n[Skill B](../skill-b/SKILL.md)\n`.agents/skills/skill-b/SKILL.md`\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/skill-b/SKILL.md",
+      "---\nname: skill-b\ndescription: Skill B\n---\n\n# B\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/issue-router/SKILL.md",
+      "---\nname: issue-router\ndescription: dev-workflow を使う\n---\n\n[dev-workflow](../dev-workflow/SKILL.md)\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/dev-workflow/SKILL.md",
+      "---\nname: dev-workflow\ndescription: 開発入口\n---\n\n# dev-workflow\n",
+    );
+
+    const res = runCli(["--root", root]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /skill-a/);
+    assert.doesNotMatch(res.stderr, /issue-router.*dev-workflow/);
+  });
+
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(root, "AGENTS.md", "- [skill-a](.agents/skills/skill-a/SKILL.md)\n");
+    writeText(
+      root,
+      ".agents/skills/skill-a/SKILL.md",
+      "---\nname: skill-a\ndescription: Skill A\n---\n\n[B](../skill-b/SKILL.md)\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/skill-b/SKILL.md",
+      "---\nname: skill-b\ndescription: Skill B\n---\n\n[A](../skill-a/SKILL.md)\n",
+    );
+
+    const cycleRes = runCli(["--root", root]);
+    assert.equal(cycleRes.status, 1);
+    assert.match(cycleRes.stderr, /循環/);
+  });
+});
+
+test("TC-13 (#1039 AC-03): .agents/skills/*/scripts/ 新規追加および逆依存をエラーにする", () => {
+  withTempRoot((root) => {
+    writePackageJson(root, { foo: "node .agents/skills/skill-a/scripts/run.mjs" });
+    writeText(root, "AGENTS.md", "- [skill-a](.agents/skills/skill-a/SKILL.md)\n");
+    writeText(
+      root,
+      ".agents/skills/skill-a/SKILL.md",
+      "---\nname: skill-a\ndescription: Skill A\n---\n\n# A\n",
+    );
+    writeText(root, ".agents/skills/skill-a/scripts/run.mjs", "console.log(1);\n");
+    writeText(root, "scripts/foo.mts", "const p = path.join(root, '.agents', 'skills');\n");
+
+    const res = runCli(["--root", root]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /\.agents\/skills\/skill-a\/scripts\//);
+    assert.match(res.stderr, /package\.json/);
+    assert.match(res.stderr, /scripts\/foo\.mts/);
+  });
+});
+
+test("TC-14 (#1039 AC-03): 生成ヘッダ付き references/ 同梱物と .agents/references/shared/ 正本のバイト一致検証", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(root, "AGENTS.md", "- [skill-a](.agents/skills/skill-a/SKILL.md)\n");
+    writeText(
+      root,
+      ".agents/skills/skill-a/SKILL.md",
+      "---\nname: skill-a\ndescription: Skill A\n---\n\n[ref](references/shared-rule.md)\n",
+    );
+    writeText(root, ".agents/references/shared/shared-rule.md", "# 正本\n\n内容A\n");
+    writeText(
+      root,
+      ".agents/skills/skill-a/references/shared-rule.md",
+      "<!-- GENERATED FROM .agents/references/shared/shared-rule.md — DO NOT EDIT DIRECTLY -->\n\n# 正本\n\n内容B\n",
+    );
+
+    const res = runCli(["--root", root]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /shared-rule\.md/);
+  });
+});
+
+test("TC-15 (#1039 AC-03): description 内の他 Skill 名言及禁止、サイズ超過警告、1行長警告、孤立 references/ 検出", () => {
+  withTempRoot((root) => {
+    writePackageJson(root);
+    writeText(
+      root,
+      "AGENTS.md",
+      "- [skill-a](.agents/skills/skill-a/SKILL.md)\n- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)\n" +
+        "x".repeat(8200) +
+        "\n",
+    );
+    writeText(root, ".agents/project-context.md", `# project-context\n${"y".repeat(8200)}\n`);
+    writeText(
+      root,
+      ".agents/skills/skill-a/SKILL.md",
+      "---\nname: skill-a\ndescription: skill-b を使う\n---\n\n# A\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/skill-b/SKILL.md",
+      "---\nname: skill-b\ndescription: Skill B\n---\n\n# B\n",
+    );
+    writeText(
+      root,
+      ".agents/skills/dev-workflow/SKILL.md",
+      `---\nname: dev-workflow\ndescription: 入口\n---\n\n${"z".repeat(10300)}\n`,
+    );
+    writeText(root, ".agents/skills/skill-b/references/orphan.md", "# orphan\n");
+
+    const res = runCli(["--root", root]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /skill-a.*skill-b|description/);
+    const combined = `${res.stdout}\n${res.stderr}`;
+    assert.match(combined, /AGENTS\.md.*8KB|8,192/);
+    assert.match(combined, /project-context\.md.*8KB|8,192/);
+    assert.match(combined, /dev-workflow\/SKILL\.md.*10KB|10,240/);
+    assert.match(combined, /1 行が 400 文字を超過/);
+    assert.match(combined, /orphan\.md/);
+  });
 });
