@@ -8,6 +8,7 @@ export function useTenantStoreOptions(userId: string | undefined, enabled: boole
   const query = useAppQuery({
     queryKey: ["tenant", "stores", "landing", userId ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: enabled && Boolean(userId),
     retry: false,
   });

@@ -115,7 +115,12 @@ test("店舗を選んでログアウトし、再ログインすると同じ店�
   });
 
   await test.step("ログアウトして再ログインすると店舗2へ自動復帰する", async () => {
-    await page.getByRole("button", { name: "ログアウト" }).first().click();
+    await page.getByRole("link", { name: "トップページ" }).click();
+    await page.waitForURL("**/tenant/stores");
+    await page
+      .getByRole("region", { name: "よく使う機能" })
+      .getByRole("button", { name: "ログアウト" })
+      .click();
     await page.waitForURL("**/login");
     await loginAsStoreUser();
     await page.waitForURL(`**/tenant/stores/${store2Id}`, { timeout: 15_000 });

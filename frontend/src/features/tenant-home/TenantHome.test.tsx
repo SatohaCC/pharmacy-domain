@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
@@ -90,16 +90,11 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
       recommended_route: "/tenant/stores/store-1",
       empty_state_kind: "none",
     };
-    const fresh = Promise.withResolvers<Response>();
     const requestedLanding = vi.fn();
-    let revisiting: boolean = false;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(tenantUser);
-      if (revisiting) {
-        requestedLanding();
-        return fresh.promise;
-      }
+      if (url.endsWith("/api/tenant/stores")) requestedLanding();
       return Response.json(cached);
     });
 
@@ -112,20 +107,16 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1"));
     view.rerender(<QueryProvider>{null}</QueryProvider>);
     replaceMock.mockClear();
-    revisiting = true;
     view.rerender(
       <QueryProvider>
         <TenantHomeContainer />
       </QueryProvider>,
     );
 
-    await waitFor(() => expect(requestedLanding).toHaveBeenCalled());
-    expect(replaceMock).not.toHaveBeenCalled();
-    fresh.resolve(Response.json({ ...cached, recommended_route: "/tenant/stores/store-2" }));
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-2");
+      expect(replaceMock).toHaveBeenCalledWith("/tenant/stores/store-1");
     });
-    expect(replaceMock).not.toHaveBeenCalledWith("/tenant/stores/store-1");
+    expect(requestedLanding).toHaveBeenCalledTimes(1);
   });
 
   it("認可済み店舗詳細を開いたときだけ最終利用店舗を記録する", async () => {
@@ -311,6 +302,15 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
 
     expect(await screen.findByText("閉店オプション店")).toBeVisible();
     expect(screen.getByText("閲覧専用")).toBeVisible();
+    expect(screen.getByRole("link", { name: "店舗画面を開く" })).toHaveAttribute(
+      "href",
+      "/tenant/stores/store-1",
+    );
+    expect(
+      within(screen.getByRole("region", { name: "よく使う機能" })).getByRole("link", {
+        name: "薬歴業務",
+      }),
+    ).toHaveAttribute("href", "/tenant/medication-history");
     expect(replaceMock).not.toHaveBeenCalled();
     listRender.unmount();
 
@@ -368,7 +368,11 @@ describe("TenantHome / TenantStoreList / TenantStoreDetail", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "ログアウト" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "よく使う機能" })).getByRole("button", {
+        name: "ログアウト",
+      }),
+    );
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/login");

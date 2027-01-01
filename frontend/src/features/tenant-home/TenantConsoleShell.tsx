@@ -1,18 +1,17 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isAuthenticationError, subscribeAuthFailure } from "@/features/auth/api";
 import type { AuthUser } from "@/features/auth/schemas";
 import { type TenantAdminTier, TenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useAuthLogout, useClearAuthCache, useCurrentAuthUser } from "@/features/auth/useAuth";
-import { fetchMyAccess } from "@/features/staff/api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { fetchTenantStoresLanding, type TenantStoresLanding } from "./api";
+import { type AccessibleStore, fetchTenantStoresLanding, type TenantStoresLanding } from "./api";
 import { TenantConsoleHeader } from "./TenantConsoleHeader";
 import { tenantConsoleShellStyles as s } from "./TenantConsoleShell.styles";
 import { TenantConsoleSidebar } from "./TenantConsoleSidebar";
@@ -24,62 +23,52 @@ export interface TenantConsoleShellProps {
 
 interface TenantConsoleChromeProps {
   adminTier: TenantAdminTier;
-  canOpenTraining: boolean;
-  hasAccessibleStores: boolean;
+  accessibleStores: readonly AccessibleStore[];
   userDisplayName: string;
-  userSubLabel: string;
-  isLoggingOut: boolean;
-  logoutErrorMessage: string | null;
-  onDismissLogoutError: () => void;
-  onLogout: () => void;
-  sidebarCollapsed: boolean;
-  navId: string;
-  onToggleSidebar: () => void;
   children: ReactNode;
 }
 
 /**
- * usePathname() をこのコンポーネントに隔離し、ルート遷移で算出されるプリミティブ mode のみを
- * memo 化された TenantConsoleHeader に渡すことで、同一モード遷移時の再レンダリングを防ぐ。
+ * ルート情報をこのコンポーネントに隔離し、表示内容が変わらない限りヘッダーを再描画しない。
  */
 function TenantConsoleChrome({
   adminTier,
-  canOpenTraining,
-  hasAccessibleStores,
+  accessibleStores,
   userDisplayName,
-  userSubLabel,
-  isLoggingOut,
-  logoutErrorMessage,
-  onDismissLogoutError,
-  onLogout,
-  sidebarCollapsed,
-  navId,
-  onToggleSidebar,
   children,
 }: TenantConsoleChromeProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const mode = resolveTenantShellMode(pathname, adminTier);
+  const storeIdFromPath = pathname.match(/^\/tenant\/(?:manage\/)?stores\/([^/]+)/)?.[1];
+  const activeStoreId = storeIdFromPath
+    ? decodeURIComponent(storeIdFromPath)
+    : searchParams.get("storeId");
+  const currentStore = accessibleStores.find((store) => store.id === activeStoreId);
+  const currentStoreName = currentStore?.name ?? null;
+  const homeHref =
+    adminTier === "corporation_admin" || adminTier === "corporation_viewer"
+      ? "/tenant"
+      : "/tenant/stores";
+  const patientHref = currentStore
+    ? `/tenant/patients?storeId=${encodeURIComponent(currentStore.id)}`
+    : "/tenant/patients";
 
   return (
     <div data-tenant-console="" {...stylex.props(s.shell)}>
       <TenantConsoleHeader
-        mode={mode}
-        adminTier={adminTier}
-        canOpenTraining={canOpenTraining}
-        hasAccessibleStores={hasAccessibleStores}
+        homeHref={homeHref}
+        patientHref={patientHref}
         userDisplayName={userDisplayName}
-        userSubLabel={userSubLabel}
-        isLoggingOut={isLoggingOut}
-        logoutErrorMessage={logoutErrorMessage}
-        onDismissLogoutError={onDismissLogoutError}
-        onLogout={onLogout}
-        sidebarCollapsed={sidebarCollapsed}
-        navId={navId}
-        onToggleSidebar={onToggleSidebar}
+        currentStoreName={currentStoreName}
       />
       <div {...stylex.props(s.body)}>
         {mode === "management" ? (
-          <TenantConsoleSidebar adminTier={adminTier} collapsed={sidebarCollapsed} navId={navId} />
+          <TenantConsoleSidebar
+            adminTier={adminTier}
+            collapsed={false}
+            navId="tenant-management-nav"
+          />
         ) : null}
         <main id="main-content" tabIndex={-1} {...stylex.props(s.mainArea)}>
           {children}
@@ -107,16 +96,17 @@ function getCurrentTenantPath(): string {
 export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
   const router = useRouter();
   const clearAuthCache = useClearAuthCache();
-  const [collapsed, setCollapsed] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [logoutFallbackUser, setLogoutFallbackUser] = useState<AuthUser | null>(null);
   const [logoutFallbackLanding, setLogoutFallbackLanding] = useState<TenantStoresLanding | null>(
     null,
   );
-  const navId = useId();
 
-  const currentUserQuery = useCurrentAuthUser({ enabled: !isLoggingOut && !sessionExpired });
+  const currentUserQuery = useCurrentAuthUser({
+    enabled: !isLoggingOut && !sessionExpired,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const user = currentUserQuery.data;
   const canFetchLanding = Boolean(
     !isLoggingOut &&
@@ -132,19 +122,12 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
     enabled: canFetchLanding,
     retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
   // 店舗業務ホームの研修カードと同じ照会で、常駐ヘッダーの研修導線を出し分ける。
   // 一覧系パスに店舗文脈がないため `isFullAccess` は見ず、`staff_id` の有無と取得成否のみで判定する。
   // 未連携・取得失敗・読込中は非表示（fail-closed）にする。
-  const staffAccessQuery = useAppQuery({
-    queryKey: ["auth", "access", "me", user?.id ?? ""],
-    queryFn: ({ signal }) => fetchMyAccess(signal),
-    enabled: canFetchLanding,
-    retry: false,
-  });
-  const canOpenTraining = !staffAccessQuery.error && Boolean(staffAccessQuery.data?.staff_id);
-
   const isLoggingOutRef = useRef(false);
   const sessionExpiredTriggeredRef = useRef(false);
   const currentUserRef = useRef<AuthUser | null>(user);
@@ -184,10 +167,6 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     isLoggingOutRef.current = true;
     setIsLoggingOut(true);
     logoutMutateRef.current();
-  }, []);
-
-  const handleToggleSidebar = useCallback(() => {
-    setCollapsed((prev) => !prev);
   }, []);
 
   const handleDismissLogoutError = useCallback(() => {
@@ -268,11 +247,22 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
             adminTier,
             hasAccessibleStores,
             isLoggingOut,
+            logoutErrorMessage: logoutMutation.errorMessage,
             onLogout: handleLogout,
+            onDismissLogoutError: handleDismissLogoutError,
             handleSessionExpired,
           }
         : null,
-    [adminTier, displayUser, handleLogout, handleSessionExpired, hasAccessibleStores, isLoggingOut],
+    [
+      adminTier,
+      displayUser,
+      handleDismissLogoutError,
+      handleLogout,
+      handleSessionExpired,
+      hasAccessibleStores,
+      isLoggingOut,
+      logoutMutation.errorMessage,
+    ],
   );
 
   const isGuardedState =
@@ -319,23 +309,12 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     );
   }
 
-  const userSubLabel = displayUser.login_id ?? displayUser.email ?? displayUser.id;
-
   return (
     <TenantConsoleContext.Provider value={contextValue}>
       <TenantConsoleChrome
         adminTier={adminTier}
-        canOpenTraining={canOpenTraining}
-        hasAccessibleStores={hasAccessibleStores}
+        accessibleStores={displayLanding?.stores ?? []}
         userDisplayName={displayUser.display_name}
-        userSubLabel={userSubLabel}
-        isLoggingOut={isLoggingOut}
-        logoutErrorMessage={logoutMutation.errorMessage}
-        onDismissLogoutError={handleDismissLogoutError}
-        onLogout={handleLogout}
-        sidebarCollapsed={collapsed}
-        navId={navId}
-        onToggleSidebar={handleToggleSidebar}
       >
         {children}
       </TenantConsoleChrome>

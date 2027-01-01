@@ -42,6 +42,7 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", userId],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: auth.ready && Boolean(userId),
     retry: false,
   });

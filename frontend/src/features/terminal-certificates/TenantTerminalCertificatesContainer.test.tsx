@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({
     push: pushMock,
   }),
   usePathname: () => "/tenant/corporation/terminal-certificates",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const baseTenantUser = {

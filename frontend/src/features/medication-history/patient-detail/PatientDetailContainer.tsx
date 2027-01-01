@@ -117,6 +117,7 @@ export function PatientDetailContainer({ patientRef }: { patientRef: string }) {
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", userId],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
   const stores = (landing.data?.stores ?? []).filter((candidate) =>

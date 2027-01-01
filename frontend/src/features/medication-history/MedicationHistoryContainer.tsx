@@ -84,6 +84,7 @@ export function MedicationHistoryContainer() {
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: auth.ready && Boolean(auth.user?.id),
     retry: false,
   });

@@ -95,6 +95,7 @@ export function TenantStoreDetailContainer({ storeId }: { storeId: string }) {
   const myAccess = useAppQuery({
     queryKey: ["auth", "access", "me", user?.id ?? ""],
     queryFn: ({ signal }) => fetchMyAccess(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: isFullAccess && !isLoggingOut && !requiresTenantLogin && !requiresPasswordChange,
     retry: false,
   });

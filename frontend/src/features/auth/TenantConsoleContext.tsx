@@ -11,7 +11,9 @@ export interface TenantConsoleContextValue {
   adminTier: TenantAdminTier;
   hasAccessibleStores: boolean;
   isLoggingOut: boolean;
+  logoutErrorMessage?: string | null;
   onLogout: () => void;
+  onDismissLogoutError?: () => void;
   handleSessionExpired: () => void;
 }
 

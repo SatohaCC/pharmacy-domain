@@ -31,6 +31,7 @@ const authKeys = {
 };
 
 const sensitiveMedicationHistoryKey = ["medication-history"] as const;
+const tenantLandingKey = ["tenant", "stores", "landing"] as const;
 export const AUTH_SESSION_CHANGED_KEY = "auth_session_changed_at";
 
 function readAuthSessionRevision(): string {
@@ -53,7 +54,7 @@ function notifyAuthSessionChanged(): void {
 export function useCurrentAuthUser(
   options: Pick<
     AppQueryOptions<unknown>,
-    "enabled" | "refetchOnWindowFocus" | "refetchOnReconnect"
+    "enabled" | "refetchOnWindowFocus" | "refetchOnReconnect" | "staleTime"
   > = {},
 ) {
   const removeQueries = useRemoveQueries();
@@ -62,6 +63,7 @@ export function useCurrentAuthUser(
     queryKey: authKeys.me,
     queryFn: ({ signal }) => fetchCurrentAuthUser(signal),
     retry: false,
+    staleTime: options.staleTime,
     // 認証主体の再取得はフォーカス復帰・再接続では行わず、明示的な無効化（別タブ切替・認証操作）に限定する。
     // TenantConsoleShell の再取得中ガードが意図せず全画面化しないようにする。
     refetchOnWindowFocus: false,
@@ -73,6 +75,7 @@ export function useCurrentAuthUser(
       if (event.key !== AUTH_SESSION_CHANGED_KEY) return;
       void invalidateQueries(authKeys.me);
       removeQueries(sensitiveMedicationHistoryKey);
+      removeQueries(tenantLandingKey);
     };
     window.addEventListener("storage", handleSessionChange);
     return () => window.removeEventListener("storage", handleSessionChange);
@@ -107,6 +110,7 @@ export function useClearAuthCache() {
   return useCallback(() => {
     removeQueries(authKeys.all);
     removeQueries(sensitiveMedicationHistoryKey);
+    removeQueries(tenantLandingKey);
   }, [removeQueries]);
 }
 
@@ -114,7 +118,7 @@ export function useClearAuthCache() {
 export function useAuthLogin(onSuccess?: (session: AuthSession) => void) {
   return useAppMutation({
     mutationFn: (input: AuthLoginPayload) => loginAuthUser(input),
-    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey, tenantLandingKey],
     onSuccess: (session) => {
       notifyAuthSessionChanged();
       onSuccess?.(session);
@@ -127,7 +131,7 @@ export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
   return useAppMutation({
     mutationFn: (input: { current_password: string; new_password: string }) =>
       changeAuthPassword(input),
-    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey, tenantLandingKey],
     onSuccess: (session) => {
       notifyAuthSessionChanged();
       onSuccess?.(session);
@@ -139,7 +143,7 @@ export function useChangePassword(onSuccess?: (session: AuthSession) => void) {
 export function useAuthLogout(onSuccess?: () => void, onError?: (error: Error) => void) {
   return useAppMutation({
     mutationFn: () => logoutAuthUser(),
-    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey],
+    removeKeys: [authKeys.all, sensitiveMedicationHistoryKey, tenantLandingKey],
     onSuccess: () => {
       notifyAuthSessionChanged();
       onSuccess?.();

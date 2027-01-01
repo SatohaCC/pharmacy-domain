@@ -128,6 +128,7 @@ export function TenantAuditContainer() {
   const landingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled:
       !isLoggingOut &&
       Boolean(

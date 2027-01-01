@@ -35,6 +35,7 @@ export function FacilityStandardsContainer({
   const storesLandingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", auth.user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: !isVendor && auth.ready && Boolean(auth.user?.tenant_id),
     retry: false,
   });

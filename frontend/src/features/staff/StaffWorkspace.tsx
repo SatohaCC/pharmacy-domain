@@ -601,6 +601,7 @@ export function StaffWorkspace() {
   const myAccess = useAppQuery({
     queryKey: ["auth", "access", "me", user?.id ?? ""],
     queryFn: ({ signal }) => fetchMyAccess(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled:
       !isLoggingOut &&
       Boolean(

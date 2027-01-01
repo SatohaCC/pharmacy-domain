@@ -28,6 +28,7 @@ export function PublicProgramDesignationsContainer() {
   const storesLandingQuery = useAppQuery({
     queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: Number.POSITIVE_INFINITY,
     enabled: Boolean(auth.ready && user?.tenant_id),
     retry: false,
   });

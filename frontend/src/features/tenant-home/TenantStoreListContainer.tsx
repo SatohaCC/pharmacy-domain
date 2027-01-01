@@ -10,6 +10,7 @@ import { Alert } from "@/shared/ui/alert/Alert";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
 import { fetchTenantStoresLanding } from "./api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
+import { TenantHomeActions } from "./TenantHomeActions";
 import { TenantStoreCards } from "./TenantStoreCards";
 import { TenantWorkShell } from "./TenantWorkShell";
 
@@ -33,7 +34,7 @@ export function TenantStoreListContainer() {
     tenantConsole === null &&
     Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
   const landingQuery = useAppQuery({
-    queryKey: ["tenant", "stores", "list", user?.id ?? ""],
+    queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
     enabled:
       !isLoggingOut &&
@@ -41,6 +42,7 @@ export function TenantStoreListContainer() {
         user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
       ),
     retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
   useEffect(() => {
@@ -98,6 +100,22 @@ export function TenantStoreListContainer() {
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
+      {tenantConsole?.logoutErrorMessage && (
+        <Alert
+          tone="error"
+          onDismiss={tenantConsole.onDismissLogoutError}
+          dismissLabel="ログアウトエラーを閉じる"
+        >
+          {tenantConsole.logoutErrorMessage}
+        </Alert>
+      )}
+      {landing && (
+        <TenantHomeActions
+          adminTier={landing.admin_tier}
+          isLoggingOut={isLoggingOut || logout.isPending}
+          onLogout={handleLogout}
+        />
+      )}
 
       {requiresTenantLogin ? (
         <Spinner size="lg" label="ログイン画面に移動中…" showLabel />
