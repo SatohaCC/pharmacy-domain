@@ -687,7 +687,7 @@ export function checkSkills(root: string): SkillCheckResult {
     return anchors;
   };
 
-  // frontmatter の検査（SKILL.md の name・description・重複・単独利用の宣言）。
+  // frontmatter の検査（SKILL.md の name・description・重複）。
   const skillNameByFile = new Map<string, string>();
   for (const file of markdownFiles) {
     if (path.basename(file) !== "SKILL.md") continue;
