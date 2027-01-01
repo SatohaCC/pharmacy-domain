@@ -13,6 +13,7 @@ from app.infrastructure.persistence.database import (
     care_patient_external_ids_table,
     tenant_audit_logs_table,
 )
+from tests.integration.test_medication_history_api import _grant
 from tests.integration.test_medication_history_patient_detail_api import (
     _API,
     _FIXED_NOW,
@@ -1511,3 +1512,122 @@ def test_prescription_matrix_unspecified_usage_group_is_last_after_tonpuku(
     assert res.status_code == 200, res.text
     body = res.json()
     assert [group["usage_label"] for group in body["groups"]] == ["頓服", "用法未設定"]
+
+
+def test_prescription_matrix_pages_progress_and_reclamp_after_visible_count_changes(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """#997 AC-01・02・04: 最新列を固定して遡り、可視件数の減少後は補正位置から戻る。"""
+    s = detail_scenario
+    patient_id = "p-matrix-paging-997"
+    patient_ref = "pat_997000000001"
+    hidden_drug = "権限外店舗のページング薬"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="過去処方 ページング",
+        full_name_kana="カコショホウ ページング",
+    )
+
+    def insert_reception(
+        day: int, store_id: str, *, confirmed: bool = True, drug_name: str = "ページング対象薬"
+    ) -> None:
+        _insert_matrix_event(
+            s.db_path,
+            event_id=f"ev-matrix-paging-{day}",
+            public_ref=f"cev_997000000{day:03d}",
+            tenant_id="corp-a",
+            patient_id=patient_id,
+            store_id=store_id,
+            created_by=s.pharmacist_id,
+            occurred_at=f"2027-01-{day:02d}T01:00:00+00:00",
+            confirmed_at=f"2027-01-{day:02d}T02:00:00+00:00" if confirmed else None,
+            dispensed_medications=[_med(brand_name=drug_name, dosage="朝食後")],
+        )
+
+    def assert_window(
+        requested_offset: int,
+        *,
+        offset: int,
+        days: list[int],
+        total_count: int,
+        has_older: bool,
+        has_newer: bool,
+    ) -> tuple[int, bool]:
+        response = _get_matrix(s.pharmacist, s.store_a, patient_ref, offset=requested_offset)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["offset"] == offset
+        assert body["total_confirmed_count"] == total_count
+        assert [column["event_ref"] for column in body["columns"]] == [
+            f"cev_997000000{day:03d}" for day in days
+        ]
+        assert body["has_older"] is has_older
+        assert body["has_newer"] is has_newer
+        assert "cev_997000000011" not in response.text
+        assert hidden_drug not in response.text
+        return cast(int, body["offset"]), cast(bool, body["has_older"])
+
+    # 閲覧可能な未確定受付を残し、確定受付が空・3列ぴったり・1件超過の場合を確認する。
+    insert_reception(7, s.store_a, confirmed=False)
+    insert_reception(11, s.ungranted_store, drug_name=hidden_drug)
+    assert_window(0, offset=0, days=[], total_count=0, has_older=False, has_newer=False)
+
+    insert_reception(13, s.store_a)
+    insert_reception(12, s.store_a)
+    insert_reception(14, s.store_a)
+    assert_window(0, offset=0, days=[12, 13, 14], total_count=3, has_older=False, has_newer=False)
+
+    insert_reception(10, s.store_a)
+    assert_window(0, offset=0, days=[12, 13, 14], total_count=4, has_older=True, has_newer=False)
+    assert_window(1, offset=1, days=[10, 12, 14], total_count=4, has_older=False, has_newer=True)
+
+    # 応答位置から1回ずつ遡り、各窓で左2列の進行と右端の最新列を検証する。
+    insert_reception(9, s.store_b)
+    requested_offset = 0
+    for offset, days in enumerate(([12, 13, 14], [10, 12, 14], [9, 10, 14])):
+        response_offset, has_older = assert_window(
+            requested_offset,
+            offset=offset,
+            days=days,
+            total_count=5,
+            has_older=offset < 2,
+            has_newer=offset > 0,
+        )
+        if has_older:
+            requested_offset = response_offset + 1
+
+    # 可視4件に減ると要求2が1へ補正され、その応答位置から最新窓に戻れる。
+    revoked = _grant(s.admin, s.pharmacist_id, "medication_history_read", s.store_b, "revoke")
+    assert revoked.status_code == 200, revoked.text
+    clamped_offset, _ = assert_window(
+        requested_offset,
+        offset=1,
+        days=[10, 12, 14],
+        total_count=4,
+        has_older=False,
+        has_newer=True,
+    )
+    assert_window(
+        clamped_offset - 1,
+        offset=0,
+        days=[12, 13, 14],
+        total_count=4,
+        has_older=True,
+        has_newer=False,
+    )
+
+    insert_reception(8, s.store_a)
+    response_offset, _ = assert_window(
+        1, offset=1, days=[10, 12, 14], total_count=5, has_older=True, has_newer=True
+    )
+    assert_window(
+        response_offset + 1,
+        offset=2,
+        days=[8, 10, 14],
+        total_count=5,
+        has_older=False,
+        has_newer=True,
+    )
