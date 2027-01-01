@@ -46,6 +46,15 @@ description: Issue の入力精査（refining → ready）を対話で進める�
   - `status` が `"invalid"`・`"unknown"` の場合、および入力破損やコマンド非 0 終了時は**自動で `ready` へ進めない**。`"invalid"` は該当箇所を補って再検査し、`"unknown"` は不足入力を取得するか旧書式を人が照合する。
   - **`pass` は構造検査の通過のみを意味し、要求の妥当性・分割の適切性・着手許可を自動承認しない。** `pass` 後も精査担当・人が意味上の網羅性と妥当性を確認してラベル遷移を判断する。
 
+## 入力取得・判定・ラベル更新の責任
+
+通常の起票・更新と `issue-router` の起動前チェックは、同じ検査条件と担当境界を使う。詳細な型別終了条件と `complexity:high` の追加条件は本 Skill を正本とし、入口ごとに複製しない。
+
+- **親の精査担当／親スレッド**: Issue の型・範囲・本文・全ラベル・全コメント・コメント取得完了状態・分割判定を集め、[check-readiness.mts](scripts/check-readiness.mts) に渡す。取得できない項目を空配列や「なし」に置き換えない。`invalid` は該当箇所を補って再検査し、`unknown` は不足入力を取得するか解釈不能な記載を人が照合する。コマンド失敗・入力破損は原因を解消して再実行する。`pass` の後も、意味上の網羅性、未決ゼロ、分割要否、型別条件を人が確認する。
+- **`complexity:high` の調査担当**: 親が依頼した場合、読み取り専用で調査パックを返す。Issue 本文・ラベル・コメントを編集せず、調査結果を Issue へ直接投稿しない。親は調査パックの対象 Issue と根拠を照合し、必要な調査コメントを親自身で記録する。分割が必要なら先に分割し、各作業 Issue で判定をやり直す。
+- **ラベル更新**: 条件を満たしたと確認した親だけが Issue のラベルを更新する。`complexity:high` は `ready` と `split:checked` を同時に付与し、`complexity:trivial` / `low` / `mid` に `split:checked` を要求しない。更新後は Issue 本文・ラベル・全コメントを再取得し、同じ検査と意味確認を行う。`pass` だけを根拠にラベルを付けない。
+- **着手承認**: 依頼を受けた時点で Issue の状態と依頼種別（実装着手か起票・精査のみか）を記録する。受領時点で着手に必要なラベル（`ready`、`complexity:high` ではさらに `split:checked`）が揃った Issue への明示的な実装着手依頼は既存の承認として扱う。精査の結果として新たに `ready` にした Issue は、ラベル更新後の状態だけを根拠に着手せず、[dev-workflow の入口ゲート](../dev-workflow/SKILL.md#入口ゲート停止条件) に従って着手承認を得る。起票・精査のみの依頼は `ready` になっても実装へ進まない。
+
 ## ラベル遷移と差し戻しルール
 
 - **`refining` → `ready`（型ごとの終了条件）**: 上記「ready 遷移前の機械検査（読み取り専用）」で `status: "pass"` を確認したうえで、Issue 本文だけで完結して判定できるよう以下の型ごとの終了条件（および実装単位 Issue では `changed_files_estimate` / `complexity_rationale` の難易度根拠。基準は [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)）をすべて満たし、担当者が内容の妥当性を確認できたら `refining` ラベルを外して `ready` ラベルを付与し、AC を凍結して実装（Red → Green → レビュー）へ渡す。
