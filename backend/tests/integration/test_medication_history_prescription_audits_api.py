@@ -3,7 +3,7 @@
 import threading
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
 import pytest
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import delete, event, select, update
 
+from app.application.store.contracts import ChangeStoreBusinessStatusInput
 from app.domain.auth.identifiers import TenantId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.medication_history.identifiers import CarePatientId, PrescriptionAuditId
@@ -27,6 +28,13 @@ from app.infrastructure.persistence.database import (
 from app.infrastructure.persistence.medication_history_repository import (
     SqlAlchemyMedicationHistoryRepository,
 )
+from tests.integration.medication_history_access_cases import (
+    ACCESS_CASES,
+    CONCEALED_PATIENT_DETAIL,
+    FORBIDDEN_DETAIL,
+    AccessCase,
+    assert_same_concealed_404,
+)
 from tests.integration.test_medication_history_api import _HEADERS, _grant
 from tests.integration.test_medication_history_patient_detail_api import (
     _API,
@@ -35,6 +43,7 @@ from tests.integration.test_medication_history_patient_detail_api import (
     _database,
     _insert_detail_event,
     _insert_detail_profile,
+    _register_store,
 )
 from tests.integration.test_medication_history_patient_detail_api import (
     detail_scenario as detail_scenario,
@@ -813,6 +822,147 @@ def test_prescription_audits_concurrent_registration_for_same_reception_resolves
     assert len(rows) == 1
 
 
+def _audit_rows(
+    db_path: str, patient_id: str
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    audits = care_prescription_audits_table
+    inquiries = care_prescription_inquiries_table
+    with _database(db_path) as connection:
+        return (
+            [
+                dict(row)
+                for row in connection.execute(
+                    select(audits).where(audits.c.patient_id == patient_id).order_by(audits.c.id)
+                ).mappings()
+            ],
+            [
+                dict(row)
+                for row in connection.execute(
+                    select(inquiries)
+                    .where(inquiries.c.patient_id == patient_id)
+                    .order_by(inquiries.c.id)
+                ).mappings()
+            ],
+        )
+
+
+def _access_audit_payload(reception_ref: str) -> dict[str, object]:
+    return {
+        "reception_ref": reception_ref,
+        "audited_at": "2027-01-14T10:00:00+09:00",
+        "interaction_status": "no_issue",
+        "duplication_status": "no_issue",
+        "contraindication_status": "no_issue",
+        "confirmation_summary": "登録内容",
+    }
+
+
+@pytest.mark.parametrize("case", ACCESS_CASES)
+def test_prescription_audits_shared_access_contract(
+    detail_scenario: PatientDetailScenario, case: AccessCase
+) -> None:
+    """#996 AC-01・02: 一覧・登録・拒否前後の保存行を共通ケースで確認する。"""
+    s = detail_scenario
+    patient_id = "p-audit-access"
+    patient_ref = "pat_996000000001"
+    reception_ref = "cev_996000000002"
+    client = getattr(s, case.actor)
+    store = getattr(s, case.operation_store) if case.operation_store else "store-missing"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="認可テスト患者",
+        full_name_kana="ニンカテストカンジャ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-audit-visible",
+        public_ref="cev_996000000001",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-12T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_audit_row(
+        s.db_path,
+        audit_id="audit-access-visible",
+        patient_id=patient_id,
+        event_id="ev-audit-visible",
+        store_id=s.store_a,
+        recorded_by=s.pharmacist_id,
+        confirmation_summary="保存済みの監査内容",
+    )
+    if case.reception_store:
+        _insert_detail_event(
+            s.db_path,
+            tenant_id="corp-a",
+            event_id="ev-audit-target",
+            public_ref=reception_ref,
+            patient_id=patient_id,
+            store_id=getattr(s, case.reception_store),
+            occurred_at="2027-01-13T01:00:00+00:00",
+            created_by=s.pharmacist_id,
+        )
+    before = _audit_rows(s.db_path, patient_id)
+
+    payload = {
+        **_access_audit_payload(reception_ref),
+        "inquiry": {
+            "inquired_at": "2027-01-14T10:10:00+09:00",
+            "inquiry_content": "登録時の照会",
+        },
+    }
+
+    listed = _list_prescription_audits(client, store, patient_ref)
+    registered = _register_prescription_audit(client, store, patient_ref, payload)
+
+    assert listed.status_code == case.list_status, listed.text
+    if case.list_status == 200:
+        assert [item["id"] for item in listed.json()["items"]] == ["audit-access-visible"]
+    else:
+        if case.list_status == 404:
+            assert_same_concealed_404(
+                listed, _list_prescription_audits(client, "store-unknown", patient_ref)
+            )
+        else:
+            assert listed.json()["detail"] == FORBIDDEN_DETAIL
+        assert "audit-access-visible" not in listed.text
+        assert "保存済みの監査内容" not in listed.text
+
+    assert registered.status_code == case.register_status, registered.text
+    if case.register_status == 201:
+        after = _audit_rows(s.db_path, patient_id)
+        created = registered.json()
+        assert created["reception_ref"] == reception_ref
+        assert len(after[0]) == len(before[0]) + 1
+        assert before[0][0] in after[0]
+        assert any(
+            row["id"] == created["id"] and row["event_id"] == "ev-audit-target" for row in after[0]
+        )
+        assert [row["audit_id"] for row in after[1]] == [created["id"]]
+    else:
+        if case.register_status == 404:
+            if case.list_status == 404:
+                missing = _register_prescription_audit(
+                    client, "store-unknown", patient_ref, payload
+                )
+            else:
+                missing = _register_prescription_audit(
+                    client, store, patient_ref, {**payload, "reception_ref": "cev_996999999999"}
+                )
+            assert_same_concealed_404(registered, missing)
+        elif case.reception_store == "store_b":
+            assert registered.json()["code"] == "PRESCRIPTION_AUDIT_STORE_MISMATCH"
+        else:
+            assert registered.json()["detail"] == FORBIDDEN_DETAIL
+        for hidden in (patient_ref, reception_ref, "audit-access-visible", "保存済みの監査内容"):
+            assert hidden not in registered.text
+        assert _audit_rows(s.db_path, patient_id) == before
+
+
 def test_prescription_audits_authorization_boundaries_and_concealed_404_vs_403(
     detail_scenario: PatientDetailScenario,
 ) -> None:
@@ -880,6 +1030,7 @@ def test_prescription_audits_authorization_boundaries_and_concealed_404_vs_403(
         confirmation_summary="権限外店舗Cの監査",
         recorded_by=s.pharmacist_id,
     )
+    before = _audit_rows(s.db_path, patient_id)
 
     # 1. 権限外店舗（ungranted_store）の記録は一覧・total_count・has_next に含まれない。
     listed = _list_prescription_audits(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
@@ -889,47 +1040,75 @@ def test_prescription_audits_authorization_boundaries_and_concealed_404_vs_403(
     assert body["has_next"] is False
     assert [item["id"] for item in body["items"]] == ["audit-vis-a"]
 
-    # 2. 権限外店舗の受付・未来予定受付・不存在受付・権限外店舗の audit_id は隠蔽 404。
-    for bad_ref in ("cev_830000000041", "cev_830000000042", "cev_nonexistent"):
-        res = _register_prescription_audit(
-            s.pharmacist,
-            s.store_a,
-            patient_ref,
-            {
-                "reception_ref": bad_ref,
-                "audited_at": "2027-01-14T10:00:00+09:00",
-                "interaction_status": "no_issue",
-                "duplication_status": "no_issue",
-                "contraindication_status": "no_issue",
-                "confirmation_summary": "権限外または不存在受付",
-            },
-        )
-        assert res.status_code == 404, f"{bad_ref}: {res.text}"
-
-    hidden_inq = _record_prescription_inquiry(
-        s.pharmacist,
-        s.store_a,
-        patient_ref,
-        "audit-hidden-c",
-        {
-            "inquired_at": "2027-01-14T10:00:00+09:00",
-            "inquiry_content": "権限外監査への照会",
-        },
+    # 2. 権限外店舗の受付・未来予定受付・権限外店舗の監査は不存在と同じ応答を返す。
+    missing_reception = _register_prescription_audit(
+        s.pharmacist, s.store_a, patient_ref, _access_audit_payload("cev_nonexistent")
     )
-    assert hidden_inq.status_code == 404, hidden_inq.text
+    for hidden_ref in ("cev_830000000041", "cev_830000000042"):
+        assert_same_concealed_404(
+            _register_prescription_audit(
+                s.pharmacist, s.store_a, patient_ref, _access_audit_payload(hidden_ref)
+            ),
+            missing_reception,
+        )
 
-    # 3. 他法人店舗・他法人患者・不存在店舗・不存在患者は隠蔽 404。
+    inquiry = {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": "登録時の照会"}
+    assert_same_concealed_404(
+        _record_prescription_inquiry(
+            s.pharmacist, s.store_a, patient_ref, "audit-hidden-c", inquiry
+        ),
+        _record_prescription_inquiry(
+            s.pharmacist, s.store_a, patient_ref, "audit-missing", inquiry
+        ),
+    )
+
+    # 3. 他法人店舗・患者・未登録受付は、対応する不存在対象と同じ応答を返す。
+    foreign_patient_id = "p-other-corp"
+    foreign_patient_ref = "pat_830999999999"
+    foreign_reception_ref = "cev_830000000043"
+    missing_patient_ref = "pat_830999999998"
     _insert_detail_profile(
         s.db_path,
         tenant_id="corp-b",
-        patient_id="p-other-corp",
-        public_ref="pat_830999999999",
+        patient_id=foreign_patient_id,
+        public_ref=foreign_patient_ref,
         full_name="他法人 患者",
         full_name_kana="タホウジン カンジャ",
     )
-    assert _list_prescription_audits(s.pharmacist, s.store_a, "pat_830999999999").status_code == 404
-    assert _list_prescription_audits(s.pharmacist, s.foreign_store, patient_ref).status_code == 404
-    assert _list_prescription_audits(s.pharmacist, "store-unknown", patient_ref).status_code == 404
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-b",
+        event_id="ev-auth-foreign",
+        public_ref=foreign_reception_ref,
+        patient_id=foreign_patient_id,
+        store_id=s.foreign_store,
+        occurred_at="2027-01-13T01:00:00+00:00",
+        created_by="admin-corp-b",
+    )
+    foreign_before = _audit_rows(s.db_path, foreign_patient_id)
+    assert_same_concealed_404(
+        _list_prescription_audits(s.pharmacist, s.store_a, foreign_patient_ref),
+        _list_prescription_audits(s.pharmacist, s.store_a, missing_patient_ref),
+    )
+    assert_same_concealed_404(
+        _list_prescription_audits(s.pharmacist, s.foreign_store, patient_ref),
+        _list_prescription_audits(s.pharmacist, "store-unknown", patient_ref),
+    )
+    foreign_payload = {**_access_audit_payload(foreign_reception_ref), "inquiry": inquiry}
+    assert_same_concealed_404(
+        _register_prescription_audit(s.pharmacist, s.store_a, foreign_patient_ref, foreign_payload),
+        _register_prescription_audit(s.pharmacist, s.store_a, missing_patient_ref, foreign_payload),
+    )
+    assert_same_concealed_404(
+        _register_prescription_audit(s.pharmacist, s.store_a, patient_ref, foreign_payload),
+        _register_prescription_audit(
+            s.pharmacist,
+            s.store_a,
+            patient_ref,
+            {**foreign_payload, "reception_ref": "cev_nonexistent"},
+        ),
+    )
+    assert _audit_rows(s.db_path, foreign_patient_id) == foreign_before
 
     # 4. 自法人内の権限不足（法人管理者単独・店舗管理者単独・閲覧のみ職員の書込）は 403。
     assert _list_prescription_audits(s.admin, s.store_a, patient_ref).status_code == 403
@@ -955,6 +1134,7 @@ def test_prescription_audits_authorization_boundaries_and_concealed_404_vs_403(
     # 5. 未認証は 401。
     anon = TestClient(s.pharmacist.app, headers=_HEADERS)
     assert _list_prescription_audits(anon, s.store_a, patient_ref).status_code == 401
+    assert _audit_rows(s.db_path, patient_id) == before
 
 
 def test_prescription_audits_patient_visibility_consistent_across_detail_list_and_search(
@@ -991,8 +1171,16 @@ def test_prescription_audits_patient_visibility_consistent_across_detail_list_an
         recorded_by=s.pharmacist_id,
     )
 
-    assert s.pharmacist.get(f"{_API}/stores/{s.store_a}/patients/{hidden_ref}").status_code == 404
-    assert _list_prescription_audits(s.pharmacist, s.store_a, hidden_ref).status_code == 404
+    missing_ref = "pat_830999999998"
+    detail_url = f"{_API}/stores/{s.store_a}/patients"
+    assert_same_concealed_404(
+        s.pharmacist.get(f"{detail_url}/{hidden_ref}"),
+        s.pharmacist.get(f"{detail_url}/{missing_ref}"),
+    )
+    assert_same_concealed_404(
+        _list_prescription_audits(s.pharmacist, s.store_a, hidden_ref),
+        _list_prescription_audits(s.pharmacist, s.store_a, missing_ref),
+    )
     search_res = s.pharmacist.post(
         f"{_API}/stores/{s.store_a}/patients/search",
         json={"query": "隠蔽"},
@@ -1390,6 +1578,121 @@ def test_footer_settings_accepts_seven_items_including_prescription_audit_and_re
     assert s.pharmacist.put(personal_url, json={"footer_display": eight_items}).status_code == 422
 
 
+def test_prescription_audits_denies_direct_closed_store_and_conceals_its_records(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """#996 AC-02・04: 閉店店舗の直接指定と記録元データの隠蔽を区別する。"""
+    s = detail_scenario
+    patient_id = "p-audit-closed"
+    patient_ref = "pat_996000000010"
+    closed_store = _register_store(s.app, "閉店閲覧契約なし店", "corp-a")
+    for permission in ("medication_history_read", "medication_history_write"):
+        assert _grant(s.admin, s.pharmacist_id, permission, closed_store).status_code == 200
+    s.app.state.store_commands.change_business_status(
+        closed_store,
+        ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15)),
+    )
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="閉店認可 患者",
+        full_name_kana="ヘイテンニンカ カンジャ",
+    )
+    for sequence, store, label, day in (
+        (10, s.store_a, "visible", 12),
+        (11, s.ungranted_store, "ungranted", 13),
+        (12, closed_store, "closed", 14),
+    ):
+        event_id = f"ev-996-{label}"
+        recorded_at = f"2027-01-{day}T02:00:00+00:00"
+        _insert_detail_event(
+            s.db_path,
+            tenant_id="corp-a",
+            event_id=event_id,
+            public_ref=f"cev_9960000000{sequence}",
+            patient_id=patient_id,
+            store_id=store,
+            occurred_at=f"2027-01-{day}T01:00:00+00:00",
+            created_by=s.pharmacist_id,
+        )
+        _insert_audit_row(
+            s.db_path,
+            audit_id=f"audit-996-{label}",
+            patient_id=patient_id,
+            event_id=event_id,
+            store_id=store,
+            audited_at=recorded_at,
+            recorded_by=s.pharmacist_id,
+            confirmation_summary=f"監査内容-{label}",
+        )
+    _insert_inquiry_row(
+        s.db_path,
+        inquiry_id="inquiry-996-closed",
+        audit_id="audit-996-closed",
+        patient_id=patient_id,
+        store_id=closed_store,
+        inquired_at="2027-01-14T03:00:00+00:00",
+        inquiry_content="閉店店舗の照会内容",
+        recorded_by=s.pharmacist_id,
+    )
+    before = _audit_rows(s.db_path, patient_id)
+    closed_reception = _access_audit_payload("cev_996000000012")
+    inquiry = {"inquired_at": "2027-01-14T12:10:00+09:00", "inquiry_content": "照会の追記"}
+
+    for denied in (
+        _list_prescription_audits(s.pharmacist, closed_store, patient_ref),
+        _register_prescription_audit(s.pharmacist, closed_store, patient_ref, closed_reception),
+        _record_prescription_inquiry(
+            s.pharmacist, closed_store, patient_ref, "audit-996-closed", inquiry
+        ),
+    ):
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["detail"] == FORBIDDEN_DETAIL
+        for secret in (patient_ref, "cev_996000000012", "audit-996-closed", "監査内容-closed"):
+            assert secret not in denied.text
+
+    missing_reception = _register_prescription_audit(
+        s.pharmacist, s.store_a, patient_ref, _access_audit_payload("cev_996999999999")
+    )
+    missing_audit = _record_prescription_inquiry(
+        s.pharmacist, s.store_a, patient_ref, "audit-996-missing", inquiry
+    )
+    for hidden, missing in (
+        (
+            _register_prescription_audit(s.pharmacist, s.store_a, patient_ref, closed_reception),
+            missing_reception,
+        ),
+        (
+            _record_prescription_inquiry(
+                s.pharmacist, s.store_a, patient_ref, "audit-996-closed", inquiry
+            ),
+            missing_audit,
+        ),
+    ):
+        assert_same_concealed_404(hidden, missing)
+    assert _audit_rows(s.db_path, patient_id) == before
+
+    listed = _list_prescription_audits(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert [item["id"] for item in body["items"]] == ["audit-996-visible"]
+    assert body["total_count"] == 1
+    assert body["has_next"] is False
+    for secret in (
+        "cev_996000000011",
+        "cev_996000000012",
+        "audit-996-ungranted",
+        "audit-996-closed",
+        "監査内容-ungranted",
+        "監査内容-closed",
+        "inquiry-996-closed",
+        "閉店店舗の照会内容",
+    ):
+        assert secret not in listed.text
+
+
 def test_prescription_audits_business_validation_after_target_resolution(
     detail_scenario: PatientDetailScenario,
 ) -> None:
@@ -1436,6 +1739,7 @@ def test_prescription_audits_business_validation_after_target_resolution(
     assert (
         _grant(s.admin, s.pharmacist_id, "medication_history_write", s.store_b).status_code == 200
     )
+    before = _audit_rows(s.db_path, patient_id)
 
     def audit_payload(**overrides: object) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -1460,6 +1764,7 @@ def test_prescription_audits_business_validation_after_target_resolution(
             s.pharmacist, s.store_b, patient_ref, invalid_payload
         )
         assert cross_store.status_code == 403, cross_store.text
+        assert cross_store.json()["code"] == "PRESCRIPTION_AUDIT_STORE_MISMATCH"
         # 隠蔽対象（不存在受付）は業務不正より先に404。
         hidden = _register_prescription_audit(
             s.pharmacist,
@@ -1468,43 +1773,47 @@ def test_prescription_audits_business_validation_after_target_resolution(
             {**invalid_payload, "reception_ref": "cev_830999999999"},
         )
         assert hidden.status_code == 404, hidden.text
-
-    # 対象が正しい場合は業務不正が422になる（検証自体は維持する）。
-    same_store_invalid = _register_prescription_audit(
-        s.pharmacist,
-        s.store_b,
-        patient_ref,
-        audit_payload(reception_ref="cev_830000000811", confirmation_summary=""),
-    )
-    assert same_store_invalid.status_code == 422, same_store_invalid.text
+        assert hidden.json()["detail"] == CONCEALED_PATIENT_DETAIL
+        # 同じ不正値を、書込可能かつ未登録の受付に送ると422になる。
+        same_store_invalid = _register_prescription_audit(
+            s.pharmacist,
+            s.store_b,
+            patient_ref,
+            {**invalid_payload, "reception_ref": "cev_830000000811"},
+        )
+        assert same_store_invalid.status_code == 422, same_store_invalid.text
 
     # 疑義照会連動も同様に、対象解決・認可を業務項目検証より先に行う。
+    invalid_inquiry = {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""}
     cross_store_inquiry = _record_prescription_inquiry(
         s.pharmacist,
         s.store_b,
         patient_ref,
         "audit-review3-a",
-        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+        invalid_inquiry,
     )
     assert cross_store_inquiry.status_code == 403, cross_store_inquiry.text
+    assert cross_store_inquiry.json()["code"] == "PRESCRIPTION_INQUIRY_STORE_MISMATCH"
 
     hidden_inquiry = _record_prescription_inquiry(
         s.pharmacist,
         s.store_b,
         patient_ref,
         "audit-unknown-830",
-        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+        invalid_inquiry,
     )
     assert hidden_inquiry.status_code == 404, hidden_inquiry.text
+    assert hidden_inquiry.json()["detail"] == CONCEALED_PATIENT_DETAIL
 
     same_store_inquiry_invalid = _record_prescription_inquiry(
         s.pharmacist,
         s.store_a,
         patient_ref,
         "audit-review3-a",
-        {"inquired_at": "2027-01-14T10:10:00+09:00", "inquiry_content": ""},
+        invalid_inquiry,
     )
     assert same_store_inquiry_invalid.status_code == 422, same_store_inquiry_invalid.text
+    assert _audit_rows(s.db_path, patient_id) == before
 
 
 def test_prescription_audit_inquiries_chunked_under_sqlite_bind_limit(

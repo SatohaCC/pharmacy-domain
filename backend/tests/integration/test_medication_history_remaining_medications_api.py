@@ -16,7 +16,14 @@ from app.application.store.contracts import ChangeStoreBusinessStatusInput
 from app.infrastructure.clock import SystemClock
 from app.infrastructure.persistence.database import (
     care_patient_external_ids_table,
+    care_remaining_medications_table,
     tenant_audit_logs_table,
+)
+from tests.integration.medication_history_access_cases import (
+    ACCESS_CASES,
+    FORBIDDEN_DETAIL,
+    AccessCase,
+    assert_same_concealed_404,
 )
 from tests.integration.test_medication_history_api import _HEADERS, _grant
 from tests.integration.test_medication_history_patient_detail_api import (
@@ -543,6 +550,118 @@ def test_remaining_medications_concurrent_registration_for_same_reception_resolv
     assert count == 1
 
 
+def _remaining_medication_rows(db_path: str, patient_id: str) -> list[dict[str, object]]:
+    records = care_remaining_medications_table
+    with _database(db_path) as connection:
+        rows = connection.execute(
+            select(records).where(records.c.patient_id == patient_id).order_by(records.c.id)
+        ).mappings()
+        return [dict(row) for row in rows]
+
+
+@pytest.mark.parametrize("case", ACCESS_CASES)
+def test_remaining_medications_shared_access_contract(
+    detail_scenario: PatientDetailScenario, case: AccessCase
+) -> None:
+    """#996 AC-01・02: 一覧・登録・拒否前後の保存行を共通ケースで確認する。"""
+    s = detail_scenario
+    patient_id = "p-remaining-access"
+    patient_ref = "pat_996000000001"
+    reception_ref = "cev_996000000002"
+    client = getattr(s, case.actor)
+    store = getattr(s, case.operation_store) if case.operation_store else "store-missing"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="認可テスト患者",
+        full_name_kana="ニンカテストカンジャ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-a",
+        event_id="ev-remaining-visible",
+        public_ref="cev_996000000001",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        occurred_at="2027-01-12T01:00:00+00:00",
+        created_by=s.pharmacist_id,
+    )
+    _insert_remaining_medication_row(
+        s.db_path,
+        record_id="remaining-access-visible",
+        patient_id=patient_id,
+        event_id="ev-remaining-visible",
+        store_id=s.store_a,
+        recorded_by=s.pharmacist_id,
+        reason="保存済みの残薬理由",
+    )
+    if case.reception_store:
+        _insert_detail_event(
+            s.db_path,
+            tenant_id="corp-a",
+            event_id="ev-remaining-target",
+            public_ref=reception_ref,
+            patient_id=patient_id,
+            store_id=getattr(s, case.reception_store),
+            occurred_at="2027-01-13T01:00:00+00:00",
+            created_by=s.pharmacist_id,
+        )
+    before = _remaining_medication_rows(s.db_path, patient_id)
+
+    payload = {"reception_ref": reception_ref, "confirmed": True, "has_remaining": False}
+    listed = _list_remaining_medications(client, store, patient_ref)
+    registered = _register_remaining_medication(client, store, patient_ref, payload)
+
+    assert listed.status_code == case.list_status, listed.text
+    if case.list_status == 200:
+        assert [item["id"] for item in listed.json()["items"]] == ["remaining-access-visible"]
+    else:
+        if case.list_status == 404:
+            assert_same_concealed_404(
+                listed, _list_remaining_medications(client, "store-unknown", patient_ref)
+            )
+        else:
+            assert listed.json()["detail"] == FORBIDDEN_DETAIL
+        assert "remaining-access-visible" not in listed.text
+        assert "保存済みの残薬理由" not in listed.text
+
+    assert registered.status_code == case.register_status, registered.text
+    if case.register_status == 201:
+        after = _remaining_medication_rows(s.db_path, patient_id)
+        created = registered.json()
+        assert created["reception_ref"] == reception_ref
+        assert len(after) == len(before) + 1
+        assert before[0] in after
+        assert any(
+            row["id"] == created["id"] and row["event_id"] == "ev-remaining-target" for row in after
+        )
+    else:
+        if case.register_status == 404:
+            if case.list_status == 404:
+                missing = _register_remaining_medication(
+                    client, "store-unknown", patient_ref, payload
+                )
+            else:
+                missing = _register_remaining_medication(
+                    client, store, patient_ref, {**payload, "reception_ref": "cev_996999999999"}
+                )
+            assert_same_concealed_404(registered, missing)
+        elif case.reception_store == "store_b":
+            assert registered.json()["code"] == "REMAINING_MEDICATION_STORE_MISMATCH"
+        else:
+            assert registered.json()["detail"] == FORBIDDEN_DETAIL
+        for hidden in (
+            patient_ref,
+            reception_ref,
+            "remaining-access-visible",
+            "保存済みの残薬理由",
+        ):
+            assert hidden not in registered.text
+        assert _remaining_medication_rows(s.db_path, patient_id) == before
+
+
 def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403(
     detail_scenario: PatientDetailScenario,
 ) -> None:
@@ -597,6 +716,7 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
         store_id=s.ungranted_store,
         recorded_by=s.pharmacist_id,
     )
+    before = _remaining_medication_rows(s.db_path, patient_id)
 
     # 1. 権限外店舗（ungranted_store）の記録は一覧・total_count・has_next に含まれない。
     listed = _list_remaining_medications(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
@@ -606,37 +726,77 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
     assert body["has_next"] is False
     assert [item["reception_ref"] for item in body["items"]] == ["cev_831000000040"]
 
-    # 2. 権限外店舗の受付・不存在受付への登録は隠蔽404（業務項目不正でも404を先行）。
-    for bad_ref in ("cev_831000000041", "cev_nonexistent"):
-        res = _register_remaining_medication(
+    # 2. 業務項目が不正でも、権限外店舗の受付には不存在と同じ応答を返す。
+    invalid_payload = {
+        "reception_ref": "cev_831000000041",
+        "confirmed": True,
+        "has_remaining": None,
+    }
+    assert_same_concealed_404(
+        _register_remaining_medication(s.pharmacist, s.store_a, patient_ref, invalid_payload),
+        _register_remaining_medication(
             s.pharmacist,
             s.store_a,
             patient_ref,
-            {
-                "reception_ref": bad_ref,
-                "confirmed": True,
-                "has_remaining": None,
-            },
-        )
-        assert res.status_code == 404, f"{bad_ref}: {res.text}"
-        assert res.json().get("detail") == "対象の患者が見つかりません。"
+            {**invalid_payload, "reception_ref": "cev_nonexistent"},
+        ),
+    )
 
-    # 3. 他法人患者・他法人店舗・不存在店舗は隠蔽404。
+    # 3. 他法人店舗・患者・未登録受付は、対応する不存在対象と同じ応答を返す。
+    foreign_patient_id = "p-rem-other-corp"
+    foreign_patient_ref = "pat_831999999999"
+    foreign_reception_ref = "cev_831000000042"
+    missing_patient_ref = "pat_831999999998"
     _insert_detail_profile(
         s.db_path,
         tenant_id="corp-b",
-        patient_id="p-rem-other-corp",
-        public_ref="pat_831999999999",
+        patient_id=foreign_patient_id,
+        public_ref=foreign_patient_ref,
         full_name="他法人 残薬",
         full_name_kana="タホウジン ザンヤク",
     )
-    for res in (
-        _list_remaining_medications(s.pharmacist, s.store_a, "pat_831999999999"),
+    _insert_detail_event(
+        s.db_path,
+        tenant_id="corp-b",
+        event_id="ev-rem-auth-foreign",
+        public_ref=foreign_reception_ref,
+        patient_id=foreign_patient_id,
+        store_id=s.foreign_store,
+        occurred_at="2027-01-13T01:00:00+00:00",
+        created_by="admin-corp-b",
+    )
+    foreign_before = _remaining_medication_rows(s.db_path, foreign_patient_id)
+    assert_same_concealed_404(
+        _list_remaining_medications(s.pharmacist, s.store_a, foreign_patient_ref),
+        _list_remaining_medications(s.pharmacist, s.store_a, missing_patient_ref),
+    )
+    assert_same_concealed_404(
         _list_remaining_medications(s.pharmacist, s.foreign_store, patient_ref),
         _list_remaining_medications(s.pharmacist, "store-unknown", patient_ref),
-    ):
-        assert res.status_code == 404, res.text
-        assert res.json().get("detail") == "対象の患者が見つかりません。"
+    )
+    foreign_payload = {
+        "reception_ref": foreign_reception_ref,
+        "confirmed": True,
+        "has_remaining": False,
+    }
+    assert_same_concealed_404(
+        _register_remaining_medication(
+            s.pharmacist, s.store_a, foreign_patient_ref, foreign_payload
+        ),
+        _register_remaining_medication(
+            s.pharmacist, s.store_a, missing_patient_ref, foreign_payload
+        ),
+    )
+    assert_same_concealed_404(
+        _register_remaining_medication(s.pharmacist, s.store_a, patient_ref, foreign_payload),
+        _register_remaining_medication(
+            s.pharmacist,
+            s.store_a,
+            patient_ref,
+            {**foreign_payload, "reception_ref": "cev_nonexistent"},
+        ),
+    )
+    assert _remaining_medication_rows(s.db_path, foreign_patient_id) == foreign_before
 
     # 4. 自法人内の権限不足（法人管理者単独・店舗管理者単独・閲覧のみ職員の書込）は 403。
     assert _list_remaining_medications(s.admin, s.store_a, patient_ref).status_code == 403
@@ -659,6 +819,7 @@ def test_remaining_medications_authorization_boundaries_and_concealed_404_vs_403
     # 5. 未認証は 401。
     anon = TestClient(s.pharmacist.app, headers=_HEADERS)
     assert _list_remaining_medications(anon, s.store_a, patient_ref).status_code == 401
+    assert _remaining_medication_rows(s.db_path, patient_id) == before
 
 
 def test_remaining_medications_patient_visibility_consistent_across_detail_list_and_search(
@@ -696,13 +857,16 @@ def test_remaining_medications_patient_visibility_consistent_across_detail_list_
         recorded_by=s.pharmacist_id,
     )
 
-    detail_res = s.pharmacist.get(f"{_API}/stores/{s.store_a}/patients/{hidden_ref}")
-    assert detail_res.status_code == 404
-    assert detail_res.json().get("detail") == "対象の患者が見つかりません。"
-
-    rem_res = _list_remaining_medications(s.pharmacist, s.store_a, hidden_ref)
-    assert rem_res.status_code == 404
-    assert rem_res.json().get("detail") == "対象の患者が見つかりません。"
+    missing_ref = "pat_831999999998"
+    detail_url = f"{_API}/stores/{s.store_a}/patients"
+    assert_same_concealed_404(
+        s.pharmacist.get(f"{detail_url}/{hidden_ref}"),
+        s.pharmacist.get(f"{detail_url}/{missing_ref}"),
+    )
+    assert_same_concealed_404(
+        _list_remaining_medications(s.pharmacist, s.store_a, hidden_ref),
+        _list_remaining_medications(s.pharmacist, s.store_a, missing_ref),
+    )
 
     search_res = s.pharmacist.post(
         f"{_API}/stores/{s.store_a}/patients/search",
@@ -1081,8 +1245,7 @@ def test_footer_settings_accepts_eight_items_including_remaining_medication_and_
 def test_remaining_medications_closed_store_without_view_contract_concealed_404_vs_open_store_403(
     detail_scenario: PatientDetailScenario,
 ) -> None:
-    """AC-04 / INV-A1 / INV-X1: 閲覧契約のない閉店店舗の直接指定は隠蔽404とし、通常店舗の
-    薬歴権限不足は403のまま区別する。"""
+    """#831 AC-04 / #996 AC-02・04: 閉店店舗の直接指定と記録の参照を隠蔽する。"""
     s = detail_scenario
     patient_id = "p-rem-closed-01"
     patient_ref = "pat_831000000060"
@@ -1118,23 +1281,72 @@ def test_remaining_medications_closed_store_without_view_contract_concealed_404_
         closed_store,
         ChangeStoreBusinessStatusInput("closed", effective_date=date(2027, 1, 15)),
     )
+    _insert_remaining_medication_row(
+        s.db_path,
+        record_id="rem-996-visible",
+        patient_id=patient_id,
+        event_id="ev-rem-closed-a",
+        store_id=s.store_a,
+        recorded_by=s.pharmacist_id,
+        recorded_at="2027-01-12T02:00:00+00:00",
+    )
+    for sequence, store, label, day in (
+        (61, s.ungranted_store, "ungranted", 13),
+        (62, closed_store, "closed", 14),
+    ):
+        event_id = f"ev-rem-996-{label}"
+        _insert_detail_event(
+            s.db_path,
+            tenant_id="corp-a",
+            event_id=event_id,
+            public_ref=f"cev_8310000000{sequence}",
+            patient_id=patient_id,
+            store_id=store,
+            occurred_at=f"2027-01-{day}T01:00:00+00:00",
+            created_by=s.pharmacist_id,
+        )
+        _insert_remaining_medication_row(
+            s.db_path,
+            record_id=f"rem-996-{label}",
+            patient_id=patient_id,
+            event_id=event_id,
+            store_id=store,
+            recorded_by=s.pharmacist_id,
+            recorded_at=f"2027-01-{day}T02:00:00+00:00",
+            reason=f"残薬理由-{label}",
+        )
+    before = _remaining_medication_rows(s.db_path, patient_id)
+    payload = {"reception_ref": "cev_831000000062", "confirmed": True, "has_remaining": False}
+    visible_payload = {**payload, "reception_ref": "cev_831000000060"}
 
-    # 権限を付与済みでもアクセスモードdeniedの閉店店舗は存在を隠す404（403ではない）。
-    for res in (
-        _list_remaining_medications(s.pharmacist, closed_store, patient_ref),
-        _register_remaining_medication(
-            s.pharmacist,
-            closed_store,
-            patient_ref,
-            {
-                "reception_ref": "cev_831000000060",
-                "confirmed": True,
-                "has_remaining": False,
-            },
+    unknown_store = "store-unknown"
+    missing_list = _list_remaining_medications(s.pharmacist, unknown_store, patient_ref)
+    missing_store_post = _register_remaining_medication(
+        s.pharmacist, unknown_store, patient_ref, visible_payload
+    )
+    missing_reception_post = _register_remaining_medication(
+        s.pharmacist, s.store_a, patient_ref, {**payload, "reception_ref": "cev_831999999999"}
+    )
+
+    # 直接指定と通常店舗経由の参照を、それぞれ不存在の応答と比較する。
+    for hidden, missing in (
+        (_list_remaining_medications(s.pharmacist, closed_store, patient_ref), missing_list),
+        (
+            _register_remaining_medication(
+                s.pharmacist, closed_store, patient_ref, visible_payload
+            ),
+            missing_store_post,
+        ),
+        (
+            _register_remaining_medication(s.pharmacist, closed_store, patient_ref, payload),
+            missing_store_post,
+        ),
+        (
+            _register_remaining_medication(s.pharmacist, s.store_a, patient_ref, payload),
+            missing_reception_post,
         ),
     ):
-        assert res.status_code == 404, res.text
-        assert res.json().get("detail") == "対象の患者が見つかりません。"
+        assert_same_concealed_404(hidden, missing)
 
     # 通常店舗で薬歴権限だけが不足する場合は従来どおり403。
     assert (
@@ -1145,14 +1357,25 @@ def test_remaining_medications_closed_store_without_view_contract_concealed_404_
             s.pharmacist,
             s.ungranted_store,
             patient_ref,
-            {
-                "reception_ref": "cev_831000000060",
-                "confirmed": True,
-                "has_remaining": False,
-            },
+            visible_payload,
         ).status_code
         == 403
     )
 
-    # 比較対照として通常店舗・権限ありでは取得できる。
-    assert _list_remaining_medications(s.pharmacist, s.store_a, patient_ref).status_code == 200
+    assert _remaining_medication_rows(s.db_path, patient_id) == before
+
+    listed = _list_remaining_medications(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert [item["id"] for item in body["items"]] == ["rem-996-visible"]
+    assert body["total_count"] == 1
+    assert body["has_next"] is False
+    for secret in (
+        "cev_831000000061",
+        "cev_831000000062",
+        "rem-996-ungranted",
+        "rem-996-closed",
+        "残薬理由-ungranted",
+        "残薬理由-closed",
+    ):
+        assert secret not in listed.text
