@@ -35,7 +35,11 @@ function collectNonTestScriptPaths(dir: string, prefix = "scripts"): string[] {
     const rel = `${prefix}/${entry.name}`;
     if (entry.isDirectory()) {
       files.push(...collectNonTestScriptPaths(path.join(dir, entry.name), rel));
-    } else if (entry.isFile() && !entry.name.endsWith(".test.mts")) {
+    } else if (
+      entry.isFile() &&
+      !entry.name.endsWith(".test.mts") &&
+      !entry.name.endsWith(".test.mjs")
+    ) {
       files.push(rel);
     }
   }
@@ -278,6 +282,7 @@ test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テス
   const bundleScriptDirs = [
     ".agents/skills/docs-maintenance/scripts",
     ".agents/skills/issue-refinement/scripts",
+    ".agents/skills/issue-router/scripts",
   ];
   const actualScripts = [
     ...collectNonTestScriptPaths(path.join(repoRoot, "scripts")),

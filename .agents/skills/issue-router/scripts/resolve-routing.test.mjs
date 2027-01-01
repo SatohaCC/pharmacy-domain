@@ -21,11 +21,26 @@ function repository(t) {
   const cwd = mkdtempSync(join(tmpdir(), "resolve-routing-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // フックから実行した場合も親のリポジトリや index に触れない。
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
+  );
   const options = { cwd, env, encoding: "utf8" };
   const git = (...args) =>
-    execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.org",
-      "-c", "commit.gpgSign=false", "-c", "core.hooksPath=.git/hooks", ...args], options).trim();
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "core.hooksPath=.git/hooks",
+        ...args,
+      ],
+      options,
+    ).trim();
   git("init", "-q", "-b", "parent");
 
   function write(file, content) {
@@ -89,7 +104,11 @@ test("AC-01 親に red がない場合も新版の場合も同じ基準で desig
 
   const expected = plan(current);
   assert.deepEqual(plan(previous), expected);
-  const design = { driverKind: "antigravity", model: "gemini-4-neon", options: { thought_level: "medium" } };
+  const design = {
+    driverKind: "antigravity",
+    model: "gemini-4-neon",
+    options: { thought_level: "medium" },
+  };
   assert.deepEqual(expected.targets.design, design);
   assert.deepEqual(expected.targets.red, design);
 });
@@ -107,7 +126,9 @@ test("AC-02 依存 PR の同一 SHA から手順と工程別の委譲先を解�
   const result = repo.resolve(baseRef, sha);
 
   assert.deepEqual(plan(result), {
-    baseRef, sha, complexity: mid,
+    baseRef,
+    sha,
+    complexity: mid,
     sources: {
       devWorkflow: `${sha}:${devWorkflow}`,
       issueRouter: `${sha}:${issueRouter}`,
@@ -116,15 +137,31 @@ test("AC-02 依存 PR の同一 SHA から手順と工程別の委譲先を解�
     },
     targets: {
       prePlan: false,
-      design: { driverKind: "antigravity", model: "gemini-4-neon", options: { thought_level: "medium" } },
+      design: {
+        driverKind: "antigravity",
+        model: "gemini-4-neon",
+        options: { thought_level: "medium" },
+      },
       red: { driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "xhigh" } },
       review: [
         { driverKind: "codex", model: "gpt-6.2-sol", options: { reasoningEffort: "low" } },
         { driverKind: "muse", model: "muse-wonder-1.0", options: { reasoningEffort: "high" } },
       ],
-      implementation: { driverKind: "muse", model: "muse-ember-1.1", options: { reasoningEffort: "max" } },
-      escalation: { driverKind: "muse", model: "muse-spark-1.3", options: { reasoningEffort: "max" } },
-      finalize: { driverKind: "muse", model: "muse-ember-1.1", options: { reasoningEffort: "max" } },
+      implementation: {
+        driverKind: "muse",
+        model: "muse-ember-1.1",
+        options: { reasoningEffort: "max" },
+      },
+      escalation: {
+        driverKind: "muse",
+        model: "muse-spark-1.3",
+        options: { reasoningEffort: "max" },
+      },
+      finalize: {
+        driverKind: "muse",
+        model: "muse-ember-1.1",
+        options: { reasoningEffort: "max" },
+      },
     },
     reviewMaxRounds: 3,
     checkCommand: "pnpm check",
@@ -148,7 +185,11 @@ test("AC-03 取得不能でも成功時でも親の HEAD・index・作業中の�
   repo.write(routing, "ステージ済み");
   repo.git("add", routing);
   repo.write(routing, "作業中");
-  const snapshot = () => [repo.git("rev-parse", "HEAD"), repo.git("diff", "--cached"), repo.git("diff")];
+  const snapshot = () => [
+    repo.git("rev-parse", "HEAD"),
+    repo.git("diff", "--cached"),
+    repo.git("diff"),
+  ];
   const before = snapshot();
 
   const missing = repo.resolve("origin/missing", sha);
@@ -172,11 +213,36 @@ for (const file of [devWorkflow, issueRouter, projectContext, routing]) {
 }
 
 for (const [detail, change] of [
-  ["red", (data) => { delete data.routes[mid].red; }],
-  ["review", (data) => { data.routes[mid].review = []; }],
-  ["implementation", (data) => { data.implementation = ["undefined-model", "low"]; }],
-  ["design", (data) => { data.routes[mid].design[1] = "invalid-effort"; }],
-  ["effortOption", (data) => { delete data.models["gemini-4-neon"].effortOption; }],
+  [
+    "red",
+    (data) => {
+      delete data.routes[mid].red;
+    },
+  ],
+  [
+    "review",
+    (data) => {
+      data.routes[mid].review = [];
+    },
+  ],
+  [
+    "implementation",
+    (data) => {
+      data.implementation = ["undefined-model", "low"];
+    },
+  ],
+  [
+    "design",
+    (data) => {
+      data.routes[mid].design[1] = "invalid-effort";
+    },
+  ],
+  [
+    "effortOption",
+    (data) => {
+      delete data.models["gemini-4-neon"].effortOption;
+    },
+  ],
 ]) {
   test(`AC-03 ${detail} の欠落・不正を特定して委譲前に停止する`, (t) => {
     const repo = repository(t);
@@ -248,7 +314,9 @@ test("AC-02 依存先の履歴変更後は追跡先だけを更新し、再判�
 
   // 一時リポジトリ内で手順書の明示 refspec を実際に使う。
   const skill = readFileSync(join(import.meta.dirname, "../SKILL.md"), "utf8");
-  const spec = skill.match(/git fetch origin (\+?refs\/heads\/<base>:refs\/remotes\/origin\/<base>)/);
+  const spec = skill.match(
+    /git fetch origin (\+?refs\/heads\/<base>:refs\/remotes\/origin\/<base>)/,
+  );
   assert.ok(spec);
   repo.git("fetch", "-q", "origin", spec[1].replaceAll("<base>", "dep"));
 

@@ -502,6 +502,7 @@ export function selectBiomeCheckTargets(
           path.join(root, "scripts", "biome.json"),
           ".agents/skills/docs-maintenance/scripts",
           ".agents/skills/issue-refinement/scripts",
+          ".agents/skills/issue-router/scripts",
         ],
         cwd: root,
       },

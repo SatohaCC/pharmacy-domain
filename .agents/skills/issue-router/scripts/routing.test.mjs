@@ -28,7 +28,10 @@ test("routing.json の全モデル参照が有効で allowedEfforts を満たす
     }
     assertValidModelRef(route.design, `${complexity}.design`);
     assertValidModelRef(route.red, `${complexity}.red`);
-    assert.ok(Array.isArray(route.review) && route.review.length >= 2, `${complexity}.review はフォールバック候補を含むこと`);
+    assert.ok(
+      Array.isArray(route.review) && route.review.length >= 2,
+      `${complexity}.review はフォールバック候補を含むこと`,
+    );
     for (const [index, candidate] of route.review.entries()) {
       assertValidModelRef(candidate, `${complexity}.review[${index}]`);
     }
@@ -36,12 +39,13 @@ test("routing.json の全モデル参照が有効で allowedEfforts を満たす
 });
 
 test("complexity:high のみ prePlan が muse-spark-1.3/high で、他は false である", () => {
-  assert.deepEqual(
-    routing.routes["complexity:high"].prePlan,
-    ["muse-spark-1.3", "high"],
-  );
+  assert.deepEqual(routing.routes["complexity:high"].prePlan, ["muse-spark-1.3", "high"]);
   for (const complexity of ["complexity:trivial", "complexity:low", "complexity:mid"]) {
-    assert.equal(routing.routes[complexity].prePlan, false, `${complexity}.prePlan は false であること`);
+    assert.equal(
+      routing.routes[complexity].prePlan,
+      false,
+      `${complexity}.prePlan は false であること`,
+    );
   }
 });
 
@@ -53,7 +57,11 @@ test("muse-wonder-1.0 が定義され、全難易度の review で gpt-6.2-sol �
   assert.ok(wonder.allowedEfforts.includes("high"));
 
   for (const [complexity, route] of Object.entries(routing.routes)) {
-    assert.deepEqual(route.review[0][0], "gpt-6.2-sol", `${complexity}.review[0] は gpt-6.2-sol であること`);
+    assert.deepEqual(
+      route.review[0][0],
+      "gpt-6.2-sol",
+      `${complexity}.review[0] は gpt-6.2-sol であること`,
+    );
     assert.deepEqual(
       route.review[1],
       ["muse-wonder-1.0", "high"],

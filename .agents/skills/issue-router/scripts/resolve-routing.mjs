@@ -23,8 +23,15 @@ function resolveBase(baseRef, expectedSha) {
   }
   let changes;
   try {
-    changes = git("diff", "--name-status", expectedSha, sha, "--",
-      ...Object.values(files), ".agents/skills/issue-router/scripts/resolve-routing.mjs");
+    changes = git(
+      "diff",
+      "--name-status",
+      expectedSha,
+      sha,
+      "--",
+      ...Object.values(files),
+      ".agents/skills/issue-router/scripts/resolve-routing.mjs",
+    );
   } catch (error) {
     throw new Error(`${mismatch}。差分を取得できません: ${error.message}`);
   }
@@ -43,7 +50,10 @@ function requireSetting(valid, name) {
 
 function selectRoute(config, complexity) {
   const route = config?.routes?.[complexity];
-  requireSetting(route && /^complexity:(trivial|low|mid|high)$/.test(complexity), `routes.${complexity}`);
+  requireSetting(
+    route && /^complexity:(trivial|low|mid|high)$/.test(complexity),
+    `routes.${complexity}`,
+  );
 
   function target(ref, stage) {
     requireSetting(Array.isArray(ref) && ref.length === 2, stage);
@@ -54,7 +64,9 @@ function selectRoute(config, complexity) {
       requireSetting(typeof spec[key] === "string" && spec[key].trim(), `${stage}.${model}.${key}`);
     }
     requireSetting(
-      typeof effort === "string" && effort.trim() && Array.isArray(spec.allowedEfforts) &&
+      typeof effort === "string" &&
+        effort.trim() &&
+        Array.isArray(spec.allowedEfforts) &&
         spec.allowedEfforts.includes(effort),
       `${stage}.${model}.allowedEfforts (${effort})`,
     );
@@ -85,7 +97,9 @@ function resolveRouting(args) {
   }
   const [baseRef, complexity, expectedSha] = args;
   const sha = resolveBase(baseRef, expectedSha);
-  const sources = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, `${sha}:${file}`]));
+  const sources = Object.fromEntries(
+    Object.entries(files).map(([key, file]) => [key, `${sha}:${file}`]),
+  );
   readBlob(sources.devWorkflow);
   readBlob(sources.issueRouter);
   readBlob(sources.projectContext);

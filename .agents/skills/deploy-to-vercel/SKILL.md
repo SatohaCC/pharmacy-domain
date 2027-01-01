@@ -14,6 +14,8 @@ description: Vercel へのデプロイを依頼されたときに使う。対話
 
 ## 2. 確認した環境へデプロイする
 
+- 本リポジトリはルートの `vercel.json` で Vercel Services 構成（`frontend`＝Next.js、`backend`＝FastAPI）を使い、`/api/*` を backend へ、それ以外を frontend へ rewrite する。Root Directory はリポジトリルートとし、個別ディレクトリからデプロイしない。
+
 対象が Git 連携済みで、対象コミットの push が承認され、ブランチと環境の対応を確認できている場合はリポジトリの Git 手順で対象ブランチを push する。対象コミットの GitHub チェックまたは Vercel ダッシュボードでデプロイ ID または URL を特定する。
 
 CLI を使う場合は、リンク済みディレクトリまたは環境変数で対象を指定したディレクトリから、該当するコマンドを実行する。チームのプロジェクトには `--scope <team-slug>` を付ける。
@@ -38,6 +40,6 @@ CLI を使う場合は、リンク済みディレクトリまたは環境変数�
 - **段階リリース手順**:
   1. Preview デプロイで基本導線・`/api/health`・エラー時の JSON 構造化応答を確認する。
   2. Production へ反映後、ログの `request_id` 相関・5xx エラー率・起動時の DB リビジョン整合を確認する。
-- **本番ログの衛生規約**: 構造化 JSON ログは `timestamp`（UTC）・`level`・`logger`・`request_id`・`message` を必須とし、`Authorization` トークン・パスワード・DB ドライバー例外の列値は出力しない（将来 OpenTelemetry を導入する場合も `request_id` とトレース ID を相関させる）。
+- **本番ログの衛生規約**: 構造化 JSON ログは `timestamp`（UTC）・`level`・`logger`・`request_id`・`message` を必須とし、`Authorization` トークン・パスワード・DB ドライバー例外の列値は出力しない（導入済みの OpenTelemetry でも `request_id` とトレース ID を相関させる）。
 - **ロールバック基準**: Production 反映後に 5xx 増加・ヘルスチェック失敗・データ不整合を確認した場合は、原因修正を待たず直前の正常デプロイへ即時ロールバック（`vercel rollback` 等）し、フィーチャーフラグを無効化する。
 
