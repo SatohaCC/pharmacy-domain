@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@stylexjs/stylex": "^0.19.2",
-    "@tanstack/react-query": "^5.108.10",
+    "@tanstack/react-query": "^5.109.0",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
     "next": "^16.5.2",
@@ -36,7 +36,7 @@
     "@babel/core": "^8.1.9",
     "@biomejs/biome": "^2.6.12",
     "@playwright/test": "^1.66.1",
-    "@storybook/nextjs-vite": "^11.1.0",
+    "@storybook/nextjs-vite": "^11.1.2",
     "@stylexjs/babel-plugin": "^0.19.2",
     "@stylexjs/postcss-plugin": "^0.19.2",
     "@testing-library/jest-dom": "^8.0.0",
@@ -48,8 +48,8 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
-    "knip": "^6.58.0",
-    "storybook": "^11.1.0",
+    "knip": "^6.59.0",
+    "storybook": "^11.1.2",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
