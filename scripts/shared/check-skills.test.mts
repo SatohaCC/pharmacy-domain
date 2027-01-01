@@ -190,7 +190,7 @@ test("TC-02 (AC-01): 直下の Skill に大文字の実ファイル SKILL.md を
     const result = runCli(["--root", root]);
     assert.equal(result.status, 1);
     for (const name of ["lowercase", "missing", "alias", "directory-entry"]) {
-      assert.ok(result.stderr.includes(".agents/skills/" + name), result.stderr);
+      assert.ok(result.stderr.includes(`.agents/skills/${name}`), result.stderr);
     }
   });
 });
@@ -385,6 +385,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
       [
         "# 入口",
         "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
+        "- [child](.agents/skills/child/SKILL.md)",
         "- [ref-reached][ref-link]",
         "- [shortcut-reached]",
         "- [colon-reached]: 詳細",
@@ -447,7 +448,7 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
         "description: 開発フローの入口",
         "---",
         "",
-        "- [child](../child/SKILL.md)",
+        "# dev-workflow",
         "",
       ].join("\n"),
     );
@@ -520,15 +521,12 @@ test("TC-05 (AC-03): 入口から辿れない Skill はファイルを示して�
     // 入口から orphan へ導線を追加すると、orphan の警告が解消される。
     writeText(
       root,
-      ".agents/skills/dev-workflow/SKILL.md",
+      "AGENTS.md",
       [
-        "---",
-        "name: dev-workflow",
-        "description: 開発フローの入口",
-        "---",
-        "",
-        "- [child](../child/SKILL.md)",
-        "- [orphan](../orphan/SKILL.md)",
+        "# 入口",
+        "- [dev-workflow](.agents/skills/dev-workflow/SKILL.md)",
+        "- [child](.agents/skills/child/SKILL.md)",
+        "- [orphan](.agents/skills/orphan/SKILL.md)",
         "",
       ].join("\n"),
     );
@@ -695,7 +693,6 @@ test("TC-08 (AC-02): リポジトリ外を指すリンクは親参照・リン�
   }
 });
 
-
 test("TC-12 (#1039 AC-03): Skill 間リンク・パス参照禁止（issue-router -> dev-workflow のみ例外）と有向グラフ循環禁止", () => {
   withTempRoot((root) => {
     writePackageJson(root);
@@ -802,11 +799,7 @@ test("TC-15 (#1039 AC-03): description 内の他 Skill 名言及禁止、サイ�
         "x".repeat(8200) +
         "\n",
     );
-    writeText(
-      root,
-      ".agents/project-context.md",
-      "# project-context\n" + "y".repeat(8200) + "\n",
-    );
+    writeText(root, ".agents/project-context.md", `# project-context\n${"y".repeat(8200)}\n`);
     writeText(
       root,
       ".agents/skills/skill-a/SKILL.md",
@@ -820,7 +813,7 @@ test("TC-15 (#1039 AC-03): description 内の他 Skill 名言及禁止、サイ�
     writeText(
       root,
       ".agents/skills/dev-workflow/SKILL.md",
-      "---\nname: dev-workflow\ndescription: 入口\n---\n\n" + "z".repeat(10300) + "\n",
+      `---\nname: dev-workflow\ndescription: 入口\n---\n\n${"z".repeat(10300)}\n`,
     );
     writeText(root, ".agents/skills/skill-b/references/orphan.md", "# orphan\n");
 

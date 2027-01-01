@@ -533,9 +533,9 @@ function matchesPnpmFilter(pkg: PnpmPackage, filter: string, packages: PnpmPacka
   return (
     !filter.includes("/") &&
     !filter.includes("*") &&
-    pkg.name.endsWith("/" + filter) &&
+    pkg.name.endsWith(`/${filter}`) &&
     packages.filter(
-      (candidate) => candidate.name === filter || candidate.name.endsWith("/" + filter),
+      (candidate) => candidate.name === filter || candidate.name.endsWith(`/${filter}`),
     ).length === 1
   );
 }
@@ -805,6 +805,214 @@ export function checkSkills(root: string): SkillCheckResult {
       warnings.push(
         `${toPosixRelative(root, file)}: 警告: AGENTS.md から到達できません（入口からの導線がありません）`,
       );
+    }
+  }
+
+  // #1039 機械検査 1〜5
+  const skillsRoot = path.join(root, ".agents/skills");
+  const skillDirs = existsSync(skillsRoot)
+    ? readdirSync(skillsRoot, { withFileTypes: true })
+        .filter((e) => e.isDirectory() || e.isSymbolicLink())
+        .map((e) => path.join(skillsRoot, e.name))
+    : [];
+  const skillNames = skillDirs.map((d) => path.basename(d));
+  const skillGraph = new Map<string, Set<string>>();
+  for (const name of skillNames) {
+    skillGraph.set(name, new Set());
+  }
+
+  // 1. Skill 間リンク・パス参照禁止（例外: issue-router -> dev-workflow のみ）
+  // 2. Skill 間有向グラフの循環禁止
+  for (const file of markdownFiles) {
+    const rel = toPosixRelative(root, file);
+    if (!rel.startsWith(".agents/skills/")) continue;
+    const parts = rel.split("/");
+    const currentSkill = parts[2];
+    if (!currentSkill) continue;
+
+    const text = stripInlineCode(stripFencedCode(scanTextOf(file)));
+    for (const destination of extractLinkDestinations(text)) {
+      if (isExternalDestination(destination)) continue;
+      const { pathPart } = splitDestination(destination);
+      if (!pathPart) continue;
+      const resolved = resolveDestination(file, pathPart, root);
+      const resolvedRel = toPosixRelative(root, resolved);
+      if (resolvedRel.startsWith(".agents/skills/")) {
+        const targetSkill = resolvedRel.split("/")[2];
+        if (targetSkill && targetSkill !== currentSkill) {
+          skillGraph.get(currentSkill)?.add(targetSkill);
+          if (!(currentSkill === "issue-router" && targetSkill === "dev-workflow")) {
+            errors.add(
+              `${rel}: 他 Skill (${targetSkill}) へのリンク・パス参照は禁止されています: ${destination}`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 有向グラフの循環検出（DFS）
+  const color = new Map<string, 0 | 1 | 2>();
+  const dfsCycle = (node: string, stack: string[]): void => {
+    color.set(node, 1);
+    stack.push(node);
+    for (const next of skillGraph.get(node) ?? []) {
+      const c = color.get(next) ?? 0;
+      if (c === 1) {
+        const idx = stack.indexOf(next);
+        const cycle = [...stack.slice(idx), next].join(" -> ");
+        errors.add(`.agents/skills: Skill 間の依存グラフに循環があります: ${cycle}`);
+      } else if (c === 0) {
+        dfsCycle(next, stack);
+      }
+    }
+    stack.pop();
+    color.set(node, 2);
+  };
+  for (const name of skillNames) {
+    if ((color.get(name) ?? 0) === 0) {
+      dfsCycle(name, []);
+    }
+  }
+
+  // 3. .agents/skills/*/scripts/ 新規追加および逆依存禁止
+  for (const dir of skillDirs) {
+    const scriptsDir = path.join(dir, "scripts");
+    if (existsSync(scriptsDir)) {
+      errors.add(
+        `${toPosixRelative(root, scriptsDir)}/: Skill 配下に scripts/ ディレクトリは配置できません`,
+      );
+    }
+  }
+  const reverseDepExcluded = new Set([
+    "scripts/shared/check-skills.mts",
+    "scripts/shared/sync-skill-references.mts",
+    "scripts/workflow/resolve-routing.mts",
+    "frontend/AGENTS.md",
+  ]);
+  const reverseDepPatterns = [
+    "scripts/**/*",
+    ".github/**/*",
+    "package.json",
+    "backend/**/*",
+    "frontend/**/*",
+  ];
+  for (const pattern of reverseDepPatterns) {
+    for (const rawRel of globSync(pattern, { cwd: root })) {
+      const rel = rawRel.replaceAll("\\", "/");
+      if (
+        reverseDepExcluded.has(rel) ||
+        /\.test\.[^.]+$/.test(rel) ||
+        rel.includes("/node_modules/")
+      ) {
+        continue;
+      }
+      const absFile = path.join(root, rel);
+      if (!existsSync(absFile) || !statSync(absFile).isFile()) continue;
+      const content = readFileSync(absFile, "utf8");
+      if (/\.agents\/skills\//.test(content)) {
+        errors.add(`${rel}: .agents/skills/ への逆依存が禁止されています`);
+      }
+    }
+  }
+
+  // 4. 生成ヘッダ付き references/ 同梱物と .agents/references/shared/ 正本のバイト一致検証
+  const sharedRefRoot = path.join(root, ".agents/references/shared");
+  for (const rel of globSync(".agents/skills/*/references/*.md", { cwd: root })) {
+    const absFile = path.join(root, rel);
+    if (!existsSync(absFile) || !statSync(absFile).isFile()) continue;
+    const content = readFileSync(absFile, "utf8");
+    const match = /^<!--\s*GENERATED FROM \.agents\/references\/shared\/([^\s]+)\s*-->\r?\n/.exec(
+      content,
+    );
+    if (match) {
+      const sharedName = match[1]!;
+      const body = content.slice(match[0].length);
+      const sharedPath = path.join(sharedRefRoot, sharedName);
+      if (!existsSync(sharedPath)) {
+        errors.add(
+          `${rel.replaceAll("\\", "/")}: 正本 .agents/references/shared/${sharedName} が存在しません`,
+        );
+      } else {
+        const expected = readFileSync(sharedPath, "utf8");
+        if (Buffer.compare(Buffer.from(body, "utf8"), Buffer.from(expected, "utf8")) !== 0) {
+          errors.add(
+            `${rel.replaceAll("\\", "/")}: 正本 .agents/references/shared/${sharedName} とバイト一致しません`,
+          );
+        }
+      }
+    }
+  }
+
+  // 5. description 内の他 Skill 名言及禁止、サイズ超過警告、孤立 references/ 検出
+  for (const dir of skillDirs) {
+    const skillName = path.basename(dir);
+    const skillMd = path.join(dir, "SKILL.md");
+    if (!existsSync(skillMd) || !statSync(skillMd).isFile()) continue;
+    const rel = toPosixRelative(root, skillMd);
+    const raw = readFileSync(skillMd, "utf8");
+    const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+    if (fmMatch) {
+      try {
+        const fm = parseYaml(fmMatch[1]!) as { description?: unknown } | null;
+        const desc = typeof fm?.description === "string" ? fm.description : "";
+        for (const other of skillNames) {
+          if (other === skillName) continue;
+          if (skillName === "issue-router" && other === "dev-workflow") continue;
+          const re = new RegExp(`(^|[^a-zA-Z0-9_-])${other}([^a-zA-Z0-9_-]|$)`);
+          if (re.test(desc)) {
+            errors.add(
+              `${rel}: description 内で他 Skill (${other}) に言及することは禁止されています`,
+            );
+          }
+        }
+      } catch {
+        // YAML パースエラーは既存の検査で報告済み
+      }
+    }
+
+    const sizeBytes = Buffer.byteLength(raw, "utf8");
+    const isEntry = skillName === "dev-workflow" || skillName === "issue-router";
+    const limitBytes = isEntry ? 10240 : 15360;
+    if (sizeBytes > limitBytes) {
+      const limitLabel = isEntry ? "10KB (10,240 bytes)" : "15KB (15,360 bytes)";
+      warnings.push(
+        `${rel}: 警告: ファイルサイズ (${sizeBytes} bytes) が上限 ${limitLabel} を超過しています`,
+      );
+    }
+
+    const refsDir = path.join(dir, "references");
+    if (existsSync(refsDir)) {
+      const skillText = stripInlineCode(stripFencedCode(raw));
+      const linkedFiles = new Set<string>();
+      for (const dest of extractLinkDestinations(skillText)) {
+        if (isExternalDestination(dest)) continue;
+        const { pathPart } = splitDestination(dest);
+        if (pathPart) {
+          linkedFiles.add(path.resolve(path.dirname(skillMd), pathPart));
+        }
+      }
+      for (const refRel of globSync("*.md", { cwd: refsDir })) {
+        const refFile = path.join(refsDir, refRel);
+        if (!existsSync(refFile) || !statSync(refFile).isFile()) continue;
+        if (!linkedFiles.has(path.resolve(refFile))) {
+          warnings.push(
+            `${toPosixRelative(root, refFile)}: 警告: SKILL.md から参照されていない孤立した references/ ファイルです`,
+          );
+        }
+      }
+    }
+  }
+
+  for (const docRel of ["AGENTS.md", ".agents/project-context.md"]) {
+    const docPath = path.join(root, docRel);
+    if (existsSync(docPath)) {
+      const sizeBytes = statSync(docPath).size;
+      if (sizeBytes > 8192) {
+        warnings.push(
+          `${docRel}: 警告: ファイルサイズ (${sizeBytes} bytes) が上限 8KB (8,192 bytes) を超過しています`,
+        );
+      }
     }
   }
 
