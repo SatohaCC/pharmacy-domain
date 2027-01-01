@@ -19,7 +19,7 @@ $ref = 'refs/remotes/origin/main'
 $sha = '<初回に固定した完全なSHA>'
 $script = git --no-replace-objects cat-file blob "${sha}:scripts/workflow/resolve-routing.mts"
 if ($LASTEXITCODE -ne 0 -or !$script) { throw '基準版の照合スクリプトを取得できません' }
-$plan = $script | node --input-type=module - $ref complexity:mid $sha
+$plan = $script | node --input-type=module-typescript - $ref complexity:mid $sha
 if ($LASTEXITCODE -ne 0 -or !$plan) { throw '経路を確定できません' }
 $plan
 ```
