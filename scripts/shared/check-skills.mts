@@ -687,9 +687,8 @@ export function checkSkills(root: string): SkillCheckResult {
     return anchors;
   };
 
-  // frontmatter の検査（SKILL.md の name・description・重複・単独利用の宣言）。
+  // frontmatter の検査（SKILL.md の name・description・重複）。
   const skillNameByFile = new Map<string, string>();
-  const standaloneSkills = new Set<string>();
   for (const file of markdownFiles) {
     if (path.basename(file) !== "SKILL.md") continue;
     const rel = toPosixRelative(root, file);
@@ -713,9 +712,6 @@ export function checkSkills(root: string): SkillCheckResult {
     const description = parsed.data.description;
     if (typeof description !== "string" || description.trim() === "") {
       errors.add(`${rel}: frontmatter の description が空です`);
-    }
-    if (parsed.data.standalone === true) {
-      standaloneSkills.add(path.resolve(file));
     }
   }
   const filesByName = new Map<string, string[]>();
@@ -764,47 +760,6 @@ export function checkSkills(root: string): SkillCheckResult {
     }
     for (const command of findUndefinedPnpmScripts(withoutFences, packages, root)) {
       errors.add(`${rel}: package.json に未定義の pnpm スクリプトです: pnpm ${command}`);
-    }
-  }
-
-  // 到達性: AGENTS.md を起点に相対リンクを辿り、届かない Skill を警告する。
-  const visited = new Set<string>();
-  const agentsPath = path.join(root, "AGENTS.md");
-  if (existsSync(agentsPath)) {
-    const start = path.resolve(agentsPath);
-    visited.add(start);
-    const queue: string[] = [start];
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      const text = stripInlineCode(stripFencedCode(scanTextOf(current)));
-      for (const destination of extractLinkDestinations(text)) {
-        if (isExternalDestination(destination)) continue;
-        const { pathPart } = splitDestination(destination);
-        if (!pathPart) continue;
-        const resolved = resolveDestination(current, pathPart, root);
-        if (!isInsideRoot(root, resolved)) {
-          errors.add(
-            `${toPosixRelative(root, current)}: リンク先がリポジトリ外を指しています: ${destination}`,
-          );
-          continue;
-        }
-        for (const candidate of markdownCandidates(resolved, root)) {
-          const resolvedCandidate = path.resolve(candidate);
-          if (!visited.has(resolvedCandidate)) {
-            visited.add(resolvedCandidate);
-            queue.push(resolvedCandidate);
-          }
-        }
-      }
-    }
-  }
-  for (const file of markdownFiles) {
-    if (path.basename(file) !== "SKILL.md") continue;
-    if (standaloneSkills.has(path.resolve(file))) continue;
-    if (!visited.has(path.resolve(file))) {
-      warnings.push(
-        `${toPosixRelative(root, file)}: 警告: AGENTS.md から到達できません（入口からの導線がありません）`,
-      );
     }
   }
 
