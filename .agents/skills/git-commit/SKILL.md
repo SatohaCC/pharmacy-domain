@@ -1,6 +1,6 @@
 ---
 name: git-commit
-description: Git コミット前のステージ済み差分の確認と、Conventional Commits 1.0.0 形式の日本語コミットメッセージ作成・確認を行う。コミット実行前、メッセージの修正前、コミットメッセージ案だけを作成するときに使う。
+description: Git コミット前のステージ済み差分の確認と、Conventional Commits 1.0.0 形式の日本語コミットメッセージ作成・確認を行う。コードレビューや PR 提出・レビュー返信には使わない。
 ---
 
 # Git コミットワークフロー
@@ -52,3 +52,8 @@ refactor(api)!: 旧形式の認証ヘッダーを廃止
 
 BREAKING CHANGE: クライアントは Authorization ヘッダーに Bearer トークンを指定する必要がある。
 ```
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [独立レビュー要否判定・振り返りチェック](references/review-eligibility-and-retrospective.md)

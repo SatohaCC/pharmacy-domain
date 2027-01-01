@@ -1,6 +1,6 @@
 ---
 name: domain-glossary-sync
-description: 薬局ドメインの業務用語や型を追加・改名・削除するときに、参照資料から実装までの整合と型の配置を確認するために使う。
+description: 薬局ドメインの業務用語や型（Entity・VO・Primitive・Identifier）を追加・改名・削除するときに、参照資料から実装までの整合と型の配置を確認するために使う。一般的な仕様書整理や OKF 移行作業には使わない。
 ---
 
 # 用語集とドメイン型の同期
@@ -9,7 +9,7 @@ description: 薬局ドメインの業務用語や型を追加・改名・削除�
 
 業務用語や型を変更するときは、参照資料 → 共通・領域用語集 → UseCase → ドメイン層の順に照合する。参照資料の登録先、用語集と型の同期条件、仕様を先に記載する手順は [docs/INDEX.md](../../../docs/INDEX.md) に従う。
 
-実装済みの型は、Entity を `entities.py`、VO を `value_objects.py`、Primitive を `primitives.py`、Identifier を `identifiers.py` に置く。コンテキストごとの標準7ファイルと `__init__.py` の構成は [Backend 設計ルール §5](../ddd-onion-bestpractices/references/backend-architecture.md#5-ドメイン層の標準ファイル構成正本) に従う。型を追加・改名・削除したら、同じ変更で対応する用語集を更新し、関連テストも同じ PR で更新したうえで、`pnpm gen:docs-index` で索引を再生成する。
+実装済みの型は、Entity を `entities.py`、VO を `value_objects.py`、Primitive を `primitives.py`、Identifier を `identifiers.py` に置く。コンテキストごとの標準7ファイルと `__init__.py` の構成は Backend 設計ルール §5 に従う。型を追加・改名・削除したら、同じ変更で対応する用語集を更新し、関連テストも同じ PR で更新したうえで、`pnpm gen:docs-index` で索引を再生成する。
 
 ## 自動検査
 

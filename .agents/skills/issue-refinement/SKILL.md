@@ -1,11 +1,11 @@
 ---
 name: issue-refinement
-description: Issue の入力精査（refining → ready）を対話で進めるプロトコル。目的確認・具体例・例外・INV発動判定・未決切り出し・AC起草・網羅確認を行い、振る舞いに影響する未決ゼロで ready へ遷移させる。
+description: Issue の入力精査（refining から ready への遷移）を対話で進めるプロトコル。目的確認・具体例・例外・INV 発動判定・未決切り出し・AC 起草・網羅確認を行う。Issue 起票のみや実装作業には使わない。
 ---
 
 # Issue 対話精査プロトコル（`refining` → `ready`）
 
-実装着手前（上位モデル担当）に、起票された Issue（`refining` 状態）を対話で精査し、振る舞いの仕様・受入条件（AC）・INV（共通不変条件）発動判定を確定させて `ready` 状態へ遷移させる。複数 Issue にまたがる要求定義・仕様化・合意済み要求の変更影響分析は [requirements-management](../requirements-management/SKILL.md) を使い、本 Skill は単一 Issue を `ready` にする対話プロトコルに集中する。
+実装着手前（上位モデル担当）に、起票された Issue（`refining` 状態）を対話で精査し、振る舞いの仕様・受入条件（AC）・INV（共通不変条件）発動判定を確定させて `ready` 状態へ遷移させる。複数 Issue にまたがる要求定義・仕様化・合意済み要求の変更影響分析は requirements-management を使い、本 Skill は単一 Issue を `ready` にする対話プロトコルに集中する。
 
 ## 基本原則
 
@@ -57,7 +57,7 @@ description: Issue の入力精査（refining → ready）を対話で進める�
 
 ## ラベル遷移と差し戻しルール
 
-- **`refining` → `ready`（型ごとの終了条件）**: 上記「ready 遷移前の機械検査（読み取り専用）」で `status: "pass"` を確認したうえで、Issue 本文だけで完結して判定できるよう以下の型ごとの終了条件（および実装単位 Issue では `changed_files_estimate` / `complexity_rationale` の難易度根拠。基準は [github-issue-workflow](../github-issue-workflow/SKILL.md#難易度ラベルの判定と付与)）をすべて満たし、担当者が内容の妥当性を確認できたら `refining` ラベルを外して `ready` ラベルを付与し、AC を凍結して実装（Red → Green → レビュー）へ渡す。
+- **`refining` → `ready`（型ごとの終了条件）**: 上記「ready 遷移前の機械検査（読み取り専用）」で `status: "pass"` を確認したうえで、Issue 本文だけで完結して判定できるよう以下の型ごとの終了条件（および実装単位 Issue では `changed_files_estimate` / `complexity_rationale` の難易度根拠。基準は github-issue-workflow）をすべて満たし、担当者が内容の妥当性を確認できたら `refining` ラベルを外して `ready` ラベルを付与し、AC を凍結して実装（Red → Green → レビュー）へ渡す。
   - **ユースケース型（作業タスクテンプレート）**:
     1. 振る舞いに影響する未決事項がゼロ（未決事項欄が「なし」。操作主体・入口・観測結果が未確定のものや合意前の仮数値が残っていない）
     2. 全 AC が観測可能かつ独立に反証可能であり、合意済み要件のみで構成されている（確認事実・実現案・仮の数値・共通検査コマンドを業務 AC に混ぜていない）
@@ -75,5 +75,10 @@ description: Issue の入力精査（refining → ready）を対話で進める�
     2. 変えるもの／変えないもの（範囲外を含む）が明記されている
     3. 保全条件・AC（既存テスト・契約の維持）が観測可能に記載されている
     4. 反証テスト免除理由（挙動不変の根拠。認可・証跡・状態遷移に触れないこと）が記載されている
-  - **共通追加条件（`complexity:high` の実装単位 Issue）**: 上記の型別条件に加え、`refining` 中に必要範囲の事前調査を行い、調査パック（関連ファイル・類似実装・横断呼び出し元・AC とのギャップ）を Issue コメントへ記録し、分割要否の一次判定を終えること。分割が必要なら [github-issue-workflow](../github-issue-workflow/SKILL.md) の分割基準に従い分割してから `ready` へ進む。`ready` 遷移時に `split:checked` を付与する。パック不完全・振る舞いに影響する未決ありの場合は付与せず `refining` に留める。
+  - **共通追加条件（`complexity:high` の実装単位 Issue）**: 上記の型別条件に加え、`refining` 中に必要範囲の事前調査を行い、調査パック（関連ファイル・類似実装・横断呼び出し元・AC とのギャップ）を Issue コメントへ記録し、分割要否の一次判定を終えること。分割が必要なら github-issue-workflow の分割基準に従い分割してから `ready` へ進む。`ready` 遷移時に `split:checked` を付与する。パック不完全・振る舞いに影響する未決ありの場合は付与せず `refining` に留める。
 - **`ready` → `refining`（差し戻し条件）**: 実装中（特に下位モデルの Green 工程）に新たな設計判断・未決事項・テスト仕様の反例が発生した場合は、実装側でテストを書き換えず停止・上位へ返し、Issue を `refining` へ差し戻す。精査して Issue 本文の AC を更新（変更履歴はコメントへ記録）したうえで再び `ready` にして再開する。
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [ラベル遷移・難易度判定基準](references/label-and-complexity.md)
