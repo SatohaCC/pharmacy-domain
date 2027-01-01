@@ -830,7 +830,8 @@ export function checkSkills(root: string): SkillCheckResult {
     const currentSkill = parts[2];
     if (!currentSkill) continue;
 
-    const text = stripInlineCode(stripFencedCode(scanTextOf(file)));
+    const withoutFences = stripFencedCode(scanTextOf(file));
+    const text = stripInlineCode(withoutFences);
     for (const destination of extractLinkDestinations(text)) {
       if (isExternalDestination(destination)) continue;
       const { pathPart } = splitDestination(destination);
@@ -846,6 +847,19 @@ export function checkSkills(root: string): SkillCheckResult {
               `${rel}: 他 Skill (${targetSkill}) へのリンク・パス参照は禁止されています: ${destination}`,
             );
           }
+        }
+      }
+    }
+
+    // コードスパン内・プレーンテキスト内のパス参照も検出する
+    for (const match of withoutFences.matchAll(/(?:\.agents\/skills\/|\.\.\/)([a-z0-9-]+)\//g)) {
+      const targetSkill = match[1];
+      if (targetSkill && targetSkill !== currentSkill && skillNames.includes(targetSkill)) {
+        skillGraph.get(currentSkill)?.add(targetSkill);
+        if (!(currentSkill === "issue-router" && targetSkill === "dev-workflow")) {
+          errors.add(
+            `${rel}: 他 Skill (${targetSkill}) へのパス参照は禁止されています: ${match[0]}`,
+          );
         }
       }
     }
@@ -886,10 +900,18 @@ export function checkSkills(root: string): SkillCheckResult {
   }
   const reverseDepExcluded = new Set([
     "scripts/shared/check-skills.mts",
+    "scripts/shared/check-skills.test.mts",
     "scripts/shared/sync-skill-references.mts",
+    "scripts/shared/sync-skill-references.test.mts",
+    "scripts/shared/run-git-hook.mts",
+    "scripts/shared/check-layers.test.mts",
     "scripts/workflow/resolve-routing.mts",
+    "scripts/workflow/resolve-routing.test.mts",
+    "scripts/workflow/routing.test.mts",
+    "scripts/workflow/check-readiness.test.mts",
     "frontend/AGENTS.md",
   ]);
+  const reverseDepExts = /\.(?:ts|mts|js|mjs|py|json|yml|yaml|md|sh)$/;
   const reverseDepPatterns = [
     "scripts/**/*",
     ".github/**/*",
@@ -902,15 +924,15 @@ export function checkSkills(root: string): SkillCheckResult {
       const rel = rawRel.replaceAll("\\", "/");
       if (
         reverseDepExcluded.has(rel) ||
-        /\.test\.[^.]+$/.test(rel) ||
-        rel.includes("/node_modules/")
+        rel.includes("/node_modules/") ||
+        !reverseDepExts.test(rel)
       ) {
         continue;
       }
       const absFile = path.join(root, rel);
       if (!existsSync(absFile) || !statSync(absFile).isFile()) continue;
       const content = readFileSync(absFile, "utf8");
-      if (/\.agents\/skills\//.test(content)) {
+      if (/\.agents[\\/]+skills(?:[\\/]|["'])|["']\.agents["'],\s*["']skills["']/.test(content)) {
         errors.add(`${rel}: .agents/skills/ への逆依存が禁止されています`);
       }
     }
@@ -918,27 +940,28 @@ export function checkSkills(root: string): SkillCheckResult {
 
   // 4. 生成ヘッダ付き references/ 同梱物と .agents/references/shared/ 正本のバイト一致検証
   const sharedRefRoot = path.join(root, ".agents/references/shared");
-  for (const rel of globSync(".agents/skills/*/references/*.md", { cwd: root })) {
+  for (const rawRel of globSync(".agents/skills/*/references/**/*.md", { cwd: root })) {
+    const rel = rawRel.replaceAll("\\", "/");
     const absFile = path.join(root, rel);
     if (!existsSync(absFile) || !statSync(absFile).isFile()) continue;
     const content = readFileSync(absFile, "utf8");
-    const match = /^<!--\s*GENERATED FROM \.agents\/references\/shared\/([^\s]+)\s*-->\r?\n/.exec(
-      content,
-    );
+    const match =
+      /^<!--\s*GENERATED FROM \.agents\/references\/shared\/([^\s]+)(?:\s+—\s+DO NOT EDIT DIRECTLY)?\s*-->\r?\n(?:\r?\n)?/.exec(
+        content,
+      );
     if (match) {
       const sharedName = match[1]!;
       const body = content.slice(match[0].length);
       const sharedPath = path.join(sharedRefRoot, sharedName);
       if (!existsSync(sharedPath)) {
-        errors.add(
-          `${rel.replaceAll("\\", "/")}: 正本 .agents/references/shared/${sharedName} が存在しません`,
-        );
+        errors.add(`${rel}: 正本 .agents/references/shared/${sharedName} が存在しません`);
       } else {
-        const expected = readFileSync(sharedPath, "utf8");
-        if (Buffer.compare(Buffer.from(body, "utf8"), Buffer.from(expected, "utf8")) !== 0) {
-          errors.add(
-            `${rel.replaceAll("\\", "/")}: 正本 .agents/references/shared/${sharedName} とバイト一致しません`,
-          );
+        const expected = readFileSync(sharedPath, "utf8").replaceAll("\r\n", "\n");
+        const normalizedBody = body.replaceAll("\r\n", "\n");
+        if (
+          Buffer.compare(Buffer.from(normalizedBody, "utf8"), Buffer.from(expected, "utf8")) !== 0
+        ) {
+          errors.add(`${rel}: 正本 .agents/references/shared/${sharedName} とバイト一致しません`);
         }
       }
     }
@@ -981,18 +1004,39 @@ export function checkSkills(root: string): SkillCheckResult {
       );
     }
 
+    // 1行長警告（コードブロック外で 400 文字超）
+    const withoutFencesForLen = stripFencedCode(raw);
+    const linesForLen = withoutFencesForLen.split(/\r?\n/);
+    for (let i = 0; i < linesForLen.length; i++) {
+      const line = linesForLen[i]!;
+      if (line.length > 400) {
+        warnings.push(
+          `${rel}:${i + 1}: 警告: 1 行が 400 文字を超過しています (${line.length} 文字)`,
+        );
+      }
+    }
+
     const refsDir = path.join(dir, "references");
     if (existsSync(refsDir)) {
-      const skillText = stripInlineCode(stripFencedCode(raw));
       const linkedFiles = new Set<string>();
-      for (const dest of extractLinkDestinations(skillText)) {
-        if (isExternalDestination(dest)) continue;
-        const { pathPart } = splitDestination(dest);
-        if (pathPart) {
-          linkedFiles.add(path.resolve(path.dirname(skillMd), pathPart));
+      const collectLinks = (sourceFile: string, sourceText: string): void => {
+        for (const dest of extractLinkDestinations(stripInlineCode(stripFencedCode(sourceText)))) {
+          if (isExternalDestination(dest)) continue;
+          const { pathPart } = splitDestination(dest);
+          if (pathPart) {
+            linkedFiles.add(path.resolve(path.dirname(sourceFile), pathPart));
+          }
+        }
+      };
+      collectLinks(skillMd, raw);
+      const refFiles = globSync("**/*", { cwd: refsDir });
+      for (const refRel of refFiles) {
+        const refFile = path.join(refsDir, refRel);
+        if (existsSync(refFile) && statSync(refFile).isFile() && refRel.endsWith(".md")) {
+          collectLinks(refFile, readFileSync(refFile, "utf8"));
         }
       }
-      for (const refRel of globSync("*.md", { cwd: refsDir })) {
+      for (const refRel of refFiles) {
         const refFile = path.join(refsDir, refRel);
         if (!existsSync(refFile) || !statSync(refFile).isFile()) continue;
         if (!linkedFiles.has(path.resolve(refFile))) {

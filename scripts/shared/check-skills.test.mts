@@ -704,7 +704,7 @@ test("TC-12 (#1039 AC-03): Skill 間リンク・パス参照禁止（issue-route
     writeText(
       root,
       ".agents/skills/skill-a/SKILL.md",
-      "---\nname: skill-a\ndescription: Skill A\n---\n\n[Skill B](../skill-b/SKILL.md)\n",
+      "---\nname: skill-a\ndescription: Skill A\n---\n\n[Skill B](../skill-b/SKILL.md)\n`.agents/skills/skill-b/SKILL.md`\n",
     );
     writeText(
       root,
@@ -758,12 +758,13 @@ test("TC-13 (#1039 AC-03): .agents/skills/*/scripts/ 新規追加および逆依
       "---\nname: skill-a\ndescription: Skill A\n---\n\n# A\n",
     );
     writeText(root, ".agents/skills/skill-a/scripts/run.mjs", "console.log(1);\n");
-    writeText(root, "scripts/foo.mts", "const p = '.agents/skills/skill-a/SKILL.md';\n");
+    writeText(root, "scripts/foo.mts", "const p = path.join(root, '.agents', 'skills');\n");
 
     const res = runCli(["--root", root]);
     assert.equal(res.status, 1);
     assert.match(res.stderr, /\.agents\/skills\/skill-a\/scripts\//);
-    assert.match(res.stderr, /package\.json|scripts\/foo\.mts/);
+    assert.match(res.stderr, /package\.json/);
+    assert.match(res.stderr, /scripts\/foo\.mts/);
   });
 });
 
@@ -780,7 +781,7 @@ test("TC-14 (#1039 AC-03): 生成ヘッダ付き references/ 同梱物と .agent
     writeText(
       root,
       ".agents/skills/skill-a/references/shared-rule.md",
-      "<!-- GENERATED FROM .agents/references/shared/shared-rule.md -->\n# 正本\n\n内容B\n",
+      "<!-- GENERATED FROM .agents/references/shared/shared-rule.md — DO NOT EDIT DIRECTLY -->\n\n# 正本\n\n内容B\n",
     );
 
     const res = runCli(["--root", root]);
@@ -824,6 +825,7 @@ test("TC-15 (#1039 AC-03): description 内の他 Skill 名言及禁止、サイ�
     assert.match(combined, /AGENTS\.md.*8KB|8,192/);
     assert.match(combined, /project-context\.md.*8KB|8,192/);
     assert.match(combined, /dev-workflow\/SKILL\.md.*10KB|10,240/);
+    assert.match(combined, /1 行が 400 文字を超過/);
     assert.match(combined, /orphan\.md/);
   });
 });
