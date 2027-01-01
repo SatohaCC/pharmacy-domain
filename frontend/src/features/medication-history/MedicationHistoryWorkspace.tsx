@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Button } from "@/shared/ui/button/Button";
+import { Dialog, DialogCloseButton } from "@/shared/ui/dialog/Dialog";
 import { Select, type SelectOption } from "@/shared/ui/select/Select";
 import { TextField } from "@/shared/ui/text-field/TextField";
 import { Textarea } from "@/shared/ui/textarea/Textarea";
@@ -38,10 +39,13 @@ export interface MedicationHistoryWorkspaceProps {
   links: CareEventLink[];
   isLoading: boolean;
   operationError: string | null;
+  missingItemsConfirmation?: boolean;
   isWorking: boolean;
   onSelectEvent: (eventId: string) => void;
   onRecordDraft: (eventId: string, version: number, text: string) => void;
   onConfirm: (eventId: string, version: number) => void;
+  onCancelMissingConfirm?: () => void;
+  onConfirmMissing?: () => void;
   onCreateRevision: (
     eventId: string,
     version: number,
@@ -413,10 +417,13 @@ export function MedicationHistoryWorkspace({
   links,
   isLoading,
   operationError,
+  missingItemsConfirmation = false,
   isWorking,
   onSelectEvent,
   onRecordDraft,
   onConfirm,
+  onCancelMissingConfirm,
+  onConfirmMissing,
   onCreateRevision,
   onConfirmRevision,
   onRecordNsipsChange,
@@ -532,6 +539,26 @@ export function MedicationHistoryWorkspace({
           {operationError}
         </Alert>
       ) : null}
+      <Dialog
+        title="記載不足の確認"
+        open={missingItemsConfirmation}
+        onOpenChange={(open) => {
+          if (!open) onCancelMissingConfirm?.();
+        }}
+        closeLabel="ダイアログを閉じる"
+        actions={
+          <>
+            <DialogCloseButton variant="text" disabled={isWorking}>
+              記載に戻る
+            </DialogCloseButton>
+            <Button disabled={isWorking} onClick={onConfirmMissing}>
+              不足を確認して確定する
+            </Button>
+          </>
+        }
+      >
+        <p>必須の記載項目に不足があります。内容を確認してください。</p>
+      </Dialog>
     </div>
   );
 }

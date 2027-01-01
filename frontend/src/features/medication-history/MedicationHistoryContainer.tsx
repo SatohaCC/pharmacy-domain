@@ -215,6 +215,11 @@ function StoreMedicationHistory({
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
+  const [missingConfirmationTarget, setMissingConfirmationTarget] = useState<{
+    storeId: string;
+    eventId: string;
+    version: number;
+  } | null>(null);
 
   useEffect(() => {
     const patientId = consumePatientSelection(userId, store.id);
@@ -272,8 +277,21 @@ function StoreMedicationHistory({
   ];
   const firstError =
     mutationEpoch === contextEpoch
-      ? mutations.find((mutation) => mutation.error instanceof Error)
+      ? mutations.find(
+          (mutation) =>
+            mutation.error instanceof Error &&
+            !(
+              mutation === confirmMutation &&
+              mutation.error instanceof ApiError &&
+              mutation.error.status === 409 &&
+              mutation.error.errorCode === "CARE_CHECK_ITEMS_MISSING"
+            ),
+        )
       : undefined;
+  const missingItemsConfirmation =
+    confirmMutation.error instanceof ApiError &&
+    confirmMutation.error.status === 409 &&
+    confirmMutation.error.errorCode === "CARE_CHECK_ITEMS_MISSING";
   const queryError = historyQuery.error ?? revisionsQuery.error ?? linksQuery.error;
   const operationError = errorMessage(firstError?.error) ?? errorMessage(queryError);
   const isWorking = mutations.some((mutation) => mutation.isPending);
@@ -680,11 +698,13 @@ function StoreMedicationHistory({
           links={linksQuery.error ? [] : (linksQuery.data ?? [])}
           isLoading={false}
           operationError={operationError}
+          missingItemsConfirmation={missingItemsConfirmation}
           isWorking={isWorking}
           onSelectEvent={(eventId) => {
             if (isWorking) {
               return;
             }
+            setMissingConfirmationTarget(null);
             resetAllMutations();
             setContextEpoch((current) => current + 1);
             setSelectedEventId(eventId);
@@ -700,11 +720,28 @@ function StoreMedicationHistory({
           }}
           onConfirm={(eventId, version) => {
             if (!canConfirm || isWorking) return;
+            const target = { storeId: store.id, eventId, version };
+            setMissingConfirmationTarget(target);
             startMutation();
             confirmMutation.mutate({
-              storeId: store.id,
-              eventId,
-              input: { version, acknowledge_missing: true },
+              storeId: target.storeId,
+              eventId: target.eventId,
+              input: { version, acknowledge_missing: false },
+            });
+          }}
+          onCancelMissingConfirm={() => {
+            setMissingConfirmationTarget(null);
+            confirmMutation.reset();
+          }}
+          onConfirmMissing={() => {
+            if (!canConfirm || !missingConfirmationTarget || isWorking) return;
+            const target = missingConfirmationTarget;
+            setMissingConfirmationTarget(null);
+            startMutation();
+            confirmMutation.mutate({
+              storeId: target.storeId,
+              eventId: target.eventId,
+              input: { version: target.version, acknowledge_missing: true },
             });
           }}
           onCreateRevision={(eventId, version, kind, text, reason) => {

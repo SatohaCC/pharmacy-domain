@@ -938,6 +938,173 @@ test("患者氏名検索と患者選択方式の架空NSIPS取込で内部患者
 
 /**
  * 対応ユースケース:
+ * - docs/pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md
+ * 不足項目がある薬歴は確認なしで確定せず、担当者が戻るか明示確認して確定する。
+ */
+test("記載不足の薬歴は確認後にだけ確定できる", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tenant = seedIsolatedTenantAdmin("med-confirm-missing");
+  const patientId = `med-confirm-patient-${tenant.corporationKey}`;
+  const writerLoginId = `med-confirm-writer-${tenant.corporationKey}`;
+  const writerPassword = `${tenant.password}Changed1`;
+  const request = page.request;
+  const apiLogin = async (data: Record<string, string>) => {
+    const response = await request.post("/api/auth/login", { headers: CSRF_HEADERS, data });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  await apiLogin({ scope_type: "vendor", email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+  const brand = await request.post(`/api/corporations/${tenant.tenantId}/store-brands`, {
+    headers: CSRF_HEADERS,
+    data: { name: `記載不足確認-${tenant.corporationKey}` },
+  });
+  expect(brand.status(), await brand.text()).toBe(201);
+  const store = await request.post("/api/stores", {
+    headers: CSRF_HEADERS,
+    data: {
+      name: `記載不足確認-${tenant.corporationKey}`,
+      corporation_id: tenant.tenantId,
+      brand_id: ((await brand.json()) as { id: string }).id,
+      business_status: "open",
+      effective_from: "2025-01-01",
+    },
+  });
+  expect(store.status(), await store.text()).toBe(201);
+  const storeId = ((await store.json()) as { id: string }).id;
+
+  await apiLogin({
+    scope_type: "tenant",
+    tenant_id: tenant.tenantId,
+    login_id: tenant.loginId,
+    password: tenant.password,
+  });
+  const settings = await request.put("/api/tenant/medication-history/settings/corporation", {
+    headers: CSRF_HEADERS,
+    data: {
+      version: null,
+      checklists: { prescription: ["O"] },
+      nsips_change_policy: "reopen",
+    },
+  });
+  expect(settings.status(), await settings.text()).toBe(200);
+  const staff = await request.post("/api/tenant/staff", {
+    headers: CSRF_HEADERS,
+    data: {
+      family_name: "検証",
+      given_name: "薬剤師",
+      login_id: writerLoginId,
+      password: tenant.password,
+    },
+  });
+  expect(staff.status(), await staff.text()).toBe(201);
+  const writer = (await staff.json()) as { user_id: string; id: string };
+  const qualification = await request.post(`/api/tenant/staff/${writer.id}/qualifications`, {
+    headers: CSRF_HEADERS,
+    data: {
+      kind: "保険薬剤師",
+      identifier: `検証資格-${tenant.corporationKey}`,
+      experience_years: "1",
+      valid_from: "2025-01-01",
+      valid_to: null,
+    },
+  });
+  expect(qualification.status(), await qualification.text()).toBe(201);
+  for (const operation of [
+    "medication_history_write",
+    "medication_history_read",
+    "medication_history_confirm",
+  ]) {
+    const grant = await request.post(
+      `/api/tenant/access/accounts/${writer.user_id}/permissions/grant`,
+      { headers: CSRF_HEADERS, data: { operation, target_scope: "store", store_id: storeId } },
+    );
+    expect(grant.status(), await grant.text()).toBe(200);
+  }
+  seedCarePatientProfile(tenant.tenantId, patientId, {
+    fullName: "確認 太郎",
+    fullNameKana: "カクニン タロウ",
+    birthDate: "1990-01-15",
+    sex: "male",
+  });
+  await apiLogin({
+    scope_type: "tenant",
+    tenant_id: tenant.tenantId,
+    login_id: writerLoginId,
+    password: tenant.password,
+  });
+  const changed = await request.post("/api/auth/change-password", {
+    headers: CSRF_HEADERS,
+    data: { current_password: tenant.password, new_password: writerPassword },
+  });
+  expect(changed.status(), await changed.text()).toBe(200);
+  const created = await request.post(`/api/tenant/medication-history/stores/${storeId}/events`, {
+    headers: CSRF_HEADERS,
+    data: {
+      patient_id: patientId,
+      event_type_id: "prescription",
+      occurred_at: new Date().toISOString(),
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const eventId = ((await created.json()) as { id: string }).id;
+  const drafted = await request.put(
+    `/api/tenant/medication-history/stores/${storeId}/events/${eventId}/draft`,
+    { headers: CSRF_HEADERS, data: { version: 1, entries: { SOAP: "服薬状況を確認した" } } },
+  );
+  expect(drafted.status(), await drafted.text()).toBe(200);
+  await request.post("/api/auth/logout", { headers: CSRF_HEADERS });
+
+  await page.goto("/login");
+  const login = page.getByRole("form", { name: "法人ログイン" });
+  await login.getByRole("textbox", { name: /法人Key/ }).fill(tenant.corporationKey);
+  await login.getByLabel("ユーザーID").fill(writerLoginId);
+  await login.locator('input[name="password"]').fill(writerPassword);
+  await login.getByRole("button", { name: "ログイン" }).click();
+  await page.waitForURL("**/tenant", { timeout: 15_000 });
+  await page.goto(`/tenant/medication-history?storeId=${storeId}`);
+  const searchPanel = page.getByRole("tabpanel", { name: "患者氏名検索" });
+  await page.getByRole("tab", { name: "患者氏名検索" }).click();
+  await searchPanel.getByRole("textbox", { name: /患者氏名/ }).fill("確認 太郎");
+  await searchPanel.getByRole("button", { name: "患者を検索" }).click();
+  await searchPanel.getByRole("button", { name: "選択" }).first().click();
+  await page
+    .getByRole("button", { name: /処方箋受付/ })
+    .first()
+    .click();
+
+  const confirmResponse = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.url().endsWith("/confirm"),
+  );
+  await page.getByRole("button", { name: "確定する" }).click();
+  const firstConfirm = await confirmResponse;
+  expect(firstConfirm.status()).toBe(409);
+  await expect(page.getByRole("dialog", { name: "記載不足の確認" })).toBeVisible();
+  await page
+    .getByRole("dialog", { name: "記載不足の確認" })
+    .getByRole("button", {
+      name: "記載に戻る",
+    })
+    .click();
+  await expect(page.getByRole("dialog", { name: "記載不足の確認" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "確定する" }).click();
+  const secondDialog = page.getByRole("dialog", { name: "記載不足の確認" });
+  await expect(secondDialog).toBeVisible();
+  const acknowledgedResponse = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.url().endsWith("/confirm"),
+  );
+  await secondDialog
+    .getByRole("button", {
+      name: "不足を確認して確定する",
+    })
+    .click();
+  const acknowledged = await acknowledgedResponse;
+  expect(acknowledged.status()).toBe(200);
+  await expect(page.getByText("確定済み").first()).toBeVisible();
+});
+
+/**
+ * 対応ユースケース:
  * - docs/pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md
  * 薬品名横断検索（処方・調剤／頭書き併用薬／薬歴内併用薬・OTC の3区分、期間逆転拒否、
  * 他法人除外、内部患者ID非露出、結果選択から詳細・記録元店舗名確認）を検証する。
