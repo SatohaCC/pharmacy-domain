@@ -76,9 +76,9 @@ def generate_mutants(source: str) -> list[Mutant]:
             specs.append((node_index, label, node.lineno, None))
 
     mutants: list[Mutant] = []
-    for node_index, label, lineno, op_index in specs:
+    for node_index, label, lineno, mutation_op_index in specs:
         cloned = copy.deepcopy(tree)
-        _apply_mutation(cloned, node_index=node_index, op_index=op_index)
+        _apply_mutation(cloned, node_index=node_index, op_index=mutation_op_index)
         mutants.append(
             Mutant(
                 lineno=lineno,

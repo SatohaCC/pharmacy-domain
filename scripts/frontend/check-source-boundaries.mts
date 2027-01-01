@@ -11,7 +11,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_CONFIG_PATH = ".agents/project/config/boundaries.config.json";
+const DEFAULT_CONFIG_PATH = "scripts/config/boundaries.config.json";
 const DRIVE_LETTER_RE = /^[A-Za-z]:/;
 const RAW_COLOR_PATTERN = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\s*\(/i;
 
@@ -516,7 +516,7 @@ export function checkSourceFile(
 }
 
 export function main(argv: readonly string[], defaultRoot?: string): number {
-  let root = defaultRoot ?? path.resolve(import.meta.dirname, "../../../../");
+  let root = defaultRoot ?? path.resolve(import.meta.dirname, "../../");
   let configPath: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {

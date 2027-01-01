@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { checkSharedUiLayout, checkSourceFile } from "./check-source-boundaries.mts";
 
 const SCRIPT_PATH = fileURLToPath(new URL("./check-source-boundaries.mts", import.meta.url));
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const sourceRoot = path.resolve(REPO_ROOT, "frontend/src");
 
 test("エイリアスと相対パスで同じ禁止レイヤーを検出する", () => {
@@ -172,30 +172,30 @@ test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否�
     // 設定欠落・不正 JSON・パストラバーサルは CLI で非ゼロ終了
     const missing = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--root", root, "--config", ".agents/project/config/missing.json"],
+      [SCRIPT_PATH, "--root", root, "--config", "scripts/config/missing.json"],
       { encoding: "utf8" },
     );
     assert.equal(missing.status, 1);
     assert.ok(missing.stderr.length > 0);
 
-    mkdirSync(path.join(root, ".agents/project/config"), { recursive: true });
-    writeFileSync(path.join(root, ".agents/project/config/broken.json"), "{ invalid", "utf8");
+    mkdirSync(path.join(root, "scripts/config"), { recursive: true });
+    writeFileSync(path.join(root, "scripts/config/broken.json"), "{ invalid", "utf8");
     const broken = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--root", root, "--config", ".agents/project/config/broken.json"],
+      [SCRIPT_PATH, "--root", root, "--config", "scripts/config/broken.json"],
       { encoding: "utf8" },
     );
     assert.equal(broken.status, 1);
     assert.ok(broken.stderr.length > 0);
 
     writeFileSync(
-      path.join(root, ".agents/project/config/escape.json"),
+      path.join(root, "scripts/config/escape.json"),
       JSON.stringify({ ...customConfig, sourceRoot: "../escape" }),
       "utf8",
     );
     const escaped = spawnSync(
       process.execPath,
-      [SCRIPT_PATH, "--root", root, "--config", ".agents/project/config/escape.json"],
+      [SCRIPT_PATH, "--root", root, "--config", "scripts/config/escape.json"],
       { encoding: "utf8" },
     );
     assert.equal(escaped.status, 1);
@@ -204,13 +204,7 @@ test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否�
     // 実リポジトリの --root / --config 指定 CLI 正常系が終了コード 0 になること
     const okCli = spawnSync(
       process.execPath,
-      [
-        SCRIPT_PATH,
-        "--root",
-        REPO_ROOT,
-        "--config",
-        ".agents/project/config/boundaries.config.json",
-      ],
+      [SCRIPT_PATH, "--root", REPO_ROOT, "--config", "scripts/config/boundaries.config.json"],
       { encoding: "utf8" },
     );
     assert.equal(okCli.status, 0, okCli.stderr);
@@ -225,7 +219,7 @@ test("TC-04: カスタム設定の境界ルールと不正・欠落設定拒否�
       { ...customConfig, resolveFrom: "missing/package.json" },
       { ...customConfig, resolveFrom: "pkg/src" },
     ].entries()) {
-      const rel = `.agents/project/config/bad-boundary-${idx}.json`;
+      const rel = `scripts/config/bad-boundary-${idx}.json`;
       writeFileSync(path.join(root, rel), JSON.stringify(badCfg), "utf8");
       const res = spawnSync(process.execPath, [SCRIPT_PATH, "--root", root, "--config", rel], {
         encoding: "utf8",

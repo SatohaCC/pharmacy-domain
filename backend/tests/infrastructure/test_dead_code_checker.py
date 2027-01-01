@@ -1,31 +1,17 @@
-"""バックエンドのデッドコード検査スクリプト（check-backend-dead-code.py）のテスト。"""
+"""バックエンドのデッドコード検査スクリプト（check_backend_dead_code.py）のテスト。"""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
+import check_backend_dead_code as checker
 import pytest
-
-
-def _load_checker_module() -> Any:  # noqa: ANN401 - 動的ロードするスクリプトに静的型がないため
-    script_path = (
-        Path(__file__).resolve().parents[3] / "scripts" / "backend" / "check-backend-dead-code.py"
-    )
-    spec = importlib.util.spec_from_file_location("check_backend_dead_code", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_detects_unused_function_and_accepts_used_code(tmp_path: Path) -> None:
     """未使用関数を検出し、参照されている正規コードでは検出 0 件となること。"""
-    checker = _load_checker_module()
 
     dead_file = tmp_path / "dead_sample.py"
     dead_file.write_text(
@@ -47,7 +33,6 @@ def test_dead_code_config_applies_ignores_and_rejects_invalid_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """TC-06: カスタム設定の除外識別子・デコレータを反映し、不正・欠落設定を拒否すること。"""
-    checker = _load_checker_module()
     app_dir = tmp_path / "pkg"
     app_dir.mkdir(parents=True)
     target = app_dir / "sample.py"
