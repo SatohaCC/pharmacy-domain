@@ -215,6 +215,32 @@ describe("MedicationHistoryWorkspace", () => {
     expect(handlers.onConfirm).toHaveBeenCalledWith("event-1", 3);
   });
 
+  it("記載不足の確認から記載に戻る操作を通知する", async () => {
+    const user = userEvent.setup();
+    const onCancelMissingConfirm = vi.fn();
+    renderWorkspace({
+      missingItemsConfirmation: true,
+      onCancelMissingConfirm,
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "記載不足の確認" });
+    expect(
+      within(dialog).getByText("必須の記載項目に不足があります。内容を確認してください。"),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "記載に戻る" }));
+    expect(onCancelMissingConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("記載不足を確認した操作で確定を通知する", async () => {
+    const user = userEvent.setup();
+    const onConfirmMissing = vi.fn();
+    renderWorkspace({ missingItemsConfirmation: true, onConfirmMissing });
+    await user.click(screen.getByRole("button", { name: "確定する" }));
+    const dialog = await screen.findByRole("dialog", { name: "記載不足の確認" });
+    await user.click(within(dialog).getByRole("button", { name: "不足を確認して確定する" }));
+    expect(onConfirmMissing).toHaveBeenCalledOnce();
+  });
+
   it("SOAPが無い下書きではplaceholderに別項目を表示しない", () => {
     renderWorkspace({
       events: [baseEvent({ id: "event-1", confirmed_at: null, draft: { 残薬: "残り7日分" } })],
@@ -795,6 +821,66 @@ describe("MedicationHistoryContainer", () => {
       expect(confirmCompleted).toBe(true);
       expect(screen.queryByRole("alert")).toBeNull();
     });
+  });
+
+  it("AC-01: 記載不足は確認なしで確定せず、明示操作のときだけ再送する", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?storeId=store-a");
+    const confirmPayloads: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return medicationStoreLanding();
+      if (url.includes("/daily-events")) return emptyDailyEventsResponse();
+      if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
+      if (url.includes("/patient-history")) {
+        return Response.json({
+          allergies: [],
+          adverse_reactions: [],
+          events: [baseEvent({ confirmed_at: null })],
+        });
+      }
+      if (url.includes("/revisions") || url.includes("/links")) return Response.json([]);
+      if (url.includes("/confirm") && method === "POST") {
+        confirmPayloads.push(JSON.parse(String(init?.body)));
+        if (confirmPayloads.length === 1 || confirmPayloads.length === 2) {
+          return Response.json(
+            { code: "CARE_CHECK_ITEMS_MISSING", detail: "記載項目に不足があります。" },
+            { status: 409 },
+          );
+        }
+        return Response.json({ id: "event-1", version: 4 });
+      }
+      return Response.json([]);
+    });
+
+    render(
+      <QueryProvider>
+        <MedicationHistoryContainer />
+      </QueryProvider>,
+    );
+    await selectPatientByName(user);
+    await user.click(await screen.findByRole("button", { name: /処方箋受付/ }));
+
+    await user.click(screen.getByRole("button", { name: "確定する" }));
+    const firstDialog = await screen.findByRole("dialog", { name: "記載不足の確認" });
+    expect(confirmPayloads[0]).toEqual({ version: 3, acknowledge_missing: false });
+    await user.click(within(firstDialog).getByRole("button", { name: "記載に戻る" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "記載不足の確認" })).toBeNull(),
+    );
+    expect(confirmPayloads).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "確定する" }));
+    const secondDialog = await screen.findByRole("dialog", { name: "記載不足の確認" });
+    await user.click(within(secondDialog).getByRole("button", { name: "不足を確認して確定する" }));
+    await waitFor(() => expect(confirmPayloads).toHaveLength(3));
+    expect(confirmPayloads[1]).toEqual({ version: 3, acknowledge_missing: false });
+    expect(confirmPayloads[2]).toEqual({ version: 3, acknowledge_missing: true });
+    expect(screen.queryByRole("dialog", { name: "記載不足の確認" })).toBeNull();
   });
 
   it("mutation 実行中は検索ボタンとイベント選択ボタンが無効化される", async () => {

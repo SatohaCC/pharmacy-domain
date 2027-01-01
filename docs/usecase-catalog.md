@@ -261,7 +261,11 @@
 
 ## [compare-patient-history-timeline](pharmacy/05-pharmaceutical-care/use-cases/compare-patient-history-timeline.md)
 
-- [店舗横断の履歴を個人設定順に比較し確定時点の頭書きとの差分を確認する](../frontend/e2e/medication-history.spec.ts)（1494 行）
+- [店舗横断の履歴を個人設定順に比較し確定時点の頭書きとの差分を確認する](../frontend/e2e/medication-history.spec.ts)（1661 行）
+
+## [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
+
+- [記載不足の薬歴は確認後にだけ確定できる](../frontend/e2e/medication-history.spec.ts)（944 行）
 
 ## [correct-after-confirmation](pharmacy/05-pharmaceutical-care/use-cases/correct-after-confirmation.md)
 
@@ -269,7 +273,7 @@
 
 ## [filter-patients-by-care-status](pharmacy/05-pharmaceutical-care/use-cases/filter-patients-by-care-status.md)
 
-- [業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く](../frontend/e2e/medication-history.spec.ts)（1319 行）
+- [業務条件・患者区分抽出で全条件に該当する患者の薬歴を開く](../frontend/e2e/medication-history.spec.ts)（1486 行）
 
 ## [handover-medication-follow-up](pharmacy/05-pharmaceutical-care/use-cases/handover-medication-follow-up.md)
 
@@ -294,11 +298,11 @@
 
 ## [search-medication-history-by-drug](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-drug.md)
 
-- [薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（945 行）
+- [薬品名横断検索で3区分を横断取得し期間境界・ID非露出を守って詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（1112 行）
 
 ## [search-medication-history-by-text](pharmacy/05-pharmaceutical-care/use-cases/search-medication-history-by-text.md)
 
-- [本文検索で有効な薬歴を見つけて詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（1140 行）
+- [本文検索で有効な薬歴を見つけて詳細を確認できる](../frontend/e2e/medication-history.spec.ts)（1307 行）
 
 ## [search-patient-medication-history](pharmacy/05-pharmaceutical-care/use-cases/search-patient-medication-history.md)
 
@@ -317,7 +321,6 @@
 - [verify-electronic-prescription-connection](pharmacy/01-organization/use-cases/02-store/verify-electronic-prescription-connection.md)
 - [manage-pharmacist-signing-certificate](pharmacy/01-organization/use-cases/03-staff/manage-pharmacist-signing-certificate.md)
 - [compare-nsips-retransmission-diff](pharmacy/05-pharmaceutical-care/use-cases/compare-nsips-retransmission-diff.md)
-- [confirm-medication-history](pharmacy/05-pharmaceutical-care/use-cases/confirm-medication-history.md)
 - [deliver-drug-information-document](pharmacy/05-pharmaceutical-care/use-cases/deliver-drug-information-document.md)
 - [export-medication-history-for-audit](pharmacy/05-pharmaceutical-care/use-cases/export-medication-history-for-audit.md)
 - [initialize-patient-clinical-profile](pharmacy/05-pharmaceutical-care/use-cases/initialize-patient-clinical-profile.md)

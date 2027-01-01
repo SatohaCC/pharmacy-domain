@@ -272,8 +272,21 @@ function StoreMedicationHistory({
   ];
   const firstError =
     mutationEpoch === contextEpoch
-      ? mutations.find((mutation) => mutation.error instanceof Error)
+      ? mutations.find(
+          (mutation) =>
+            mutation.error instanceof Error &&
+            !(
+              mutation === confirmMutation &&
+              mutation.error instanceof ApiError &&
+              mutation.error.status === 409 &&
+              mutation.error.errorCode === "CARE_CHECK_ITEMS_MISSING"
+            ),
+        )
       : undefined;
+  const missingItemsConfirmation =
+    confirmMutation.error instanceof ApiError &&
+    confirmMutation.error.status === 409 &&
+    confirmMutation.error.errorCode === "CARE_CHECK_ITEMS_MISSING";
   const queryError = historyQuery.error ?? revisionsQuery.error ?? linksQuery.error;
   const operationError = errorMessage(firstError?.error) ?? errorMessage(queryError);
   const isWorking = mutations.some((mutation) => mutation.isPending);
@@ -680,6 +693,7 @@ function StoreMedicationHistory({
           links={linksQuery.error ? [] : (linksQuery.data ?? [])}
           isLoading={false}
           operationError={operationError}
+          missingItemsConfirmation={missingItemsConfirmation}
           isWorking={isWorking}
           onSelectEvent={(eventId) => {
             if (isWorking) {
@@ -704,7 +718,17 @@ function StoreMedicationHistory({
             confirmMutation.mutate({
               storeId: store.id,
               eventId,
-              input: { version, acknowledge_missing: true },
+              input: { version, acknowledge_missing: false },
+            });
+          }}
+          onCancelMissingConfirm={() => confirmMutation.reset()}
+          onConfirmMissing={() => {
+            if (!canConfirm || !selected || isWorking) return;
+            startMutation();
+            confirmMutation.mutate({
+              storeId: store.id,
+              eventId: selected.id,
+              input: { version: selected.version, acknowledge_missing: true },
             });
           }}
           onCreateRevision={(eventId, version, kind, text, reason) => {
