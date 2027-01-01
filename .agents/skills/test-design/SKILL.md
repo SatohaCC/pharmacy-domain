@@ -75,3 +75,8 @@ it("エラーを表示してもチェック状態とフォーカスを保つ", a
   expect(updatedCheckbox).toHaveAccessibleDescription("選択を確認してください。");
 });
 ```
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [確認証跡テンプレート](references/verification-evidence.md)

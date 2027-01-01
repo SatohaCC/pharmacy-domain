@@ -84,3 +84,8 @@ URL または番号から対象リポジトリと Issue を特定する。本文
 3. 分割した場合は親の Sub-issues 一覧で各子の URL を確認する。作成や紐付けが途中で失敗した場合は、作成済み Issue と紐付けの状態を確認してから未完了の操作だけを再試行する。対象 Issue の URL を報告し、サブ Issue や未完了の操作があればそれらも示す。
 
 [GitHub の Sub-issues REST API](https://docs.github.com/en/rest/issues/sub-issues)
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [ラベル遷移・難易度判定基準](references/label-and-complexity.md)

@@ -44,3 +44,8 @@ description: Web アプリの E2E テスト設計、Playwright による回帰�
 実行結果には対象、コマンドまたはシナリオID、環境、ブラウザ、結果、使ったモック、失敗の証跡を残す。未実行・ブロック・再試行後のみ成功も明示する。
 
 - 自然言語でブラウザを操作する場合は [自然言語シナリオの実行手順](references/agent-browser-testing.md) を読む。
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [確認証跡テンプレート](references/verification-evidence.md)

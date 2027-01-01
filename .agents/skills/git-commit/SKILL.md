@@ -52,3 +52,8 @@ refactor(api)!: 旧形式の認証ヘッダーを廃止
 
 BREAKING CHANGE: クライアントは Authorization ヘッダーに Bearer トークンを指定する必要がある。
 ```
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [独立レビュー要否判定・振り返りチェック](references/review-eligibility-and-retrospective.md)

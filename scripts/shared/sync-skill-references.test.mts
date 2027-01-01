@@ -35,6 +35,22 @@ test("syncSkillReferences は正本を生成ヘッダ付きで対象 Skill の r
     const second = syncSkillReferences({ rootDir: workDir, mapping });
     assert.equal(second.updated.length, 0);
     assert.equal(second.unchanged.length, 2);
+
+    writeFileSync(
+      path.join(skillsDir, "code-review", "references", "sample-rule.md"),
+      "modified",
+      "utf8",
+    );
+    const checkResult = syncSkillReferences({ rootDir: workDir, mapping, check: true });
+    assert.equal(checkResult.drifted.length, 1);
+    assert.equal(checkResult.unchanged.length, 1);
+
+    assert.throws(() => {
+      syncSkillReferences({
+        rootDir: workDir,
+        mapping: { "missing-rule.md": ["code-review"] },
+      });
+    }, /Shared reference not found/);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

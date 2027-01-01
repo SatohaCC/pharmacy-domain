@@ -108,3 +108,8 @@ description: コミット前・PR 作成前・依頼時に差分を独立視点�
 ```text
 - [Blocking|Non-blocking] <ファイルパス>:<行番号> — <不具合シナリオまたは違反内容> / 修正方針: <簡潔な案>
 ```
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [独立レビュー要否判定・振り返りチェック](references/review-eligibility-and-retrospective.md)

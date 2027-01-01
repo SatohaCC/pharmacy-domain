@@ -1,6 +1,6 @@
 ---
 name: dev-workflow
-description: このリポジトリでの開発作業、Issue 参照・起票・分割、要求分析・テスト設計、コードレビュー、コミット、PR 提出・レビュー対応の唯一の入口として使う。T3 Code での自動段階実行（サブエージェントによる自動進行）には使わない。
+description: 複数工程を伴う開発作業、Issue 参照・起票・分割、要求分析・テスト設計、コードレビュー、コミット、PR 提出・レビュー対応の入口として使う。単発工程の依頼は対象 Skill のみを使い、T3 Code での自動段階実行（サブエージェントによる自動進行）には使わない。
 ---
 
 # 開発ワークフロー（唯一の入口）
@@ -143,3 +143,10 @@ T3 Code で `issue-router` の利用を明示された場合のみ、issue-route
 
 - 合意済み AC・範囲の変更が必要なら requirements-management の変更影響分析 を行い、合意後に正本・Issue・テスト・PR を更新する。
 - 結果は AC ID ごとにケース・コマンド・観測結果・未確認範囲を簡潔に示し、Issue と PR の URL をペアで記載する。
+
+## 共通規則の参照先（同期同梱物）
+
+該当工程の判断・記録時は以下を開いて従う：
+- [確認証跡テンプレート](references/verification-evidence.md)
+- [ラベル遷移・難易度判定基準](references/label-and-complexity.md)
+- [独立レビュー要否判定・振り返りチェック](references/review-eligibility-and-retrospective.md)
