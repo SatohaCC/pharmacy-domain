@@ -2020,3 +2020,93 @@ def test_prescription_audits_page_size_huge_decimal_string_is_echoed_exactly(
     for invalid in ("0", "000", "abc", "-1"):
         rejected = _get(invalid)
         assert rejected.status_code == 422, (invalid, rejected.text)
+
+
+def test_prescription_audits_pages_progress_and_reflect_visible_count_changes(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """#997 AC-01・02: ページを順に進み、要求間の可視件数の増減を反映する。"""
+    s = detail_scenario
+    patient_id = "p-audit-paging-997"
+    patient_ref = "pat_997000000001"
+    hidden_summary = "権限外店舗のページング監査"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="監査 ページング",
+        full_name_kana="カンサ ページング",
+    )
+
+    def insert_reception(day: int, store_id: str) -> str:
+        event_id = f"ev-audit-paging-{day}"
+        _insert_detail_event(
+            s.db_path,
+            tenant_id="corp-a",
+            event_id=event_id,
+            public_ref=f"cev_997000000{day:03d}",
+            patient_id=patient_id,
+            store_id=store_id,
+            occurred_at=f"2027-01-{day:02d}T01:00:00+00:00",
+            created_by=s.pharmacist_id,
+        )
+        return event_id
+
+    def insert_audit(day: int, store_id: str, *, summary: str = "ページング対象の監査") -> None:
+        event_id = insert_reception(day, store_id)
+        _insert_audit_row(
+            s.db_path,
+            audit_id=f"audit-paging-{day}",
+            patient_id=patient_id,
+            event_id=event_id,
+            store_id=store_id,
+            audited_at=f"2027-01-{day:02d}T02:00:00+00:00",
+            confirmation_summary=summary,
+            recorded_by=s.pharmacist_id,
+        )
+
+    def assert_page(page: int, *, days: list[int], total_count: int, has_next: bool) -> bool:
+        response = _list_prescription_audits(
+            s.pharmacist, s.store_a, patient_ref, page=page, page_size=2
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["page"] == page
+        assert body["page_size"] == 2
+        assert body["total_count"] == total_count
+        assert [item["id"] for item in body["items"]] == [f"audit-paging-{day}" for day in days]
+        assert body["has_next"] is has_next
+        assert "audit-paging-11" not in response.text
+        assert hidden_summary not in response.text
+        return cast(bool, body["has_next"])
+
+    # 閲覧可能な受付を残し、監査が空・1ページぴったり・1件超過の場合を確認する。
+    insert_reception(7, s.store_a)
+    insert_audit(11, s.ungranted_store, summary=hidden_summary)
+    assert_page(1, days=[], total_count=0, has_next=False)
+
+    insert_audit(13, s.store_a)
+    insert_audit(14, s.store_a)
+    assert_page(1, days=[14, 13], total_count=2, has_next=False)
+
+    insert_audit(12, s.store_a)
+    assert_page(1, days=[14, 13], total_count=3, has_next=True)
+    assert_page(2, days=[12], total_count=3, has_next=False)
+
+    # 応答の has_next に沿って進み、独立した期待順で全IDが一度ずつ現れる。
+    insert_audit(9, s.store_b)
+    insert_audit(10, s.store_a)
+    page = 1
+    for days, has_next in (([14, 13], True), ([12, 10], True), ([9], False)):
+        if assert_page(page, days=days, total_count=5, has_next=has_next):
+            page += 1
+
+    # 最終ページを開いたまま可視件数が減ると空になり、追加後は次ページが復活する。
+    revoked = _grant(s.admin, s.pharmacist_id, "medication_history_read", s.store_b, "revoke")
+    assert revoked.status_code == 200, revoked.text
+    assert_page(page, days=[], total_count=4, has_next=False)
+
+    insert_audit(8, s.store_a)
+    assert assert_page(2, days=[12, 10], total_count=5, has_next=True)
+    assert_page(3, days=[8], total_count=5, has_next=False)

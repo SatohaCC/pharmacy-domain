@@ -1,13 +1,13 @@
 """Issue #974: 処方マトリクスの SQL 窓が単一文で必要な添字だけを返す回帰テスト。
 
 実リポジトリを実 DB（SQLite）で実行し、初期・中間・最古・巨大 offset の各窓で
-1 文だけが実行され、返却行の添字と実レコードが一致することを固定する。
-外側の絞り込みを外すと全件が返って添字の検証で失敗する。
+1 文だけが実行され、DB からの取得行数とリポジトリが返す受付が各窓の期待値に一致することを固定する。
 PostgreSQL 方言へのコンパイルでは、int32 上限を超える offset が INTEGER ではなく
 BIGINT としてバインドされることも固定する（INTEGER だと実行時に溢れる）。
 """
 
 import re
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -144,6 +144,18 @@ def test_prescription_matrix_window_returns_only_window_rows_in_one_statement(
         with engine.begin() as connection:
             _seed_events(connection)
             repository = SqlAlchemyMedicationHistoryRepository(connection)
+            dbapi_connection = connection.connection.driver_connection
+            assert isinstance(dbapi_connection, sqlite3.Connection)
+            fetched_row_count = 0
+
+            def _count_fetched_row(
+                _cursor: sqlite3.Cursor, row: tuple[object, ...]
+            ) -> tuple[object, ...]:
+                nonlocal fetched_row_count
+                fetched_row_count += 1
+                return row
+
+            dbapi_connection.row_factory = _count_fetched_row
 
             cases: list[tuple[int, list[int]]] = [
                 # 初期窓: 最新2件＋表示先3件（添字1〜3）。
@@ -157,6 +169,7 @@ def test_prescription_matrix_window_returns_only_window_rows_in_one_statement(
             ]
             for requested_offset, expected_indices in cases:
                 statements.clear()
+                fetched_row_count = 0
                 indexed_events, total_count = repository.list_prescription_matrix_window(
                     _TENANT,
                     _PATIENT,
@@ -173,6 +186,10 @@ def test_prescription_matrix_window_returns_only_window_rows_in_one_statement(
                 assert [event.id.value for _index, event in indexed_events] == [
                     f"ev-window-{_TOTAL - 1 - index:02d}" for index in expected_indices
                 ]
+                assert fetched_row_count == len(expected_indices), (
+                    f"offset={requested_offset}: DB取得行数={fetched_row_count}, "
+                    f"期待行数={len(expected_indices)}"
+                )
     finally:
         engine.dispose()
 
