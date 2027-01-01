@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { useInvalidateAppQueries } from "@/shared/lib/query/useAppQuery";
@@ -191,6 +192,18 @@ function renderWorkspace(
     />,
   );
   return handlers;
+}
+
+function InvalidateMedicationHistoryButton({
+  onReady,
+}: {
+  onReady: (invalidate: () => Promise<void>) => void;
+}) {
+  const invalidate = useInvalidateAppQueries();
+  useEffect(() => {
+    onReady(() => invalidate(["medication-history"]));
+  }, [invalidate, onReady]);
+  return null;
 }
 
 describe("MedicationHistoryWorkspace", () => {
@@ -827,6 +840,9 @@ describe("MedicationHistoryContainer", () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", "?storeId=store-a");
     const confirmPayloads: unknown[] = [];
+    let eventVersion = 3;
+    let patientHistoryReads = 0;
+    let invalidateMedicationHistory: (() => Promise<void>) | null = null;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const method = (
@@ -837,10 +853,11 @@ describe("MedicationHistoryContainer", () => {
       if (url.includes("/daily-events")) return emptyDailyEventsResponse();
       if (url.includes("/patients/search")) return patientSearchResponse("patient-1");
       if (url.includes("/patient-history")) {
+        patientHistoryReads += 1;
         return Response.json({
           allergies: [],
           adverse_reactions: [],
-          events: [baseEvent({ confirmed_at: null })],
+          events: [baseEvent({ confirmed_at: null, version: eventVersion })],
         });
       }
       if (url.includes("/revisions") || url.includes("/links")) return Response.json([]);
@@ -859,7 +876,14 @@ describe("MedicationHistoryContainer", () => {
 
     render(
       <QueryProvider>
-        <MedicationHistoryContainer />
+        <>
+          <MedicationHistoryContainer />
+          <InvalidateMedicationHistoryButton
+            onReady={(invalidate) => {
+              invalidateMedicationHistory = invalidate;
+            }}
+          />
+        </>
       </QueryProvider>,
     );
     await selectPatientByName(user);
@@ -876,6 +900,10 @@ describe("MedicationHistoryContainer", () => {
 
     await user.click(screen.getByRole("button", { name: "確定する" }));
     const secondDialog = await screen.findByRole("dialog", { name: "記載不足の確認" });
+    eventVersion = 4;
+    if (!invalidateMedicationHistory) throw new Error("履歴再取得関数が設定されていません。");
+    await act(async () => invalidateMedicationHistory?.());
+    await waitFor(() => expect(patientHistoryReads).toBeGreaterThan(1));
     await user.click(within(secondDialog).getByRole("button", { name: "不足を確認して確定する" }));
     await waitFor(() => expect(confirmPayloads).toHaveLength(3));
     expect(confirmPayloads[1]).toEqual({ version: 3, acknowledge_missing: false });

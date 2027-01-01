@@ -215,6 +215,11 @@ function StoreMedicationHistory({
   // 患者・イベント切替時の競合（進行中mutationの遅延失敗）によるエラー再表示を防ぐ世代カウンタ。
   const [contextEpoch, setContextEpoch] = useState(0);
   const [mutationEpoch, setMutationEpoch] = useState(0);
+  const [missingConfirmationTarget, setMissingConfirmationTarget] = useState<{
+    storeId: string;
+    eventId: string;
+    version: number;
+  } | null>(null);
 
   useEffect(() => {
     const patientId = consumePatientSelection(userId, store.id);
@@ -699,6 +704,7 @@ function StoreMedicationHistory({
             if (isWorking) {
               return;
             }
+            setMissingConfirmationTarget(null);
             resetAllMutations();
             setContextEpoch((current) => current + 1);
             setSelectedEventId(eventId);
@@ -714,21 +720,28 @@ function StoreMedicationHistory({
           }}
           onConfirm={(eventId, version) => {
             if (!canConfirm || isWorking) return;
+            const target = { storeId: store.id, eventId, version };
+            setMissingConfirmationTarget(target);
             startMutation();
             confirmMutation.mutate({
-              storeId: store.id,
-              eventId,
+              storeId: target.storeId,
+              eventId: target.eventId,
               input: { version, acknowledge_missing: false },
             });
           }}
-          onCancelMissingConfirm={() => confirmMutation.reset()}
+          onCancelMissingConfirm={() => {
+            setMissingConfirmationTarget(null);
+            confirmMutation.reset();
+          }}
           onConfirmMissing={() => {
-            if (!canConfirm || !selected || isWorking) return;
+            if (!canConfirm || !missingConfirmationTarget || isWorking) return;
+            const target = missingConfirmationTarget;
+            setMissingConfirmationTarget(null);
             startMutation();
             confirmMutation.mutate({
-              storeId: store.id,
-              eventId: selected.id,
-              input: { version: selected.version, acknowledge_missing: true },
+              storeId: target.storeId,
+              eventId: target.eventId,
+              input: { version: target.version, acknowledge_missing: true },
             });
           }}
           onCreateRevision={(eventId, version, kind, text, reason) => {
