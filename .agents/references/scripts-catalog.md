@@ -48,9 +48,9 @@
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |
 | --- | --- | --- | --- |
 | [check-readiness.mts](../../scripts/workflow/check-readiness.mts) | —（`node scripts/workflow/check-readiness.mts`） | 手動、`issue-refinement`・`github-issue-workflow`・`issue-router` の ready 前検査 | [参照](../skills/issue-refinement/SKILL.md#ready-遷移前の機械検査読み取り専用) |
-| [resolve-routing.mjs](../../scripts/workflow/resolve-routing.mjs) | —（`node scripts/workflow/resolve-routing.mjs`） | `issue-router` のルーティング照合 | [参照](../skills/issue-router/SKILL.md) |
-| [review-evidence.mjs](../../scripts/workflow/review-evidence.mjs) | —（`node scripts/workflow/review-evidence.mjs`） | `issue-router` の最終差分判定 | [参照](../skills/issue-router/SKILL.md) |
-| [review-rounds.mjs](../../scripts/workflow/review-rounds.mjs) | —（`node scripts/workflow/review-rounds.mjs`） | `issue-router` の回数判定 | [参照](../skills/issue-router/SKILL.md) |
+| [resolve-routing.mts](../../scripts/workflow/resolve-routing.mts) | —（`node scripts/workflow/resolve-routing.mts`） | `issue-router` のルーティング照合 | [参照](../skills/issue-router/SKILL.md) |
+| [review-evidence.mts](../../scripts/workflow/review-evidence.mts) | —（`node scripts/workflow/review-evidence.mts`） | `issue-router` の最終差分判定 | [参照](../skills/issue-router/SKILL.md) |
+| [review-rounds.mts](../../scripts/workflow/review-rounds.mts) | —（`node scripts/workflow/review-rounds.mts`） | `issue-router` の回数判定 | [参照](../skills/issue-router/SKILL.md) |
 
 ## OKF 文書保守スクリプト（`scripts/docs/`）
 

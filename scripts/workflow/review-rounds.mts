@@ -6,12 +6,20 @@ import { pathToFileURL } from "node:url";
 
 const KINDS = new Set(["initial-review", "fix", "re-review", "escalation", "escalation-review"]);
 
-function normalize(history) {
+type RoundEvent = {
+  id: string;
+  kind: string;
+  status: "started" | "completed";
+  result?: "passed" | "blocking";
+  blocking?: string[];
+};
+
+function normalize(history: RoundEvent[]) {
   // 重複通知は1回だけ反映するが、開始と完了は発生順のまま保持し、時系列の矛盾を隠さない。
   // 完了後に開始通知が再生された場合は、完了を巻き戻さずに無視する。
-  const seenSignatures = new Set();
-  const byId = new Map();
-  const events = [];
+  const seenSignatures = new Set<string>();
+  const byId = new Map<string, { kind: string; hasCompleted: boolean }>();
+  const events: RoundEvent[] = [];
   for (const event of history) {
     if (!event || typeof event !== "object" || typeof event.id !== "string" || !event.id.trim()) {
       return { error: "履歴の各項目に委譲IDが必要です" };
@@ -50,7 +58,7 @@ function normalize(history) {
   return { events };
 }
 
-function reviewOutcome(event) {
+function reviewOutcome(event: RoundEvent) {
   if (event.result !== "passed" && event.result !== "blocking") {
     return { error: `レビュー結果が必要です: ${event.id}` };
   }
@@ -73,10 +81,11 @@ function reviewOutcome(event) {
   return {};
 }
 
-export function decideReviewRound(reviewMaxRounds, history) {
-  if (!Number.isSafeInteger(reviewMaxRounds) || reviewMaxRounds < 0) {
+export function decideReviewRound(rawReviewMaxRounds: unknown, history: unknown) {
+  if (!Number.isSafeInteger(rawReviewMaxRounds) || (rawReviewMaxRounds as number) < 0) {
     throw new Error("reviewMaxRounds が未定義または不正です");
   }
+  const reviewMaxRounds = rawReviewMaxRounds as number;
   const base = { consumedRounds: 0, reviewMaxRounds, remainingRounds: reviewMaxRounds };
   if (history === null || history === undefined) {
     return {
@@ -97,9 +106,9 @@ export function decideReviewRound(reviewMaxRounds, history) {
     };
   }
 
-  const { events, error } = normalize(history);
-  let lastBlocking = [];
-  const stop = (detail) => ({
+  const { events, error } = normalize(history as RoundEvent[]);
+  let lastBlocking: string[] = [];
+  const stop = (detail: string) => ({
     ...base,
     consumedRounds,
     remainingRounds: Math.max(reviewMaxRounds - consumedRounds, 0),
@@ -108,19 +117,19 @@ export function decideReviewRound(reviewMaxRounds, history) {
     reasonCode: "history-inconsistent",
     reason: `履歴が矛盾するため停止します: ${detail}`,
   });
-  if (error) {
+  if (error || !events) {
     return {
       ...base,
       action: "stop",
-      blocking: [error],
+      blocking: [error ?? "履歴が不正です"],
       reasonCode: "history-inconsistent",
-      reason: `履歴が矛盾するため停止します: ${error}`,
+      reason: `履歴が矛盾するため停止します: ${error ?? "履歴が不正です"}`,
     };
   }
 
   let consumedRounds = 0;
   let state = "await-initial";
-  let pending = null;
+  let pending: { id: string; kind: string } | null = null;
 
   for (const event of events) {
     if (pending) {
@@ -143,19 +152,19 @@ export function decideReviewRound(reviewMaxRounds, history) {
       if (kind === "initial-review") {
         if (event.result === "passed") state = "done";
         else {
-          lastBlocking = event.blocking;
+          lastBlocking = event.blocking ?? [];
           state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation";
         }
       } else if (kind === "re-review") {
         if (event.result === "passed") state = "done";
         else {
-          lastBlocking = event.blocking;
+          lastBlocking = event.blocking ?? [];
           state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation";
         }
       } else {
         if (event.result === "passed") state = "done";
         else {
-          lastBlocking = event.blocking;
+          lastBlocking = event.blocking ?? [];
           state = "escalated-failed";
         }
       }
@@ -177,7 +186,7 @@ export function decideReviewRound(reviewMaxRounds, history) {
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";
       else {
-        lastBlocking = event.blocking;
+        lastBlocking = event.blocking ?? [];
         state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation";
       }
       continue;
@@ -205,7 +214,7 @@ export function decideReviewRound(reviewMaxRounds, history) {
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";
       else {
-        lastBlocking = event.blocking;
+        lastBlocking = event.blocking ?? [];
         state = consumedRounds < reviewMaxRounds ? "await-fix" : "await-escalation";
       }
       continue;
@@ -231,7 +240,7 @@ export function decideReviewRound(reviewMaxRounds, history) {
       if (outcome.error) return stop(outcome.error);
       if (event.result === "passed") state = "done";
       else {
-        lastBlocking = event.blocking;
+        lastBlocking = event.blocking ?? [];
         state = "escalated-failed";
       }
       continue;
@@ -309,9 +318,9 @@ export function decideReviewRound(reviewMaxRounds, history) {
 
 function main() {
   const args = process.argv.slice(2);
-  if (args.length !== 1 || !/^\d+$/.test(args[0])) {
+  if (args.length !== 1 || !args[0] || !/^\d+$/.test(args[0])) {
     throw new Error(
-      "使い方: review-rounds.mjs <reviewMaxRounds>（履歴の JSON を標準入力から渡す）",
+      "使い方: review-rounds.mts <reviewMaxRounds>（履歴の JSON を標準入力から渡す）",
     );
   }
   const input = readFileSync(0, "utf8");
@@ -323,7 +332,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     main();
   } catch (error) {
-    console.error(error.message);
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }

@@ -7,21 +7,25 @@ const files = {
   routing: ".agents/skills/issue-router/routing.json",
 };
 
-function git(...args) {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function git(...args: string[]): string {
   return execFileSync("git", ["--no-replace-objects", ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
 
-function resolveBase(baseRef, expectedSha) {
+function resolveBase(baseRef: string, expectedSha: string): string {
   const sha = git("rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`);
   if (sha === expectedSha) return sha;
   const mismatch = `基準が一致しません: 期待値 ${expectedSha} / ${baseRef} ${sha}`;
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(expectedSha)) {
     throw new Error(`${mismatch}。完全なコミット SHA を指定してください`);
   }
-  let changes;
+  let changes: string;
   try {
     changes = git(
       "diff",
@@ -30,37 +34,48 @@ function resolveBase(baseRef, expectedSha) {
       sha,
       "--",
       ...Object.values(files),
-      "scripts/workflow/resolve-routing.mjs",
+      "scripts/workflow/resolve-routing.mts",
     );
   } catch (error) {
-    throw new Error(`${mismatch}。差分を取得できません: ${error.message}`);
+    throw new Error(`${mismatch}。差分を取得できません: ${errorMessage(error)}`);
   }
   throw new Error(`${mismatch}。再判定が必要です。関連差分: ${changes || "なし"}`);
 }
 
-function readBlob(source) {
+function readBlob(source: string): string {
   const text = git("cat-file", "blob", source);
   if (!text) throw new Error(`${source} が空です`);
   return text;
 }
 
-function requireSetting(valid, name) {
+function requireSetting(valid: unknown, name: string): asserts valid {
   if (!valid) throw new Error(`${name} が未定義または不正です`);
 }
 
-function selectRoute(config, complexity) {
+type RoutingConfig = {
+  models?: Record<string, Record<string, unknown>>;
+  routes?: Record<string, Record<string, unknown>>;
+  reviewMaxRounds?: unknown;
+  checkCommand?: unknown;
+  implementation?: unknown;
+  escalation?: unknown;
+  finalize?: unknown;
+};
+
+function selectRoute(config: RoutingConfig, complexity: string) {
   const route = config?.routes?.[complexity];
   requireSetting(
     route && /^complexity:(trivial|low|mid|high)$/.test(complexity),
     `routes.${complexity}`,
   );
 
-  function target(ref, stage) {
+  function target(ref: unknown, stage: string) {
     requireSetting(Array.isArray(ref) && ref.length === 2, stage);
-    const [model, effort] = ref;
+    const [model, effort] = ref as [unknown, unknown];
+    requireSetting(typeof model === "string" && model.trim(), `${stage}.model (${String(model)})`);
     const spec = config.models?.[model];
-    requireSetting(typeof model === "string" && model.trim() && spec, `${stage}.model (${model})`);
-    for (const key of ["provider", "effortOption"]) {
+    requireSetting(spec, `${stage}.model (${model})`);
+    for (const key of ["provider", "effortOption"] as const) {
       requireSetting(typeof spec[key] === "string" && spec[key].trim(), `${stage}.${model}.${key}`);
     }
     requireSetting(
@@ -68,13 +83,20 @@ function selectRoute(config, complexity) {
         effort.trim() &&
         Array.isArray(spec.allowedEfforts) &&
         spec.allowedEfforts.includes(effort),
-      `${stage}.${model}.allowedEfforts (${effort})`,
+      `${stage}.${model}.allowedEfforts (${String(effort)})`,
     );
-    return { driverKind: spec.provider, model, options: { [spec.effortOption]: effort } };
+    return {
+      driverKind: spec.provider as string,
+      model,
+      options: { [spec.effortOption as string]: effort },
+    };
   }
 
   const { reviewMaxRounds, checkCommand } = config;
-  requireSetting(Number.isSafeInteger(reviewMaxRounds) && reviewMaxRounds >= 0, "reviewMaxRounds");
+  requireSetting(
+    Number.isSafeInteger(reviewMaxRounds) && (reviewMaxRounds as number) >= 0,
+    "reviewMaxRounds",
+  );
   requireSetting(typeof checkCommand === "string" && checkCommand.trim(), "checkCommand");
   requireSetting(Array.isArray(route.review) && route.review.length >= 2, "review");
 
@@ -83,37 +105,47 @@ function selectRoute(config, complexity) {
     prePlan: route.prePlan === false ? false : target(route.prePlan, "prePlan"),
     design: target(route.design, "design"),
     red: target(route.red, "red"),
-    review: route.review.map((ref, i) => target(ref, `review[${i}]`)),
+    review: (route.review as unknown[]).map((ref, i) => target(ref, `review[${i}]`)),
     implementation: target(config.implementation, "implementation"),
     escalation: target(config.escalation, "escalation"),
     finalize: target(config.finalize, "finalize"),
   };
-  return { targets, reviewMaxRounds, checkCommand };
+  return {
+    targets,
+    reviewMaxRounds: reviewMaxRounds as number,
+    checkCommand: checkCommand as string,
+  };
 }
 
-function resolveRouting(args) {
+function resolveRouting(args: string[]) {
   if (args.length !== 3 || args.some((arg) => !arg.trim())) {
-    throw new Error("使い方: resolve-routing.mjs <base-ref> <complexity:...> <expected-sha>");
+    throw new Error("使い方: resolve-routing.mts <base-ref> <complexity:...> <expected-sha>");
   }
-  const [baseRef, complexity, expectedSha] = args;
+  const [baseRef, complexity, expectedSha] = args as [string, string, string];
   const sha = resolveBase(baseRef, expectedSha);
   const sources = Object.fromEntries(
     Object.entries(files).map(([key, file]) => [key, `${sha}:${file}`]),
-  );
+  ) as Record<keyof typeof files, string>;
   readBlob(sources.devWorkflow);
   readBlob(sources.issueRouter);
   readBlob(sources.projectContext);
   const json = readBlob(sources.routing);
   try {
-    return { baseRef, sha, complexity, sources, ...selectRoute(JSON.parse(json), complexity) };
+    return {
+      baseRef,
+      sha,
+      complexity,
+      sources,
+      ...selectRoute(JSON.parse(json) as RoutingConfig, complexity),
+    };
   } catch (error) {
-    throw new Error(`${sources.routing}: ${error.message}`);
+    throw new Error(`${sources.routing}: ${errorMessage(error)}`);
   }
 }
 
 try {
   console.log(JSON.stringify(resolveRouting(process.argv.slice(2)), null, 2));
 } catch (error) {
-  console.error(error.message);
+  console.error(errorMessage(error));
   process.exitCode = 1;
 }

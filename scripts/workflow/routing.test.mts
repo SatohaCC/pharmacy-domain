@@ -5,9 +5,25 @@ import { test } from "node:test";
 
 const skillDir = path.resolve(import.meta.dirname, "../../.agents/skills/issue-router");
 const routingPath = path.join(skillDir, "routing.json");
-const routing = JSON.parse(readFileSync(routingPath, "utf8"));
+type ModelRef = [string, string];
+type ModelSpec = { provider: string; effortOption: string; allowedEfforts: string[] };
+type RouteSpec = {
+  prePlan: ModelRef | false;
+  design: ModelRef;
+  red: ModelRef;
+  review: ModelRef[];
+};
+type RoutingConfig = {
+  models: Record<string, ModelSpec>;
+  routes: Record<string, RouteSpec>;
+  implementation: ModelRef;
+  escalation: ModelRef;
+  finalize: ModelRef;
+};
 
-function assertValidModelRef(ref, label) {
+const routing = JSON.parse(readFileSync(routingPath, "utf8")) as RoutingConfig;
+
+function assertValidModelRef(ref: unknown, label: string) {
   assert.ok(Array.isArray(ref) && ref.length === 2, `${label} は [modelId, effort] 形式であること`);
   const [modelId, effort] = ref;
   const spec = routing.models[modelId];
@@ -39,10 +55,10 @@ test("routing.json の全モデル参照が有効で allowedEfforts を満たす
 });
 
 test("complexity:high のみ prePlan が muse-spark-1.3/high で、他は false である", () => {
-  assert.deepEqual(routing.routes["complexity:high"].prePlan, ["muse-spark-1.3", "high"]);
+  assert.deepEqual(routing.routes["complexity:high"]?.prePlan, ["muse-spark-1.3", "high"]);
   for (const complexity of ["complexity:trivial", "complexity:low", "complexity:mid"]) {
     assert.equal(
-      routing.routes[complexity].prePlan,
+      routing.routes[complexity]?.prePlan,
       false,
       `${complexity}.prePlan は false であること`,
     );
@@ -58,7 +74,7 @@ test("muse-wonder-1.0 が定義され、全難易度の review で gpt-6.2-sol �
 
   for (const [complexity, route] of Object.entries(routing.routes)) {
     assert.deepEqual(
-      route.review[0][0],
+      route.review[0]?.[0],
       "gpt-6.2-sol",
       `${complexity}.review[0] は gpt-6.2-sol であること`,
     );
