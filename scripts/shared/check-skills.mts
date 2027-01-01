@@ -898,18 +898,19 @@ export function checkSkills(root: string): SkillCheckResult {
       );
     }
   }
+  // 逆依存検査の正当な例外（Skill 検査・同期・フックガード・ルーティング照合・テストフィクスチャ・Frontend ガイド）
   const reverseDepExcluded = new Set([
-    "scripts/shared/check-skills.mts",
-    "scripts/shared/check-skills.test.mts",
-    "scripts/shared/sync-skill-references.mts",
-    "scripts/shared/sync-skill-references.test.mts",
-    "scripts/shared/run-git-hook.mts",
-    "scripts/shared/check-layers.test.mts",
-    "scripts/workflow/resolve-routing.mts",
-    "scripts/workflow/resolve-routing.test.mts",
-    "scripts/workflow/routing.test.mts",
-    "scripts/workflow/check-readiness.test.mts",
-    "frontend/AGENTS.md",
+    "scripts/shared/check-skills.mts", // Skill 検査スクリプト本体
+    "scripts/shared/check-skills.test.mts", // Skill 検査の単体テスト
+    "scripts/shared/sync-skill-references.mts", // 共有 references 同期スクリプト
+    "scripts/shared/sync-skill-references.test.mts", // 共有 references 同期の単体テスト
+    "scripts/shared/run-git-hook.mts", // .agents/skills/*/scripts の実行を阻止するフックガード
+    "scripts/shared/check-layers.test.mts", // レイヤー境界テスト内の Skill パスフィクスチャ
+    "scripts/workflow/resolve-routing.mts", // Issue ルーティング設定の解決スクリプト
+    "scripts/workflow/resolve-routing.test.mts", // ルーティング解決の単体テスト
+    "scripts/workflow/routing.test.mts", // routing.json 整合性テスト
+    "scripts/workflow/check-readiness.test.mts", // readiness 検査の単体テスト
+    "frontend/AGENTS.md", // Frontend 開発ガイドからの正当な Skill 案内
   ]);
   const reverseDepExts = /\.(?:ts|mts|js|mjs|py|json|yml|yaml|md|sh)$/;
   const reverseDepPatterns = [
