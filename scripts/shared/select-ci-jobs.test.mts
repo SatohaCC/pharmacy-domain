@@ -277,7 +277,6 @@ test("TC-06 (AC-02): 共通ツール tool-runner.mts の変更では Postgres �
 test("TC-07 (AC-02): SCRIPT_CI_IMPACT_TABLE が実リポジトリの全非テスト Script と 1 対 1 一致し、backend/tests が参照する Python 検査器がすべて testBackend=true である", () => {
   const bundleScriptDirs = [
     ".agents/skills/docs-maintenance/scripts",
-    ".agents/skills/frontend-development/scripts",
     ".agents/skills/issue-refinement/scripts",
   ];
   const actualScripts = [

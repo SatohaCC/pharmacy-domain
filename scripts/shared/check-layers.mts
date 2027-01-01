@@ -477,6 +477,81 @@ function biomePositionalPath(relPath: string): string {
   return relPath.startsWith("-") ? `./${relPath}` : relPath;
 }
 
+export interface BiomeCheckTarget {
+  args: string[];
+  cwd: string;
+}
+
+/** 変更一式コマンドが Biome に渡す対象を選ぶ。 */
+export function selectBiomeCheckTargets(
+  root: string,
+  changedFiles: readonly string[] | null,
+): BiomeCheckTarget[] {
+  const targets: BiomeCheckTarget[] = [];
+  if (changedFiles === null) {
+    targets.push(
+      { args: ["check", "."], cwd: path.join(root, "frontend") },
+      {
+        args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
+        cwd: path.join(root, "scripts"),
+      },
+      {
+        args: [
+          "check",
+          "--config-path",
+          path.join(root, "scripts", "biome.json"),
+          ".agents/skills/docs-maintenance/scripts",
+          ".agents/skills/issue-refinement/scripts",
+        ],
+        cwd: root,
+      },
+    );
+    return targets;
+  }
+
+  const existing = changedFiles.filter((file) => existsSync(path.join(root, file)));
+  const frontendFiles = existing
+    .filter(isFrontendBiomeFile)
+    .map((file) => biomePositionalPath(path.posix.relative("frontend", normalizeRelPath(file))));
+  const scriptsFiles = existing
+    .filter((file) => isScriptsBiomeFile(file) && !isBundleScriptFile(file))
+    .map((file) => biomePositionalPath(path.posix.relative("scripts", normalizeRelPath(file))));
+  const bundleFiles = existing
+    .filter((file) => isScriptsBiomeFile(file) && isBundleScriptFile(file))
+    .map((file) => biomePositionalPath(normalizeRelPath(file)));
+  if (frontendFiles.length > 0) {
+    targets.push({
+      args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
+      cwd: path.join(root, "frontend"),
+    });
+  }
+  if (scriptsFiles.length > 0) {
+    targets.push({
+      args: [
+        "check",
+        "--no-errors-on-unmatched",
+        "--config-path",
+        path.join(root, "scripts", "biome.json"),
+        ...scriptsFiles,
+      ],
+      cwd: path.join(root, "scripts"),
+    });
+  }
+  if (bundleFiles.length > 0) {
+    targets.push({
+      args: [
+        "check",
+        "--no-errors-on-unmatched",
+        "--config-path",
+        path.join(root, "scripts", "biome.json"),
+        ...bundleFiles,
+      ],
+      cwd: root,
+    });
+  }
+  return targets;
+}
+
 /**
  * 変更一式コマンドの読み取り専用ツール検査を実行する。
  * 作業ツリーの変更ファイルだけを対象にし、ソースと Git index を変更しない。
@@ -488,70 +563,7 @@ function runChangedToolStep(
   changedFiles: readonly string[] | null,
 ): CommandResult {
   if (stepId === "biome-check") {
-    const targets: Array<{ args: string[]; cwd: string }> = [];
-    if (changedFiles === null) {
-      targets.push(
-        { args: ["check", "."], cwd: path.join(root, "frontend") },
-        {
-          args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
-          cwd: path.join(root, "scripts"),
-        },
-        {
-          args: [
-            "check",
-            "--config-path",
-            path.join(root, "scripts", "biome.json"),
-            ".agents/skills/docs-maintenance/scripts",
-            ".agents/skills/frontend-development/scripts",
-            ".agents/skills/issue-refinement/scripts",
-          ],
-          cwd: root,
-        },
-      );
-    } else {
-      const existing = changedFiles.filter((file) => existsSync(path.join(root, file)));
-      const frontendFiles = existing
-        .filter(isFrontendBiomeFile)
-        .map((file) =>
-          biomePositionalPath(path.posix.relative("frontend", normalizeRelPath(file))),
-        );
-      const scriptsFiles = existing
-        .filter((file) => isScriptsBiomeFile(file) && !isBundleScriptFile(file))
-        .map((file) => biomePositionalPath(path.posix.relative("scripts", normalizeRelPath(file))));
-      const bundleFiles = existing
-        .filter((file) => isScriptsBiomeFile(file) && isBundleScriptFile(file))
-        .map((file) => biomePositionalPath(normalizeRelPath(file)));
-      if (frontendFiles.length > 0) {
-        targets.push({
-          args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
-          cwd: path.join(root, "frontend"),
-        });
-      }
-      if (scriptsFiles.length > 0) {
-        targets.push({
-          args: [
-            "check",
-            "--no-errors-on-unmatched",
-            "--config-path",
-            path.join(root, "scripts", "biome.json"),
-            ...scriptsFiles,
-          ],
-          cwd: path.join(root, "scripts"),
-        });
-      }
-      if (bundleFiles.length > 0) {
-        targets.push({
-          args: [
-            "check",
-            "--no-errors-on-unmatched",
-            "--config-path",
-            path.join(root, "scripts", "biome.json"),
-            ...bundleFiles,
-          ],
-          cwd: root,
-        });
-      }
-    }
+    const targets = selectBiomeCheckTargets(root, changedFiles);
     const outputs: string[] = [];
     let failed = false;
     for (const target of targets) {

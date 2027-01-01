@@ -24,6 +24,7 @@ import {
   planPreCommitSteps,
   runCachedPnpmScript,
   runPnpmScript,
+  selectBiomeCheckTargets,
   selectChangedSteps,
   selectPrePushSteps,
   summarizeStepOutput,
@@ -115,6 +116,29 @@ test("pre-pushは型検査と変更領域のテストだけを選び、判定不
     "test-scripts",
     "test-backend",
     "test-frontend",
+  ]);
+});
+
+test("判定不能時の Biome 全体検査は scripts を含め、移設済み Skill directory を除外する", () => {
+  const root = path.resolve(import.meta.dirname, "../..");
+  const targets = selectBiomeCheckTargets(root, null);
+
+  assert.deepEqual(targets, [
+    { args: ["check", "."], cwd: path.join(root, "frontend") },
+    {
+      args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
+      cwd: path.join(root, "scripts"),
+    },
+    {
+      args: [
+        "check",
+        "--config-path",
+        path.join(root, "scripts", "biome.json"),
+        ".agents/skills/docs-maintenance/scripts",
+        ".agents/skills/issue-refinement/scripts",
+      ],
+      cwd: root,
+    },
   ]);
 });
 

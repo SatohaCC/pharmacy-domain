@@ -59,7 +59,7 @@ Skill の選択、停止や委譲の判断を確認するときは、[固定8題
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
 | check-skills | `pnpm check:skills` | Skill の frontmatter（欠落・不正・`name` とディレクトリの不一致・重複・空の `description`）、相対リンクと見出しアンカーの切れ、`scripts/` 参照の欠落、未定義の `pnpm` スクリプト参照。入口（`AGENTS.md`）から辿れない Skill はファイルを示して警告するが、警告単独では失敗しない（明示的な単独利用は `standalone: true` で対象外）。 |
 | check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |
-| check-backend-dead-code | `pnpm lint:backend` | バックエンドの未使用コード。出力された定義と参照元を確認する。 |
+| check_backend_dead_code | `pnpm lint:backend` | バックエンドの未使用コード。出力された定義と参照元を確認する。 |
 | check-test-assertions | `pnpm check:test-assertions` | バックエンドテストのアサーション。出力されたテストを開き、期待する動作を検証している箇所を確認する。 |
 | check-source-boundaries | `pnpm check:frontend-boundaries` | フロントエンドのソース境界。出力された import 元と参照先を確認する。 |
 
