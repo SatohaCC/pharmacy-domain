@@ -2,7 +2,7 @@
 
 # ラベル遷移・難易度判定基準
 
-Issue の状態遷移（`refining` ↔ `ready`）および難易度ラベル（`complexity:*`）の共通基準。
+Issue の状態遷移（`refining` ↔ `ready`）および難易度ラベル（`complexity:*`）の共通要約。詳細な境界・判定例は `github-issue-workflow` Skill の「難易度ラベルの判定と付与」節および `issue-refinement` Skill の「ラベル遷移と差し戻しルール」節に従う。
 
 ## 状態ラベル遷移（`refining` ↔ `ready`）
 

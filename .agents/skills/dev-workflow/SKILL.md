@@ -137,7 +137,7 @@ T3 Code で `issue-router` の利用を明示された場合のみ、issue-route
 | Vercel へのデプロイ | deploy-to-vercel |
 | ドメイン型（Entity・VO・Primitive・Identifier）の追加・改名・削除、用語集同期 | domain-glossary-sync |
 | 追加規約・ツール（AST コードモッド、形式検証等） | `.agents/project-context.md` |
-| 文体レビュー | 文体レビューの参照先 |
+| 文体レビュー | `frontend-development`（`references/frontend.md` の「文体レビュー」節） |
 
 ## 合意済み要求の変更・検証報告
 

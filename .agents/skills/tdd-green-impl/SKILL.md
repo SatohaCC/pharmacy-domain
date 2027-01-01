@@ -23,7 +23,7 @@ description: 作成済みの失敗テスト（TDD の Red）と実装設計メ�
 4. **検証を実行する**:
    - `.agents/verification.md` の検証手順に従い、静的検査・型検査・単体/統合/E2E テストを実行する。
 5. **独立レビュー用の確認証跡を作成する**:
-   - 独立レビューへ引き渡すため、以下の形式で**確認証跡**をまとめる（正本フォーマットは `code-review` Skill と整合させ、該当がない項目は「該当なし」、確認できない項目は「未確認（理由）」と明記する。INV は [work_item.yml](../../../.github/ISSUE_TEMPLATE/work_item.yml) を番号参照する）：
+   - 独立レビューへ引き渡すため、[確認証跡テンプレート](references/verification-evidence.md) に沿って以下の形式で**確認証跡**をまとめる（該当がない項目は「該当なし」、確認できない項目は「未確認（理由）」と明記する。INV は [work_item.yml](../../../.github/ISSUE_TEMPLATE/work_item.yml) を番号参照する）：
 
 ```text
 ### 確認証跡

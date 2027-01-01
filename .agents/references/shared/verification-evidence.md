@@ -1,6 +1,6 @@
 # 確認証跡テンプレート
 
-PR 本文・Issue コメント・レビュー報告に記録する確認証跡の共通形式。
+PR 本文・Issue コメント・レビュー報告に記録する確認証跡の共通要約。詳細な記録運用は `.agents/project-context.md` および `.agents/verification.md` に従う。
 
 ## AC 別検証結果（PR 本文・報告用）
 
