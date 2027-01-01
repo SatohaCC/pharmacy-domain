@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { decideReviewEvidence } from "./review-evidence.mjs";
+import { decideReviewEvidence } from "./review-evidence.mts";
 
-const cli = join(import.meta.dirname, "review-evidence.mjs");
+const cli = join(import.meta.dirname, "review-evidence.mts");
 
 const contributors = [
   { actorId: "designer-1", role: "design" },
@@ -173,7 +173,7 @@ test("AC-02 一時Gitでステージ済みとコミット後のツリーが同�
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
   );
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync(
       "git",
       [
@@ -232,11 +232,11 @@ test("AC-03 対象差分が欠落していれば停止する", () => {
 });
 
 test("AC-03 担当・判定が欠落した確認記録は停止する", () => {
-  const noReviewer = fullReview();
+  const noReviewer: Record<string, unknown> = fullReview();
   delete noReviewer.reviewerId;
   assert.equal(decideReviewEvidence(input({ reviews: [noReviewer] })).action, "stop");
 
-  const noResult = fullReview();
+  const noResult: Record<string, unknown> = fullReview();
   delete noResult.result;
   const d = decideReviewEvidence(input({ reviews: [noResult] }));
   assert.equal(d.action, "stop");
@@ -507,7 +507,7 @@ test("AC-02 影響範囲を覆わない増分再確認は通過させない", ()
 });
 
 test("AC-03 確認記録の記録先が欠落していれば停止する", () => {
-  const noRef = fullReview();
+  const noRef: Record<string, unknown> = fullReview();
   delete noRef.recordRef;
   const d = decideReviewEvidence(input({ reviews: [noRef] }));
   assert.equal(d.action, "stop");
@@ -669,7 +669,7 @@ test("AC-03 レビュー要否が不明なら通さない", () => {
 
 // --- CLI ---
 
-function runCli(inputText) {
+function runCli(inputText: string) {
   return spawnSync(process.execPath, [cli], { encoding: "utf8", input: inputText });
 }
 

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 
-const cli = join(import.meta.dirname, "resolve-routing.mjs");
+const cli = join(import.meta.dirname, "resolve-routing.mts");
 const devWorkflow = ".agents/skills/dev-workflow/SKILL.md";
 const issueRouter = ".agents/skills/issue-router/SKILL.md";
 const projectContext = ".agents/project-context.md";
@@ -22,15 +22,15 @@ function config() {
   );
 }
 
-function repository(t) {
+function repository(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), "resolve-routing-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   // フックから実行した場合も親のリポジトリや index に触れない。
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)),
   );
-  const options = { cwd, env, encoding: "utf8" };
-  const git = (...args) =>
+  const options = { cwd, env, encoding: "utf8" as const };
+  const git = (...args: string[]) =>
     execFileSync(
       "git",
       [
@@ -48,13 +48,13 @@ function repository(t) {
     ).trim();
   git("init", "-q", "-b", "parent");
 
-  function write(file, content) {
+  function write(file: string, content: string) {
     const path = join(cwd, file);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
   }
 
-  function commit(ref, overrides = {}) {
+  function commit(ref: string, overrides: Record<string, string | null> = {}) {
     const files = {
       [devWorkflow]: "# dev-workflow",
       [issueRouter]: "# issue-router",
@@ -73,7 +73,7 @@ function repository(t) {
     return sha;
   }
 
-  function resolve(ref, sha, complexity = mid) {
+  function resolve(ref: string, sha: string, complexity = mid) {
     const result = spawnSync(process.execPath, [cli, ref, complexity, sha], options);
     assert.ifError(result.error);
     assert.equal(result.signal, null);
@@ -83,12 +83,12 @@ function repository(t) {
   return { git, write, commit, resolve };
 }
 
-function plan(result) {
+function plan(result: SpawnSyncReturns<string>) {
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
 
-function assertStopped(result, ...details) {
+function assertStopped(result: SpawnSyncReturns<string>, ...details: string[]) {
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");
   for (const detail of details) {
@@ -220,35 +220,35 @@ for (const file of [devWorkflow, issueRouter, projectContext, routing]) {
 for (const [detail, change] of [
   [
     "red",
-    (data) => {
+    (data: Record<string, any>) => {
       delete data.routes[mid].red;
     },
   ],
   [
     "review",
-    (data) => {
+    (data: Record<string, any>) => {
       data.routes[mid].review = [];
     },
   ],
   [
     "implementation",
-    (data) => {
+    (data: Record<string, any>) => {
       data.implementation = ["undefined-model", "low"];
     },
   ],
   [
     "design",
-    (data) => {
+    (data: Record<string, any>) => {
       data.routes[mid].design[1] = "invalid-effort";
     },
   ],
   [
     "effortOption",
-    (data) => {
+    (data: Record<string, any>) => {
       delete data.models["gemini-4-neon"].effortOption;
     },
   ],
-]) {
+] as const) {
   test(`AC-03 ${detail} の欠落・不正を特定して委譲前に停止する`, (t) => {
     const repo = repository(t);
     const invalid = config();
@@ -282,12 +282,16 @@ test("AC-01 旧版の親に CLI がなくても基準コミットから手順と
   assert.equal(repo.git("ls-files", script), "");
   const ref = "refs/remotes/origin/main";
   const pinned = repo.git("rev-parse", "--verify", `${ref}^{commit}`);
-  const result = spawnSync(process.execPath, ["--input-type=module", "-", ref, mid, pinned], {
-    cwd: repo.git("rev-parse", "--show-toplevel"),
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
-    encoding: "utf8",
-    input: repo.git("cat-file", "blob", `${pinned}:${script}`),
-  });
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module-typescript", "-", ref, mid, pinned],
+    {
+      cwd: repo.git("rev-parse", "--show-toplevel"),
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key))),
+      encoding: "utf8",
+      input: repo.git("cat-file", "blob", `${pinned}:${script}`),
+    },
+  );
 
   const { sources, targets } = plan(result);
   assert.equal(pinned, sha);
@@ -325,7 +329,7 @@ test("AC-02 依存先の履歴変更後は追跡先だけを更新し、再判�
   const spec = skill.match(
     /git fetch origin (\+?refs\/heads\/<base>:refs\/remotes\/origin\/<base>)/,
   );
-  assert.ok(spec);
+  assert.ok(spec?.[1]);
   repo.git("fetch", "-q", "origin", spec[1].replaceAll("<base>", "dep"));
 
   assert.equal(repo.git("rev-parse", "HEAD"), previous);

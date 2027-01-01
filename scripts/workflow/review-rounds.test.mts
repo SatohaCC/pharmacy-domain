@@ -2,28 +2,28 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decideReviewRound } from "./review-rounds.mjs";
+import { decideReviewRound } from "./review-rounds.mts";
 
-const cli = join(import.meta.dirname, "review-rounds.mjs");
+const cli = join(import.meta.dirname, "review-rounds.mts");
 
-const init = (result, blocking = []) => ({
+const init = (result: unknown, blocking: string[] = []) => ({
   id: "review-0",
   kind: "initial-review",
   status: "completed",
   result,
   blocking,
 });
-const fix = (n, status = "completed") => ({ id: `fix-${n}`, kind: "fix", status });
-const reReview = (n, result, blocking = []) => ({
+const fix = (n: number, status = "completed") => ({ id: `fix-${n}`, kind: "fix", status });
+const reReview = (n: number, result: unknown, blocking: string[] = []) => ({
   id: `review-${n}`,
   kind: "re-review",
   status: "completed",
   result,
   blocking,
 });
-const started = (id, kind) => ({ id, kind, status: "started" });
+const started = (id: string, kind: string) => ({ id, kind, status: "started" });
 const escalation = (status = "completed") => ({ id: "escalation-1", kind: "escalation", status });
-const escalationReview = (result, blocking = []) => ({
+const escalationReview = (result: unknown, blocking: string[] = []) => ({
   id: "escalation-review-1",
   kind: "escalation-review",
   status: "completed",
@@ -335,7 +335,7 @@ test("reviewMaxRounds が不正なら例外で停止する", () => {
 
 // --- CLI ---
 
-function runCli(args, input) {
+function runCli(args: string[], input: string) {
   return spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", input });
 }
 

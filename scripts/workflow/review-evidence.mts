@@ -4,18 +4,51 @@ import { pathToFileURL } from "node:url";
 // 最終差分に対する独立確認の記録を照合し、通常提出・draft 解除の可否を判定する。
 // モデル名では独立性を判定せず、担当の識別子と独立コンテキストで判定する。
 
-function stop(reasonCode, reason, blocking = []) {
+type ReviewEntry = {
+  reviewerId: string;
+  recordRef: string;
+  result: "passed" | "blocking";
+  baseSha: string;
+  treeId: string;
+  scope: "full" | "incremental";
+  readOnly: boolean;
+  independentContext: boolean;
+  blocking?: string[];
+  includesRed?: boolean;
+  linkedPreviousTreeId?: string;
+  coversImpact?: boolean;
+};
+
+type BlockingEntry = {
+  treeId: string;
+  blocking: string[];
+};
+
+type ContributorEntry = {
+  actorId?: unknown;
+  role?: unknown;
+};
+
+type ReviewEvidenceInput = {
+  reviewRequired?: unknown;
+  exemptionReason?: unknown;
+  current?: { baseSha?: unknown; treeId?: unknown } | null;
+  contributors?: ContributorEntry[];
+  reviews?: ReviewEntry[];
+};
+
+function stop(reasonCode: string, reason: string, blocking: string[] = []) {
   return { action: "stop", reasonCode, reason, blocking, approvedTreeId: null };
 }
 
-function validBlocking(review) {
+function validBlocking(review: Partial<ReviewEntry>): boolean {
   if (review.blocking === undefined) return review.result === "passed";
   if (!Array.isArray(review.blocking)) return false;
   if (review.blocking.some((item) => typeof item !== "string" || !item.trim())) return false;
   return review.result === "blocking" ? review.blocking.length > 0 : review.blocking.length === 0;
 }
 
-function hasInvalidReviewEntry(reviews) {
+function hasInvalidReviewEntry(reviews: ReviewEntry[]): boolean {
   return reviews.some(
     (review) =>
       !review ||
@@ -35,16 +68,20 @@ function hasInvalidReviewEntry(reviews) {
   );
 }
 
-function flattenBlockings(entries) {
+function flattenBlockings(entries: BlockingEntry[]): string[] {
   return entries.flatMap((entry) => entry.blocking ?? []);
 }
 
-function evaluateReviews(reviews, contributorIds, currentBaseSha) {
-  let approvedTreeId = null;
-  let lastReviewedTreeId = null;
+function evaluateReviews(
+  reviews: ReviewEntry[],
+  contributorIds: Set<string>,
+  currentBaseSha: string | null,
+) {
+  let approvedTreeId: string | null = null;
+  let lastReviewedTreeId: string | null = null;
   let fullWithRedSeen = false;
-  let unresolvedBlockings = [];
-  const reachableTrees = new Map();
+  let unresolvedBlockings: BlockingEntry[] = [];
+  const reachableTrees = new Map<string, Set<string>>();
   let sawSelfApproval = false;
   let sawNonIndependent = false;
   let sawRedScopeMissing = false;
@@ -90,7 +127,7 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
 
     let chainValid = false;
     let approved = false;
-    let reachable = null;
+    let reachable: Set<string> | null = null;
     if (review.scope === "full") {
       if (review.includesRed !== true) {
         sawRedScopeMissing = true;
@@ -124,9 +161,9 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
       unresolvedBlockings =
         review.scope === "full"
           ? []
-          : unresolvedBlockings.filter((entry) => !reachable.has(entry.treeId));
+          : unresolvedBlockings.filter((entry) => !reachable?.has(entry.treeId));
     }
-    if (chainValid) {
+    if (chainValid && reachable) {
       reachableTrees.set(reviewTreeId, reachable);
       lastReviewedTreeId = reviewTreeId;
     }
@@ -142,10 +179,11 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
   };
 }
 
-export function decideReviewEvidence(input) {
-  if (!input || typeof input !== "object") {
+export function decideReviewEvidence(rawInput: unknown) {
+  if (!rawInput || typeof rawInput !== "object") {
     return stop("requirement-unknown", "レビュー要否が不明なため停止します。");
   }
+  const input = rawInput as ReviewEvidenceInput;
   const roles = new Set(["design", "implementation", "fix", "escalation-fix"]);
   if (input.reviewRequired === false) {
     if (typeof input.exemptionReason === "string" && input.exemptionReason.trim()) {
@@ -160,7 +198,12 @@ export function decideReviewEvidence(input) {
           Array.isArray(input.contributors) &&
           input.contributors.length > 0 &&
           input.contributors.every(
-            (c) => c && typeof c.actorId === "string" && c.actorId.trim() && roles.has(c.role),
+            (c) =>
+              c &&
+              typeof c.actorId === "string" &&
+              c.actorId.trim() &&
+              typeof c.role === "string" &&
+              roles.has(c.role),
           );
         const hasCurrentBase =
           input.current &&
@@ -172,15 +215,19 @@ export function decideReviewEvidence(input) {
             return stop(
               "unresolved-blocking",
               "適用外であっても未解消の Blocking があるため、通常提出・draft 解除を止めます。",
-              flattenBlockings(rawBlockings),
+              flattenBlockings(
+                rawBlockings.map((r) => ({ treeId: r.treeId, blocking: r.blocking ?? [] })),
+              ),
             );
           }
         } else {
-          const contributorIds = new Set(input.contributors.map((c) => c.actorId.trim()));
+          const contributorIds = new Set(
+            (input.contributors ?? []).map((c) => (c.actorId as string).trim()),
+          );
           const state = evaluateReviews(
             input.reviews,
             contributorIds,
-            hasCurrentBase ? input.current.baseSha.trim() : null,
+            hasCurrentBase ? ((input.current?.baseSha ?? "") as string).trim() : null,
           );
           if (state.unresolvedBlockings.length > 0) {
             return stop(
@@ -223,7 +270,12 @@ export function decideReviewEvidence(input) {
     !Array.isArray(input.contributors) ||
     input.contributors.length === 0 ||
     input.contributors.some(
-      (c) => !c || typeof c.actorId !== "string" || !c.actorId.trim() || !roles.has(c.role),
+      (c) =>
+        !c ||
+        typeof c.actorId !== "string" ||
+        !c.actorId.trim() ||
+        typeof c.role !== "string" ||
+        !roles.has(c.role),
     )
   ) {
     return stop(
@@ -243,7 +295,7 @@ export function decideReviewEvidence(input) {
 
   const currentBaseSha = current.baseSha.trim();
   const currentTreeId = current.treeId.trim();
-  const contributorIds = new Set(input.contributors.map((c) => c.actorId.trim()));
+  const contributorIds = new Set(input.contributors.map((c) => (c.actorId as string).trim()));
   const {
     approvedTreeId,
     fullWithRedSeen,
@@ -315,7 +367,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     main();
   } catch (error) {
-    console.error(error.message);
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }
