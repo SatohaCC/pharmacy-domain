@@ -86,9 +86,9 @@
 
 ### 同期・検査ルール
 
-- 共通用語集は `foundation/`、組織・基盤の用語集は `auth/`・`corporate/`・`store/`・`staff/`・`tenant_access/`・`facility_compliance/`・`medication_history/` の公開対象型を扱います。モジュール列は `backend/app/domain/` からの相対パスです。
+- 共通用語集は `foundation/`、組織・基盤の用語集は `auth/`・`corporate/`・`store/`・`staff/`・`tenant_access/`・`facility_compliance/`・`medication_history/`・`nsips/` の公開対象型を扱います。モジュール列は `backend/app/domain/` からの相対パスです。
 - 実装済みの型は、Entity を `entities.py`、VO を `value_objects.py`、Primitive を `primitives.py`、Identifier を `identifiers.py` に配置します。履歴の型もこの対応に従います。用語集の分類・モジュールと実装の一致は `pnpm check:docs-glossary` で検査します。
-- 対象7パッケージで公開クラスを追加した場合は、分類の指定と用語表への登録を確認し、索引を再生成します。非公開クラス、抽象メソッドの定義を持つ型、リポジトリの Protocol、例外モジュールのエラー型を除外します。用語表の前後は空行で区切ります。共通基盤では、抽象型の `DomainPrimitive` と具象の共通基底も記載します。型エイリアス・関数・定数はクラス照合の対象外です。
+- 対象8パッケージで公開クラスを追加した場合は、分類の指定と用語表への登録を確認し、索引を再生成します。非公開クラス、抽象メソッドの定義を持つ型、リポジトリの Protocol、例外モジュールのエラー型を除外します。用語表の前後は空行で区切ります。共通基盤では、抽象型の `DomainPrimitive` と具象の共通基底も記載します。型エイリアス・関数・定数はクラス照合の対象外です。
 - 実装済みの Entity・VO・Primitive・Identifier の「型名」には、指定モジュールの Python クラス名をそのまま記載します。`pnpm check:docs-glossary` で型名・モジュール・分類を実装と突合します。
 - 実装済みの Concept は型名を `-` とし、モジュール欄に `domain/<領域>/<モジュール>.py::型.メンバー` の形式で、意味を担う実装を記載します。`backend/app/` の `domain/` と `application/` が対象で、モジュール直下の関数・型と、クラス直下のメソッド・属性を参照できます。呼称として使う Concept はモジュール欄に `呼称`、展開前の項目には `-` を記載します。
 - ユースケースに用語一覧は必須としません。意味の説明が必要な場合は、本文から用語集を参照します。用語集の型名・実装参照・共有列挙値の検査は維持します。
