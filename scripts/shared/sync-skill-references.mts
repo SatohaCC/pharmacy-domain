@@ -46,6 +46,10 @@ export function syncSkillReferences(options: SyncOptions = {}): SyncResult {
     const expectedContent = `${buildGeneratedHeader(fileName)}${sourceContent}`;
 
     for (const skillName of targetSkills) {
+      const skillMdPath = path.join(skillsDir, skillName, "SKILL.md");
+      if (!existsSync(skillMdPath)) {
+        throw new Error(`Target skill not found: ${skillMdPath}`);
+      }
       const targetDir = path.join(skillsDir, skillName, "references");
       const targetPath = path.join(targetDir, fileName);
       const currentContent = existsSync(targetPath)

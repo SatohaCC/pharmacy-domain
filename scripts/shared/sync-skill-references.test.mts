@@ -13,6 +13,8 @@ test("syncSkillReferences は正本を生成ヘッダ付きで対象 Skill の r
     mkdirSync(sharedDir, { recursive: true });
     mkdirSync(path.join(skillsDir, "code-review"), { recursive: true });
     mkdirSync(path.join(skillsDir, "dev-workflow"), { recursive: true });
+    writeFileSync(path.join(skillsDir, "code-review", "SKILL.md"), "---\nname: code-review\n---\n", "utf8");
+    writeFileSync(path.join(skillsDir, "dev-workflow", "SKILL.md"), "---\nname: dev-workflow\n---\n", "utf8");
 
     const sourceBody = "# 共通規則\n\nテスト用の正本です。\n";
     writeFileSync(path.join(sharedDir, "sample-rule.md"), sourceBody, "utf8");

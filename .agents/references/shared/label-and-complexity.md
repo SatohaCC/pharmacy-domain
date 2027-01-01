@@ -13,7 +13,8 @@ Issue の状態遷移（`refining` ↔ `ready`）および難易度ラベル（`
 
 ## 難易度ラベル（`complexity:*`）
 
-- `complexity:trivial`: 1〜2 ファイルの局所修正・文言変更・設定微修正
-- `complexity:low`: 影響範囲が閉じた小規模変更（保護領域外）
+- `complexity:trivial`: コード実行・テスト検証が不要なタイポ修正・README・コメント更新
+- `complexity:low`: 1〜2 ファイルのテスト追加・型補完・UI 文言修正など影響範囲が閉じた小規模変更（保護領域外）
 - `complexity:mid`: 複数ファイル・複数モジュールにまたがる標準的な機能追加・改修
 - `complexity:high`: 保護領域（`domain/`・認証/認可・DB マイグレーション）や大規模横断変更、または分割検討が必要な変更
+- **強制昇格条件**: 保護領域への波及・公開契約変更・分割検討が必要な場合は、`complexity:high` へ昇格する
