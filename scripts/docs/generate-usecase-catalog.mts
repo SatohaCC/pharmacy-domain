@@ -49,7 +49,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
   const output = [
     "# E2E で確認するユースケース一覧",
     "",
-    "<!-- .agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
+    "<!-- scripts/docs/generate-usecase-catalog.mts の生成物です。手で編集しないでください。 -->",
     "",
     cfg.usecaseCatalogIntro,
     "",
@@ -73,7 +73,7 @@ export function renderUsecaseCatalog(root: string, config?: OkfConfig): string {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../..");
   let root: string;
   let cfg: OkfConfig;
   let flags: Set<string>;

@@ -16,7 +16,7 @@ import {
   validateUseCaseDocument,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const REPO_OKF_CONFIG = loadOkfConfig(REPO_ROOT);
 const TARGET_DOCS = REPO_OKF_CONFIG.targetDocs;
 const CHECK_SCRIPT = path.join(import.meta.dirname, "check-docs-okf.mts");

@@ -373,7 +373,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
     throw new Error(message);
   };
-  const fallbackRoot = resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = resolve(import.meta.dirname, "../..");
   let problems: string[] = [];
   try {
     const { root: rootDir, configPath } = parseOkfCliArgs(args, {

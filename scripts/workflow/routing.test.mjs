@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-const skillDir = path.resolve(import.meta.dirname, "..");
+const skillDir = path.resolve(import.meta.dirname, "../../.agents/skills/issue-router");
 const routingPath = path.join(skillDir, "routing.json");
 const routing = JSON.parse(readFileSync(routingPath, "utf8"));
 

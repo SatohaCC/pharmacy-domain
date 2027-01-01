@@ -14,7 +14,7 @@
 | 重要ドメインのミューテーション検証 | `pnpm test:mutation -- --target <backend相対パス> --tests <テストパス>`。 |
 | 開発スクリプトの動作 | `pnpm test:scripts`。 |
 
-検査・フック・開発・文書保守スクリプトと対応するテストは用途に応じて `scripts/backend/`、`scripts/frontend/`、`scripts/shared/`、`.agents/skills/*/scripts/`（束に同梱した検査 Script）に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
+検査・フック・開発・文書保守スクリプトと対応するテストは用途に応じて `scripts/backend/`、`scripts/frontend/`、`scripts/shared/`、`scripts/docs/`、`scripts/workflow/` に置く。配置一覧は [scripts カタログ](references/scripts-catalog.md) を参照する。
 
 ## CI の変更パス別テスト選択
 

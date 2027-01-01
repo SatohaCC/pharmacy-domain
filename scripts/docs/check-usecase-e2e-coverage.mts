@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { maskCode } from "../../../../scripts/shared/mask-code.mts";
+import { maskCode } from "../shared/mask-code.mts";
 import {
   findUseCaseDocs,
   loadOkfConfig,
@@ -253,7 +253,7 @@ export function checkUsecaseE2eCoverage({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fallbackRoot = path.resolve(import.meta.dirname, "../../../../");
+  const fallbackRoot = path.resolve(import.meta.dirname, "../..");
   let root: string;
   let configPath: string;
   try {

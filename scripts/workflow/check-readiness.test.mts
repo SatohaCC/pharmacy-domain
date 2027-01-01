@@ -10,7 +10,7 @@ import {
   type ReadinessResult,
 } from "./check-readiness.mts";
 
-const repoRoot = path.resolve(import.meta.dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 const scriptPath = path.join(import.meta.dirname, "check-readiness.mts");
 
 /** 診断コード一覧を取り出す補助関数。 */
@@ -59,7 +59,7 @@ function validWorkItemBody(): string {
     "",
     "### 技術方針・変更範囲・成果物",
     "- changed_files_estimate",
-    "  - `.agents/skills/issue-refinement/scripts/check-readiness.mts`",
+    "  - `scripts/workflow/check-readiness.mts`",
     "- complexity_rationale: 複数ファイルにまたがる読み取り専用検査とテストのため mid。",
     "",
     "### 親 Issue・参照先",
@@ -1003,7 +1003,7 @@ describe("回帰・境界ケース（独立レビュー指摘の固定）", () =
     // changed_files_estimate / complexity_rationale の ... も invalid。
     const placeholderMeta = validWorkItemBody()
       .replace(
-        "- changed_files_estimate\n  - `.agents/skills/issue-refinement/scripts/check-readiness.mts`",
+        "- changed_files_estimate\n  - `scripts/workflow/check-readiness.mts`",
         "- changed_files_estimate: ...",
       )
       .replace(
@@ -1398,7 +1398,7 @@ describe("回帰・境界ケース（独立レビュー指摘の固定）", () =
     ]) {
       const body = validWorkItemBody()
         .replace(
-          "- changed_files_estimate\n  - `.agents/skills/issue-refinement/scripts/check-readiness.mts`",
+          "- changed_files_estimate\n  - `scripts/workflow/check-readiness.mts`",
           `- changed_files_estimate: ${est}`,
         )
         .replace(

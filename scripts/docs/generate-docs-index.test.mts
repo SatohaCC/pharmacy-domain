@@ -11,7 +11,7 @@ import {
   renderDocsIndexes,
 } from "./docs-okf.mts";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../../");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const TARGET_DOCS = loadOkfConfig(REPO_ROOT).targetDocs;
 const GENERATE_SCRIPT = path.join(import.meta.dirname, "generate-docs-index.mts");
 

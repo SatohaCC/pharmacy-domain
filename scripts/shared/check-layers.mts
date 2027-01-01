@@ -60,19 +60,10 @@ export function isFrontendBiomeFile(relPath: string): boolean {
   return rel.startsWith("frontend/") && BIOME_EXTENSIONS.has(path.extname(rel).toLowerCase());
 }
 
-/** 束の Script か（`.agents/skills/` 配下の Skill 別 `scripts/`）。 */
-export function isBundleScriptFile(relPath: string): boolean {
-  const rel = normalizeRelPath(relPath);
-  return rel.startsWith(".agents/skills/") && rel.includes("/scripts/");
-}
-
 /** scripts 配下の Biome 対象ファイルか（計画と実行で共有する単一の判定）。 */
 export function isScriptsBiomeFile(relPath: string): boolean {
   const rel = normalizeRelPath(relPath);
-  return (
-    (rel.startsWith("scripts/") || isBundleScriptFile(rel)) &&
-    BIOME_EXTENSIONS.has(path.extname(rel).toLowerCase())
-  );
+  return rel.startsWith("scripts/") && BIOME_EXTENSIONS.has(path.extname(rel).toLowerCase());
 }
 
 /** Biome の対象ファイルか（計画と実行で共有する単一の判定）。 */
@@ -83,10 +74,7 @@ export function isBiomeFile(relPath: string): boolean {
 /** Ruff の対象 Python ファイルか（backend/ と scripts/ の両方を対象にする）。 */
 export function isRuffPythonFile(relPath: string): boolean {
   const rel = normalizeRelPath(relPath);
-  return (
-    (rel.startsWith("backend/") || rel.startsWith("scripts/") || isBundleScriptFile(rel)) &&
-    rel.endsWith(".py")
-  );
+  return (rel.startsWith("backend/") || rel.startsWith("scripts/")) && rel.endsWith(".py");
 }
 
 function isBackendTestPython(relPath: string): boolean {
@@ -495,17 +483,6 @@ export function selectBiomeCheckTargets(
         args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
         cwd: path.join(root, "scripts"),
       },
-      {
-        args: [
-          "check",
-          "--config-path",
-          path.join(root, "scripts", "biome.json"),
-          ".agents/skills/docs-maintenance/scripts",
-          ".agents/skills/issue-refinement/scripts",
-          ".agents/skills/issue-router/scripts",
-        ],
-        cwd: root,
-      },
     );
     return targets;
   }
@@ -515,11 +492,8 @@ export function selectBiomeCheckTargets(
     .filter(isFrontendBiomeFile)
     .map((file) => biomePositionalPath(path.posix.relative("frontend", normalizeRelPath(file))));
   const scriptsFiles = existing
-    .filter((file) => isScriptsBiomeFile(file) && !isBundleScriptFile(file))
+    .filter(isScriptsBiomeFile)
     .map((file) => biomePositionalPath(path.posix.relative("scripts", normalizeRelPath(file))));
-  const bundleFiles = existing
-    .filter((file) => isScriptsBiomeFile(file) && isBundleScriptFile(file))
-    .map((file) => biomePositionalPath(normalizeRelPath(file)));
   if (frontendFiles.length > 0) {
     targets.push({
       args: ["check", "--no-errors-on-unmatched", ...frontendFiles],
@@ -536,18 +510,6 @@ export function selectBiomeCheckTargets(
         ...scriptsFiles,
       ],
       cwd: path.join(root, "scripts"),
-    });
-  }
-  if (bundleFiles.length > 0) {
-    targets.push({
-      args: [
-        "check",
-        "--no-errors-on-unmatched",
-        "--config-path",
-        path.join(root, "scripts", "biome.json"),
-        ...bundleFiles,
-      ],
-      cwd: root,
     });
   }
   return targets;

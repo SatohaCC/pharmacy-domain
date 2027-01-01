@@ -17,15 +17,9 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import {
-  generateDocsIndex,
-  loadOkfConfig,
-} from "../../.agents/skills/docs-maintenance/scripts/docs-okf.mts";
-import {
-  computeProgressFrom,
-  renderProgress,
-} from "../../.agents/skills/docs-maintenance/scripts/generate-okf-migration-progress.mts";
-import { renderUsecaseCatalog } from "../../.agents/skills/docs-maintenance/scripts/generate-usecase-catalog.mts";
+import { generateDocsIndex, loadOkfConfig } from "../docs/docs-okf.mts";
+import { computeProgressFrom, renderProgress } from "../docs/generate-okf-migration-progress.mts";
+import { renderUsecaseCatalog } from "../docs/generate-usecase-catalog.mts";
 import { installGitHooks } from "./install-git-hooks.mts";
 import { copyBackendPythonContext, getPrePushChangedFiles } from "./run-git-hook.mts";
 
@@ -598,9 +592,9 @@ function createDocsPreCommitSandbox() {
       recursive: true,
     });
 
-    // 束（docs-maintenance）の本体スクリプト群を複製する（テストファイルは除外）。
-    const docsOkfDir = path.join(sourceRoot, ".agents", "skills", "docs-maintenance", "scripts");
-    const docsOkfDest = path.join(root, ".agents", "skills", "docs-maintenance", "scripts");
+    // scripts/docs の本体スクリプト群を複製する（テストファイルは除外）。
+    const docsOkfDir = path.join(sourceRoot, "scripts", "docs");
+    const docsOkfDest = path.join(root, "scripts", "docs");
     mkdirSync(docsOkfDest, { recursive: true });
     for (const entry of readdirSync(docsOkfDir)) {
       if (entry.endsWith(".mts") && !entry.endsWith(".test.mts")) {
@@ -634,7 +628,7 @@ function createDocsPreCommitSandbox() {
           private: true,
           scripts: {
             "check:docs":
-              "node .agents/skills/docs-maintenance/scripts/check-docs.mts --config .agents/project/config/okf.config.json",
+              "node scripts/docs/check-docs.mts --config .agents/project/config/okf.config.json",
           },
         },
         null,
@@ -821,11 +815,7 @@ function createDocsPreCommitSandbox() {
     // 初期サンドボックス自体が実 check:docs を通過することを前提検証する。
     const initialDocsCheck = spawnSync(
       process.execPath,
-      [
-        path.join(root, ".agents", "skills", "docs-maintenance", "scripts", "check-docs.mts"),
-        "--config",
-        configPath,
-      ],
+      [path.join(root, "scripts", "docs", "check-docs.mts"), "--config", configPath],
       { cwd: root, encoding: "utf8", timeout: 60_000 },
     );
     assert.equal(

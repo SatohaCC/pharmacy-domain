@@ -506,14 +506,6 @@ function executePreCommitStep(
         (file) => isScriptsBiomeFile(file) && file.replaceAll("\\", "/").startsWith("scripts/"),
       )
       .map((file) => path.posix.relative("scripts", file.replaceAll("\\", "/")));
-    const bundleFiles = stagedFiles
-      .filter(
-        (file) =>
-          isScriptsBiomeFile(file) &&
-          file.replaceAll("\\", "/").startsWith(".agents/skills/") &&
-          file.replaceAll("\\", "/").includes("/scripts/"),
-      )
-      .map((file) => file.replaceAll("\\", "/"));
     const targets: Array<{ args: string[]; cwd: string }> = [];
     if (frontendFiles.length > 0) {
       targets.push({
@@ -531,18 +523,6 @@ function executePreCommitStep(
           ...scriptsFiles,
         ],
         cwd: path.join(toolRoot, "scripts"),
-      });
-    }
-    if (bundleFiles.length > 0) {
-      targets.push({
-        args: [
-          "check",
-          "--no-errors-on-unmatched",
-          "--config-path",
-          path.join(toolRoot, "scripts", "biome.json"),
-          ...bundleFiles,
-        ],
-        cwd: toolRoot,
       });
     }
     let failed = false;

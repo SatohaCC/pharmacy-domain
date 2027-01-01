@@ -129,17 +129,6 @@ test("判定不能時の Biome 全体検査は scripts を含め、移設済み 
       args: ["check", "--config-path", path.join(root, "scripts", "biome.json"), "."],
       cwd: path.join(root, "scripts"),
     },
-    {
-      args: [
-        "check",
-        "--config-path",
-        path.join(root, "scripts", "biome.json"),
-        ".agents/skills/docs-maintenance/scripts",
-        ".agents/skills/issue-refinement/scripts",
-        ".agents/skills/issue-router/scripts",
-      ],
-      cwd: root,
-    },
   ]);
 });
 
