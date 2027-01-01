@@ -16,15 +16,23 @@ function validBlocking(review) {
 }
 
 function hasInvalidReviewEntry(reviews) {
-  return reviews.some((review) =>
-    !review || typeof review.reviewerId !== "string" || !review.reviewerId.trim() ||
-    typeof review.recordRef !== "string" || !review.recordRef.trim() ||
-    (review.result !== "passed" && review.result !== "blocking") ||
-    typeof review.baseSha !== "string" || !review.baseSha.trim() ||
-    typeof review.treeId !== "string" || !review.treeId.trim() ||
-    (review.scope !== "full" && review.scope !== "incremental") ||
-    typeof review.readOnly !== "boolean" || typeof review.independentContext !== "boolean" ||
-    !validBlocking(review));
+  return reviews.some(
+    (review) =>
+      !review ||
+      typeof review.reviewerId !== "string" ||
+      !review.reviewerId.trim() ||
+      typeof review.recordRef !== "string" ||
+      !review.recordRef.trim() ||
+      (review.result !== "passed" && review.result !== "blocking") ||
+      typeof review.baseSha !== "string" ||
+      !review.baseSha.trim() ||
+      typeof review.treeId !== "string" ||
+      !review.treeId.trim() ||
+      (review.scope !== "full" && review.scope !== "incremental") ||
+      typeof review.readOnly !== "boolean" ||
+      typeof review.independentContext !== "boolean" ||
+      !validBlocking(review),
+  );
 }
 
 function flattenBlockings(entries) {
@@ -65,7 +73,9 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
         linkedPreviousTreeId === previousReviewedTreeId &&
         review.coversImpact === true
       ) {
-        for (const ancestor of reachableTrees.get(previousReviewedTreeId) ?? [previousReviewedTreeId]) {
+        for (const ancestor of reachableTrees.get(previousReviewedTreeId) ?? [
+          previousReviewedTreeId,
+        ]) {
           reachable.add(ancestor);
         }
       }
@@ -100,7 +110,10 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
     ) {
       // 増分再確認は、前回確認した適格なツリー（合格・Blocking・旧分岐点の対象を含む）への連結で成立する。
       chainValid = true;
-      reachable = new Set([reviewTreeId, ...(reachableTrees.get(previousReviewedTreeId) ?? [previousReviewedTreeId])]);
+      reachable = new Set([
+        reviewTreeId,
+        ...(reachableTrees.get(previousReviewedTreeId) ?? [previousReviewedTreeId]),
+      ]);
       if (currentBaseSha === null || reviewBaseSha === currentBaseSha) {
         approvedTreeId = reviewTreeId;
         approved = true;
@@ -108,9 +121,10 @@ function evaluateReviews(reviews, contributorIds, currentBaseSha) {
     }
 
     if (approved && unresolvedBlockings.length > 0) {
-      unresolvedBlockings = review.scope === "full"
-        ? []
-        : unresolvedBlockings.filter((entry) => !reachable.has(entry.treeId));
+      unresolvedBlockings =
+        review.scope === "full"
+          ? []
+          : unresolvedBlockings.filter((entry) => !reachable.has(entry.treeId));
     }
     if (chainValid) {
       reachableTrees.set(reviewTreeId, reachable);
@@ -137,11 +151,21 @@ export function decideReviewEvidence(input) {
     if (typeof input.exemptionReason === "string" && input.exemptionReason.trim()) {
       if (Array.isArray(input.reviews) && input.reviews.length > 0) {
         if (hasInvalidReviewEntry(input.reviews)) {
-          return stop("review-evidence-missing", "確認記録の対象・担当・判定のいずれかが欠落しているため停止します。");
+          return stop(
+            "review-evidence-missing",
+            "確認記録の対象・担当・判定のいずれかが欠落しているため停止します。",
+          );
         }
-        const hasContributors = Array.isArray(input.contributors) && input.contributors.length > 0 &&
-          input.contributors.every((c) => c && typeof c.actorId === "string" && c.actorId.trim() && roles.has(c.role));
-        const hasCurrentBase = input.current && typeof input.current.baseSha === "string" && input.current.baseSha.trim();
+        const hasContributors =
+          Array.isArray(input.contributors) &&
+          input.contributors.length > 0 &&
+          input.contributors.every(
+            (c) => c && typeof c.actorId === "string" && c.actorId.trim() && roles.has(c.role),
+          );
+        const hasCurrentBase =
+          input.current &&
+          typeof input.current.baseSha === "string" &&
+          input.current.baseSha.trim();
         if (!hasContributors) {
           const rawBlockings = input.reviews.filter((review) => review.result === "blocking");
           if (rawBlockings.length > 0) {
@@ -170,7 +194,8 @@ export function decideReviewEvidence(input) {
       return {
         action: "allow",
         reasonCode: "not-required",
-        reason: "根拠のある適用外のため、独立確認だけを省略します。最終 head の必須 CI 確認は別に行います。",
+        reason:
+          "根拠のある適用外のため、独立確認だけを省略します。最終 head の必須 CI 確認は別に行います。",
         blocking: [],
         approvedTreeId: null,
       };
@@ -182,19 +207,38 @@ export function decideReviewEvidence(input) {
   }
 
   const current = input.current;
-  if (!current || typeof current.baseSha !== "string" || !current.baseSha.trim() ||
-      typeof current.treeId !== "string" || !current.treeId.trim()) {
-    return stop("diff-identity-missing", "対象差分（分岐点SHAとツリーID）が欠落しているため停止します。");
+  if (
+    !current ||
+    typeof current.baseSha !== "string" ||
+    !current.baseSha.trim() ||
+    typeof current.treeId !== "string" ||
+    !current.treeId.trim()
+  ) {
+    return stop(
+      "diff-identity-missing",
+      "対象差分（分岐点SHAとツリーID）が欠落しているため停止します。",
+    );
   }
-  if (!Array.isArray(input.contributors) || input.contributors.length === 0 ||
-      input.contributors.some((c) => !c || typeof c.actorId !== "string" || !c.actorId.trim() || !roles.has(c.role))) {
-    return stop("actor-history-missing", "設計・実装・修正の担当履歴がないため、独立性を判定できません。");
+  if (
+    !Array.isArray(input.contributors) ||
+    input.contributors.length === 0 ||
+    input.contributors.some(
+      (c) => !c || typeof c.actorId !== "string" || !c.actorId.trim() || !roles.has(c.role),
+    )
+  ) {
+    return stop(
+      "actor-history-missing",
+      "設計・実装・修正の担当履歴がないため、独立性を判定できません。",
+    );
   }
   if (!Array.isArray(input.reviews) || input.reviews.length === 0) {
     return stop("review-missing", "独立確認の記録がないため停止します。");
   }
   if (hasInvalidReviewEntry(input.reviews)) {
-    return stop("review-evidence-missing", "確認記録の対象・担当・判定のいずれかが欠落しているため停止します。");
+    return stop(
+      "review-evidence-missing",
+      "確認記録の対象・担当・判定のいずれかが欠落しているため停止します。",
+    );
   }
 
   const currentBaseSha = current.baseSha.trim();
@@ -211,13 +255,20 @@ export function decideReviewEvidence(input) {
 
   if (unresolvedBlockings.length > 0) {
     return {
-      ...stop("unresolved-blocking", "未解消の Blocking があるため、通常提出・draft 解除を止めます。", flattenBlockings(unresolvedBlockings)),
+      ...stop(
+        "unresolved-blocking",
+        "未解消の Blocking があるため、通常提出・draft 解除を止めます。",
+        flattenBlockings(unresolvedBlockings),
+      ),
       approvedTreeId,
     };
   }
   if (approvedTreeId === currentTreeId) {
     if (!fullWithRedSeen) {
-      return stop("red-scope-missing", "初回確認が Red・契約骨格を含む累計差分を対象としていないため停止します。");
+      return stop(
+        "red-scope-missing",
+        "初回確認が Red・契約骨格を含む累計差分を対象としていないため停止します。",
+      );
     }
     return {
       action: "allow",
@@ -228,16 +279,28 @@ export function decideReviewEvidence(input) {
     };
   }
   if (sawSelfApproval) {
-    return stop("self-approval", "最終修正者本人による確認しかないため停止します。モデル名の相違では独立性を判定しません。");
+    return stop(
+      "self-approval",
+      "最終修正者本人による確認しかないため停止します。モデル名の相違では独立性を判定しません。",
+    );
   }
   if (sawNonIndependent) {
-    return stop("independent-review-missing", "読み取り専用かつ独立コンテキストの確認記録がないため停止します。");
+    return stop(
+      "independent-review-missing",
+      "読み取り専用かつ独立コンテキストの確認記録がないため停止します。",
+    );
   }
   if (sawRedScopeMissing || !fullWithRedSeen) {
-    return stop("red-scope-missing", "初回確認が Red・契約骨格を含む累計差分を対象としていないため停止します。");
+    return stop(
+      "red-scope-missing",
+      "初回確認が Red・契約骨格を含む累計差分を対象としていないため停止します。",
+    );
   }
   return {
-    ...stop("stale-approval", "最終差分に対応する合格がありません。追加変更前の合格は流用せず、修正部分と影響範囲の再確認が必要です。"),
+    ...stop(
+      "stale-approval",
+      "最終差分に対応する合格がありません。追加変更前の合格は流用せず、修正部分と影響範囲の再確認が必要です。",
+    ),
     approvedTreeId,
   };
 }
