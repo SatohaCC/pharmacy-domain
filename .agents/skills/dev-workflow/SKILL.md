@@ -76,6 +76,8 @@ T3 Code で `issue-router` の利用を明示された場合のみ、[issue-rout
 
 ## 標準開発フロー（着手〜PR）
 
+工程の用語・入力・確定事項・引き継ぎは [agent-delegation の共通工程表](../../references/agent-delegation.md#用語と工程間の受け渡し) を参照する。個別の判定条件、担当、記録先は本 Skill とリンク先 Skill を正本とする。
+
 モデル分担と工程間の引き継ぎは [agent-delegation.md](../../references/agent-delegation.md) に従う。
 
 1. **要求分析・仕様確認（上位モデル）**: [requirements-management](../requirements-management/SKILL.md) で目的・範囲・制約・観測可能な AC・未決事項を整理する。認可・テナント境界・機密・ドメイン不変条件は許可・拒否時の結果を AC に含める。業務仕様を変える場合は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) 手順に従う。
