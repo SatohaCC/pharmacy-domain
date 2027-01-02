@@ -2562,17 +2562,20 @@ class MedicationHistoryService:
             events_by_id: dict[str, CareEvent] = {event.id.value: event for event in page_events}
             if selected_event is not None:
                 events_by_id[selected_event.id.value] = selected_event
+            target_events = list(events_by_id.values())
+            source_cache: dict[str, CareEvent | None] = dict(events_by_id)
             linked_sources_by_event: dict[str, tuple[EventLinkSummaryView, ...]] = {}
-            for target in events_by_id.values():
+            for target in target_events:
                 summaries: list[EventLinkSummaryView] = []
                 for link in repo.list_event_links(ctx.tenant_id, target.id):
                     if link.target_event_id != target.id:
                         continue
-                    source_event = events_by_id.get(link.source_event_id.value)
-                    if source_event is None:
+                    source_id_value = link.source_event_id.value
+                    if source_id_value in source_cache:
+                        source_event = source_cache[source_id_value]
+                    else:
                         source_event = repo.get_event_any_store(ctx.tenant_id, link.source_event_id)
-                        if source_event is not None:
-                            events_by_id[source_event.id.value] = source_event
+                        source_cache[source_id_value] = source_event
                     if (
                         source_event is None
                         or source_event.patient_id != patient_id

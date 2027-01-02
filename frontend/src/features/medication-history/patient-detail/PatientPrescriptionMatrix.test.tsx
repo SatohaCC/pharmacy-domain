@@ -573,7 +573,7 @@ describe("患者詳細フッター「過去処方マトリクス」（Issue #827
     await user.click(within(footerBar).getByRole("tab", { name: "サマリー" }));
     expect(within(centerRegion).getByText(/ペニシリン/)).toBeVisible();
     await user.click(within(footerBar).getByRole("tab", { name: "タイムライン" }));
-    expect(within(centerRegion).getByText("最新の確定済み指導メモ")).toBeVisible();
+    expect(within(centerRegion).getByRole("heading", { name: "タイムライン" })).toBeVisible();
   });
 
   it("AC-01: 確定済み処方が3回未満の場合はある分だけ表示し「前へ」「次へ」を無効化する", async () => {

@@ -1070,3 +1070,63 @@ def test_insurance_pharmacist_future_revision_and_future_effective_date_not_appl
         json={"version": 2},
     )
     assert denied.status_code == 403, denied.text
+
+
+def test_patient_detail_resolves_off_page_linked_source_without_runtime_error(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """表示ページ外のリンク元イベントがあっても dict 走査例外を起こさず linked_sources を返す。"""
+    s = detail_scenario
+    patient_ref = "pat_0000000000aa"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id="p-offpage-link",
+        public_ref=patient_ref,
+        full_name="リンク 検証",
+        full_name_kana="リンク ケンショウ",
+    )
+    _insert_detail_event(
+        s.db_path,
+        event_id="ev-offpage-src",
+        public_ref="cev_f00000000001",
+        tenant_id="corp-a",
+        patient_id="p-offpage-link",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-10T10:00:00+09:00",
+    )
+    _insert_detail_event(
+        s.db_path,
+        event_id="ev-offpage-tgt",
+        public_ref="cev_f00000000002",
+        tenant_id="corp-a",
+        patient_id="p-offpage-link",
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        event_type_id="follow_up",
+        event_type_name="フォローアップ",
+    )
+    link_res = s.pharmacist.post(
+        f"{_API}/stores/{s.store_a}/event-links",
+        json={
+            "source_event_id": "ev-offpage-src",
+            "target_event_id": "ev-offpage-tgt",
+            "relation_type": "follow_up_source",
+        },
+    )
+    assert link_res.status_code == 201, link_res.text
+
+    # page_size=1 のため ev-offpage-src は表示ページ外。RuntimeError なく linked_sources を返す。
+    res = _get_detail(s.pharmacist, s.store_a, patient_ref, page=1, page_size=1)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert len(body["events"]) == 1
+    assert body["events"][0]["public_ref"] == "cev_f00000000002"
+    assert [src["event_ref"] for src in body["events"][0]["linked_sources"]] == [
+        "cev_f00000000001"
+    ]
+    assert [src["event_ref"] for src in body["selected_event"]["linked_sources"]] == [
+        "cev_f00000000001"
+    ]

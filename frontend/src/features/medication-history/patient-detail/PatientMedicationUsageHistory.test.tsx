@@ -400,7 +400,7 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
 
     // 既存タブへ戻して切替が壊れていないことを確認する。
     await user.click(within(footerBar).getByRole("tab", { name: "タイムライン" }));
-    expect(within(centerRegion).getByText("最新の確定済み指導メモ")).toBeVisible();
+    expect(within(centerRegion).getByRole("heading", { name: "タイムライン" })).toBeVisible();
   });
 
   it("AC-05 / INV-E5: 50件超の履歴で総件数を表示し次ページ・前ページ移動ができる", async () => {
