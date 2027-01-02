@@ -3,7 +3,11 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
-import { type AccessibleStore, fetchTenantStoresLanding } from "@/features/tenant-home/api";
+import {
+  type AccessibleStore,
+  fetchTenantStoresLanding,
+  TENANT_LANDING_STALE_TIME,
+} from "@/features/tenant-home/api";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Select } from "@/shared/ui/select/Select";
@@ -42,6 +46,7 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
   const landing = useAppQuery({
     queryKey: ["tenant", "stores", "landing", userId],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
+    staleTime: TENANT_LANDING_STALE_TIME,
     enabled: auth.ready && Boolean(userId),
     retry: false,
   });

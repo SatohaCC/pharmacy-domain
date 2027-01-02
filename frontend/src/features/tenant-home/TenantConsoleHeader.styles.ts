@@ -1,8 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { tokens } from "../../shared/styles/tokens.stylex";
 
-const FORCED_COLORS = "@media (forced-colors: active)";
-
 export const tenantConsoleHeaderStyles = stylex.create({
   header: {
     position: "sticky",
@@ -39,56 +37,12 @@ export const tenantConsoleHeaderStyles = stylex.create({
     flexWrap: "wrap",
     minWidth: 0,
   },
-  identityGroup: {
-    display: "flex",
-    alignItems: "center",
-    gap: "0.5rem",
-    flexWrap: "wrap",
-    minWidth: 0,
-  },
-  scopeBadge: {
-    display: "inline-flex",
-    alignItems: "center",
-    borderRadius: tokens.cornerSmall,
-    paddingBlock: "0.25rem",
-    paddingInline: "0.625rem",
-    backgroundColor: tokens.primary,
-    color: tokens.onPrimary,
-    fontSize: "0.75rem",
-    fontWeight: 700,
-    lineHeight: 1.3,
-    whiteSpace: "nowrap",
-    borderWidth: { default: 0, [FORCED_COLORS]: "1px" },
-    borderStyle: { default: "none", [FORCED_COLORS]: "solid" },
-    borderColor: { default: "transparent", [FORCED_COLORS]: "CanvasText" },
-  },
-  consoleTitle: {
-    fontSize: "1rem",
-    fontWeight: 700,
-    lineHeight: 1.3,
-    color: tokens.onSurface,
-    textDecoration: "none",
-    borderRadius: tokens.cornerExtraSmall,
-    ":hover": {
-      textDecoration: "underline",
-    },
-    ":focus-visible": {
-      outline: `2px solid ${tokens.primary}`,
-      outlineOffset: "2px",
-    },
-  },
   headerRight: {
     display: "flex",
     alignItems: "center",
     gap: "0.625rem",
     flexWrap: "wrap",
     minWidth: 0,
-  },
-  roleBadges: {
-    display: "flex",
-    alignItems: "center",
-    gap: "0.375rem",
-    flexWrap: "wrap",
   },
   userMeta: {
     fontSize: "0.875rem",

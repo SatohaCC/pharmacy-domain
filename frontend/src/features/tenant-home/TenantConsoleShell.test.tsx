@@ -1,15 +1,18 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AUTH_LAST_REFRESH_KEY } from "@/features/auth/api";
+import { useTenantConsoleContext } from "@/features/auth/TenantConsoleContext";
 import { useScopeAuthGuard } from "@/features/auth/useScopeAuthGuard";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
 import { fetchTenantCorporation } from "./api";
 import { TenantConsoleShell } from "./TenantConsoleShell";
 import { TenantHomeContainer } from "./TenantHomeContainer";
 import { TenantManagementShell } from "./TenantManagementShell";
+import { TenantManageStoresContainer } from "./TenantManageStoresContainer";
 import { TenantRouteFrame } from "./TenantRouteFrame";
+import { TenantStoreCards } from "./TenantStoreCards";
 import { TenantWorkShell } from "./TenantWorkShell";
 import { resolveTenantActiveSection, resolveTenantShellMode } from "./tenantNav";
 
@@ -22,7 +25,12 @@ vi.mock("@/shared/ui/badge/Badge", async (importOriginal) => {
   return {
     ...actual,
     Badge: function Badge(props: ComponentProps<typeof ActualBadge>) {
-      headerBadgeRenderCount += 1;
+      if (
+        typeof props.children === "string" &&
+        (props.children.startsWith("ログイン店舗:") || props.children === "店舗未選択")
+      ) {
+        headerBadgeRenderCount += 1;
+      }
       return <ActualBadge {...props} />;
     },
   };
@@ -52,6 +60,22 @@ const baseTenantUser = {
   must_change_password: false,
   created_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
+};
+
+const baseStaffAccess = {
+  user_id: baseTenantUser.id,
+  staff_id: "staff-1",
+  login_id: baseTenantUser.login_id,
+  family_name: "法人",
+  given_name: "太郎",
+  active: true,
+  admin_tier: "corporation_admin",
+  is_corporation_admin: true,
+  managed_store_ids: [],
+  managed_stores: [],
+  job_title_id: null,
+  job_title_name: null,
+  permissions: [],
 };
 
 const baseStore = {
@@ -125,6 +149,26 @@ function ProtectedChildSpy({ onMount }: { onMount: () => void }) {
   return <div data-testid="protected-child">保護された業務データ</div>;
 }
 
+function LogoutControlChild() {
+  const tenantConsole = useTenantConsoleContext();
+  if (!tenantConsole) return null;
+  return (
+    <div>
+      {tenantConsole.logoutErrorMessage && (
+        <div role="alert">
+          {tenantConsole.logoutErrorMessage}
+          <button type="button" onClick={tenantConsole.onDismissLogoutError}>
+            ログアウトエラーを閉じる
+          </button>
+        </div>
+      )}
+      <button type="button" disabled={tenantConsole.isLoggingOut} onClick={tenantConsole.onLogout}>
+        {tenantConsole.isLoggingOut ? "ログアウト中…" : "ログアウト"}
+      </button>
+    </div>
+  );
+}
+
 function ExpiryTriggerChild() {
   const auth = useScopeAuthGuard("tenant");
   if (!auth.ready) return <div>待機中</div>;
@@ -172,7 +216,7 @@ describe("TenantConsoleShell", () => {
     headerBadgeRenderCount = 0;
   });
 
-  it("AC-01/AC-02: 法人管理者14項目が表示され、管理ルート間遷移と子画面操作でヘッダーが再レンダリングされず単一ランドマークと開閉状態が維持される", async () => {
+  it("AC-01/AC-03/AC-05: 共通ヘッダーは4項目だけを表示し、リンクが使え、遷移と子画面操作では再描画されない", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -193,14 +237,19 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByText("法人管理")).toBeVisible();
-    expect(screen.getByText("法人管理者")).toBeVisible();
-    expect(screen.getByText("ログイン中: 法人 太郎（corp-admin-01）")).toBeVisible();
-    expect(screen.getByRole("link", { name: "業務画面へ切替" })).toHaveAttribute(
+    const header = await screen.findByRole("banner");
+    expect(within(header).getByRole("link", { name: "トップページ" })).toHaveAttribute(
       "href",
-      "/tenant/stores",
+      "/tenant",
     );
-    expect(screen.getByRole("button", { name: "ログアウト" })).toBeEnabled();
+    expect(within(header).getByRole("link", { name: "患者一覧" })).toHaveAttribute(
+      "href",
+      "/tenant/patients",
+    );
+    expect(within(header).getByText("法人 太郎")).toBeVisible();
+    expect(within(header).getByText("店舗未選択")).toBeVisible();
+    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).queryByRole("button")).toBeNull();
     expect(document.querySelectorAll("header")).toHaveLength(1);
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
     expect(headerBadgeRenderCount).toBe(1);
@@ -251,20 +300,213 @@ describe("TenantConsoleShell", () => {
       expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
       expect(headerBadgeRenderCount).toBe(1);
     }
+  });
 
-    // サイドバー折りたたみ状態がルート遷移をまたいで維持される。
-    await user.click(screen.getByRole("button", { name: "サイドメニューを閉じる" }));
-    expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
+  it("AC-04: ホームで選んだアクセス可能店舗を保持し、ヘッダー表示と業務対象を更新する", async () => {
+    currentPathname = "/tenant/stores/store-1";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(
+          makeLanding("corporation_admin", [
+            baseStore,
+            { ...baseStore, id: "store-2", name: "さくら支店" },
+          ]),
+        );
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json(baseStaffAccess);
+      }
+      return Response.json({});
+    });
+
+    const view = render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <InteractiveTenantChild label="店舗" />
+          <TenantStoreCards
+            stores={[baseStore, { ...baseStore, id: "store-2", name: "さくら支店" }]}
+          />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    const header = await screen.findByRole("banner");
+    expect(within(header).getByText("ログイン店舗: さくら本店")).toBeVisible();
+    expect(within(header).getByRole("link", { name: "患者一覧" })).toHaveAttribute(
+      "href",
+      "/tenant/patients?storeId=store-1",
+    );
+    const initialHeaderBadgeRenderCount = headerBadgeRenderCount;
+    expect(initialHeaderBadgeRenderCount).toBeGreaterThan(0);
+
+    const secondStoreCard = screen.getByText("さくら支店").closest("li");
+    expect(secondStoreCard).not.toBeNull();
+    expect(
+      within(secondStoreCard as HTMLElement).getByRole("link", { name: "店舗画面を開く" }),
+    ).toHaveAttribute("href", "/tenant/stores/store-2");
+    await userEvent
+      .setup()
+      .click(within(secondStoreCard as HTMLElement).getByRole("link", { name: "店舗画面を開く" }));
+    expect(within(screen.getByRole("banner")).getByText("ログイン店舗: さくら支店")).toBeVisible();
+    currentPathname = "/tenant/stores/store-2";
+    view.rerender(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <InteractiveTenantChild label="別店舗" />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    expect(within(screen.getByRole("banner")).getByText("ログイン店舗: さくら支店")).toBeVisible();
+    expect(
+      within(screen.getByRole("banner")).getByRole("link", { name: "患者一覧" }),
+    ).toHaveAttribute("href", "/tenant/patients?storeId=store-2");
+    expect(headerBadgeRenderCount).toBe(initialHeaderBadgeRenderCount + 1);
+
+    currentPathname = "/tenant/stores/store-1";
+    view.rerender(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <InteractiveTenantChild label="ブラウザー履歴で店舗1へ" />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+    expect(within(screen.getByRole("banner")).getByText("ログイン店舗: さくら本店")).toBeVisible();
+  });
+
+  it("AC-02/AC-06: 固定情報は画面遷移・ホーム再訪・フォーカス復帰で再取得されない", async () => {
+    let userRequests = 0;
+    let landingRequests = 0;
+    let accessRequests = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) {
+        userRequests += 1;
+        return Response.json(baseTenantUser);
+      }
+      if (url.endsWith("/api/tenant/stores")) {
+        landingRequests += 1;
+        return Response.json(makeLanding("corporation_admin"));
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        accessRequests += 1;
+        return Response.json(baseStaffAccess);
+      }
+      return Response.json({});
+    });
+
+    const view = render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <InteractiveTenantChild label="店舗管理" />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "店舗管理" })).toBeVisible();
+    expect(userRequests).toBe(1);
+    expect(landingRequests).toBe(1);
+    expect(accessRequests).toBe(1);
+
+    currentPathname = "/tenant/manage/stores";
+    view.rerender(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <TenantManageStoresContainer />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "店舗管理" })).toBeVisible();
+    expect(landingRequests).toBe(1);
+
     currentPathname = "/tenant/facility-standards";
     view.rerender(
       <QueryProvider>
         <TenantConsoleShell>
-          <InteractiveTenantChild label="施設基準管理" />
+          <InteractiveTenantChild label="施設基準" />
         </TenantConsoleShell>
       </QueryProvider>,
     );
-    expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
-    expect(screen.getByRole("button", { name: "サイドメニューを開く" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "施設基準" })).toBeVisible();
+
+    fireEvent.blur(window);
+    fireEvent.focus(window);
+    await waitFor(() => {
+      expect(userRequests).toBe(1);
+      expect(landingRequests).toBe(1);
+      expect(accessRequests).toBe(1);
+    });
+
+    currentPathname = "/tenant";
+    view.rerender(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <TenantHomeContainer />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "法人ホーム" })).toBeVisible();
+    expect(userRequests).toBe(1);
+    expect(landingRequests).toBe(1);
+    expect(accessRequests).toBe(1);
+  });
+
+  it("ホーム導線: ヘッダーから外した業務・研修・管理・ログアウト導線はホームで使える", async () => {
+    currentPathname = "/tenant";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
+      if (url.endsWith("/api/tenant/stores"))
+        return Response.json(makeLanding("corporation_admin"));
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json(baseStaffAccess);
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <TenantHomeContainer />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    const header = await screen.findByRole("banner");
+    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    const actions = await screen.findByRole("region", { name: "よく使う機能" });
+    for (const name of ["薬歴業務", "研修・資格実績", "薬局認定", "管理画面", "ログアウト"]) {
+      expect(
+        within(actions).getByRole(name === "ログアウト" ? "button" : "link", { name }),
+      ).toBeVisible();
+    }
+  });
+
+  it("ホーム導線: staff_id がない場合は研修・資格実績を表示しない", async () => {
+    currentPathname = "/tenant";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
+      if (url.endsWith("/api/tenant/stores")) {
+        return Response.json(makeLanding("corporation_admin"));
+      }
+      if (url.endsWith("/api/tenant/access/me")) {
+        return Response.json({ ...baseStaffAccess, staff_id: null });
+      }
+      return Response.json({});
+    });
+
+    render(
+      <QueryProvider>
+        <TenantConsoleShell>
+          <TenantHomeContainer />
+        </TenantConsoleShell>
+      </QueryProvider>,
+    );
+
+    const actions = await screen.findByRole("region", { name: "よく使う機能" });
+    expect(within(actions).queryByRole("link", { name: "研修・資格実績" })).toBeNull();
   });
 
   it("AC-01: 業務ルート間遷移ではサイドバーなし・単一ランドマークが維持される", async () => {
@@ -286,10 +528,9 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByRole("link", { name: "薬歴業務" })).toHaveAttribute(
-      "href",
-      "/tenant/medication-history",
-    );
+    const header = await screen.findByRole("banner");
+    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).queryByRole("link", { name: "薬歴業務" })).toBeNull();
     for (const [nextPath, label] of [
       ["/tenant/stores/store-1", "さくら本店"],
       ["/tenant/medication-history", "薬歴業務"],
@@ -309,87 +550,7 @@ describe("TenantConsoleShell", () => {
     }
   });
 
-  async function renderShellWithStaffAccess(
-    pathname: string,
-    staffId: string | null,
-    accessError: boolean,
-  ) {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
-      if (url.endsWith("/api/tenant/stores")) {
-        return Response.json(makeLanding("store_user"));
-      }
-      if (url.endsWith("/api/tenant/access/me")) {
-        if (accessError) {
-          return new Response(JSON.stringify({ detail: "access error" }), { status: 500 });
-        }
-        return Response.json({
-          user_id: baseTenantUser.id,
-          staff_id: staffId,
-          login_id: baseTenantUser.login_id,
-          family_name: "法人",
-          given_name: "太郎",
-          active: true,
-          admin_tier: "store_user",
-          is_corporation_admin: false,
-          is_corporation_viewer: false,
-          managed_store_ids: [],
-          managed_stores: [],
-          job_title_id: null,
-          job_title_name: null,
-          permissions: [],
-        });
-      }
-      return Response.json({});
-    });
-
-    currentPathname = pathname;
-    render(
-      <QueryProvider>
-        <TenantConsoleShell>
-          <div>店舗画面</div>
-        </TenantConsoleShell>
-      </QueryProvider>,
-    );
-
-    // Arrange: シェルの描画が確定するまで待つ（Act は描画のみで利用者操作なし）。
-    expect(await screen.findByRole("link", { name: "薬歴業務" })).toHaveAttribute(
-      "href",
-      "/tenant/medication-history",
-    );
-  }
-
-  it.each(["/tenant/stores", "/tenant/stores/store-1"])(
-    "AC-02: 常駐ヘッダーの研修導線はスタッフ連携済みに表示する (%s)",
-    async (pathname) => {
-      await renderShellWithStaffAccess(pathname, "staff-1", false);
-
-      // Assert: 連携済みは研修導線を持つ。
-      expect(await screen.findByRole("link", { name: "研修・資格実績" })).toHaveAttribute(
-        "href",
-        "/tenant/professional-development",
-      );
-    },
-  );
-
-  it.each([
-    { pathname: "/tenant/stores", staffId: null, accessError: false },
-    { pathname: "/tenant/stores/store-1", staffId: null, accessError: false },
-    { pathname: "/tenant/stores", staffId: null, accessError: true },
-  ])(
-    "AC-01: 常駐ヘッダーの研修導線はスタッフ未連携・取得失敗で表示しない ($pathname)",
-    async ({ pathname, staffId, accessError }) => {
-      await renderShellWithStaffAccess(pathname, staffId, accessError);
-
-      // Assert: 未連携・取得失敗は研修導線を持たない。
-      await waitFor(() => {
-        expect(screen.queryByRole("link", { name: "研修・資格実績" })).toBeNull();
-      });
-    },
-  );
-
-  it("AC-03: 法人一般者は10項目のみ表示し、tenant_admin専用ルートでは子画面と保護APIを抑止して権限不足アラートを表示する", async () => {
+  it("権限境界: 法人一般者は10項目のみ表示し、tenant_admin専用ルートでは子画面と保護APIを抑止して権限不足アラートを表示する", async () => {
     const childMountSpy = vi.fn();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -439,7 +600,7 @@ describe("TenantConsoleShell", () => {
     ).toBe(false);
   });
 
-  it("AC-04: 店舗管理者は管理画面で7項目のみ・/tenantでは業務シェル、店舗一般者は常に業務シェルで薬歴業務導線を持つ", async () => {
+  it("ロール別シェル: 店舗管理者は管理画面で7項目のみ・/tenantでは業務シェル、店舗一般者は常に業務シェルで薬歴業務導線を持つ", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) {
@@ -490,10 +651,7 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
     expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
-    expect(screen.getByRole("link", { name: "管理画面へ切替" })).toHaveAttribute(
-      "href",
-      "/tenant/manage/stores",
-    );
+    expect(within(screen.getByRole("banner")).getAllByRole("link")).toHaveLength(2);
     storeAdminView.unmount();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -515,15 +673,12 @@ describe("TenantConsoleShell", () => {
         </TenantConsoleShell>
       </QueryProvider>,
     );
-    expect(await screen.findByRole("link", { name: "薬歴業務" })).toHaveAttribute(
-      "href",
-      "/tenant/medication-history",
-    );
+    expect(within(await screen.findByRole("banner")).getAllByRole("link")).toHaveLength(2);
     expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
     expect(screen.queryByRole("link", { name: "管理画面へ切替" })).toBeNull();
   });
 
-  it("AC-04: 利用可能店舗0件の法人管理者はヘッダーに業務画面へ切替を表示しない", async () => {
+  it("AC-01: 利用可能店舗0件でも共通ヘッダーは4項目で表示される", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/auth/me")) return Response.json(baseTenantUser);
@@ -542,10 +697,12 @@ describe("TenantConsoleShell", () => {
     );
 
     expect(await screen.findByText("空店舗ホーム")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "業務画面へ切替" })).toBeNull();
+    const header = await screen.findByRole("banner");
+    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).getByText("店舗未選択")).toBeVisible();
   });
 
-  it("AC-05: 未認証・別スコープ・PW強制変更を適切にリダイレクトし、保護画面を開示しない", async () => {
+  it("認証制御: 未認証・別スコープ・PW強制変更を適切にリダイレクトし、保護画面を開示しない", async () => {
     // 1. 401（リフレッシュも 401）
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -618,7 +775,7 @@ describe("TenantConsoleShell", () => {
     expect(screen.queryByTestId("secret")).toBeNull();
   });
 
-  it("AC-05: 500エラー時は誤リダイレクトせず再試行UIを表示して復帰でき、ログアウト失敗時も回復できる", async () => {
+  it("認証制御: 500エラー時は誤リダイレクトせず再試行UIを表示して復帰でき、ログアウト失敗時も回復できる", async () => {
     const user = userEvent.setup();
     let meAttempts = 0;
     let logoutAttempts = 0;
@@ -647,7 +804,7 @@ describe("TenantConsoleShell", () => {
     render(
       <QueryProvider>
         <TenantConsoleShell>
-          <div>通常画面</div>
+          <LogoutControlChild />
         </TenantConsoleShell>
       </QueryProvider>,
     );
@@ -656,7 +813,7 @@ describe("TenantConsoleShell", () => {
     expect(replaceMock).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "再試行" }));
-    expect(await screen.findByText("通常画面")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "ログアウト" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "ログアウト" }));
     expect(await screen.findByRole("alert")).toBeVisible();
@@ -670,7 +827,7 @@ describe("TenantConsoleShell", () => {
     });
   });
 
-  it("AC-05: 子APIのリフレッシュ後401確定時は保護画面を非開示にして /login?next=... へ1回だけ遷移する", async () => {
+  it("認証制御: 子APIのリフレッシュ後401確定時は保護画面を非開示にして /login?next=... へ1回だけ遷移する", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -704,7 +861,7 @@ describe("TenantConsoleShell", () => {
     expect(screen.queryByTestId("corp-secret")).toBeNull();
   });
 
-  it("AC-05: ログアウト実行中に子APIの401が返っても /login?next=... へ競合リダイレクトせず /login へ遷移し、二重クリックでも重複送信されない", async () => {
+  it("認証制御: ログアウト実行中に子APIの401が返っても /login?next=... へ競合リダイレクトせず /login へ遷移し、二重クリックでも重複送信されない", async () => {
     const user = userEvent.setup();
     let resolveLogout!: (response: Response) => void;
     const logoutPromise = new Promise<Response>((resolve) => {
@@ -745,7 +902,10 @@ describe("TenantConsoleShell", () => {
     render(
       <QueryProvider>
         <TenantConsoleShell>
-          <ConcurrentApiChild />
+          <div>
+            <LogoutControlChild />
+            <ConcurrentApiChild />
+          </div>
         </TenantConsoleShell>
       </QueryProvider>,
     );
@@ -768,7 +928,7 @@ describe("TenantConsoleShell", () => {
     });
   });
 
-  it("AC-05: 永続シェル配下で店舗0件の本文ログアウトボタンもログアウト中に無効化され重複送信しない", async () => {
+  it("認証制御: 永続シェル配下で店舗0件の本文ログアウトボタンもログアウト中に無効化され重複送信しない", async () => {
     const user = userEvent.setup();
     let resolveLogout!: (response: Response) => void;
     const logoutPromise = new Promise<Response>((resolve) => {
@@ -799,19 +959,11 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
 
-    const logoutButtons = await screen.findAllByRole("button", { name: "ログアウト" });
-    expect(logoutButtons.length).toBeGreaterThanOrEqual(2);
-    const bodyLogoutButton = logoutButtons.at(-1);
-    expect(bodyLogoutButton).toBeDefined();
-    if (!bodyLogoutButton) return;
-    await user.click(bodyLogoutButton);
+    const logoutButton = await screen.findByRole("button", { name: "ログアウト" });
+    await user.click(logoutButton);
 
     await waitFor(() => {
-      const pendingButtons = screen.getAllByRole("button", { name: "ログアウト中…" });
-      expect(pendingButtons.length).toBeGreaterThanOrEqual(2);
-      for (const btn of pendingButtons) {
-        expect(btn).toBeDisabled();
-      }
+      expect(screen.getByRole("button", { name: "ログアウト中…" })).toBeDisabled();
     });
     expect(logoutCallCount).toBe(1);
 

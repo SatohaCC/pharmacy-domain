@@ -39,8 +39,11 @@ function renderPatientDetail() {
           currentUser: tenantAuthUser,
           adminTier: "store_user",
           hasAccessibleStores: true,
+          canOpenTraining: false,
+          activeStoreId: "store-a",
           isLoggingOut: false,
           onLogout: vi.fn(),
+          onSelectStore: vi.fn(),
           handleSessionExpired: vi.fn(),
         }}
       >

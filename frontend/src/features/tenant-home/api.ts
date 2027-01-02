@@ -7,6 +7,8 @@ import {
   parseZodResponse,
 } from "@/shared/lib/api/zodResponse";
 
+export const TENANT_LANDING_STALE_TIME = 30_000;
+
 export const storeBusinessStatusSchema = z.enum([
   "preparing",
   "preparation_cancelled",

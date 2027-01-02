@@ -2,9 +2,22 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/shared/lib/query/QueryProvider";
+import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { StaffWorkspace } from "./StaffWorkspace";
 
 const replaceMock = vi.fn();
+
+function LandingCacheProbe({ onFetch }: { onFetch: () => void }) {
+  const query = useAppQuery({
+    queryKey: ["tenant", "stores", "landing", "user-admin"],
+    queryFn: async () => {
+      onFetch();
+      return "landing";
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  return <div data-testid="landing-cache-probe">{query.data}</div>;
+}
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -644,6 +657,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
   it("一括権限保存時に一時権限の valid_from / valid_to を保持して送信する", async () => {
     const user = userEvent.setup();
     const syncBodies: unknown[] = [];
+    const landingFetch = vi.fn();
     const targetAccount = {
       ...corpAdminAccess,
       user_id: "user-temp",
@@ -694,6 +708,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
     render(
       <QueryProvider>
         <StaffWorkspace />
+        <LandingCacheProbe onFetch={landingFetch} />
       </QueryProvider>,
     );
 
@@ -701,6 +716,7 @@ describe("StaffWorkspace のアクセス制御と埋め込みログイン廃止"
     await user.click(screen.getByRole("button", { name: "確認して操作権限を保存" }));
 
     await waitFor(() => expect(syncBodies).toHaveLength(1));
+    await waitFor(() => expect(landingFetch).toHaveBeenCalledTimes(2));
     expect(syncBodies[0]).toEqual({
       permissions: [
         {

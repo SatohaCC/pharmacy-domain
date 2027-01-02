@@ -336,6 +336,7 @@ export function TenantPermissionsPanel({
     ["auth", "access", "accounts", tenantId],
     ["auth", "access", "audit-logs", tenantId],
     ["auth", "access", "me"],
+    ["tenant", "stores", "landing"],
   ] as const;
 
   const accounts = useAppQuery({

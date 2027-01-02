@@ -10,7 +10,7 @@ import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { Spinner } from "@/shared/ui/spinner/Spinner";
-import { fetchTenantStoresLanding, STORE_STATUS_LABELS } from "./api";
+import { fetchTenantStoresLanding, STORE_STATUS_LABELS, TENANT_LANDING_STALE_TIME } from "./api";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
 import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantPageFrame } from "./TenantPageFrame";
@@ -35,7 +35,7 @@ export function TenantManageStoresContainer() {
     Boolean(user && user.affiliation_type === "tenant" && user.must_change_password);
 
   const landingQuery = useAppQuery({
-    queryKey: ["tenant", "stores", "manage-list", user?.id ?? ""],
+    queryKey: ["tenant", "stores", "landing", user?.id ?? ""],
     queryFn: ({ signal }) => fetchTenantStoresLanding(signal),
     enabled:
       !isLoggingOut &&
@@ -43,6 +43,7 @@ export function TenantManageStoresContainer() {
         user && user.affiliation_type === "tenant" && user.tenant_id && !user.must_change_password,
       ),
     retry: false,
+    staleTime: TENANT_LANDING_STALE_TIME,
   });
 
   useEffect(() => {
@@ -170,7 +171,10 @@ export function TenantManageStoresContainer() {
                       店舗管理を開く
                     </Link>
                   ) : (
-                    <Link href={`/tenant/stores/${encodeURIComponent(store.id)}`}>
+                    <Link
+                      href={`/tenant/stores/${encodeURIComponent(store.id)}`}
+                      onClick={() => tenantConsole?.onSelectStore(store.id)}
+                    >
                       業務画面を開く
                     </Link>
                   )}

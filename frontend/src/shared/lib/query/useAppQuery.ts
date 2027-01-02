@@ -10,6 +10,7 @@ export interface AppQueryOptions<TData> {
   initialData?: TData;
   retainPreviousData?: boolean;
   retry?: boolean | number;
+  staleTime?: number;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 }
@@ -26,6 +27,7 @@ export function useAppQuery<TData>({
   initialData,
   retainPreviousData,
   retry,
+  staleTime,
   refetchOnWindowFocus,
   refetchOnReconnect,
 }: AppQueryOptions<TData>) {
@@ -44,6 +46,7 @@ export function useAppQuery<TData>({
     },
     enabled,
     ...(retry !== undefined ? { retry } : {}),
+    ...(staleTime !== undefined ? { staleTime } : {}),
     ...(refetchOnWindowFocus !== undefined ? { refetchOnWindowFocus } : {}),
     ...(refetchOnReconnect !== undefined ? { refetchOnReconnect } : {}),
     ...(retainPreviousData ? { placeholderData: keepPreviousData } : {}),

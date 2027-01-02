@@ -105,7 +105,10 @@ test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直
   await expect(page.getByRole("heading", { name: "法人ホーム" })).toBeVisible();
   await expect(page.getByText("利用可能な店舗はありません。")).toBeVisible();
   await expect(page.getByRole("link", { name: "スタッフ・権限管理を開く" })).toBeVisible();
-  await page.getByRole("button", { name: "ログアウト" }).click();
+  await page
+    .getByRole("region", { name: "よく使う機能" })
+    .getByRole("button", { name: "ログアウト" })
+    .click();
   await page.waitForURL("**/login");
 
   // 2. もう一方の法人に2店舗登録し、0件・1件・2件のスタッフを用意
@@ -232,18 +235,24 @@ test("TC-02: 利用可能店舗 0件・1件・2件のロール別ログイン直
   await expect(
     page.getByText("利用可能な店舗がありません（管理者に権限設定を依頼してください）"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "ログアウト" }).first().click();
+  await page
+    .getByRole("region", { name: "よく使う機能" })
+    .getByRole("button", { name: "ログアウト" })
+    .click();
   await page.waitForURL("**/login");
 
-  // 4. 店舗1件の店舗管理者: 初回PW変更後に対象店舗へ自動遷移し、「店舗一覧へ」で一覧へ戻れる
+  // 4. 店舗1件の店舗管理者: 初回PW変更後に対象店舗へ自動遷移し、トップページから一覧へ戻れる
   await loginAsTenant(multiTenant.corporationKey, "route-one-sa", multiTenant.password);
   await completeForcePasswordChange();
   await page.waitForURL(`**/tenant/stores/${store1Id}`);
   await expect(page.getByRole("heading", { name: "遷移店舗1" })).toBeVisible();
-  await page.getByRole("link", { name: "店舗一覧へ" }).click();
+  await page.getByRole("link", { name: "トップページ" }).click();
   await page.waitForURL("**/tenant/stores");
   await expect(page.getByText("遷移店舗1")).toBeVisible();
-  await page.getByRole("button", { name: "ログアウト" }).click();
+  await page
+    .getByRole("region", { name: "よく使う機能" })
+    .getByRole("button", { name: "ログアウト" })
+    .click();
   await page.waitForURL("**/login");
 
   // 5. 店舗2件の一般利用者: 初回PW変更後に店舗選択一覧を表示し、各店舗へ移動可能
