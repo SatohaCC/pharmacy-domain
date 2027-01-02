@@ -178,6 +178,7 @@ test("TC-02 (AC-01): 文書・エージェント手順のみの PR では重い�
 
   for (const configPath of [
     "scripts/config/okf.config.json",
+    "scripts/config/okf-migration-targets.json",
     "scripts/config/boundaries.config.json",
   ]) {
     const config = selectCiJobs({
