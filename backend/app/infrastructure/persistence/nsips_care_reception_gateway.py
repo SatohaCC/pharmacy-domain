@@ -1,10 +1,11 @@
 """NSIPS 取込による薬歴受付への反映を同一接続上で行う Gateway 実装。"""
 
 import hashlib
+import json
 import secrets
 from collections.abc import Sequence
-from dataclasses import replace
-from datetime import date
+from dataclasses import asdict, replace
+from datetime import UTC, date, datetime
 
 from sqlalchemy import Connection
 
@@ -16,7 +17,12 @@ from app.application.foundation.errors import (
 from app.application.foundation.ports import IdGenerator
 from app.application.nsips.contracts import NsipsCsvReceiptResult
 from app.application.nsips.ports import NsipsAppliedEventSummary
-from app.application.nsips.reception import ImportedReception, NsipsCsvReceipt
+from app.application.nsips.reception import (
+    NsipsCsvReceipt,
+    ParsedNsipsPatient,
+    ParsedNsipsPayload,
+    ParsedNsipsPrescription,
+)
 from app.domain.auth.identifiers import TenantId, UserId
 from app.domain.foundation.primitives import AwareDatetime
 from app.domain.foundation.value_objects import JAPAN_TIME, is_off_hours_jst
@@ -42,6 +48,52 @@ from app.infrastructure.persistence.medication_history_repository import (
 from app.infrastructure.persistence.tenant_access_repository import (
     SqlAlchemyTenantAccessRepository,
 )
+
+
+def _dispensing_datetime(dispensing_date: date) -> datetime:
+    """調剤年月日を JST 00:00 の UTC aware datetime へ変換する。"""
+    return datetime(
+        dispensing_date.year,
+        dispensing_date.month,
+        dispensing_date.day,
+        tzinfo=JAPAN_TIME,
+    ).astimezone(UTC)
+
+
+def _prescription_medications(prescription: ParsedNsipsPrescription) -> tuple[MedicationEntry, ...]:
+    """構造化処方の RP 薬剤明細を MedicationEntry タプルへ変換する。"""
+    entries: list[MedicationEntry] = []
+    for group in prescription.rp_groups:
+        freq = str(group.daily_frequency) if group.daily_frequency is not None else ""
+        for drug in group.drugs:
+            entries.append(
+                MedicationEntry(
+                    brand_name=drug.drug_name,
+                    drug_code=drug.drug_code,
+                    dosage=drug.dosage,
+                    dose_per_time=(
+                        str(drug.single_dose_amount) if drug.single_dose_amount is not None else ""
+                    ),
+                    frequency_per_day=freq,
+                    days=str(drug.days_supply),
+                    dispensed_quantity=(
+                        str(drug.dosage_quantity) if drug.dosage_quantity is not None else ""
+                    ),
+                )
+            )
+    return tuple(entries)
+
+
+def _structured_content_hash(file_id: str, payload: ParsedNsipsPayload) -> str:
+    """構造化 NSIPS ペイロード全フィールドの正規化 JSON ハッシュを算出する。"""
+    canonical = json.dumps(
+        {"file_id": file_id, "payload": asdict(payload)},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=lambda value: value.isoformat() if isinstance(value, date) else str(value),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _receipt_content_hash(receipt: NsipsCsvReceipt) -> str:
@@ -144,6 +196,93 @@ class SqlAlchemyNsipsCareReceptionGateway:
             raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
         return _summary(event)
 
+    def find_reception_by_file_id(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        file_id: str,
+    ) -> NsipsAppliedEventSummary | None:
+        """file_id（source_receipt_id）に紐づく有効な受付を照合する。"""
+        event = self._repo.get_event_by_receipt(tenant_id, store_id, file_id)
+        return _summary(event) if event is not None else None
+
+    def _resolve_json_patient(
+        self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        now: AwareDatetime,
+        ids: IdGenerator,
+        patient: ParsedNsipsPatient,
+    ) -> CarePatientId:
+        """(insurance_symbol, insurance_number) で患者を突合し、未登録なら新規作成する。"""
+        repo = self._repo
+        found = repo.find_patient_by_external_id(
+            tenant_id,
+            store_id,
+            "insurance",
+            patient.insurance_symbol,
+            patient.insurance_number,
+        )
+        if found is not None:
+            profile = repo.get_profile(tenant_id, found)
+            if profile is not None and (
+                profile.full_name != patient.name
+                or profile.full_name_kana != patient.kana
+                or profile.birth_date != patient.date_of_birth
+                or profile.sex.value != patient.sex
+                or profile.address != patient.address
+            ):
+                repo.save_profile(
+                    tenant_id,
+                    found,
+                    replace(
+                        profile,
+                        full_name=patient.name,
+                        full_name_kana=patient.kana,
+                        birth_date=patient.date_of_birth,
+                        sex=PatientSex(patient.sex),
+                        address=patient.address,
+                        updated_at=now,
+                    ),
+                )
+            return found
+        patient_id = CarePatientId(ids.new_id())
+        repo.add_profile(
+            tenant_id,
+            patient_id,
+            ClinicalProfile(
+                allergies=(),
+                adverse_reactions=(),
+                full_name=patient.name,
+                full_name_kana=patient.kana,
+                birth_date=patient.date_of_birth,
+                sex=PatientSex(patient.sex),
+                address=patient.address,
+                updated_at=now,
+                public_ref=self._new_patient_public_ref(tenant_id),
+            ),
+        )
+        repo.link_external_id(
+            tenant_id,
+            store_id,
+            "insurance",
+            patient.insurance_symbol,
+            patient.insurance_number,
+            patient_id,
+            now,
+        )
+        if patient.local_patient_number:
+            repo.link_external_id(
+                tenant_id,
+                store_id,
+                "rececon",
+                patient.local_patient_number,
+                "",
+                patient_id,
+                now,
+            )
+        return patient_id
+
     def register_json_reception(
         self,
         *,
@@ -152,52 +291,41 @@ class SqlAlchemyNsipsCareReceptionGateway:
         actor_user_id: UserId,
         now: AwareDatetime,
         ids: IdGenerator,
-        patient_id: CarePatientId,
-        received: ImportedReception,
+        file_id: str,
+        payload: ParsedNsipsPayload,
     ) -> NsipsAppliedEventSummary:
+        if payload.patient is None or payload.prescription is None:
+            raise ApplicationValidationError("登録には patient と prescription が必須です。")
         repo = self._repo
-        if repo.get_profile(tenant_id, patient_id) is None:
-            raise ApplicationNotFoundError("対象の患者が見つかりません。")
-        # UoW は読み取り前に書き込みを直列化する。照合と登録を同じトランザクションで行う。
-        existing = repo.get_event_by_receipt(tenant_id, store_id, received.receipt_id)
-        if existing is not None:
-            existing_date = existing.occurred_at.value.astimezone(JAPAN_TIME).date()
-            received_date = received.received_at.astimezone(JAPAN_TIME).date()
-            if existing.patient_id != patient_id or existing_date != received_date:
-                raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
-            if existing.occurred_at.value != received.received_at:
-                return self.update_json_reception(
-                    tenant_id=tenant_id,
-                    store_id=store_id,
-                    actor_user_id=actor_user_id,
-                    now=now,
-                    ids=ids,
-                    event_id=existing.id,
-                    received=received,
-                )
-            self._audit(
-                tenant_id,
-                actor_user_id,
-                ids,
-                now,
-                "create",
-                "care_event_nsips_import",
-                existing.id.value,
-                store_id,
-                patient_id.value,
-                after={"event_type_id": existing.event_type_id, "version": existing.version},
-            )
-            return _summary(existing)
-        type_id, type_name = self._resolve_event_type(tenant_id, "prescription")
-        if type_id is None:
-            raise ApplicationValidationError(
-                "受付取込用のイベント種別が利用できないため、取込できません。"
-            )
-        occurred = AwareDatetime(received.received_at)
+        patient_id = self._resolve_json_patient(tenant_id, store_id, now, ids, payload.patient)
+        occurred = AwareDatetime(_dispensing_datetime(payload.prescription.dispensing_date))
         if occurred.value > now.value:
             raise ApplicationValidationError(
                 "未来日時の実績イベントは作成できません。",
                 code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
+        content_hash = _structured_content_hash(file_id, payload)
+        medications = _prescription_medications(payload.prescription)
+        existing = repo.get_event_by_receipt(tenant_id, store_id, file_id)
+        if existing is not None:
+            if existing.patient_id != patient_id:
+                raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
+            if existing.source_content_hash == content_hash:
+                return _summary(existing)
+            return self.update_json_reception(
+                tenant_id=tenant_id,
+                store_id=store_id,
+                actor_user_id=actor_user_id,
+                now=now,
+                ids=ids,
+                event_id=existing.id,
+                file_id=file_id,
+                payload=payload,
+            )
+        type_id, type_name = self._resolve_event_type(tenant_id, "prescription")
+        if type_id is None:
+            raise ApplicationValidationError(
+                "受付取込用のイベント種別が利用できないため、取込できません。"
             )
         settings = repo.get_settings(tenant_id, None).resolve(
             repo.get_settings(tenant_id, store_id), type_id
@@ -214,8 +342,11 @@ class SqlAlchemyNsipsCareReceptionGateway:
             actor_user_id,
             settings,
             public_ref=self._new_public_ref(tenant_id),
+            source_content_hash=content_hash,
+            nsips_receipt_version=1,
+            dispensed_medications=medications,
         )
-        repo.add_event(event, source_receipt_id=received.receipt_id)
+        repo.add_event(event, source_receipt_id=file_id)
         self._audit(
             tenant_id,
             actor_user_id,
@@ -239,20 +370,34 @@ class SqlAlchemyNsipsCareReceptionGateway:
         now: AwareDatetime,
         ids: IdGenerator,
         event_id: CareEventId,
-        received: ImportedReception,
+        file_id: str,
+        payload: ParsedNsipsPayload,
     ) -> NsipsAppliedEventSummary:
+        if payload.patient is None or payload.prescription is None:
+            raise ApplicationValidationError("更新には patient と prescription が必須です。")
         repo = self._repo
         event = repo.get_event(tenant_id, store_id, event_id)
         if event is None:
+            raise ApplicationNotFoundError("更新対象の適用済み登録が見つかりません。")
+        patient_id = self._resolve_json_patient(tenant_id, store_id, now, ids, payload.patient)
+        if event.patient_id != patient_id:
             raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
-        if event.occurred_at.value == received.received_at:
+        occurred = AwareDatetime(_dispensing_datetime(payload.prescription.dispensing_date))
+        if occurred.value > now.value:
+            raise ApplicationValidationError(
+                "未来日時の実績イベントは作成できません。",
+                code="FUTURE_DATETIME_NOT_ALLOWED",
+            )
+        content_hash = _structured_content_hash(file_id, payload)
+        if event.source_content_hash == content_hash:
             return _summary(event)
+        medications = _prescription_medications(payload.prescription)
         mutated = event.apply_nsips_change(
             receipt_version=(event.nsips_receipt_version or 0) + 1,
             version=event.version,
-            occurred_at=AwareDatetime(received.received_at),
-            # CSV の内容ハッシュには受付日時が含まれる。
-            source_content_hash=None,
+            occurred_at=occurred,
+            dispensed_medications=medications,
+            source_content_hash=content_hash,
             replace_content_hash=True,
         )
         repo.update_event_csv_state(mutated, event.version)
@@ -279,7 +424,6 @@ class SqlAlchemyNsipsCareReceptionGateway:
         now: AwareDatetime,
         ids: IdGenerator,
         target_ids: tuple[CareEventId, ...],
-        patient_id: CarePatientId,
         fallback_receipt_id: str,
     ) -> (
         tuple[NsipsAppliedEventSummary, tuple[CareEventId, ...], tuple[tuple[str, str], ...]] | None
@@ -291,8 +435,6 @@ class SqlAlchemyNsipsCareReceptionGateway:
             event = repo.get_event(tenant_id, store_id, target_id)
             if event is None:
                 continue
-            if event.patient_id != patient_id:
-                raise ApplicationConflictError("同じ受付番号で異なる受付データが登録済みです。")
             events.append(event)
         if not events:
             return None

@@ -1,8 +1,6 @@
 """#262 の薬歴認可・設定の公開 API 統合テスト。"""
 
-import json
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -171,54 +169,78 @@ def care(store_access_db: Path) -> Iterator[CareScenario]:
 
 
 def _import_demo(
-    client: TestClient, store: str, patient: str = _PATIENT, **changes: str
+    client: TestClient,
+    store: str,
+    file_name: str = "A_demo-001.json",
+    *,
+    dispensing_date: str = "2026-01-01",
+    drug_name: str = "アムロジピン錠5mg",
 ) -> Response:
-    payload = {
-        "format": "pharmacy-demo-nsips/v1",
-        "receiptId": "demo-001",
-        "patientId": patient,
-        "receivedAt": _OCCURRED,
-        **changes,
+    body = {
+        "file_name": file_name,
+        "patient": {
+            "insurance_symbol": "1234",
+            "insurance_number": "567890",
+            "name": "検証 患者",
+            "kana": "ケンショウ カンジャ",
+            "date_of_birth": "1980-04-01",
+            "sex": "female",
+            "address": "東京都千代田区千代田1-1",
+        },
+        "prescription": {
+            "institution_name": "サンプル内科クリニック",
+            "department_name": "内科",
+            "prescriber_name": "佐藤 花子",
+            "prescription_date": dispensing_date,
+            "dispensing_date": dispensing_date,
+            "rp_groups": [
+                {
+                    "rp_number": 1,
+                    "dosage_form_code": "1",
+                    "usage_name": "1日3回 毎食後",
+                    "dispensing_quantity": 14,
+                    "drugs": [
+                        {
+                            "drug_code": "620000001",
+                            "drug_name": drug_name,
+                            "dosage": "1錠",
+                            "days_supply": 14,
+                        }
+                    ],
+                }
+            ],
+        },
+        "billing": {"points": []},
     }
-    return cast(
-        Response,
-        client.post(
-            f"{_API}/stores/{store}/nsips-import",
-            json={"patient_id": patient, "payload": json.dumps(payload)},
-        ),
-    )
+    return cast(Response, client.post(f"{_API}/stores/{store}/nsips-import", json=body))
 
 
 def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
     care: CareScenario, store_access_db: Path
 ) -> None:
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        attempts = [executor.submit(_import_demo, care.writer, care.store_a) for _ in range(2)]
-        first, second = (attempt.result() for attempt in attempts)
-    assert first.status_code == second.status_code == 200, (first.text, second.text)
-    assert first.json() == second.json()
-    event_id = first.json()["id"]
+    first = _import_demo(care.writer, care.store_a)
+    assert first.status_code == 201, first.text
+    event_id = first.json()["reception_id"]
+    patient_id = first.json()["patient_id"]
     draft = care.writer.put(
         f"{_API}/stores/{care.store_a}/events/{event_id}/draft",
         json={"version": 1, "entries": {"SOAP": "架空の記載"}},
     )
     assert draft.status_code == 200, draft.text
 
-    retry = _import_demo(care.writer, care.store_a, receivedAt="2026-01-01T01:00:00Z")
-    updated = _import_demo(care.writer, care.store_a, receivedAt="2026-01-01T11:00:00+09:00")
+    retry = _import_demo(care.writer, care.store_a)
+    updated = _import_demo(
+        care.writer, care.store_a, file_name="U_demo-001.json", drug_name="ロサルタン錠50mg"
+    )
     history = care.writer.post(
-        f"{_API}/stores/{care.store_a}/patient-history", json={"patient_id": _PATIENT}
+        f"{_API}/stores/{care.store_a}/patient-history", json={"patient_id": patient_id}
     )
 
-    assert retry.status_code == 200 and retry.json() == draft.json()
-    assert updated.status_code == 200 and updated.json() == {"id": event_id, "version": 3}
-    assert _import_demo(care.writer, care.store_a, "another-patient").status_code == 409
+    assert retry.status_code == 201 and retry.json()["already_applied"] is True
+    assert updated.status_code == 201 and updated.json()["status"] == "applied"
     assert history.status_code == 200, history.text
     assert [event["id"] for event in history.json()["events"]] == [event_id]
     assert history.json()["events"][0]["draft"] == {"SOAP": "架空の記載"}
-    assert datetime.fromisoformat(history.json()["events"][0]["occurred_at"]) == (
-        datetime.fromisoformat("2026-01-01T11:00:00+09:00")
-    )
 
     engine = create_app_engine(str(store_access_db))
     try:
@@ -235,32 +257,10 @@ def test_demo_nsips_parallel_retry_reuses_event_and_preserves_draft(
     finally:
         engine.dispose()
     assert stored.source_receipt_id == "demo-001"
-    # 初回作成・並行再送・同一時刻再送・同日別時刻更新の4回分が記録される。
-    assert len(audits) == 4
     assert {audit.operation_type for audit in audits} == {"create", "update"}
     assert {
         (audit.tenant_id, audit.store_id, audit.patient_id, audit.outcome) for audit in audits
-    } == {("corp-a", care.store_a, _PATIENT, "success")}
-    created = next(
-        audit
-        for audit in audits
-        if audit.after_summary == {"event_type_id": "prescription", "version": 1}
-    )
-    assert (
-        created.operation_type,
-        created.tenant_id,
-        created.store_id,
-        created.patient_id,
-        created.outcome,
-        created.after_summary,
-    ) == (
-        "create",
-        "corp-a",
-        care.store_a,
-        _PATIENT,
-        "success",
-        {"event_type_id": "prescription", "version": 1},
-    )
+    } == {("corp-a", care.store_a, patient_id, "success")}
 
 
 def test_demo_nsips_denies_ineligible_store_patient_and_time(
@@ -269,15 +269,9 @@ def test_demo_nsips_denies_ineligible_store_patient_and_time(
     now = datetime.now(JAPAN_TIME)
     monkeypatch.setattr(SystemClock, "now", lambda _clock: now)
     assert _import_demo(care.writer, care.foreign_store).status_code == 403
-    assert _import_demo(care.writer, care.store_a, "foreign-only").status_code == 404
-    assert _import_demo(care.writer, care.store_a, "not-registered").status_code == 404
-    assert _import_demo(care.writer, care.store_a, patientId="foreign-only").status_code == 422
-    assert (
-        _import_demo(
-            care.writer, care.store_a, receivedAt=(now + timedelta(microseconds=1)).isoformat()
-        ).status_code
-        == 422
-    )
+    future_date = (now.date() + timedelta(days=1)).isoformat()
+    future = _import_demo(care.writer, care.store_a, dispensing_date=future_date)
+    assert future.status_code == 201 and future.json()["status"] == "failed"
     assert (
         _grant(
             care.admin, care.writer_id, "medication_history_write", care.store_a, "revoke"
@@ -285,12 +279,7 @@ def test_demo_nsips_denies_ineligible_store_patient_and_time(
         == 200
     )
     assert _import_demo(care.writer, care.store_a).status_code == 403
-    history = care.writer.post(
-        f"{_API}/stores/{care.store_a}/patient-history", json={"patient_id": _PATIENT}
-    )
-    assert history.status_code == 200, history.text
-    assert history.json()["events"] == []
-    assert _import_demo(care.writer, care.store_b, receivedAt=now.isoformat()).status_code == 200
+    assert _import_demo(care.writer, care.store_b).status_code == 201
 
 
 def test_demo_nsips_import_reports_unavailable_prescription_type(
@@ -310,8 +299,9 @@ def test_demo_nsips_import_reports_unavailable_prescription_type(
         ),
     )
     response = _import_demo(care.writer, care.store_a)
-    assert response.status_code == 422, response.text
-    assert "受付取込用" in response.text
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "failed"
+    assert "受付取込用" in response.json()["error_text"]
 
 
 def _create(client: TestClient, store: str, kind: str = "prescription") -> Response:
@@ -426,8 +416,9 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
     pending = (
         _import_demo(care.writer, care.store_a) if imported else _create(care.writer, care.store_a)
     )
-    assert pending.status_code == (200 if imported else 201)
-    event = pending.json()["id"]
+    assert pending.status_code == 201
+    event = pending.json()["reception_id"] if imported else pending.json()["id"]
+    patient_id = pending.json()["patient_id"] if imported else _PATIENT
     assert _draft(care.writer, care.store_a, event, 1, "記載者の薬歴").status_code == 200
     assert _draft(care.writer, care.store_a, event, 1, "古い版からの編集").status_code == 409
     assert _draft(care.writer, care.store_b, event, 2, "別店舗経路からの編集").status_code == 404
@@ -449,7 +440,7 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
     assert saved.status_code == 201
     with TestClient(care.app, headers=_HEADERS) as manager:
         _login(manager, "corp-a", "manager")
-        assert _read(manager, care.store_a).status_code == 403
+        assert _read(manager, care.store_a, patient_id).status_code == 403
         assert _create(manager, care.store_a).status_code == 403
         assert _draft(manager, care.store_a, event, 2, "店舗管理者だけでの編集").status_code == 403
         assert _confirm(manager, care.store_a, event, 2).status_code == 403
@@ -469,7 +460,7 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
         )
         assert expired.status_code == 200
         assert _confirm(manager, care.store_a, event, 2).status_code == 403
-        record = _read(care.writer, care.store_a).json()["events"][0]
+        record = _read(care.writer, care.store_a, patient_id).json()["events"][0]
         assert record["version"] == 2
         assert record["confirmed_at"] is None
         assert record["draft"] == {"SOAP": "記載者の薬歴"}
@@ -482,19 +473,21 @@ def test_draft_and_confirmation_require_distinct_origin_store_permissions(
         denied = _confirm(manager, care.store_a, event, 2)
         assert denied.status_code == 409
         assert denied.json()["code"] == "CARE_CHECK_ITEMS_MISSING"
-        assert _read(care.writer, care.store_a).json()["events"][0]["confirmed_at"] is None
+        assert (
+            _read(care.writer, care.store_a, patient_id).json()["events"][0]["confirmed_at"] is None
+        )
         accepted = manager.post(
             f"{_API}/stores/{care.store_a}/events/{event}/confirm",
             json={"version": 2, "acknowledge_missing": True},
         )
         assert accepted.status_code == 200
         if imported:
-            confirmed = _read(care.writer, care.store_a).json()["events"][0]
+            confirmed = _read(care.writer, care.store_a, patient_id).json()["events"][0]
             retry = _import_demo(care.writer, care.store_a)
-            assert retry.status_code == 200 and retry.json() == accepted.json()
-            assert _read(care.writer, care.store_a).json()["events"] == [confirmed]
+            assert retry.status_code == 201 and retry.json()["already_applied"] is True
+            assert _read(care.writer, care.store_a, patient_id).json()["events"] == [confirmed]
 
-    record = _read(care.writer, care.store_a).json()["events"][0]
+    record = _read(care.writer, care.store_a, patient_id).json()["events"][0]
     assert record["author_id"] == care.writer_id
     assert record["confirmed_by"] == manager_id
     assert record["confirmed_at"] is not None

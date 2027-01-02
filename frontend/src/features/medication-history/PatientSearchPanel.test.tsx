@@ -146,7 +146,18 @@ describe("患者氏名検索タブと内部患者ID非露出（MedicationHistory
       }
       if (url.includes("/nsips-import")) {
         nsipsBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return Response.json({ id: "ev-new", version: 1 });
+        return Response.json(
+          {
+            file_id: "20270115-0001",
+            operation: "create",
+            status: "applied",
+            reception_id: "ev-new",
+            patient_id: "internal-secret-patient-999",
+            already_applied: false,
+            error_text: "",
+          },
+          { status: 201 },
+        );
       }
       return Response.json([]);
     });
@@ -198,14 +209,46 @@ describe("患者氏名検索タブと内部患者ID非露出（MedicationHistory
     await user.click(nsipsInput);
     await user.paste(
       JSON.stringify({
-        format: "pharmacy-demo-nsips/v1",
-        receiptId: "demo-1",
-        receivedAt: "2027-01-15T10:00:00+09:00",
+        file_name: "A_20270115-0001.json",
+        patient: {
+          insurance_symbol: "1234",
+          insurance_number: "567890",
+          name: "山田 花子",
+          kana: "ヤマダ ハナコ",
+          date_of_birth: "1992-05-01",
+          sex: "female",
+          address: "東京都千代田区千代田1-1",
+          local_patient_number: "",
+        },
+        prescription: {
+          institution_name: "サンプル内科クリニック",
+          department_name: "内科",
+          prescriber_name: "佐藤 花子",
+          prescription_date: "2027-01-15",
+          dispensing_date: "2027-01-15",
+          rp_groups: [
+            {
+              rp_number: 1,
+              dosage_form_code: "1",
+              usage_name: "1日3回 毎食後",
+              dispensing_quantity: 14,
+              drugs: [
+                {
+                  drug_code: "620000001",
+                  drug_name: "アムロジピン錠5mg",
+                  dosage: "1錠",
+                  days_supply: 14,
+                },
+              ],
+            },
+          ],
+        },
+        billing: { points: [] },
       }),
     );
     await user.click(screen.getByRole("button", { name: "架空の受付を取り込む" }));
     await waitFor(() => expect(nsipsBodies).toHaveLength(1));
-    expect(nsipsBodies[0]?.patient_id).toBe("internal-secret-patient-999");
+    expect(nsipsBodies[0]?.file_name).toBe("A_20270115-0001.json");
 
     // タブを往復しても入力条件・検索結果が同期保持される
     await user.click(screen.getByRole("tab", { name: "本日の患者一覧" }));

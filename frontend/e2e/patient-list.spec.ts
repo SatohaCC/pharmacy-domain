@@ -7,7 +7,7 @@ import {
   seedIsolatedTenantAdmin,
 } from "./helpers/auth-e2e";
 
-/** JST 当日の正午（RFC 3339, +09:00）を返す。 */
+/** JST 当日の 00:00:00（RFC 3339, +09:00）を返す（午前中実行時の未来日時 422 を防ぐ）。 */
 function todayJstAtNoonIso(): string {
   const parts = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
@@ -16,7 +16,7 @@ function todayJstAtNoonIso(): string {
     day: "2-digit",
   }).formatToParts(new Date());
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}T12:00:00+09:00`;
+  return `${part("year")}-${part("month")}-${part("day")}T00:00:00+09:00`;
 }
 
 /** テスト間で共有可能な検証用セットアップ（店舗A/B/権限外・職員・患者・当日/過去イベント）。 */

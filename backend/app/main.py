@@ -72,8 +72,8 @@ from app.infrastructure.logging import (
     request_id_context,
 )
 from app.infrastructure.nsips.csv_parser import VersionedNsipsCsvParser
-from app.infrastructure.nsips.demo_v1_json import DemoV1JsonParser
 from app.infrastructure.nsips.filename import DefaultNsipsFileNameParser
+from app.infrastructure.nsips.json_parser import DefaultNsipsJsonParser
 from app.infrastructure.persistence.auth_unit_of_work import (
     SqlAlchemyAuthUnitOfWorkFactory,
     SqlAlchemyMedicationHistoryUnitOfWork,
@@ -525,7 +525,7 @@ def create_app(
                 lambda: SqlAlchemyNsipsUnitOfWork(engine),
                 clock,
                 id_generator,
-                DemoV1JsonParser(),
+                DefaultNsipsJsonParser(),
                 VersionedNsipsCsvParser(),
                 DefaultNsipsFileNameParser(),
             )
