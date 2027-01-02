@@ -5,7 +5,7 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 
 # issue-router（サブエージェント / `delegate_task` 版）
 
-対象リポジトリは Issue URL または現在の checkout の GitHub リモートから `<OWNER>/<REPO>` として特定する。Issue のタイトル・クローズは変更せず、本文・コメント・ラベル変更は着手前チェックの未決解消・調査パック・設計記録・Red 変更記録・`split:checked`・`ready` 遷移に限る。
+対象リポジトリは Issue URL または現在の checkout の GitHub リモートから `<OWNER>/<REPO>` として特定する。既存 Issue の改題・クローズは行わない。更新は着手前チェック、分割、設計・Red の記録に必要な操作に限る。
 
 親スレッドがオーケストレーターとなり、[routing.json](routing.json) のモデル分担に従って各工程を **`delegate_task`** で順次実行する。`t3 workflow` は使わない。
 
@@ -18,18 +18,24 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ## 起動前チェック
 
 1. 基準版の `devWorkflow` で着手承認、`sources.projectContext` で運用規約を確認する。
-2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state` で以下を確認する。
-   - `OPEN` であり、難易度ラベル（`complexity:trivial` / `low` / `mid` / `high`）がちょうど 1 件、親子・依存関係が解決済みであること。
-   - 依頼受領時の Issue 状態・ラベル・依頼種別を保持する。`ready`（`complexity:high` は `split:checked` も）がない場合は、親スレッドが [dev-workflow](../dev-workflow/SKILL.md#着手前チェック事前調査分割工程-24-のゲート) の着手前チェックを実施し、`node scripts/workflow/check-readiness.mts` で `status: "pass"` を確認したうえでラベルを更新する。受領時点で不足し親が揃えた場合は、工程開始前に着手承認を得る。
-   - `split:checked` がある場合は既存調査パックの base SHA・本文版・AC/INV 対応を照合し、影響がなければ再利用する。
+2. `gh issue view <NUM> --repo <OWNER>/<REPO> --json url,number,title,body,labels,state,comments` で対象が `OPEN` であることを確認し、親子・依存関係、受領時の状態・ラベル・依頼種別を記録する。
+   - 起票は目的のみで受け付ける。実装単位・難易度・本文が未確定、または `ready`（high は `split:checked` も）が不足する場合は精査へ進む。精査用の委譲先は同じ SHA を `complexity:mid` で照合し、難易度ラベルには反映しない。
+   - 受領時に着手条件を満たす場合は既存の承認規則を適用する。調査パックは base SHA・本文版・AC/INV で鮮度を確認する。
 3. `t3_project_list` で対象プロジェクトを確認し、可能なら `link_issue` でリンクする。
-4. 隣の `<リポジトリ名>-issue-<番号>` worktree と `t3/issue-<番号>` ブランチを確認する。既存作業がある場合は承認なしに上書きしない。
+4. 専用 worktree とブランチの既存作業を確認し、承認なしに上書きしない。
 
 ## ルーティング設定（`routing.json`）
 
 `delegate_task` 起動前に `orchestrator_capabilities` を 1 回確認し、照合済みの `targets` を `target` に使う。`prePlan: false` は調査委譲なし、`review` は候補配列順に使用する。`checkCommand`（既定 `pnpm check`）と `reviewMaxRounds` も照合結果を使う。
 
 ## 実行手順（親スレッドが順次制御）
+
+### 精査と分割判定（実装着手前）
+
+1. **事前調査（`targets.prePlan`）**: 鮮度を確認した既存パックを再利用し、不足分は読み取り専用の下位モデルへ委譲する。Issue と固定 SHA 版の `pre-impl-research` を渡し、調査パックと本文案を受け取る。
+2. **設計の入口（Mid）**: `targets.design` に調査パックと本文案を渡し、受入条件・範囲外・INV・未決・分割要否の照合案を受け取る。親が確認し、調査パックをコメントへ、確定事項とコメント URL を本文へ記録する。
+3. **分割とラベル**: 分割が必要なら `github-issue-workflow` に従いサブ Issue と依存関係を登録する。親は各実装単位で `issue-refinement` の終了条件と `node scripts/workflow/check-readiness.mts` の `pass` を確認し、`ready`（high は `split:checked` も）を付ける。不足があれば `refining` とし、失効した着手ラベルを外す。
+4. **実装着手**: 受領時に着手ラベルが不足していた場合は判定結果を提示して着手承認を得る。実装依頼のみ、承認・依存解決・難易度ラベル 1 件・現時点の `ready`（high は `split:checked` も）が揃った実装単位を、確定難易度と基準 SHA で再照合して渡す。
 
 ### 短縮経路（自己レビュー可能な局所修正・最大 2 回の委譲）
 
@@ -42,7 +48,7 @@ description: T3 Code で対象プロジェクトの GitHub Issue をサブエー
 ### 標準工程
 
 1. **worktree 準備**: リポジトリ外に `<リポジトリ名>-issue-<番号>` を `sha` から `t3/issue-<番号>` ブランチで作成する。全工程を同一 worktree 内で順次進め、実験的な Git 書き込みは禁止する。
-2. **調査パックの再利用・鮮度検証・再調査（`prePlan`）**: 親が鮮度確認・不足補完を担う。`targets.prePlan` が `false` 以外（`complexity:high`）で不足がある場合は独立した `delegate_task`（読み取り専用）に不足分を調べさせ、親が Issue コメントへ記録する。
+2. **調査パックの再利用・鮮度検証・再調査（`prePlan`）**: 精査時のパックを再利用する。`targets.prePlan` が有効で不足があれば読み取り専用で再調査し、親がコメントへ記録する。未決や分割判断に影響する場合は精査へ戻る。
 3. **設計（`design`）**: 独立した `delegate_task` で実装設計を行い、対象 Issue コメントへ設計メモを直接記録する（コード・テストは書かない）。入力は調査パック URL と未決一覧（省略時は省略理由・前提・検証方法）に絞る。
 4. **Red テスト（`red`）**: 設計とは別の `delegate_task`（`trivial`/`low` 軽量レーンは同一委譲可）で Red テストを作成し、失敗確認・ローカルコミットまで行う。設計判断の変更が必要なら設計へ差し戻す。
 5. **Green 実装（`implementation`）**: `delegate_task` で設計メモと Red テストを確認・再現して実装し、`checkCommand` と関連テストを通す。振り返りチェックを添えてコミットし、成功した `checkCommand` の対象ツリー ID を記録して `origin t3/issue-<番号>` へ push・draft PR を作成する。Red 不備時は上位へ返し Issue に Red 変更記録を残す。同一エラー 2 回連続等は `escalation` へ 1 回引き継ぐ。

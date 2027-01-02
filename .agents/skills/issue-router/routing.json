@@ -109,7 +109,7 @@
       ]
     },
     "complexity:mid": {
-      "prePlan": false,
+      "prePlan": ["muse-ember-1.1", "high"],
       "design": ["gemini-4-neon", "medium"],
       "red": ["gemini-4-neon", "medium"],
       "review": [

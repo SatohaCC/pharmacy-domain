@@ -141,7 +141,11 @@ test("AC-02 依存 PR の同一 SHA から手順と工程別の委譲先を解�
       routing: `${sha}:${routing}`,
     },
     targets: {
-      prePlan: false,
+      prePlan: {
+        driverKind: "muse",
+        model: "muse-ember-1.1",
+        options: { reasoningEffort: "high" },
+      },
       design: {
         driverKind: "antigravity",
         model: "gemini-4-neon",
