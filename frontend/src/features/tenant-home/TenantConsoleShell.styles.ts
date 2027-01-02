@@ -80,6 +80,11 @@ export const tenantConsoleShellStyles = stylex.create({
     flexDirection: "column",
     gap: "1rem",
   },
+  mainAreaWide: {
+    paddingBlock: "0.75rem",
+    paddingInline: { default: "0.75rem", "@media (max-width: 820px)": "0.5rem" },
+    gap: "0.5rem",
+  },
   guardMain: {
     minHeight: "100dvh",
     backgroundColor: tokens.pageBackground,

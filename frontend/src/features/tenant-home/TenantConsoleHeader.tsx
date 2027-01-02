@@ -4,6 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
 import { memo, useState } from "react";
 import { Badge } from "@/shared/ui/badge/Badge";
+import { extractPathnameFromHref, isPlainPrimaryClick } from "./patientTabs";
 import { tenantConsoleHeaderStyles as s } from "./TenantConsoleHeader.styles";
 
 export interface TenantConsoleHeaderProps {
@@ -11,7 +12,9 @@ export interface TenantConsoleHeaderProps {
   patientHref: string | null;
   userDisplayName: string;
   currentStoreName: string | null;
+  compact?: boolean;
   onLogout?: () => void;
+  onNavigate?: (pathname: string) => void;
   isLoggingOut?: boolean;
 }
 
@@ -21,19 +24,40 @@ export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
   patientHref,
   userDisplayName,
   currentStoreName,
+  compact = false,
   onLogout,
+  onNavigate,
   isLoggingOut,
 }: TenantConsoleHeaderProps) {
   const [accountOpen, setAccountOpen] = useState(false);
   return (
-    <header {...stylex.props(s.header)}>
+    <header
+      data-header-density={compact ? "compact" : "default"}
+      {...stylex.props(s.header, compact && s.headerCompact)}
+    >
       <div {...stylex.props(s.headerRow)}>
         <div {...stylex.props(s.headerLeft)}>
-          <Link href={homeHref} {...stylex.props(s.navLink)}>
+          <Link
+            href={homeHref}
+            onClick={(event) => {
+              if (isPlainPrimaryClick(event)) {
+                onNavigate?.(extractPathnameFromHref(homeHref));
+              }
+            }}
+            {...stylex.props(s.navLink)}
+          >
             トップページ
           </Link>
           {patientHref ? (
-            <Link href={patientHref} {...stylex.props(s.navLink)}>
+            <Link
+              href={patientHref}
+              onClick={(event) => {
+                if (isPlainPrimaryClick(event)) {
+                  onNavigate?.(extractPathnameFromHref(patientHref));
+                }
+              }}
+              {...stylex.props(s.navLink)}
+            >
               患者一覧
             </Link>
           ) : (

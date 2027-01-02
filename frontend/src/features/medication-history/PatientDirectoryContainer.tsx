@@ -9,6 +9,8 @@ import {
   fetchTenantStoresLanding,
   TENANT_LANDING_STALE_TIME,
 } from "@/features/tenant-home/api";
+import { usePatientTabsContext } from "@/features/tenant-home/PatientTabsContext";
+import { MAX_PATIENT_DETAIL_TABS } from "@/features/tenant-home/patientTabs";
 import { useAppQuery } from "@/shared/lib/query/useAppQuery";
 import { Alert } from "@/shared/ui/alert/Alert";
 import { Select } from "@/shared/ui/select/Select";
@@ -24,7 +26,7 @@ const DEFAULT_FILTERS: PatientListFilters = {
   patient_query: "",
   drug_query: "",
   history_text_query: "",
-  today_only: false,
+  today_only: true,
   unfinalized_only: false,
   sort: "recent_visit_desc",
 };
@@ -114,7 +116,7 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
       ) : mode === "register" ? (
         <StorePatientRegistration key={`${userId}:${store.id}`} store={store} />
       ) : (
-        <StorePatientList key={userId} storeId={store.id} userId={userId} />
+        <StorePatientList key={`${userId}:${store.id}`} storeId={store.id} userId={userId} />
       )}
     </div>
   );
@@ -122,6 +124,7 @@ export function PatientDirectoryContainer({ mode }: { mode: "list" | "register" 
 
 function StorePatientList({ storeId, userId }: { storeId: string; userId: string }) {
   const router = useRouter();
+  const patientTabs = usePatientTabsContext();
   const [draft, setDraft] = useState({ filters: DEFAULT_FILTERS, revision: 0 });
   const [applied, setApplied] = useState(draft);
   const [page, setPage] = useState(1);
@@ -158,6 +161,49 @@ function StorePatientList({ storeId, userId }: { storeId: string; userId: string
         onPageChange={setPage}
         onRegister={() => router.push(`${PATIENTS_PATH}/new${storeQuery(storeId)}`)}
         onSelectPatient={(item) => {
+          const patientRef = item.patient.public_ref ?? "";
+          if (!patientRef) {
+            setSelectionError("患者の参照情報を取得できなかったため詳細を開けませんでした。");
+            return;
+          }
+          if (patientTabs) {
+            // 上限超過時はストレージに書き込む前に拒否案内のみ表示する。
+            if (
+              !patientTabs.hasTab(patientRef) &&
+              patientTabs.tabs.length >= MAX_PATIENT_DETAIL_TABS
+            ) {
+              patientTabs.openTab({
+                patientRef,
+                storeId,
+                label: item.patient.full_name || "氏名未登録",
+              });
+              return;
+            }
+            // ストレージ書込例外時に孤立タブを残さないよう、先に選択状態を保存する。
+            try {
+              savePatientSelection(userId, storeId, item.patient_id);
+            } catch {
+              setSelectionError(
+                "患者の選択を引き継げませんでした。ブラウザーの設定を確認してください。",
+              );
+              return;
+            }
+            const tabResult = patientTabs.openTab({
+              patientRef,
+              storeId,
+              label: item.patient.full_name || "氏名未登録",
+            });
+            if (!tabResult.ok) {
+              if (tabResult.reason === "invalid") {
+                setSelectionError("患者の参照情報を取得できなかったため詳細を開けませんでした。");
+              }
+              return;
+            }
+            setSelectionError(null);
+            patientTabs.markNavigatingTo(tabResult.href);
+            router.push(tabResult.href);
+            return;
+          }
           try {
             savePatientSelection(userId, storeId, item.patient_id);
           } catch {
@@ -167,11 +213,7 @@ function StorePatientList({ storeId, userId }: { storeId: string; userId: string
             return;
           }
           setSelectionError(null);
-          router.push(
-            `/tenant/patients/${encodeURIComponent(
-              (item.patient as unknown as { public_ref?: string }).public_ref ?? "",
-            )}${storeQuery(storeId)}`,
-          );
+          router.push(`/tenant/patients/${encodeURIComponent(patientRef)}${storeQuery(storeId)}`);
         }}
       />
     </>

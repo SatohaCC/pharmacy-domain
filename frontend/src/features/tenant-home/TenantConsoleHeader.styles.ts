@@ -22,6 +22,11 @@ export const tenantConsoleHeaderStyles = stylex.create({
     minWidth: 0,
     maxWidth: "100%",
   },
+  headerCompact: {
+    paddingBlock: { default: "0.375rem", "@media (max-width: 820px)": "0.375rem" },
+    paddingInline: { default: "1rem", "@media (max-width: 820px)": "0.75rem" },
+    gap: "0.375rem",
+  },
   headerRow: {
     display: "flex",
     flexWrap: "wrap",

@@ -153,17 +153,33 @@ def test_filters_compose_and_use_only_actual_events_in_jst(search_scenario: Sear
         "青井 花子",
         "新規 一子",
     ]
-    assert items[0]["last_event_at"].startswith("2027-01-14T15:00:00")
-    assert items[0]["previous_event_at"].startswith("2027-01-14T14:59:59")
+    # store_id 指定時は他店舗（store_b の midnight）を集計・状態判定へ混入させない。
+    assert items[0]["last_event_at"].startswith("2027-01-14T14:59:59")
+    assert items[0]["previous_event_at"] is None
     assert items[0]["own_store_record_count"] == 1
     assert items[0]["has_unfinalized_entry"] is True
     assert items[0]["has_allergy_info"] is True
-    assert items[0]["has_remaining_medication_note"] is True
+    assert items[0]["has_remaining_medication_note"] is False
     assert items[1]["own_store_record_count"] == 1
     assert items[1]["has_unfinalized_entry"] is False
     assert items[1]["has_remaining_medication_note"] is False
     assert items[2]["last_event_at"] is None
     assert items[2]["own_store_record_count"] == 0
+    assert _list(s.reader, store_id=s.store_a, today_only=True).json()["total_count"] == 0
+    assert _list(s.reader, store_id=s.store_a, drug_query="架空薬a").json()["total_count"] == 0
+    assert (
+        _list(s.reader, store_id=s.store_a, history_text_query="継続観察キーワード").json()[
+            "total_count"
+        ]
+        == 0
+    )
+
+    # store_id 省略時は閲覧可能全店舗を横断する既存契約を維持する。
+    all_stores_items = _list(s.reader).json()["items"]
+    assert all_stores_items[0]["last_event_at"].startswith("2027-01-14T15:00:00")
+    assert all_stores_items[0]["previous_event_at"].startswith("2027-01-14T14:59:59")
+    assert all_stores_items[0]["own_store_record_count"] == 0
+    assert all_stores_items[0]["has_remaining_medication_note"] is True
 
     filters = {
         "patient_query": "やまだ ﾀﾛｳ",
@@ -353,3 +369,161 @@ def test_register_patient_requires_write_and_keeps_identifiers_out_of_response_a
     assert row.patient_id is None
     for secret in (name, birth_date, "架空登録アレルギー", item["patient_id"]):
         assert secret not in str(row)
+
+
+def test_store_scoped_list_excludes_other_store_only_records_and_keeps_today_boundaries(
+    search_scenario: SearchScenario,
+) -> None:
+    """AC-01 / INV-A1 / INV-D1 / INV-E5 / INV-X1: 選択店舗限定と当日来局境界を検証する。"""
+    s = search_scenario
+    # 複数店舗（store_a / store_b）に閲覧権限がある職員で store_a を選択する。
+    _profile(s, "p-a-today", "自店 当日", "ジテン トウジツ")
+    _profile(s, "p-a-now-exact", "自店 当日境界", "ジテン キョウカイ")
+    _profile(s, "p-a-yesterday", "自店 前日", "ジテン ゼンジツ")
+    _profile(s, "p-a-future", "自店 未来", "ジテン ミライ")
+    _profile(s, "p-a-scheduled", "自店 予定", "ジテン ヨテイ")
+    _profile(s, "p-b-event-only", "他店 イベントのみ", "タテン イベント")
+    _profile(s, "p-b-lab-only", "他店 検査値のみ", "タテン ケンサ")
+    _profile(s, "p-b-audit-only", "他店 監査のみ", "タテン カンサ")
+    _profile(s, "p-b-remaining-only", "他店 残薬のみ", "タテン ザンヤク")
+    _profile(s, "p-no-records", "新規 未記録", "シンキ ミキロク")
+
+    # 凍結時計 2027-01-15T12:00:00+09:00（UTC 2027-01-15T03:00:00Z）に対する境界。
+    _event(s, "ev-a-today", "p-a-today", s.store_a, "2027-01-15T00:00:00+09:00")
+    _event(s, "ev-a-now-exact", "p-a-now-exact", s.store_a, "2027-01-15T12:00:00+09:00")
+    _event(s, "ev-a-yesterday", "p-a-yesterday", s.store_a, "2027-01-14T23:59:59+09:00")
+    _event(s, "ev-a-future", "p-a-future", s.store_a, "2027-01-15T12:00:01+09:00")
+    _event(
+        s,
+        "ev-a-scheduled",
+        "p-a-scheduled",
+        s.store_a,
+        "2027-01-15T10:00:00+09:00",
+        scheduled=True,
+    )
+    _event(
+        s,
+        "ev-b-only",
+        "p-b-event-only",
+        s.store_b,
+        "2027-01-15T09:00:00+09:00",
+        entries={"SOAP": "他店専用本文", "残薬確認": "あり"},
+    )
+    _event(s, "ev-b-audit-base", "p-b-audit-only", s.store_b, "2027-01-14T10:00:00+09:00")
+    _event(s, "ev-b-rem-base", "p-b-remaining-only", s.store_b, "2027-01-14T11:00:00+09:00")
+    with _database(s) as connection:
+        from app.infrastructure.persistence.database import (
+            care_lab_results_table,
+            care_prescription_audits_table,
+            care_remaining_medications_table,
+        )
+
+        connection.execute(
+            care_events_table.update()
+            .where(care_events_table.c.id == "ev-b-only")
+            .values(dispensed_medications=[{"brand_name": "他店専用薬"}])
+        )
+        connection.execute(
+            care_lab_results_table.insert().values(
+                id="lab-b-only",
+                series_id="lab-b-only",
+                revision=1,
+                supersedes_id=None,
+                tenant_id="corp-a",
+                patient_id="p-b-lab-only",
+                store_id=s.store_b,
+                item_name="eGFR",
+                item_name_normalized="egfr",
+                lab_item_name=None,
+                measured_value="55.0",
+                unit="mL/min/1.73m2",
+                measured_on=date(2027, 1, 15),
+                source="検査結果",
+                correction_reason=None,
+                origin_created_at="2027-01-15T09:00:00+09:00",
+                origin_created_at_utc="2027-01-15T00:00:00+00:00",
+                recorded_by=s.reader_id,
+                recorded_at="2027-01-15T09:00:00+09:00",
+                recorded_at_utc="2027-01-15T00:00:00+00:00",
+            )
+        )
+        connection.execute(
+            care_prescription_audits_table.insert().values(
+                id="audit-b-only",
+                tenant_id="corp-a",
+                patient_id="p-b-audit-only",
+                event_id="ev-b-audit-base",
+                store_id=s.store_b,
+                audited_at="2027-01-15T09:00:00+09:00",
+                audited_at_utc="2027-01-15T00:00:00+00:00",
+                interaction_status="no_issue",
+                duplication_status="no_issue",
+                contraindication_status="no_issue",
+                confirmation_summary="他店監査",
+                recorded_by=s.reader_id,
+                recorded_at="2027-01-15T09:00:00+09:00",
+                recorded_at_utc="2027-01-15T00:00:00+00:00",
+            )
+        )
+        connection.execute(
+            care_remaining_medications_table.insert().values(
+                id="rem-b-only",
+                tenant_id="corp-a",
+                patient_id="p-b-remaining-only",
+                event_id="ev-b-rem-base",
+                store_id=s.store_b,
+                confirmed=True,
+                has_remaining=False,
+                remaining_quantity=None,
+                reason=None,
+                next_confirmation_plan=None,
+                recorded_by=s.reader_id,
+                recorded_at="2027-01-15T09:00:00+09:00",
+                recorded_at_utc="2027-01-15T00:00:00+00:00",
+            )
+        )
+
+    # 1. today_only=True（既定表示）は store_a の JST 当日実績のみ含み、
+    #    凍結時刻ちょうどは含め、前日・未来・予定・新規未記録・他店のみを除外する。
+    today_res = _list(s.reader, store_id=s.store_a, today_only=True)
+    assert today_res.status_code == 200, today_res.text
+    assert {item["patient_id"] for item in today_res.json()["items"]} == {
+        "p-a-today",
+        "p-a-now-exact",
+    }
+
+    # 2. today_only=False は store_a 記録あり＋全店舗記録 0 件のみ含み、
+    #    他店舗のみ記録がある患者を除外する。
+    all_a_res = _list(s.reader, store_id=s.store_a, today_only=False)
+    assert all_a_res.status_code == 200, all_a_res.text
+    all_a_ids = {item["patient_id"] for item in all_a_res.json()["items"]}
+    assert all_a_ids == {
+        "p-a-today",
+        "p-a-now-exact",
+        "p-a-yesterday",
+        "p-a-future",
+        "p-a-scheduled",
+        "p-no-records",
+    }
+    for hidden_id in ("p-b-event-only", "p-b-lab-only", "p-b-audit-only", "p-b-remaining-only"):
+        assert hidden_id not in all_a_ids
+
+    # 3. 検索条件（患者検索・薬剤名・本文・未確定）でも他店のみの患者は出ない。
+    for extra in (
+        {"patient_query": "他店"},
+        {"drug_query": "他店専用薬"},
+        {"history_text_query": "他店専用本文"},
+        {"unfinalized_only": True, "patient_query": "他店"},
+    ):
+        scoped = _list(s.reader, store_id=s.store_a, **extra)
+        assert scoped.status_code == 200, scoped.text
+        assert scoped.json()["total_count"] == 0
+
+    # 4. ページサイズ超過・権限外・他法人店舗の拒否は store_id 指定時も維持される。
+    assert _list(s.reader, store_id=s.store_a, page_size=51).status_code == 422
+    assert _list(s.reader, store_id=s.foreign_store).status_code == 403
+    # 5. store_id 省略時は store_b 記録のみの患者も引き続き参照できる。
+    unscoped_ids = {item["patient_id"] for item in _list(s.reader).json()["items"]}
+    assert {"p-b-event-only", "p-b-lab-only", "p-b-audit-only", "p-b-remaining-only"}.issubset(
+        unscoped_ids
+    )
