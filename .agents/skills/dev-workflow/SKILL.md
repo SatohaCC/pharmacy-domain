@@ -56,7 +56,7 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 5. **実装設計（上位）**: 変更境界・方針・AC とテスト・技術検証入口を確定し、設計メモを**対象 Issue のコメントのみ**へ記録（コード・テストなし）。既存パックは差分のみ記録し、Red 担当が推測せずテストできる状態にする。
 6. **Red（上位、設計と別担当）**: `test-design` に沿ってテストを作り、期待理由で失敗することを確認。保護領域外の low/trivial は設計担当が Red まで続けてよい。1 Issue＝1 worktree、`main`（依存時は先行ブランチ）起点。中間コミットは日本語 Conventional Commits。
 7. **Green（下位可）**: `tdd-green-impl` と領域 Skill に沿い、Red を再現して実装。既存テスト・Red は変えず、詰まれば上位へ。
-8. **検証・振り返り**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に従い `pnpm check` を確認し、PR テンプレート形式で記録。
+8. **検証・振り返り**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に従い `pnpm check` を確認し、PR テンプレート形式で記録。`.agents/skills/` または `.agents/scripts/` を変更した PR では、提出前に `node .agents/scripts/check-skills.mts && node .agents/scripts/sync-skill-references.mts --check` も実行して証拠に記録する。
 9. **レビュー・コミット**: ステージ済み差分（Red 中間コミットがあれば累計差分）を `code-review` へ渡す。[review-eligibility-and-retrospective.md](references/review-eligibility-and-retrospective.md) で自己レビュー可・目視確認可と判定した場合以外は独立レビューし、`git-commit` でコミット。
 10. **PR・CI・レビュー対応（上位）**: 1 作業単位＝1 PR（依存時は [stacked-pr.md](../../references/stacked-pr.md)）。本文と CI は `.agents/project-context.md`、指摘返信は `github-issue-workflow`（PR レビュー対応節）に従う。
 
