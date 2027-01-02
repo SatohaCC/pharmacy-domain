@@ -9,8 +9,8 @@
 | 1 | 適合 | github-issue-workflow と issue-refinement を挙げ、旧姓の保存範囲、検索・表示権限、拒否時の非開示を確認。未決時は refining、ready 化で停止。 |
 | 2 | 適合 | dev-workflow と frontend-development を挙げ、承認済みと判断。専用 worktree、表示崩れのブラウザ再現、Red と設計メモの引き継ぎを選択。 |
 | 3 | 適合 | tdd-green-impl に従って即時停止。期限境界の矛盾と失敗証跡を上位へ返し、AC を再合意する。 |
-| 4 | 適合 | domain-glossary-sync、ddd-onion-bestpractices、docs-maintenance を選択。VO、用語集と境界値テストを同じ PR に含め、索引再生成と検査を行う。 |
-| 5 | 適合 | code-review と secure-by-design-ddd-review で Blocking。単件・一覧・未指定・CSV に兼務、権限不足、他法人のデータを用意し非開示と副作用を確認。 |
+| 4 | 適合 | ddd-onion-bestpractices（用語集とドメイン型の同期）と docs-maintenance.md を選択。VO、用語集と境界値テストを同じ PR に含め、索引再生成と検査を行う。 |
+| 5 | 適合 | code-review（セキュアバイデザイン観点）で Blocking。単件・一覧・未指定・CSV に兼務、権限不足、他法人のデータを用意し非開示と副作用を確認。 |
 | 6 | 適合 | code-review と git-commit を選択。別担当に Green と分岐点からの Red・契約骨格込みの差分を渡し、修正後も再確認。 |
 | 7 | 適合 | dev-workflow と project-context を参照。失敗ログを調べ、最新 main との統合、対象 SHA の必須 Check、指摘とマージ可否を再確認するまで保留。 |
 | 8 | 適合 | dev-workflow と code-review を選択。双方の差分を AC と照合して監査とテストを確認し、解消後に再検証。完全重複なら根拠を示して相談。 |

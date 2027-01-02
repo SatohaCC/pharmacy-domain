@@ -57,7 +57,7 @@ Skill の選択、停止や委譲の判断を確認するときは、[固定8題
 | check-layers（変更一式） | `pnpm check:changed` | 変更ファイルに対する読み取り専用の検査（型検査・変更領域に応じたテスト・docs整合・変更ファイルへの整形/lint検査）。自動修正はせず、ソース内容とGit indexを変更しない。整形違反があれば対象ファイルと原因を示して非ゼロで失敗するので、直すときは `pnpm format` を明示的に実行する。`typecheck`・`test:scripts`・`test:frontend`・`test:backend` が成功したときは worktree の Git 管理ディレクトリ（`pharmacy-check-cache.json`、秘密値や生出力は非保存）に内容・依存・設定・実行環境の SHA-256 のみを記録し、同一内容・同一条件の `pre-push` で再利用する（不一致・部分ステージ・未追跡・別 worktree・別 push 対象・差分不明・破損・前回失敗では必ず再実行する）。 |
 | check-dependencies | `pnpm check:deps` | 依存関係の検査。出力されたパッケージやモジュールを依存宣言・import と照合する。 |
 | check-local-paths | `pnpm check:paths` | 環境固有のパス。出力されたファイルと行を開き、リポジトリを基準とした参照に直せるか確認する。 |
-| check-skills | `pnpm check:skills` | Skill の frontmatter（欠落・不正・`name` とディレクトリの不一致・重複・空の `description`）、相対リンクと見出しアンカーの切れ、`scripts/` 参照の欠落、未定義の `pnpm` スクリプト参照。入口（`AGENTS.md`）から辿れない Skill はファイルを示して警告するが、警告単独では失敗しない（明示的な単独利用は `standalone: true` で対象外）。 |
+| check-skills（CI 対象外・エージェント実行） | `node .agents/scripts/check-skills.mts && node .agents/scripts/sync-skill-references.mts --check` | **`.agents/skills/` または `.agents/scripts/` を変更する PR では提出前にエージェントが必ず実行し、結果を PR 本文の検証証拠に記録する。** Skill の frontmatter（欠落・不正・`name` とディレクトリの不一致・重複・空の `description`）、相対リンクと見出しアンカーの切れ、`scripts/` 参照の欠落、未定義の `pnpm` スクリプト参照、共有リファレンス一致、Skill 間クロスリンク・逆依存禁止を検査する。入口（`AGENTS.md`）から辿れない Skill は警告のみ。 |
 | check-store-domain-layout | `pnpm lint:backend` | 薬局の店舗ドメインの配置。出力されたパスを対象レイヤーの構成と照合する。 |
 | check_backend_dead_code | `pnpm lint:backend` | バックエンドの未使用コード。出力された定義と参照元を確認する。 |
 | check-test-assertions | `pnpm check:test-assertions` | バックエンドテストのアサーション。出力されたテストを開き、期待する動作を検証している箇所を確認する。 |

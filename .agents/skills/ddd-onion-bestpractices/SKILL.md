@@ -59,6 +59,15 @@ Composition Rootはこれらを組み立てる外側の起動点。内層から�
 - IDと業務語彙は所有元を持つ。Shared Kernelは意味・制約・変更責任の合意があるものだけ。原本と派生モデルは用途・不変条件・ライフサイクルで区別する。
 - 同じ意味・契約の操作に同等ラッパーや迂回経路を増やさない。目的や契約が異なるPort・境界変換・復旧処理は、重複APIと混同しない。
 
+## 用語集とドメイン型の同期
+
+業務用語や型（Entity・VO・Primitive・Identifier）を追加・改名・削除するときは、参照資料 → 共通・領域用語集 → UseCase → ドメイン層の順に照合する。参照資料の登録先、用語集と型の同期条件、仕様を先に記載する手順は [docs/INDEX.md](../../../docs/INDEX.md) に従う。
+
+- **配置**: Entity は `entities.py`、VO は `value_objects.py`、Primitive は `primitives.py`、Identifier は `identifiers.py` に置く（標準 7 ファイルと `__init__.py` の構成は Backend 設計ルール §5）。型変更と同じ PR で用語集・関連テストを更新し、`pnpm gen:docs-index` で索引を再生成する。
+- **自動検査**: ファイル名・階層は `scripts/backend/check-store-domain-layout.mts`（回帰テストは `scripts/backend/check-store-domain-layout.test.mts`）、用語集の実装済み分類は `scripts/backend/check_glossary_sync.py`（`pnpm check:docs-glossary`、テストは `backend/tests/test_check_glossary_sync.py`）で検証する。
+- **禁止事項**: 配置例外を許す `CLASSIFICATIONS` の復活や新たな配置例外・一時免除の追加、標準名を揃えるためだけの空ファイル作成、`Planned` / `Concept` の実装済み型配置検査への混入、`index.md` などの生成物の直接編集を禁止する。
+- **検証コマンド**: `pnpm check:docs-glossary`（用語集と実装の同期）、`pnpm check:docs`（文書整合と生成物鮮度）、`pnpm test:scripts`（配置検査の回帰テスト）、`pnpm check`（全体静的検査）。
+
 ## 成果物と完了の判定
 
 - **設計**: 要件/不変条件、所有層と依存、境界型・Port、失敗/整合性契約、既存からの変更範囲、受入条件を示す。必要な論点だけを扱う。

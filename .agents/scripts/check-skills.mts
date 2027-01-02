@@ -845,13 +845,8 @@ export function checkSkills(root: string): SkillCheckResult {
   }
 
   // 3. 逆依存禁止（.agents/skills/*/scripts/ 同梱は許可し、アプリ・CI・scripts/ 等からの参照を禁止）
-  // 逆依存検査の正当な例外（Skill 検査・同期・フックガード・テストフィクスチャ・Frontend ガイド）
+  // 逆依存検査の正当な例外（テストフィクスチャ・Frontend ガイド）
   const reverseDepExcluded = new Set([
-    "scripts/shared/check-skills.mts", // Skill 検査スクリプト本体
-    "scripts/shared/check-skills.test.mts", // Skill 検査の単体テスト
-    "scripts/shared/sync-skill-references.mts", // 共有 references 同期スクリプト
-    "scripts/shared/sync-skill-references.test.mts", // 共有 references 同期の単体テスト
-    "scripts/shared/run-git-hook.mts", // .agents/skills/*/scripts の実行を阻止するフックガード
     "scripts/shared/check-layers.test.mts", // レイヤー境界テスト内の Skill パスフィクスチャ
     "frontend/AGENTS.md", // Frontend 開発ガイドからの正当な Skill 案内
   ]);

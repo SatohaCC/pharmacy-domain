@@ -32,8 +32,8 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 
 | 依頼内容 | 呼び出す Skill | 併せて参照するリポジトリ情報 |
 | --- | --- | --- |
-| docs整備・OKF移行 | `docs-maintenance` | `docs/INDEX.md` |
-| ドメイン型変更・用語集同期 | `domain-glossary-sync` | `docs/INDEX.md`、`pnpm gen:docs-index` |
+| docs整備・OKF移行 | [docs-maintenance.md](references/docs-maintenance.md)（`pnpm check:docs` / `pnpm gen:docs-index` 等） | `docs/INDEX.md` |
+| ドメイン型変更・用語集同期 | `ddd-onion-bestpractices` | `docs/INDEX.md`、`pnpm gen:docs-index`、`pnpm check:docs-glossary` |
 | Issue 参照・要約・起票・分割 | `github-issue-workflow` | `.agents/project-context.md` |
 | Issue の対話精査（`refining` → `ready`） | `issue-refinement` | `.github/ISSUE_TEMPLATE/work_item.yml` |
 | 要求分析・AC精査・変更影響分析 | `requirements-management` | 既存の正本・仕様・関連 Issue |
@@ -43,7 +43,7 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 | TDD の Green 実装・検証 | `tdd-green-impl` | 対象 Issue・設計メモ・Red 結果・領域 Skill |
 | 差分の独立コードレビューのみ | `code-review` | `.agents/project-context.md` |
 | コミットメッセージ案作成・コミット実行 | `git-commit`（実行時は `code-review` → `git-commit`） | ステージ済み差分 |
-| PR レビュー指摘の確認・対応・返信 | `github-pr-review-response` | 対象 PR 番号・`.agents/project-context.md` |
+| PR レビュー指摘の確認・対応・返信 | `github-issue-workflow`（PR レビュー対応節） | 対象 PR 番号・`.agents/project-context.md` |
 
 ## 標準開発フロー（着手〜PR）
 
@@ -56,9 +56,9 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 5. **実装設計（上位）**: 変更境界・方針・AC とテスト・技術検証入口を確定し、設計メモを**対象 Issue のコメントのみ**へ記録（コード・テストなし）。既存パックは差分のみ記録し、Red 担当が推測せずテストできる状態にする。
 6. **Red（上位、設計と別担当）**: `test-design` に沿ってテストを作り、期待理由で失敗することを確認。保護領域外の low/trivial は設計担当が Red まで続けてよい。1 Issue＝1 worktree、`main`（依存時は先行ブランチ）起点。中間コミットは日本語 Conventional Commits。
 7. **Green（下位可）**: `tdd-green-impl` と領域 Skill に沿い、Red を再現して実装。既存テスト・Red は変えず、詰まれば上位へ。
-8. **検証・振り返り**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に従い `pnpm check` を確認し、PR テンプレート形式で記録。
+8. **検証・振り返り**: `.agents/verification.md` と [verification-evidence.md](references/verification-evidence.md) に従い `pnpm check` を確認し、PR テンプレート形式で記録。`.agents/skills/` または `.agents/scripts/` を変更した PR では、提出前に `node .agents/scripts/check-skills.mts && node .agents/scripts/sync-skill-references.mts --check` も実行して証拠に記録する。
 9. **レビュー・コミット**: ステージ済み差分（Red 中間コミットがあれば累計差分）を `code-review` へ渡す。[review-eligibility-and-retrospective.md](references/review-eligibility-and-retrospective.md) で自己レビュー可・目視確認可と判定した場合以外は独立レビューし、`git-commit` でコミット。
-10. **PR・CI・レビュー対応（上位）**: 1 作業単位＝1 PR（依存時は [stacked-pr.md](../../references/stacked-pr.md)）。本文と CI は `.agents/project-context.md`、指摘返信は `github-pr-review-response` に従う。
+10. **PR・CI・レビュー対応（上位）**: 1 作業単位＝1 PR（依存時は [stacked-pr.md](../../references/stacked-pr.md)）。本文と CI は `.agents/project-context.md`、指摘返信は `github-issue-workflow`（PR レビュー対応節）に従う。
 
 ### 軽量レーン（trivial/low・局所修正の省略条件）
 
@@ -75,10 +75,8 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 
 | 対象領域・論点 | Skill または参照先 |
 | --- | --- |
-| Backend の変更・レビュー | `ddd-onion-bestpractices` |
-| 認可・テナント境界・機密データ・ドメイン不変条件 | `secure-by-design-ddd-review` |
-| Frontend の変更・レビュー | `frontend-development` |
-| Material Design 3 の設計・実装・レビュー | `material-design-3` |
-| Vercel へのデプロイ | `deploy-to-vercel` |
-| ドメイン型（Entity・VO・Primitive・Identifier）変更・用語集同期 | `domain-glossary-sync` |
+| Backend・ドメイン型・用語集同期の変更・レビュー | `ddd-onion-bestpractices` |
+| 認可・テナント境界・機密データ・ドメイン不変条件 | `code-review`（セキュアバイデザイン観点・`references/security-by-design.md`） |
+| Frontend・Material Design 3 の変更・レビュー | `frontend-development` |
+| Vercel へのデプロイ | `.agents/references/deploy-to-vercel.md` |
 | 追加規約・ツール（AST コードモッド、形式検証等） | `.agents/project-context.md` |

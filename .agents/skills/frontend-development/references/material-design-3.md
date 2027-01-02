@@ -1,8 +1,3 @@
----
-name: material-design-3
-description: Material Design 3 の Web UI・デザインシステムを設計・実装・レビューするときに使う。トークン、テーマ、状態、アクセシビリティを公式仕様に照合する。M3 採用指示がない既存 UI の全面変更やバックエンド作業には使わない。
----
-
 # Material Design 3 のWeb実装
 
 ## 最初の判断
@@ -11,9 +6,9 @@ description: Material Design 3 の Web UI・デザインシステムを設計・
 
 常時読むのはこのファイルだけとし、対象に必要な参照を選ぶ。
 
-- 色・テーマ・状態・Elevation: [foundations.md](references/foundations.md)
-- 文字・角丸・レスポンシブ・モーション: [type-layout-motion.md](references/type-layout-motion.md)
-- 元仕様書の妥当性確認、版の差、出典の確認: [verification.md](references/verification.md)
+- 色・テーマ・状態・Elevation: [foundations.md](foundations.md)
+- 文字・角丸・レスポンシブ・モーション: [type-layout-motion.md](type-layout-motion.md)
+- 元仕様書の妥当性確認、版の差、出典の確認: [verification.md](verification.md)
 
 ## 設計・実装の原則
 

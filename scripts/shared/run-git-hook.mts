@@ -363,22 +363,6 @@ export function createStagedSnapshot(
       if (existsSync(path.join(root, "scripts"))) {
         copyTreeSkipExisting(dir, path.join(root, "scripts"), path.join(dir, "scripts"));
       }
-      for (const bundle of [
-        "docs-maintenance",
-        "domain-glossary-sync",
-        "frontend-development",
-        "test-design",
-        "ddd-onion-bestpractices",
-      ]) {
-        const bundleScripts = path.join(root, ".agents", "skills", bundle, "scripts");
-        if (existsSync(bundleScripts)) {
-          copyTreeSkipExisting(
-            dir,
-            bundleScripts,
-            path.join(dir, ".agents", "skills", bundle, "scripts"),
-          );
-        }
-      }
       if (existsSync(path.join(root, "frontend", "config"))) {
         copyTreeSkipExisting(
           dir,
