@@ -242,14 +242,11 @@ describe("TenantConsoleShell", () => {
       "href",
       "/tenant",
     );
-    expect(within(header).getByRole("link", { name: "患者一覧" })).toHaveAttribute(
-      "href",
-      "/tenant/patients",
-    );
+    expect(within(header).queryByRole("link", { name: "患者一覧" })).toBeNull();
     expect(within(header).getByText("法人 太郎")).toBeVisible();
     expect(within(header).getByText("店舗未選択")).toBeVisible();
-    expect(within(header).getAllByRole("link")).toHaveLength(2);
-    expect(within(header).queryByRole("button")).toBeNull();
+    expect(within(header).getAllByRole("link")).toHaveLength(1);
+    expect(within(header).queryByRole("button", { name: "ログアウト" })).toBeNull();
     expect(document.querySelectorAll("header")).toHaveLength(1);
     expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
     expect(headerBadgeRenderCount).toBe(1);
@@ -474,12 +471,13 @@ describe("TenantConsoleShell", () => {
     );
 
     const header = await screen.findByRole("banner");
-    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).getAllByRole("link")).toHaveLength(1);
     const actions = await screen.findByRole("region", { name: "よく使う機能" });
-    for (const name of ["薬歴業務", "研修・資格実績", "薬局認定", "管理画面", "ログアウト"]) {
-      expect(
-        within(actions).getByRole(name === "ログアウト" ? "button" : "link", { name }),
-      ).toBeVisible();
+    expect(within(actions).queryByRole("link", { name: "薬歴業務" })).toBeNull();
+    await userEvent.setup().click(within(header).getByRole("button", { name: "法人 太郎" }));
+    expect(within(header).getByRole("button", { name: "ログアウト" })).toBeVisible();
+    for (const name of ["研修・資格実績", "薬局認定", "管理画面"]) {
+      expect(within(actions).getByRole("link", { name })).toBeVisible();
     }
   });
 
@@ -529,7 +527,7 @@ describe("TenantConsoleShell", () => {
     );
 
     const header = await screen.findByRole("banner");
-    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).getAllByRole("link")).toHaveLength(1);
     expect(within(header).queryByRole("link", { name: "薬歴業務" })).toBeNull();
     for (const [nextPath, label] of [
       ["/tenant/stores/store-1", "さくら本店"],
@@ -651,7 +649,7 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
     expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
-    expect(within(screen.getByRole("banner")).getAllByRole("link")).toHaveLength(2);
+    expect(within(screen.getByRole("banner")).getAllByRole("link")).toHaveLength(1);
     storeAdminView.unmount();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -673,7 +671,7 @@ describe("TenantConsoleShell", () => {
         </TenantConsoleShell>
       </QueryProvider>,
     );
-    expect(within(await screen.findByRole("banner")).getAllByRole("link")).toHaveLength(2);
+    expect(within(await screen.findByRole("banner")).getAllByRole("link")).toHaveLength(1);
     expect(screen.queryByRole("navigation", { name: "法人・店舗管理メニュー" })).toBeNull();
     expect(screen.queryByRole("link", { name: "管理画面へ切替" })).toBeNull();
   });
@@ -698,7 +696,7 @@ describe("TenantConsoleShell", () => {
 
     expect(await screen.findByText("空店舗ホーム")).toBeVisible();
     const header = await screen.findByRole("banner");
-    expect(within(header).getAllByRole("link")).toHaveLength(2);
+    expect(within(header).getAllByRole("link")).toHaveLength(1);
     expect(within(header).getByText("店舗未選択")).toBeVisible();
   });
 
@@ -928,7 +926,7 @@ describe("TenantConsoleShell", () => {
     });
   });
 
-  it("認証制御: 永続シェル配下で店舗0件の本文ログアウトボタンもログアウト中に無効化され重複送信しない", async () => {
+  it("認証制御: 店舗0件のヘッダーのログアウト操作もログアウト中に無効化され重複送信しない", async () => {
     const user = userEvent.setup();
     let resolveLogout!: (response: Response) => void;
     const logoutPromise = new Promise<Response>((resolve) => {
@@ -959,6 +957,8 @@ describe("TenantConsoleShell", () => {
       </QueryProvider>,
     );
 
+    const header = await screen.findByRole("banner");
+    await user.click(within(header).getByRole("button", { expanded: false }));
     const logoutButton = await screen.findByRole("button", { name: "ログアウト" });
     await user.click(logoutButton);
 

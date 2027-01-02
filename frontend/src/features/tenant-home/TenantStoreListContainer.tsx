@@ -111,6 +111,7 @@ export function TenantStoreListContainer() {
       )}
       {landing && (
         <TenantHomeActions
+          showLogout={tenantConsole === null}
           adminTier={landing.admin_tier}
           canOpenTraining={tenantConsole?.canOpenTraining ?? false}
           isLoggingOut={isLoggingOut || logout.isPending}

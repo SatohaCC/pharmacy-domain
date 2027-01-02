@@ -165,7 +165,7 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
       "href",
       "/tenant",
     );
-    await expect(header.getByRole("link", { name: "患者一覧" })).toBeVisible();
+    await expect(header.getByRole("link", { name: "患者一覧" })).toHaveCount(0);
     await expect(header.getByText("店舗未選択", { exact: true })).toBeVisible();
     await expect(header.getByRole("link")).toHaveCount(2);
     await expect(page.locator("header")).toHaveCount(1);
@@ -264,10 +264,8 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
 
     await header.getByRole("link", { name: "トップページ" }).click();
     await page.waitForURL("**/tenant");
-    await page
-      .getByRole("region", { name: "よく使う機能" })
-      .getByRole("button", { name: "ログアウト" })
-      .click();
+    await page.getByRole("banner").getByRole("button", { expanded: false }).click();
+    await page.getByRole("banner").getByRole("button", { name: "ログアウト" }).click();
     await page.waitForURL("**/login");
   });
 
@@ -302,10 +300,8 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
 
     await page.getByRole("link", { name: "トップページ" }).click();
     await page.waitForURL("**/tenant");
-    await page
-      .getByRole("region", { name: "よく使う機能" })
-      .getByRole("button", { name: "ログアウト" })
-      .click();
+    await page.getByRole("banner").getByRole("button", { expanded: false }).click();
+    await page.getByRole("banner").getByRole("button", { name: "ログアウト" }).click();
     await page.waitForURL("**/login");
   });
 
@@ -316,6 +312,8 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await login.getByLabel("ユーザーID").fill(staffLoginId);
     await login.locator('input[name="password"]').fill(userPassword);
     await login.getByRole("button", { name: "ログイン" }).click();
+    await page.waitForURL("**/tenant");
+    await page.getByRole("link", { name: "店舗画面を開く" }).click();
     await page.waitForURL(`**/tenant/stores/${storeId}`);
 
     await expect(page.getByRole("navigation", { name: "法人・店舗管理メニュー" })).toHaveCount(0);
@@ -326,20 +324,20 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await page.setViewportSize({ width: 360, height: 800 });
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     const businessActions = page.getByRole("region", { name: "店舗業務" });
-    await expect(businessActions.getByRole("link", { name: "薬歴業務を開く" })).toBeVisible();
+    await expect(businessActions.getByRole("link", { name: "患者一覧を開く" })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     if (viewport) await page.setViewportSize(viewport);
 
-    await page.getByRole("link", { name: "薬歴業務を開く" }).click();
-    await page.waitForURL(`**/tenant/medication-history?storeId=${storeId}`);
-    await expect(page.getByRole("heading", { level: 1, name: "薬歴業務" })).toBeVisible();
+    await page.getByRole("link", { name: "患者一覧を開く" }).click();
+    await page.waitForURL(`**/tenant/patients?storeId=${storeId}`);
+    await expect(page.getByRole("heading", { level: 1, name: "患者一覧" })).toBeVisible();
     await expect(page.locator("header")).toHaveCount(1);
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
     await page.getByRole("link", { name: "トップページ" }).click();
-    await page.waitForURL("**/tenant/stores");
+    await page.waitForURL("**/tenant");
     await page
       .getByRole("region", { name: "よく使う機能" })
       .getByRole("link", { name: "研修・資格実績" })
@@ -352,11 +350,9 @@ test("テナント永続シェルでヘッダーが再レンダリングされ�
     await expect(page.locator("main#main-content")).toHaveCount(1);
 
     await page.getByRole("link", { name: "トップページ" }).click();
-    await page.waitForURL("**/tenant/stores");
-    await page
-      .getByRole("region", { name: "よく使う機能" })
-      .getByRole("button", { name: "ログアウト" })
-      .click();
+    await page.waitForURL("**/tenant");
+    await page.getByRole("banner").getByRole("button", { expanded: false }).click();
+    await page.getByRole("banner").getByRole("button", { name: "ログアウト" }).click();
     await page.waitForURL("**/login");
   });
 });

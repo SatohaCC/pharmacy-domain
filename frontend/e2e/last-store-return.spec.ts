@@ -114,16 +114,15 @@ test("店舗を選んでログアウトし、再ログインすると同じ店�
     await expect(page.getByRole("heading", { name: store2Name })).toBeVisible();
   });
 
-  await test.step("ログアウトして再ログインすると店舗2へ自動復帰する", async () => {
+  await test.step("ログアウトして再ログインするとトップで店舗を選べる", async () => {
     await page.getByRole("link", { name: "トップページ" }).click();
-    await page.waitForURL("**/tenant/stores");
-    await page
-      .getByRole("region", { name: "よく使う機能" })
-      .getByRole("button", { name: "ログアウト" })
-      .click();
+    await page.waitForURL("**/tenant");
+    await page.getByRole("banner").getByRole("button", { expanded: false }).click();
+    await page.getByRole("banner").getByRole("button", { name: "ログアウト" }).click();
     await page.waitForURL("**/login");
     await loginAsStoreUser();
-    await page.waitForURL(`**/tenant/stores/${store2Id}`, { timeout: 15_000 });
+    await page.waitForURL("**/tenant", { timeout: 15_000 });
+    await page.locator(`a[href="/tenant/stores/${store2Id}"]`).click();
     await expect(page.getByRole("heading", { name: store2Name })).toBeVisible();
   });
 });

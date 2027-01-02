@@ -136,39 +136,31 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
   });
 
   const { storeA, storeB, restricted, patientRef } = stores;
-  const storeSelect = page.getByRole("combobox", { name: "店舗" });
   const patientRow = page.getByRole("row", { name: /一覧 太郎/ });
   const content = page.getByRole("main");
 
-  await test.step("URLと店舗の選択を同期し、自店舗の記録だけを数える", async () => {
-    await page.goto(listUrl(restricted));
-    await expect(content.getByRole("alert")).toContainText(
-      "指定された店舗の患者情報を利用する権限がありません。",
-    );
-    await expect(page.getByRole("table")).toHaveCount(0);
-
-    await page.goto(`/tenant/stores/${storeA}`);
+  async function openListAtStore(storeId: string) {
+    await page.getByRole("link", { name: "トップページ", exact: true }).click();
+    await page.locator(`a[href="/tenant/stores/${storeId}"]`).click();
     await page.getByRole("link", { name: "患者一覧を開く" }).click();
-    await expect(page).toHaveURL(listUrl(storeA));
-    await expect(storeSelect).toHaveText(/一覧検証A店/);
+    await expect(page).toHaveURL(listUrl(storeId));
+  }
+
+  await test.step("一覧は選択店舗と一致する URL だけを表示する", async () => {
+    await page.goto(listUrl(restricted));
+    await expect(content.getByText("トップページで店舗を選択してください。")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await page.goto(listUrl(storeA));
+    await expect(content.getByText("トップページで店舗を選択してください。")).toBeVisible();
+
+    await openListAtStore(storeA);
     await expect(patientRow.getByRole("cell", { name: "1件" })).toBeVisible();
-    await storeSelect.click();
-    await page.getByRole("option", { name: /一覧検証B店/ }).click();
-    await expect(page).toHaveURL(listUrl(storeB));
-    await expect(storeSelect).toHaveText(/一覧検証B店/);
+    await openListAtStore(storeB);
     await expect(patientRow.getByRole("cell", { name: "0件" })).toBeVisible();
-    await page.goBack();
-    await expect(page).toHaveURL(`/tenant/stores/${storeA}`);
-    await page.goForward();
-    await expect(page).toHaveURL(listUrl(storeB));
-    await expect(patientRow.getByRole("cell", { name: "0件" })).toBeVisible();
-    await page.getByRole("banner").getByRole("link", { name: "患者一覧", exact: true }).click();
-    await expect(page).toHaveURL(listUrl(storeA));
-    await expect(storeSelect).toHaveText(/一覧検証A店/);
+    await openListAtStore(storeA);
   });
 
   await test.step("複合検索から内部IDを表示せず患者詳細を開く", async () => {
-    await page.goto(listUrl(storeA));
     await expect(page.getByRole("row", { name: /受付 なし子/ })).toBeVisible();
     await page.getByRole("textbox", { name: "薬剤名検索" }).fill("一覧検証錠");
     const text = page.getByRole("textbox", { name: "過去薬歴テキスト検索" });
@@ -189,13 +181,12 @@ test("患者一覧で店舗を切り替え、患者詳細を開いて新規患�
   });
 
   await test.step("記載権限のある店舗で患者を登録して一覧へ戻る", async () => {
-    await page.goto(listUrl(storeB));
+    await openListAtStore(storeB);
     await page.getByRole("button", { name: "＋患者登録" }).click();
     await expect(content.getByRole("alert")).toContainText("患者を登録する権限がありません。");
-    await storeSelect.click();
-    await page.getByRole("option", { name: /一覧検証A店/ }).click();
+    await openListAtStore(storeA);
+    await page.getByRole("button", { name: "＋患者登録" }).click();
     await expect(page).toHaveURL(`${listPath}/new?storeId=${storeA}`);
-    await expect(storeSelect).toHaveText(/一覧検証A店/);
     const form = page.getByRole("form", { name: "患者登録" });
     await expect(form).toBeVisible();
     await form.getByRole("textbox", { name: "氏名" }).fill("登録 確認子");
