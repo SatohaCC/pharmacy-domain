@@ -16,8 +16,8 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 変更を伴う依頼は、先に以下のゲートを判定する。
 
 1. **例外（Issue 不要）**: 読み取り調査・質問回答・差分レビューのみ、またはユーザーが「Issue 不要で直接やって」と明示した場合は Issue 不要（着手承認も兼ねゲート 4 免除）。
-2. **要望・気づき（実装の明示依頼なし）**: Issue 起票と `issue-refinement` による精査（`refining` → `ready`）で**停止**し、実装へ進まない。
-3. **実装依頼**: 対応 Issue がなければ先に起票・精査する。既存 Issue（番号・URL 指定）があれば使う。
+2. **要望・気づき（実装の明示依頼なし）**: 起票→事前調査（省略可は軽量レーン）→ `issue-refinement` による精査（`refining` → `ready`）で**停止**し、実装へ進まない。
+3. **実装依頼**: 対応 Issue がなければ起票→事前調査→精査する。既存 Issue（番号・URL 指定）があれば使う。
 4. **着手承認**: 受領時の Issue 状態と依頼種別（実装か起票・精査のみか）を記録する。受領時に `ready`（`complexity:high` は `split:checked` も）で依存解決済みなら、実装依頼は承認済み。精査で条件が揃った場合は未決ゼロ・AC・範囲外・INV・分割結果を提示して承認を得る。未決は選択肢を提示して解消する。
 
 ## 着手前チェック（事前調査・精査・分割。工程 2〜3 のゲート）
@@ -51,7 +51,7 @@ description: 複数工程を伴う開発作業、Issue 参照・起票・分割�
 
 1. **起票（軽い・自由形式）**: 目的・課題を自由形式で起票（`refining`）。既存 Issue があれば使い、`github-issue-workflow` で重複・親子を確認。
 2. **事前調査（下位可・読み取り専用）**: `pre-impl-research` で現状・規約・テスト・未決・分割候補を調べパックを Issue コメントへ記録。局所修正は理由 1 行で省略可。既存 `ready`（パック鮮度 OK）は鮮度確認のみで工程 4 へ。
-3. **精査・`ready` 確定・承認（上位）**: パックを根拠に `requirements-management`・`github-issue-workflow`・`issue-refinement` で業務例・AC・範囲外・INV・分割を確定し、機械検査後に `ready`（high は `split:checked` も）と承認を得る。仕様変更は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) に従う。
+3. **精査・`ready` 確定・承認（上位）**: パック（省略時は理由・前提）を根拠に `requirements-management`・`github-issue-workflow`・`issue-refinement` で業務例・AC・範囲外・INV・分割を確定し、機械検査後に `ready`（high は `split:checked` も）と承認を得る。仕様変更は [仕様を先に記載する](../../../docs/INDEX.md#仕様を先に記載する) に従う。
 4. **実装設計（上位）**: 変更境界・方針・AC とテスト・技術検証入口を確定し、設計メモを**対象 Issue のコメントのみ**へ記録（コード・テストなし）。既存パックは差分のみ記録し、Red 担当が推測せずテストできる状態にする。
 5. **Red（上位、設計と別担当）**: `test-design` に沿ってテストを作り、期待理由で失敗することを確認。保護領域外の low/trivial は設計担当が Red まで続けてよい。1 Issue＝1 worktree、`main`（依存時は先行ブランチ）起点。中間コミットは日本語 Conventional Commits。
 6. **Green（下位可）**: `tdd-green-impl` と領域 Skill に沿い、Red を再現して実装。既存テスト・Red は変えず、詰まれば上位へ。
