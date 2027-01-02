@@ -197,7 +197,7 @@ class RegisterPatientRequest(BaseModel):
     )
     height_cm: Decimal | None = Field(default=None, repr=False)
     weight_kg: Decimal | None = Field(default=None, repr=False)
-    address: str = Field(default="", max_length=200, repr=False)
+    address: str = Field(default="", max_length=255, repr=False)
     phone: str = Field(default="", max_length=30, repr=False)
 
 
@@ -496,7 +496,7 @@ class PatientProfileUpdateRequest(BaseModel):
     version: int = Field(ge=1, strict=True)
     height_cm: Decimal | None = Field(default=None, repr=False)
     weight_kg: Decimal | None = Field(default=None, repr=False)
-    address: str = Field(default="", max_length=200, repr=False)
+    address: str = Field(default="", max_length=255, repr=False)
     phone: str = Field(default="", max_length=30, repr=False)
     allergies: tuple[Annotated[str, Field(max_length=200)], ...] = Field(
         default=(), max_length=100, repr=False

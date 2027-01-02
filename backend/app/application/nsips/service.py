@@ -337,21 +337,31 @@ class NsipsImportService:
             ApplicationValidationError,
             ApplicationConflictError,
             ApplicationNotFoundError,
+            DomainError,
         ) as exc:
-            if isinstance(exc, ApplicationConflictError) and exc.code == "NSIPS_IMPORT_CONFLICT":
-                raise
+            app_exc = from_domain_error(exc) if isinstance(exc, DomainError) else exc
+            if not isinstance(
+                app_exc,
+                (ApplicationValidationError, ApplicationConflictError, ApplicationNotFoundError),
+            ):
+                raise app_exc from exc
+            if (
+                isinstance(app_exc, ApplicationConflictError)
+                and app_exc.code == "NSIPS_IMPORT_CONFLICT"
+            ):
+                raise app_exc from exc
             reason = (
-                exc.message
-                if isinstance(exc, ApplicationValidationError)
-                else _nsips_failure_reason(exc)
+                app_exc.message
+                if isinstance(app_exc, ApplicationValidationError)
+                else _nsips_failure_reason(app_exc)
             )
             self._record_import_failure(
                 uow,
                 ledger,
                 reason[:500],
                 now,
-                code=exc.code,
-                kind=_nsips_failure_kind(exc),
+                code=app_exc.code,
+                kind=_nsips_failure_kind(app_exc),
             )
             uow.commit()
             nsips_import_file_id_context.set(ledger.id.value)
@@ -589,6 +599,8 @@ class NsipsImportService:
                 self._record_exception_failure(uow, ledger, not_found, now)
                 uow.commit()
                 raise not_found from None
+            except DomainError as exc:
+                self._record_and_raise_domain_failure(uow, ledger, exc, now)
             applied = ledger.mark_applied(
                 processed_at=now,
                 target_event_id=target_ids[0] if target_ids else None,
@@ -981,6 +993,47 @@ class NsipsImportService:
             column_count=column_count_raw if type(column_count_raw) is int else None,
         )
 
+    def _record_and_raise_domain_failure(
+        self,
+        uow: NsipsUnitOfWork,
+        ledger: NsipsImportFile,
+        exc: DomainError,
+        now: AwareDatetime,
+    ) -> NoReturn:
+        """DomainError をアプリケーション例外へ変換し、台帳へ失敗記録してから送出する。"""
+        app_exc = from_domain_error(exc)
+        if isinstance(app_exc, ApplicationValidationError):
+            self._record_exception_failure(uow, ledger, app_exc, now)
+            uow.commit()
+            details = dict(app_exc.details)
+            details["import_file_id"] = ledger.id.value
+            raise ApplicationValidationError(
+                app_exc.message, code=app_exc.code, details=details
+            ) from exc
+        if isinstance(app_exc, ApplicationConflictError):
+            self._record_exception_failure(uow, ledger, app_exc, now)
+            uow.commit()
+            conflict_details = dict(app_exc.details)
+            conflict_details["import_file_id"] = ledger.id.value
+            raise ApplicationConflictError(
+                app_exc.message,
+                code=app_exc.code,
+                details=conflict_details,
+                state_impact=app_exc.state_impact,
+            ) from exc
+        if isinstance(app_exc, ApplicationNotFoundError):
+            self._record_exception_failure(uow, ledger, app_exc, now)
+            uow.commit()
+            not_found_details = dict(app_exc.details)
+            not_found_details["import_file_id"] = ledger.id.value
+            raise ApplicationNotFoundError(
+                app_exc.message,
+                code=app_exc.code,
+                details=not_found_details,
+                state_impact=app_exc.state_impact,
+            ) from exc
+        raise app_exc from exc
+
     @staticmethod
     def _registration_targets(record: NsipsImportFile) -> tuple[CareEventId, ...]:
         if record.target_event_ids:
@@ -1104,6 +1157,8 @@ class NsipsImportService:
                     self._record_exception_failure(uow, ledger, not_found, now)
                     uow.commit()
                     raise not_found from None
+                except DomainError as exc:
+                    self._record_and_raise_domain_failure(uow, ledger, exc, now)
                 applied = ledger.mark_applied(
                     processed_at=now,
                     target_event_id=csv_target_ids[0] if csv_target_ids else None,
@@ -1146,6 +1201,8 @@ class NsipsImportService:
                 self._record_exception_failure(uow, ledger, not_found, now)
                 uow.commit()
                 raise not_found from None
+            except DomainError as exc:
+                self._record_and_raise_domain_failure(uow, ledger, exc, now)
             applied = ledger.mark_applied(
                 processed_at=now,
                 target_event_id=event.event_id,

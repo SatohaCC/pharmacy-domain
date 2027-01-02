@@ -32,7 +32,7 @@ def test_clinical_profile_accepts_valid_detail_boundaries() -> None:
         public_ref="pat_abcdef012345",
         height_cm=Decimal("300.0"),
         weight_kg=Decimal("500.0"),
-        address="あ" * 200,
+        address="あ" * 255,
         phone="0" * 30,
         version=42,
     )
@@ -49,7 +49,7 @@ def test_clinical_profile_accepts_valid_detail_boundaries() -> None:
     assert minimal.version == 1
     assert maximal.height_cm == Decimal("300.0")
     assert maximal.weight_kg == Decimal("500.0")
-    assert len(maximal.address) == 200
+    assert len(maximal.address) == 255
     assert len(maximal.phone) == 30
     assert maximal.version == 42
     assert integer_values.public_ref == ""
@@ -105,12 +105,12 @@ def test_clinical_profile_rejects_invalid_weight_kg(invalid_weight: Decimal) -> 
 
 
 def test_clinical_profile_rejects_overlong_address_and_phone() -> None:
-    """住所が 200 文字超過、または電話番号が 30 文字超過のとき拒否する。"""
+    """住所が 255 文字超過、または電話番号が 30 文字超過のとき拒否する。"""
     with pytest.raises(DomainValidationError):
         ClinicalProfile(
             allergies=(),
             adverse_reactions=(),
-            address="あ" * 201,
+            address="あ" * 256,
         )
 
     with pytest.raises(DomainValidationError):
