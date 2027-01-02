@@ -844,16 +844,8 @@ export function checkSkills(root: string): SkillCheckResult {
     }
   }
 
-  // 3. .agents/skills/*/scripts/ 新規追加および逆依存禁止
-  for (const dir of skillDirs) {
-    const scriptsDir = path.join(dir, "scripts");
-    if (existsSync(scriptsDir)) {
-      errors.add(
-        `${toPosixRelative(root, scriptsDir)}/: Skill 配下に scripts/ ディレクトリは配置できません`,
-      );
-    }
-  }
-  // 逆依存検査の正当な例外（Skill 検査・同期・フックガード・ルーティング照合・テストフィクスチャ・Frontend ガイド）
+  // 3. 逆依存禁止（.agents/skills/*/scripts/ 同梱は許可し、アプリ・CI・scripts/ 等からの参照を禁止）
+  // 逆依存検査の正当な例外（Skill 検査・同期・フックガード・テストフィクスチャ・Frontend ガイド）
   const reverseDepExcluded = new Set([
     "scripts/shared/check-skills.mts", // Skill 検査スクリプト本体
     "scripts/shared/check-skills.test.mts", // Skill 検査の単体テスト
@@ -861,10 +853,6 @@ export function checkSkills(root: string): SkillCheckResult {
     "scripts/shared/sync-skill-references.test.mts", // 共有 references 同期の単体テスト
     "scripts/shared/run-git-hook.mts", // .agents/skills/*/scripts の実行を阻止するフックガード
     "scripts/shared/check-layers.test.mts", // レイヤー境界テスト内の Skill パスフィクスチャ
-    "scripts/workflow/resolve-routing.mts", // Issue ルーティング設定の解決スクリプト
-    "scripts/workflow/resolve-routing.test.mts", // ルーティング解決の単体テスト
-    "scripts/workflow/routing.test.mts", // routing.json 整合性テスト
-    "scripts/workflow/check-readiness.test.mts", // readiness 検査の単体テスト
     "frontend/AGENTS.md", // Frontend 開発ガイドからの正当な Skill 案内
   ]);
   const reverseDepExts = /\.(?:ts|mts|js|mjs|py|json|yml|yaml|md|sh)$/;

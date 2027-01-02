@@ -44,15 +44,6 @@
 | [dead-code.config.json](../../scripts/config/dead-code.config.json) | `pnpm lint:backend` | 未使用コード検査の設定 | [参照](../verification.md) |
 | [dependencies.config.json](../../scripts/config/dependencies.config.json) | `pnpm check:deps` | 依存検査の設定 | [参照](../verification.md) |
 
-## ワークフロー支援スクリプト（`scripts/workflow/`）
-
-| ファイル | 入口コマンド | 呼び出し元 | 手順 |
-| --- | --- | --- | --- |
-| [check-readiness.mts](../../scripts/workflow/check-readiness.mts) | —（`node scripts/workflow/check-readiness.mts`） | 手動、`issue-refinement`・`github-issue-workflow`・`issue-router` の ready 前検査 | [参照](../skills/issue-refinement/SKILL.md#ready-遷移前の機械検査読み取り専用) |
-| [resolve-routing.mts](../../scripts/workflow/resolve-routing.mts) | —（`node scripts/workflow/resolve-routing.mts`） | `issue-router` のルーティング照合 | [参照](../skills/issue-router/SKILL.md) |
-| [review-evidence.mts](../../scripts/workflow/review-evidence.mts) | —（`node scripts/workflow/review-evidence.mts`） | `issue-router` の最終差分判定 | [参照](../skills/issue-router/SKILL.md) |
-| [review-rounds.mts](../../scripts/workflow/review-rounds.mts) | —（`node scripts/workflow/review-rounds.mts`） | `issue-router` の回数判定 | [参照](../skills/issue-router/SKILL.md) |
-
 ## OKF 文書保守スクリプト（`scripts/docs/`）
 
 | ファイル | 入口コマンド | 呼び出し元 | 手順 |

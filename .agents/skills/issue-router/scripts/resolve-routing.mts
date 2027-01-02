@@ -34,7 +34,7 @@ function resolveBase(baseRef: string, expectedSha: string): string {
       sha,
       "--",
       ...Object.values(files),
-      "scripts/workflow/resolve-routing.mts",
+      ".agents/skills/issue-router/scripts/resolve-routing.mts",
     );
   } catch (error) {
     throw new Error(`${mismatch}。差分を取得できません: ${errorMessage(error)}`);
@@ -92,6 +92,13 @@ function selectRoute(config: RoutingConfig, complexity: string) {
     };
   }
 
+  function targetOrCandidates(ref: unknown, stage: string) {
+    if (Array.isArray(ref) && ref.length > 0 && Array.isArray(ref[0])) {
+      return (ref as unknown[]).map((candidate, i) => target(candidate, `${stage}[${i}]`));
+    }
+    return target(ref, stage);
+  }
+
   const { reviewMaxRounds, checkCommand } = config;
   requireSetting(
     Number.isSafeInteger(reviewMaxRounds) && (reviewMaxRounds as number) >= 0,
@@ -102,13 +109,13 @@ function selectRoute(config: RoutingConfig, complexity: string) {
 
   // 同じモデル・推論レベルでも設計と Red は独立した工程として渡す。
   const targets = {
-    prePlan: route.prePlan === false ? false : target(route.prePlan, "prePlan"),
-    design: target(route.design, "design"),
-    red: target(route.red, "red"),
+    prePlan: route.prePlan === false ? false : targetOrCandidates(route.prePlan, "prePlan"),
+    design: targetOrCandidates(route.design, "design"),
+    red: targetOrCandidates(route.red, "red"),
     review: (route.review as unknown[]).map((ref, i) => target(ref, `review[${i}]`)),
-    implementation: target(config.implementation, "implementation"),
-    escalation: target(config.escalation, "escalation"),
-    finalize: target(config.finalize, "finalize"),
+    implementation: targetOrCandidates(config.implementation, "implementation"),
+    escalation: targetOrCandidates(config.escalation, "escalation"),
+    finalize: targetOrCandidates(config.finalize, "finalize"),
   };
   return {
     targets,
