@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import Link from "next/link";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { Badge } from "@/shared/ui/badge/Badge";
 import { extractPathnameFromHref, isPlainPrimaryClick } from "./patientTabs";
 import { tenantConsoleHeaderStyles as s } from "./TenantConsoleHeader.styles";
@@ -13,6 +13,7 @@ export interface TenantConsoleHeaderProps {
   userDisplayName: string;
   currentStoreName: string | null;
   compact?: boolean;
+  patientTabs?: ReactNode;
   onLogout?: () => void;
   onNavigate?: (pathname: string) => void;
   isLoggingOut?: boolean;
@@ -25,6 +26,7 @@ export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
   userDisplayName,
   currentStoreName,
   compact = false,
+  patientTabs,
   onLogout,
   onNavigate,
   isLoggingOut,
@@ -61,22 +63,38 @@ export const TenantConsoleHeader = memo(function TenantConsoleHeaderView({
               患者一覧
             </Link>
           ) : (
-            <span aria-disabled="true">患者一覧</span>
+            <span aria-disabled="true" {...stylex.props(s.navLinkDisabled)}>
+              患者一覧
+            </span>
+          )}
+          {patientTabs && (
+            <>
+              <span aria-hidden="true" {...stylex.props(s.tabsDivider)} />
+              {patientTabs}
+            </>
           )}
         </div>
         <div {...stylex.props(s.headerRight)}>
-          <div>
+          <div {...stylex.props(s.accountContainer)}>
             <button
               type="button"
               aria-expanded={accountOpen}
               onClick={() => setAccountOpen(!accountOpen)}
+              {...stylex.props(s.accountTrigger)}
             >
               {userDisplayName}
             </button>
             {accountOpen && (
-              <button type="button" onClick={onLogout} disabled={isLoggingOut}>
-                {isLoggingOut ? "ログアウト中…" : "ログアウト"}
-              </button>
+              <div {...stylex.props(s.accountMenu)}>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  disabled={isLoggingOut}
+                  {...stylex.props(s.accountMenuItem)}
+                >
+                  {isLoggingOut ? "ログアウト中…" : "ログアウト"}
+                </button>
+              </div>
             )}
           </div>
           <Badge tone="neutral">

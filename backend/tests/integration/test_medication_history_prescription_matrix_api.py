@@ -182,16 +182,16 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
             _med(
                 brand_name="アムロジピン錠5mg",
                 generic_name="アムロジピンベシル酸塩",
-                dosage="朝食後",
+                dosage="5mg",
                 dose_per_time="1錠",
-                frequency_per_day="1回",
+                frequency_per_day="朝食後",
                 days="30日",
             ),
             _med(
                 generic_name="ロスバスタチン",
-                dosage="夕食後",
+                dosage="2.5mg",
                 dose_per_time="1錠",
-                frequency_per_day="1回",
+                frequency_per_day="夕食後",
                 days="14日",
             ),
         ],
@@ -210,9 +210,9 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
         dispensed_medications=[
             _med(
                 brand_name="  アムロジピン錠５ｍｇ ",
-                dosage="朝食後",
+                dosage="5mg",
                 dose_per_time="0.5錠",
-                frequency_per_day="1回",
+                frequency_per_day="朝食後",
                 days="7日",
             ),
         ],
@@ -231,9 +231,9 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
         dispensed_medications=[
             _med(
                 ingredient_name="ロスバスタチン",
-                dosage="就寝前",
+                dosage="2.5mg",
                 dose_per_time="2錠",
-                frequency_per_day="1回",
+                frequency_per_day="就寝前",
                 days="28日",
             ),
         ],
@@ -252,16 +252,16 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
         dispensed_medications=[
             _med(
                 ingredient_name="ロスバスタチン",
-                dosage="就寝前",
+                dosage="2.5mg",
                 dose_per_time="1錠",
-                frequency_per_day="1回",
+                frequency_per_day="就寝前",
                 days="14日",
             ),
             _med(
                 brand_name="カロナール錠200",
-                dosage="頓服",
+                dosage="200mg",
                 dose_per_time="2錠",
-                frequency_per_day="必要時",
+                frequency_per_day="頓服",
                 days="5回分",
             ),
         ],
@@ -296,11 +296,16 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
     ]
     assert [col["is_latest"] for col in columns] == [False, False, True]
 
-    # 用法グループ昇順、表示窓外の頓服（カロナール錠200）は行に含まれない
+    # 用法・日数グループは朝→夕→就寝前の順、表示窓外の頓服は行に含まれない
     groups = body["groups"]
-    assert [group["usage_label"] for group in groups] == ["夕食後", "就寝前", "朝食後"]
-    assert groups[0] == {
-        "usage_label": "夕食後",
+    assert [group["usage_label"] for group in groups] == [
+        "朝食後 30日",
+        "朝食後 7日",
+        "夕食後 14日",
+        "就寝前 28日",
+    ]
+    assert groups[2] == {
+        "usage_label": "夕食後 14日",
         "rows": [
             {
                 "medication_name": "ロスバスタチン",
@@ -308,9 +313,9 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
                     None,
                     None,
                     {
-                        "dosage": "夕食後",
+                        "dosage": "2.5mg",
                         "dose_per_time": "1錠",
-                        "frequency_per_day": "1回",
+                        "frequency_per_day": "夕食後",
                         "days": "14日",
                         "previous": None,
                     },
@@ -318,24 +323,19 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
             }
         ],
     }
-    # E2（最左表示列）の previous には表示外の直前回 E3 の値が入る
-    assert groups[1] == {
-        "usage_label": "就寝前",
+    # 日数もグループキーに含めるため、前回と日数が異なる就寝前 28日 は別グループになる
+    assert groups[3] == {
+        "usage_label": "就寝前 28日",
         "rows": [
             {
                 "medication_name": "ロスバスタチン",
                 "cells": [
                     {
-                        "dosage": "就寝前",
+                        "dosage": "2.5mg",
                         "dose_per_time": "2錠",
-                        "frequency_per_day": "1回",
+                        "frequency_per_day": "就寝前",
                         "days": "28日",
-                        "previous": {
-                            "dosage": "就寝前",
-                            "dose_per_time": "1錠",
-                            "frequency_per_day": "1回",
-                            "days": "14日",
-                        },
+                        "previous": None,
                     },
                     None,
                     None,
@@ -343,32 +343,40 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
             }
         ],
     }
-    assert groups[2] == {
-        "usage_label": "朝食後",
+    assert groups[0] == {
+        "usage_label": "朝食後 30日",
         "rows": [
             {
                 "medication_name": "アムロジピン錠5mg",
                 "cells": [
                     None,
+                    None,
                     {
-                        "dosage": "朝食後",
+                        "dosage": "5mg",
+                        "dose_per_time": "1錠",
+                        "frequency_per_day": "朝食後",
+                        "days": "30日",
+                        "previous": None,
+                    },
+                ],
+            }
+        ],
+    }
+    assert groups[1] == {
+        "usage_label": "朝食後 7日",
+        "rows": [
+            {
+                "medication_name": "アムロジピン錠５ｍｇ",
+                "cells": [
+                    None,
+                    {
+                        "dosage": "5mg",
                         "dose_per_time": "0.5錠",
-                        "frequency_per_day": "1回",
+                        "frequency_per_day": "朝食後",
                         "days": "7日",
                         "previous": None,
                     },
-                    {
-                        "dosage": "朝食後",
-                        "dose_per_time": "1錠",
-                        "frequency_per_day": "1回",
-                        "days": "30日",
-                        "previous": {
-                            "dosage": "朝食後",
-                            "dose_per_time": "0.5錠",
-                            "frequency_per_day": "1回",
-                            "days": "7日",
-                        },
-                    },
+                    None,
                 ],
             }
         ],
@@ -388,18 +396,19 @@ def test_prescription_matrix_cross_store_ordering_usage_grouping_offset_and_prev
     ]
     assert [col["is_latest"] for col in older_body["columns"]] == [False, False, True]
 
-    # AC-05 / INV-T1: offset=1 で表示左隣は E2 だが、最新列 E0 の previous は真の直前回 E1 のまま
+    # 日数もグループキーに含めるため、各用法・日数は独立したグループになる
     older_groups = {group["usage_label"]: group["rows"] for group in older_body["groups"]}
-    assert set(older_groups) == {"夕食後", "就寝前", "朝食後", "頓服"}
-    assert older_groups["朝食後"][0]["cells"][2]["previous"] == {
-        "dosage": "朝食後",
-        "dose_per_time": "0.5錠",
-        "frequency_per_day": "1回",
-        "days": "7日",
+    assert set(older_groups) == {
+        "朝食後 30日",
+        "夕食後 14日",
+        "就寝前 14日",
+        "就寝前 28日",
+        "頓服 5回分",
     }
-    # 最古回 E3 には直前回がないため previous は None
-    assert older_groups["就寝前"][0]["cells"][0]["previous"] is None
-    assert older_groups["頓服"][0]["cells"][0]["previous"] is None
+    assert older_groups["朝食後 30日"][0]["cells"][2]["previous"] is None
+    assert older_groups["就寝前 14日"][0]["cells"][0]["previous"] is None
+    assert older_groups["就寝前 28日"][0]["cells"][1]["previous"] is None
+    assert older_groups["頓服 5回分"][0]["cells"][0]["previous"] is None
 
     # 反証（INV-T1）: 別の閲覧可能店舗を入口にしても横断集約の結果が一致する。
     via_store_b = _get_matrix(s.pharmacist, s.store_b, patient_ref)
@@ -506,7 +515,7 @@ def test_prescription_matrix_fewer_than_3_receptions_and_unspecified_usage_group
         occurred_at="2027-01-10T10:00:00+09:00",
         confirmed_at="2027-01-10T10:10:00+09:00",
         dispensed_medications=[
-            _med(brand_name="空用法薬B", dosage="", dose_per_time="1錠", days="7日"),
+            _med(brand_name="空用法薬B", frequency_per_day="", dose_per_time="1錠", days="7日"),
         ],
     )
     _insert_matrix_event(
@@ -520,8 +529,13 @@ def test_prescription_matrix_fewer_than_3_receptions_and_unspecified_usage_group
         occurred_at="2027-01-15T10:00:00+09:00",
         confirmed_at="2027-01-15T10:10:00+09:00",
         dispensed_medications=[
-            _med(brand_name="朝食薬A", dosage="朝食後", dose_per_time="1錠", days="14日"),
-            _med(brand_name="空白用法薬C", dosage="  ", dose_per_time="2錠", days="7日"),
+            _med(
+                brand_name="朝食薬A",
+                frequency_per_day="朝食後",
+                dose_per_time="1錠",
+                days="14日",
+            ),
+            _med(brand_name="空白用法薬C", frequency_per_day="  ", dose_per_time="2錠", days="7日"),
         ],
     )
 
@@ -537,7 +551,7 @@ def test_prescription_matrix_fewer_than_3_receptions_and_unspecified_usage_group
         "cev_827900000002",
     ]
     assert [col["is_latest"] for col in body["columns"]] == [False, True]
-    assert [group["usage_label"] for group in body["groups"]] == ["朝食後", "用法未設定"]
+    assert [group["usage_label"] for group in body["groups"]] == ["朝食後 14日", "用法未設定 7日"]
     # グループ内は薬剤名昇順（投入・初出順は空白用法薬Cが先だが、並びは薬剤名昇順で固定する）。
     assert [row["medication_name"] for row in body["groups"][1]["rows"]] == [
         "空用法薬B",
@@ -597,7 +611,9 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T10:00:00+09:00",
         confirmed_at="2027-01-15T10:10:00+09:00",
-        dispensed_medications=[_med(brand_name="許可A店薬", dosage="朝食後", days="14日")],
+        dispensed_medications=[
+            _med(brand_name="許可A店薬", frequency_per_day="朝食後", days="14日"),
+        ],
     )
     _insert_matrix_event(
         s.db_path,
@@ -609,7 +625,9 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-14T10:00:00+09:00",
         confirmed_at="2027-01-14T10:10:00+09:00",
-        dispensed_medications=[_med(brand_name="許可B店薬", dosage="朝食後", days="7日")],
+        dispensed_medications=[
+            _med(brand_name="許可B店薬", frequency_per_day="朝食後", days="14日"),
+        ],
     )
     _insert_matrix_event(
         s.db_path,
@@ -621,7 +639,9 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T11:00:00+09:00",
         confirmed_at="2027-01-15T11:10:00+09:00",
-        dispensed_medications=[_med(brand_name="権限外店舗薬X", dosage="朝食後", days="30日")],
+        dispensed_medications=[
+            _med(brand_name="権限外店舗薬X", frequency_per_day="朝食後", days="30日"),
+        ],
     )
     _insert_matrix_event(
         s.db_path,
@@ -633,7 +653,9 @@ def test_prescription_matrix_authorization_excludes_ungranted_store_and_conceals
         created_by=s.pharmacist_id,
         occurred_at="2027-01-15T11:30:00+09:00",
         confirmed_at="2027-01-15T11:35:00+09:00",
-        dispensed_medications=[_med(brand_name="閉店非公開薬C", dosage="朝食後", days="10日")],
+        dispensed_medications=[
+            _med(brand_name="閉店非公開薬C", frequency_per_day="朝食後", days="10日"),
+        ],
     )
     # 権限外店舗専有患者
     _insert_matrix_event(
@@ -760,10 +782,10 @@ def test_prescription_matrix_authorization_offset_pagination_skips_hidden_record
     def common(dose: str, days: str) -> dict[str, str]:
         return _med(
             brand_name="アム薬A",
-            dosage="朝食後",
+            dosage="5mg",
             dose_per_time=dose,
-            frequency_per_day="1回",
-            days=days,
+            frequency_per_day="朝食後",
+            days="14日",
         )
 
     # 可視 V0（最新）。メト薬Mを先に投入する逆順入力でも行順は薬剤名昇順で固定する。
@@ -775,9 +797,9 @@ def test_prescription_matrix_authorization_offset_pagination_skips_hidden_record
         [
             _med(
                 brand_name="メト薬M",
-                dosage="朝食後",
+                dosage="250mg",
                 dose_per_time="2錠",
-                frequency_per_day="1回",
+                frequency_per_day="朝食後",
                 days="14日",
             ),
             common("5錠", "30日"),
@@ -796,7 +818,12 @@ def test_prescription_matrix_authorization_offset_pagination_skips_hidden_record
         confirmed_at="2027-01-15T09:10:00+09:00",
         dispensed_medications=[
             common("99錠", "99日"),
-            _med(brand_name="権限外薬X", dosage="朝食後", dose_per_time="9錠", days="9日"),
+            _med(
+                brand_name="権限外薬X",
+                frequency_per_day="朝食後",
+                dose_per_time="9錠",
+                days="9日",
+            ),
         ],
     )
     insert_visible("02", "0000002", s.store_b, "2027-01-15T08:00:00+09:00", [common("4錠", "28日")])
@@ -813,7 +840,12 @@ def test_prescription_matrix_authorization_offset_pagination_skips_hidden_record
         confirmed_at="2027-01-14T11:10:00+09:00",
         dispensed_medications=[
             common("98錠", "98日"),
-            _med(brand_name="閉店非公開薬C", dosage="朝食後", dose_per_time="8錠", days="8日"),
+            _med(
+                brand_name="閉店非公開薬C",
+                frequency_per_day="朝食後",
+                dose_per_time="8錠",
+                days="8日",
+            ),
         ],
     )
     insert_visible("04", "0000004", s.store_a, "2027-01-14T10:00:00+09:00", [common("3錠", "21日")])
@@ -822,14 +854,14 @@ def test_prescription_matrix_authorization_offset_pagination_skips_hidden_record
 
     def previous(dose: str, days: str) -> dict[str, str]:
         return {
-            "dosage": "朝食後",
+            "dosage": "5mg",
             "dose_per_time": dose,
-            "frequency_per_day": "1回",
-            "days": days,
+            "frequency_per_day": "朝食後",
+            "days": "14日",
         }
 
     def amlodipine_cells(body: dict[str, Any]) -> list[Any]:
-        assert [group["usage_label"] for group in body["groups"]] == ["朝食後"]
+        assert [group["usage_label"] for group in body["groups"]] == ["朝食後 14日"]
         rows = body["groups"][0]["rows"]
         assert [row["medication_name"] for row in rows] == ["アム薬A", "メト薬M"]
         return cast(list[Any], rows[0]["cells"])
@@ -1318,23 +1350,23 @@ def test_prescription_matrix_joins_duplicate_drugs_per_usage_and_splits_differen
         dispensed_medications=[
             _med(
                 brand_name="アムロジピン錠5mg",
-                dosage="朝食後",
+                dosage="5mg",
                 dose_per_time="1錠",
-                frequency_per_day="1回",
+                frequency_per_day="朝食後",
                 days="30日",
             ),
             _med(
                 brand_name="  アムロジピン錠５ｍｇ ",
-                dosage="朝食後",
+                dosage="5mg",
                 dose_per_time="0.5錠",
-                frequency_per_day="",
+                frequency_per_day="朝食後",
                 days="14日",
             ),
             _med(
                 brand_name="あむろじぴん錠５ｍｇ",
-                dosage="",
+                dosage="5mg",
                 dose_per_time="2錠",
-                frequency_per_day="2回",
+                frequency_per_day="",
                 days="",
             ),
         ],
@@ -1347,17 +1379,21 @@ def test_prescription_matrix_joins_duplicate_drugs_per_usage_and_splits_differen
     assert body["total_confirmed_count"] == 1
     assert [col["event_ref"] for col in body["columns"]] == ["cev_827d00000001"]
 
-    # 同一用法（朝食後）は出現順に結合、空用法は「用法未設定」グループへ分離される。
-    assert [group["usage_label"] for group in body["groups"]] == ["朝食後", "用法未設定"]
+    # 同一用法・日数は出現順に結合、別日数・空用法は別グループへ分離される。
+    assert [group["usage_label"] for group in body["groups"]] == [
+        "朝食後 14日",
+        "朝食後 30日",
+        "用法未設定",
+    ]
     assert body["groups"][0]["rows"] == [
         {
-            "medication_name": "アムロジピン錠5mg",
+            "medication_name": "アムロジピン錠５ｍｇ",
             "cells": [
                 {
-                    "dosage": "朝食後 / 朝食後",
-                    "dose_per_time": "1錠 / 0.5錠",
-                    "frequency_per_day": "1回",
-                    "days": "30日 / 14日",
+                    "dosage": "5mg",
+                    "dose_per_time": "0.5錠",
+                    "frequency_per_day": "朝食後",
+                    "days": "14日",
                     "previous": None,
                 }
             ],
@@ -1365,12 +1401,26 @@ def test_prescription_matrix_joins_duplicate_drugs_per_usage_and_splits_differen
     ]
     assert body["groups"][1]["rows"] == [
         {
+            "medication_name": "アムロジピン錠5mg",
+            "cells": [
+                {
+                    "dosage": "5mg",
+                    "dose_per_time": "1錠",
+                    "frequency_per_day": "朝食後",
+                    "days": "30日",
+                    "previous": None,
+                }
+            ],
+        }
+    ]
+    assert body["groups"][2]["rows"] == [
+        {
             "medication_name": "あむろじぴん錠５ｍｇ",
             "cells": [
                 {
-                    "dosage": "",
+                    "dosage": "5mg",
                     "dose_per_time": "2錠",
-                    "frequency_per_day": "2回",
+                    "frequency_per_day": "",
                     "days": "",
                     "previous": None,
                 }
@@ -1409,9 +1459,9 @@ def test_prescription_matrix_offset_leftmost_previous_comes_from_outside_display
             dispensed_medications=[
                 _med(
                     brand_name="連続薬A",
-                    dosage="朝食後",
+                    dosage="5mg",
                     dose_per_time=f"{idx}錠",
-                    frequency_per_day="1回",
+                    frequency_per_day="朝食後",
                     days="7日",
                 )
             ],
@@ -1430,44 +1480,44 @@ def test_prescription_matrix_offset_leftmost_previous_comes_from_outside_display
     ]
     assert body["groups"] == [
         {
-            "usage_label": "朝食後",
+            "usage_label": "朝食後 7日",
             "rows": [
                 {
                     "medication_name": "連続薬A",
                     "cells": [
                         {
-                            "dosage": "朝食後",
+                            "dosage": "5mg",
                             "dose_per_time": "1錠",
-                            "frequency_per_day": "1回",
+                            "frequency_per_day": "朝食後",
                             "days": "7日",
                             "previous": {
-                                "dosage": "朝食後",
+                                "dosage": "5mg",
                                 "dose_per_time": "0錠",
-                                "frequency_per_day": "1回",
+                                "frequency_per_day": "朝食後",
                                 "days": "7日",
                             },
                         },
                         {
-                            "dosage": "朝食後",
+                            "dosage": "5mg",
                             "dose_per_time": "2錠",
-                            "frequency_per_day": "1回",
+                            "frequency_per_day": "朝食後",
                             "days": "7日",
                             "previous": {
-                                "dosage": "朝食後",
+                                "dosage": "5mg",
                                 "dose_per_time": "1錠",
-                                "frequency_per_day": "1回",
+                                "frequency_per_day": "朝食後",
                                 "days": "7日",
                             },
                         },
                         {
-                            "dosage": "朝食後",
+                            "dosage": "5mg",
                             "dose_per_time": "4錠",
-                            "frequency_per_day": "1回",
+                            "frequency_per_day": "朝食後",
                             "days": "7日",
                             "previous": {
-                                "dosage": "朝食後",
+                                "dosage": "5mg",
                                 "dose_per_time": "3錠",
-                                "frequency_per_day": "1回",
+                                "frequency_per_day": "朝食後",
                                 "days": "7日",
                             },
                         },
@@ -1503,15 +1553,131 @@ def test_prescription_matrix_unspecified_usage_group_is_last_after_tonpuku(
         occurred_at="2027-01-15T10:00:00+09:00",
         confirmed_at="2027-01-15T10:10:00+09:00",
         dispensed_medications=[
-            _med(brand_name="頓服薬A", dosage="頓服", dose_per_time="1錠", days="5回分"),
-            _med(brand_name="空用法薬B", dosage="", dose_per_time="2錠", days="7日"),
+            _med(brand_name="頓服薬A", frequency_per_day="頓服", dose_per_time="1錠", days="5回分"),
+            _med(brand_name="空用法薬B", frequency_per_day="", dose_per_time="2錠", days="7日"),
         ],
     )
 
     res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
     assert res.status_code == 200, res.text
     body = res.json()
-    assert [group["usage_label"] for group in body["groups"]] == ["頓服", "用法未設定"]
+    assert [group["usage_label"] for group in body["groups"]] == ["頓服 5回分", "用法未設定 7日"]
+
+
+def test_prescription_matrix_groups_by_frequency_per_day_and_orders_internal_before_external(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """dosage ではなく frequency_per_day でグルーピングし、内服→外用→その他→未設定に並べる。"""
+    s = detail_scenario
+    patient_id = "p-matrix-route-order"
+    patient_ref = "pat_827000000099"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="経路順 確認",
+        full_name_kana="ケイロジュン カクニン",
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-route-01",
+        public_ref="cev_827000000099",
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:10:00+09:00",
+        dispensed_medications=[
+            _med(
+                brand_name="空用法薬Z",
+                dosage="10mg",
+                dose_per_time="1錠",
+                frequency_per_day="",
+                days="7日",
+            ),
+            _med(
+                brand_name="その他薬Y",
+                dosage="1本",
+                dose_per_time="1回",
+                frequency_per_day="医師指示通り",
+                days="1本",
+            ),
+            _med(
+                brand_name="外用薬X",
+                dosage="0.1%",
+                dose_per_time="適量",
+                frequency_per_day="1日2回塗布",
+                days="1本",
+            ),
+            _med(
+                brand_name="インスリン製剤",
+                dosage="100単位/mL",
+                dose_per_time="10単位",
+                frequency_per_day="１日１回就寝前",
+                days="1本",
+            ),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [group["usage_label"] for group in body["groups"]] == [
+        "１日１回就寝前 1本",
+        "1日2回塗布 1本",
+        "医師指示通り 1本",
+        "用法未設定 7日",
+    ]
+
+
+def test_prescription_matrix_orders_by_daily_count_and_morning_noon_evening(
+    detail_scenario: PatientDetailScenario,
+) -> None:
+    """1日1回→1日2回→1日3回の順、同一回数内は朝→昼→夕→就寝前の順に並べる。"""
+    s = detail_scenario
+    patient_id = "p-matrix-daily-timing"
+    patient_ref = "pat_827000000098"
+    _insert_detail_profile(
+        s.db_path,
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        public_ref=patient_ref,
+        full_name="回数順 確認",
+        full_name_kana="カイスウジュン カクニン",
+    )
+    _insert_matrix_event(
+        s.db_path,
+        event_id="ev-timing-01",
+        public_ref="cev_827000000098",
+        tenant_id="corp-a",
+        patient_id=patient_id,
+        store_id=s.store_a,
+        created_by=s.pharmacist_id,
+        occurred_at="2027-01-15T10:00:00+09:00",
+        confirmed_at="2027-01-15T10:10:00+09:00",
+        dispensed_medications=[
+            _med(brand_name="薬A", frequency_per_day="１日３回毎食後", days="7日"),
+            _med(brand_name="薬B", frequency_per_day="１日２回朝夕食後", days="7日"),
+            _med(brand_name="薬C", frequency_per_day="１日１回就寝前", days="7日"),
+            _med(brand_name="薬D", frequency_per_day="１日１回夕食後", days="7日"),
+            _med(brand_name="薬E", frequency_per_day="１日１回昼食後", days="7日"),
+            _med(brand_name="薬F", frequency_per_day="１日１回朝食後", days="7日"),
+        ],
+    )
+
+    res = _get_matrix(s.pharmacist, s.store_a, patient_ref)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [group["usage_label"] for group in body["groups"]] == [
+        "１日１回朝食後 7日",
+        "１日１回昼食後 7日",
+        "１日１回夕食後 7日",
+        "１日１回就寝前 7日",
+        "１日２回朝夕食後 7日",
+        "１日３回毎食後 7日",
+    ]
 
 
 def test_prescription_matrix_pages_progress_and_reclamp_after_visible_count_changes(
@@ -1544,7 +1710,7 @@ def test_prescription_matrix_pages_progress_and_reclamp_after_visible_count_chan
             created_by=s.pharmacist_id,
             occurred_at=f"2027-01-{day:02d}T01:00:00+00:00",
             confirmed_at=f"2027-01-{day:02d}T02:00:00+00:00" if confirmed else None,
-            dispensed_medications=[_med(brand_name=drug_name, dosage="朝食後")],
+            dispensed_medications=[_med(brand_name=drug_name, frequency_per_day="朝食後")],
         )
 
     def assert_window(

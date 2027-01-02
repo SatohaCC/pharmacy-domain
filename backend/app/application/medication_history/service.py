@@ -1,6 +1,8 @@
 """店舗を起点とする薬歴の取得・変更と設定管理。"""
 
+import re
 import secrets
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -36,6 +38,7 @@ from app.application.medication_history.contracts import (
     DrugSearchItemView,
     DrugSearchResultView,
     EventLinkInput,
+    EventLinkSummaryView,
     EventLinkView,
     EventTypeView,
     EventVersion,
@@ -51,6 +54,7 @@ from app.application.medication_history.contracts import (
     MedicationUsageHistoryItemView,
     MedicationUsageHistoryView,
     MedicationUsageSourceLiteral,
+    MedicationUsageSummaryView,
     NewEventInput,
     NsipsChangeInput,
     NsipsRecompleteInput,
@@ -1244,9 +1248,84 @@ def _join_cell_values(values: list[str]) -> str:
 _UNSPECIFIED_USAGE_LABEL = "用法未設定"
 
 
-def _matrix_usage_label(dosage: str) -> str:
-    """用法名は正規化せずそのまま用い、空白のみ・空文字は「用法未設定」へ分類する。"""
-    return dosage if dosage.strip() else _UNSPECIFIED_USAGE_LABEL
+_EXTERNAL_USAGE_KEYWORDS: tuple[str, ...] = (
+    "外用",
+    "塗布",
+    "貼付",
+    "点眼",
+    "点鼻",
+    "点耳",
+    "吸入",
+    "うがい",
+    "含嗽",
+    "坐剤",
+    "坐薬",
+    "軟膏",
+    "クリーム",
+    "ゲル",
+    "ローション",
+    "貼布",
+    "湿布",
+    "注射",
+    "皮下",
+)
+_INTERNAL_USAGE_KEYWORDS: tuple[str, ...] = (
+    "内服",
+    "食後",
+    "食前",
+    "食間",
+    "就寝前",
+    "起床時",
+    "朝食",
+    "昼食",
+    "夕食",
+    "頓服",
+    "経口",
+)
+
+
+def _matrix_usage_label(frequency_per_day: str, days: str = "") -> str:
+    """用法（frequency_per_day）と日数（days）でグループ見出しを組み立てる。
+
+    用法が空または空白のみの場合は「用法未設定」をベースとし、日数があれば末尾に半角スペース区切りで付ける。
+    """
+    usage = frequency_per_day if frequency_per_day.strip() else _UNSPECIFIED_USAGE_LABEL
+    days_text = days.strip()
+    return f"{usage} {days_text}" if days_text else usage
+
+
+_DAILY_COUNT_PATTERN = re.compile(r"1日(\d+)回")
+_TIMING_RANKS: tuple[tuple[str, int], ...] = (
+    ("起床時", 0),
+    ("朝", 1),
+    ("昼", 2),
+    ("夕", 3),
+    ("就寝", 4),
+    ("寝る前", 4),
+    ("頓服", 5),
+    ("必要時", 5),
+)
+
+
+def _matrix_usage_sort_key(label: str) -> tuple[int, int, int, str]:
+    """グループ順を 内服→外用→その他→用法未設定、1日回数、時間帯（朝→昼→夕→就寝前）の順にする。"""
+    if label == _UNSPECIFIED_USAGE_LABEL or label.startswith(f"{_UNSPECIFIED_USAGE_LABEL} "):
+        return (3, 99, 9, label)
+    normalized = unicodedata.normalize("NFKC", label)
+    if any(keyword in normalized for keyword in _EXTERNAL_USAGE_KEYWORDS):
+        route_rank = 1
+    elif any(keyword in normalized for keyword in _INTERNAL_USAGE_KEYWORDS):
+        route_rank = 0
+    else:
+        route_rank = 2
+    match = _DAILY_COUNT_PATTERN.search(normalized)
+    daily_count = int(match.group(1)) if match else 99
+    timing_rank = 9
+    for keyword, rank in _TIMING_RANKS:
+        if keyword in normalized:
+            timing_rank = rank
+            break
+    return (route_rank, daily_count, timing_rank, label)
 
 
 def _cell_value_from_parts(parts: Mapping[str, list[str]]) -> PrescriptionMatrixCellValueView:
@@ -1301,7 +1380,7 @@ def _build_prescription_matrix(
             display_name = entry.display_name
             if not display_name:
                 continue
-            usage_label = _matrix_usage_label(entry.dosage)
+            usage_label = _matrix_usage_label(entry.frequency_per_day, entry.days)
             row_key = (usage_label, normalize_patient_name_for_search(display_name))
             if is_display and row_key not in representatives:
                 representatives[row_key] = display_name
@@ -1315,9 +1394,7 @@ def _build_prescription_matrix(
             parts["frequency_per_day"].append(entry.frequency_per_day)
             parts["days"].append(entry.days)
     groups: list[PrescriptionMatrixGroupView] = []
-    for usage_label in sorted(
-        row_order, key=lambda label: (label == _UNSPECIFIED_USAGE_LABEL, label)
-    ):
+    for usage_label in sorted(row_order, key=_matrix_usage_sort_key):
         rows: list[PrescriptionMatrixRowView] = []
         # グループ内の行順は薬剤名昇順（正規化キー→代表表示名）。投入・初出順には依存しない。
         for row_key in sorted(row_order[usage_label], key=lambda key: (key, representatives[key])):
@@ -1460,6 +1537,42 @@ def _build_medication_usage_history(
                     event, recorded_date, store_name, category, "note", text, note_field_name=key
                 )
             )
+    # ページング前の全項目から薬品・区分ごとの処方回数（受付単位）・初回/最終処方日を集計する。
+    summary_names: dict[tuple[MedicationUsageCategoryLiteral, str], str] = {}
+    summary_events: dict[tuple[MedicationUsageCategoryLiteral, str], set[str]] = {}
+    summary_first: dict[tuple[MedicationUsageCategoryLiteral, str], date] = {}
+    summary_last: dict[tuple[MedicationUsageCategoryLiteral, str], date] = {}
+    for item in all_items:
+        summary_key = (item.category, normalize_patient_name_for_search(item.medication_name))
+        if summary_key not in summary_names:
+            summary_names[summary_key] = item.medication_name
+            summary_events[summary_key] = set()
+            summary_first[summary_key] = item.recorded_date
+            summary_last[summary_key] = item.recorded_date
+        summary_events[summary_key].add(item.event_ref)
+        if item.recorded_date < summary_first[summary_key]:
+            summary_first[summary_key] = item.recorded_date
+        if item.recorded_date > summary_last[summary_key]:
+            summary_last[summary_key] = item.recorded_date
+    summaries = tuple(
+        sorted(
+            (
+                MedicationUsageSummaryView(
+                    medication_name=summary_names[summary_key],
+                    category=summary_key[0],
+                    prescription_count=len(summary_events[summary_key]),
+                    first_prescribed_date=summary_first[summary_key],
+                    last_prescribed_date=summary_last[summary_key],
+                )
+                for summary_key in summary_names
+            ),
+            key=lambda summary: (
+                -summary.last_prescribed_date.toordinal(),
+                -summary.prescription_count,
+                summary.medication_name,
+            ),
+        )
+    )
     total_count = len(all_items)
     offset = (page - 1) * page_size
     page_items = tuple(all_items[offset : offset + page_size])
@@ -1470,6 +1583,7 @@ def _build_medication_usage_history(
         page=page,
         page_size=page_size,
         has_next=offset + len(page_items) < total_count,
+        summaries=summaries,
     )
 
 
@@ -2445,6 +2559,38 @@ class MedicationHistoryService:
             revisions_by_event = repo.list_confirmed_revisions_for_events(
                 ctx.tenant_id, revision_event_ids
             )
+            events_by_id: dict[str, CareEvent] = {event.id.value: event for event in page_events}
+            if selected_event is not None:
+                events_by_id[selected_event.id.value] = selected_event
+            linked_sources_by_event: dict[str, tuple[EventLinkSummaryView, ...]] = {}
+            for target in events_by_id.values():
+                summaries: list[EventLinkSummaryView] = []
+                for link in repo.list_event_links(ctx.tenant_id, target.id):
+                    if link.target_event_id != target.id:
+                        continue
+                    source_event = events_by_id.get(link.source_event_id.value)
+                    if source_event is None:
+                        source_event = repo.get_event_any_store(ctx.tenant_id, link.source_event_id)
+                        if source_event is not None:
+                            events_by_id[source_event.id.value] = source_event
+                    if (
+                        source_event is None
+                        or source_event.patient_id != patient_id
+                        or source_event.store_id not in visible_stores
+                        or source_event.is_scheduled_only
+                        or source_event.reference_at.value > now.value
+                    ):
+                        continue
+                    summaries.append(
+                        EventLinkSummaryView(
+                            event_ref=source_event.public_ref,
+                            occurred_at=source_event.occurred_at.value,
+                            event_type_name=source_event.event_type_name,
+                            relation_type=link.relation_type.value,
+                        )
+                    )
+                if summaries:
+                    linked_sources_by_event[target.id.value] = tuple(summaries)
             store_names = {sid.value: name for sid, name in visible_names.items()}
             today_jst = now.value.astimezone(JAPAN_TIME).date()
             last_visit = _last_visit_date((latest_event,) if latest_event else (), now)
@@ -2470,22 +2616,28 @@ class MedicationHistoryService:
                 profile=_detail_profile_view(profile, today_jst, last_visit),
                 latest_event_ref=latest_event.public_ref if latest_event else None,
                 selected_event=(
-                    _event_view(
-                        selected_event,
-                        store_names=store_names,
-                        now=now,
-                        confirmed_revisions=revisions_by_event.get(selected_event.id, ()),
+                    replace(
+                        _event_view(
+                            selected_event,
+                            store_names=store_names,
+                            now=now,
+                            confirmed_revisions=revisions_by_event.get(selected_event.id, ()),
+                        ),
+                        linked_sources=linked_sources_by_event.get(selected_event.id.value, ()),
                     )
                     if selected_event is not None
                     else None
                 ),
                 is_viewing_past_reception=is_past,
                 events=tuple(
-                    _event_view(
-                        event,
-                        store_names=store_names,
-                        now=now,
-                        confirmed_revisions=revisions_by_event.get(event.id, ()),
+                    replace(
+                        _event_view(
+                            event,
+                            store_names=store_names,
+                            now=now,
+                            confirmed_revisions=revisions_by_event.get(event.id, ()),
+                        ),
+                        linked_sources=linked_sources_by_event.get(event.id.value, ()),
                     )
                     for event in page_events
                 ),

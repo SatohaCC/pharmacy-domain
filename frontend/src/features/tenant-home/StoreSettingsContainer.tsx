@@ -52,13 +52,28 @@ function linesToItems(text: string): string[] {
     .filter(Boolean);
 }
 
-/** 店舗設定画面（マスタ系・表示設定系）。権限がなければ警告のみ表示する（#824 AC-01）。 */
-export function StoreSettingsContainer({ storeId }: { storeId: string }) {
+/** 店舗設定パネル（マスタ系・表示設定系）。権限がなければ警告のみ表示する（#824 AC-01）。 */
+export function StoreSettingsPanel({ storeId }: { storeId: string }) {
   const query = useAppQuery({
     queryKey: [...storeSettingsKey, storeId],
     queryFn: ({ signal }) => fetchStoreSettings(storeId, signal),
     retry: false,
   });
+  if (query.errorMessage) {
+    return (
+      <Alert tone="warning">
+        店舗設定を変更する権限がありません。店舗管理者で、設定変更権限を持つ職員のみ利用できます。
+      </Alert>
+    );
+  }
+  if (!query.data) {
+    return <Spinner size="lg" label="店舗設定を確認中…" showLabel />;
+  }
+  return <StoreSettingsEditor key={storeId} storeId={storeId} data={query.data} />;
+}
+
+/** 店舗設定画面（マスタ系・表示設定系）。互換維持用の単独ルート。 */
+export function StoreSettingsContainer({ storeId }: { storeId: string }) {
   return (
     <TenantWorkShell
       title="店舗設定"
@@ -67,15 +82,7 @@ export function StoreSettingsContainer({ storeId }: { storeId: string }) {
       isLoggingOut={false}
       onLogout={() => {}}
     >
-      {query.errorMessage ? (
-        <Alert tone="warning">
-          店舗設定を変更する権限がありません。店舗管理者で、設定変更権限を持つ職員のみ利用できます。
-        </Alert>
-      ) : !query.data ? (
-        <Spinner size="lg" label="店舗設定を確認中…" showLabel />
-      ) : (
-        <StoreSettingsEditor key={storeId} storeId={storeId} data={query.data} />
-      )}
+      <StoreSettingsPanel storeId={storeId} />
       <p>
         <Link href={`/tenant/stores/${encodeURIComponent(storeId)}`} {...stylex.props(s.navLink)}>
           店舗画面へ戻る

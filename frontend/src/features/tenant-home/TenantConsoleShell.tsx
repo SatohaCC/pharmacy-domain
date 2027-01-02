@@ -52,6 +52,7 @@ interface TenantConsoleChromeProps {
   userDisplayName: string;
   compactHeader: boolean;
   wideWorkspace: boolean;
+  patientTabs?: ReactNode;
   onLogout: () => void;
   onNavigate?: (pathname: string) => void;
   isLoggingOut: boolean;
@@ -69,6 +70,7 @@ function TenantConsoleChrome({
   userDisplayName,
   compactHeader,
   wideWorkspace,
+  patientTabs,
   onLogout,
   onNavigate,
   isLoggingOut,
@@ -89,6 +91,7 @@ function TenantConsoleChrome({
         userDisplayName={userDisplayName}
         currentStoreName={currentStoreName}
         compact={compactHeader}
+        patientTabs={patientTabs}
         onLogout={onLogout}
         onNavigate={onNavigate}
         isLoggingOut={isLoggingOut}
@@ -826,6 +829,22 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     ],
   );
 
+  const activePatientRef = extractPatientRefFromPathname(pathname);
+  const patientTabsElement = useMemo(() => {
+    if (openTabs.length === 0) {
+      return null;
+    }
+    return (
+      <PatientTabBar
+        tabs={openTabs}
+        activePatientRef={activePatientRef}
+        isSavingTabs={isSavingTabs}
+        onCloseTab={requestCloseTab}
+        onNavigate={markNavigatingTo}
+      />
+    );
+  }, [activePatientRef, isSavingTabs, markNavigatingTo, openTabs, requestCloseTab]);
+
   const isGuardedState =
     !isLoggingOut &&
     (sessionExpired ||
@@ -870,7 +889,6 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
     );
   }
 
-  const activePatientRef = extractPatientRefFromPathname(pathname);
   const isPatientArea = pathname === "/tenant/patients" || pathname.startsWith("/tenant/patients/");
   const pendingCloseTab = pendingCloseTabRef
     ? openTabs.find((tab) => tab.patientRef === pendingCloseTabRef)
@@ -885,20 +903,13 @@ export function TenantConsoleShell({ children }: TenantConsoleShellProps) {
           activeStoreId={activeStoreId}
           compactHeader={isPatientArea}
           wideWorkspace={activePatientRef !== null}
+          patientTabs={patientTabsElement}
           onLogout={handleLogout}
           onNavigate={markNavigatingTo}
           isLoggingOut={isLoggingOut || isSavingTabs}
           pathname={pathname}
           userDisplayName={displayUser.display_name}
         >
-          <PatientTabBar
-            tabs={openTabs}
-            activePatientRef={activePatientRef}
-            listStoreId={activeStoreId}
-            isSavingTabs={isSavingTabs}
-            onCloseTab={requestCloseTab}
-            onNavigate={markNavigatingTo}
-          />
           {tabLimitError && (
             <Alert
               tone="warning"

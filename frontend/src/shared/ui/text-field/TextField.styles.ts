@@ -35,7 +35,7 @@ export const textFieldStyles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: "0.5rem",
-    minHeight: "3.5rem",
+    minHeight: "2.5rem",
     paddingInline: "1rem",
     paddingBlock: "0.5rem",
     color: tokens.onSurface,

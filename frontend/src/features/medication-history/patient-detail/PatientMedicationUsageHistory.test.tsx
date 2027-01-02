@@ -193,6 +193,7 @@ function usageHistoryResponse({
   page = 1,
   pageSize = 50,
   hasNext = false,
+  summaries,
   includeForbiddenExtraFields = false,
 }: {
   items: Array<{
@@ -215,6 +216,13 @@ function usageHistoryResponse({
   page?: number;
   pageSize?: number;
   hasNext?: boolean;
+  summaries?: Array<{
+    medication_name: string;
+    category: "dispensed" | "concomitant" | "otc";
+    prescription_count: number;
+    first_prescribed_date: string;
+    last_prescribed_date: string;
+  }>;
   includeForbiddenExtraFields?: boolean;
 }) {
   return Response.json({
@@ -231,6 +239,7 @@ function usageHistoryResponse({
     page,
     page_size: pageSize,
     has_next: hasNext,
+    ...(summaries ? { summaries } : {}),
     ...(includeForbiddenExtraFields
       ? {
           patient_id: "patient-secret-828",
@@ -659,5 +668,55 @@ describe("患者詳細フッター「使用薬剤履歴」（Issue #828）", () 
     expect(await within(centerRegion).findByText("使用薬剤履歴はありません。")).toBeVisible();
     await user.click(within(centerRegion).getByRole("button", { name: "前のページへ" }));
     expect(await within(centerRegion).findByText("1ページ目薬剤")).toBeVisible();
+  });
+
+  it("薬品別サマリーに処方回数・初回処方日・最終処方日を表示する", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/tenant/patients/${PATIENT_REF}?storeId=store-a`);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/auth/me")) return Response.json(tenantAuthUser);
+      if (url.endsWith("/api/tenant/stores")) return storeLandingResponse();
+      if (url.includes("/display-settings")) return defaultDisplaySettingsResponse();
+      if (url.includes("/event-types")) return eventTypesResponse();
+      if (url.includes(`/patients/${PATIENT_REF}/medication-usage-history`)) {
+        return usageHistoryResponse({
+          summaries: [
+            {
+              medication_name: "アムロジピン錠5mg",
+              category: "dispensed",
+              prescription_count: 3,
+              first_prescribed_date: "2027-01-05",
+              last_prescribed_date: "2027-01-20",
+            },
+          ],
+          items: [
+            {
+              event_ref: "cev_828000000010",
+              recorded_date: "2027-01-20",
+              occurred_at: "2027-01-20T10:00:00+09:00",
+              store_id: "store-a",
+              store_name: "さくら本店",
+              event_type_name: "処方箋受付",
+              category: "dispensed",
+              source: "dispensed",
+              medication_name: "アムロジピン錠5mg",
+              days: "30日",
+            },
+          ],
+        });
+      }
+      if (url.includes(`/patients/${PATIENT_REF}`)) return patientDetailResponse();
+      return Response.json([]);
+    });
+
+    renderPatientDetail();
+    const footerBar = await screen.findByRole("tablist", { name: "患者詳細機能バー" });
+    await user.click(within(footerBar).getByRole("tab", { name: "使用薬剤履歴" }));
+    const summaryTable = await screen.findByRole("table", { name: "薬品別サマリー" });
+    expect(within(summaryTable).getByText("アムロジピン錠5mg")).toBeVisible();
+    expect(within(summaryTable).getByText("3回")).toBeVisible();
+    expect(within(summaryTable).getByText("2027-01-05")).toBeVisible();
+    expect(within(summaryTable).getByText("2027-01-20")).toBeVisible();
   });
 });

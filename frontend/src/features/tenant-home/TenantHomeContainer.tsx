@@ -13,7 +13,6 @@ import { fetchTenantStoresLanding, TENANT_LANDING_STALE_TIME } from "./api";
 import { CarePersonalSettingsPanel } from "./CarePersonalSettingsPanel";
 import { CareSettingsPanel } from "./CareSettingsPanel";
 import { tenantHomeStyles as s } from "./TenantHome.styles";
-import { TenantHomeActions } from "./TenantHomeActions";
 import { TenantManagementShell } from "./TenantManagementShell";
 import { TenantStoreCards } from "./TenantStoreCards";
 import { TenantWorkShell } from "./TenantWorkShell";
@@ -119,13 +118,6 @@ export function TenantHomeContainer() {
         {isCorpViewer && (
           <Alert tone="info">法人一般者（閲覧専用）として全店舗を閲覧しています。</Alert>
         )}
-        <TenantHomeActions
-          showLogout={tenantConsole === null}
-          adminTier={landing.admin_tier}
-          canOpenTraining={tenantConsole?.canOpenTraining ?? false}
-          isLoggingOut={isLoggingOut || logout.isPending}
-          onLogout={handleLogout}
-        />
         <section aria-labelledby="corp-admin-menu-heading" {...stylex.props(s.section)}>
           <h2 id="corp-admin-menu-heading">法人管理メニュー</h2>
           <div {...stylex.props(s.headerActions)}>
@@ -177,15 +169,6 @@ export function TenantHomeContainer() {
       onLogout={handleLogout}
     >
       {logout.errorMessage && <Alert tone="error">{logout.errorMessage}</Alert>}
-      {landing && (
-        <TenantHomeActions
-          showLogout={tenantConsole === null}
-          adminTier={landing.admin_tier}
-          canOpenTraining={tenantConsole?.canOpenTraining ?? false}
-          isLoggingOut={isLoggingOut || logout.isPending}
-          onLogout={handleLogout}
-        />
-      )}
 
       {requiresTenantLogin ? (
         <Spinner size="lg" label="ログイン画面に移動中…" showLabel />
